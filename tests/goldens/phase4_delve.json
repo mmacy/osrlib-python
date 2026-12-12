@@ -3270,6 +3270,7 @@
       "visibility": "player"
     },
     {
+      "absent_row": null,
       "chance": 3,
       "code": "exploration.wandering.checked",
       "encounter": true,
@@ -6463,6 +6464,7 @@
       "y": 0
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6471,6 +6473,7 @@
       "visibility": "referee"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6498,6 +6501,7 @@
       "visibility": "player"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6506,6 +6510,7 @@
       "visibility": "referee"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6514,6 +6519,7 @@
       "visibility": "referee"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6522,6 +6528,7 @@
       "visibility": "referee"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6530,6 +6537,7 @@
       "visibility": "referee"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6538,6 +6546,7 @@
       "visibility": "referee"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6546,6 +6555,7 @@
       "visibility": "referee"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6554,6 +6564,7 @@
       "visibility": "referee"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6562,6 +6573,7 @@
       "visibility": "referee"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6570,6 +6582,7 @@
       "visibility": "referee"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6578,6 +6591,7 @@
       "visibility": "referee"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6586,6 +6600,7 @@
       "visibility": "referee"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6594,6 +6609,7 @@
       "visibility": "referee"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6602,6 +6618,7 @@
       "visibility": "referee"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6610,6 +6627,7 @@
       "visibility": "referee"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6618,6 +6636,7 @@
       "visibility": "referee"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6626,6 +6645,7 @@
       "visibility": "referee"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6634,6 +6654,7 @@
       "visibility": "referee"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6642,6 +6663,7 @@
       "visibility": "referee"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6650,6 +6672,7 @@
       "visibility": "referee"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6665,6 +6688,7 @@
       "visibility": "referee"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6673,6 +6697,7 @@
       "visibility": "referee"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6815,6 +6840,7 @@
       "visibility": "player"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6823,6 +6849,7 @@
       "visibility": "referee"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -6881,6 +6908,7 @@
       "visibility": "player"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,

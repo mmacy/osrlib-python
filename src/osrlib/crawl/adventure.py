@@ -1583,7 +1583,8 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
       another template of the catalog, and that template isn't disguised itself.
     - Each monster id in a keyed encounter resolves, and an encounter's fixed `alignment` is one the
       monster's template allows.
-    - The monster ids in the level's `wandering.table`, when it has one, resolve.
+    - The monster ids in the level's `wandering.table`, when it has one, resolve, and so does the item id of a
+      row's `requires` condition when it is a `has_item` condition.
     - The ids in each feature's `item_ids` and `magic_item_ids` resolve, and so does the `template_id` of each of
       its `magic_items`.
     - Each placed item that states `spell_ids` is a spell scroll, the number of spells is the number the scroll
@@ -1746,6 +1747,12 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
                 if not feature.guarded and (covering is None or covering.encounter is None):
                     errors.append(f"{owner}: feature {feature.id!r} sets guarded=False on a cell with no monsters")
             _validate_wandering(level, owner, effective, errors)
+            if level.wandering.table is not None:
+                for row in level.wandering.table.rows:
+                    if row.requires is not None:
+                        dangling = _dangling_condition_item(row.requires, effective_items, magic)
+                        if dangling is not None:
+                            errors.append(f"{owner}: wandering row {row.name!r} requires unknown item {dangling!r}")
             for key, edge in level.edges.items():
                 if not _edge_key_on_grid(key, level):
                     errors.append(f"{owner}: edge key {key!r} is not the edge_key of a side of a cell on the grid")

@@ -1337,6 +1337,12 @@ class WanderingCheckEvent(Event):
     [`Rest`][osrlib.crawl.commands.Rest]. When the check hits, the encounter opens in
     the same result, and the command passes no more time.
 
+    A check can hit and still find nothing. When the row it rolls on the level's table has a
+    [`requires`][osrlib.crawl.dungeon.WanderingRow.requires] condition that doesn't hold, the row is
+    absent: `encounter` is false, `roll` is the d6 that hit, and
+    [`absent_row`][osrlib.crawl.events.WanderingCheckEvent.absent_row] names the row. A check with
+    `encounter` false and `absent_row` unset didn't hit.
+
     It has referee visibility because the party can't know a check was made. It knows
     only what it meets.
     """
@@ -1359,7 +1365,14 @@ class WanderingCheckEvent(Event):
     rolled."""
     encounter: bool
     """Whether the check produced an encounter. When it did, the encounter's events follow in
-    the same result."""
+    the same result. It is false when the d6 missed, and also when the d6 hit and the row it rolled was
+    absent, which `absent_row` tells apart."""
+    absent_row: str | None = None
+    """The `name` of the row that came up on the level's own wandering table and was absent, or `None`, the
+    default, when no row was absent. A row is absent when its
+    [`requires`][osrlib.crawl.dungeon.WanderingRow.requires] condition didn't hold at the check. The check then
+    found nothing: it rolled no count dice and opened no encounter, and it didn't roll the table again. The
+    players never see this field: they know neither that a check was made nor what the table offered."""
 
 
 class EncounterStartedEvent(Event):

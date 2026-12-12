@@ -326,6 +326,7 @@
       "visibility": "player"
     },
     {
+      "absent_row": null,
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,

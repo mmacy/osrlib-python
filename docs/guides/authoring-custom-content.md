@@ -664,6 +664,92 @@ print(cave_goblin.id, cave_goblin.hit_dice.count)
 
 To ground a flier, bundle a copy of the monster whose `movement` lists only its ground rate. osrlib moves a monster at its fastest rate that works in a dungeon, so use the copy where a flier has no room to fly, or where you want an insect swarm of creepers instead of flyers.
 
+### Take a creature off the wandering table
+
+A level's own wandering table keeps offering a creature after the party has killed it, unless the table says otherwise. Give the row a [`requires`][osrlib.crawl.dungeon.WanderingRow.requires] condition, and the table stops offering the creature once the adventure's state says it's gone. osrlib calls the row a [`WanderingRow`][osrlib.crawl.dungeon.WanderingRow] and the table a [`WanderingTable`][osrlib.crawl.dungeon.WanderingTable]. They are an [`EncounterTableRow`][osrlib.core.tables.EncounterTableRow] and an [`EncounterTable`][osrlib.core.tables.EncounterTable] with the one extra field, so every rule of those models still applies, and a [`WanderingSpec.table`][osrlib.crawl.dungeon.WanderingSpec.table] that you build from a plain `EncounterTable` still works and has no conditions.
+
+The session reads `requires` when the row comes up, with the same conditions that gates and keyed encounters use. When it doesn't hold, the row is absent, and the check finds nothing that time. It doesn't roll the table again, so the absent row's share of the table is a share of quiet turns. It rolls no count dice either, so an absent row makes the d6 draw and the table draw that a present row makes, and no more. The referee's [`WanderingCheckEvent`][osrlib.crawl.events.WanderingCheckEvent] has `encounter` false and [`absent_row`][osrlib.crawl.events.WanderingCheckEvent.absent_row] set to the row's name, and the players see nothing. A `has_item` condition on a row can't set `consumes`, because a wandering roll isn't an attempt by the party. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports a `has_item` condition that names an item no catalog has.
+
+The example below sets a flag when the ogre dies, here by hand with [`SetFlag`][osrlib.crawl.commands.SetFlag], and in an adventure from a trigger's consequence. With the same seed, the first check offers the ogre while it lives and finds nothing once it's dead:
+
+```python
+from osrlib.core.alignment import Alignment
+from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.core.tables import MonsterEncounterEntry
+from osrlib.crawl.adventure import Adventure, TownSpec
+from osrlib.crawl.commands import EnterDungeon, SetFlag
+from osrlib.crawl.dungeon import DungeonSpec, LevelSpec, WanderingRow, WanderingSpec, WanderingTable
+from osrlib.crawl.exploration import wandering_check
+from osrlib.crawl.gates import FlagEqualsCondition
+from osrlib.crawl.party import Party
+from osrlib.crawl.session import GameSession
+
+# Rolled on a d6: the ogre from the cellar on 1-3 while it lives, giant rats on 4-6.
+table = WanderingTable(
+    id="cellar",
+    label="The cellar",
+    min_level=1,
+    max_level=1,
+    dice="1d6",
+    rows=(
+        WanderingRow(
+            roll=1,
+            roll_max=3,
+            name="the ogre from the cellar",
+            entry=MonsterEncounterEntry(kind="monster", monster_ids=("ogre",)),
+            count_fixed=1,
+            requires=FlagEqualsCondition(key="ogre", value="dead", negate=True),
+        ),
+        WanderingRow(
+            roll=4,
+            roll_max=6,
+            name="Giant rats",
+            entry=MonsterEncounterEntry(kind="monster", monster_ids=("giant_rat",)),
+            count_dice="1d4",
+        ),
+    ),
+)
+level = LevelSpec(
+    number=1,
+    width=1,
+    height=1,
+    entrance=(0, 0),
+    wandering=WanderingSpec(chance_in_six=6, table=table),
+)
+adventure = Adventure(
+    name="The Cellar",
+    town=TownSpec(name="Startingdale"),
+    dungeons=(DungeonSpec(id="cellar", name="The Cellar", levels=(level,)),),
+)
+
+
+def first_check(seed: int, *, ogre_dead: bool):
+    """Run one wandering check on a fresh session and return its event and whether monsters came."""
+    stream = RngStreams(master_seed=seed).get(CHARACTER_CREATION_STREAM)
+    hero = create_character(
+        name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=Ruleset(), stream=stream
+    )
+    session = GameSession.new(Party(members=[hero.character]), adventure, seed=seed)
+    session.execute(EnterDungeon(dungeon_id="cellar"))
+    if ogre_dead:
+        session.execute(SetFlag(key="ogre", value="dead"))
+    events, encountered = wandering_check(session)
+    return events[0], encountered
+
+
+# Find a seed on which the first check rolls the ogre's row.
+seed = next(seed for seed in range(50) if first_check(seed, ogre_dead=True)[0].absent_row is not None)
+
+alive, met = first_check(seed, ogre_dead=False)
+print(alive.encounter, alive.absent_row, met)
+# True None True
+dead, met = first_check(seed, ogre_dead=True)
+print(dead.encounter, dead.absent_row, met)
+# False the ogre from the cellar False
+```
+
 ### Disguise a monster as another
 
 A doppelganger takes the form of a creature it has seen, and an adventure can put a wight among bandits. Set [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] on a template you bundle to the id of the template the players should see. Until the creature dies, the player view and the players' copy of each event show it as that template: its group's label, the group's [`family_id`][osrlib.crawl.views.EncounterGroupView.family_id] and [`categories`][osrlib.crawl.views.EncounterGroupView.categories], and the group's [`intro`][osrlib.crawl.views.EncounterGroupView.intro]. The rules still act on your template, so its Hit Dice, its attacks, its saving throws, and its own categories decide what happens:
