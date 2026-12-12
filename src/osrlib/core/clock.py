@@ -113,8 +113,8 @@ dead, for a 14th-level cleric."""
 
 _ADVANCE_TURNS_LIMIT = _ADVANCE_DAYS_LIMIT * TURNS_PER_DAY
 """The most turns an adventure document can make one stretch of time take, 4,032, which is 28 days: the most one
-`AdvanceTime` advances. It bounds a town's `travel_turns` and a feature use's `turns`, and the session advances
-either one turn at a time."""
+`AdvanceTime` advances. It bounds a town's `travel_turns`, a feature use's `turns`, and the `turns` of a
+time-elapsed trigger pattern."""
 
 
 class TimeUnit(_StrEnum):

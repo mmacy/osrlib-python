@@ -76,7 +76,7 @@ from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, StrictInt, model_validator
 
-from osrlib.core.clock import TURNS_PER_DAY
+from osrlib.core.clock import _ADVANCE_TURNS_LIMIT
 from osrlib.core.frozen import _Model
 from osrlib.crawl.commands import ConsequenceCommand
 from osrlib.crawl.gates import ConditionSpec
@@ -744,7 +744,7 @@ class TimeElapsedPattern(_Model):
     pattern_type: Literal["time_elapsed"] = "time_elapsed"
     """The discriminator value, `time_elapsed`. It appears in the document, and you
     never set it yourself."""
-    turns: StrictInt = Field(ge=1, le=28 * TURNS_PER_DAY)
+    turns: Annotated[StrictInt, Field(ge=1, le=_ADVANCE_TURNS_LIMIT)]
     """How many turns the count runs, a whole number from 1 to 4,032 (28 days, the most one
     [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] passes). A turn is 10 minutes, or 60 rounds, so the first mark
     falls on a round that is `60 * turns` after the anchor."""
