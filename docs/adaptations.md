@@ -1130,7 +1130,7 @@ The SRD counts time in rounds, turns, and days, and gives no hours for day and n
 - Day runs from `Adventure.dawn_hour` up to `Adventure.dusk_hour`, 6 and 18 by default, and the rest of the day is night. Both numbers are osrlib's, and an author can set them. A document whose dawn isn't earlier than its dusk fails to load.
 - The session's clock still counts the rounds since play started. The day count and the day boundary, when the party eats its rations and a monster's daily uses come back, fall every 24 hours after play starts. With the default start, that's at eight in the morning, not at midnight.
 - An hour is six turns. `GameSession.hour` and `GameSession.daytime` report the hour and whether it's day, and the player view shows both, underground too, because the view already shows the time that has passed.
-- A `TimeOfDayCondition` holds by day or by night wherever a condition is read: a gate, a trigger, a quest clause, and a keyed encounter's `requires`, which is read as the party enters and held for its stay.
+- A `TimeOfDayCondition` holds by day or by night wherever a condition is read: a gate, a trigger, a quest clause, a keyed encounter's `requires`, which is read as the party enters and held for its stay, and a wandering row's `requires`, which is read when the row comes up.
 
 Locked by `test_time_of_day.py`.
 

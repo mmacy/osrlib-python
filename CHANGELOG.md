@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An adventure's triggers and quest clauses can react to a meeting with monsters through the new [`EncounterStartedPattern`][osrlib.crawl.triggers.EncounterStartedPattern], [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern], [`StanceChangedPattern`][osrlib.crawl.triggers.StanceChangedPattern], and [`EncounterEndedPattern`][osrlib.crawl.triggers.EncounterEndedPattern], and `Parley` emits the new [`ParleyAnsweredEvent`][osrlib.crawl.events.ParleyAnsweredEvent] for every reaction it rolls, so a friendly answer can end an encounter with no referee. Players see each group's description in [`EncounterGroupView.intro`][osrlib.crawl.views.EncounterGroupView.intro], `EncounterStartedEvent.group_intros`, and `EncounterGroupJoinedEvent.intro` ([#809](https://github.com/mmacy/osrlib-python/pull/809)).
 - A row of a level's own wandering table can carry a `requires` condition: [`WanderingRow`][osrlib.crawl.dungeon.WanderingRow] and [`WanderingTable`][osrlib.crawl.dungeon.WanderingTable] add it to the core row and table, and a check whose row doesn't hold finds nothing, with the row's name in the new [`WanderingCheckEvent.absent_row`][osrlib.crawl.events.WanderingCheckEvent.absent_row]. [#805](https://github.com/mmacy/osrlib-python/pull/805)
 
+### Changed
+
+- `WanderingSpec.table` is annotated `WanderingTable | None`. A plain `EncounterTable`, such as one from `load_encounter_tables().for_level(n)`, is still accepted when the spec is built and is converted, and a type checker reports it, so a type-checked caller builds a [`WanderingTable`][osrlib.crawl.dungeon.WanderingTable] or converts with `WanderingTable.model_validate(table.model_dump(serialize_as_any=True))`. [#805](https://github.com/mmacy/osrlib-python/pull/805)
+
 ## [2.28.0] - 2026-12-11
 
 ### Changed

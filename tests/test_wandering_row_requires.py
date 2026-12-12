@@ -13,19 +13,36 @@ from pydantic import ValidationError
 
 import positions_fixtures as pf
 from osrlib.core.character import party_to_document
+from osrlib.core.clock import ROUNDS_PER_TURN
+from osrlib.core.effects import EffectDefinition
 from osrlib.core.events import Visibility
 from osrlib.core.rng import RngStream, RngStreams
 from osrlib.core.ruleset import Ruleset
-from osrlib.core.tables import EncounterTable, EncounterTableRow, MonsterEncounterEntry
+from osrlib.core.tables import EncounterTable, EncounterTableRow, MonsterEncounterEntry, NpcPartyEncounterEntry
 from osrlib.crawl import exploration
 from osrlib.crawl.adventure import Adventure, TownSpec, validate_adventure
-from osrlib.crawl.commands import EnterDungeon, Rest, SetFlag
-from osrlib.crawl.dungeon import DungeonSpec, LevelSpec, WanderingRow, WanderingSpec, WanderingTable
+from osrlib.crawl.commands import EnterDungeon, GrantItem, IncrementFlag, MoveParty, Rest, SetFlag
+from osrlib.crawl.dungeon import (
+    Direction,
+    DungeonSpec,
+    Edge,
+    EdgeKind,
+    LevelSpec,
+    WanderingRow,
+    WanderingSpec,
+    WanderingTable,
+)
 from osrlib.crawl.events import WanderingCheckEvent
-from osrlib.crawl.gates import FlagEqualsCondition, HasItemCondition
+from osrlib.crawl.gates import (
+    EffectActiveCondition,
+    FlagAtLeastCondition,
+    FlagEqualsCondition,
+    HasItemCondition,
+    TimeOfDayCondition,
+)
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import WANDERING_STREAM, GameSession
-from osrlib.data import load_equipment, load_monsters
+from osrlib.data import load_encounter_tables, load_equipment, load_monsters
 from osrlib.errors import ContentValidationError
 from osrlib.messages import format_message
 from osrlib.persistence import load_game, replay_game, save_game
@@ -381,3 +398,230 @@ class TestSaveAndReplay:
         table = loaded.adventure.dungeons[0].levels[0].wandering.table
         assert isinstance(table, WanderingTable)
         assert table.rows[0].requires == OGRE_GONE
+
+
+def _one_row_table(entry, requires, *, count_fixed: int = 1) -> WanderingTable:
+    """A 1d2 table whose single row covers both totals, so every check rolls it."""
+    row = WanderingRow(roll=1, roll_max=2, name="the lone row", entry=entry, count_fixed=count_fixed, requires=requires)
+    return WanderingTable(id="lone", label="Lone", min_level=1, max_level=1, dice="1d2", rows=(row,))
+
+
+def _walk_adventure(table: WanderingTable) -> Adventure:
+    """A two-cell corridor with an open edge, wandering checks every turn at 6 in 6."""
+    level = LevelSpec(
+        number=1,
+        width=2,
+        height=1,
+        entrance=(0, 0),
+        edges={"1,0:west": Edge(kind=EdgeKind.OPEN)},
+        wandering=WanderingSpec(chance_in_six=6, interval_turns=1, table=table),
+    )
+    return Adventure(
+        name="A",
+        town=TownSpec(name="T", travel_turns={"site": 1}),
+        dungeons=(DungeonSpec(id="site", name="S", levels=(level,)),),
+    )
+
+
+def _enter(adventure: Adventure, seed: int) -> GameSession:
+    session = GameSession.new(_party(), adventure, seed=seed)
+    assert session.execute(EnterDungeon(dungeon_id="site")).accepted
+    return session
+
+
+def _hidden_hit_index(seed: int) -> int | None:
+    """The row index of a first check at 5 in 6, or `None` when its d6 is a 6 and the check misses."""
+    stream = RngStreams(master_seed=seed).get(WANDERING_STREAM)
+    if stream.randbelow(6) + 1 > 5:
+        return None
+    return stream.randbelow(2)
+
+
+HIDDEN_OGRE_SEED = next(seed for seed in range(200) if _hidden_hit_index(seed) == 0)
+"""A seed whose first check at 5 in 6, as a hidden rest makes it, hits and rolls row 1, the ogre's."""
+
+
+def _grant(session: GameSession, item_id: str) -> None:
+    assert session.execute(GrantItem(character_id=session.party.members[0].id, item_id=item_id)).accepted
+
+
+def _attach(session: GameSession, kind: str) -> None:
+    session.ledger.attach(
+        EffectDefinition(kind=kind, duration_unit="turn", duration_amount=60),
+        session.party.members[0].id,
+        clock=session.clock,
+        allocator=session.allocator,
+        registry=session.registry(),
+    )
+
+
+CONDITION_CASES = {
+    "has_item held": (HasItemCondition(item_id="iron_spikes"), lambda s: _grant(s, "iron_spikes"), True),
+    "has_item missing": (HasItemCondition(item_id="iron_spikes"), lambda s: None, False),
+    "has_item negated, not carried": (HasItemCondition(item_id="iron_spikes", negate=True), lambda s: None, True),
+    "has_item negated, carried": (
+        HasItemCondition(item_id="iron_spikes", negate=True),
+        lambda s: _grant(s, "iron_spikes"),
+        False,
+    ),
+    "flag_equals set": (
+        FlagEqualsCondition(key="gate", value="open"),
+        lambda s: s.execute(SetFlag(key="gate", value="open")),
+        True,
+    ),
+    "flag_equals unset": (FlagEqualsCondition(key="gate", value="open"), lambda s: None, False),
+    "effect_active attached": (EffectActiveCondition(kind="ward"), lambda s: _attach(s, "ward"), True),
+    "effect_active missing": (EffectActiveCondition(kind="ward"), lambda s: None, False),
+    "flag_at_least reached": (
+        FlagAtLeastCondition(key="kills", value=2),
+        lambda s: s.execute(IncrementFlag(key="kills", by=2)),
+        True,
+    ),
+    "flag_at_least short": (
+        FlagAtLeastCondition(key="kills", value=2),
+        lambda s: s.execute(IncrementFlag(key="kills", by=1)),
+        False,
+    ),
+    "time_of_day day": (TimeOfDayCondition(period="day"), lambda s: None, True),
+    "time_of_day night": (TimeOfDayCondition(period="night"), lambda s: None, False),
+}
+"""Each condition type as a row's `requires`: the condition, how to set the session up, and whether the row is present.
+
+A new session starts at 8 in the morning, so it's day."""
+
+
+class TestEachConditionType:
+    @pytest.mark.parametrize("name", CONDITION_CASES)
+    def test_the_row_is_present_exactly_when_its_condition_holds(self, name):
+        condition, setup, present = CONDITION_CASES[name]
+        session = GameSession.new(_party(), _adventure(_table(condition)), seed=OGRE_SEED)
+        assert session.execute(EnterDungeon(dungeon_id="site")).accepted
+        setup(session)
+
+        events, encountered = exploration.wandering_check(session)
+
+        assert encountered is present
+        assert events[0].encounter is present
+        assert events[0].absent_row == (None if present else "the ogre from the cellar")
+
+
+class TestWhereTheRowIsRolled:
+    def test_a_walk_rolls_the_conditioned_row(self):
+        for dead in (False, True):
+            session = _enter(_walk_adventure(_table()), OGRE_SEED)
+            if dead:
+                session.execute(SetFlag(key="ogre", value="dead"))
+            checks = []
+            for step in range(60):
+                result = session.execute(MoveParty(direction=Direction.EAST if step % 2 == 0 else Direction.WEST))
+                checks = [event for event in result.events if isinstance(event, WanderingCheckEvent)]
+                if checks:
+                    break
+            assert checks, "sixty steps passed no wandering check"
+            assert checks[0].absent_row == ("the ogre from the cellar" if dead else None)
+            assert session.mode == ("exploring" if dead else "encounter")
+
+    def test_a_hidden_rest_rolls_the_conditioned_row(self):
+        session = _enter(_walk_adventure(_table()), HIDDEN_OGRE_SEED)
+        session.execute(SetFlag(key="ogre", value="dead"))
+
+        result = session.execute(Rest(kind="turn", hidden=True))
+
+        check = next(event for event in result.events if isinstance(event, WanderingCheckEvent))
+        assert (check.chance, check.encounter, check.absent_row) == (5, False, "the ogre from the cellar")
+        assert session.mode == "exploring"
+
+
+class TestAnNpcPartyRow:
+    def _table(self):
+        entry = NpcPartyEncounterEntry(party_kind="basic")
+        return _one_row_table(entry, OGRE_GONE, count_fixed=2)
+
+    def test_a_present_row_fields_the_party(self):
+        session = _enter(_walk_adventure(self._table()), SEED)
+
+        events, encountered = exploration.wandering_check(session)
+
+        assert encountered
+        assert any(event.code == "encounter.npc_party.spawned" for event in events)
+        assert session.npcs
+
+    def test_an_absent_row_fields_nothing_and_draws_two(self):
+        session = _enter(_walk_adventure(self._table()), SEED)
+        session.execute(SetFlag(key="ogre", value="dead"))
+        stream = session.streams.get(WANDERING_STREAM)
+        twin = _twin(stream)
+        before = session.streams.export_states()
+
+        events, encountered = exploration.wandering_check(session)
+
+        assert not encountered
+        assert [event.code for event in events] == ["exploration.wandering.checked"]
+        assert events[0].absent_row == "the lone row"
+        assert not session.npcs and not session.monsters
+        twin.randbelow(6)
+        twin.randbelow(2)
+        assert stream.export_state() == twin.export_state()
+        after = session.streams.export_states()
+        assert {key for key in after if after[key] != before.get(key)} == {WANDERING_STREAM}
+
+
+class TestAnAbsentCheckAroundIt:
+    def test_it_clears_the_noise_flag(self):
+        session = _session(OGRE_SEED, ogre_dead=True)
+        session.noise_since_check = True
+
+        events, _ = exploration.wandering_check(session)
+
+        assert events[0].absent_row is not None
+        assert not session.noise_since_check
+
+    def test_it_doesnt_cut_a_long_rest_short(self):
+        entry = MonsterEncounterEntry(kind="monster", monster_ids=("ogre",))
+        session = _enter(_walk_adventure(_one_row_table(entry, OGRE_GONE)), SEED)
+        session.execute(SetFlag(key="ogre", value="dead"))
+        start = session.clock.rounds
+
+        result = session.execute(Rest(kind="night"))
+
+        assert result.accepted
+        checks = [event for event in result.events if isinstance(event, WanderingCheckEvent)]
+        assert len(checks) == 48
+        assert all(check.absent_row == "the lone row" and not check.encounter for check in checks)
+        assert session.clock.rounds - start == 48 * ROUNDS_PER_TURN
+        assert session.mode == "exploring"
+        assert not any(event.code == "exploration.rest.interrupted" for event in result.events)
+
+
+class TestDocuments:
+    def test_a_document_with_requires_null_loads(self):
+        document = _table().model_dump(mode="json")
+        document["rows"][0]["requires"] = None
+
+        spec = WanderingSpec.model_validate({"table": document})
+
+        assert spec.table.rows[0].requires is None
+
+    def test_a_plain_table_of_wandering_rows_keeps_each_condition(self):
+        rows = (_ogre_row(), _rat_row())
+        plain = EncounterTable(id="mixed", label="Mixed", min_level=1, max_level=1, dice="1d2", rows=rows)
+
+        spec = WanderingSpec(table=plain)
+
+        assert spec.table.rows[0].requires == OGRE_GONE
+        session = GameSession.new(_party(), _adventure(plain), seed=OGRE_SEED)
+        session.execute(EnterDungeon(dungeon_id="site"))
+        session.execute(SetFlag(key="ogre", value="dead"))
+        events, encountered = exploration.wandering_check(session)
+        assert not encountered
+        assert events[0].absent_row == "the ogre from the cellar"
+
+    def test_a_built_in_table_converts_with_the_documented_call(self):
+        built_in = load_encounter_tables().for_level(2)
+
+        table = WanderingTable.model_validate(built_in.model_dump(serialize_as_any=True))
+
+        assert isinstance(table, WanderingTable)
+        assert [row.name for row in table.rows] == [row.name for row in built_in.rows]
+        assert all(row.requires is None for row in table.rows)
+        assert WanderingSpec(table=table).table == table

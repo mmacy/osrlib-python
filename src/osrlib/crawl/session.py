@@ -2119,8 +2119,9 @@ class GameSession:
     def _condition_holds(self, condition: ConditionSpec) -> bool:
         """Evaluate an authored condition against this session, the hour included.
 
-        Every place the engine reads a condition, a gate, a trigger, a quest clause, and a keyed encounter's
-        `requires`, goes through here, so none can judge a time condition without the hour.
+        Every place the engine reads a condition, a gate, a trigger, a quest clause, a keyed encounter's
+        `requires`, and a wandering row's `requires`, goes through here, so none can judge a time condition without
+        the hour.
         """
         return condition_holds(
             condition, members=self.party.members, flags=self.flags, ledger=self.ledger, daytime=self.daytime

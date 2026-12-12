@@ -2003,11 +2003,16 @@ class WanderingTable(EncounterTable):
 
     It is an [`EncounterTable`][osrlib.core.tables.EncounterTable] whose rows are
     [`WanderingRow`][osrlib.crawl.dungeon.WanderingRow]s, so every rule of the core table holds: its dice, the
-    rows covering every total in order with no gap and no overlap, and each row's count. Use it, or a plain
-    [`EncounterTable`][osrlib.core.tables.EncounterTable], for
-    [`WanderingSpec.table`][osrlib.crawl.dungeon.WanderingSpec.table], which turns a plain table into this one.
-    Write a `WanderingTable` yourself when a row needs a
+    rows covering every total in order with no gap and no overlap, and each row's count. Use it for
+    [`WanderingSpec.table`][osrlib.crawl.dungeon.WanderingSpec.table], which also accepts a plain
+    [`EncounterTable`][osrlib.core.tables.EncounterTable] at runtime and converts it, though a type checker
+    asks for a `WanderingTable`. Write a `WanderingTable` yourself when a row needs a
     [`requires`][osrlib.crawl.dungeon.WanderingRow.requires] condition.
+
+    To use a table you already have, such as a built-in one, in a type-checked program, convert it with
+    `WanderingTable.model_validate(table.model_dump(serialize_as_any=True))`. The `serialize_as_any` flag keeps a
+    [`WanderingRow`][osrlib.crawl.dungeon.WanderingRow]'s `requires` when the table you convert is a plain
+    [`EncounterTable`][osrlib.core.tables.EncounterTable] that holds such rows.
 
     Raises:
         ContentValidationError: If `dice` is not a valid dice expression.
@@ -2046,6 +2051,20 @@ class WanderingTable(EncounterTable):
         )
         print(cellar.row_for_roll(6).name)
         # the ogre from the cellar
+        ```
+
+        Convert an existing table, here the built-in table for level 2, so that a type checker accepts it for
+        [`WanderingSpec.table`][osrlib.crawl.dungeon.WanderingSpec.table]:
+
+        ```python
+        from osrlib.crawl.dungeon import WanderingSpec, WanderingTable
+        from osrlib.data import load_encounter_tables
+
+        built_in = load_encounter_tables().for_level(2)
+        table = WanderingTable.model_validate(built_in.model_dump(serialize_as_any=True))
+        spec = WanderingSpec(table=table)
+        print(spec.table.id, len(spec.table.rows), spec.table.rows[0].requires)
+        # level_2 20 None
         ```
     """
 
@@ -2133,13 +2152,16 @@ class WanderingSpec(_Model):
     built-in tables from [`load_encounter_tables`][osrlib.data.load_encounter_tables], and
     [`stock_area`][osrlib.crawl.stocking.stock_area] can roll on it too.
 
-    Pass a plain [`EncounterTable`][osrlib.core.tables.EncounterTable] or a
-    [`WanderingTable`][osrlib.crawl.dungeon.WanderingTable]. A plain table is stored as a `WanderingTable` whose
-    rows have no condition, so a document with no `requires` keys loads as it always has, and the field always
-    reads as a `WanderingTable`, which is an `EncounterTable`. Use a `WanderingTable` of
-    [`WanderingRow`][osrlib.crawl.dungeon.WanderingRow]s when a row should depend on the adventure's state. A
-    row whose [`requires`][osrlib.crawl.dungeon.WanderingRow.requires] doesn't hold when it comes up gives a
-    check that finds nothing, and the check doesn't roll again.
+    Pass a [`WanderingTable`][osrlib.crawl.dungeon.WanderingTable]. At runtime the field also accepts a plain
+    [`EncounterTable`][osrlib.core.tables.EncounterTable], such as one from
+    [`load_encounter_tables`][osrlib.data.load_encounter_tables], and converts it: a plain row gets no condition, and
+    a [`WanderingRow`][osrlib.crawl.dungeon.WanderingRow] in the table keeps its `requires`. A type checker asks for
+    a `WanderingTable`, so a type-checked caller builds one or converts a table as the example on
+    [`WanderingTable`][osrlib.crawl.dungeon.WanderingTable] shows. A document with no `requires` keys loads
+    with no conditions, and the field always reads as a `WanderingTable`, which is an `EncounterTable`. Give a row a
+    `requires` condition when it should depend on the adventure's state. A row whose
+    [`requires`][osrlib.crawl.dungeon.WanderingRow.requires] doesn't hold when it comes up gives a check that finds
+    nothing, and the check doesn't roll again.
 
     The built-in tables are rolled on a d20, but your table can use other dice whose highest total is
     100 or less, in any die size that osrlib's dice expressions accept. Set its
@@ -2163,7 +2185,7 @@ class WanderingSpec(_Model):
     @classmethod
     def _plain_table_becomes_wandering_table(cls, value: Any) -> Any:
         if isinstance(value, EncounterTable) and not isinstance(value, WanderingTable):
-            return value.model_dump()
+            return value.model_dump(serialize_as_any=True)
         return value
 
 
