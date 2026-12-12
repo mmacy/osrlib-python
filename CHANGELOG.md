@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - An area's, a feature's, and the town's description can change with the adventure's state: [`description_when`][osrlib.crawl.dungeon.AreaSpec.description_when] lists [`DescriptionVariant`][osrlib.crawl.dungeon.DescriptionVariant]s, each a condition and a text, and the player view shows the first one that holds. A treasure cache can also set [`description_emptied`][osrlib.crawl.dungeon.FeatureSpec.description_emptied], which the view shows once the party has emptied it ([#806](https://github.com/mmacy/osrlib-python/pull/806)).
+- An adventure's triggers and quest clauses can react to a meeting with monsters through the new [`EncounterStartedPattern`][osrlib.crawl.triggers.EncounterStartedPattern], [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern], [`StanceChangedPattern`][osrlib.crawl.triggers.StanceChangedPattern], and [`EncounterEndedPattern`][osrlib.crawl.triggers.EncounterEndedPattern], and `Parley` emits the new [`ParleyAnsweredEvent`][osrlib.crawl.events.ParleyAnsweredEvent] for every reaction it rolls, so a friendly answer can end an encounter with no referee. Players see each group's description in [`EncounterGroupView.intro`][osrlib.crawl.views.EncounterGroupView.intro] and `EncounterStartedEvent.group_intros` ([#809](https://github.com/mmacy/osrlib-python/pull/809)).
 
 ## [2.28.0] - 2026-12-11
 
