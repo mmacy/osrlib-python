@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.28.0] - 2026-12-11
+
 ### Changed
 
 - In a session's events, a [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent] about a party member now has player visibility, because the player view states each member's hit points, so [`player_copy`][osrlib.crawl.events.player_copy] returns it and a player's messages gain its line, such as `character-0001 is at 3/8 hit points.`, after each change to a member's hit points. The events about monsters and NPC adventurers stay with the referee, as does every such event that comes straight from a rules function ([#788](https://github.com/mmacy/osrlib-python/pull/788)).
@@ -1324,7 +1326,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.27.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.28.0...HEAD
+[2.28.0]: https://github.com/mmacy/osrlib-python/compare/v2.27.0...v2.28.0
 [2.27.0]: https://github.com/mmacy/osrlib-python/compare/v2.26.0...v2.27.0
 [2.26.0]: https://github.com/mmacy/osrlib-python/compare/v2.25.0...v2.26.0
 [2.25.0]: https://github.com/mmacy/osrlib-python/compare/v2.24.0...v2.25.0
