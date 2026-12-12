@@ -36,6 +36,7 @@ from osrlib.crawl.commands import (
 )
 from osrlib.crawl.dungeon import (
     AreaSpec,
+    DescriptionVariant,
     Direction,
     DoorSpec,
     DungeonSpec,
@@ -646,3 +647,16 @@ def test_an_authored_valuable_id_names_the_valuable_and_not_an_item_with_that_id
     loaded = load_game(json.loads(json.dumps(save_game(session))))
     assert loaded.valuable_ids == frozenset({"idol"}), "a loaded save rebuilds the ids from its adventure"
     assert not _holds(loaded, "idol")
+
+
+def test_a_description_variant_can_name_a_valuable():
+    """A variant's `has_item` condition accepts the id, and the town reads differently while the party has the idol."""
+    adventure = _shrine()
+    variant = DescriptionVariant(condition=HasItemCondition(item_id=IDOL), text="The collector watches you closely.")
+    adventure = adventure.model_copy(
+        update={"town": adventure.town.model_copy(update={"description_when": (variant,)})}
+    )
+    validate_adventure(adventure, load_monsters(), load_equipment())
+    session = _played(adventure)
+    _take_altar(session)
+    assert _holds(session)
