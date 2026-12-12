@@ -55,6 +55,7 @@ from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.triggers import TownEnteredPattern
 from osrlib.crawl.views import EdgeView, EncounterGroupView, MapFeatureView, PlayerView
+from test_tactical_properties import segment_squares
 
 # "character-0005" is the id the first member an `AddMember` adds gets, so the fuzz can
 # address a member who joined during play.
@@ -1498,8 +1499,8 @@ def check_tactical_view(session: GameSession) -> None:
         assert (tactical["width"], tactical["height"]) == (grid.battlefield.width, grid.battlefield.height)
         assert tuple(tactical["origin"]) == grid.battlefield.origin
     else:
-        # A derived battlefield gives no size and shows only squares of cells in the party's map memory, and the
-        # squares of the combatants it lists.
+        # A derived battlefield gives no size and shows only squares of cells in the party's map memory, the squares
+        # of the combatants and the bodies it lists, and the squares along the open lines of sight to them.
         assert tactical["width"] is None and tactical["height"] is None and tactical["origin"] is None
         location = session.dungeon_state.location
         key = f"{location.dungeon_id}:{location.level_number}"
@@ -1509,12 +1510,81 @@ def check_tactical_view(session: GameSession) -> None:
             for cell in source.get(key, ())
         }
         shown = {tuple(combatant["square"]) for combatant in (*tactical["combatants"], *tactical["bodies"])}
-        for square in map(tuple, tactical["seen"]):
+        squares = {tuple(square) for square in tactical["seen"]}
+        lines = sight_line_squares(session, tactical)
+        # Every square of an open line from a member to a listed monster or a body is seen (#783).
+        assert lines <= squares
+        for square in squares:
             # Squares are numbered on the level, two to a cell.
             assert grid.field.cell_of(square) == (square[0] // 2, square[1] // 2)
-            assert grid.field.cell_of(square) in memory or square in shown
-        squares = {tuple(square) for square in tactical["seen"]}
+            assert grid.field.cell_of(square) in memory or square in shown or square in lines
         assert {tuple(square) for square in tactical["blocked"]} <= squares
+        check_shown_edges(grid.battlefield, squares, tactical)
+
+
+def sight_line_squares(session: GameSession, tactical: dict) -> set[tuple[int, int]]:
+    """The squares along the open lines of sight from the members who can see to the view's monsters and bodies.
+
+    The members are the living ones on the field who aren't blind. A line's squares are the ones the segment between
+    the two squares' centres passes through.
+    """
+    from osrlib.core import tactical as kernel
+
+    battlefield = session.battle.grid.battlefield
+    members = {member.id: member for member in session.party.living_members()}
+    eyes = [
+        tuple(combatant["square"])
+        for combatant in tactical["combatants"]
+        if combatant["id"] in members
+        and not any(held.condition is Condition.BLIND for held in members[combatant["id"]].conditions)
+    ]
+    targets = [tuple(combatant["square"]) for combatant in tactical["combatants"] if combatant["group_id"] is not None]
+    targets += [tuple(body["square"]) for body in tactical["bodies"]]
+    squares: set[tuple[int, int]] = set()
+    for here in eyes:
+        for there in targets:
+            if kernel.has_line_of_sight(battlefield, here, there):
+                squares.update(segment_squares(here, there))
+    return squares
+
+
+def check_shown_edges(battlefield, squares: set[tuple[int, int]], tactical: dict) -> None:
+    """The walls and exits of a derived battlefield's view are the ones beside seen squares, in canonical keys.
+
+    Every key names the north or west side of a square. A wall is one of the battlefield's beside a seen square, or
+    the side of a seen open square where the ground ends: the square past it is off the battlefield or a blocked
+    square the party hasn't seen, and the edge is no exit (#784). Every such side is listed, as a wall or as an exit.
+    """
+    from osrlib.core import tactical as kernel
+
+    def sides(key: str) -> tuple[tuple[int, int], tuple[int, int]]:
+        place, side = key.split(":")
+        x, y = (int(part) for part in place.split(","))
+        assert side in ("north", "west"), key
+        return ((x, y - 1), (x, y)) if side == "north" else ((x - 1, y), (x, y))
+
+    blocked = set(battlefield.blocked)
+    walls, exits = tactical["walls"], tactical["exits"]
+
+    def ends_at(square: tuple[int, int], beyond: tuple[int, int]) -> bool:
+        if square not in squares or square in blocked:
+            return False
+        return not battlefield.in_bounds(beyond) or (beyond in blocked and beyond not in squares)
+
+    for keys in (walls, exits):
+        assert len(keys) == len(set(keys))
+        assert all(any(square in squares for square in sides(key)) for key in keys)
+    assert set(exits) == {key for key in battlefield.exits if any(square in squares for square in sides(key))}
+    for key in walls:
+        a, b = sides(key)
+        assert key in battlefield.walls or (key not in battlefield.exits and (ends_at(a, b) or ends_at(b, a))), key
+    assert {key for key in battlefield.walls if any(square in squares for square in sides(key))} <= set(walls)
+    for square in squares:
+        for side in (kernel.Facing.NORTH, kernel.Facing.EAST, kernel.Facing.SOUTH, kernel.Facing.WEST):
+            dx, dy = side.vector
+            if ends_at(square, (square[0] + dx, square[1] + dy)):
+                key = kernel.edge_key(square, side)
+                assert key in walls or key in exits, (square, side.value)
 
 
 @settings(max_examples=30, deadline=None, suppress_health_check=[HealthCheck.too_slow])

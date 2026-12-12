@@ -84,7 +84,7 @@ _MEMO: ContextVar[dict | None] = ContextVar("_tactical_memo", default=None)
 
 @contextmanager
 def _memoized() -> Iterator[None]:
-    """Keep the answers of `_present`, `_members_seeing`, and `_seen_monsters` for the length of the block.
+    """Keep the answers of `_present`, `_members_seeing`, `_seen_monsters`, `_seen_squares`, and the shown walls.
 
     A preview reads the session and changes nothing, so within one preview call each of those answers stays the same,
     and the checks it runs a few hundred times can share them. Nothing outside a preview uses the memo, because a
@@ -474,12 +474,19 @@ def _naming(session, combatant_id: str) -> dict:
 
 
 def _seen_squares(session, grid: TacticalBattle) -> frozenset[Square] | None:
-    """The squares of a derived battlefield the party has seen, or `None` for a supplied one, where it sees them all.
+    """The squares of a derived battlefield the party sees, or `None` for a supplied one, where it sees them all.
 
     They're the squares of cells in the party's map memory, the cells it has walked into or its light has shown it,
-    and the squares of the members, of the monsters the party sees (see `_seen_monsters`), and of the bodies on the
-    field (see `_tactical_monsters._bodies`).
+    the squares of the members, of the monsters the party sees (see `_seen_monsters`), and of the bodies on the field
+    (see `_tactical_monsters._bodies`), and the squares along each open line of sight from a member to one of those
+    monsters or bodies (see `_sight_line_squares`). The view, the previews, and every check that asks whether ground
+    is seen read this one answer.
     """
+    return _memo("squares", session, grid, None, lambda: _seen_squares_now(session, grid))  # type: ignore[return-value]
+
+
+def _seen_squares_now(session, grid: TacticalBattle) -> frozenset[Square] | None:
+    """`_seen_squares`'s answer, worked out from the session."""
     field = grid.field
     if field is None:
         return None
@@ -498,7 +505,130 @@ def _seen_squares(session, grid: TacticalBattle) -> frozenset[Square] | None:
     shown = set(_members_by_id(session)) | set(_seen_monsters(session, grid))
     squares.update(where.square for combatant_id, where in grid.positions.items() if combatant_id in shown)
     squares.update(_bodies(session, grid).values())
+    squares.update(_sight_line_squares(session, grid))
     return frozenset(squares)
+
+
+def _sight_line_squares(session, grid: TacticalBattle) -> set[Square]:
+    """The squares along each open line of sight from a member to a monster the party sees or a body on the field.
+
+    The members are the ones `_members_seeing` counts: on the field, living, and not blind. The squares of a line are
+    the ones the kernel's `sight_line` walks from the member's square to the target's, so they're exactly the ground
+    the line-of-sight test found open, and a line the test refuses gives none. They show the players nothing the
+    monster's or the body's place on the field doesn't: the way between is open. The squares are worked out from
+    where the combatants stand now and never join the party's map memory, so a line's squares go dark again when a
+    wall, a closed door, or a move closes it, unless something else shows them.
+    """
+    from osrlib.crawl._tactical_monsters import _bodies
+
+    present = _present(session, grid)
+    eyes = [
+        present[member.id]
+        for member in session.party.living_members()
+        if member.id in present and not has_condition(member, Condition.BLIND)
+    ]
+    targets = {present[monster_id] for monster_id in _seen_monsters(session, grid)}
+    targets.update(_bodies(session, grid).values())
+    squares: set[Square] = set()
+    for here in eyes:
+        for there in targets:
+            squares.update(_kernel.sight_line(grid.battlefield, here, there) or ())
+    return squares
+
+
+def _edge_squares(key: str) -> tuple[Square, Square]:
+    """The two squares a battlefield's edge key lies between: the one to its north or west, then the one it names."""
+    match = _EDGE.fullmatch(key)
+    assert match is not None, key
+    x, y = int(match[1]), int(match[2])
+    return ((x, y - 1) if match[3] == "north" else (x - 1, y)), (x, y)
+
+
+def _edge_between(a: Square, b: Square) -> str:
+    """The key of the edge between two squares that share a side, spelled as the kernel's `edge_key` spells it.
+
+    `edge_key` refuses a square with a negative coordinate, and a path the check of a move reads may hold one. For
+    two squares off the level's north or west this gives a key with a negative number, which no battlefield holds.
+    """
+    if a[0] != b[0]:
+        return f"{max(a[0], b[0])},{a[1]}:west"
+    return f"{a[0]},{max(a[1], b[1])}:north"
+
+
+def _edge_order(key: str) -> tuple[int, int, str]:
+    """Where an edge key sorts in a battlefield's order: by `y`, then `x`, with `north` before `west`."""
+    _, (x, y) = _edge_squares(key)
+    return y, x, key.rpartition(":")[2]
+
+
+def _shown_exits(session, grid: TacticalBattle) -> tuple[str, ...]:
+    """The exits the player view lists, `TacticalView.exits`: the battlefield's exits beside a square the party sees."""
+    squares = _seen_squares(session, grid)
+    exits = grid.battlefield.exits
+    if squares is None:
+        return tuple(exits)
+    return tuple(key for key in exits if any(square in squares for square in _edge_squares(key)))
+
+
+def _shown_walls(session, grid: TacticalBattle) -> tuple[str, ...]:
+    """The walls the player view lists, `TacticalView.walls`, in the battlefield's order.
+
+    On a supplied battlefield they're the battlefield's walls. On a derived one they're the battlefield's walls beside
+    a square the party sees, and each side of a seen square a combatant can stand on where the ground ends: the
+    square on the other side is off the battlefield or is a blocked square the party hasn't seen, and the edge isn't
+    one of the battlefield's exits. `derive_field` records neither kind of edge as a wall, since the boundary and a
+    blocked square stop a move without one, so without them the view would show solid rock and floor the party hasn't
+    seen alike. On the level such an edge is a wall, a closed door, or a passage's side, because the field's flood
+    stops at open floor only where it leaves an exit. A blocked square the party has seen gets no walls of its own,
+    since it's a cell off the field and nothing says what lies past it.
+
+    The keys are `edge_key`'s, each once. The view and the check of a move (see `_barring_walls`) both read this
+    list, so a move is never refused for a wall the players aren't shown, nor accepted across one they are.
+    """
+    return _memo("walls", session, grid, None, lambda: _shown_walls_now(session, grid))  # type: ignore[return-value]
+
+
+def _shown_walls_now(session, grid: TacticalBattle) -> tuple[str, ...]:
+    """`_shown_walls`'s answer, worked out from the session."""
+    battlefield = grid.battlefield
+    squares = _seen_squares(session, grid)
+    if squares is None:
+        return tuple(battlefield.walls)
+    blocked = set(battlefield.blocked)
+    exits = set(battlefield.exits)
+    walls = {key for key in battlefield.walls if any(square in squares for square in _edge_squares(key))}
+    for square in squares:
+        if square in blocked:
+            continue
+        for side in (Facing.NORTH, Facing.EAST, Facing.SOUTH, Facing.WEST):
+            dx, dy = side.vector
+            beyond = (square[0] + dx, square[1] + dy)
+            if not battlefield.in_bounds(beyond) or (beyond in blocked and beyond not in squares):
+                key = _kernel.edge_key(square, side)
+                if key not in exits:
+                    walls.add(key)
+    return tuple(sorted(walls, key=_edge_order))
+
+
+def _barring_walls(session, grid: TacticalBattle) -> frozenset[str]:
+    """The sides the player view lists as walls and not as exits, which the check of a move lets no step cross.
+
+    A side the view lists in both `walls` and `exits` is an exit inside the battlefield, and it's left out, so a step
+    across it is judged as a step across any exit is. `_tactical_turns._shown_problem` applies the rule.
+    """
+    return _memo(  # type: ignore[return-value]
+        "barring",
+        session,
+        grid,
+        None,
+        lambda: frozenset(_shown_walls(session, grid)) - frozenset(_shown_exits(session, grid)),
+    )
+
+
+def _shown_blocked(session, grid: TacticalBattle) -> tuple[Square, ...]:
+    """The blocked squares the player view lists, `TacticalView.blocked`: the battlefield's that the party sees."""
+    squares = _seen_squares(session, grid)
+    return tuple(square for square in grid.battlefield.blocked if squares is None or square in squares)
 
 
 def _remember(session, grid: TacticalBattle, squares: Iterable[Square]) -> None:

@@ -4891,19 +4891,23 @@ class MoveCombatant(Command):
       its square, the member stops on the last square before it where nobody stands, spends the movement up to
       there, and crosses no exit, and a [`CombatantBlockedEvent`][osrlib.crawl.events.CombatantBlockedEvent] says
       so. No rejection names a creature the party can't see.
-    - On a battlefield derived from the dungeon map, the session checks the terrain of a path only up to its first
-      step into ground the party hasn't seen: a square the party hasn't seen, or, for a diagonal step, an unseen
-      square the step passes between. From that step on, the check reads no terrain, shown or not, so a refusal
-      never reveals ground the player view doesn't show. The session still refuses a step that isn't to a
-      neighbouring square, a step onto the square of an enemy the party sees, a path that goes on past a square
-      next to such an enemy, and a path that ends on an ally's square. A square there counts as next to an enemy
-      whatever walls stand between them. The member walks until the terrain refuses a step: the field ends, the
-      square is solid, a wall stands in the way, or the step would cut a corner. The member then stops on the
-      square before it, spends the movement up to there and the cost of the refused step, and crosses no exit, and
-      a [`CombatantBlockedEvent`][osrlib.crawl.events.CombatantBlockedEvent] gives the square, the problem, and
-      the cost of the refused step. The path's cost was checked against the member's budget, so the member can
-      always pay for the refused step. On a
-      battlefield the referee supplied, the party sees every square, so the session checks the whole path.
+    - On a battlefield derived from the dungeon map, a refusal never depends on ground the player view doesn't
+      show. The session checks the terrain itself only up to the path's first step into ground the party hasn't
+      seen: a square the party hasn't seen, or, for a diagonal step, an unseen square the step passes between.
+      From that step on, the check reads only what [`TacticalView`][osrlib.crawl.views.TacticalView] lists. It
+      refuses a straight step across a side in `walls` that isn't in `exits`, with the problem `wall` whatever
+      lies past the wall: rock, the end of the battlefield, or floor the party hasn't seen. It refuses a step into
+      a square in `blocked` with `blocked`, and a diagonal step past a square in `blocked` or past the end of such
+      a wall with `cut_corner`. The session still refuses a step that isn't to a neighbouring square, a step onto
+      the square of an enemy the party sees, a path that goes on past a square next to such an enemy, and a path
+      that ends on an ally's square. A square there counts as next to an enemy whatever walls stand between them.
+      Any other step into ground the party hasn't seen is accepted, and the member walks until the terrain refuses
+      a step: the field ends, the square is solid, a wall stands in the way, or the step would cut a corner. The
+      member then stops on the square before it, spends the movement up to there and the cost of the refused step,
+      and crosses no exit, and a [`CombatantBlockedEvent`][osrlib.crawl.events.CombatantBlockedEvent] gives the
+      square, the problem, and the cost of the refused step. The path's cost was checked against the member's
+      budget, so the member can always pay for the refused step. On a battlefield the referee supplied, the party
+      sees every square, so the session checks the whole path.
     - The member ends the move facing the way of their last step.
     - On a battlefield derived from the dungeon map, each square lies in one of the map's 10-foot cells, and a
       member who steps into a cell meets what lies on it, as when the party walks into it: a burning-oil pool deals

@@ -37,12 +37,14 @@ class TestScriptedBattle:
     def test_the_map_is_drawn_with_its_legend(self):
         out = run_battle("--script", str(SCRIPTS / "battle.txt")).stdout
         lines = out.splitlines()
-        # The header numbers the columns, and the rows show the corridor, the open door, and the members.
+        # The header numbers the columns, and the rows show the corridor between its end walls, the open door, and
+        # the members. The squares the party hasn't seen are blank.
         assert "    -1  0  1  2  3  4  5  6  7  8  9 10 11 12 13 14" in lines
-        assert "  4  #  .  .  .  .  .  . '.  1  .  .  .  .  .  .  #" in lines
-        # The closed north door and the partition wall lie on rows of edges.
-        assert "                                      ++ ++" in lines
-        assert "                                      -- --" in lines
+        assert "  4    |.  .  .  .  .  . '.  1  .  .  .  .  .  . |" in lines
+        # The closed door in the room's north wall, and the partition wall beside the corridor's south wall, lie on
+        # rows of edges.
+        assert "                          -- -- -- -- ++ ++ -- --" in lines
+        assert "        -- -- -- -- -- --             -- --" in lines
         assert "  1 Brakka, fighter, 9/9 hp (character-0001) at 7,4 facing E" in lines
         assert "  a goblin (monster-0001) at 12,2 facing W" in lines
         assert any(line.startswith("  % body of d kobold (monster-0004)") for line in lines)

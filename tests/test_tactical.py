@@ -32,6 +32,7 @@ from osrlib.core.tactical import (
     nearest,
     reachable,
     shortest_path,
+    sight_line,
     visible_squares,
 )
 
@@ -582,6 +583,68 @@ class TestLineOfSight:
     def test_refuses_a_square_off_the_map(self):
         with pytest.raises(ValueError):
             has_line_of_sight(open_field(3, 3), (0, 0), (0, 3))
+
+
+class TestSightLine:
+    """The squares a line of sight crosses, which `has_line_of_sight` judges by the same walk."""
+
+    def test_the_squares_in_order_with_both_ends(self):
+        field = open_field(6, 4)
+        assert sight_line(field, (0, 0), (4, 0)) == ((0, 0), (1, 0), (2, 0), (3, 0), (4, 0))
+        assert sight_line(field, (1, 3), (1, 1)) == ((1, 3), (1, 2), (1, 1))
+        # From (0, 0) to (4, 1) the line crosses the side between (2, 0) and (2, 1) at its middle.
+        assert sight_line(field, (0, 0), (4, 1)) == ((0, 0), (1, 0), (2, 0), (2, 1), (3, 1), (4, 1))
+        assert sight_line(field, (4, 1), (0, 0)) == ((4, 1), (3, 1), (2, 1), (2, 0), (1, 0), (0, 0))
+
+    def test_a_square_s_line_to_itself_is_the_square(self):
+        assert sight_line(open_field(3, 3), (1, 2), (1, 2)) == ((1, 2),)
+
+    def test_a_line_through_a_corner_steps_diagonally(self):
+        # The line from (0, 0) to (2, 2) passes exactly through two corners, and (1, 0), (0, 1), (2, 1), and (1, 2)
+        # aren't on it, though each has to be open for the line to pass.
+        assert sight_line(open_field(3, 3), (0, 0), (2, 2)) == ((0, 0), (1, 1), (2, 2))
+        for pillar in [(1, 0), (0, 1), (2, 1), (1, 2)]:
+            assert sight_line(Battlefield(width=3, height=3, blocked=(pillar,)), (0, 0), (2, 2)) is None
+
+    def test_none_when_a_wall_or_a_blocked_square_stops_the_line(self):
+        field = Battlefield(width=6, height=3, blocked=((2, 1),), walls=("4,0:west",))
+        assert sight_line(field, (0, 1), (5, 1)) is None
+        assert sight_line(field, (0, 0), (5, 0)) is None
+        assert sight_line(field, (0, 2), (5, 2)) == tuple((x, 2) for x in range(6))
+
+    def test_none_from_or_to_a_blocked_square(self):
+        field = Battlefield(width=3, height=3, blocked=((1, 1),))
+        assert sight_line(field, (1, 1), (1, 1)) is None
+        assert sight_line(field, (0, 1), (1, 1)) is None
+        assert sight_line(field, (1, 1), (0, 1)) is None
+
+    def test_a_line_exists_exactly_when_the_squares_see_each_other(self):
+        field = Battlefield(width=7, height=5, blocked=((3, 2),), walls=("5,1:west", "2,3:north"))
+        squares = [(x, y) for y in range(5) for x in range(7)]
+        for a in [(0, 0), (1, 4), (6, 0), (6, 4), (3, 2)]:
+            for b in squares:
+                line = sight_line(field, a, b)
+                assert (line is not None) == has_line_of_sight(field, a, b)
+                if line is not None:
+                    assert (line[0], line[-1]) == (a, b)
+                    assert sight_line(field, b, a) == line[::-1]
+
+    def test_the_squares_are_on_the_map_s_own_numbering(self):
+        field = Battlefield(width=4, height=2, origin=(10, 20))
+        assert sight_line(field, (10, 20), (13, 20)) == ((10, 20), (11, 20), (12, 20), (13, 20))
+
+    def test_refusals(self):
+        field = open_field(3, 3)
+        with pytest.raises(ValueError, match="off the"):
+            sight_line(field, (0, 0), (0, 3))
+        with pytest.raises(ValueError, match="off the"):
+            sight_line(field, (-1, 0), (0, 0))
+        with pytest.raises(ValueError, match="Battlefield"):
+            sight_line(None, (0, 0), (1, 1))
+        with pytest.raises(ValueError):
+            sight_line(field, "0,0", (1, 1))
+        with pytest.raises(ValueError):
+            sight_line(field, (0, 0), (1.5, 1))
 
 
 class TestVisibleSquares:

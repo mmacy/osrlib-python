@@ -26,8 +26,10 @@ from osrlib.core.tactical import Battlefield, Facing, MoveProblem, Square
 from osrlib.core.validation import Rejection
 from osrlib.crawl._tactical_battle import (
     _able,
+    _barring_walls,
     _budget,
     _declared_move,
+    _edge_between,
     _engaged_with,
     _enter_waiting,
     _flee,
@@ -43,6 +45,7 @@ from osrlib.crawl._tactical_battle import (
     _remember,
     _seen_monsters,
     _seen_squares,
+    _shown_blocked,
     _side_sees,
     _sides,
     _stopping_squares,
@@ -543,8 +546,9 @@ def _move_rejections(session, grid: TacticalBattle, command: MoveCombatant) -> l
     stopping = _stopping_squares(session, grid, enemies, holding)
     blocking = frozenset(enemies.values())
     pass_through = frozenset(allies.values())
-    # From the path's first step into ground the party hasn't seen, nothing reads the terrain (issue #761): a square
-    # there stops the move when it's within a square of an enemy that `_stopping_squares` counts, walls or not.
+    # From the path's first step into ground the party hasn't seen, the check reads no terrain but what the player
+    # view shows (issues #761 and #784): a square there stops the move when it's within a square of an enemy that
+    # `_stopping_squares` counts, walls or not, and `_shown_problem` refuses a step the view alone rules out.
     seen = _seen_squares(session, grid)
     known = _known_length(path, seen)
     stoppers = [square for enemy, square in enemies.items() if enemy not in holding and _able(session, enemy)]
@@ -554,7 +558,8 @@ def _move_rejections(session, grid: TacticalBattle, command: MoveCombatant) -> l
     )
     step, problem = check.step, check.problem
     if known < len(path) and (check.allowed or problem is MoveProblem.CANNOT_STOP):
-        step, problem = _unknown_problem(path, known, halts, blocking, pass_through)
+        shown = (frozenset(_shown_blocked(session, grid)), _barring_walls(session, grid))
+        step, problem = _unknown_problem(path, known, halts, blocking, pass_through, shown)
     leaving = command.exit is not None
     if problem is not None and not (leaving and problem is MoveProblem.CANNOT_STOP):
         return [_step_refusal(member_id, step, problem)]
@@ -623,11 +628,17 @@ def _beside(square: Square, others: list[Square]) -> bool:
 
 
 def _unknown_problem(
-    path: list[Square], known: int, halts: list[bool], blocking: frozenset[Square], pass_through: frozenset[Square]
+    path: list[Square],
+    known: int,
+    halts: list[bool],
+    blocking: frozenset[Square],
+    pass_through: frozenset[Square],
+    shown: tuple[frozenset[Square], frozenset[str]],
 ) -> tuple[int | None, MoveProblem | None]:
-    """The first problem of the path's steps from position `known` on that reads no terrain, as `check_path` orders it.
+    """The first problem of the path's steps from position `known` on, which read no unseen terrain.
 
-    The checks are `check_path`'s other than the terrain's: `halts[i]` says whether the move ends on `path[i]`.
+    The checks are `check_path`'s, in its order, with `_shown_problem` in place of the terrain's: `halts[i]` says
+    whether the move ends on `path[i]`, and `shown` is the blocked squares and the walls the player view shows.
     """
     for index in range(known, len(path)):
         here, there = path[index - 1], path[index]
@@ -635,11 +646,42 @@ def _unknown_problem(
             return index, MoveProblem.STOPPED
         if max(abs(there[0] - here[0]), abs(there[1] - here[1])) != 1:
             return index, MoveProblem.NOT_A_STEP
+        problem = _shown_problem(here, there, *shown)
+        if problem is not None:
+            return index, problem
         if there in blocking:
             return index, MoveProblem.OCCUPIED
     if path[-1] in pass_through:
         return len(path) - 1, MoveProblem.CANNOT_STOP
     return None, None
+
+
+def _shown_problem(
+    here: Square, there: Square, blocked: frozenset[Square], walls: frozenset[str]
+) -> MoveProblem | None:
+    """The problem the player view alone proves for a step to a neighbouring square, or `None` when it proves none.
+
+    `blocked` is the blocked squares the view lists, and `walls` the sides it lists as walls and not as exits (see
+    `_barring_walls`). The view shows the players each of these, so refusing the step tells them nothing, and a
+    refusal here never depends on ground the view doesn't show:
+
+    - A step into a listed blocked square is `BLOCKED`.
+    - A straight step across a listed wall is `WALL`, whatever lies past the wall: rock, the end of the battlefield,
+      or floor the party hasn't seen.
+    - A diagonal step is `CUT_CORNER` when one of the two squares it passes between is a listed blocked square, or
+      when one of the four sides that meet at the corner it passes through is a listed wall.
+
+    The kernel refuses every such step whatever the unseen terrain is. It may give the step another problem, such as
+    `BLOCKED` for rock past a wall, which the view doesn't show and this doesn't read.
+    """
+    if there in blocked:
+        return MoveProblem.BLOCKED
+    if here[0] == there[0] or here[1] == there[1]:
+        return MoveProblem.WALL if _edge_between(here, there) in walls else None
+    for corner in ((there[0], here[1]), (here[0], there[1])):
+        if corner in blocked or _edge_between(here, corner) in walls or _edge_between(corner, there) in walls:
+            return MoveProblem.CUT_CORNER
+    return None
 
 
 def _squares(path) -> list[Square]:

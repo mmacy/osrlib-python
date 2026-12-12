@@ -4238,7 +4238,8 @@ class CombatantBlockedEvent(Event):
     steps onto the square of a creature the mover's side can't see, such as an invisible monster. Emitted by
     `MoveCombatant` too when a member's path, on a battlefield built from the dungeon map, crosses ground the party
     hasn't seen and the terrain there refuses a step: the field ends, the square is solid, a wall stands in the way,
-    or a diagonal step would cut a corner. `problem` identifies which.
+    or a diagonal step would cut a corner. `problem` identifies which. A step the player view alone rules out, such
+    as one across a wall it lists, never gets this event, because `MoveCombatant` refuses the path.
 
     The mover stops on the square before the one it couldn't enter, spends the movement up to there, and doesn't
     cross any exit the move named. A step the terrain refuses costs its movement as well, in `cost`. The
