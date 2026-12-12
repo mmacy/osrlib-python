@@ -1889,7 +1889,7 @@ class TacticalCombatantView(_Model):
 
     Listed in [`TacticalView.combatants`][osrlib.crawl.views.TacticalView.combatants] for every living party member on
     the grid and every living monster on the grid that is not invisible (whether lit or unlit). Look up character names
-    and hit points on [`PlayerView.members`][osrlib.crawl.views.PlayerView.members] (monster hit points are never
+    and hit points on [`PlayerView.party`][osrlib.crawl.views.PlayerView.party] (monster hit points are never
     exposed). Frozen.
 
     Examples:
