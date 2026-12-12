@@ -81,7 +81,7 @@ Use [`SetFlag`][osrlib.crawl.commands.SetFlag] to store a `str`, `int`, or `bool
 session.execute(SetFlag(key="crypt.lever_pulled", value=True))
 ```
 
-`SetFlag` is legal in every `SessionMode`, updates `session.flags`, and emits [`FlagSetEvent`][osrlib.crawl.events.FlagSetEvent]. Flags persist in saves and rebuild during replays, but remain hidden from [`PlayerView`][osrlib.crawl.views.PlayerView] (see [Views and visibility](views-and-visibility.md)). Read flag values from `session.flags` directly or from `session.view(Visibility.REFEREE).flags`.
+`SetFlag` is legal in every `SessionMode`, updates `session.flags`, and emits [`FlagSetEvent`][osrlib.crawl.events.FlagSetEvent]. Each write by `SetFlag` or `IncrementFlag` also records the clock's round in [`GameSession.flag_rounds`][osrlib.crawl.session.GameSession.flag_rounds] and restarts any [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] count from that flag, even a write of the value the flag already holds. Flags persist in saves and rebuild during replays, but remain hidden from [`PlayerView`][osrlib.crawl.views.PlayerView] (see [Views and visibility](views-and-visibility.md)). Read flag values from `session.flags` directly or from `session.view(Visibility.REFEREE).flags`.
 
 ## Lifecycle commands: fired-marks, the journal, and notes
 

@@ -226,13 +226,16 @@ def _matches_dawn_dusk(pattern: DawnDuskPattern, event: Event) -> bool:
 
 
 def _matches_time_elapsed(pattern: TimeElapsedPattern, event: Event) -> bool:
-    """The clock reached the mark of that count: that many turns after the start of play or after that flag's write.
+    """The clock reached a mark of that count: the first, or any when the pattern repeats.
 
-    The event carries the count it ends, so the match reads neither the clock nor the flag's round, which a later
-    command in the batch may already have moved.
+    The event carries the count and the mark it ends, so the match reads neither the clock nor the flag's round, which
+    a later command in the batch may already have moved.
     """
     return (
-        isinstance(event, TimeElapsedEvent) and event.turns == pattern.turns and event.since_flag == pattern.since_flag
+        isinstance(event, TimeElapsedEvent)
+        and event.turns == pattern.turns
+        and event.since_flag == pattern.since_flag
+        and (pattern.repeats or event.occurrence == 1)
     )
 
 

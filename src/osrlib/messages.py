@@ -1024,8 +1024,9 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "session.time.dawn": lambda event: f"Dawn comes, at round {event.rounds_total}.",
     "session.time.dusk": lambda event: f"Dusk comes, at round {event.rounds_total}.",
     "session.time.elapsed": lambda event: (
-        f"{event.turns} turn(s) have passed since "
+        f"{event.turns * event.occurrence} turn(s) have passed since "
         + ("play began" if event.since_flag is None else f"flag {event.since_flag} was written")
+        + ("" if event.occurrence == 1 else f", mark {event.occurrence} of a count every {event.turns} turn(s)")
         + f", at round {event.rounds_total}."
     ),
     "session.game_over": lambda event: (

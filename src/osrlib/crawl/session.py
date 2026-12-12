@@ -525,13 +525,18 @@ class DeprivationState(_Model):
         return max(self.food_days, self.water_days)
 
 
-def _time_marks(adventure: Adventure) -> tuple[tuple[int, str | None], ...]:
-    """The `turns` and `since_flag` pairs the adventure's time-elapsed patterns name, each once, in document order."""
-    pairs: dict[tuple[int, str | None], None] = {}
+def _time_marks(adventure: Adventure) -> tuple[tuple[int, str | None, bool], ...]:
+    """The `turns` and `since_flag` pairs the adventure's time-elapsed patterns name, each once, in document order.
+
+    Each pair comes with whether some pattern that names it repeats, which gives it a mark every `turns` turns rather
+    than one.
+    """
+    pairs: dict[tuple[int, str | None], bool] = {}
     for _, pattern in adventure._patterns():
         if isinstance(pattern, TimeElapsedPattern):
-            pairs.setdefault((pattern.turns, pattern.since_flag))
-    return tuple(pairs)
+            key = (pattern.turns, pattern.since_flag)
+            pairs[key] = pairs.get(key, False) or pattern.repeats
+    return tuple((turns, since_flag, repeats) for (turns, since_flag), repeats in pairs.items())
 
 
 _ITEM_NAME_FIELDS = ("display_name", "display_name_plural")
@@ -941,14 +946,15 @@ class GameSession:
         so writing a flag again starts that count over. For a trigger that fires 6 turns after the party first enters a
         dungeon, a trigger that fires once on a [`DungeonEnteredPattern`][osrlib.crawl.triggers.DungeonEnteredPattern]
         sets a flag, and a `TimeElapsedPattern(turns=6, since_flag=...)` on that flag fires at round
-        `flag_rounds[flag] + 360`. For a repeating event, a repeatable trigger with the pattern writes its own flag
-        again, and the round moves with each write.
+        `flag_rounds[flag] + 360`. Writing the flag again moves its round, which restarts every count from it, a
+        repeating one included, whether or not the value changes.
 
         Saves include it. A save that lacks it, as one from osrlib 2.28.0 or earlier does, loads with it empty, so a
         flag the save already holds has no round, and a count from it doesn't start until the flag is written again."""
-        self._time_marks: tuple[tuple[int, str | None], ...] = _time_marks(adventure)
+        self._time_marks: tuple[tuple[int, str | None, bool], ...] = _time_marks(adventure)
         # The `turns` and `since_flag` pairs the adventure's time-elapsed patterns name, each once, in the order they
-        # first appear: the marks `advance_rounds` reports. A save doesn't include them, because the adventure does.
+        # first appear, with whether one of them repeats: the counts whose marks `advance_rounds` reports. A save
+        # doesn't include them, because the adventure does.
         self.fired_triggers: list[str] = []
         """The ids of the triggers that have fired, in the order they first fired. Read it to find
         out whether a trigger has fired before. Each firing, including a repeat, is in the event
@@ -2309,17 +2315,26 @@ class GameSession:
         """A `TimeElapsedEvent` for each mark the adventure names from just after round `start` up to round `end`.
 
         Each comes with its round, in the order of the rounds and, on one round, in the order the pairs first appear. A
-        count from the start of play ends `turns` turns after round 0, and a count from a flag ends `turns` turns after
-        the flag's most recent write. A flag never written has no mark.
+        count's anchor is round 0, or the most recent write of its flag, and a flag never written has no mark. The
+        first mark is `turns` turns after the anchor, and a count that a repeating pattern names has one at every
+        multiple of `turns` after it. The multiples an advance passes come from division, so a long advance over a
+        short count costs one step for each mark, not one for each round.
         """
         marks: list[tuple[int, int, TimeElapsedEvent]] = []
-        for order, (turns, since_flag) in enumerate(self._time_marks):
+        for order, (turns, since_flag, repeats) in enumerate(self._time_marks):
             origin = 0 if since_flag is None else self.flag_rounds.get(since_flag)
             if origin is None:
                 continue
-            at = origin + turns * ROUNDS_PER_TURN
-            if start < at <= end:
-                marks.append((at, order, TimeElapsedEvent(turns=turns, since_flag=since_flag, rounds_total=at)))
+            step = turns * ROUNDS_PER_TURN
+            # The first multiple past `start` and the last at or before `end`.
+            first = max(1, (start - origin) // step + 1)
+            last = (end - origin) // step
+            if not repeats:
+                last = min(last, 1)
+            for occurrence in range(first, last + 1):
+                at = origin + occurrence * step
+                event = TimeElapsedEvent(turns=turns, since_flag=since_flag, occurrence=occurrence, rounds_total=at)
+                marks.append((at, order, event))
         marks.sort(key=lambda mark: (mark[0], mark[1]))
         return [(at, [event]) for at, _, event in marks]
 

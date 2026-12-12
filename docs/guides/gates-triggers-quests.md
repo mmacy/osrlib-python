@@ -91,7 +91,7 @@ Set `TriggerSpec.when` to one of the event patterns:
 - [`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern]: matches when a monster of `template_id` is slain or routed. A monster that fled the battle, and an undead monster that a cleric turned, counts as routed. Set `outcome="slain"` to match only a kill, or `outcome="routed"` to match only a monster that fled or was turned. Because the engine emits defeat events when combat ends, this pattern fires at the end of the battle rather than mid-round.
 - [`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern]: matches a write of `key` by [`SetFlag`][osrlib.crawl.commands.SetFlag] or [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] (and `value`, or any value when `value=None`).
 - [`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern]: matches dawn or dusk (`moment="dawn"` or `moment="dusk"`), wherever the party is. See [Dawn and dusk](#dawn-and-dusk).
-- [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern]: matches the clock reaching `turns` turns after the start of play, or after the most recent write of `since_flag`, wherever the party is. See [After a number of turns](#after-a-number-of-turns).
+- [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern]: matches the clock reaching `turns` turns after the start of play, or after the most recent write of `since_flag`, wherever the party is. With `repeats=True`, it matches every `turns` turns. See [After a number of turns](#after-a-number-of-turns).
 - [`EncounterStartedPattern`][osrlib.crawl.triggers.EncounterStartedPattern]: matches an encounter opening, however it opened: a keyed area, a wandering check, or a `SpawnMonsters` or `SpawnNpcParty`. Use a trigger that fires once for the line the players read on first meeting a creature.
 - [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern]: matches the monsters answering a [`Parley`][osrlib.crawl.commands.Parley], with an optional `stance` for the answer. It's the pattern for "the party talked and the creatures are friendly". See [Talking past a group](#talking-past-a-group).
 - [`StanceChangedPattern`][osrlib.crawl.triggers.StanceChangedPattern]: matches the monsters' stance changing, with an optional `stance` and `cause` (`"opened"`, `"parley"`, `"reroll"`, or `"turn_failed"`). Without a `cause`, it also matches the stance an encounter opens with.
@@ -200,20 +200,24 @@ assert session.flags["mine.wall"] == "breached"
 assert session.journal[-1].text == "From the east comes the crash of falling stone."
 ```
 
-[`GameSession.flag_rounds`][osrlib.crawl.session.GameSession.flag_rounds] records the round of each flag's write, and the referee view shows it as [`RefereeView.flag_rounds`][osrlib.crawl.views.RefereeView.flag_rounds]. Writing the flag again moves the mark, so a count that hasn't ended starts over, and a count that has ended runs again. That's how to write something that happens every few turns: a `repeatable` trigger whose consequences write its own `since_flag`, after something else writes the flag the first time.
+[`GameSession.flag_rounds`][osrlib.crawl.session.GameSession.flag_rounds] records the round of each flag's write, and the referee view shows it as [`RefereeView.flag_rounds`][osrlib.crawl.views.RefereeView.flag_rounds]. Writing the flag again moves the mark, so a count that hasn't ended starts over, and a count that has ended runs again.
+
+For something that happens every few turns, set `repeats=True`. The pattern then has a mark every `turns` turns after the start of play or the flag's write, and a `repeatable` trigger fires at each one. A trigger that fires once fires at the first mark it matches, whatever `repeats` says. Here the water rises every 3 turns once the sluice is opened, and writing `mine.sluice` again restarts the series from that write:
 
 ```{.python .no-run}
 water_rises = TriggerSpec(
     id="water-rises",
-    when=TimeElapsedPattern(turns=3, since_flag="mine.water"),
+    when=TimeElapsedPattern(turns=3, since_flag="mine.sluice", repeats=True),
     repeatable=True,
     consequences=(IncrementFlag(key="mine.water"),),
 )
 ```
 
+Each event carries `occurrence`, which mark of the series it is, 1 for the first. A pattern without `repeats` matches only the first, so a single-mark trigger and a repeating trigger can share a count.
+
 The session emits a referee-visible [`TimeElapsedEvent`][osrlib.crawl.events.TimeElapsedEvent] at each mark, and the pattern matches that event. It emits one only for the `turns` and `since_flag` pairs that the adventure's triggers and quest clauses name, so two triggers with the same pair share one event and both fire on it. The event comes wherever time passes: in town, on the road, underground, in a battle round, and in `game_over` or `victory`, where a referee's `AdvanceTime` still moves the clock. A command that passes several marks, such as a long rest or a trip to town, has one event for each, in the order of their rounds, after the dawn or dusk of the same round.
 
-The interpreter reads a command's events after the command is done, so a trigger fires after everything else the command did, and its conditions are checked against the state at the end of the command. A trigger's consequences run as commands of their own, so a flag that a trigger writes starts its count at the round the command that fired the trigger ended on. For the same reason, a repeating count restarts at the end of the command that passed its mark, and a command that passes many turns, such as a night's rest, passes one mark of the count at most.
+The interpreter reads a command's events after the command is done, so a trigger fires after everything else the command did, and its conditions are checked against the state at the end of the command. A trigger's consequences run as commands of their own, so a flag that a trigger writes starts its count at the round the command that fired the trigger ended on. A repeating count's marks don't depend on when its trigger fires, so a night's rest over a 6-turn series passes all eight of its marks, and a repeatable trigger fires eight times after the rest.
 
 `turns` is a whole number from 1 to 4,032, 28 days, the most one `AdvanceTime` passes. A save records the flag rounds, and a save without them loads with none, so a flag it already holds starts no count until it's written again. Nothing checks that the adventure writes a `since_flag`, as nothing checks the key of a `FlagSetPattern`.
 

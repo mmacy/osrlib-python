@@ -6222,6 +6222,11 @@ class SetFlag(Command):
     [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition], like the condition on
     a door that opens once the lever has been pulled.
 
+    Each write records the clock's round in
+    [`GameSession.flag_rounds`][osrlib.crawl.session.GameSession.flag_rounds], and restarts any
+    [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] count from the flag, even a write of the value
+    the flag already holds.
+
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
@@ -6255,7 +6260,10 @@ class IncrementFlag(Command):
     count reaches eight.
 
     The command is legal in every mode, `game_over` and `victory` included, as
-    [`SetFlag`][osrlib.crawl.commands.SetFlag] is.
+    [`SetFlag`][osrlib.crawl.commands.SetFlag] is. Each accepted increment records the clock's round in
+    [`GameSession.flag_rounds`][osrlib.crawl.session.GameSession.flag_rounds], and restarts any
+    [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] count from the flag, as a `SetFlag` does. A
+    refused increment records nothing.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`

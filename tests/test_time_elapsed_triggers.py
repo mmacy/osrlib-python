@@ -23,6 +23,7 @@ from osrlib.crawl.commands import (
     _ADVANCE_DAYS_LIMIT,
     AdvanceTime,
     BattleDeclaration,
+    DamageMember,
     DeclareTacticalRound,
     EndTacticalTurn,
     EngageBattle,
@@ -34,9 +35,10 @@ from osrlib.crawl.commands import (
     SetBattlefield,
     SetFlag,
     SpawnMonsters,
+    TravelToTown,
 )
 from osrlib.crawl.dungeon import DungeonSpec, LevelSpec, WanderingSpec
-from osrlib.crawl.events import TimeElapsedEvent, TriggerFiredEvent
+from osrlib.crawl.events import NoteRecordedEvent, TimeElapsedEvent, TriggerFiredEvent
 from osrlib.crawl.gates import TimeOfDayCondition
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
@@ -69,11 +71,14 @@ def _game(adventure: Adventure, *, ruleset: Ruleset | None = None, seed: int = S
     return game
 
 
-def _after(turns: int, since_flag: str | None = None, trigger_id: str | None = None, **fields) -> TriggerSpec:
+def _after(
+    turns: int, since_flag: str | None = None, trigger_id: str | None = None, *, repeats: bool = False, **fields
+) -> TriggerSpec:
     """A trigger on the mark that sets a flag of its own id, so a test reads whether it fired from the flags."""
     trigger_id = trigger_id or f"after-{turns}-{since_flag}"
     fields.setdefault("consequences", (SetFlag(key=trigger_id, value=True),))
-    return TriggerSpec(id=trigger_id, when=TimeElapsedPattern(turns=turns, since_flag=since_flag), **fields)
+    pattern = TimeElapsedPattern(turns=turns, since_flag=since_flag, repeats=repeats)
+    return TriggerSpec(id=trigger_id, when=pattern, **fields)
 
 
 def _marks(result) -> list[TimeElapsedEvent]:
@@ -96,6 +101,7 @@ class TestThePattern:
             "pattern_type": "time_elapsed",
             "turns": 6,
             "since_flag": None,
+            "repeats": False,
         }
         assert TimeElapsedPattern(turns=6, since_flag="mine.workers").model_dump(mode="json")["since_flag"] == (
             "mine.workers"
@@ -123,6 +129,13 @@ class TestThePattern:
         assert (from_flag.code, from_flag.visibility) == ("session.time.elapsed", Visibility.REFEREE)
         assert format_message(from_flag) == "6 turn(s) have passed since flag mine.workers was written, at round 420."
         assert format_message(from_start) == "1 turn(s) have passed since play began, at round 60."
+        fourth = TimeElapsedEvent(turns=3, since_flag="sluice", occurrence=4, rounds_total=720)
+        assert format_message(fourth) == (
+            "12 turn(s) have passed since flag sluice was written, mark 4 of a count every 3 turn(s), at round 720."
+        )
+        assert from_start.occurrence == 1
+        with pytest.raises(ValidationError):
+            TimeElapsedEvent(turns=1, occurrence=0, rounds_total=60)
 
 
 class TestACountFromTheStartOfPlay:
@@ -225,14 +238,67 @@ class TestOneAdvanceAcrossSeveralMarks:
         codes = [event.code for event in result.events if event.code.startswith("session.time.")]
         assert codes == ["session.time.elapsed", "session.time.dusk", "session.time.elapsed", "session.time.advanced"]
 
-    def test_a_long_command_passes_one_mark_of_a_repeating_count(self):
-        every_turn = _after(1, "tick", "tick", repeatable=True, consequences=(IncrementFlag(key="tick"),))
+    def test_a_long_command_passes_every_mark_of_a_repeating_count(self):
+        every_turn = _after(1, "tick", "tick", repeats=True, repeatable=True, consequences=(IncrementFlag(key="n"),))
         game = _game(_adventure(every_turn))
         game.execute(SetFlag(key="tick", value=0))
         result = game.execute(Rest(kind="night"))
-        assert _firings(result, "tick") == 1
-        assert game.flags["tick"] == 1
-        assert game.flag_rounds["tick"] == game.clock.rounds
+        assert [mark.occurrence for mark in _marks(result)] == list(range(1, 49))
+        assert [mark.rounds_total for mark in _marks(result)] == [n * TURN for n in range(1, 49)]
+        assert _firings(result, "tick") == 48
+        assert game.flags["n"] == 48
+
+    def test_twenty_eight_days_over_a_one_turn_series_emits_every_mark_and_the_interpreter_stops_at_its_limit(self):
+        every_turn = _after(1, trigger_id="tick", repeats=True, repeatable=True, consequences=(IncrementFlag(key="n"),))
+        game = _game(_adventure(every_turn))
+        result = _turns(game, 28, TimeUnit.DAY)
+        assert [mark.occurrence for mark in _marks(result)] == list(range(1, 28 * TURNS_PER_DAY + 1))
+        notes = [event.text for event in result.events if isinstance(event, NoteRecordedEvent)]
+        assert any("the limit" in note for note in notes)
+        assert 0 < game.flags["n"] < 28 * TURNS_PER_DAY
+
+
+class TestTheRepeatingForm:
+    """A 6-turn repeating count fires a repeatable trigger at each mark, however the turns pass."""
+
+    def _game(self) -> GameSession:
+        return _game(_adventure(_after(6, trigger_id="every-hour", repeats=True, repeatable=True), travel_turns=6))
+
+    def _night(self, game):
+        return [game.execute(Rest(kind="night"))]
+
+    def _ten_spans_of_five_turns(self, game):
+        return [_turns(game, 5) for _ in range(10)]
+
+    def _round_trip(self, game):
+        there = game.execute(EnterDungeon(dungeon_id="mine"))
+        back = game.execute(TravelToTown())
+        assert back.accepted, back.rejections
+        return [there, back]
+
+    def _single_turns(self, game):
+        return [game.execute(Rest(kind="turn")) for _ in range(48)]
+
+    @pytest.mark.parametrize(
+        ("play", "firings"),
+        [("_night", 8), ("_ten_spans_of_five_turns", 8), ("_round_trip", 2), ("_single_turns", 8)],
+    )
+    def test_the_firings_match_the_marks_the_time_passes(self, play, firings):
+        game = self._game()
+        results = getattr(self, play)(game)
+        assert all(result.accepted for result in results)
+        assert sum(_firings(result, "every-hour") for result in results) == firings
+        marks = [mark for result in results for mark in _marks(result)]
+        assert [mark.occurrence for mark in marks] == list(range(1, firings + 1))
+        assert [mark.rounds_total for mark in marks] == [n * 6 * TURN for n in range(1, firings + 1)]
+
+    def test_writing_the_flag_again_restarts_the_series(self):
+        game = _game(_adventure(_after(2, "sluice", repeats=True, repeatable=True)))
+        game.execute(SetFlag(key="sluice", value="open"))
+        assert [mark.occurrence for mark in _marks(_turns(game, 5))] == [1, 2]
+        game.execute(SetFlag(key="sluice", value="open"))
+        result = _turns(game, 4)
+        assert [(mark.occurrence, mark.rounds_total) for mark in _marks(result)] == [(1, 7 * TURN), (2, 9 * TURN)]
 
 
 class TestTwoTriggersAndRepeats:
@@ -242,18 +308,26 @@ class TestTwoTriggersAndRepeats:
         assert len(_marks(result)) == 1
         assert game.flags == {"first": True, "second": True}
 
-    def test_a_repeating_count_fires_each_time_and_a_once_only_trigger_on_the_same_pair_fires_once(self):
-        repeat = _after(2, "water", "repeat", repeatable=True, consequences=(IncrementFlag(key="water"),))
-        once = _after(2, "water", "once")
-        game = _game(_adventure(repeat, once))
+    def test_a_repeating_pattern_fires_a_repeatable_trigger_at_each_mark_and_the_others_once(self):
+        repeat = _after(2, "water", "repeat", repeats=True, repeatable=True)
+        once_only = _after(2, "water", "once-only", repeats=True)
+        single_mark = _after(2, "water", "single-mark", repeatable=True)
+        game = _game(_adventure(repeat, once_only, single_mark))
         game.execute(SetFlag(key="water", value=0))
-        fired = {"repeat": 0, "once": 0}
+        fired = {"repeat": 0, "once-only": 0, "single-mark": 0}
+        occurrences = []
         for _ in range(8):
             result = _turns(game, 1)
+            occurrences.extend(mark.occurrence for mark in _marks(result))
             for trigger_id in fired:
                 fired[trigger_id] += _firings(result, trigger_id)
-        assert fired == {"repeat": 4, "once": 1}
-        assert game.flags["water"] == 4
+        assert occurrences == [1, 2, 3, 4]
+        assert fired == {"repeat": 4, "once-only": 1, "single-mark": 1}
+
+    def test_a_pair_no_repeating_pattern_names_has_one_mark(self):
+        game = _game(_adventure(_after(2, "water", repeatable=True)))
+        game.execute(SetFlag(key="water", value=0))
+        assert [mark.occurrence for mark in _marks(_turns(game, 10))] == [1]
 
     def test_conditions_read_the_state_at_the_end_of_the_command(self):
         # Play starts at hour 8, so the mark falls in the morning and a 12-hour advance ends at night.
@@ -360,6 +434,73 @@ class TestAQuest:
         assert game.quests["hold-out"].status == "completed"
 
 
+class TestRegressions:
+    def test_a_quest_activates_on_a_mark(self):
+        quest = QuestSpec(
+            id="relief",
+            name="Relief",
+            activation=TriggerClause(pattern=TimeElapsedPattern(turns=2)),
+            objectives=(ObjectiveSpec(id="o", when=TriggerClause(pattern=FlagSetPattern(key="relieved"))),),
+        )
+        game = _game(_adventure(quests=(quest,)))
+        _turns(game, 1)
+        assert game.quests["relief"].status == "inactive"
+        _turns(game, 1)
+        assert game.quests["relief"].status == "active"
+
+    def test_a_series_whose_trigger_passes_time_stops_at_the_depth_limit(self):
+        onward = _after(1, trigger_id="onward", repeats=True, repeatable=True)
+        onward = onward.model_copy(update={"consequences": (AdvanceTime(n=1, unit=TimeUnit.TURN),)})
+        game = _game(_adventure(onward))
+        result = _turns(game, 1)
+        assert 1 <= _firings(result, "onward") <= 5
+        notes = [event.text for event in result.events if isinstance(event, NoteRecordedEvent)]
+        assert any("trigger onward: not fired" in note for note in notes)
+
+    def test_a_preview_leaves_the_rounds_alone(self):
+        game = _game(_adventure(_after(1, "a")))
+        game.execute(SetFlag(key="a", value=1))
+        _turns(game, 3, TimeUnit.ROUND)
+        assert game.preview(SetFlag(key="a", value=2)) == ()
+        assert game.preview(IncrementFlag(key="b")) == ()
+        assert game.flag_rounds == {"a": 0}
+
+    def test_a_refused_increment_leaves_the_rounds_alone(self):
+        game = _game(_adventure())
+        game.execute(SetFlag(key="s", value="text"))
+        _turns(game, 3, TimeUnit.ROUND)
+        result = game.execute(IncrementFlag(key="s"))
+        assert [rejection.code for rejection in result.rejections] == ["session.command.flag_not_a_count"]
+        assert game.flag_rounds == {"s": 0}
+
+    def test_in_town(self):
+        game = _game(_adventure(_after(1, "a")))
+        game.execute(SetFlag(key="a", value=True))
+        assert game.mode is SessionMode.TOWN
+        assert len(_marks(_turns(game, 1))) == 1
+
+    def test_in_an_encounter(self):
+        game = _game(_adventure(_after(1, "a")))
+        game.execute(EnterDungeon(dungeon_id="mine"))
+        spawn = SpawnMonsters(
+            template_id="goblin", count_fixed=1, distance_feet=60, stance=ReactionResult.FRIENDLY, stance_fixed=True
+        )
+        assert game.execute(spawn).accepted
+        assert game.mode is SessionMode.ENCOUNTER
+        game.execute(SetFlag(key="a", value=True))
+        (mark,) = _marks(_turns(game, 1))
+        assert mark.rounds_total == game.flag_rounds["a"] + TURN
+
+    def test_in_game_over(self):
+        game = _game(_adventure(_after(1, "a")))
+        for member in game.party.members:
+            game.execute(DamageMember(character_id=member.id, amount=1_000))
+        assert game.mode is SessionMode.GAME_OVER
+        game.execute(SetFlag(key="a", value=True))
+        assert len(_marks(_turns(game, 1))) == 1
+        assert game.flags["after-1-a"] is True
+
+
 class TestNoPatternNoEvent:
     def test_an_adventure_that_names_no_count_gets_no_event(self):
         game = _game(_adventure())
@@ -390,14 +531,15 @@ class TestTheIdiomsInPlay:
         assert mark.rounds_total == arrived + 6 * TURN
         assert game.flags["wall-breached"] is True
 
-    def test_a_repeating_event_every_two_turns(self):
-        rises = _after(2, "water", "rises", repeatable=True, consequences=(IncrementFlag(key="water"),))
+    def test_a_repeating_event_every_two_turns_once_the_sluice_opens(self):
+        rises = _after(2, "sluice", "rises", repeats=True, repeatable=True, consequences=(IncrementFlag(key="water"),))
         game = _game(_adventure(rises))
-        game.execute(SetFlag(key="water", value=0))
+        _turns(game, 3)
+        game.execute(SetFlag(key="sluice", value="open"))
         for _ in range(6):
             _turns(game, 1)
         assert game.flags["water"] == 3
-        assert game.flag_rounds["water"] == 6 * TURN
+        assert game.flag_rounds["sluice"] == 3 * TURN
 
 
 class TestSavesAndReplay:
