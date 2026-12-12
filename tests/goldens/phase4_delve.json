@@ -2157,6 +2157,8 @@
       "item_names_plural": {
         "iron_spikes": "iron spikes"
       },
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -4361,6 +4363,8 @@
       "item_names_plural": {
         "iron_spikes": "iron spikes"
       },
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {

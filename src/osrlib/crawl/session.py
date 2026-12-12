@@ -253,7 +253,7 @@ from osrlib.crawl.events import (
     TriggerFiredEvent,
     XpAwardedEvent,
 )
-from osrlib.crawl.gates import _FLAG_COUNT_LIMIT, ConditionSpec, HasItemCondition, condition_holds
+from osrlib.crawl.gates import _FLAG_COUNT_LIMIT, ConditionSpec, HasItemCondition, _carried_valuable, condition_holds
 from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.party import Party, _anyone_standing, _stands
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec
@@ -3150,14 +3150,12 @@ def _removal_rejection(member: Character, item_id: str, quantity: int) -> Reject
 
     The session's removal handler and the interpreter's carrier selector both call this, so the
     session never refuses a removal the selector expanded. An instance id belongs to one magic item
-    or valuable, so its removal passes only with a quantity of 1. Any other id is a catalog id. The
-    function counts the member's mundane units with that id, carried and equipped. It counts no
+    or valuable, and so does a valuable's authored id, so its removal passes only with a quantity of 1. Any other id
+    is a catalog id. The function counts the member's mundane units with that id, carried and equipped. It counts no
     magic items, so a removal by a magic item's catalog id is refused.
     """
     inventory = member.inventory
-    named = inventory.magic_item(item_id) is not None or any(
-        valuable.instance_id == item_id for valuable in inventory.valuables
-    )
+    named = _removed_valuable(member, item_id) is not None or inventory.magic_item(item_id) is not None
     if named:
         carried = quantity == 1
     else:
@@ -3172,6 +3170,16 @@ def _removal_rejection(member: Character, item_id: str, quantity: int) -> Reject
     return Rejection(code="items.remove.not_carried", params={"character": _member_id(member), "item": item_id})
 
 
+def _removed_valuable(member: Character, item_id: str) -> ValuableInstance | None:
+    """Return the gem or piece of jewellery a removal of `item_id` takes from the member, or `None`.
+
+    An instance id names its piece. Any other id names the first piece whose authored id it is, which validation keeps
+    apart from every catalog id.
+    """
+    by_instance = next((piece for piece in member.inventory.valuables if piece.instance_id == item_id), None)
+    return by_instance if by_instance is not None else _carried_valuable(member, item_id)
+
+
 def _handle_remove_item(session: GameSession, command: RemoveItem) -> tuple[list[Rejection], list[Event]]:
     from osrlib.crawl import _magic_items
 
@@ -3184,9 +3192,9 @@ def _handle_remove_item(session: GameSession, command: RemoveItem) -> tuple[list
         return [rejection], []
     inventory = member.inventory
     events: list[Event] = []
-    removed = _party_members._held_item(member, command.item_id)
+    valuable = _removed_valuable(member, command.item_id)
+    removed = valuable if valuable is not None else _party_members._held_item(member, command.item_id)
     magic = inventory.magic_item(command.item_id)
-    valuable = next((piece for piece in inventory.valuables if piece.instance_id == command.item_id), None)
     if magic is not None:
         # Removal releases the item's effects, as taking it off would. It skips the curse
         # check, because the referee takes the item and the bearer doesn't let go of it.
@@ -3195,7 +3203,9 @@ def _handle_remove_item(session: GameSession, command: RemoveItem) -> tuple[list
         item_ids: tuple[str, ...] = (command.item_id,)
     elif valuable is not None:
         inventory.valuables.remove(valuable)
-        item_ids = (command.item_id,)
+        # The event lists the piece by its instance id, as every item event does, whether the command named it by that
+        # id or by its authored id.
+        item_ids = (valuable.instance_id,)
     else:
         # Units come out of the pack before anything the member has in use, so a removal
         # takes the spare sword before the one in hand.
@@ -3332,6 +3342,14 @@ def _handle_remove_member(session: GameSession, command: RemoveMember) -> tuple[
                         params={"character": command.character_id, "item": item_id},
                     )
                 ], []
+        for valuable in member.inventory.valuables:
+            if valuable.authored_id and valuable.authored_id in needed:
+                return [
+                    Rejection(
+                        code="party.remove.carries_quest_item",
+                        params={"character": command.character_id, "item": valuable.authored_id},
+                    )
+                ], []
     member_id = _member_id(member)
     events: list[Event] = []
     if recipient is not None:
@@ -3369,7 +3387,7 @@ def _handle_remove_member(session: GameSession, command: RemoveMember) -> tuple[
 
 
 def _quest_item_ids(session: GameSession) -> set[str]:
-    """Return the catalog id of every item the adventure still depends on.
+    """Return the catalog id of every item, and the authored id of every valuable, the adventure still depends on.
 
     An item counts when a `HasItemCondition` that isn't negated or an `ItemAcquiredPattern` names it in a door or
     transition gate, in a trigger that can still fire, or in any clause of a quest that isn't

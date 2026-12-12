@@ -1137,6 +1137,16 @@ Set `phrase` yourself when the piece isn't a common noun whose first letter give
 
 A piece with no name of its own never has a phrase in the view, whatever `phrase` holds. That's a piece whose `name` is empty, is only whitespace, or is the name treasure generation gives its kind, `"Gem"` for a gem or `"Jewellery"` for a piece of jewellery. The view names such a piece by its kind in [`PlayerView.item_names`][osrlib.crawl.views.PlayerView.item_names], and a client puts it in a sentence with an article, as in "Hild takes a gem."
 
+### Give a valuable an id your triggers can name
+
+A trigger, a gate, or a quest names an item by its catalog id. A gem or a piece of jewellery has no catalog id, so give its `ValuableSpec` an [`id`][osrlib.crawl.dungeon.ValuableSpec.id] of your own, like `id="jade_idol"`, when the adventure has to react to it: "when the party takes the idol, the temple wakes", "the door opens for whoever carries the signet ring", or "the collector pays when the party brings him the painting". Write that id where you'd write a catalog id:
+
+- [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern] matches when a member takes the piece from its cache or picks it up from a pile.
+- [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] holds while any member carries the piece, the dead included, on a trigger, a quest clause, a keyed encounter's `requires`, or a gate. A gate with `consumes=True` takes the piece as its toll.
+- [`RemoveItem`][osrlib.crawl.commands.RemoveItem] takes the piece, with `"@carrier"` to take it from whoever carries it. Its `quantity` stays 1, because the id names one object.
+
+The piece the party takes keeps the id in [`ValuableInstance.authored_id`][osrlib.core.items.ValuableInstance.authored_id], through gives, drops, pick-ups, saves, and a member's death. The condition stops holding while the piece lies in a pile, and for good once it leaves the party by a sale, a removal, or a gate's toll. The events and the commands identify the piece by its instance id, as they identify every valuable, and the player view's inventory shows the authored id with the piece's name and value, as it shows a bundled item's catalog id. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] refuses an id that another valuable in the adventure has, that an item in the equipment catalog, the adventure's bundled items, or the magic-item catalog has, or that has the form of an instance id such as `"valuable-0002"`. [A valuable as a quest object](gates-triggers-quests.md#a-valuable-as-a-quest-object) shows a delivery that pays for the piece.
+
 ## Scope and cross-adventure limits
 
 - **Read-only built-in loaders**: `load_classes`, `load_spells`, `load_monsters`, and `load_equipment` return cached, immutable SRD catalogs and provide no global registration or mutation API. Pass extended catalogs explicitly to kernel functions or bundle custom spells, monsters, and items on `Adventure`.

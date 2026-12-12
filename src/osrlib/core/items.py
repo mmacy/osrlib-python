@@ -2190,6 +2190,17 @@ class ValuableInstance(_Model):
     whose `name` is empty, is only whitespace, or is the one treasure generation gives its kind, has no phrase in the
     view, whatever this field holds.
     """
+    authored_id: str = ""
+    """The id the adventure's author gave the piece, like `"abbot_seal_ring"`, or empty for a piece with none. The
+    session copies it from the [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] that placed the piece, as it
+    copies `name`, and the piece keeps it wherever it goes. It's empty for a piece that treasure generation rolls, for
+    a piece a referee grants, for a piece placed with no id, and for a piece from a save written before the field
+    existed.
+
+    A trigger, a condition, or a removal in the adventure names the piece by this id, as
+    [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] describes. Commands and events still identify the piece
+    by `instance_id`.
+    """
     value_gp: int = Field(ge=0)
     """What it's worth in gold pieces, and what it pays when sold."""
     weight_coins: int = Field(default=0, ge=0)
@@ -2552,7 +2563,9 @@ class Inventory(_Model):
         emptied bundle of arrows +1, and it means the character has none left. So you can take
         a unit from whatever this returns.
 
-        Valuables never match either: a gem has no catalog id, only an instance id.
+        Valuables never match either: a gem has no catalog id, only an instance id. A piece's
+        [`authored_id`][osrlib.core.items.ValuableInstance.authored_id] isn't a catalog id, so it doesn't match here.
+        [`condition_holds`][osrlib.crawl.gates.condition_holds] looks for it in `valuables` itself.
 
         Args:
             item_id: The catalog id to look for. It's an equipment id from

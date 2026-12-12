@@ -974,6 +974,8 @@ _allow(
     "TreasureSoldEvent.valuable_phrases",
     "ItemsRemovedEvent.valuable_names",
     "ItemsRemovedEvent.valuable_phrases",
+    "ItemConsumedEvent.valuable_names",
+    "ItemConsumedEvent.valuable_phrases",
     "DeclarationFizzledEvent.valuable_names",
     "DeclarationFizzledEvent.valuable_phrases",
 )

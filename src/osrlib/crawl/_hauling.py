@@ -129,6 +129,7 @@ def _handle_take_treasure(session, command: TakeTreasure) -> tuple[list[Rejectio
                 kind=spec.kind,
                 name=spec.name,
                 phrase=spec.phrase,
+                authored_id=spec.id,
                 value_gp=spec.value_gp,
                 weight_coins=spec.weight_coins,
             )
