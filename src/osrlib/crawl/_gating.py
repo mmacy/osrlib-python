@@ -44,7 +44,7 @@ def _pay_toll(session, gate) -> list[Event]:
     condition = None if gate is None else gate.condition
     if not isinstance(condition, gates.HasItemCondition) or not condition.consumes:
         return []
-    holder = gates.first_holder(session.party.members, condition.item_id)
+    holder = gates.first_holder(session.party.members, condition.item_id, valuable_ids=session.valuable_ids)
     valuable = gates._carried_valuable(holder, condition.item_id) if holder is not None else None
     if holder is not None and holder.id is not None and valuable is not None:
         # An authored id names a valuable or an item, never both, so the piece is the toll.

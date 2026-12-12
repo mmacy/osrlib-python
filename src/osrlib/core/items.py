@@ -2198,8 +2198,11 @@ class ValuableInstance(_Model):
     existed.
 
     A trigger, a condition, or a removal in the adventure names the piece by this id, as
-    [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] describes. Commands and events still identify the piece
-    by `instance_id`.
+    [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] describes. An
+    [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent] has it in `valuable_authored_ids`, keyed by the
+    piece's `instance_id`, and every other event lists the piece by `instance_id` alone.
+    [`RemoveItem`][osrlib.crawl.commands.RemoveItem] accepts this id or the instance id, and every other command names
+    the piece by `instance_id`.
     """
     value_gp: int = Field(ge=0)
     """What it's worth in gold pieces, and what it pays when sold."""

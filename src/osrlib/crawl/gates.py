@@ -69,7 +69,7 @@ happen because the party did something, write a trigger
 shows how to build all three in an adventure you can run.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
 from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, StrictBool, StrictInt, model_validator
@@ -118,7 +118,9 @@ class HasItemCondition(_Model):
 
     A valuable's id holds the condition while a member carries the piece the party took from the cache, and stops
     holding it once the piece is sold, removed, or taken as a gate's toll, or lies in a pile on the floor. A condition
-    on a valuable reads the same members an item's does, the dead included.
+    on a valuable reads the same members an item's does, the dead included. In a session, such an id names the
+    valuable alone, so an item with the same catalog id, such as gear another adventure bundled, never satisfies the
+    condition (see [`GameSession.valuable_ids`][osrlib.crawl.session.GameSession.valuable_ids]).
 
     Examples:
         ```python
@@ -423,6 +425,7 @@ def condition_holds(
     flags: Mapping[str, str | int | bool],
     ledger: EffectsLedger,
     daytime: bool | None = None,
+    valuable_ids: Set[str] = frozenset(),
 ) -> bool:
     """Evaluate one condition against live session state.
 
@@ -450,6 +453,12 @@ def condition_holds(
         daytime: Whether it's day, from `session.daytime`. Only a
             [`TimeOfDayCondition`][osrlib.crawl.gates.TimeOfDayCondition] reads it, and the other conditions
             accept `None`, the default.
+        valuable_ids: The authored ids of the adventure's placed valuables, from
+            [`GameSession.valuable_ids`][osrlib.crawl.session.GameSession.valuable_ids]. A
+            [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] whose `item_id` is one of them looks only at the
+            members' valuables, so an item with the same catalog id, such as gear another adventure bundled, never
+            satisfies it. Pass the session's set to answer as the engine does. The default, an empty set, matches a
+            valuable's authored id and an item's catalog id alike.
 
     Returns:
         True when the condition holds right now.
@@ -473,7 +482,8 @@ def condition_holds(
         if daytime is None:
             raise ValueError("a time_of_day condition needs daytime, from session.daytime")
         return ((condition.period == "day") == daytime) != condition.negate
-    return _holds_unnegated(condition, members=members, flags=flags, ledger=ledger) != condition.negate
+    holds = _holds_unnegated(condition, members=members, flags=flags, ledger=ledger, valuable_ids=valuable_ids)
+    return holds != condition.negate
 
 
 def _holds_unnegated(
@@ -482,10 +492,11 @@ def _holds_unnegated(
     members: Sequence[Character],
     flags: Mapping[str, str | int | bool],
     ledger: EffectsLedger,
+    valuable_ids: Set[str],
 ) -> bool:
     """Evaluate a condition as if its `negate` were false."""
     if isinstance(condition, HasItemCondition):
-        return any(_carries(member, condition.item_id) for member in members)
+        return any(_carries(member, condition.item_id, valuable_ids) for member in members)
     if isinstance(condition, FlagEqualsCondition):
         if condition.key not in flags:
             return False
@@ -530,7 +541,9 @@ def flag_values_equal(stored: str | int | bool, expected: str | int | bool) -> b
     return stored == expected and isinstance(stored, bool) == isinstance(expected, bool)
 
 
-def first_holder(members: Sequence[Character], item_id: str) -> Character | None:
+def first_holder(
+    members: Sequence[Character], item_id: str, *, valuable_ids: Set[str] = frozenset()
+) -> Character | None:
     """Return the first member in marching order carrying an item with `item_id`.
 
     When a gate's [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] has
@@ -543,6 +556,10 @@ def first_holder(members: Sequence[Character], item_id: str) -> Character | None
     Args:
         members: The party, in marching order, from `session.party.members`.
         item_id: The catalog id to look for, or a valuable's authored id.
+        valuable_ids: The authored ids of the adventure's placed valuables, from
+            [`GameSession.valuable_ids`][osrlib.crawl.session.GameSession.valuable_ids]. When `item_id` is one of
+            them, only a valuable with that authored id counts, as in
+            [`condition_holds`][osrlib.crawl.gates.condition_holds].
 
     Returns:
         The first member in marching order who carries the item, or `None` when nobody does.
@@ -576,7 +593,7 @@ def first_holder(members: Sequence[Character], item_id: str) -> Character | None
         ```
     """
     for member in members:
-        if _carries(member, item_id):
+        if _carries(member, item_id, valuable_ids):
             return member
     return None
 
@@ -591,10 +608,14 @@ def _carried_valuable(member: Character, item_id: str) -> ValuableInstance | Non
     return next((piece for piece in member.inventory.valuables if piece.authored_id == item_id), None)
 
 
-def _carries(member: Character, item_id: str) -> bool:
+def _carries(member: Character, item_id: str, valuable_ids: Set[str]) -> bool:
     """Return whether the member carries what a `has_item` condition names: an item by catalog id or a valuable.
 
-    [`condition_holds`][osrlib.crawl.gates.condition_holds] and [`first_holder`][osrlib.crawl.gates.first_holder] both
-    match through this function, so a toll is always taken from a member whose inventory satisfied the gate.
+    An id in `valuable_ids`, the adventure's authored valuable ids, names the valuable and nothing else, so an item
+    with the same catalog id doesn't count. [`condition_holds`][osrlib.crawl.gates.condition_holds] and
+    [`first_holder`][osrlib.crawl.gates.first_holder] both match through this function, so a toll is always taken from
+    a member whose inventory satisfied the gate.
     """
+    if item_id in valuable_ids:
+        return _carried_valuable(member, item_id) is not None
     return member.inventory.carried_item(item_id) is not None or _carried_valuable(member, item_id) is not None

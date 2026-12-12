@@ -16,6 +16,7 @@ from osrlib.core.items import (
     Coins,
     ItemInstance,
     MagicItemInstance,
+    ValuableInstance,
     _goods_name_fields,
     _remove_by_identity,
     _tracked_weight,
@@ -116,7 +117,6 @@ def _handle_take_treasure(session, command: TakeTreasure) -> tuple[list[Rejectio
         turn_events, _ = _spend_turn(session)
         events.extend(turn_events)
         return [], events
-    from osrlib.core.items import ValuableInstance
     from osrlib.core.treasure import TREASURE_STREAM, _instantiate_magic_item, instantiate_magic_item
 
     haul = DropPile(
@@ -487,6 +487,11 @@ def _distribute_haul(session, carriers, haul: DropPile) -> tuple[list[Event], Dr
                 coins_gp_value=taken_coins.value_gp,
                 coins=taken_coins,
                 origin="treasure",
+                valuable_authored_ids={
+                    piece.instance_id: piece.authored_id
+                    for piece in taken_goods[index]
+                    if isinstance(piece, ValuableInstance) and piece.authored_id
+                },
                 **_goods_name_fields(taken_goods[index]),
             )
         )

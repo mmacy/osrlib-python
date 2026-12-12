@@ -174,12 +174,16 @@ def _matches_town_entered(event: Event) -> bool:
 def _matches_item_acquired(pattern: ItemAcquiredPattern, event: Event, session: GameSession) -> bool:
     """A member acquired an item with that catalog id, or a valuable with that authored id.
 
-    The acquisition event reports mundane items by catalog id, and magic items and valuables by their
-    session-scoped instance id, so a magic id or a valuable's authored id matches by resolving the instance
-    against the inventory it was just added to.
+    The acquisition event reports mundane items by catalog id and magic items by their
+    session-scoped instance id, so a magic id matches by resolving the instance
+    against the inventory it was just added to. The event carries each valuable's authored id itself, so a valuable
+    matches on the event alone, even when a consequence earlier in the batch has taken the piece away.
     """
     if not isinstance(event, ItemAcquiredEvent):
         return False
+    if pattern.item_id in session.valuable_ids:
+        # An authored valuable id names the valuable alone, never an item with the same catalog id.
+        return pattern.item_id in event.valuable_authored_ids.values()
     if pattern.item_id in event.item_ids:
         return True
     try:
@@ -189,11 +193,6 @@ def _matches_item_acquired(pattern: ItemAcquiredPattern, event: Event, session: 
     for acquired_id in event.item_ids:
         instance = member.inventory.magic_item(acquired_id)
         if instance is not None and instance.template_id == pattern.item_id:
-            return True
-        if any(
-            piece.instance_id == acquired_id and piece.authored_id == pattern.item_id
-            for piece in member.inventory.valuables
-        ):
             return True
     return False
 

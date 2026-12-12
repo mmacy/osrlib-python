@@ -1359,6 +1359,7 @@
             "leather": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -1388,6 +1389,7 @@
             "short_bow": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -1422,6 +1424,7 @@
             "arrows": 6
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -1451,6 +1454,7 @@
             "leather": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -1480,6 +1484,7 @@
             "crossbow": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -1518,6 +1523,7 @@
             "crossbow_bolts": 10
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -1547,6 +1553,7 @@
             "leather": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -1576,6 +1583,7 @@
             "dagger": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -1605,6 +1613,7 @@
             "leather": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -1634,6 +1643,7 @@
             "mace": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -1663,6 +1673,7 @@
             "oil_flask": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -1692,6 +1703,7 @@
             "holy_water": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -1726,6 +1738,7 @@
             "torch": 6
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -1755,6 +1768,7 @@
             "tinder_box": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"

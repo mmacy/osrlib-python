@@ -853,6 +853,14 @@ class ItemAcquiredEvent(Event):
     the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
     [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
     sentence, as in "Wren takes the Prior's chain of office", and use `item_names` for the pieces that aren't keys."""
+    valuable_authored_ids: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """The authored id of each gem and piece of jewellery in `item_ids` that has one, keyed by the same instance id,
+    such as `{"valuable-0007": "jade_idol"}`. It's the
+    [`ValuableInstance.authored_id`][osrlib.core.items.ValuableInstance.authored_id] that the adventure gave the piece
+    with [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id], which the player view's inventory also shows. An
+    [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern] that names a valuable matches on it, so the
+    match depends on the event alone and not on where the piece is by the time the trigger is tested. It's empty on an
+    event that lists no such piece, and on an event from a log written before the field existed."""
 
 
 class ItemConsumedEvent(Event):

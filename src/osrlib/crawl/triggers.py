@@ -285,9 +285,11 @@ class ItemAcquiredPattern(_Model):
 
     The event contains a mundane item's catalog id, or a magic item's or a valuable's instance id, which the
     session assigns. To match a magic item, the interpreter looks up that instance
-    in the acquiring member's inventory and compares its catalog id. To match a valuable, it looks up the piece the
-    same way and compares its [`authored_id`][osrlib.core.items.ValuableInstance.authored_id], so the pattern matches
-    when the party takes the piece from its cache, and again when a member picks it up from a pile.
+    in the acquiring member's inventory and compares its catalog id. To match a valuable, it reads the event's
+    [`valuable_authored_ids`][osrlib.crawl.events.ItemAcquiredEvent.valuable_authored_ids], so the pattern matches
+    when the party takes the piece from its cache, and again when a member picks it up from a pile, even when an
+    earlier trigger on the same event has already taken the piece away. An authored valuable id matches only the
+    valuable, never an item with the same catalog id.
 
     Examples:
         ```python

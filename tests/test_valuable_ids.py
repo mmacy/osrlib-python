@@ -11,11 +11,14 @@ from pathlib import Path
 import pytest
 
 from crawl_fixtures import build_party
+from osrlib.core.abilities import AbilityScore
+from osrlib.core.character import Character
 from osrlib.core.effects import kill
 from osrlib.core.events import Visibility
-from osrlib.core.items import Coins, ValuableInstance
+from osrlib.core.items import Coins, GearTemplate, Inventory, ItemInstance, ValuableInstance
 from osrlib.crawl.adventure import Adventure, TownSpec, validate_adventure
 from osrlib.crawl.commands import (
+    AddMember,
     DropItems,
     EnterDungeon,
     GiveItems,
@@ -48,9 +51,11 @@ from osrlib.crawl.events import (
     ItemsRemovedEvent,
     NoteRecordedEvent,
     TreasureSoldEvent,
+    player_copy,
 )
 from osrlib.crawl.gates import GateSpec, HasItemCondition, first_holder
 from osrlib.crawl.interpreter import Interpreter
+from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.triggers import (
     CARRIER_SELECTOR,
@@ -61,7 +66,7 @@ from osrlib.crawl.triggers import (
     TownEnteredPattern,
     TriggerSpec,
 )
-from osrlib.data import load_equipment, load_monsters
+from osrlib.data import load_classes, load_equipment, load_monsters
 from osrlib.errors import ContentValidationError
 from osrlib.persistence import load_game, save_game, session_state
 
@@ -184,9 +189,50 @@ def test_the_pattern_matches_the_take_of_the_piece():
     holder, idol = _idol(session)
     (acquired,) = [event for event in events if isinstance(event, ItemAcquiredEvent) and event.character_id == holder]
     assert idol.instance_id in acquired.item_ids
-    assert IDOL not in json.dumps(
-        [event.model_dump(mode="json") for event in events if event.visibility.value == "player"]
-    ), "a player event lists the piece by its instance id"
+    assert dict(acquired.valuable_authored_ids) == {idol.instance_id: IDOL}
+    assert player_copy(acquired) == acquired, "the players see the id, as the inventory in their view shows it"
+    others = [event for event in events if isinstance(event, ItemAcquiredEvent) and event is not acquired]
+    assert all(not event.valuable_authored_ids for event in others), "a piece with no authored id isn't a key"
+
+
+def _remove_then_flag(*, remover_first: bool) -> tuple[TriggerSpec, ...]:
+    remover = TriggerSpec(
+        id="a-remove",
+        when=ItemAcquiredPattern(item_id=IDOL),
+        consequences=(RemoveItem(character_id=CARRIER_SELECTOR, item_id=IDOL),),
+    )
+    flagger = TriggerSpec(
+        id="b-flag", when=ItemAcquiredPattern(item_id=IDOL), consequences=(SetFlag(key="idol", value="taken"),)
+    )
+    return (remover, flagger) if remover_first else (flagger, remover)
+
+
+@pytest.mark.parametrize("remover_first", [True, False])
+def test_every_trigger_on_the_take_fires_whichever_removes_the_piece_first(remover_first):
+    """The pattern reads the event, so a trigger that takes the piece away doesn't hide the take from the next."""
+    session = _played(_shrine(triggers=_remove_then_flag(remover_first=remover_first)))
+    _take_altar(session)
+    assert sorted(session.fired_triggers) == ["a-remove", "b-flag"]
+    assert session.flags["idol"] == "taken"
+    assert _idol(session) is None
+
+
+def test_a_quest_objective_on_the_take_completes_when_a_trigger_removes_the_piece():
+    remover = TriggerSpec(
+        id="a-remove",
+        when=ItemAcquiredPattern(item_id=IDOL),
+        consequences=(RemoveItem(character_id=CARRIER_SELECTOR, item_id=IDOL),),
+    )
+    quest = QuestSpec(
+        id="the-idol",
+        name="The idol",
+        objectives=(ObjectiveSpec(id="find-it", when=TriggerClause(pattern=ItemAcquiredPattern(item_id=IDOL))),),
+    )
+    adventure = _shrine(triggers=(remover,)).model_copy(update={"quests": (quest,)})
+    session = _played(adventure)
+    _take_altar(session)
+    assert session.fired_triggers == ["a-remove"] and _idol(session) is None
+    assert session.quests["the-idol"].status == "completed"
 
 
 def test_the_pattern_matches_a_pick_up_from_a_pile_and_not_a_give():
@@ -546,3 +592,57 @@ def test_an_authored_removal_of_more_than_one_piece_fails_validation():
 def test_a_gate_on_an_unplaced_valuable_id_fails_validation():
     gate = GateSpec(condition=HasItemCondition(item_id="ruby_idol"))
     assert _errors(_shrine(gate=gate)) == ["vault level 1: door 1,0:west gate references unknown item 'ruby_idol'"]
+
+
+# ---------------------------------------------------------------------- an item that shares the id
+
+
+def _recruit_with(template: GearTemplate) -> Character:
+    """A level 1 fighter with no id, carrying one of `template`, as another adventure's bundle could leave him."""
+    definition = load_classes().get("fighter")
+    return Character(
+        name="Ylva",
+        class_id="fighter",
+        race=definition.race,
+        level=1,
+        xp=0,
+        scores={ability: 12 for ability in AbilityScore},
+        alignment="neutral",
+        max_hp=7,
+        current_hp=7,
+        inventory=Inventory(items=[ItemInstance(template=template, quantity=1)]),
+    )
+
+
+def test_an_authored_valuable_id_names_the_valuable_and_not_an_item_with_that_id():
+    """The real idol lies on the floor, and a recruit carries gear called "idol" from another adventure's bundle."""
+    removal = TriggerSpec(
+        id="take-it",
+        when=FlagSetPattern(key="take"),
+        consequences=(RemoveItem(character_id=CARRIER_SELECTOR, item_id="idol"),),
+    )
+    valuables = (ValuableSpec(id="idol", kind="jewellery", name="Jade idol", value_gp=500),)
+    session = _played(_shrine(triggers=(removal,), valuables=valuables))
+    _take_altar(session)
+    holder = next(member for member in session.party.members if member.inventory.valuables)
+    (piece,) = holder.inventory.valuables
+    assert session.execute(DropItems(character_id=holder.id, item_ids=(piece.instance_id,))).accepted
+    assert session.valuable_ids == frozenset({"idol"})
+
+    added = session.execute(AddMember(character=_recruit_with(GearTemplate(id="idol", name="Idol", cost_gp=0))))
+    assert added.accepted, added.rejections
+    recruit = session.party.members[-1]
+
+    assert not _holds(session, "idol")
+    assert first_holder(session.party.members, "idol", valuable_ids=session.valuable_ids) is None
+    refused = session.execute(RemoveItem(character_id=recruit.id, item_id="idol"))
+    assert [rejection.code for rejection in refused.rejections] == ["items.remove.not_carried"]
+    session.execute(SetFlag(key="take", value=True))
+    (note,) = [event for event in session.event_log if isinstance(event, NoteRecordedEvent)]
+    assert "no living member carries it for @carrier" in note.text
+    (stack,) = recruit.inventory.items
+    assert (stack.template.id, stack.quantity) == ("idol", 1), "the stack is untouched"
+
+    loaded = load_game(json.loads(json.dumps(save_game(session))))
+    assert loaded.valuable_ids == frozenset({"idol"}), "a loaded save rebuilds the ids from its adventure"
+    assert not _holds(loaded, "idol")
