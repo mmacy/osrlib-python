@@ -34,7 +34,9 @@ The members, in the order you use them:
   [`KeyedMonster`][osrlib.crawl.dungeon.KeyedMonster] lines, an
   [`AreaTreasureSpec`][osrlib.crawl.dungeon.AreaTreasureSpec],
   [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec]s with their
-  [`ValuableSpec`][osrlib.crawl.dungeon.ValuableSpec]s, and a
+  [`ValuableSpec`][osrlib.crawl.dungeon.ValuableSpec]s, the
+  [`DescriptionVariant`][osrlib.crawl.dungeon.DescriptionVariant]s that change what the players read as the
+  adventure changes, and a
   [`TrapSpec`][osrlib.crawl.dungeon.TrapSpec] with its [`TrapEffect`][osrlib.crawl.dungeon.TrapEffect].
 - A level and its dungeon: [`TransitionSpec`][osrlib.crawl.dungeon.TransitionSpec],
   [`WanderingSpec`][osrlib.crawl.dungeon.WanderingSpec],
@@ -92,6 +94,7 @@ from osrlib.crawl.gates import ConditionSpec, GateSpec
 __all__ = [
     "AreaSpec",
     "AreaTreasureSpec",
+    "DescriptionVariant",
     "Direction",
     "DoorSpec",
     "DoorState",
@@ -1253,6 +1256,70 @@ class MagicItemSpec(_Model):
     after the scroll is identified."""
 
 
+class DescriptionVariant(_Model):
+    """A text the players read in place of a description, while a condition holds.
+
+    An area, a feature, and the town each have one `description`, and a tuple of these in `description_when`
+    ([`AreaSpec.description_when`][osrlib.crawl.dungeon.AreaSpec.description_when],
+    [`FeatureSpec.description_when`][osrlib.crawl.dungeon.FeatureSpec.description_when], and
+    [`TownSpec.description_when`][osrlib.crawl.adventure.TownSpec.description_when]) lets that text follow the
+    adventure's state, so a guardroom reads as empty once its guards have fled. The text that players read is the
+    `text` of the first variant, in the order you wrote them, whose `condition` holds at the moment something reads
+    the description. When none holds, it is the `description`. A variant replaces the description whole, and two
+    variants never combine, so write each text as the complete description for its state.
+
+    The session reads the condition as a gate reads its condition: it takes no draw, spends no time, and changes
+    nothing. A variant never charges a toll, so a `has_item` condition with `consumes=True` fails validation.
+
+    Attributes:
+        condition: What has to hold for the text to be the description.
+        text: The text the players read while it does, as written like a `description`.
+
+    Raises:
+        ValueError: If `condition` is a `has_item` condition with `consumes=True`, or `text` is empty.
+
+    Examples:
+        ```python
+        from osrlib.crawl.dungeon import AreaSpec, DescriptionVariant
+        from osrlib.crawl.gates import FlagEqualsCondition
+
+        guardroom = AreaSpec(
+            id="guardroom",
+            description="Four guards sit at a table, dicing.",
+            description_when=(
+                DescriptionVariant(
+                    condition=FlagEqualsCondition(key="guards", value="fled"),
+                    text="Four stools lie overturned beside a cold brazier.",
+                ),
+            ),
+            cells=((1, 0),),
+        )
+        print(guardroom.description_when[0].text)
+        # Four stools lie overturned beside a cold brazier.
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    condition: ConditionSpec
+    """What has to hold for `text` to be the description. The session reads it each time something reads the
+    description, with [`condition_holds`][osrlib.crawl.gates.condition_holds], as a gate reads its condition, so the
+    text follows the state as it stands: a flag that a trigger sets changes the next description that anyone reads.
+    A `has_item` condition can't consume its item, because nothing is attempted, so `consumes=True` fails
+    validation. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports a `has_item` condition
+    whose item is in no catalog."""
+    text: str = Field(min_length=1)
+    """The text the players read while `condition` holds, instead of the description. It is player text, like the
+    description it replaces, so it never names what the referee alone knows, and it can't be empty."""
+
+    @field_validator("condition")
+    @classmethod
+    def _condition_consumes_nothing(cls, value: ConditionSpec) -> ConditionSpec:
+        if getattr(value, "consumes", False):
+            raise ValueError("a description variant's condition can't set consumes, because nothing is attempted")
+        return value
+
+
 class FeatureSpec(_Model):
     """A keyed thing in a room: a treasure cache, a construction trick, or custom content.
 
@@ -1275,6 +1342,8 @@ class FeatureSpec(_Model):
         id: The feature's id, unique across its level.
         kind: Which sort of feature it is.
         description: What the players read about the feature.
+        description_when: Texts the players read in place of `description` while a condition holds.
+        description_emptied: What the players read about a treasure cache once the party has emptied it.
         referee_notes: What the referee reads about the feature, and the players never do.
         cell: The cell it is on, or `None` to bind it to a whole area.
         item_ids: Ordinary items in a cache.
@@ -1287,8 +1356,8 @@ class FeatureSpec(_Model):
         guarded: Whether the area's monsters guard the cache.
 
     Raises:
-        ValueError: If `trap` is not a treasure trap, or `hidden` is set or `guarded` is `False` on a feature
-            that isn't a `treasure_cache`.
+        ValueError: If `trap` is not a treasure trap, or `hidden` is set, `guarded` is `False`, or
+            `description_emptied` is set on a feature that isn't a `treasure_cache`.
 
     Examples:
         ```python
@@ -1340,12 +1409,31 @@ class FeatureSpec(_Model):
     first.
 
     The players read a cache's description before anyone opens it, and they still read it after
-    the party empties it. So write what the party sees from outside, like "A banded chest under
-    the altar", and never what's inside or a trap the party hasn't found. Put the contents in the
-    cache's `item_ids`, `magic_item_ids`, `magic_items`, `coins`, and `valuables`, the trap in `trap`, and
-    anything else meant for the referee alone in `referee_notes`.
+    the party empties it, unless `description_emptied` gives the emptied cache a text of its own. So
+    write what the party sees from outside, like "A banded chest under the altar", and never what's
+    inside or a trap the party hasn't found. Put the contents in the cache's `item_ids`,
+    `magic_item_ids`, `magic_items`, `coins`, and `valuables`, the trap in `trap`, and anything else
+    meant for the referee alone in `referee_notes`.
 
-    Events contain the feature's id, not its text, so look the text up here."""
+    Events contain the feature's id, not its text, so look the text up here. When the text has to
+    change as the adventure does, add `description_when` or, for a cache, `description_emptied`, and
+    read the text that applies right now in `MapFeatureView.description`."""
+    description_when: tuple[DescriptionVariant, ...] = ()
+    """Texts the players read in place of `description` while a condition holds, such as a lamp that
+    the party hasn't taken yet. The text shown is the `text` of the first variant, in the order you
+    write them, whose condition holds when the player view is built. When none does, it is
+    `description`. See [`DescriptionVariant`][osrlib.crawl.dungeon.DescriptionVariant]. A cache that
+    the party has emptied shows `description_emptied` instead, when you set it, whichever variant
+    holds. [`MapFeatureView.description`][osrlib.crawl.views.MapFeatureView.description] has the text
+    that applies when the view is built, and the referee view's copy of the adventure has these
+    variants as you wrote them."""
+    description_emptied: str = ""
+    """What the players read about a treasure cache once the party has emptied it, such as "An open
+    chest, its lid thrown back." For an emptied cache with a non-empty `description_emptied`, this text
+    is the whole description: the player view shows it in place of `description` and of every variant
+    in `description_when`. With the default, an empty string, an emptied cache shows what it showed
+    before. A cache that hasn't been emptied never shows it. Only a `treasure_cache` takes it, and the
+    model raises `ValueError` for any other kind."""
     referee_notes: str = ""
     """What the referee reads about the feature, and the players never do: what a cache holds, how
     its trap is hidden, or what a module's author tells the referee about it. Empty means you
@@ -1429,6 +1517,8 @@ class FeatureSpec(_Model):
             raise ValueError(f"feature {self.id!r} is hidden, and only a treasure_cache can be hidden")
         if not self.guarded and self.kind != "treasure_cache":
             raise ValueError(f"feature {self.id!r} sets guarded, which only a treasure_cache takes")
+        if self.description_emptied and self.kind != "treasure_cache":
+            raise ValueError(f"feature {self.id!r} sets description_emptied, which only a treasure_cache takes")
         return self
 
 
@@ -1755,6 +1845,7 @@ class AreaSpec(_Model):
         id: The area's id, unique across its level.
         name: The room's name.
         description: The room's read-aloud text, for the players.
+        description_when: Texts the players read in place of `description` while a condition holds.
         referee_notes: What the key tells the referee about the room, and the players never read.
         cells: The cells the area covers.
         encounter: The monsters waiting here.
@@ -1793,7 +1884,18 @@ class AreaSpec(_Model):
     printed module's boxed text. Put what the key tells the referee alone in `referee_notes`. The
     player view shows this text as
     [`EnteredAreaView.description`][osrlib.crawl.views.EnteredAreaView.description] once the party has
-    entered the area. Events contain the area's id, not its text, so look the text up here."""
+    entered the area. Events contain the area's id, not its text, so look the text up here.
+
+    The text is fixed, so write it to be true whenever the party reads it, or add `description_when` for the
+    states that change it, such as monsters that have left."""
+    description_when: tuple[DescriptionVariant, ...] = ()
+    """Texts the players read in place of `description` while a condition holds, such as a guardroom whose
+    guards have fled. The text shown is the `text` of the first variant, in the order you write them, whose
+    condition holds when the player view is built. When none does, it is `description`. See
+    [`DescriptionVariant`][osrlib.crawl.dungeon.DescriptionVariant].
+    [`EnteredAreaView.description`][osrlib.crawl.views.EnteredAreaView.description] has the text that
+    applies when the view is built, and the referee view's copy of the adventure has these variants as
+    you wrote them."""
     referee_notes: str = ""
     """What the key tells the referee about the room, and the players never read: what the monsters
     are doing, what a search turns up, how the room's trick works. Empty means you wrote none.

@@ -836,7 +836,7 @@ Item bundling has specific scope rules:
 
 A treasure cache has two readers, and [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec] gives each one a field. The players read the cache's [`description`][osrlib.crawl.dungeon.FeatureSpec.description], which the player view shows as [`MapFeatureView.description`][osrlib.crawl.views.MapFeatureView.description]. The referee reads [`referee_notes`][osrlib.crawl.dungeon.FeatureSpec.referee_notes], but the players never read it. A room, a level, a dungeon, and the town have the same two fields, and [Putting a module's text in an adventure](module-text.md) lists them with the rest of the adventure's text.
 
-The player view shows the description as soon as the cache comes into view. A cache without a `cell` comes into view when the party enters its area. A cache on a cell comes into view when that cell is on the party's map, because the party has walked it, remembers seeing it, or lights it now. The players read the description before anyone opens the cache, and they still read it after the party empties it. So write what the party sees from outside the cache, in words that stay true once it's empty, and put everything else in the field that osrlib uses for it:
+The player view shows the description as soon as the cache comes into view. A cache without a `cell` comes into view when the party enters its area. A cache on a cell comes into view when that cell is on the party's map, because the party has walked it, remembers seeing it, or lights it now. The players read the description before anyone opens the cache, and they still read it after the party empties it, unless you give the emptied cache a text of its own, as [Say what an emptied cache looks like](#say-what-an-emptied-cache-looks-like) shows. So write what the party sees from outside the cache, in words that stay true once it's empty, and put everything else in the field that osrlib uses for it:
 
 - **Contents**: List them in `item_ids`, `magic_item_ids`, `magic_items`, `coins`, and `valuables`. An item in `magic_item_ids` rolls all its details when the party takes the cache. To state the spells on a scroll, as a printed module's "a scroll of *sleep* and *light*" does, list it in `magic_items` as a [`MagicItemSpec`][osrlib.crawl.dungeon.MagicItemSpec], for example `MagicItemSpec(template_id="spell_scroll_2", spell_ids=("sleep", "light_mu"))`. The spells have to be as many as the scroll holds and all on the magic-user list or all on the cleric list, and the document fails to load otherwise. A [`GrantItem`][osrlib.crawl.commands.GrantItem] takes the same `spell_ids` for a scroll you grant or that a trigger or a quest reward grants. The party learns what it took from the events of [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure], and the inventory shows an unidentified magic item under a masked name, as [Views and visibility](views-and-visibility.md#read-character-sheets-and-masked-magic-items) describes. A description that names the potion gives away what the masked name hides.
 - **Trap**: Put it in `trap`, as a treasure [`TrapSpec`][osrlib.crawl.dungeon.TrapSpec]. The players learn about it from [`MapFeatureView.trap_state`][osrlib.crawl.views.MapFeatureView.trap_state] once a thief finds it, it springs, or a thief removes it. A description that mentions the needle tells the players about a trap they haven't found.
@@ -946,6 +946,95 @@ assert session.execute(TakeTreasure(feature_id=feature.id)).accepted
 feature, view = players_coffer()
 assert feature.description == COFFER.description
 assert COFFER.referee_notes not in view.model_dump_json()
+```
+
+### Say what an emptied cache looks like
+
+A description that stays true once the cache is empty can't mention what the party took, so "A lantern stands on the table" still reads the same after the party has taken the lantern. Set [`description_emptied`][osrlib.crawl.dungeon.FeatureSpec.description_emptied] to the text the players read once the party has emptied the cache. A non-empty `description_emptied` is the whole description of an emptied cache, in place of `description` and of every [`DescriptionVariant`][osrlib.crawl.dungeon.DescriptionVariant] in [`description_when`][osrlib.crawl.dungeon.FeatureSpec.description_when]. Leave it empty, the default, and an emptied cache shows what it showed before. Only a `treasure_cache` takes it, and any other kind of feature is refused with a `ValueError`.
+
+`description_when` changes the text while a condition holds, such as at night, or after a flag says the guards fled. The players read the first variant, in the order you write them, whose condition holds when the view is built, and `description` when none does. [Change a description as the adventure changes](module-text.md#change-a-description-as-the-adventure-changes) covers the rules and shows a room whose description follows a flag. The player view carries the text that is current when you build it, and an event never contains a description, so build a new view after each command:
+
+```python
+from osrlib.core.alignment import Alignment
+from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+from osrlib.core.clock import TimeUnit
+from osrlib.core.events import Visibility
+from osrlib.core.items import Coins
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import Adventure, TownSpec, validate_adventure
+from osrlib.crawl.commands import AdvanceTime, EnterDungeon, MoveParty, TakeTreasure
+from osrlib.crawl.dungeon import (
+    AreaSpec,
+    DescriptionVariant,
+    Direction,
+    DungeonSpec,
+    Edge,
+    EdgeKind,
+    FeatureSpec,
+    LevelSpec,
+    WanderingSpec,
+)
+from osrlib.crawl.gates import TimeOfDayCondition
+from osrlib.crawl.party import Party
+from osrlib.crawl.session import GameSession
+from osrlib.data import load_equipment, load_monsters
+
+# The description is true before anyone opens the cache, and a variant changes it at night. description_emptied is
+# the whole description once the party has emptied the cache, so it can say what is gone.
+TABLE = FeatureSpec(
+    id="lantern_table",
+    kind="treasure_cache",
+    description="A lantern stands on the table, its flame lit.",
+    description_when=(
+        DescriptionVariant(
+            condition=TimeOfDayCondition(period="night"),
+            text="A lantern stands on the table, a pool of light in the dark.",
+        ),
+    ),
+    description_emptied="A bare table. A ring in the dust shows where a lantern stood.",
+    item_ids=("lantern",),
+    coins=Coins(sp=30),
+)
+
+level = LevelSpec(
+    number=1,
+    width=2,
+    height=1,
+    entrance=(0, 0),
+    edges={"1,0:west": Edge(kind=EdgeKind.OPEN)},
+    areas=(AreaSpec(id="watch", name="The watch room", cells=((1, 0),), features=(TABLE,)),),
+    wandering=WanderingSpec(chance_in_six=0),
+)
+adventure = Adventure(
+    name="The Sacked Gatehouse",
+    town=TownSpec(name="Startingdale", travel_turns={"gatehouse": 1}),
+    dungeons=(DungeonSpec(id="gatehouse", name="The Gatehouse", levels=(level,)),),
+)
+validate_adventure(adventure, load_monsters(), load_equipment())
+
+rng = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+hero = create_character(name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=Ruleset(), stream=rng)
+session = GameSession.new(Party(members=[hero.character]), adventure, seed=7)
+assert session.execute(EnterDungeon(dungeon_id="gatehouse")).accepted
+assert session.execute(MoveParty(direction=Direction.EAST)).accepted
+
+(explored,) = session.view(Visibility.PLAYER).explored
+(table,) = explored.features
+print(table.description)
+# A lantern stands on the table, its flame lit.
+
+# Twelve hours later it's night, and the variant's condition holds.
+assert session.execute(AdvanceTime(n=72, unit=TimeUnit.TURN)).accepted
+(explored,) = session.view(Visibility.PLAYER).explored
+print(explored.features[0].description)
+# A lantern stands on the table, a pool of light in the dark.
+
+# The party empties the cache, and description_emptied replaces the description and the variant.
+assert session.execute(TakeTreasure(feature_id=table.id)).accepted
+(explored,) = session.view(Visibility.PLAYER).explored
+print(explored.features[0].description)
+# A bare table. A ring in the dust shows where a lantern stood.
 ```
 
 ### Name a gem or piece of jewellery
