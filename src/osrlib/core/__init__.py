@@ -55,6 +55,8 @@ The kernel has these modules, in the order you usually need them:
   protocols, so you can pass either.
 - [`osrlib.core.combat`][osrlib.core.combat]: roll initiative, attacks, damage, saving throws, and
   morale.
+- [`osrlib.core.tactical`][osrlib.core.tactical]: measure movement, range, line of sight, facing,
+  and area shapes on a 5-foot tactical grid.
 - [`osrlib.core.effects`][osrlib.core.effects]: run a timed effect, like a *sleep* spell, against
   the clock, and end it on time.
 - [`osrlib.core.treasure`][osrlib.core.treasure]: roll coins, gems, jewellery, and magic items from
