@@ -480,8 +480,9 @@ def validate_content_pack(
     `equipment`, and each feature's `magic_item_ids` and `magic_items` template ids against the built-in
     magic-item catalog, which it loads itself with [`load_magic_items`][osrlib.data.load_magic_items]
     because packs bundle no magic items. It doesn't check the spells a placed scroll states, because the
-    adventure you apply the pack to can bundle spells. It doesn't check a condition, in a description variant or
-    in the gate of a feature's use, because a condition reads the state of the adventure you apply the pack to.
+    adventure you apply the pack to can bundle spells. It doesn't check a condition, in a description variant, a
+    wandering row, a keyed encounter, or the gate of a feature's use, because a condition reads the state of the
+    adventure you apply the pack to.
     It checks each treasure type letter in an entry's
     `treasure` and in a bundled monster's `treasure` against the treasure types, `A` to `V`. It checks each
     bundled monster's [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] as
