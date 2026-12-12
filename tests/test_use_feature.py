@@ -49,6 +49,7 @@ from osrlib.crawl.dungeon import (
     GeneratedCache,
     LevelSpec,
     PartyLocation,
+    ValuableSpec,
     WanderingSpec,
     cell_ref,
     edge_key,
@@ -718,3 +719,41 @@ def test_take_treasure_still_refuses_a_custom_feature():
 
 def test_player_visibility_and_the_view_type():
     assert FeatureUsedEvent.model_fields["visibility"].default is Visibility.PLAYER
+
+
+def test_a_use_gate_that_consumes_an_authored_valuable_takes_the_piece_from_its_holder():
+    idol = ValuableSpec(id="jade_idol", kind="jewellery", name="Jade idol", value_gp=500)
+    altar = FeatureSpec(
+        id="offering", kind="treasure_cache", description="A jade idol.", cell=(1, 0), valuables=(idol,)
+    )
+    gate = GateSpec(
+        condition=HasItemCondition(item_id="jade_idol", consumes=True),
+        narrative=NarrativeBlock(refusal="The bowl waits for an offering."),
+    )
+    bowl = LEVER.model_copy(update={"use": FeatureUseSpec(label="Set the idol in the bowl", requires=gate)})
+    adventure = build_vault(lever=bowl)
+    dungeon = adventure.dungeons[0]
+    level = dungeon.levels[0].model_copy(update={"features": (WHEEL, altar)})
+    adventure = adventure.model_copy(update={"dungeons": (dungeon.model_copy(update={"levels": (level,)}),)})
+    validate_adventure(adventure, load_monsters(), load_equipment())
+    session = start(adventure)
+    walk(session, Direction.EAST)
+    assert codes(session.execute(UseFeature(feature_id="lever"))) == ["exploration.feature.gate_refused"]
+    assert shown(session, "lever").use_rejections[0].params["refusal"] == "The bowl waits for an offering."
+    assert session.execute(TakeTreasure(feature_id=handle(session, "offering"))).accepted
+    (holder,) = [member for member in session.party.members if member.inventory.valuables]
+    (piece,) = holder.inventory.valuables
+    assert shown(session, "lever").use_rejections == ()
+    result = session.execute(UseFeature(feature_id="lever"))
+    consumed, used = result.events
+    assert isinstance(consumed, ItemConsumedEvent) and isinstance(used, FeatureUsedEvent)
+    assert (consumed.character_id, consumed.item_id) == (holder.id, piece.instance_id)
+    assert holder.inventory.valuables == []
+    assert codes(session.execute(UseFeature(feature_id="lever"))) == ["exploration.feature.gate_refused"]
+
+
+def test_a_use_gate_naming_a_valuable_no_feature_places_is_reported():
+    gate = GateSpec(condition=HasItemCondition(item_id="jade_idol"))
+    lever = LEVER.model_copy(update={"use": FeatureUseSpec(label="Pull the lever", requires=gate)})
+    with pytest.raises(ContentValidationError, match="feature 'lever' use gate references unknown item 'jade_idol'"):
+        validate_adventure(build_vault(lever=lever), load_monsters(), load_equipment())
