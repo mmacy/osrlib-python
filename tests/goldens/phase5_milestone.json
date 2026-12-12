@@ -1948,6 +1948,7 @@
       "visibility": "player"
     },
     {
+      "absent_row": null,
       "chance": 6,
       "code": "exploration.wandering.checked",
       "encounter": true,
@@ -2967,6 +2968,7 @@
       "visibility": "player"
     },
     {
+      "absent_row": null,
       "chance": 6,
       "code": "exploration.wandering.checked",
       "encounter": true,

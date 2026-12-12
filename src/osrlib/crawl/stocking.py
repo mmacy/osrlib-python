@@ -230,8 +230,9 @@ def stock_area(
         table: An encounter table to roll on instead of the compiled one for the level, usually a
             level's [`WanderingSpec.table`][osrlib.crawl.dungeon.WanderingSpec.table]. The session's
             wandering check rolls on that table too, so passing it stocks the room with the monsters
-            you chose for the level. `None`, the default, uses
-            [`load_encounter_tables`][osrlib.data.load_encounter_tables] for the level.
+            you chose for the level. Stocking reads no adventure state, so it ignores a
+            [`WanderingRow.requires`][osrlib.crawl.dungeon.WanderingRow.requires] and every row is on offer.
+            `None`, the default, uses [`load_encounter_tables`][osrlib.data.load_encounter_tables] for the level.
         contents_table: A room-contents table to roll the first d6 on in place of the SRD's, such as
             one with more monster rooms. It's a [`StockingTable`][osrlib.core.treasure.StockingTable], and
             [`roll_room_contents`][osrlib.core.treasure.roll_room_contents] rolls on it. The draws and
@@ -502,7 +503,8 @@ def stock_level(
             [`load_monsters`][osrlib.data.load_monsters]`()` when the adventure bundles no monsters.
         stream: The [`RngStream`][osrlib.core.rng.RngStream] that every draw advances.
         table: An encounter table to roll on in place of the compiled table for the level, such as the
-            level's [`WanderingSpec.table`][osrlib.crawl.dungeon.WanderingSpec.table]. `None`, the
+            level's [`WanderingSpec.table`][osrlib.crawl.dungeon.WanderingSpec.table]. Stocking ignores a
+            row's [`requires`][osrlib.crawl.dungeon.WanderingRow.requires], as `stock_area` does. `None`, the
             default, uses the compiled table for `level.number`.
         contents_table: A room-contents table to roll on in place of the SRD's, as a
             [`StockingTable`][osrlib.core.treasure.StockingTable]. `None`, the default, uses the SRD's.

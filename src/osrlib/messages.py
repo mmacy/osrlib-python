@@ -835,7 +835,13 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "exploration.provisions.short": lambda event: f"{event.character_id} has no {event.kind} for the day.",
     "exploration.wandering.checked": lambda event: (
         f"Wandering check: {event.roll if event.roll is not None else 'skipped'} vs {event.chance}-in-6. "
-        + ("An encounter!" if event.encounter else "Nothing comes.")
+        + (
+            "An encounter!"
+            if event.encounter
+            else f'The row "{event.absent_row}" came up and is absent, so nothing comes.'
+            if event.absent_row is not None
+            else "Nothing comes."
+        )
     ),
     "encounter.started": _encounter_started,
     "encounter.group.joined": lambda event: (

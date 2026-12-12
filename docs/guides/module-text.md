@@ -45,7 +45,7 @@ A client finds each kind of text in a different place:
 | What a treasure cache reads as once the party has emptied it | [`FeatureSpec.description_emptied`][osrlib.crawl.dungeon.FeatureSpec.description_emptied] | Players | `MapFeatureView.description`, in place of the description and every variant |
 | What the referee knows about that fixture or cache | [`FeatureSpec.referee_notes`][osrlib.crawl.dungeon.FeatureSpec.referee_notes] | Referee | The adventure document, or `RefereeView.adventure` |
 | New monsters | [`Adventure.monsters`][osrlib.crawl.adventure.Adventure.monsters], one [`MonsterTemplate`][osrlib.core.monsters.MonsterTemplate] each | The rules | [Bundling custom monsters with an adventure](authoring-custom-content.md#bundling-custom-monsters-with-an-adventure) |
-| The wandering monster table, on the die the module prints | [`WanderingSpec.table`][osrlib.crawl.dungeon.WanderingSpec.table] on the level, an [`EncounterTable`][osrlib.core.tables.EncounterTable] | The rules | [A wandering table on any die](#a-wandering-table-on-any-die) |
+| The wandering monster table, on the die the module prints | [`WanderingSpec.table`][osrlib.crawl.dungeon.WanderingSpec.table] on the level, an [`EncounterTable`][osrlib.core.tables.EncounterTable], or a [`WanderingTable`][osrlib.crawl.dungeon.WanderingTable] when a row depends on the adventure, which a type checker asks for | The rules | [A wandering table on any die](#a-wandering-table-on-any-die) |
 | How often to check for wandering monsters, such as "1 in 6 every 2 turns" | [`WanderingSpec.chance_in_six`][osrlib.crawl.dungeon.WanderingSpec.chance_in_six] and [`WanderingSpec.interval_turns`][osrlib.crawl.dungeon.WanderingSpec.interval_turns] | The rules | The adventure document |
 | A line the players read when something happens, such as an NPC speaking as a door opens | A beat on a [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock] | Players | The event for that moment, as [Gates, triggers, and quests](gates-triggers-quests.md#which-beat-goes-where) describes |
 
@@ -84,23 +84,34 @@ from osrlib.core.events import Visibility
 from osrlib.core.items import Coins
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
-from osrlib.core.tables import EncounterTable, EncounterTableRow, MonsterEncounterEntry
+from osrlib.core.tables import MonsterEncounterEntry
 from osrlib.crawl.adventure import Adventure, PartySpec, RefereeSection, RosterEntry, TownSpec, validate_adventure
 from osrlib.crawl.commands import EnterDungeon, MoveParty
-from osrlib.crawl.dungeon import AreaSpec, Direction, DungeonSpec, Edge, EdgeKind, FeatureSpec, LevelSpec, WanderingSpec
+from osrlib.crawl.dungeon import (
+    AreaSpec,
+    Direction,
+    DungeonSpec,
+    Edge,
+    EdgeKind,
+    FeatureSpec,
+    LevelSpec,
+    WanderingRow,
+    WanderingSpec,
+    WanderingTable,
+)
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
 from osrlib.data import load_equipment, load_monsters
 
 # The module's wandering table, rolled on a d6 as it prints it.
-cellar_table = EncounterTable(
+cellar_table = WanderingTable(
     id="mire_cellars",
     label="The flooded cellars",
     min_level=1,
     max_level=1,
     dice="1d6",
     rows=tuple(
-        EncounterTableRow(
+        WanderingRow(
             roll=low,
             roll_max=high,
             name=name,
@@ -421,6 +432,8 @@ The model refuses a table it can't roll:
 [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] also checks that every row's monster ids are in the built-in catalog or in `Adventure.monsters`.
 
 `roll_encounter_row` draws once from the stream for each die, so a 2d6 table makes two draws and a table on the default `"1d20"` makes one.
+
+A table that you give to `WanderingSpec.table` is stored as a [`WanderingTable`][osrlib.crawl.dungeon.WanderingTable], so a module whose creature can be killed, such as the ogre from room 12, can set a [`requires`][osrlib.crawl.dungeon.WanderingRow.requires] condition on its row. [Take a creature off the wandering table](authoring-custom-content.md#take-a-creature-off-the-wandering-table) shows how, and what a check does when the row is absent.
 
 ## Content packs
 

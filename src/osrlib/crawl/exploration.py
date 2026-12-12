@@ -195,6 +195,7 @@ from osrlib.crawl.commands import (
     WakeMember,
     WedgeDoor,
 )
+from osrlib.crawl.dungeon import WanderingRow
 from osrlib.crawl.events import FatigueEvent, ProvisionsEvent, RestedEvent, WanderingCheckEvent
 from osrlib.data import load_encounter_tables
 
@@ -761,6 +762,16 @@ def wandering_check(session, *, resting: bool = False) -> tuple[list[Event], boo
     [`WanderingSpec.enabled`][osrlib.crawl.dungeon.WanderingSpec.enabled] is `False`, the chance is 0
     whatever the noise and light, and `advance_turns` doesn't call this function at all.
 
+    A row of the level's own table can depend on the adventure's state. When the row the check rolls is a
+    [`WanderingRow`][osrlib.crawl.dungeon.WanderingRow] whose
+    [`requires`][osrlib.crawl.dungeon.WanderingRow.requires] condition doesn't hold, the row is absent: the check
+    finds nothing that time. It doesn't roll the table again for another row, it rolls no count dice, it
+    spawns nothing, it opens no encounter, and it returns False. Its draws are the d6 and the roll on the table,
+    the same two a present row makes before its count, so the condition never adds a draw. The check's
+    [`WanderingCheckEvent`][osrlib.crawl.events.WanderingCheckEvent] has `encounter` false and
+    [`absent_row`][osrlib.crawl.events.WanderingCheckEvent.absent_row] set to the row's name. The built-in
+    tables have no conditions, so a level without a table of its own never has an absent row.
+
     The check, the roll on the encounter table, and the number of monsters use
     [`WANDERING_STREAM`][osrlib.crawl.session.WANDERING_STREAM], one of the session's named
     random number streams. The monsters and the encounter that follows use their own streams.
@@ -844,11 +855,16 @@ def wandering_check(session, *, resting: bool = False) -> tuple[list[Event], boo
         return [WanderingCheckEvent(chance=0, roll=None, encounter=False)], False
     check_roll = stream.randbelow(6) + 1
     hit = check_roll <= chance
-    events: list[Event] = [WanderingCheckEvent(chance=chance, roll=check_roll, encounter=hit)]
     if not hit:
-        return events, False
+        return [WanderingCheckEvent(chance=chance, roll=check_roll, encounter=False)], False
     table = level.wandering.table or load_encounter_tables().for_level(level.number)
     row = roll_encounter_row(table, stream)
+    if isinstance(row, WanderingRow) and row.requires is not None and not session._condition_holds(row.requires):
+        # The row is absent: its creature is gone, so the check finds nothing. The d6 and the table roll are the
+        # draws a present row makes too, and nothing rolls after them.
+        absent = WanderingCheckEvent(chance=chance, roll=check_roll, encounter=False, absent_row=row.name)
+        return [absent], False
+    events: list[Event] = [WanderingCheckEvent(chance=chance, roll=check_roll, encounter=True)]
     if row.count_fixed is not None:
         count = row.count_fixed
     else:

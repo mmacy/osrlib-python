@@ -34,7 +34,8 @@ The engine evaluates every condition with
 [`first_holder`][osrlib.crawl.gates.first_holder] finds the member the session takes a toll item from.
 Call these functions when your own code has to give the same answers as the engine.
 
-Gates, triggers, and quest clauses all use the same conditions.
+Gates, triggers, quest clauses, keyed encounters, wandering rows, and description variants all use the same
+conditions.
 [`ConditionSpec`][osrlib.crawl.gates.ConditionSpec] is the union of them:
 
 - [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition]: a party member carries an item with
@@ -320,8 +321,11 @@ document. The `condition_type` values are part of the document format, so a late
 add a member but doesn't rename one within a schema version.
 
 Conditions appear in the `condition` of a [`GateSpec`][osrlib.crawl.gates.GateSpec], the
-`conditions` of a [`TriggerSpec`][osrlib.crawl.triggers.TriggerSpec], and the `conditions`
-of a quest's [`TriggerClause`][osrlib.crawl.quests.TriggerClause]. The engine evaluates all
+`conditions` of a [`TriggerSpec`][osrlib.crawl.triggers.TriggerSpec], the `conditions`
+of a quest's [`TriggerClause`][osrlib.crawl.quests.TriggerClause], the `requires` of a
+[`KeyedEncounter`][osrlib.crawl.dungeon.KeyedEncounter], the `requires` of a
+[`WanderingRow`][osrlib.crawl.dungeon.WanderingRow], and the `condition` of a
+[`DescriptionVariant`][osrlib.crawl.dungeon.DescriptionVariant]. The engine evaluates all
 of them with [`condition_holds`][osrlib.crawl.gates.condition_holds]."""
 
 

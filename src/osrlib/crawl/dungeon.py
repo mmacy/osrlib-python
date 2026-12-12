@@ -39,7 +39,9 @@ The members, in the order you use them:
   adventure changes, and a
   [`TrapSpec`][osrlib.crawl.dungeon.TrapSpec] with its [`TrapEffect`][osrlib.crawl.dungeon.TrapEffect].
 - A level and its dungeon: [`TransitionSpec`][osrlib.crawl.dungeon.TransitionSpec],
-  [`WanderingSpec`][osrlib.crawl.dungeon.WanderingSpec],
+  [`WanderingSpec`][osrlib.crawl.dungeon.WanderingSpec] with its
+  [`WanderingTable`][osrlib.crawl.dungeon.WanderingTable] of
+  [`WanderingRow`][osrlib.crawl.dungeon.WanderingRow]s,
   [`LevelSpec`][osrlib.crawl.dungeon.LevelSpec], and
   [`DungeonSpec`][osrlib.crawl.dungeon.DungeonSpec].
 - The overlay, which you read during play: [`DungeonState`][osrlib.crawl.dungeon.DungeonState] and
@@ -88,7 +90,7 @@ from osrlib.core.effects import Condition
 from osrlib.core.frozen import FrozenMap, _Model
 from osrlib.core.items import Coins, EquipmentCatalog, ItemTemplate, MagicItemInstance, ValuableInstance
 from osrlib.core.spells import SaveSpec
-from osrlib.core.tables import _SPAWN_LIMIT, EncounterTable, ReactionResult, _spawn_count_dice
+from osrlib.core.tables import _SPAWN_LIMIT, EncounterTable, EncounterTableRow, ReactionResult, _spawn_count_dice
 from osrlib.crawl.gates import ConditionSpec, GateSpec
 
 __all__ = [
@@ -118,7 +120,9 @@ __all__ = [
     "TrapSpec",
     "TreasureBundle",
     "ValuableSpec",
+    "WanderingRow",
     "WanderingSpec",
+    "WanderingTable",
     "cell_ref",
     "door_ref",
     "edge_key",
@@ -1934,6 +1938,142 @@ class AreaSpec(_Model):
         return self
 
 
+class WanderingRow(EncounterTableRow):
+    """A row of a level's own wandering table: what appears, how many, and when the adventure lets it.
+
+    It is an [`EncounterTableRow`][osrlib.core.tables.EncounterTableRow] with one more field,
+    [`requires`][osrlib.crawl.dungeon.WanderingRow.requires], a condition on the adventure's state. Use it
+    for a creature or a group that the table should stop offering once the adventure says it is gone: the
+    ogre from room 12 after the party kills it, or a patrol after its faction has left. A row with no
+    `requires` is a plain row, and a table of such rows rolls as it always has.
+
+    Build the rows in a [`WanderingTable`][osrlib.crawl.dungeon.WanderingTable], and put the table in
+    [`WanderingSpec.table`][osrlib.crawl.dungeon.WanderingSpec.table]. The built-in tables from
+    [`load_encounter_tables`][osrlib.data.load_encounter_tables] have no conditions.
+
+    Raises:
+        ContentValidationError: If `count_dice` is not a valid dice expression.
+        ValueError: If `requires` is a `has_item` condition with `consumes=True`, or for any reason
+            [`EncounterTableRow`][osrlib.core.tables.EncounterTableRow] lists.
+
+    Examples:
+        ```python
+        from osrlib.core.tables import MonsterEncounterEntry
+        from osrlib.crawl.dungeon import WanderingRow
+        from osrlib.crawl.gates import FlagEqualsCondition
+
+        ogre = WanderingRow(
+            roll=3,
+            name="the ogre from the cellar",
+            entry=MonsterEncounterEntry(kind="monster", monster_ids=("ogre",)),
+            count_fixed=1,
+            requires=FlagEqualsCondition(key="ogre", value="dead", negate=True),
+        )
+        print(ogre.requires.key)
+        # ogre
+        ```
+    """
+
+    requires: ConditionSpec | None = None
+    """A condition that has to hold for the row to offer its monsters, or `None`, the default, for a row that is
+    always on offer. The session reads it with [`condition_holds`][osrlib.crawl.gates.condition_holds] each time the
+    row comes up in a wandering check, against the adventure's flags, the party, and the hour at that moment.
+
+    When it doesn't hold, the row is absent: the check finds nothing that time. It rolls no count dice, spawns
+    nothing, opens no encounter, and doesn't roll the table again for another row, so an absent row's share of
+    the table is a share of quiet turns. The check's draws up to that point, the d6 and the roll on the table,
+    are the ones a present row would have made, and the absent row makes no draw after them. The referee's
+    [`WanderingCheckEvent`][osrlib.crawl.events.WanderingCheckEvent] has `encounter` false and
+    [`absent_row`][osrlib.crawl.events.WanderingCheckEvent.absent_row] set to the row's name.
+
+    A `has_item` condition can't consume its item, because a wandering roll isn't an attempt by the party and
+    nothing is charged, so `consumes=True` fails validation. The players never see this field: they meet the
+    monsters, or they meet nothing."""
+
+    @field_validator("requires")
+    @classmethod
+    def _requires_consumes_nothing(cls, value: ConditionSpec | None) -> ConditionSpec | None:
+        if getattr(value, "consumes", False):
+            raise ValueError("a wandering row's requires condition can't set consumes, because nothing is attempted")
+        return value
+
+
+class WanderingTable(EncounterTable):
+    """A level's own wandering monster table, whose rows can depend on the adventure's state.
+
+    It is an [`EncounterTable`][osrlib.core.tables.EncounterTable] whose rows are
+    [`WanderingRow`][osrlib.crawl.dungeon.WanderingRow]s, so every rule of the core table holds: its dice, the
+    rows covering every total in order with no gap and no overlap, and each row's count. Use it for
+    [`WanderingSpec.table`][osrlib.crawl.dungeon.WanderingSpec.table], which also accepts a plain
+    [`EncounterTable`][osrlib.core.tables.EncounterTable] at runtime and converts it, though a type checker
+    asks for a `WanderingTable`. Write a `WanderingTable` yourself when a row needs a
+    [`requires`][osrlib.crawl.dungeon.WanderingRow.requires] condition.
+
+    To use a table you already have, such as a built-in one, in a type-checked program, convert it with
+    `WanderingTable.model_validate(table.model_dump(serialize_as_any=True))`. The `serialize_as_any` flag keeps a
+    [`WanderingRow`][osrlib.crawl.dungeon.WanderingRow]'s `requires` when the table you convert is a plain
+    [`EncounterTable`][osrlib.core.tables.EncounterTable] that holds such rows.
+
+    Raises:
+        ContentValidationError: If `dice` is not a valid dice expression.
+        ValueError: If a row or the table breaks a rule that
+            [`EncounterTable`][osrlib.core.tables.EncounterTable] or
+            [`WanderingRow`][osrlib.crawl.dungeon.WanderingRow] lists.
+
+    Examples:
+        ```python
+        from osrlib.core.tables import MonsterEncounterEntry
+        from osrlib.crawl.dungeon import WanderingRow, WanderingTable
+        from osrlib.crawl.gates import FlagEqualsCondition
+
+        cellar = WanderingTable(
+            id="cellar",
+            label="The cellar",
+            min_level=1,
+            max_level=1,
+            dice="1d6",
+            rows=(
+                WanderingRow(
+                    roll=1,
+                    roll_max=5,
+                    name="Giant rats",
+                    entry=MonsterEncounterEntry(kind="monster", monster_ids=("giant_rat",)),
+                    count_dice="2d4",
+                ),
+                WanderingRow(
+                    roll=6,
+                    name="the ogre from the cellar",
+                    entry=MonsterEncounterEntry(kind="monster", monster_ids=("ogre",)),
+                    count_fixed=1,
+                    requires=FlagEqualsCondition(key="ogre", value="dead", negate=True),
+                ),
+            ),
+        )
+        print(cellar.row_for_roll(6).name)
+        # the ogre from the cellar
+        ```
+
+        Convert an existing table, here the built-in table for level 2, so that a type checker accepts it for
+        [`WanderingSpec.table`][osrlib.crawl.dungeon.WanderingSpec.table]:
+
+        ```python
+        from osrlib.crawl.dungeon import WanderingSpec, WanderingTable
+        from osrlib.data import load_encounter_tables
+
+        built_in = load_encounter_tables().for_level(2)
+        table = WanderingTable.model_validate(built_in.model_dump(serialize_as_any=True))
+        spec = WanderingSpec(table=table)
+        print(spec.table.id, len(spec.table.rows), spec.table.rows[0].requires)
+        # level_2 20 None
+        ```
+    """
+
+    rows: tuple[WanderingRow, ...]
+    """The rows in order of `roll`, covering every total of `dice` from the lowest to the highest with no gap and no
+    overlap. Each is a [`WanderingRow`][osrlib.crawl.dungeon.WanderingRow], so it can carry a `requires` condition.
+    Look a total up with [`row_for_roll`][osrlib.core.tables.EncounterTable.row_for_roll]."""
+
+
 class WanderingSpec(_Model):
     """A level's wandering-monster check: how often the session rolls it, and on what table.
 
@@ -1941,10 +2081,15 @@ class WanderingSpec(_Model):
     write your own only to change the chance or the monsters. The session runs the check as the
     party spends turns on the level. You don't roll it yourself.
 
+    A table of your own can take a creature off the table once the adventure says it's gone: give its row a
+    [`requires`][osrlib.crawl.dungeon.WanderingRow.requires] condition, with a
+    [`WanderingTable`][osrlib.crawl.dungeon.WanderingTable] of
+    [`WanderingRow`][osrlib.crawl.dungeon.WanderingRow]s.
+
     Attributes:
         chance_in_six: The base chance of monsters, in six.
         interval_turns: How many turns pass between checks.
-        table: An encounter table of your own for this level.
+        table: An encounter table of your own for this level, whose rows can depend on the adventure's state.
         enabled: Whether the session runs the check on this level at all.
 
     Examples:
@@ -1964,11 +2109,11 @@ class WanderingSpec(_Model):
         A level with its own table, rolled on a d6 the way many printed adventures roll theirs:
 
         ```python
-        from osrlib.core.tables import EncounterTable, EncounterTableRow, MonsterEncounterEntry
-        from osrlib.crawl.dungeon import WanderingSpec
+        from osrlib.core.tables import MonsterEncounterEntry
+        from osrlib.crawl.dungeon import WanderingRow, WanderingSpec, WanderingTable
 
         rows = tuple(
-            EncounterTableRow(
+            WanderingRow(
                 roll=low,
                 roll_max=high,
                 name=name,
@@ -1982,7 +2127,7 @@ class WanderingSpec(_Model):
             ]
         )
         barrow = WanderingSpec(
-            table=EncounterTable(id="barrow", label="Barrow", min_level=1, max_level=1, dice="1d6", rows=rows)
+            table=WanderingTable(id="barrow", label="Barrow", min_level=1, max_level=1, dice="1d6", rows=rows)
         )
         print(barrow.table.row_for_roll(5).name)
         # Skeleton
@@ -2000,12 +2145,23 @@ class WanderingSpec(_Model):
     entirely, set [`enabled`][osrlib.crawl.dungeon.WanderingSpec.enabled] to `False` instead."""
     interval_turns: int = Field(default=2, ge=1)
     """How many exploration turns pass between checks. The default, 2, is the B/X rule."""
-    table: EncounterTable | None = None
+    table: WanderingTable | None = None
     """An encounter table of your own for this level, or `None` to use the built-in table for the
     level's number. Your table replaces the built-in one completely, so use it to give a level
-    different monsters. It's the same [`EncounterTable`][osrlib.core.tables.EncounterTable] model as the
+    different monsters. It's an [`EncounterTable`][osrlib.core.tables.EncounterTable], the same model as the
     built-in tables from [`load_encounter_tables`][osrlib.data.load_encounter_tables], and
     [`stock_area`][osrlib.crawl.stocking.stock_area] can roll on it too.
+
+    Pass a [`WanderingTable`][osrlib.crawl.dungeon.WanderingTable]. At runtime the field also accepts a plain
+    [`EncounterTable`][osrlib.core.tables.EncounterTable], such as one from
+    [`load_encounter_tables`][osrlib.data.load_encounter_tables], and converts it: a plain row gets no condition, and
+    a [`WanderingRow`][osrlib.crawl.dungeon.WanderingRow] in the table keeps its `requires`. A type checker asks for
+    a `WanderingTable`, so a type-checked caller builds one or converts a table as the example on
+    [`WanderingTable`][osrlib.crawl.dungeon.WanderingTable] shows. A document with no `requires` keys loads
+    with no conditions, and the field always reads as a `WanderingTable`, which is an `EncounterTable`. Give a row a
+    `requires` condition when it should depend on the adventure's state. A row whose
+    [`requires`][osrlib.crawl.dungeon.WanderingRow.requires] doesn't hold when it comes up gives a check that finds
+    nothing, and the check doesn't roll again.
 
     The built-in tables are rolled on a d20, but your table can use other dice whose highest total is
     100 or less, in any die size that osrlib's dice expressions accept. Set its
@@ -2024,6 +2180,13 @@ class WanderingSpec(_Model):
     level it enters, however soon it leaves. A direct call
     to [`wandering_check`][osrlib.crawl.exploration.wandering_check] on the level returns a check with a
     chance of 0 and no roll. The player view and the player events never show this field."""
+
+    @field_validator("table", mode="before")
+    @classmethod
+    def _plain_table_becomes_wandering_table(cls, value: Any) -> Any:
+        if isinstance(value, EncounterTable) and not isinstance(value, WanderingTable):
+            return value.model_dump(serialize_as_any=True)
+        return value
 
 
 class LevelSpec(_Model):
