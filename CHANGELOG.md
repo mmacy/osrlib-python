@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.29.0] - 2026-12-12
+
 ### Added
 
 - An area's, a feature's, and the town's description can change with the adventure's state: [`description_when`][osrlib.crawl.dungeon.AreaSpec.description_when] lists [`DescriptionVariant`][osrlib.crawl.dungeon.DescriptionVariant]s, each a condition and a text, and the player view shows the first one that holds. A treasure cache can also set [`description_emptied`][osrlib.crawl.dungeon.FeatureSpec.description_emptied], which the view shows once the party has emptied it ([#806](https://github.com/mmacy/osrlib-python/pull/806)).
@@ -1339,7 +1341,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.28.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.29.0...HEAD
+[2.29.0]: https://github.com/mmacy/osrlib-python/compare/v2.28.0...v2.29.0
 [2.28.0]: https://github.com/mmacy/osrlib-python/compare/v2.27.0...v2.28.0
 [2.27.0]: https://github.com/mmacy/osrlib-python/compare/v2.26.0...v2.27.0
 [2.26.0]: https://github.com/mmacy/osrlib-python/compare/v2.25.0...v2.26.0
