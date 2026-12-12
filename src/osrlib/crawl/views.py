@@ -158,6 +158,7 @@ from osrlib.core.spells import (
 )
 from osrlib.core.validation import Rejection
 from osrlib.crawl._arrival import _cannot_move_rejection
+from osrlib.crawl._descriptions import _current_description
 from osrlib.crawl._doors import _door_reading, _held, _known_doors_here, _listen_rejections, _pick_lock_rejections
 from osrlib.crawl._feature_handles import (
     _area_handle,
@@ -1079,7 +1080,12 @@ class EnteredAreaView(_Model):
     name: str = ""
     """The area's display name."""
     description: str = ""
-    """The area's authored description."""
+    """What the players read about the area right now. It's the area's authored
+    [`AreaSpec.description`][osrlib.crawl.dungeon.AreaSpec.description], unless the adventure's state calls for
+    another text: the `text` of the first of
+    [`AreaSpec.description_when`][osrlib.crawl.dungeon.AreaSpec.description_when] whose condition holds when the
+    view is built. A view is a snapshot, so a later view can show other text for the same area, and no event
+    carries the text."""
     cells: tuple[Position, ...] = ()
     """Only the area cells the party has walked, in authored order."""
     handle: str = ""
@@ -1124,11 +1130,17 @@ class MapFeatureView(_Model):
     kind: Literal["treasure_cache", "construction_trick", "custom", "generated_cache"] = "custom"
     """The feature's public kind. Generated caches use `"generated_cache"`."""
     description: str = ""
-    """The feature's authored [`FeatureSpec.description`][osrlib.crawl.dungeon.FeatureSpec.description],
-    or an empty string for a generated cache. It's written for the players to read. The view shows
-    it from the moment the feature comes into view, and for a cache, before anyone opens it and
-    after the party empties it. The feature's
-    [`FeatureSpec.referee_notes`][osrlib.crawl.dungeon.FeatureSpec.referee_notes] never appear in
+    """What the players read about the feature right now, or an empty string for a generated cache. It's written
+    for the players to read. The view shows it from the moment the feature comes into view.
+
+    It's the feature's authored [`FeatureSpec.description`][osrlib.crawl.dungeon.FeatureSpec.description], unless
+    the adventure's state calls for another text. It's the `text` of the first of
+    [`FeatureSpec.description_when`][osrlib.crawl.dungeon.FeatureSpec.description_when] whose condition holds when
+    the view is built, and for a cache the party has emptied it's
+    [`FeatureSpec.description_emptied`][osrlib.crawl.dungeon.FeatureSpec.description_emptied] when the feature has
+    one. A cache with neither shows the same description before anyone opens it and after the party empties it.
+    A view is a snapshot, so a later view can show other text for the same feature, and no event carries the text.
+    The feature's [`FeatureSpec.referee_notes`][osrlib.crawl.dungeon.FeatureSpec.referee_notes] never appear in
     the player view."""
     cell: Position | None = None
     """The feature's cell, or `None` when an area feature applies to the whole entered area."""
@@ -1152,7 +1164,9 @@ class MapFeatureView(_Model):
     """True for an authored treasure cache the party has emptied with
     [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure].
 
-    The cache stays in the list under the same `id` and description, so you can draw it opened.
+    The cache stays in the list under the same `id`, so you can draw it opened. Its `description` is the
+    feature's [`description_emptied`][osrlib.crawl.dungeon.FeatureSpec.description_emptied] when the author wrote
+    one, and the text it showed before otherwise.
     Don't offer it to `TakeTreasure`, which refuses it with `exploration.feature.emptied`. It's
     false for every other feature, and for a cache the party hasn't emptied, however little it
     holds. A generated cache is never marked emptied, because the session removes it when the
@@ -2492,7 +2506,11 @@ class PlayerView(_Model):
     town_name: str
     """The base town's name."""
     town_description: str
-    """The base town's description."""
+    """What the players read about the base town right now. It's the town's authored
+    [`TownSpec.description`][osrlib.crawl.adventure.TownSpec.description], unless the adventure's state calls for
+    another text: the `text` of the first of
+    [`TownSpec.description_when`][osrlib.crawl.adventure.TownSpec.description_when] whose condition holds when the
+    view is built."""
     town_services: tuple[str, ...]
     """The services the town offers, as text from the adventure for you to list."""
     town_healing_prices: dict[str, int] = {}
@@ -3488,7 +3506,7 @@ def build_player_view(session) -> PlayerView:
         adventure_name=session.adventure.name,
         adventure_description=session.adventure.description,
         town_name=session.adventure.town.name,
-        town_description=session.adventure.town.description,
+        town_description=_current_description(session, session.adventure.town),
         town_services=session.adventure.town.services,
         town_healing_prices={
             service: session.adventure.town.healing_prices.get(service, standard_gp)
@@ -4250,7 +4268,7 @@ def _authored_feature_views(session, dungeon_id, level_number, level, known, ent
             MapFeatureView(
                 id=handle,
                 kind=feature.kind,
-                description=feature.description,
+                description=_current_description(session, feature, ref),
                 cell=feature.cell,
                 area_id=area.id if area is not None and area.id in entered_area_ids else None,
                 trap_state=_trap_state(session, ref, feature.trap is not None),
@@ -4336,7 +4354,7 @@ def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
                 EnteredAreaView(
                     id=area.id,
                     name=area.name,
-                    description=area.description,
+                    description=_current_description(session, area),
                     cells=walked_cells,
                     handle=_area_handle(session, dungeon_id, level_number, area.id),
                     trap_state=_trap_state(session, f"{dungeon_id}:{level_number}:{area.id}", area.trap is not None),

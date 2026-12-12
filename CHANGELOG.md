@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- An area's, a feature's, and the town's description can change with the adventure's state: [`description_when`][osrlib.crawl.dungeon.AreaSpec.description_when] lists [`DescriptionVariant`][osrlib.crawl.dungeon.DescriptionVariant]s, each a condition and a text, and the player view shows the first one that holds. A treasure cache can also set [`description_emptied`][osrlib.crawl.dungeon.FeatureSpec.description_emptied], which the view shows once the party has emptied it ([#806](https://github.com/mmacy/osrlib-python/pull/806)).
+
 ## [2.28.0] - 2026-12-11
 
 ### Changed

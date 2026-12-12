@@ -10,7 +10,7 @@ Three field names tell you who reads the text in them, wherever they appear in t
 - **`referee_notes`** is text only the referee reads: what a room's key says, what a level's rooms have in common, who an NPC is and what they want. It's in the adventure document and nowhere else. No player view and no event includes it. It can hold secrets, so the players learn a fact from it only when the party finds it out in play, such as on a search or by asking an NPC.
 - **`guidance`** is direction for a narrator that uses a language model: the mood of a place, what to say, and what never to say. It's instructions, not content, so a narrator follows it and never tells it to the players, and the player view doesn't include it either. [LLM referees](../front-ends/llm-referees.md#narrate-authored-content) explains how a narrator uses it beside the referee's text.
 
-Other text fields don't follow this naming. The `name` of the adventure, the town, a dungeon, a level, or a room is for the players. `hooks` are for whoever your front end shows them to. A [`RefereeSection`][osrlib.crawl.adventure.RefereeSection]'s `title` and `text` and a [`RosterEntry`][osrlib.crawl.adventure.RosterEntry]'s `name` are for the referee. Apart from its `guidance`, a [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock]'s beats reach the players, except a trigger's `fired` beat, which goes on a referee-only event. The table in the next section names the reader of each.
+Other text fields don't follow this naming. The `name` of the adventure, the town, a dungeon, a level, or a room is for the players. `hooks` are for whoever your front end shows them to. A [`DescriptionVariant`][osrlib.crawl.dungeon.DescriptionVariant]'s `text` and a feature's [`description_emptied`][osrlib.crawl.dungeon.FeatureSpec.description_emptied] are for the players, like the `description` they replace. A [`RefereeSection`][osrlib.crawl.adventure.RefereeSection]'s `title` and `text` and a [`RosterEntry`][osrlib.crawl.adventure.RosterEntry]'s `name` are for the referee. Apart from its `guidance`, a [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock]'s beats reach the players, except a trigger's `fired` beat, which goes on a referee-only event. The table in the next section names the reader of each.
 
 osrlib never reads `description`, `referee_notes`, or `guidance`. No rule depends on them, and no random draw changes because of them.
 
@@ -30,6 +30,7 @@ A client finds each kind of text in a different place:
 | The referee's headed sections: background, synopsis, notes on running the adventure (scaling advice included), the approach to the site, the aftermath, and any other | [`Adventure.referee_sections`][osrlib.crawl.adventure.Adventure.referee_sections], one [`RefereeSection`][osrlib.crawl.adventure.RefereeSection] each, in the author's order | Referee | The adventure document, or `RefereeView.adventure` |
 | The roster of NPCs, factions, or rival groups, with what each one wants and knows | [`Adventure.roster`][osrlib.crawl.adventure.Adventure.roster], one [`RosterEntry`][osrlib.crawl.adventure.RosterEntry] each | Referee | The adventure document, or `RefereeView.adventure` |
 | The town as the party sees it | [`TownSpec.name`][osrlib.crawl.adventure.TownSpec.name] and [`TownSpec.description`][osrlib.crawl.adventure.TownSpec.description] | Players | `PlayerView.town_name` and `PlayerView.town_description` |
+| What the town reads as once the adventure's state changes, such as after the villain is dead | [`TownSpec.description_when`][osrlib.crawl.adventure.TownSpec.description_when], one [`DescriptionVariant`][osrlib.crawl.dungeon.DescriptionVariant] each, in the order tried | Players | `PlayerView.town_description`, which shows the text that is current when the view is built |
 | What the module tells the referee about the town | [`TownSpec.referee_notes`][osrlib.crawl.adventure.TownSpec.referee_notes] | Referee | The adventure document, or `RefereeView.adventure` |
 | A dungeon's name, and the text the players read when they arrive | [`DungeonSpec.name`][osrlib.crawl.dungeon.DungeonSpec.name] and [`DungeonSpec.description`][osrlib.crawl.dungeon.DungeonSpec.description] | Players | [`DungeonNameView`][osrlib.crawl.views.DungeonNameView] in `PlayerView.dungeons`, once the party has entered |
 | A dungeon's introduction for the referee, and what all its levels share | [`DungeonSpec.referee_notes`][osrlib.crawl.dungeon.DungeonSpec.referee_notes] | Referee | The adventure document, or `RefereeView.adventure` |
@@ -37,15 +38,18 @@ A client finds each kind of text in a different place:
 | A level's introduction for the referee, and what its rooms share: walls, ceilings, doors, light, and hazards | [`LevelSpec.referee_notes`][osrlib.crawl.dungeon.LevelSpec.referee_notes] | Referee | The adventure document, or `RefereeView.adventure` |
 | A room's key label, such as "12", and its name | [`AreaSpec.id`][osrlib.crawl.dungeon.AreaSpec.id] and [`AreaSpec.name`][osrlib.crawl.dungeon.AreaSpec.name] | Players | [`EnteredAreaView`][osrlib.crawl.views.EnteredAreaView] in `ExploredLevelView.areas`, once the party has entered |
 | A room's read-aloud text | [`AreaSpec.description`][osrlib.crawl.dungeon.AreaSpec.description] | Players | `EnteredAreaView.description` |
+| What the room reads as once the adventure's state changes, such as after its monsters have fled | [`AreaSpec.description_when`][osrlib.crawl.dungeon.AreaSpec.description_when], one `DescriptionVariant` each, in the order tried | Players | `EnteredAreaView.description`, which shows the text that is current when the view is built |
 | The rest of a room's key: what the monsters are doing, what a search turns up, how a trick works | [`AreaSpec.referee_notes`][osrlib.crawl.dungeon.AreaSpec.referee_notes] | Referee | The adventure document, or `RefereeView.adventure` |
 | A fixture or a cache in a room, as the party sees it | [`FeatureSpec.description`][osrlib.crawl.dungeon.FeatureSpec.description] on a feature in `AreaSpec.features` | Players | [`MapFeatureView.description`][osrlib.crawl.views.MapFeatureView.description], once the feature is in view |
+| What a fixture or a cache reads as once the adventure's state changes, such as after the party has taken the lantern | [`FeatureSpec.description_when`][osrlib.crawl.dungeon.FeatureSpec.description_when], one `DescriptionVariant` each, in the order tried | Players | `MapFeatureView.description`, which shows the text that is current when the view is built |
+| What a treasure cache reads as once the party has emptied it | [`FeatureSpec.description_emptied`][osrlib.crawl.dungeon.FeatureSpec.description_emptied] | Players | `MapFeatureView.description`, in place of the description and every variant |
 | What the referee knows about that fixture or cache | [`FeatureSpec.referee_notes`][osrlib.crawl.dungeon.FeatureSpec.referee_notes] | Referee | The adventure document, or `RefereeView.adventure` |
 | New monsters | [`Adventure.monsters`][osrlib.crawl.adventure.Adventure.monsters], one [`MonsterTemplate`][osrlib.core.monsters.MonsterTemplate] each | The rules | [Bundling custom monsters with an adventure](authoring-custom-content.md#bundling-custom-monsters-with-an-adventure) |
 | The wandering monster table, on the die the module prints | [`WanderingSpec.table`][osrlib.crawl.dungeon.WanderingSpec.table] on the level, an [`EncounterTable`][osrlib.core.tables.EncounterTable] | The rules | [A wandering table on any die](#a-wandering-table-on-any-die) |
 | How often to check for wandering monsters, such as "1 in 6 every 2 turns" | [`WanderingSpec.chance_in_six`][osrlib.crawl.dungeon.WanderingSpec.chance_in_six] and [`WanderingSpec.interval_turns`][osrlib.crawl.dungeon.WanderingSpec.interval_turns] | The rules | The adventure document |
 | A line the players read when something happens, such as an NPC speaking as a door opens | A beat on a [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock] | Players | The event for that moment, as [Gates, triggers, and quests](gates-triggers-quests.md#which-beat-goes-where) describes |
 
-A `description` stays in the player view after the party has seen it, so a client decides when to show it, such as the first time a level appears in `PlayerView.explored`. A `FeatureSpec.description` is in view before anyone opens the cache and after the party empties it, so write what the party sees from outside it. [Describe a treasure cache for the players](authoring-custom-content.md#describe-a-treasure-cache-for-the-players) shows how.
+A `description` stays in the player view after the party has seen it, so a client decides when to show it, such as the first time a level appears in `PlayerView.explored`. A room's, a feature's, and the town's description can follow the adventure's state, as [Change a description as the adventure changes](#change-a-description-as-the-adventure-changes) shows. Without a variant, a `FeatureSpec.description` is in view before anyone opens the cache and after the party empties it, so write what the party sees from outside it. [Describe a treasure cache for the players](authoring-custom-content.md#describe-a-treasure-cache-for-the-players) shows how.
 
 A check frequency in hours converts to turns: a turn is 10 minutes, so "every hour" is `interval_turns=6`.
 
@@ -220,6 +224,128 @@ assert not any(text in player_json or text in events_json for text in referee_te
 
 A [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] identifies the place by ids and names alone. On an area entry it has the area's id, the area's `name` in `area_name`, the level number, and the dungeon's id. On a level or dungeon entry it has the dungeon's id and the dungeon's `name` in `display_name`, with the level number, but never the level's `name`. On a town entry it has the town's `name`. It never contains a `description` or `referee_notes`. To show a room's read-aloud text when the party walks in, read it from the player view that you build after the command.
 
+## Change a description as the adventure changes
+
+A room, a feature, and the town read the same every time unless you give them variants. A referee describes a room as it is now, so write a variant for each state the players can find it in. Each of [`AreaSpec`][osrlib.crawl.dungeon.AreaSpec], [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec], and [`TownSpec`][osrlib.crawl.adventure.TownSpec] has a `description_when`, a tuple of [`DescriptionVariant`][osrlib.crawl.dungeon.DescriptionVariant]s, each with a `condition` and a `text`. The condition is any [`ConditionSpec`][osrlib.crawl.gates.ConditionSpec] that a gate takes: a flag, an item the party carries, an effect, or the time of day.
+
+The players read the `text` of the first variant, in the order you write them, whose condition holds when the view is built. When none holds, they read `description`. A variant replaces the description whole, and two variants never combine, so write each one as the complete text for its state. To make one state win over another, put it first.
+
+A treasure cache has a second field, [`description_emptied`][osrlib.crawl.dungeon.FeatureSpec.description_emptied], for the moment the party has emptied it. A non-empty `description_emptied` is the whole description of an emptied cache, in place of `description` and of every variant. It needs no flag, because the session already knows that the cache is empty. A feature of any other kind is refused with a `ValueError` if it sets `description_emptied`.
+
+The rules for a variant, from the models, from `validate_adventure`, and from how to write one:
+
+- A variant's `text` can't be empty.
+- A `has_item` condition can't set `consumes=True`, because reading a description is not an attempt and there is nothing to charge. The model refuses it, as it refuses one in a trigger's conditions.
+- [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports a `has_item` condition whose item is in neither catalog, with the place of the variant, as it does for a keyed encounter's `requires`. It doesn't check flag keys.
+- A variant is player text, so it follows the rules of `description`: write what the players see, and keep what the referee alone knows in `referee_notes`. The condition never reaches a player view or an event.
+
+The session reads the conditions when it builds a view. The read draws no dice, spends no time, and changes nothing. A view shows the text that is current when the view is built, so build a new view after each command. An event records the moment it was emitted and never contains a description, so no event can disagree with a view. The referee view's copy of the adventure shows `description`, `description_when`, and `description_emptied` as you wrote them.
+
+In this adventure, the guardroom's description changes when a flag says the guards fled, and the strongbox's changes when the party empties it. Each `print` shows what the players read in a view built at that moment:
+
+```python
+from osrlib.core.alignment import Alignment
+from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+from osrlib.core.events import Visibility
+from osrlib.core.items import Coins
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import Adventure, TownSpec, validate_adventure
+from osrlib.crawl.commands import EnterDungeon, MoveParty, SetFlag, TakeTreasure
+from osrlib.crawl.dungeon import (
+    AreaSpec,
+    DescriptionVariant,
+    Direction,
+    DungeonSpec,
+    Edge,
+    EdgeKind,
+    FeatureSpec,
+    LevelSpec,
+    WanderingSpec,
+)
+from osrlib.crawl.gates import FlagEqualsCondition
+from osrlib.crawl.party import Party
+from osrlib.crawl.session import GameSession
+from osrlib.data import load_equipment, load_monsters
+
+# The guardroom reads one way until the guards flee, and another after. The strongbox reads as a locked box
+# until the party empties it, and then as an open one. Each variant is a complete description, not an addition.
+guardroom = AreaSpec(
+    id="guardroom",
+    name="The guardroom",
+    description="Four guards sit at a table, dicing. A brazier glows in the corner.",
+    description_when=(
+        DescriptionVariant(
+            condition=FlagEqualsCondition(key="guards", value="fled"),
+            text="Four stools lie overturned beside a cold brazier.",
+        ),
+    ),
+    cells=((1, 0),),
+    features=(
+        FeatureSpec(
+            id="strongbox",
+            kind="treasure_cache",
+            description="An iron strongbox stands under the table, its lid shut.",
+            description_emptied="An iron strongbox stands under the table, its lid thrown back.",
+            coins=Coins(gp=40),
+        ),
+    ),
+)
+level = LevelSpec(
+    number=1,
+    width=2,
+    height=1,
+    entrance=(0, 0),
+    edges={"1,0:west": Edge(kind=EdgeKind.OPEN)},
+    areas=(guardroom,),
+    wandering=WanderingSpec(chance_in_six=0),
+)
+adventure = Adventure(
+    name="The Sacked Gatehouse",
+    town=TownSpec(name="Startingdale", travel_turns={"gatehouse": 1}),
+    dungeons=(DungeonSpec(id="gatehouse", name="The Gatehouse", levels=(level,)),),
+)
+validate_adventure(adventure, load_monsters(), load_equipment())
+
+rng = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+hero = create_character(name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=Ruleset(), stream=rng)
+session = GameSession.new(Party(members=[hero.character]), adventure, seed=7)
+assert session.execute(EnterDungeon(dungeon_id="gatehouse")).accepted
+assert session.execute(MoveParty(direction=Direction.EAST)).accepted
+
+
+def read_room() -> tuple[str, str]:
+    """The room's text and the strongbox's text, as the players read them in a view built now."""
+    (explored,) = session.view(Visibility.PLAYER).explored
+    return explored.areas[0].description, explored.features[0].description
+
+
+# Before the guards flee, the players read the plain descriptions.
+print(*read_room(), sep="\n")
+# Four guards sit at a table, dicing. A brazier glows in the corner.
+# An iron strongbox stands under the table, its lid shut.
+
+# The referee, or a trigger, sets the flag. No other command runs, and the next view reads differently.
+assert session.execute(SetFlag(key="guards", value="fled")).accepted
+print(*read_room(), sep="\n")
+# Four stools lie overturned beside a cold brazier.
+# An iron strongbox stands under the table, its lid shut.
+
+# The party empties the strongbox, and its text is description_emptied.
+(explored,) = session.view(Visibility.PLAYER).explored
+assert session.execute(TakeTreasure(feature_id=explored.features[0].id)).accepted
+print(*read_room(), sep="\n")
+# Four stools lie overturned beside a cold brazier.
+# An iron strongbox stands under the table, its lid thrown back.
+
+# The referee view's copy of the adventure shows each field as written.
+document = session.view(Visibility.REFEREE).adventure
+print(document.dungeons[0].levels[0].areas[0].description)
+# Four guards sit at a table, dicing. A brazier glows in the corner.
+```
+
+The player view's [`EnteredAreaView.description`][osrlib.crawl.views.EnteredAreaView.description], [`MapFeatureView.description`][osrlib.crawl.views.MapFeatureView.description], and [`PlayerView.town_description`][osrlib.crawl.views.PlayerView.town_description] carry the current text. A flag that a [`TriggerSpec`][osrlib.crawl.triggers.TriggerSpec] sets with a [`SetFlag`][osrlib.crawl.commands.SetFlag] consequence changes them the same way, as [Gates, triggers, and quests](gates-triggers-quests.md#scripting-the-dungeon-with-triggers) describes.
+
 ## A wandering table on any die
 
 The built-in wandering monster tables are rolled on a d20, with one row for each result. A printed module often rolls its own table on another die, such as a d6, 2d6, or d100, with rows that cover ranges like "5-9". Enter the table as printed:
@@ -298,7 +424,7 @@ The model refuses a table it can't roll:
 
 ## Content packs
 
-A [`ContentPackEntry`][osrlib.crawl.content_pack.ContentPackEntry] is one room's content without its cells, for moving a finished room from one adventure to another. It has the content fields of an [`AreaSpec`][osrlib.crawl.dungeon.AreaSpec], each with the same name and type: `name`, `description`, `referee_notes`, `encounter`, `trap`, `treasure`, and `features`. The room's readers are the same as on an area: the players read `description`, and only the referee reads `referee_notes`.
+A [`ContentPackEntry`][osrlib.crawl.content_pack.ContentPackEntry] is one room's content without its cells, for moving a finished room from one adventure to another. It has the content fields of an [`AreaSpec`][osrlib.crawl.dungeon.AreaSpec], each with the same name and type: `name`, `description`, `description_when`, `referee_notes`, `encounter`, `trap`, `treasure`, and `features`. The room's readers are the same as on an area: the players read `description`, and only the referee reads `referee_notes`.
 
 osrlib has no function that applies a pack. A tool that applies one picks an area the target adventure already has and copies the entry's fields onto it by name, the referee's notes included:
 

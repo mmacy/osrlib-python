@@ -87,7 +87,14 @@ from osrlib.core.frozen import _Model
 from osrlib.core.items import EquipmentCatalog
 from osrlib.core.monsters import MonsterCatalog, MonsterTemplate
 from osrlib.crawl.adventure import _disguise_problem, _unknown_treasure_types
-from osrlib.crawl.dungeon import AreaTreasureSpec, FeatureSpec, KeyedEncounter, TrapSpec, WanderingSpec
+from osrlib.crawl.dungeon import (
+    AreaTreasureSpec,
+    DescriptionVariant,
+    FeatureSpec,
+    KeyedEncounter,
+    TrapSpec,
+    WanderingSpec,
+)
 from osrlib.data import load_magic_items
 from osrlib.errors import ContentValidationError
 from osrlib.versioning import check_document, stamp_document
@@ -134,8 +141,8 @@ def _rewrite_dead_treasure_triggers(payload: dict) -> None:
 class ContentPackEntry(_Model):
     """One portable room: the content of an [`AreaSpec`][osrlib.crawl.dungeon.AreaSpec] without its cells.
 
-    An entry has the content fields an area has: its name, description, referee notes, encounter,
-    trap, treasure, and features, each with the same name and type as on an area. It has no cells
+    An entry has the content fields an area has: its name, description, description variants, referee notes,
+    encounter, trap, treasure, and features, each with the same name and type as on an area. It has no cells
     and nothing else tied to a grid. A tool that applies a pack picks an area the target adventure
     already has and copies these fields onto it, so the same entry can fill a corridor dead end in
     one adventure and a vaulted hall in another.
@@ -147,6 +154,7 @@ class ContentPackEntry(_Model):
         id: The entry's id, unique across the pack.
         name: The room's name.
         description: The room's read-aloud text, for the players.
+        description_when: Texts the players read in place of `description` while a condition holds.
         referee_notes: What the key tells the referee about the room, and the players never read.
         encounter: The monsters waiting in the room.
         trap: A room trap over the whole room.
@@ -168,6 +176,13 @@ class ContentPackEntry(_Model):
     description: str = ""
     """The room's read-aloud text, for a tool to copy onto the target area's
     [`AreaSpec.description`][osrlib.crawl.dungeon.AreaSpec.description]. The players read it."""
+    description_when: tuple[DescriptionVariant, ...] = ()
+    """The room's description variants, for a tool to copy onto the target area's
+    [`AreaSpec.description_when`][osrlib.crawl.dungeon.AreaSpec.description_when]. Each one is a condition and
+    the text the players read in place of the description while it holds. The conditions read the target
+    adventure's flags, items, and clock, so a pack that carries variants has to be applied to an adventure that
+    sets those flags. [`validate_content_pack`][osrlib.crawl.content_pack.validate_content_pack] doesn't check
+    them."""
     referee_notes: str = ""
     """What the key tells the referee about the room, for a tool to copy onto the target area's
     [`AreaSpec.referee_notes`][osrlib.crawl.dungeon.AreaSpec.referee_notes] along with the other

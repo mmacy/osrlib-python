@@ -5118,7 +5118,7 @@
           "xp": 20000
         }
       ],
-      "final_state_sha256": "d84f7bc0f0656ee3a111d3f8cb960415524ec51952971b647baa62671d5e8abd",
+      "final_state_sha256": "ed8fb815f5689d2f864fdf590fa88f00361750da647adbcef170c76502aeff9c",
       "final_stream_states": {
         "combat": {
           "inc": 300563040099624068046648481363569962569,

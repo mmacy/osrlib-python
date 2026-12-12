@@ -218,12 +218,17 @@ class TestUnknownFields:
 class TestContentPackEntry:
     def test_an_entry_has_every_content_field_an_area_has_under_the_same_name(self):
         # A tool fills an area from an entry by copying the entry's fields by name, so each one has to exist on
-        # AreaSpec with the same type.
+        # AreaSpec with the same type, and every field of an area except its cells has to be an entry field.
         for name, field in ContentPackEntry.model_fields.items():
             if name == "id":
                 continue
             assert name in AreaSpec.model_fields, name
             assert AreaSpec.model_fields[name].annotation == field.annotation, name
+        for name, field in AreaSpec.model_fields.items():
+            if name in ("id", "cells"):
+                continue
+            assert name in ContentPackEntry.model_fields, name
+            assert ContentPackEntry.model_fields[name].annotation == field.annotation, name
 
     def test_referee_notes_round_trip_through_a_pack_document(self):
         entry = ContentPackEntry(id="ossuary", referee_notes=AREA_NOTES)

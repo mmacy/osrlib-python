@@ -95,6 +95,7 @@ from osrlib.crawl.commands import (
 )
 from osrlib.crawl.dungeon import (
     AreaSpec,
+    DescriptionVariant,
     Direction,
     DungeonSpec,
     EdgeKind,
@@ -152,6 +153,7 @@ class TownSpec(_Model):
     Attributes:
         name: The town's name.
         description: Text describing the town.
+        description_when: Texts the players read in place of `description` while a condition holds.
         referee_notes: What the referee reads about the town, and the players never do.
         services: The services the town offers, to list for the player.
         travel_turns: The travel time from town to each dungeon.
@@ -182,6 +184,14 @@ class TownSpec(_Model):
     """The town's name, to show the player, like `"Startingdale"`."""
     description: str = ""
     """Text to show the player while the party is in town."""
+    description_when: tuple[DescriptionVariant, ...] = ()
+    """Texts the players read in place of `description` while a condition holds, such as a town that
+    celebrates once the party has killed the villain. The text shown is the `text` of the first variant, in
+    the order you write them, whose condition holds when the player view is built. When none does, it is
+    `description`. See [`DescriptionVariant`][osrlib.crawl.dungeon.DescriptionVariant].
+    [`PlayerView.town_description`][osrlib.crawl.views.PlayerView.town_description] has the text that
+    applies when the view is built, and the referee view's copy of the adventure has these variants as you
+    wrote them."""
     referee_notes: str = ""
     """What the referee reads about the town, and the players never do: who runs it, what its people
     know, and what a printed module tells the referee about it. Empty means you wrote none.
@@ -935,6 +945,7 @@ def _validate_feature(
         )
     _validate_trap(feature.trap, level, subject, adventure, errors)
     _validate_feature_items(feature, owner, equipment, magic, spells, errors)
+    _validate_description_variants(feature.description_when, subject, equipment, magic, errors)
 
 
 def _validate_feature_items(
@@ -993,6 +1004,20 @@ def _dangling_condition_item(
         except ValueError:
             return condition.item_id
     return None
+
+
+def _validate_description_variants(
+    variants: tuple[DescriptionVariant, ...],
+    subject: str,
+    equipment: EquipmentCatalog,
+    magic: MagicItemCatalog,
+    errors: list[str],
+) -> None:
+    """Resolve a `has_item` id in each variant's condition against the item domain that condition matches."""
+    for index, variant in enumerate(variants):
+        dangling = _dangling_condition_item(variant.condition, equipment, magic)
+        if dangling is not None:
+            errors.append(f"{subject} description_when[{index}] condition references unknown item {dangling!r}")
 
 
 def _validate_gate(
@@ -1513,6 +1538,9 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     - The item id of each `has_item` gate on a door or a transition resolves, and so does each door's
       `key_item_id`.
 
+    It checks the conditions of the description variants of the town, each area, and each feature: the item id of
+    each `has_item` condition resolves, as a keyed encounter's `requires` does.
+
     It checks traps:
 
     - An area whose room trap has `trigger="open"` has a door on at least one edge of its cells. A
@@ -1624,6 +1652,7 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     for dungeon_id in adventure.town.travel_turns:
         if not any(dungeon.id == dungeon_id for dungeon in adventure.dungeons):
             errors.append(f"town travel names unknown dungeon {dungeon_id!r}")
+    _validate_description_variants(adventure.town.description_when, "town", effective_items, magic, errors)
     far_cells = _passage_far_cells(adventure)
     for dungeon in adventure.dungeons:
         if not any(level.entrance is not None for level in dungeon.levels):
@@ -1665,6 +1694,9 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
                     errors.append(f"{owner}: area {area.id!r} has an open-trigger trap and no door on its boundary")
                 _validate_trap(area.trap, level, f"{owner}: area {area.id!r}", adventure, errors)
                 _validate_area_contents(area, owner, effective, errors)
+                _validate_description_variants(
+                    area.description_when, f"{owner}: area {area.id!r}", effective_items, magic, errors
+                )
                 if area.encounter is not None and area.encounter.requires is not None:
                     dangling = _dangling_condition_item(area.encounter.requires, effective_items, magic)
                     if dangling is not None:
