@@ -19,7 +19,7 @@ def _accrue_movement(session, units: int) -> list[Event]:
     return []
 
 
-def _spend_turn(session, *, resting: bool = False, hidden: bool = False) -> tuple[list[Event], bool]:
-    """Advance one whole turn, absorbing the partial move (odometer reset)."""
+def _spend_turn(session, *, turns: int = 1, resting: bool = False, hidden: bool = False) -> tuple[list[Event], bool]:
+    """Advance whole turns, one by default, absorbing the partial move (odometer reset)."""
     session.odometer_thirds = 0
-    return session.advance_turns(1, resting=resting, hidden=hidden)
+    return session.advance_turns(turns, resting=resting, hidden=hidden)

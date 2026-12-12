@@ -921,7 +921,7 @@ Locked by `test_kernel_checks.py`.
 
 ### The time-cost census and the thirds odometer
 
-Every exploration command has a fixed cost in game time. A round is 10 seconds and a turn is 10 minutes.
+Every exploration command has a fixed cost in game time, except `UseFeature`, whose cost is the time its author wrote for the act. A round is 10 seconds and a turn is 10 minutes.
 
 | Command | Time cost |
 | --- | --- |
@@ -937,6 +937,7 @@ Every exploration command has a fixed cost in game time. A round is 10 seconds a
 | `RemoveTreasureTrap` | One turn, osrlib's choice of a symmetric cost, where RAW is silent |
 | `PickLock` | One turn, osrlib's choice, where RAW is silent and the skill is delicate work. A pick at a door with no lock takes no time and no roll, osrlib's reading where RAW is silent |
 | `TakeTreasure` | One turn, RAW's turn for packing bags |
+| `UseFeature` | The use's authored `turns`, 0 by default. The turns pass as a `Search`'s turn does, and a wandering encounter stops the turns that are left |
 | `MoveParty` | The odometer, for each cell |
 | A passage | The odometer, the cost of a step onto its landing cell |
 | `UseStairs` | The odometer, the cost of one unexplored cell (osrlib's choice) |

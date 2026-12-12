@@ -1,27 +1,30 @@
 """Authored gates, the conditions they test, and the function that evaluates them.
 
 A gate is a condition you write into an adventure. The engine checks it when the party tries to
-open a door, take a stair, or walk through a passage, and refuses the attempt when the condition
-fails.
+open a door, take a stair, walk through a passage, or work a feature, and refuses the attempt when the
+condition fails.
 
 You write a [`GateSpec`][osrlib.crawl.gates.GateSpec] into the `requires` field of a
-[`DoorSpec`][osrlib.crawl.dungeon.DoorSpec] or a
-[`TransitionSpec`][osrlib.crawl.dungeon.TransitionSpec], inside the dungeon of an
+[`DoorSpec`][osrlib.crawl.dungeon.DoorSpec], a
+[`TransitionSpec`][osrlib.crawl.dungeon.TransitionSpec], or a feature's
+[`FeatureUseSpec`][osrlib.crawl.dungeon.FeatureUseSpec], inside the dungeon of an
 [`Adventure`][osrlib.crawl.adventure.Adventure]. Gates go nowhere else.
 [`GameSession.execute`][osrlib.crawl.session.GameSession.execute] checks the gate on
 [`OpenDoor`][osrlib.crawl.commands.OpenDoor], [`ForceDoor`][osrlib.crawl.commands.ForceDoor],
-[`UseStairs`][osrlib.crawl.commands.UseStairs], and a
-[`MoveParty`][osrlib.crawl.commands.MoveParty] that crosses a passage. The gate is the last check
-before the command runs, so on a locked door the session rejects the attempt for the lock and
-doesn't check the gate.
+[`UseStairs`][osrlib.crawl.commands.UseStairs], a
+[`MoveParty`][osrlib.crawl.commands.MoveParty] that crosses a passage, and
+[`UseFeature`][osrlib.crawl.commands.UseFeature]. The gate is the last check before the command runs,
+except at a door, where the lock is checked after it, so a refusal for the gate never shows the players
+whether the door has a lock.
 
-When the condition fails, the session rejects the command with `exploration.door.gate_refused` or
-`exploration.transition.gate_refused`, and the command emits no events. The rejection's `refusal`
-parameter contains the gate's authored refusal text. When the condition holds, the command's event
-contains the gate's authored success text in its `narrative`: a
-[`DoorEvent`][osrlib.crawl.events.DoorEvent] for a door, or a
+When the condition fails, the session rejects the command with `exploration.door.gate_refused`,
+`exploration.transition.gate_refused`, or `exploration.feature.gate_refused`, and the command emits no
+events. The rejection's `refusal` parameter contains the gate's authored refusal text. When the condition
+holds, the command's event contains the gate's authored success text in its `narrative`: a
+[`DoorEvent`][osrlib.crawl.events.DoorEvent] for a door, a
 [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] for a transition into another
-level or dungeon. When the session takes an item as the gate's toll, an
+level or dungeon, or a [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent] for a feature. When the
+session takes an item as the gate's toll, an
 [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] comes before that event.
 
 A gate has no state. [`condition_holds`][osrlib.crawl.gates.condition_holds] reads the session at
@@ -344,9 +347,10 @@ class GateSpec(_Model):
     """A condition the party has to meet to get through, with the authored text for both outcomes.
 
     Put one in the `requires` field of a
-    [`DoorSpec`][osrlib.crawl.dungeon.DoorSpec] or a
-    [`TransitionSpec`][osrlib.crawl.dungeon.TransitionSpec] when you build the dungeon.
-    The engine checks it every time the party tries that door, stair, or passage. When the
+    [`DoorSpec`][osrlib.crawl.dungeon.DoorSpec], a
+    [`TransitionSpec`][osrlib.crawl.dungeon.TransitionSpec], or a feature's
+    [`FeatureUseSpec`][osrlib.crawl.dungeon.FeatureUseSpec] when you build the dungeon.
+    The engine checks it every time the party tries that door, stair, passage, or feature. When the
     condition fails, the session rejects the attempt and puts the `refusal` text in the
     rejection's `refusal` parameter. A refused attempt costs the party nothing: no dice, no
     game time, no item, and no change to the door. On a successful attempt, the command's
@@ -430,10 +434,10 @@ def condition_holds(
     """Evaluate one condition against live session state.
 
     The engine uses this function for every authored condition: a gate on a door, a stair,
-    or a passage, the conditions of a [`TriggerSpec`][osrlib.crawl.triggers.TriggerSpec],
+    a passage, or a feature's use, the conditions of a [`TriggerSpec`][osrlib.crawl.triggers.TriggerSpec],
     and the conditions of a quest's [`TriggerClause`][osrlib.crawl.quests.TriggerClause].
     You rarely call it yourself. The session calls it when the party attempts a gated
-    door or transition, and the [`Interpreter`][osrlib.crawl.interpreter.Interpreter] calls
+    door, transition, or feature, and the [`Interpreter`][osrlib.crawl.interpreter.Interpreter] calls
     it when an event matches a trigger or a clause. Call it directly when your own listener
     has to check a condition the way the engine does, or when a test checks an authored
     document against a session.

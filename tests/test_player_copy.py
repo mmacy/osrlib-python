@@ -62,6 +62,7 @@ from osrlib.crawl.dungeon import (
 from osrlib.crawl.events import (
     ALL_EVENT_CLASSES,
     AnyEvent,
+    FeatureUsedEvent,
     MonsterDefeatedEvent,
     SearchCompletedEvent,
     SearchFind,
@@ -541,6 +542,13 @@ def full_events():
     """Events with every withheld field set to an authored value."""
     return [
         TrapEvent(code="exploration.trap.sprung", trap_ref="crypt:1:lich_crypt", area_handle="area:00", direction="n"),
+        FeatureUsedEvent(
+            feature_id="cursed_idol",
+            feature_handle="feature:00",
+            dungeon_id="crypt",
+            level_number=1,
+            label="Turn the idol",
+        ),
         SearchCompletedEvent(
             code="exploration.search.found",
             character_id="character-0001",
@@ -862,6 +870,7 @@ _allow(
     "MonsterDefeatedEvent.group_id",
     "TrapEvent.feature_id",
     "TrapEvent.area_handle",
+    "FeatureUsedEvent.feature_handle",
     "UndeadTurnedEvent.types.family_id",
     "MonsterDefeatedEvent.family_id",
 )
@@ -1007,6 +1016,18 @@ _allow(
 _allow(
     "the dungeon of a door whose hold the party cast, which the player view lists among its explored levels",
     "DoorEvent.dungeon_id",
+)
+_allow(
+    "the dungeon and the area the party stands in as it works a feature there, which the player view lists, as"
+    " LocationEnteredEvent names them (issue #793)",
+    "FeatureUsedEvent.dungeon_id",
+    "FeatureUsedEvent.area_id",
+)
+_allow(
+    "the label of the act and the gate's success text, which the adventure's author wrote for the players to read,"
+    " the label as the player view's MapFeatureView.use_label shows it (issue #793)",
+    "FeatureUsedEvent.label",
+    "FeatureUsedEvent.narrative",
 )
 _allow(
     "text the adventure's author wrote for the players to read at that moment",

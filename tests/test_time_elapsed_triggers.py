@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from crawl_fixtures import build_party
 from osrlib.core.character import party_to_document
-from osrlib.core.clock import ROUNDS_PER_TURN, TURNS_PER_DAY, TimeUnit
+from osrlib.core.clock import _ADVANCE_DAYS_LIMIT, ROUNDS_PER_TURN, TURNS_PER_DAY, TimeUnit
 from osrlib.core.events import Visibility
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import ReactionResult
@@ -20,7 +20,6 @@ from osrlib.core.tactical import Battlefield
 from osrlib.crawl import encounter as encounter_module
 from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.commands import (
-    _ADVANCE_DAYS_LIMIT,
     AdvanceTime,
     BattleDeclaration,
     DamageMember,

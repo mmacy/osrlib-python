@@ -34,7 +34,8 @@ A trigger has these parts:
   ([`AreaEnteredPattern`][osrlib.crawl.triggers.AreaEnteredPattern],
   [`LevelEnteredPattern`][osrlib.crawl.triggers.LevelEnteredPattern],
   [`DungeonEnteredPattern`][osrlib.crawl.triggers.DungeonEnteredPattern],
-  [`TownEnteredPattern`][osrlib.crawl.triggers.TownEnteredPattern]), a member acquiring an item
+  [`TownEnteredPattern`][osrlib.crawl.triggers.TownEnteredPattern]), the party working a feature
+  ([`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern]), a member acquiring an item
   ([`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern]), a monster defeated
   ([`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern]), a meeting with
   monsters opening, answering a parley, changing its stance, or ending
@@ -75,7 +76,7 @@ from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, StrictInt, model_validator
 
-from osrlib.core.clock import TURNS_PER_DAY
+from osrlib.core.clock import _ADVANCE_TURNS_LIMIT
 from osrlib.core.frozen import _Model
 from osrlib.crawl.commands import ConsequenceCommand
 from osrlib.crawl.gates import ConditionSpec
@@ -90,6 +91,7 @@ __all__ = [
     "DungeonEnteredPattern",
     "EncounterEndedPattern",
     "EncounterStartedPattern",
+    "FeatureUsedPattern",
     "FlagSetPattern",
     "ItemAcquiredPattern",
     "LevelEnteredPattern",
@@ -271,6 +273,50 @@ class TownEnteredPattern(_Model):
     pattern_type: Literal["town_entered"] = "town_entered"
     """The discriminator value, `town_entered`. It appears in the document, and you
     never set it yourself."""
+
+
+class FeatureUsedPattern(_Model):
+    """A pattern that matches the party working a feature: pulling the lever, ringing the bell, turning the wheel.
+
+    It matches a [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent], which
+    [`UseFeature`][osrlib.crawl.commands.UseFeature] emits when the session accepts the act. A feature id is unique
+    only within its level, so the pattern includes the dungeon, the level, and the feature. The feature has to be a
+    `custom` feature with a [`use`][osrlib.crawl.dungeon.FeatureSpec.use], and
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports a pattern that names a feature without
+    one.
+
+    This is how an adventure gives an act its effect. The use itself only reports that the party did it, so the
+    trigger's consequences are what the lever does, such as a
+    [`SetDoorState`][osrlib.crawl.commands.SetDoorState] that raises a portcullis. A refused `UseFeature` emits no
+    event, so a gate on the use that the party doesn't meet never fires the trigger. The party can use a feature any
+    number of times, and a trigger that isn't `repeatable` fires on the first.
+
+    The interpreter reads a command's events after the command is done, so the trigger fires after the turns the
+    use takes have passed. When a wandering check in those turns opens an encounter, the trigger fires with the
+    encounter open, and a consequence that the session refuses in the `encounter` mode is dropped with a note.
+
+    Examples:
+        ```python
+        from osrlib.crawl.triggers import FeatureUsedPattern
+
+        pulled = FeatureUsedPattern(dungeon_id="barrow", level_number=2, feature_id="rusted_lever")
+        print(pulled.model_dump(mode="json"))
+        # {'pattern_type': 'feature_used', 'dungeon_id': 'barrow', 'level_number': 2, 'feature_id': 'rusted_lever'}
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    pattern_type: Literal["feature_used"] = "feature_used"
+    """The discriminator value, `feature_used`. It appears in the document, and you
+    never set it yourself."""
+    dungeon_id: str = Field(min_length=1)
+    """The id of the dungeon the feature is in."""
+    level_number: int = Field(ge=1)
+    """The 1-based number of the level the feature is on."""
+    feature_id: str = Field(min_length=1)
+    """The id of the feature, from its [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec] on that level or on one of
+    its areas."""
 
 
 class ItemAcquiredPattern(_Model):
@@ -564,9 +610,9 @@ class FlagSetPattern(_Model):
         ```python
         from osrlib.crawl.triggers import FlagSetPattern
 
-        pulled = FlagSetPattern(key="crypt.lever", value="pulled")
-        print(pulled.model_dump(mode="json"))
-        # {'pattern_type': 'flag_set', 'key': 'crypt.lever', 'value': 'pulled'}
+        lifted = FlagSetPattern(key="crypt.curse", value="lifted")
+        print(lifted.model_dump(mode="json"))
+        # {'pattern_type': 'flag_set', 'key': 'crypt.curse', 'value': 'lifted'}
         ```
     """
 
@@ -698,7 +744,7 @@ class TimeElapsedPattern(_Model):
     pattern_type: Literal["time_elapsed"] = "time_elapsed"
     """The discriminator value, `time_elapsed`. It appears in the document, and you
     never set it yourself."""
-    turns: StrictInt = Field(ge=1, le=28 * TURNS_PER_DAY)
+    turns: Annotated[StrictInt, Field(ge=1, le=_ADVANCE_TURNS_LIMIT)]
     """How many turns the count runs, a whole number from 1 to 4,032 (28 days, the most one
     [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] passes). A turn is 10 minutes, or 60 rounds, so the first mark
     falls on a round that is `60 * turns` after the anchor."""
@@ -716,6 +762,7 @@ TriggerPattern = Annotated[
     | LevelEnteredPattern
     | DungeonEnteredPattern
     | TownEnteredPattern
+    | FeatureUsedPattern
     | ItemAcquiredPattern
     | MonsterDefeatedPattern
     | FlagSetPattern
@@ -762,12 +809,12 @@ class TriggerSpec(_Model):
         from osrlib.crawl.commands import SetDoorState
         from osrlib.crawl.dungeon import Direction
         from osrlib.crawl.narrative import NarrativeBlock
-        from osrlib.crawl.triggers import FlagSetPattern, TriggerSpec
+        from osrlib.crawl.triggers import FeatureUsedPattern, TriggerSpec
 
         portcullis = SetDoorState(dungeon_id="crypt", level_number=1, x=2, y=0, direction=Direction.SOUTH, open=True)
         trigger = TriggerSpec(
             id="portcullis-rises",
-            when=FlagSetPattern(key="crypt.lever", value="pulled"),
+            when=FeatureUsedPattern(dungeon_id="crypt", level_number=1, feature_id="east_lever"),
             consequences=(portcullis,),
             narrative=NarrativeBlock(
                 fired="The counterweight drops somewhere in the wall.",

@@ -60,7 +60,7 @@ from typing import Annotated, Literal, NamedTuple
 
 from pydantic import ConfigDict, Field, StrictInt, computed_field, model_validator
 
-from osrlib.core.clock import TURNS_PER_DAY
+from osrlib.core.clock import _ADVANCE_TURNS_LIMIT
 from osrlib.core.frozen import FrozenMap, _Model
 from osrlib.core.items import (
     AmmunitionTemplate,
@@ -76,7 +76,6 @@ from osrlib.core.spells import SpellCatalog, SpellTemplate
 from osrlib.crawl._authored_scrolls import _authored_scroll_state, _scroll_problem_line
 from osrlib.crawl._unknown_fields import _location, _unknown_fields
 from osrlib.crawl.commands import (
-    _ADVANCE_DAYS_LIMIT,
     AwardXP,
     ConsequenceCommand,
     DamageMember,
@@ -120,6 +119,7 @@ from osrlib.crawl.triggers import (
     DungeonEnteredPattern,
     EncounterEndedPattern,
     EncounterStartedPattern,
+    FeatureUsedPattern,
     ItemAcquiredPattern,
     LevelEnteredPattern,
     MonsterDefeatedPattern,
@@ -141,11 +141,6 @@ __all__ = [
     "find_unknown_fields",
     "validate_adventure",
 ]
-
-
-_TRAVEL_TURNS_LIMIT = _ADVANCE_DAYS_LIMIT * TURNS_PER_DAY
-"""The longest trip between town and a dungeon, in turns: 28 days, the most one `AdvanceTime` moves the clock. The
-session advances a trip one turn at a time."""
 
 
 class TownSpec(_Model):
@@ -211,7 +206,7 @@ class TownSpec(_Model):
     read them: the shop and temple commands work in any town. The session passes them to the player view as
     [`PlayerView.town_services`][osrlib.crawl.views.PlayerView.town_services], so you can list them on
     a town screen."""
-    travel_turns: Annotated[Mapping[str, Annotated[int, Field(ge=0, le=_TRAVEL_TURNS_LIMIT)]], FrozenMap] = FrozenMap()
+    travel_turns: Annotated[Mapping[str, Annotated[int, Field(ge=0, le=_ADVANCE_TURNS_LIMIT)]], FrozenMap] = FrozenMap()
     """How long the trip from town to each dungeon's entrance takes, in exploration turns, keyed by
     dungeon id. [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] and
     [`TravelToTown`][osrlib.crawl.commands.TravelToTown] each advance the clock by this many turns,
@@ -960,9 +955,10 @@ def _validate_feature(
         )
     _validate_trap(feature.trap, level, subject, adventure, errors)
     _validate_feature_items(feature, owner, equipment, magic, spells, errors)
-    _validate_description_variants(
-        feature.description_when, subject, equipment, magic, _valuable_ids(adventure), errors
-    )
+    valuables = _valuable_ids(adventure)
+    _validate_description_variants(feature.description_when, subject, equipment, magic, valuables, errors)
+    if feature.use is not None:
+        _validate_gate(feature.use.requires, owner, f"feature {feature.id!r} use", equipment, magic, valuables, errors)
 
 
 def _validate_feature_items(
@@ -1166,6 +1162,22 @@ def _validate_clause(
             errors.append(
                 f"{owner}: pattern references unknown area {pattern.area_id!r} "
                 f"on {pattern.dungeon_id!r} level {pattern.level_number}"
+            )
+    elif isinstance(pattern, FeatureUsedPattern):
+        level = _resolve_level(adventure, pattern.dungeon_id, pattern.level_number)
+        features = () if level is None else (*level.features, *(f for area in level.areas for f in area.features))
+        feature = next((feature for feature in features if feature.id == pattern.feature_id), None)
+        if level is None:
+            errors.append(f"{owner}: pattern references unknown {pattern.dungeon_id!r} level {pattern.level_number}")
+        elif feature is None:
+            errors.append(
+                f"{owner}: pattern references unknown feature {pattern.feature_id!r} "
+                f"on {pattern.dungeon_id!r} level {pattern.level_number}"
+            )
+        elif feature.use is None:
+            errors.append(
+                f"{owner}: pattern references feature {pattern.feature_id!r} "
+                f"on {pattern.dungeon_id!r} level {pattern.level_number}, which has no use"
             )
     elif isinstance(pattern, DungeonEnteredPattern):
         try:
@@ -1644,8 +1656,9 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
       cell is on the grid, outside every area, and walled on its other three sides.
     - No passage leads to the cell it stands on, or to any passage's far cell.
     - No two passages share a cell and side.
-    - The item id of each `has_item` gate on a door or a transition resolves, to an item or a placed valuable's `id`,
-      and each door's `key_item_id` resolves to an item.
+    - The item id of each `has_item` gate on a door, a transition, or a feature's
+      [`use`][osrlib.crawl.dungeon.FeatureSpec.use] resolves, to an item or a placed valuable's `id`, and each
+      door's `key_item_id` resolves to an item.
 
     It checks the conditions of the description variants of the town, each area, and each feature: the item id of
     each `has_item` condition resolves, as a keyed encounter's `requires` does.
@@ -1675,8 +1688,11 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
       holds, every spell is in the spell catalog (the built-in spells and the adventure's bundled ones), and the
       spells are all on the magic-user list or all on the cleric list.
 
-    For each trigger, it checks that the id is unique, and that the area, level, dungeon, item, or
-    monster its pattern refers to exists. The `template_id` of an encounter pattern, such as a
+    For each trigger, it checks that the id is unique, and that the area, level, dungeon, feature, item, or
+    monster its pattern refers to exists. The feature a
+    [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern] names also has to have a
+    [`use`][osrlib.crawl.dungeon.FeatureSpec.use], because the party can't use any other. The `template_id`
+    of an encounter pattern, such as a
     [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern], can also be
     `npc:<class_id>` for an NPC adventurer, and then the class has to be in
     [`load_classes`][osrlib.data.load_classes]`()`. An item a pattern or a condition names can be a placed valuable's

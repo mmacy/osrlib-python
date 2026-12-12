@@ -2,15 +2,15 @@
 
 Author conditional doors, reactive dungeon events, and quests as declarative data on an [`Adventure`][osrlib.crawl.adventure.Adventure]:
 
-- **Gates** ([`GateSpec`][osrlib.crawl.gates.GateSpec]) block a door or level transition until a condition is met.
+- **Gates** ([`GateSpec`][osrlib.crawl.gates.GateSpec]) block a door, a level transition, or the use of a feature until a condition is met.
 - **Triggers** ([`TriggerSpec`][osrlib.crawl.triggers.TriggerSpec]) match emitted events and execute referee commands in response.
 - **Quests** ([`QuestSpec`][osrlib.crawl.quests.QuestSpec]) track objectives, issue rewards, and optionally conclude the adventure in `victory`.
 
-Gates run automatically when the party opens a door or uses a transition (see [Building an adventure](../getting-started/building-an-adventure.md#the-grid-and-its-edges) for dungeon geometry). Triggers and quests run only when you register [`Interpreter`][osrlib.crawl.interpreter.Interpreter] on the session (see [Listeners and flags](listeners-and-flags.md)).
+Gates run automatically when the party opens a door, uses a transition, or works a feature (see [Building an adventure](../getting-started/building-an-adventure.md#the-grid-and-its-edges) for dungeon geometry). Triggers and quests run only when you register [`Interpreter`][osrlib.crawl.interpreter.Interpreter] on the session (see [Listeners and flags](listeners-and-flags.md)).
 
 ## Gating a door or a stair
 
-Set `requires` on a [`DoorSpec`][osrlib.crawl.dungeon.DoorSpec] or [`TransitionSpec`][osrlib.crawl.dungeon.TransitionSpec] to a [`GateSpec`][osrlib.crawl.gates.GateSpec] to guard that passage with a condition and optional [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock] text:
+Set `requires` on a [`DoorSpec`][osrlib.crawl.dungeon.DoorSpec] or [`TransitionSpec`][osrlib.crawl.dungeon.TransitionSpec] to a [`GateSpec`][osrlib.crawl.gates.GateSpec] to guard that passage with a condition and optional [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock] text. A feature's use takes a gate in the same field, as [Pulling a lever](#pulling-a-lever) shows.
 
 ```{.python .no-run}
 sentinel = GateSpec(
@@ -33,18 +33,18 @@ The engine evaluates `GateSpec.condition` against live session state each time t
 
 Every condition takes `negate=True`, which makes it hold exactly when it would otherwise fail. A negated `FlagEqualsCondition` holds while the flag is unset, so a gate can stay open until a trigger writes the flag, and a negated `HasItemCondition` refuses a party that carries the item. A negated `HasItemCondition` can't set `consumes=True`, because the party can't pay a toll with an item nobody carries, and the document fails to load.
 
-When a gate condition fails, `execute` rejects the command with `exploration.door.gate_refused` or `exploration.transition.gate_refused`, includes `narrative.refusal` in `Rejection.params`, and consumes no RNG draws, time, or items.
+When a gate condition fails, `execute` rejects the command with `exploration.door.gate_refused`, `exploration.transition.gate_refused`, or `exploration.feature.gate_refused`, includes `narrative.refusal` in `Rejection.params`, and consumes no RNG draws, time, or items.
 
 Locks and gates operate independently on a door:
 
 - On a door that is both locked and gated, the engine checks the gate first (`exploration.door.gate_refused`) and the lock last (`exploration.door.locked`), so a refusal for the gate, a stuck door, or a hold never shows the players whether the door has a lock. Picking the lock with [`PickLock`][osrlib.crawl.commands.PickLock] clears only the lock, leaving the gate check active.
 - A `has_item` gate on a locked door isn't a key. To write a key that opens the lock, set [`DoorSpec.key_item_id`][osrlib.crawl.dungeon.DoorSpec.key_item_id] on the locked door. While any member carries that item, a dead member included, as for a gate's item, `OpenDoor` and [`ForceDoor`][osrlib.crawl.commands.ForceDoor] pass the lock check: the accepted command unlocks the door and emits `exploration.door.unlocked` before the door's other event, naming the member who carries the key, or, when that member can't act, the first member in marching order who can. The key takes no extra time and isn't consumed, and the door stays unlocked after it shuts. A thief's pick opens the lock without the key, and the gate still applies after the key has turned. The player view never names the key, so the party learns which door it opens by trying it.
 - A *knock* at a gated door is checked against the gate too, and a gate the party doesn't meet refuses the cast with `exploration.door.gate_refused` before the spell is spent. A *knock* that opens a gated door pays its toll, as `OpenDoor` does.
-- Gates are checked only while a door is closed. Opening a gated door with [`SetDoorState`][osrlib.crawl.commands.SetDoorState] lets the party pass freely until the door closes again. To unlock a portcullis permanently when a lever flag changes, fire a [trigger](#scripting-the-dungeon-with-triggers) with a `SetDoorState` consequence.
+- Gates are checked only while a door is closed. Opening a gated door with [`SetDoorState`][osrlib.crawl.commands.SetDoorState] lets the party pass freely until the door closes again. To raise a portcullis when the party pulls a lever, give the lever a use, and fire a trigger with a `SetDoorState` consequence when the party uses it, as [Pulling a lever](#pulling-a-lever) shows.
 
 ### Gate narrative beats and narrator lookup
 
-A [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock] stores authored text strings called *beats*. On a gate, the engine uses `refusal` (returned in `Rejection.params`) and `success` (attached to [`DoorEvent`][osrlib.crawl.events.DoorEvent], [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] for cross-level or cross-dungeon transitions, or [`PartyMovedEvent`][osrlib.crawl.events.PartyMovedEvent] for same-level transitions). [`format_message`][osrlib.messages.format_message] appends `success` after its default English message. osrlib ignores `journal` on a gate's `NarrativeBlock` (use [a trigger](#scripting-the-dungeon-with-triggers) to add a journal entry when a door opens), and `PlayerView` never exposes gate definitions or their narrative blocks.
+A [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock] stores authored text strings called *beats*. On a gate, the engine uses `refusal` (returned in `Rejection.params`) and `success` (attached to [`DoorEvent`][osrlib.crawl.events.DoorEvent], [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] for cross-level or cross-dungeon transitions, [`PartyMovedEvent`][osrlib.crawl.events.PartyMovedEvent] for same-level transitions, or [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent] for a feature's use). [`format_message`][osrlib.messages.format_message] appends `success` after its default English message. osrlib ignores `journal` on a gate's `NarrativeBlock` (use [a trigger](#scripting-the-dungeon-with-triggers) to add a journal entry when a door opens), and `PlayerView` never exposes gate definitions or their narrative blocks.
 
 If you build an LLM narrator that reads `NarrativeBlock.guidance` alongside a gate's `success` event, map the event back to the gated spec in `session.adventure`:
 
@@ -52,6 +52,7 @@ If you build an LLM narrator that reads `NarrativeBlock.guidance` alongside a ga
 - **Cross-level or cross-dungeon transitions**: read the origin cell from `LocationEnteredEvent.transition_ref`.
 - **Same-level transitions**: `PartyMovedEvent` has no `transition_ref`, so look up the transition on the cell the party occupied *before* the command ran.
 - **Passages**: pass the pre-command cell and the [`MoveParty`][osrlib.crawl.commands.MoveParty] direction to [`LevelSpec.passage_at`][osrlib.crawl.dungeon.LevelSpec.passage_at].
+- **Features**: read `dungeon_id`, `level_number`, and `feature_id` from `FeatureUsedEvent`.
 
 ## Scripting the dungeon with triggers
 
@@ -87,6 +88,7 @@ Set `TriggerSpec.when` to one of the event patterns:
 - [`AreaEnteredPattern`][osrlib.crawl.triggers.AreaEnteredPattern]: matches when the party enters a keyed area (`dungeon_id`, `level_number`, and `area_id`).
 - [`LevelEnteredPattern`][osrlib.crawl.triggers.LevelEnteredPattern]: matches when the party arrives on a dungeon level via stairs or from town.
 - [`DungeonEnteredPattern`][osrlib.crawl.triggers.DungeonEnteredPattern] and [`TownEnteredPattern`][osrlib.crawl.triggers.TownEnteredPattern]: match dungeon entry (`dungeon_id`) or town entry (no fields required).
+- [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern]: matches when the party works a feature (`dungeon_id`, `level_number`, and `feature_id`) with [`UseFeature`][osrlib.crawl.commands.UseFeature]. See [Pulling a lever](#pulling-a-lever).
 - [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern]: matches when a member acquires an item matching `item_id` from a cache, a pile, a purchase, or `GrantItem`, or takes the valuable whose `ValuableSpec.id` is `item_id`. An item one member gives another doesn't match.
 - [`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern]: matches when a monster of `template_id` is slain or routed. A monster that fled the battle, and an undead monster that a cleric turned, counts as routed. Set `outcome="slain"` to match only a kill, or `outcome="routed"` to match only a monster that fled or was turned. Because the engine emits defeat events when combat ends, this pattern fires at the end of the battle rather than mid-round.
 - [`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern]: matches a write of `key` by [`SetFlag`][osrlib.crawl.commands.SetFlag] or [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] (and `value`, or any value when `value=None`).
@@ -350,6 +352,125 @@ for direction in (Direction.EAST, Direction.WEST, Direction.WEST):
 The interpreter reads a command's events after the command is done, so the trigger acts after the parley's encounter round has ended, and after any battle that the answer or the round opened. An `"attacks"` answer opens a battle at once. A `"hostile"` answer opens one at the end of the same round, because that round reaches the hostile monsters' deadline. An `"uncertain"` answer is rolled again at the end of the round, and a roll of `"attacks"` opens a battle. Neither happens while the monsters are still surprised. When a battle has opened, the trigger's `EndEncounter` ends that battle with the trigger's outcome. To end a talk peacefully, as this trigger does, match `"friendly"` or `"indifferent"`, the answers that open no battle. A trigger that ends the encounter on a `"hostile"` or `"uncertain"` answer calls off a fight that may have begun.
 
 When the parley's round already closed the encounter, or the session refuses the `EndEncounter` for another reason, the interpreter drops it with a note, as [When a consequence fails](#when-a-consequence-fails) describes, and runs the trigger's other consequences. Match `ParleyAnsweredPattern` rather than `StanceChangedPattern(stance="friendly")`, because a parley that rolls the stance the group already had emits no `StanceChangedEvent`, so a group that met the party friendly and stays friendly would never fire the trigger.
+
+### Pulling a lever
+
+A lever, a bell, a wheel, or anything else the players choose to work is a `custom` [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec] with a [`FeatureUseSpec`][osrlib.crawl.dungeon.FeatureUseSpec] in its `use`. osrlib calls the act a use. The use's `label` is the text a client puts on the button, `requires` is an optional gate, and `turns` is the time the act takes. The players work the feature with [`UseFeature`][osrlib.crawl.commands.UseFeature] while the session is exploring, and the session emits a [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent]. The use does nothing else by itself: what the lever does is a trigger on a [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern]. Here a lever needs a crowbar to shift, takes a turn to heave down, and raises the portcullis:
+
+```python
+from osrlib.core.alignment import Alignment
+from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import Adventure, TownSpec
+from osrlib.crawl.commands import EnterDungeon, GrantItem, MoveParty, SetDoorState, UseFeature
+from osrlib.crawl.dungeon import (
+    AreaSpec,
+    Direction,
+    DoorSpec,
+    DungeonSpec,
+    Edge,
+    EdgeKind,
+    FeatureSpec,
+    FeatureUseSpec,
+    LevelSpec,
+    WanderingSpec,
+)
+from osrlib.crawl.events import player_copy
+from osrlib.crawl.gates import GateSpec, HasItemCondition
+from osrlib.crawl.interpreter import Interpreter
+from osrlib.crawl.narrative import NarrativeBlock
+from osrlib.crawl.party import Party
+from osrlib.crawl.session import GameSession
+from osrlib.crawl.triggers import FeatureUsedPattern, TriggerSpec
+from osrlib.crawl.views import build_player_view
+from osrlib.messages import format_message
+
+# The lever stands in the gatehouse, and the portcullis bars the way east. Nobody opens the
+# portcullis by hand: it's a stuck door that only the lever's trigger raises.
+lever = FeatureSpec(
+    id="lever",
+    kind="custom",
+    description="A rusted iron lever juts from the wall beside the portcullis.",
+    use=FeatureUseSpec(
+        label="Pull the lever",
+        requires=GateSpec(
+            condition=HasItemCondition(item_id="crowbar"),
+            narrative=NarrativeBlock(
+                refusal="The lever is rusted fast. Bare hands won't shift it.",
+                success="The crowbar bites, and the lever groans down.",
+            ),
+        ),
+        turns=1,
+    ),
+)
+gatehouse = AreaSpec(id="gatehouse", name="Gatehouse", cells=((1, 0),), features=(lever,))
+level = LevelSpec(
+    number=1,
+    width=3,
+    height=1,
+    entrance=(0, 0),
+    edges={
+        "1,0:west": Edge(kind=EdgeKind.OPEN),
+        "2,0:west": Edge(kind=EdgeKind.DOOR, door=DoorSpec(stuck=True)),
+    },
+    areas=(gatehouse,),
+    wandering=WanderingSpec(chance_in_six=0),
+)
+portcullis_rises = TriggerSpec(
+    id="portcullis-rises",
+    when=FeatureUsedPattern(dungeon_id="keep", level_number=1, feature_id="lever"),
+    consequences=(SetDoorState(dungeon_id="keep", level_number=1, x=2, y=0, direction=Direction.WEST, open=True),),
+    narrative=NarrativeBlock(journal="We pulled the gatehouse lever, and the portcullis rose."),
+)
+adventure = Adventure(
+    name="The Old Keep",
+    town=TownSpec(name="Startingdale"),
+    dungeons=(DungeonSpec(id="keep", name="The Old Keep", levels=(level,)),),
+    triggers=(portcullis_rises,),
+)
+
+creation = RngStreams(master_seed=12).get(CHARACTER_CREATION_STREAM)
+hero = create_character(name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=Ruleset(), stream=creation)
+session = GameSession.new(Party(members=[hero.character]), adventure, seed=12)
+session.register_listener(Interpreter(session))
+session.execute(EnterDungeon(dungeon_id="keep"))
+session.execute(MoveParty(direction=Direction.EAST))
+
+# The view offers the lever under its handle, with the label, and says why it won't move yet.
+(shown,) = build_player_view(session).explored[0].features
+print(shown.use_label, [rejection.code for rejection in shown.use_rejections])
+# Pull the lever ['exploration.feature.gate_refused']
+
+# A refused pull costs nothing and fires nothing.
+refused = session.execute(UseFeature(feature_id=shown.id))
+print(refused.rejections[0].params["refusal"])
+# The lever is rusted fast. Bare hands won't shift it.
+assert session.fired_triggers == []
+
+# With a crowbar, the pull succeeds. The turn passes, and then the trigger raises the portcullis.
+session.execute(GrantItem(character_id=hero.character.id, item_id="crowbar"))
+rounds = session.clock.rounds
+result = session.execute(UseFeature(feature_id=shown.id))
+print([event.code for event in result.events])
+# ['exploration.feature.used', 'session.trigger.fired', 'exploration.door.opened', 'session.journal.entry_added']
+print("\n".join(format_message(copy) for event in result.events if (copy := player_copy(event)) is not None))
+# The party acts: Pull the lever. The crowbar bites, and the lever groans down.
+# Journal: We pulled the gatehouse lever, and the portcullis rose.
+print(session.clock.rounds - rounds)
+# 60
+
+# The way east is open.
+assert session.execute(MoveParty(direction=Direction.EAST)).accepted
+```
+
+The party reaches a feature listed on an area without a `cell` from every cell of the area, a feature listed on an area with a `cell` only from that cell, and a feature listed on the level itself, which always has a cell, only from its cell. The session refuses a feature that isn't where the party stands, or doesn't exist, with `exploration.feature.unknown`, so the refusal never shows whether the feature is somewhere else. The session checks in this order: it refuses a feature out of reach with `exploration.feature.unknown`, a treasure cache, a construction trick, or a custom feature without a use with `exploration.feature.not_usable`, a party in which no living member can act, because each is paralysed, petrified, asleep, or confused, with `exploration.feature.nobody_able_to_act`, and last a use whose gate fails with `exploration.feature.gate_refused`. The feature comes first, so a feature out of reach answers `unknown` whatever state the party is in. A dead or petrified member doesn't stop the others, and the party needs no light, because a lever can be found by feel. A refused use draws no dice, passes no time, and changes nothing.
+
+On an accepted use, the session takes the gate's toll first, from the first member in marching order who carries the item, a dead member included, as at a door. Then it emits the `FeatureUsedEvent`, with the gate's `success` text in its `narrative`, and passes the use's `turns` as [`Search`][osrlib.crawl.commands.Search] passes its turn: the wandering checks run and the party's light burns down as the time passes, and a wandering encounter that opens stops the time that's left. The interpreter reads the command's events after all of that, so the trigger acts last, even when the time opened an encounter. A trigger's consequences can do anything a consequence does, including moving the party with `PlaceParty` or opening an encounter with `SpawnMonsters`.
+
+The party can use a feature any number of times, and each use emits its event. A trigger fires once unless it's `repeatable`. For a lever that works once, give the use a gate on a flag the trigger sets, such as a negated `FlagEqualsCondition` whose refusal reads "The lever is already down."
+
+The player view lists the feature by the same rules as any other feature, so the party sees it once it has entered the area, or seen the cell of a level feature. A [`MapFeatureView`][osrlib.crawl.views.MapFeatureView] of a feature with a use carries the `use_label`, and while the session is exploring, its `use_rejections` hold what `UseFeature` would answer now. The view never shows the gate itself, only the refusal a client gets when it asks.
 
 ### Consequences, selectors, and visibility
 

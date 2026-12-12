@@ -197,6 +197,7 @@ def sample_command(command_class):
         "GrantValuable": dict(character_id="pc-1", kind="gem", name="Black pearl", value_gp=100),
         "SetGroupMorale": dict(group_id="group-0001", score=8),
         "WakeMember": dict(character_id="pc-1", target_id="pc-3"),
+        "UseFeature": dict(feature_id="lever"),
     }
     return command_class(**samples[command_class.__name__])
 

@@ -167,8 +167,10 @@ from osrlib.crawl._feature_handles import (
     _current_cache_handles,
     _generated_feature_id,
     _parse_cell_location,
+    _ResolvedFeature,
     _session_feature_handles,
 )
+from osrlib.crawl._feature_use import _use_feature_rejections
 from osrlib.crawl._group_fields import _group_fields
 from osrlib.crawl._hidden import _cache_unfound, _transition_unfound
 from osrlib.crawl._items import _take_rejections
@@ -1244,6 +1246,38 @@ class MapFeatureView(_Model):
     [`PlayerView.features_here`][osrlib.crawl.views.PlayerView.features_here], and it's empty on every other feature,
     as [`inspect_rejections`][osrlib.crawl.views.MapFeatureView.inspect_rejections] is. A `PlayerView` that osrlib
     2.13.0 or earlier built validates with this map empty."""
+    use_label: str = ""
+    """What a client puts on the button for working the feature, such as `"Pull the lever"`, or an empty string for a
+    feature the players can't work.
+
+    It's the authored [`FeatureUseSpec.label`][osrlib.crawl.dungeon.FeatureUseSpec.label] of a `custom` feature with
+    a [`use`][osrlib.crawl.dungeon.FeatureSpec.use], and the view shows it on every such feature it lists, by the rule
+    that decides whether it lists the feature at all, so a feature the players can't see shows nothing. Offer the
+    act with [`UseFeature`][osrlib.crawl.commands.UseFeature] and this feature's `id`, and read `use_rejections` to
+    know whether the session accepts it now. A `PlayerView` that osrlib 2.28.0 or earlier built validates with it
+    empty."""
+    use_rejections: tuple[Rejection, ...] = ()
+    """Why the session would refuse a [`UseFeature`][osrlib.crawl.commands.UseFeature] of this feature now, from
+    the check the command makes, with the `code` and `params` the command's rejection would have. While the session is
+    exploring, an empty tuple on a feature whose `use_label` isn't empty means that the session accepts it. In every
+    other mode the tuple is empty and the session refuses the command, as the last paragraph says. The party acts
+    together, so the answer
+    is the same for every member, and the view gives one tuple rather than a map by member.
+
+    Read it to grey out the button, or to show the reason. The codes you'll meet are these:
+
+    - `exploration.feature.unknown`, for a feature the party can't reach where it stands: one on another cell, or
+      in an area the party has left. Show the button only where the tuple doesn't hold this code, or show it greyed
+      out as out of reach.
+    - `exploration.feature.nobody_able_to_act`, for every usable feature the party can reach when no living member
+      can act, because each one is paralysed, petrified, asleep, or confused. A feature out of reach still gets
+      `exploration.feature.unknown`.
+    - `exploration.feature.gate_refused`, for a use whose gate the party doesn't meet. Its `refusal` param has the
+      gate's authored refusal text, such as "The lever is rusted fast", when the author wrote one.
+
+    It's filled while the session is exploring, on each feature with a `use_label`, and empty on every other feature
+    and in every other mode, where the session refuses a `UseFeature` with `session.command.wrong_mode`. A
+    `PlayerView` that osrlib 2.28.0 or earlier built validates with it empty."""
 
 
 class TransitionView(_Model):
@@ -3639,6 +3673,10 @@ class _AttemptRejections(NamedTuple):
     """The view's `search_rejections`."""
     handles: frozenset[str]
     """The handles `_current_cache_handles` gives, which `features_here` lists in the map's order."""
+    candidates: list[_ResolvedFeature] | None = None
+    """The features the feature commands resolve against where the party stands, for the `UseFeature` check that
+    `_authored_feature_views` makes of each usable feature, or `None` outside the `exploring` mode, where the view
+    gives no answers."""
 
 
 _NO_ATTEMPTS = _AttemptRejections(doors={}, caches={}, searches={}, handles=frozenset())
@@ -3693,7 +3731,9 @@ def _attempt_rejections(session) -> _AttemptRejections:
             "remove_trap_rejections": {member_id: answer[2] for member_id, answer in removals.items()},
             "guarded": handle in guarded,
         }
-    return _AttemptRejections(doors=doors, caches=caches, searches=searches, handles=frozenset(handles))
+    return _AttemptRejections(
+        doors=doors, caches=caches, searches=searches, handles=frozenset(handles), candidates=candidates
+    )
 
 
 def _town_healing_offers(
@@ -4268,7 +4308,15 @@ def _features_here_view(explored, accepted: frozenset[str], location) -> tuple[s
     return ()
 
 
-def _authored_feature_views(session, dungeon_id, level_number, level, known, entered_area_ids, caches):
+def _authored_feature_views(
+    session, dungeon_id, level_number, level, known, entered_area_ids, caches, use_candidates=None
+):
+    """The authored features of one level that the party knows, with the attempt answers `caches` gives each cache.
+
+    A usable feature shows its use's label, and its `use_rejections` come from the check `UseFeature` makes, against
+    `use_candidates`, the features the commands resolve against where the party stands. It's `None` outside the
+    `exploring` mode, where the view gives no answers.
+    """
     features = []
     visible_features = [
         *((None, feature) for feature in level.features),
@@ -4289,6 +4337,11 @@ def _authored_feature_views(session, dungeon_id, level_number, level, known, ent
         if _cache_unfound(session, ref, feature):
             continue
         handle = _authored_feature_id(session, dungeon_id, level_number, feature.id)
+        uses: dict[str, Any] = {}
+        if feature.use is not None:
+            uses["use_label"] = feature.use.label
+            if use_candidates is not None:
+                uses["use_rejections"] = tuple(_use_feature_rejections(session, handle, use_candidates)[0])
         features.append(
             MapFeatureView(
                 id=handle,
@@ -4299,6 +4352,7 @@ def _authored_feature_views(session, dungeon_id, level_number, level, known, ent
                 trap_state=_trap_state(session, ref, feature.trap is not None),
                 emptied=feature.kind == "treasure_cache" and ref in session.dungeon_state.emptied_caches,
                 **caches.get(handle, {}),
+                **uses,
             )
         )
     return features
@@ -4389,7 +4443,9 @@ def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
         caches = attempts.caches if current else {}
         doors = attempts.doors if current else {}
         features = [
-            *_authored_feature_views(session, dungeon_id, level_number, level, known, entered_area_ids, caches),
+            *_authored_feature_views(
+                session, dungeon_id, level_number, level, known, entered_area_ids, caches, attempts.candidates
+            ),
             *_generated_feature_views(session, dungeon_id, level_number, level, known, entered_area_ids, caches),
         ]
         # A hidden transition the party hasn't found isn't on the map, and a hidden passage's side stays the wall

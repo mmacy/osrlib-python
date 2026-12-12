@@ -60,6 +60,7 @@ from osrlib.crawl.events import (
     DiceRolledEvent,
     EncounterEndedEvent,
     EncounterStartedEvent,
+    FeatureUsedEvent,
     FlagSetEvent,
     ItemAcquiredEvent,
     LocationEnteredEvent,
@@ -78,6 +79,7 @@ from osrlib.crawl.triggers import (
     DungeonEnteredPattern,
     EncounterEndedPattern,
     EncounterStartedPattern,
+    FeatureUsedPattern,
     FlagSetPattern,
     ItemAcquiredPattern,
     LevelEnteredPattern,
@@ -171,6 +173,16 @@ def _matches_dungeon_entered(pattern: DungeonEnteredPattern, event: Event) -> bo
 def _matches_town_entered(event: Event) -> bool:
     """The party arrived in town, whether it walked back or a referee put it there."""
     return isinstance(event, LocationEnteredEvent) and event.location_kind == "town"
+
+
+def _matches_feature_used(pattern: FeatureUsedPattern, event: Event) -> bool:
+    """The party worked that feature, on that level, of that dungeon."""
+    return (
+        isinstance(event, FeatureUsedEvent)
+        and event.dungeon_id == pattern.dungeon_id
+        and event.level_number == pattern.level_number
+        and event.feature_id == pattern.feature_id
+    )
 
 
 def _matches_item_acquired(pattern: ItemAcquiredPattern, event: Event, session: GameSession) -> bool:
@@ -306,6 +318,8 @@ def _matches(pattern: TriggerPattern, event: Event, session: GameSession) -> boo
         return _matches_dungeon_entered(pattern, event)
     if isinstance(pattern, TownEnteredPattern):
         return _matches_town_entered(event)
+    if isinstance(pattern, FeatureUsedPattern):
+        return _matches_feature_used(pattern, event)
     if isinstance(pattern, ItemAcquiredPattern):
         return _matches_item_acquired(pattern, event, session)
     if isinstance(pattern, MonsterDefeatedPattern):
