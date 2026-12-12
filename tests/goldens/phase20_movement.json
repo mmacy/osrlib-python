@@ -814,6 +814,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 4,
           "distance_feet": 5,
@@ -821,11 +822,20 @@
           "group_counts": [
             4
           ],
+          "group_intros": [
+            "Fighters who enter a rage in battle. They never take prisoners."
+          ],
           "group_labels": [
             "berserker"
           ],
           "group_labels_plural": [
             "berserkers"
+          ],
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004"
           ],
           "monster_name": "berserker",
           "monster_name_plural": "berserkers",
@@ -834,8 +844,16 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -2101,8 +2119,15 @@
           "xp": 19
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004"
+          ],
           "outcome": "victory",
           "visibility": "player"
         }
@@ -2937,6 +2962,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 3,
           "distance_feet": 60,
@@ -2944,11 +2970,19 @@
           "group_counts": [
             3
           ],
+          "group_intros": [
+            "Listless, humanoid corpses, reanimated as guardians by powerful clerics or wizards."
+          ],
           "group_labels": [
             "zombie"
           ],
           "group_labels_plural": [
             "zombies"
+          ],
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003"
           ],
           "monster_name": "zombie",
           "monster_name_plural": "zombies",
@@ -2957,8 +2991,15 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -3089,8 +3130,14 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003"
+          ],
           "outcome": "evaded",
           "visibility": "player"
         }
@@ -3797,6 +3844,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 3,
           "distance_feet": 60,
@@ -3804,11 +3852,19 @@
           "group_counts": [
             3
           ],
+          "group_intros": [
+            "Ugly, bad-tempered, animalistic humanoids who live underground and are active at night. Sadistic bullies who hate other living creatures and delight in killing."
+          ],
           "group_labels": [
             "orc"
           ],
           "group_labels_plural": [
             "orcs"
+          ],
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003"
           ],
           "monster_name": "orc",
           "monster_name_plural": "orcs",
@@ -3817,8 +3873,15 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -4389,8 +4452,14 @@
           "xp": 10
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003"
+          ],
           "outcome": "victory",
           "visibility": "player"
         }

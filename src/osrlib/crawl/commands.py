@@ -3123,6 +3123,10 @@ class Parley(Command):
     any number of times. A result of `attacks` opens battle at once, and a `hostile` result
     can open battle when the round ends.
 
+    An adventure reacts to the answer with a
+    [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern], such as a trigger that ends
+    the encounter when the monsters answer friendly.
+
     Modes:
         `encounter`
 
@@ -3138,12 +3142,15 @@ class Parley(Command):
         - `session.command.member_afraid` - during an encounter, the speaker is afraid and fleeing.
 
     Events:
-        [`ReactionRolledEvent`][osrlib.core.events.ReactionRolledEvent], and a
-        [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent] when the
+        [`ReactionRolledEvent`][osrlib.core.events.ReactionRolledEvent], a
+        [`ParleyAnsweredEvent`][osrlib.crawl.events.ParleyAnsweredEvent] with the answer, and a
+        [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent] with `cause="parley"` when the
         stance changes. A result of `attacks` opens battle at once
         ([`BattleStartedEvent`][osrlib.crawl.events.BattleStartedEvent] and what
         follows). Otherwise the encounter round ends, and the monsters act on their
-        stance, as for [`Wait`][osrlib.crawl.commands.Wait].
+        stance, as for [`Wait`][osrlib.crawl.commands.Wait]. An encounter whose stance is fixed rolls
+        nothing, and emits a [`ParleyUnansweredEvent`][osrlib.crawl.events.ParleyUnansweredEvent] and the
+        events of the round's end.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER})
@@ -6510,7 +6517,11 @@ class EndEncounter(Command):
 
     An adventure document can contain this command as an authored consequence, so a trigger
     can close the encounter. For example, a trigger can close the encounter and resolve the
-    area when a flag records that the party paid the toll.
+    area when a flag records that the party paid the toll, or when a
+    [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern] matches a friendly answer.
+    The interpreter runs a trigger after the command that fired it is done, so when that command
+    already closed the encounter, the session refuses this one and the interpreter drops it with a
+    note.
 
     Modes:
         `encounter`, `battle`, `tactical`

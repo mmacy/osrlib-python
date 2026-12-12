@@ -1395,6 +1395,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 6,
           "distance_feet": 50,
@@ -1402,11 +1403,22 @@
           "group_counts": [
             6
           ],
+          "group_intros": [
+            ""
+          ],
           "group_labels": [
             "adventurer"
           ],
           "group_labels_plural": [
             "adventurers"
+          ],
+          "monster_ids": [
+            "npc-0001",
+            "npc-0002",
+            "npc-0003",
+            "npc-0004",
+            "npc-0005",
+            "npc-0006"
           ],
           "monster_name": "adventurer",
           "monster_name_plural": "adventurers",
@@ -1424,8 +1436,18 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "npc-0001",
+            "npc-0002",
+            "npc-0003",
+            "npc-0004",
+            "npc-0005",
+            "npc-0006"
+          ],
           "stance": "attacks",
           "visibility": "player"
         },
@@ -2663,8 +2685,17 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "npc-0001",
+            "npc-0002",
+            "npc-0003",
+            "npc-0004",
+            "npc-0005",
+            "npc-0006"
+          ],
           "outcome": "departed",
           "visibility": "player"
         },
@@ -2698,6 +2729,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 1,
           "distance_feet": 40,
@@ -2705,11 +2737,17 @@
           "group_counts": [
             1
           ],
+          "group_intros": [
+            "Dwell in swamps and marshes."
+          ],
           "group_labels": [
             "black dragon"
           ],
           "group_labels_plural": [
             "black dragons"
+          ],
+          "monster_ids": [
+            "monster-0001"
           ],
           "monster_name": "black dragon",
           "monster_name_plural": "black dragons",
@@ -2718,8 +2756,13 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -3006,8 +3049,12 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001"
+          ],
           "outcome": "departed",
           "visibility": "player"
         },
@@ -3060,6 +3107,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 2,
           "distance_feet": 10,
@@ -3067,11 +3115,18 @@
           "group_counts": [
             2
           ],
+          "group_intros": [
+            "Intelligent, wicked, 8’ tall humanoids with emaciated, rubbery bodies. Consume the flesh of other humanoids. Dwell underground, in barren wilderness, and in the ruined homes of former victims."
+          ],
           "group_labels": [
             "troll"
           ],
           "group_labels_plural": [
             "trolls"
+          ],
+          "monster_ids": [
+            "monster-0002",
+            "monster-0003"
           ],
           "monster_name": "troll",
           "monster_name_plural": "trolls",
@@ -3080,8 +3135,14 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0002",
+            "monster-0003"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -5428,8 +5489,13 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0002",
+            "monster-0003"
+          ],
           "outcome": "departed",
           "visibility": "player"
         },
@@ -5463,6 +5529,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 1,
           "distance_feet": 5,
@@ -5470,11 +5537,17 @@
           "group_counts": [
             1
           ],
+          "group_intros": [
+            "10’ long, serpentine lizards. Unintelligent, but highly magical. Dwell in caverns and twisted brambles."
+          ],
           "group_labels": [
             "basilisk"
           ],
           "group_labels_plural": [
             "basilisks"
+          ],
+          "monster_ids": [
+            "monster-0004"
           ],
           "monster_name": "basilisk",
           "monster_name_plural": "basilisks",
@@ -5483,8 +5556,13 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0004"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -6184,8 +6262,12 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0004"
+          ],
           "outcome": "departed",
           "visibility": "player"
         }
@@ -7196,6 +7278,7 @@
           "y": 1
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 6,
           "distance_feet": 50,
@@ -7203,11 +7286,22 @@
           "group_counts": [
             6
           ],
+          "group_intros": [
+            ""
+          ],
           "group_labels": [
             "adventurer"
           ],
           "group_labels_plural": [
             "adventurers"
+          ],
+          "monster_ids": [
+            "npc-0001",
+            "npc-0002",
+            "npc-0003",
+            "npc-0004",
+            "npc-0005",
+            "npc-0006"
           ],
           "monster_name": "adventurer",
           "monster_name_plural": "adventurers",
@@ -7216,8 +7310,18 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "npc-0001",
+            "npc-0002",
+            "npc-0003",
+            "npc-0004",
+            "npc-0005",
+            "npc-0006"
+          ],
           "stance": "attacks",
           "visibility": "player"
         },
@@ -8432,12 +8536,22 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "npc-0001",
+            "npc-0002",
+            "npc-0003",
+            "npc-0004",
+            "npc-0005",
+            "npc-0006"
+          ],
           "outcome": "departed",
           "visibility": "player"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 1,
           "distance_feet": 40,
@@ -8445,11 +8559,17 @@
           "group_counts": [
             1
           ],
+          "group_intros": [
+            "Dwell in swamps and marshes."
+          ],
           "group_labels": [
             "black dragon"
           ],
           "group_labels_plural": [
             "black dragons"
+          ],
+          "monster_ids": [
+            "monster-0001"
           ],
           "monster_name": "black dragon",
           "monster_name_plural": "black dragons",
@@ -8458,8 +8578,13 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -8739,12 +8864,17 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001"
+          ],
           "outcome": "departed",
           "visibility": "player"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 2,
           "distance_feet": 10,
@@ -8752,11 +8882,18 @@
           "group_counts": [
             2
           ],
+          "group_intros": [
+            "Intelligent, wicked, 8’ tall humanoids with emaciated, rubbery bodies. Consume the flesh of other humanoids. Dwell underground, in barren wilderness, and in the ruined homes of former victims."
+          ],
           "group_labels": [
             "troll"
           ],
           "group_labels_plural": [
             "trolls"
+          ],
+          "monster_ids": [
+            "monster-0002",
+            "monster-0003"
           ],
           "monster_name": "troll",
           "monster_name_plural": "trolls",
@@ -8765,8 +8902,14 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0002",
+            "monster-0003"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -10957,12 +11100,18 @@
           "xp": 0
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0002",
+            "monster-0003"
+          ],
           "outcome": "departed",
           "visibility": "player"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 1,
           "distance_feet": 5,
@@ -10970,11 +11119,17 @@
           "group_counts": [
             1
           ],
+          "group_intros": [
+            "10’ long, serpentine lizards. Unintelligent, but highly magical. Dwell in caverns and twisted brambles."
+          ],
           "group_labels": [
             "basilisk"
           ],
           "group_labels_plural": [
             "basilisks"
+          ],
+          "monster_ids": [
+            "monster-0004"
           ],
           "monster_name": "basilisk",
           "monster_name_plural": "basilisks",
@@ -10983,8 +11138,13 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0004"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -11651,8 +11811,12 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0004"
+          ],
           "outcome": "departed",
           "visibility": "player"
         }

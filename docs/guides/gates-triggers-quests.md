@@ -91,6 +91,12 @@ Set `TriggerSpec.when` to one of the event patterns:
 - [`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern]: matches when a monster of `template_id` is slain or routed. A monster that fled the battle, and an undead monster that a cleric turned, counts as routed. Set `outcome="slain"` to match only a kill, or `outcome="routed"` to match only a monster that fled or was turned. Because the engine emits defeat events when combat ends, this pattern fires at the end of the battle rather than mid-round.
 - [`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern]: matches a write of `key` by [`SetFlag`][osrlib.crawl.commands.SetFlag] or [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] (and `value`, or any value when `value=None`).
 - [`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern]: matches dawn or dusk (`moment="dawn"` or `moment="dusk"`), wherever the party is. See [Dawn and dusk](#dawn-and-dusk).
+- [`EncounterStartedPattern`][osrlib.crawl.triggers.EncounterStartedPattern]: matches an encounter opening, however it opened: a keyed area, a wandering check, or a `SpawnMonsters` or `SpawnNpcParty`. Use a trigger that fires once for the line the players read on first meeting a creature.
+- [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern]: matches the monsters answering a [`Parley`][osrlib.crawl.commands.Parley], with an optional `stance` for the answer. It's the pattern for "the party talked and the creatures are friendly". See [Talking past a group](#talking-past-a-group).
+- [`StanceChangedPattern`][osrlib.crawl.triggers.StanceChangedPattern]: matches the monsters' stance changing, with an optional `stance` and `cause` (`"opened"`, `"parley"`, `"reroll"`, or `"turn_failed"`). Without a `cause`, it also matches the stance an encounter opens with.
+- [`EncounterEndedPattern`][osrlib.crawl.triggers.EncounterEndedPattern]: matches an encounter ending, with an optional `outcome`, such as a journal line when the party backs away from a group with `outcome="evaded"`.
+
+Each encounter pattern takes an optional `template_id`, which matches when the encounter holds a creature of that template: a monster id from the monster catalog, or `npc:<class_id>`, such as `"npc:fighter"`, for an NPC adventurer. A creature disguised as another matches by its own template.
 
 A referee's [`PlaceParty`][osrlib.crawl.commands.PlaceParty] matches the entry patterns only when it crosses into what they name, as a walk does. A placement to another cell of the level the party is on matches no level or dungeon pattern, a placement to another level of the same dungeon matches the level pattern and not the dungeon pattern, and a placement in town while the party is in town matches nothing. A placement into an area the party wasn't in matches `AreaEnteredPattern`, but it opens no keyed encounter.
 
@@ -156,6 +162,112 @@ crypt_cleansed = TriggerSpec(
 `IncrementFlag` treats a flag that was never written as 0, so the first defeat stores 1. Each increment emits a [`FlagSetEvent`][osrlib.crawl.events.FlagSetEvent] with the new count, which is what `crypt-cleansed` matches. A battle that destroys several skeletons ends with one `MonsterDefeatedEvent` for each, so the count goes up once for each skeleton, and `crypt-cleansed` fires on the write that reaches eight. With `outcome="slain"`, a skeleton that a cleric turned doesn't count, because it isn't destroyed. A quest objective can test the same count: give its `TriggerClause` the `FlagSetPattern` and the `FlagAtLeastCondition`.
 
 `IncrementFlag` refuses a flag that holds a string or a `bool` with `session.command.flag_not_a_count`, and the interpreter drops that consequence with a note, so give a counter its own key.
+
+### Talking past a group
+
+With a referee, a party that talks a group round hears what the creatures say, takes what they offer, and walks on when the referee ends the meeting. With no referee, a trigger does all three. Match the friendly answer with a `ParleyAnsweredPattern`, and give the trigger an [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with `outcome="parley"` and `resolve_area=True`, so the group no longer stands in the party's way or guards the room's caches. Here a party meets three gnomes in their den and talks them into lending it a lantern:
+
+```python
+from osrlib.core.alignment import Alignment
+from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.core.tables import ReactionResult
+from osrlib.crawl.adventure import Adventure, TownSpec
+from osrlib.crawl.commands import EndEncounter, EnterDungeon, GrantItem, MoveParty, Parley, SessionMode, SetFlag
+from osrlib.crawl.dungeon import (
+    AreaSpec,
+    Direction,
+    DungeonSpec,
+    Edge,
+    EdgeKind,
+    KeyedEncounter,
+    KeyedMonster,
+    LevelSpec,
+    WanderingSpec,
+)
+from osrlib.crawl.interpreter import Interpreter
+from osrlib.crawl.narrative import NarrativeBlock
+from osrlib.crawl.party import Party
+from osrlib.crawl.session import GameSession
+from osrlib.crawl.triggers import ParleyAnsweredPattern, TriggerSpec
+
+# The gnomes keep the burrow's middle cell. They expect the party, the party expects them, and they
+# meet it indifferent, so the first parley rolls the first reaction.
+den = AreaSpec(
+    id="den",
+    name="Gnome den",
+    cells=((1, 0),),
+    encounter=KeyedEncounter(
+        monsters=(KeyedMonster(template_id="gnome", count_fixed=3),),
+        aware=True,
+        party_aware=True,
+        stance=ReactionResult.INDIFFERENT,
+        hoard=False,
+    ),
+)
+level = LevelSpec(
+    number=1,
+    width=3,
+    height=1,
+    entrance=(0, 0),
+    edges={"1,0:west": Edge(kind=EdgeKind.OPEN), "2,0:west": Edge(kind=EdgeKind.OPEN)},
+    areas=(den,),
+    wandering=WanderingSpec(chance_in_six=0),
+)
+
+gnomes_befriended = TriggerSpec(
+    id="gnomes-befriended",
+    when=ParleyAnsweredPattern(template_id="gnome", stance="friendly"),
+    consequences=(
+        GrantItem(character_id="@first", item_id="lantern"),
+        SetFlag(key="burrow.gnomes_befriended", value=True),
+        EndEncounter(outcome="parley", resolve_area=True),
+    ),
+    narrative=NarrativeBlock(journal="The gnomes lend us a lantern and wave us on toward the deep tunnels."),
+)
+
+adventure = Adventure(
+    name="The Gnome Burrow",
+    town=TownSpec(name="Startingdale", travel_turns={"burrow": 1}),
+    dungeons=(DungeonSpec(id="burrow", name="The Burrow", levels=(level,)),),
+    triggers=(gnomes_befriended,),
+)
+
+rules = Ruleset()
+creation = RngStreams(master_seed=40).get(CHARACTER_CREATION_STREAM)
+hero = create_character(name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=rules, stream=creation)
+session = GameSession.new(Party(members=[hero.character]), adventure, seed=40)
+session.register_listener(Interpreter(session))
+session.execute(EnterDungeon(dungeon_id="burrow"))
+session.execute(MoveParty(direction=Direction.EAST))
+assert session.mode is SessionMode.ENCOUNTER
+
+# Seed 40 rolls a friendly answer. The parley's round ends, and then the trigger acts.
+result = session.execute(Parley(character_id=hero.character.id))
+assert [event.code for event in result.events] == [
+    "encounter.reaction.rolled",
+    "encounter.parley.answered",
+    "encounter.stance.changed",
+    "session.trigger.fired",
+    "exploration.item.acquired",
+    "session.flag.set",
+    "encounter.ended",
+    "session.journal.entry_added",
+]
+assert session.mode is SessionMode.EXPLORING
+assert session.flags["burrow.gnomes_befriended"] is True
+assert session.party.members[0].inventory.carried_item("lantern") is not None
+
+# The den is resolved, so the party walks through it and back with no encounter.
+for direction in (Direction.EAST, Direction.WEST, Direction.WEST):
+    assert session.execute(MoveParty(direction=direction)).accepted
+    assert session.mode is SessionMode.EXPLORING
+```
+
+The interpreter reads a command's events after the command is done, so the trigger acts after the parley's encounter round has ended, and after any battle that the answer or the round opened. An `"attacks"` answer opens a battle at once. A `"hostile"` answer opens one at the end of the same round, because that round reaches the hostile monsters' deadline. An `"uncertain"` answer is rolled again at the end of the round, and a roll of `"attacks"` opens a battle. Neither happens while the monsters are still surprised. When a battle has opened, the trigger's `EndEncounter` ends that battle with the trigger's outcome. To end a talk peacefully, as this trigger does, match `"friendly"` or `"indifferent"`, the answers that open no battle. A trigger that ends the encounter on a `"hostile"` or `"uncertain"` answer calls off a fight that may have begun.
+
+When the parley's round already closed the encounter, or the session refuses the `EndEncounter` for another reason, the interpreter drops it with a note, as [When a consequence fails](#when-a-consequence-fails) describes, and runs the trigger's other consequences. Match `ParleyAnsweredPattern` rather than `StanceChangedPattern(stance="friendly")`, because a parley that rolls the stance the group already had emits no `StanceChangedEvent`, so a group that met the party friendly and stays friendly would never fire the trigger.
 
 ### Consequences, selectors, and visibility
 

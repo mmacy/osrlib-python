@@ -563,6 +563,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 3,
           "distance_feet": 5,
@@ -570,11 +571,19 @@
           "group_counts": [
             3
           ],
+          "group_intros": [
+            "Brown-furred, mole-like, insectivores with long snouts. Dwell underground; skilled burrowers."
+          ],
           "group_labels": [
             "giant shrew"
           ],
           "group_labels_plural": [
             "giant shrews"
+          ],
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003"
           ],
           "monster_name": "giant shrew",
           "monster_name_plural": "giant shrews",
@@ -583,8 +592,15 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -1088,8 +1104,14 @@
           "xp": 10
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003"
+          ],
           "outcome": "victory",
           "visibility": "player"
         }
@@ -2538,6 +2560,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 4,
           "distance_feet": 5,
@@ -2545,11 +2568,20 @@
           "group_counts": [
             4
           ],
+          "group_intros": [
+            "Larger and nastier relatives of goblins. Dwell underground, but commonly seek prey above ground."
+          ],
           "group_labels": [
             "hobgoblin"
           ],
           "group_labels_plural": [
             "hobgoblins"
+          ],
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004"
           ],
           "monster_name": "hobgoblin",
           "monster_name_plural": "hobgoblins",
@@ -2558,8 +2590,16 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -3762,8 +3802,15 @@
           "xp": 15
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004"
+          ],
           "outcome": "victory",
           "visibility": "player"
         }
@@ -5034,6 +5081,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 3,
           "distance_feet": 5,
@@ -5041,11 +5089,19 @@
           "group_counts": [
             3
           ],
+          "group_intros": [
+            "Lazy, humanoid hyenas of low intelligence that live by intimidation and theft. Legends say that gnolls were magically created by a wizard who crossbred gnomes and trolls."
+          ],
           "group_labels": [
             "gnoll"
           ],
           "group_labels_plural": [
             "gnolls"
+          ],
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003"
           ],
           "monster_name": "gnoll",
           "monster_name_plural": "gnolls",
@@ -5054,8 +5110,15 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003"
+          ],
           "stance": "attacks",
           "visibility": "player"
         },
@@ -5682,8 +5745,14 @@
           "xp": 20
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003"
+          ],
           "outcome": "victory",
           "visibility": "player"
         }

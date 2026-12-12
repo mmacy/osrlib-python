@@ -699,6 +699,7 @@ GROUP_VIEW_KEYS = {
     "label_plural",
     "family_id",
     "categories",
+    "intro",
     "count",
     "distance_feet",
     "visible_conditions",

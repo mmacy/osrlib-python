@@ -53,8 +53,13 @@ You follow the encounter through events from
 
 - A [`SurpriseRolledEvent`][osrlib.crawl.events.SurpriseRolledEvent] for each side.
 - An [`EncounterStartedEvent`][osrlib.crawl.events.EncounterStartedEvent] with the number of
-  monsters and the distance.
-- A [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent] each time the stance changes.
+  monsters, the distance, and each group's description.
+- A [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent] with the opening stance, and
+  again each time the stance changes, with its `cause`.
+- A [`ParleyAnsweredEvent`][osrlib.crawl.events.ParleyAnsweredEvent] for each
+  [`Parley`][osrlib.crawl.commands.Parley] that rolls a reaction, whether or not the stance changes,
+  or a [`ParleyUnansweredEvent`][osrlib.crawl.events.ParleyUnansweredEvent] for one in an encounter
+  whose stance is fixed.
 - An [`EncounterGroupJoinedEvent`][osrlib.crawl.events.EncounterGroupJoinedEvent] each time a
   `SpawnMonsters` adds a group to the open encounter.
 - [`EvasionEvent`][osrlib.crawl.events.EvasionEvent] and
@@ -66,6 +71,10 @@ You follow the encounter through events from
 - A [`LootDroppedEvent`][osrlib.crawl.events.LootDroppedEvent] when the slain drop treasure or gear
   in a pile on the party's cell.
 - An [`EncounterEndedEvent`][osrlib.crawl.events.EncounterEndedEvent] with the outcome.
+
+The encounter events state the instance ids of the encounter's creatures and its keyed area, so an
+adventure's triggers can react to a meeting after the command that changed it is done, as the
+encounter patterns in [`osrlib.crawl.triggers`][osrlib.crawl.triggers] do.
 
 The reaction roll is reported as a
 [`ReactionRolledEvent`][osrlib.core.events.ReactionRolledEvent] that only the referee sees.
@@ -184,6 +193,7 @@ from osrlib.crawl.events import (
     LootDroppedEvent,
     MonsterDefeatedEvent,
     MonsterEscapedEvent,
+    ParleyAnsweredEvent,
     ParleyUnansweredEvent,
     PursuitEvent,
     StanceChangedEvent,
@@ -566,6 +576,46 @@ def _group_kind(session, group) -> tuple[str | None, tuple[str, ...]]:
     return family_id, categories
 
 
+def _group_intro(session, group) -> str:
+    """Return the description the players are shown for a group: the intro of its first creature's shown template.
+
+    It's the empty string for a party of NPC adventurers and for a template with no
+    [`intro`][osrlib.core.monsters.MonsterTemplate.intro]. A disguised creature gives the intro of the template it
+    appears as (see `_shown_template`).
+    [`EncounterGroupView.intro`][osrlib.crawl.views.EncounterGroupView.intro] and
+    [`EncounterStartedEvent.group_intros`][osrlib.crawl.events.EncounterStartedEvent.group_intros], and
+    [`EncounterGroupJoinedEvent.intro`][osrlib.crawl.events.EncounterGroupJoinedEvent.intro] read this function, so
+    they never differ. The call reads state and takes no draw.
+    """
+    template = _shown_template(session, session.combatant(group.monster_ids[0]))
+    return template.intro if template is not None else ""
+
+
+def _creature_template_id(combatant) -> str:
+    """Return the id that records what a creature is: its own template's id, or `npc:<class_id>` for an NPC adventurer.
+
+    It's the real template, never the one a disguised creature appears as, because it's for the referee's records and
+    the adventure's patterns, never for the players. `MonsterDefeatedEvent.template_id` and the encounter patterns'
+    `template_id` read it.
+    """
+    if getattr(combatant, "definition", None) is not None:
+        return f"npc:{combatant.class_id}"
+    return combatant.template.id
+
+
+def _encounter_facts(state: EncounterState) -> dict[str, Any]:
+    """The encounter's creatures and keyed area, as the encounter events state them for the patterns to read.
+
+    `monster_ids` lists every creature in the encounter's groups, group by group, the dead and the fled included. The
+    events carry these facts because the interpreter reads a command's events after the command is done, when the
+    encounter can have closed or another can have opened. The call takes no draw.
+    """
+    return {
+        "monster_ids": tuple(monster_id for group in state.groups for monster_id in group.monster_ids),
+        "area_ref": state.area_ref,
+    }
+
+
 def _shown_families(session) -> dict[str, str | None]:
     """Return the family the player view shows for each group of the open encounter, keyed by group id.
 
@@ -747,7 +797,7 @@ def start_encounter(
           the petrification of each member who fails it.
         - The [`ReactionRolledEvent`][osrlib.core.events.ReactionRolledEvent], unless you passed
           `pinned_stance`.
-        - The [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent].
+        - The [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent], with `cause="opened"`.
         - The events of anything the stance or surprise starts, which can include a battle and its
           first round. When the gaze left nobody standing, a battle ends as it opens, and no round
           runs.
@@ -931,6 +981,8 @@ def _open_encounter(
             group_labels=tuple(group.label for group in group_models),
             group_labels_plural=tuple(group.label_plural for group in group_models),
             group_counts=tuple(len(group.monster_ids) for group in group_models),
+            group_intros=tuple(_group_intro(session, group) for group in group_models),
+            **_encounter_facts(state),
         )
     )
     if party_surprised:
@@ -946,7 +998,7 @@ def _open_encounter(
         events.extend(reaction.events)
         stance = reaction.result
     state.stance = stance.value
-    events.append(StanceChangedEvent(stance=stance.value))
+    events.append(StanceChangedEvent(stance=stance.value, cause="opened", **_encounter_facts(state)))
 
     if stance is ReactionResult.ATTACKS:
         # A surprise advantage becomes a free battle round for either side: the
@@ -1041,6 +1093,7 @@ def _join_encounter(session, *, instances: list, distance_feet: int) -> list[Eve
             count=len(group.monster_ids),
             distance_feet=distance_feet,
             monster_ids=tuple(group.monster_ids),
+            intro=_group_intro(session, group),
         )
     )
     if session.battle is not None:
@@ -1191,7 +1244,7 @@ def _end_of_round(session, *, party_lost_beat: bool = False) -> list[Event]:
         events.extend(reaction.events)
         if reaction.result.value != state.stance:
             state.stance = reaction.result.value
-            events.append(StanceChangedEvent(stance=state.stance))
+            events.append(StanceChangedEvent(stance=state.stance, cause="reroll", **_encounter_facts(state)))
             if reaction.result is ReactionResult.ATTACKS:
                 events.extend(battle_module.start_battle(session, monsters_free_round=party_lost_beat))
             elif reaction.result is ReactionResult.HOSTILE:
@@ -1263,9 +1316,15 @@ def _handle_parley(session, command: Parley) -> tuple[list[Rejection], list[Even
     # adaptations register).
     reaction = roll_reaction(modifier=member.npc_reaction_modifier, stream=session.streams.get(ENCOUNTER_STREAM))
     events = list(reaction.events)
-    if reaction.result.value != state.stance:
+    changed = reaction.result.value != state.stance
+    events.append(
+        ParleyAnsweredEvent(
+            character_id=member.id, stance=reaction.result.value, changed=changed, **_encounter_facts(state)
+        )
+    )
+    if changed:
         state.stance = reaction.result.value
-        events.append(StanceChangedEvent(stance=state.stance))
+        events.append(StanceChangedEvent(stance=state.stance, cause="parley", **_encounter_facts(state)))
         if reaction.result is ReactionResult.HOSTILE:
             state.hostile_deadline = state.round + 1
     if reaction.result is ReactionResult.ATTACKS:
@@ -1645,7 +1704,7 @@ def _handle_turn_undead(session, command: TurnUndead) -> tuple[list[Rejection], 
     # Presenting the symbol is an aggressive act: surviving unturned monsters
     # attack (see the adaptations register), and battle begins at once.
     state.stance = ReactionResult.ATTACKS.value
-    events.append(StanceChangedEvent(stance=state.stance))
+    events.append(StanceChangedEvent(stance=state.stance, cause="turn_failed", **_encounter_facts(state)))
     events.extend(battle_module._round_passes(session))
     if session.encounter is None or not session.party.living_members():
         # If the round that followed the turning attempt ended the encounter, as when sunlight destroys the last
@@ -2282,7 +2341,8 @@ def end_encounter(session, outcome: str) -> list[Event]:
         [`MonsterDefeatedEvent`][osrlib.crawl.events.MonsterDefeatedEvent]s, the
         [`LootDroppedEvent`][osrlib.crawl.events.LootDroppedEvent] when anything drops, the events of
         effects ending, the experience award when the ruleset awards it immediately, the
-        [`EncounterEndedEvent`][osrlib.crawl.events.EncounterEndedEvent], and the events of the
+        [`EncounterEndedEvent`][osrlib.crawl.events.EncounterEndedEvent], which names every creature the
+        encounter held, and the events of the
         clock advance after it, and, for a party that got away from a keyed area, the events of its
         move back out. For a party that got away through a door, the events of its move beyond the door come last
         instead: the leave trap's, the `PartyMovedEvent`, and the arrival's, which can include the opening of the
@@ -2367,16 +2427,15 @@ def end_encounter(session, outcome: str) -> list[Event]:
                 all_defeated = False
                 standing.add(monster_id)
                 continue
+            template_id = _creature_template_id(combatant)
             if getattr(combatant, "definition", None) is not None:
                 # A defeated NPC adventurer is worth the XP of a monster with Hit Dice
                 # equal to its level, recorded under `npc:<class_id>` (see the
                 # adaptations register).
                 from osrlib.core.npc import npc_defeat_xp
 
-                template_id = f"npc:{combatant.class_id}"
                 xp = npc_defeat_xp(combatant.level)
             else:
-                template_id = combatant.template.id
                 xp = combatant.template.xp
             record = DefeatedMonsterRecord(
                 monster_id=combatant.id,
@@ -2407,7 +2466,7 @@ def end_encounter(session, outcome: str) -> list[Event]:
         pool = sum(record.xp for record in session.defeated_monsters)
         session.defeated_monsters = []
         events.extend(session.award_immediate_xp(pool))
-    events.append(EncounterEndedEvent(outcome=outcome))
+    events.append(EncounterEndedEvent(outcome=outcome, **_encounter_facts(state)))
     boundary = -(-session.clock.rounds // ROUNDS_PER_TURN) * ROUNDS_PER_TURN
     target = max(boundary, state.started_round + ROUNDS_PER_TURN)
     if target > session.clock.rounds:

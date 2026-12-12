@@ -116,13 +116,17 @@ from osrlib.crawl.triggers import (
     AreaEnteredPattern,
     DawnDuskPattern,
     DungeonEnteredPattern,
+    EncounterEndedPattern,
+    EncounterStartedPattern,
     ItemAcquiredPattern,
     LevelEnteredPattern,
     MonsterDefeatedPattern,
+    ParleyAnsweredPattern,
+    StanceChangedPattern,
     TriggerPattern,
     TriggerSpec,
 )
-from osrlib.data import load_magic_items, load_spells, load_treasure_tables
+from osrlib.data import load_classes, load_magic_items, load_spells, load_treasure_tables
 from osrlib.errors import ContentValidationError
 
 __all__ = [
@@ -1044,6 +1048,25 @@ def _resolve_level(adventure: Adventure, dungeon_id: str, level_number: int) -> 
         return None
 
 
+def _creature_id_resolves(template_id: str, monsters: MonsterCatalog) -> bool:
+    """Whether an encounter pattern's `template_id` names a creature a session can hold.
+
+    That's a template of the effective monster catalog, or `npc:<class_id>` for an NPC adventurer of a class in
+    [`load_classes`][osrlib.data.load_classes], the classes an NPC party is rolled from.
+    """
+    if template_id.startswith("npc:"):
+        try:
+            load_classes().get(template_id.removeprefix("npc:"))
+        except ValueError:
+            return False
+        return True
+    try:
+        monsters.get(template_id)
+    except ValueError:
+        return False
+    return True
+
+
 def _validate_clause(
     pattern: TriggerPattern,
     conditions: tuple[ConditionSpec, ...],
@@ -1085,6 +1108,11 @@ def _validate_clause(
         try:
             monsters.get(pattern.template_id)
         except ValueError:
+            errors.append(f"{owner}: pattern references unknown monster {pattern.template_id!r}")
+    elif isinstance(
+        pattern, EncounterStartedPattern | ParleyAnsweredPattern | StanceChangedPattern | EncounterEndedPattern
+    ):
+        if pattern.template_id is not None and not _creature_id_resolves(pattern.template_id, monsters):
             errors.append(f"{owner}: pattern references unknown monster {pattern.template_id!r}")
     for condition in conditions:
         dangling = _dangling_condition_item(condition, equipment, magic)
@@ -1563,7 +1591,10 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
       spells are all on the magic-user list or all on the cleric list.
 
     For each trigger, it checks that the id is unique, and that the area, level, dungeon, item, or
-    monster its pattern refers to exists. For each of the trigger's consequences, it checks that:
+    monster its pattern refers to exists. The `template_id` of an encounter pattern, such as a
+    [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern], can also be
+    `npc:<class_id>` for an NPC adventurer, and then the class has to be in
+    [`load_classes`][osrlib.data.load_classes]`()`. For each of the trigger's consequences, it checks that:
 
     - A granted or removed item is in the equipment catalog or the magic item catalog.
     - A grant that states `spell_ids` grants a spell scroll, and the spells fit it as a placed scroll's do.
