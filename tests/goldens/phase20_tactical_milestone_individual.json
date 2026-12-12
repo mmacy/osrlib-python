@@ -3358,7 +3358,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0003",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.faced",
@@ -3469,7 +3469,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.faced",
@@ -3946,7 +3946,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0004",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -4010,7 +4010,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -4146,7 +4146,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0004",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.faced",
@@ -4417,7 +4417,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -4506,7 +4506,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.faced",
@@ -4570,7 +4570,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0004",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -4717,7 +4717,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -4942,7 +4942,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -5060,7 +5060,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -5114,7 +5114,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -5168,7 +5168,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -5304,7 +5304,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.faced",
@@ -5526,7 +5526,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -5580,7 +5580,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -5634,7 +5634,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -5770,7 +5770,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.faced",
@@ -5850,7 +5850,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.faced",
@@ -5914,7 +5914,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -6081,7 +6081,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "effects.condition.gained",
@@ -6107,7 +6107,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -9508,6 +9508,14 @@
           "visibility": "player"
         },
         {
+          "code": "combat.state.hit_points",
+          "current_hp": 58,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
+          "target_id": "character-0003",
+          "visibility": "player"
+        },
+        {
           "code": "tactical.combatant.faced",
           "combatant_id": "character-0003",
           "event_type": "combatant_faced",
@@ -9607,6 +9615,14 @@
           "rolls": [
             1
           ],
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 59,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
           "target_id": "character-0002",
           "visibility": "player"
         },
@@ -10064,6 +10080,14 @@
           "visibility": "player"
         },
         {
+          "code": "combat.state.hit_points",
+          "current_hp": 59,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
+          "target_id": "character-0004",
+          "visibility": "player"
+        },
+        {
           "code": "tactical.turn.ended",
           "combatant_id": "monster-0009",
           "event_type": "tactical_turn",
@@ -10116,6 +10140,14 @@
           "rolls": [
             6
           ],
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 53,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
           "target_id": "character-0002",
           "visibility": "player"
         },
@@ -10244,6 +10276,14 @@
           "rolls": [
             4
           ],
+          "target_id": "character-0004",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 55,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
           "target_id": "character-0004",
           "visibility": "player"
         },
@@ -10511,6 +10551,14 @@
           "visibility": "player"
         },
         {
+          "code": "combat.state.hit_points",
+          "current_hp": 48,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
           "code": "tactical.turn.ended",
           "combatant_id": "monster-0008",
           "event_type": "tactical_turn",
@@ -10592,6 +10640,14 @@
           "visibility": "player"
         },
         {
+          "code": "combat.state.hit_points",
+          "current_hp": 43,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
           "code": "tactical.combatant.faced",
           "combatant_id": "character-0002",
           "event_type": "combatant_faced",
@@ -10644,6 +10700,14 @@
           "rolls": [
             6
           ],
+          "target_id": "character-0004",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 49,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
           "target_id": "character-0004",
           "visibility": "player"
         },
@@ -10783,6 +10847,14 @@
           "rolls": [
             2
           ],
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 41,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
           "target_id": "character-0002",
           "visibility": "player"
         },
@@ -11004,6 +11076,14 @@
           "visibility": "player"
         },
         {
+          "code": "combat.state.hit_points",
+          "current_hp": 37,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
           "code": "tactical.turn.ended",
           "combatant_id": "monster-0007",
           "event_type": "tactical_turn",
@@ -11114,6 +11194,14 @@
           "visibility": "player"
         },
         {
+          "code": "combat.state.hit_points",
+          "current_hp": 32,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
           "code": "tactical.turn.ended",
           "combatant_id": "monster-0007",
           "event_type": "tactical_turn",
@@ -11160,6 +11248,14 @@
           "visibility": "player"
         },
         {
+          "code": "combat.state.hit_points",
+          "current_hp": 31,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
           "code": "tactical.turn.ended",
           "combatant_id": "monster-0008",
           "event_type": "tactical_turn",
@@ -11202,6 +11298,14 @@
           "rolls": [
             4
           ],
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 27,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
           "target_id": "character-0002",
           "visibility": "player"
         },
@@ -11330,6 +11434,14 @@
           "rolls": [
             4
           ],
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 23,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
           "target_id": "character-0002",
           "visibility": "player"
         },
@@ -11548,6 +11660,14 @@
           "visibility": "player"
         },
         {
+          "code": "combat.state.hit_points",
+          "current_hp": 19,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
           "code": "tactical.turn.ended",
           "combatant_id": "monster-0008",
           "event_type": "tactical_turn",
@@ -11594,6 +11714,14 @@
           "visibility": "player"
         },
         {
+          "code": "combat.state.hit_points",
+          "current_hp": 17,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
           "code": "tactical.turn.ended",
           "combatant_id": "monster-0009",
           "event_type": "tactical_turn",
@@ -11636,6 +11764,14 @@
           "rolls": [
             1
           ],
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 16,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
           "target_id": "character-0002",
           "visibility": "player"
         },
@@ -11768,6 +11904,14 @@
           "visibility": "player"
         },
         {
+          "code": "combat.state.hit_points",
+          "current_hp": 12,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
           "code": "tactical.combatant.faced",
           "combatant_id": "character-0002",
           "event_type": "combatant_faced",
@@ -11840,6 +11984,14 @@
           "visibility": "player"
         },
         {
+          "code": "combat.state.hit_points",
+          "current_hp": 8,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
           "code": "tactical.combatant.faced",
           "combatant_id": "character-0002",
           "event_type": "combatant_faced",
@@ -11892,6 +12044,14 @@
           "rolls": [
             6
           ],
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 2,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
           "target_id": "character-0002",
           "visibility": "player"
         },
@@ -12055,6 +12215,14 @@
           "visibility": "player"
         },
         {
+          "code": "combat.state.hit_points",
+          "current_hp": 0,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
           "code": "effects.condition.gained",
           "condition": "dead",
           "effect_id": null,
@@ -12069,6 +12237,14 @@
           "code": "combat.death.died",
           "event_type": "death",
           "poison": false,
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 0,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
           "target_id": "character-0002",
           "visibility": "player"
         },

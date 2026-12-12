@@ -2826,7 +2826,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
@@ -2864,7 +2864,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Crossbow",
@@ -3241,7 +3241,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
@@ -3279,7 +3279,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "unarmed",
@@ -3444,7 +3444,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
@@ -3664,7 +3664,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
@@ -3887,7 +3887,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "unarmed",

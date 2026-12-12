@@ -4693,6 +4693,12 @@ def player_copy(event: Event | Mapping[str, object]) -> Event | dict | None:
     [`Visibility.REFEREE`][osrlib.core.events.Visibility], so the players get one copy for each player event, in the
     order of the log. It draws nothing, reads no session, and doesn't change the event.
 
+    The visibility is the one the event has, which for an event from
+    [`GameSession.execute`][osrlib.crawl.session.GameSession.execute] is the one the session settled. So the function
+    returns a [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent] about a party member as it is,
+    because the session gave it player visibility, and `None` for one about a monster or an NPC adventurer, or for one
+    that came straight from a rules function.
+
     A session restored with [`load_game`][osrlib.persistence.load_game] leaves an entry whose event type this
     version of osrlib has no class for as the plain `dict` it was in the save. For a dict whose `visibility` is
     `"player"`, the function returns a new dict with only its `event_type`, `code`, and `visibility`, because osrlib

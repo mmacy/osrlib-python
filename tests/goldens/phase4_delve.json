@@ -2059,7 +2059,7 @@
       "event_type": "hit_points_reported",
       "max_hp": 12,
       "target_id": "character-0001",
-      "visibility": "referee"
+      "visibility": "player"
     },
     {
       "code": "exploration.party.moved",
@@ -4624,7 +4624,7 @@
       "event_type": "hit_points_reported",
       "max_hp": 9,
       "target_id": "character-0005",
-      "visibility": "referee"
+      "visibility": "player"
     },
     {
       "attack_name": "weapon",
@@ -4946,7 +4946,7 @@
       "event_type": "hit_points_reported",
       "max_hp": 9,
       "target_id": "character-0005",
-      "visibility": "referee"
+      "visibility": "player"
     },
     {
       "attack_name": "Sword",

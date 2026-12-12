@@ -156,6 +156,7 @@ from osrlib.crawl._authored_scrolls import _authored_scroll_state
 from osrlib.crawl._feature_handles import _parse_cell_location
 from osrlib.crawl._light import _CELL_FEET
 from osrlib.crawl._player_effect_ids import _forget_ended_effects, _stamp_player_effect_ids
+from osrlib.crawl._stated_hit_points import _show_stated_hit_points
 from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.adventure import (
     Adventure,
@@ -1437,6 +1438,12 @@ class GameSession:
         and a [`GameOverEvent`][osrlib.crawl.events.GameOverEvent] closes the result. A session
         that has already ended stays in its mode.
 
+        The session then settles who may see each event. A
+        [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent] about a party member comes back with
+        player visibility, because the player's view states each member's hit points, so a player's client can follow
+        them through the command. One about any other creature, a monster or an NPC adventurer, keeps the referee
+        visibility that the rules gave it.
+
         If the command's events killed a monster outside a battle and left no monster of the open encounter alive,
         the encounter ends with the outcome `"victory"` before any of those steps, as a won battle ends it, with the
         experience for each slain monster and the keyed area's record. So a death in the closing advance of the clock
@@ -1572,6 +1579,7 @@ class GameSession:
         if self._felled_a_member(events):
             events.extend(self._end_on_party_wipe())
         events = battle_module._withhold_unseen(self, events, unseen_before)
+        events = _show_stated_hit_points(self, events)
         events = _stamp_player_effect_ids(self, events)
         self.event_log.extend(events)
         # The two lists do different things. `accumulated` is what the listeners are dispatched

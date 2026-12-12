@@ -104,7 +104,7 @@
       "event_type": "hit_points_reported",
       "max_hp": 6,
       "target_id": "character-0001",
-      "visibility": "referee"
+      "visibility": "player"
     },
     {
       "code": "effects.condition.gained",
@@ -130,7 +130,7 @@
       "event_type": "hit_points_reported",
       "max_hp": 6,
       "target_id": "character-0002",
-      "visibility": "referee"
+      "visibility": "player"
     },
     {
       "code": "effects.condition.gained",
@@ -156,7 +156,7 @@
       "event_type": "hit_points_reported",
       "max_hp": 6,
       "target_id": "character-0003",
-      "visibility": "referee"
+      "visibility": "player"
     },
     {
       "code": "effects.condition.gained",
@@ -182,7 +182,7 @@
       "event_type": "hit_points_reported",
       "max_hp": 6,
       "target_id": "character-0004",
-      "visibility": "referee"
+      "visibility": "player"
     },
     {
       "cause": "party_fallen",
