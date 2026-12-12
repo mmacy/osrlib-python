@@ -6,10 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- [`sight_line`][osrlib.core.tactical.sight_line] returns the squares that the line of sight between two squares of a battlefield crosses, or `None` when the line is blocked, by the same walk [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight] makes ([#785](https://github.com/mmacy/osrlib-python/pull/785)).
+
 ### Changed
 
 - On a battlefield built from the dungeon map, [`TacticalView.seen`][osrlib.crawl.views.TacticalView.seen] also holds the squares along each open line of sight from a member to a monster the party sees or to a body, so a monster beyond the party's light no longer stands on a lone seen square. Those squares show only while the line is open and never join the party's map memory, so `seen` can now lose squares between two views ([#785](https://github.com/mmacy/osrlib-python/pull/785)).
-- On a battlefield built from the dungeon map, [`TacticalView.walls`][osrlib.crawl.views.TacticalView.walls] also lists each side of a seen square where the ground ends in solid rock or at the battlefield's end, so a front end can tell rock from ground the party hasn't seen: a side that is in neither `walls` nor `exits` and has no seen square past it faces unseen ground ([#785](https://github.com/mmacy/osrlib-python/pull/785)).
+- On a battlefield built from the dungeon map, [`TacticalView.walls`][osrlib.crawl.views.TacticalView.walls] also lists each side of a seen square where the ground ends in solid rock or at the battlefield's end, so a front end can tell rock from ground the party hasn't seen. [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] now refuses a step across a side the view lists as a wall with `tactical.move.illegal_step` and `problem="wall"`, whatever lies past it, where 2.26.0 accepted the move and stopped the member there at the cost of the step ([#785](https://github.com/mmacy/osrlib-python/pull/785)).
 
 ## [2.26.0] - 2026-12-11
 

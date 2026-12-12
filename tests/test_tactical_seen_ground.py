@@ -23,7 +23,7 @@ from hypothesis import strategies as st
 from osrlib.core import tactical as kernel
 from osrlib.core.effects import Condition
 from osrlib.core.tactical import Battlefield, Facing, edge_key
-from osrlib.crawl._tactical_battle import _seen_monsters
+from osrlib.crawl._tactical_battle import _edge_between, _seen_monsters
 from osrlib.crawl.commands import EndEncounter, MoveCombatant
 from osrlib.crawl.session import GameSession, SessionMode
 from osrlib.crawl.tactical import CombatantSquare, preview_tactical_turn
@@ -276,12 +276,22 @@ class TestMovesOverSightLines:
         assert answer([rejection]) == refusal
         assert lined.battle.grid.positions[WAT].square == (6, 1)
 
-    def test_with_no_line_the_same_path_is_accepted_and_the_wall_stops_the_walk(self, lined):
+    def test_with_no_line_the_wall_beside_a_member_is_still_listed_and_the_step_refused(self, lined):
         afflict(lined.combatant(GOBLIN), Condition.INVISIBLE)
-        assert (8, 1) not in seen_of(lined)
+        assert (8, 1) not in seen_of(lined) and (8, 2) in seen_of(lined)
+        assert "8,2:north" in tactical_view(lined).walls
         command = MoveCombatant(character_id=WAT, path=ACROSS_THE_WALL)
-        assert answer(lined.preview(command)) == []
-        result, spent = walk(lined, ACROSS_THE_WALL)
+        rejection = refused_without_change(lined, command, "tactical.move.illegal_step")
+        assert (rejection.params["step"], rejection.params["problem"]) == (3, "wall")
+
+    def test_with_no_line_and_no_one_beside_the_wall_the_path_is_accepted_and_the_wall_stops_the_walk(self, lined):
+        session = arranged(lined, hild=(1, 0))
+        afflict(session.combatant(GOBLIN), Condition.INVISIBLE)
+        assert not {(8, 1), (8, 2)} & seen_of(session)
+        assert "8,2:north" not in tactical_view(session).walls
+        command = MoveCombatant(character_id=WAT, path=ACROSS_THE_WALL)
+        assert answer(session.preview(command)) == []
+        result, spent = walk(session, ACROSS_THE_WALL)
         moved, blocked = moves_and_blocks(result)
         assert (moved.path, blocked.square, blocked.problem, spent) == (((6, 1), (7, 1), (8, 1)), (8, 2), "wall", 6)
 
@@ -306,6 +316,17 @@ def edge_order(key: str) -> tuple[int, int, str]:
     square, side = key.split(":")
     x, y = square.split(",")
     return int(y), int(x), side
+
+
+def test_the_key_of_the_edge_between_two_squares_is_the_kernel_s():
+    # The check of a move looks a step's edge up in the walls the view lists, which are `edge_key`'s keys.
+    for x in range(4):
+        for y in range(4):
+            for side in (Facing.NORTH, Facing.EAST, Facing.SOUTH, Facing.WEST):
+                dx, dy = side.vector
+                beyond = (x + dx, y + dy)
+                assert _edge_between((x, y), beyond) == _edge_between(beyond, (x, y)) == edge_key((x, y), side)
+    assert _edge_between((-1, 2), (-2, 2)) == "-1,2:west" and _edge_between((3, -1), (3, -2)) == "3,-1:north"
 
 
 class TestWhereTheGroundEnds:

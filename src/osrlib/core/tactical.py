@@ -26,7 +26,8 @@ The functions, in the order a battle round uses them:
 - [`adjacent`][osrlib.core.tactical.adjacent] returns whether two squares are within 5 feet for a melee attack, and
   [`distance_feet`][osrlib.core.tactical.distance_feet] measures the range of a missile or a spell.
 - [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight] returns whether one square sees another past the walls,
-  and [`visible_squares`][osrlib.core.tactical.visible_squares] lists every square one square sees.
+  [`sight_line`][osrlib.core.tactical.sight_line] lists the squares that line of sight crosses, and
+  [`visible_squares`][osrlib.core.tactical.visible_squares] lists every square one square sees.
 - [`facing_toward`][osrlib.core.tactical.facing_toward] turns a combatant toward a square, and
   [`in_rear_arc`][osrlib.core.tactical.in_rear_arc] returns whether an attacker stands behind its target.
 - [`area_squares`][osrlib.core.tactical.area_squares] lists the squares that a spell's, a breath weapon's, or a magic
@@ -98,6 +99,7 @@ __all__ = [
     "nearest",
     "reachable",
     "shortest_path",
+    "sight_line",
     "visible_squares",
 ]
 
@@ -1331,6 +1333,50 @@ def has_line_of_sight(battlefield: Battlefield, a: Square, b: Square) -> bool:
     """
     grid = _grid(battlefield)
     return _sees(grid, _on_map(grid, a, "a"), _on_map(grid, b, "b"))
+
+
+def sight_line(battlefield: Battlefield, a: Square, b: Square) -> tuple[Square, ...] | None:
+    """Return the squares the line of sight between two squares crosses, or None when the squares can't see each other.
+
+    The line is the one [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight] judges, from the centre of `a`
+    to the centre of `b`, and this function walks it the same way. So `sight_line(battlefield, a, b) is not None`
+    equals `has_line_of_sight(battlefield, a, b)` for every pair of squares. The squares are the ones the line passes
+    through. Where the line passes exactly through a corner where four squares meet, it goes from one square to the
+    one diagonally across, and neither of the two squares beside the corner is in the result, though both have to be
+    open for the line to pass.
+
+    Use it to show a player the ground between a combatant and what it sees, such as the squares between a party and
+    a monster beyond its light, or to draw the path of a missile or a ray. To ask only whether the line is open, call
+    `has_line_of_sight`. Creatures never block the line, and light and darkness are up to the caller.
+
+    Args:
+        battlefield: The map.
+        a: The square the line starts from.
+        b: The square the line ends on.
+
+    Returns:
+        The squares in order from `a` to `b`, both included, each a neighbour of the one before it. From `b` to `a`
+        they're the same squares in reverse. An open square's line to itself is that one square. None when a wall or
+        a blocked square stops the line, or when either square is blocked.
+
+    Raises:
+        ValueError: If `battlefield` isn't a `Battlefield`, or if either square is off the map.
+
+    Examples:
+        ```python
+        from osrlib.core.tactical import Battlefield, sight_line
+
+        room = Battlefield(width=5, height=3, blocked=((2, 2),))
+        print(sight_line(room, (0, 0), (4, 1)))
+        # ((0, 0), (1, 0), (2, 0), (2, 1), (3, 1), (4, 1))
+        print(sight_line(room, (2, 0), (4, 2)))
+        # ((2, 0), (3, 1), (4, 2))
+        print(sight_line(room, (0, 2), (4, 2)))
+        # None
+        ```
+    """
+    grid = _grid(battlefield)
+    return _sight_line(grid, _on_map(grid, a, "a"), _on_map(grid, b, "b"))
 
 
 def visible_squares(battlefield: Battlefield, origin: Square) -> tuple[Square, ...]:

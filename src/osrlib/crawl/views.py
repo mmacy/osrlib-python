@@ -2084,8 +2084,9 @@ class TacticalView(_Model):
     ground ends: the square past that side is off the battlefield or is a blocked square that isn't in `seen`, and the
     side isn't in `exits`. On the level such a side is a wall, a closed door, or the side of a passage. A side of a
     seen square that is in neither `walls` nor `exits`, with no seen square past it, faces ground the party hasn't
-    seen. A step across a listed side into a square that isn't in `seen` is still accepted, and the member is stopped
-    there, as on any step into unseen ground.
+    seen. [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] refuses a step across a side this lists as a wall,
+    whatever lies past it, so no member spends movement walking into a wall the view shows. A side that is also in
+    `exits` is an exit, and that refusal doesn't apply to it.
 
     Every key names the north or west side of a square. A square's south side comes as the north side of the square
     below it, and its east side as the west side of the square to its east, which names a square one past the
@@ -4719,49 +4720,6 @@ def _encounter_view(session) -> EncounterView | None:
     )
 
 
-def _edge_parts(key: str) -> tuple[int, int, str]:
-    square, side = key.split(":")
-    x, y = square.split(",")
-    return int(x), int(y), side
-
-
-def _shown_walls(battlefield, squares, shown) -> tuple[str, ...]:
-    """The walls the player view lists on a derived battlefield whose seen squares are `squares`.
-
-    They're the battlefield's walls that `shown` says touch a seen square, and each side of a seen square a combatant
-    can stand on where the ground ends: the square on the other side is off the battlefield or is a blocked square
-    the party hasn't seen, and the edge isn't one of the battlefield's exits. `derive_field` records neither kind of
-    edge as a wall, since the boundary and a blocked square stop a move without one, so without them the view would
-    show solid rock and floor the party hasn't seen alike. On the level such an edge is a wall, a closed door, or a
-    passage's side, because the field's flood stops at open floor only where it leaves an exit. A blocked square the
-    party has seen gets no walls of its own, since it's a cell off the field and nothing says what lies past it.
-
-    The keys are `edge_key`'s, each once, in the battlefield's order: by `y`, then `x`, with `north` before `west`.
-    """
-    from osrlib.core.tactical import Facing
-    from osrlib.core.tactical import edge_key as square_edge_key
-
-    blocked = set(battlefield.blocked)
-    exits = set(battlefield.exits)
-    walls = {key for key in battlefield.walls if shown(key)}
-    for square in squares:
-        if square in blocked:
-            continue
-        for side in (Facing.NORTH, Facing.EAST, Facing.SOUTH, Facing.WEST):
-            dx, dy = side.vector
-            beyond = (square[0] + dx, square[1] + dy)
-            if not battlefield.in_bounds(beyond) or (beyond in blocked and beyond not in squares):
-                key = square_edge_key(square, side)
-                if key not in exits:
-                    walls.add(key)
-
-    def order(key: str) -> tuple[int, int, str]:
-        x, y, side = _edge_parts(key)
-        return y, x, side
-
-    return tuple(sorted(walls, key=order))
-
-
 def _tactical_view(session) -> TacticalView | None:
     from osrlib.crawl import _tactical_monsters
     from osrlib.crawl._tactical_battle import (
@@ -4772,6 +4730,9 @@ def _tactical_view(session) -> TacticalView | None:
         _present,
         _seen_monsters,
         _seen_squares,
+        _shown_blocked,
+        _shown_exits,
+        _shown_walls,
     )
     from osrlib.crawl._tactical_turns import _acting_members, _block, _individual
 
@@ -4813,12 +4774,6 @@ def _tactical_view(session) -> TacticalView | None:
     battlefield = grid.battlefield
     squares = _seen_squares(session, grid)
 
-    def shown(key: str) -> bool:
-        if squares is None:
-            return True
-        x, y, side = _edge_parts(key)
-        return (x, y) in squares or ((x, y - 1) if side == "north" else (x - 1, y)) in squares
-
     listed = {*members, *monsters}
     individual = _individual(session)
     block = _block(session, round_) if round_ is not None else []
@@ -4827,9 +4782,9 @@ def _tactical_view(session) -> TacticalView | None:
         height=battlefield.height if squares is None else None,
         origin=battlefield.origin if squares is None else None,
         seen=None if squares is None else tuple(sorted(squares, key=lambda square: (square[1], square[0]))),
-        blocked=tuple(square for square in battlefield.blocked if squares is None or square in squares),
-        walls=tuple(battlefield.walls) if squares is None else _shown_walls(battlefield, squares, shown),
-        exits=tuple(key for key in battlefield.exits if shown(key)),
+        blocked=_shown_blocked(session, grid),
+        walls=_shown_walls(session, grid),
+        exits=_shown_exits(session, grid),
         combatants=tuple(combatants),
         waiting=tuple(combatant_id for combatant_id in grid.waiting if _is_member(session, combatant_id)),
         left=tuple(left.id for left in grid.left if _is_member(session, left.id)),

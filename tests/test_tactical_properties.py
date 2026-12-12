@@ -7,6 +7,7 @@ The fields are small and the example counts capped, so the file runs in seconds.
 """
 
 import heapq
+import itertools
 import math
 from fractions import Fraction
 
@@ -17,8 +18,6 @@ from hypothesis import strategies as st
 from osrlib.core.tactical import (
     Battlefield,
     Facing,
-    _grid,
-    _sight_line,
     adjacent,
     area_squares,
     check_path,
@@ -29,6 +28,7 @@ from osrlib.core.tactical import (
     nearest,
     reachable,
     shortest_path,
+    sight_line,
     visible_squares,
 )
 
@@ -234,14 +234,17 @@ def test_a_sight_line_walks_the_squares_the_segment_passes_through(data):
     field = data.draw(fields(max_side=8))
     a = data.draw(any_square(field))
     b = data.draw(any_square(field))
-    line = _sight_line(_grid(field), a, b)
-    if not has_line_of_sight(field, a, b):
-        assert line is None
+    line = sight_line(field, a, b)
+    assert (line is not None) == has_line_of_sight(field, a, b)
+    if line is None:
+        assert sight_line(field, b, a) is None
         return
     # The walk enters each square the segment passes through, in order, and a corner counts for neither square
     # beside it. From the other end it's the same squares in reverse.
     assert line == tuple(segment_squares(a, b))
-    assert _sight_line(_grid(field), b, a) == line[::-1]
+    assert sight_line(field, b, a) == line[::-1]
+    assert not set(line) & set(field.blocked)
+    assert all(max(abs(q[0] - p[0]), abs(q[1] - p[1])) == 1 for p, q in itertools.pairwise(line))
 
 
 @settings(max_examples=60, deadline=None)
