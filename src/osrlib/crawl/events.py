@@ -133,6 +133,7 @@ __all__ = [
     "ExhaustionEvent",
     "FallenStruckEvent",
     "FatigueEvent",
+    "FeatureUsedEvent",
     "FlagSetEvent",
     "GameOverEvent",
     "GroupMoraleSetEvent",
@@ -773,6 +774,55 @@ class TrapEvent(Event):
     or found on the threshold, identifies an area the party may not have entered yet, so the view may not
     list the handle until the party walks in. Until then, `direction` states which side of the searched
     cell the trap is beyond. An event recorded by osrlib 2.14.1 or earlier has this field `None`."""
+
+
+class FeatureUsedEvent(Event):
+    """The party worked a feature: pulled the lever, rang the bell, turned the wheel.
+
+    Emitted by [`UseFeature`][osrlib.crawl.commands.UseFeature] for a `custom` feature with a
+    [`FeatureUseSpec`][osrlib.crawl.dungeon.FeatureUseSpec]. When the use's gate takes an item as its toll, an
+    [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] comes before this event. The turns the use takes pass
+    after it, with the turns' usual events.
+
+    The event is the fact that the act happened. What the act does is the adventure's: a trigger on a
+    [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern] matches this event by `dungeon_id`,
+    `level_number`, and `feature_id`. The players see the event, and
+    [`player_copy`][osrlib.crawl.events.player_copy] blanks `feature_id`, the authored id the player view never
+    shows. A client ties the event to the feature it lists by `feature_handle`.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"exploration.feature.used"})
+    """The only message code this event uses."""
+
+    event_type: Literal["feature_used"] = "feature_used"
+    """The event type, `feature_used`, which identifies this class in serialized form."""
+    code: str = "exploration.feature.used"
+    """The message code, always `exploration.feature.used`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the players chose the act and watched it happen."""
+    feature_id: str
+    """The feature's authored [`FeatureSpec.id`][osrlib.crawl.dungeon.FeatureSpec.id], which a
+    [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern] matches. The player view lists the feature only
+    under its handle, so the players' copy that [`player_copy`][osrlib.crawl.events.player_copy] returns has this
+    field empty. Read `feature_handle` in a client that shows the event to players."""
+    feature_handle: str = ""
+    """The feature's `feature:` handle, the [`MapFeatureView.id`][osrlib.crawl.views.MapFeatureView.id] under which
+    the player view lists it. The party uses a feature only where it stands, so the view lists the feature under this
+    handle before and after the event."""
+    dungeon_id: str
+    """The id of the dungeon the feature is in."""
+    level_number: int
+    """The number of the level the feature is on."""
+    area_id: str | None = None
+    """The id of the area that lists the feature, an area the party stands in, or `None` for a feature listed on
+    the level itself. It's the feature's [`MapFeatureView.area_id`][osrlib.crawl.views.MapFeatureView.area_id]."""
+    label: str
+    """The use's authored [`FeatureUseSpec.label`][osrlib.crawl.dungeon.FeatureUseSpec.label], such as
+    `"Pull the lever"`, the text the player view offered for the act."""
+    narrative: str | None = None
+    """The success text the author wrote on the use's gate, when the gate has one, or `None`. The author wrote this
+    text, not the engine, and [`format_message`][osrlib.messages.format_message] adds it after the line it builds
+    from the code."""
 
 
 class ItemAcquiredEvent(Event):
@@ -4629,6 +4679,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     DetectionRolledEvent,
     SearchCompletedEvent,
     TrapEvent,
+    FeatureUsedEvent,
     ItemAcquiredEvent,
     ItemConsumedEvent,
     ItemsDroppedEvent,
@@ -4812,6 +4863,7 @@ def parse_any_event(data: Mapping[str, object]) -> Event | None:
 
 _WITHHELD_FROM_PLAYERS: dict[type[Event], dict[str, object]] = {
     TrapEvent: {"trap_ref": ""},
+    FeatureUsedEvent: {"feature_id": ""},
     SearchCompletedEvent: {"found": ()},
     MonsterDefeatedEvent: {"template_id": "", "xp": 0},
     UndeadTurnedEvent: {"types.template_id": "", "types.column": None, "types.threshold": None},
@@ -4934,6 +4986,8 @@ def player_copy(event: Event | Mapping[str, object]) -> Event | dict | None:
     - [`TrapEvent.trap_ref`][osrlib.crawl.events.TrapEvent.trap_ref] is empty. Read `area_handle` for a room trap
       and `feature_id` for a treasure trap.
     - [`SearchCompletedEvent.found`][osrlib.crawl.events.SearchCompletedEvent.found] is empty. Read `finds`.
+    - [`FeatureUsedEvent.feature_id`][osrlib.crawl.events.FeatureUsedEvent.feature_id] is empty. Read
+      `feature_handle`.
     - [`MonsterDefeatedEvent.template_id`][osrlib.crawl.events.MonsterDefeatedEvent.template_id] is empty and its
       `xp` is `0`. Read `family_id` and `group_id`.
     - In each entry of [`UndeadTurnedEvent.types`][osrlib.core.events.UndeadTurnedEvent.types], `template_id` is

@@ -107,6 +107,15 @@ disagree with [`ROUNDS_PER_TURN`][osrlib.core.clock.ROUNDS_PER_TURN] or
 [`TURNS_PER_DAY`][osrlib.core.clock.TURNS_PER_DAY].
 """
 
+_ADVANCE_DAYS_LIMIT = 28
+"""The most days one `AdvanceTime` advances. 28 days is the longest time limit on raising the
+dead, for a 14th-level cleric."""
+
+_ADVANCE_TURNS_LIMIT = _ADVANCE_DAYS_LIMIT * TURNS_PER_DAY
+"""The most turns an adventure document can make one stretch of time take, 4,032, which is 28 days: the most one
+`AdvanceTime` advances. It bounds a town's `travel_turns` and a feature use's `turns`, and the session advances
+either one turn at a time."""
+
 
 class TimeUnit(_StrEnum):
     """The unit an amount of game time is counted in.

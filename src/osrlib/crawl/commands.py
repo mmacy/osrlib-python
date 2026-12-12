@@ -74,10 +74,11 @@ The commands, grouped by what the party is doing:
   [`PickLock`][osrlib.crawl.commands.PickLock],
   [`WedgeDoor`][osrlib.crawl.commands.WedgeDoor], and
   [`ListenAtDoor`][osrlib.crawl.commands.ListenAtDoor].
-- Searching and treasure (`exploring`): [`Search`][osrlib.crawl.commands.Search],
+- Searching, treasure, and features (`exploring`): [`Search`][osrlib.crawl.commands.Search],
   [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure],
-  [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap], and
-  [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure].
+  [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap],
+  [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure], and
+  [`UseFeature`][osrlib.crawl.commands.UseFeature].
 - Party, gear, and light (`town` and `exploring`):
   [`ReorderParty`][osrlib.crawl.commands.ReorderParty],
   [`GiveItems`][osrlib.crawl.commands.GiveItems],
@@ -215,7 +216,7 @@ from pydantic_core import CoreSchema
 
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core.character import Character
-from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN, TimeUnit
+from osrlib.core.clock import _ADVANCE_DAYS_LIMIT, ROUNDS_PER_DAY, ROUNDS_PER_TURN, TimeUnit
 from osrlib.core.dice import _highest_total, parse
 from osrlib.core.effects import Condition
 from osrlib.core.events import Event
@@ -317,6 +318,7 @@ __all__ = [
     "TurnParty",
     "TurnUndead",
     "UnequipItem",
+    "UseFeature",
     "UseItem",
     "UseStairs",
     "Wait",
@@ -410,10 +412,6 @@ class SessionMode(_StrEnum):
         """Whether the session has ended, which is True in `game_over` and `victory`."""
         return self in (SessionMode.GAME_OVER, SessionMode.VICTORY)
 
-
-_ADVANCE_DAYS_LIMIT = 28
-"""The most days one `AdvanceTime` advances. 28 days is the longest time limit on raising the
-dead, for a 14th-level cleric."""
 
 _ROUNDS_PER_UNIT: dict[TimeUnit, int] = {
     TimeUnit.ROUND: 1,
@@ -1514,6 +1512,121 @@ class TakeTreasure(Command):
     named member is also the one who reaches into the cache, so a trap that hasn't been
     removed springs on them. If that trap leaves them unable to act, the goods spread across
     the living members instead."""
+
+
+class UseFeature(Command):
+    """Work a feature where the party stands: pull the lever, ring the bell, turn the wheel.
+
+    The party must be exploring a dungeon (see [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]). The feature
+    is a `custom` [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec] with a
+    [`use`][osrlib.crawl.dungeon.FeatureSpec.use], and the party reaches it as
+    [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] reaches a cache: from the feature's cell, or from any cell
+    of its area when the feature has no cell. The player view lists the feature with its
+    [`use_label`][osrlib.crawl.views.MapFeatureView.use_label], the text for the button, and the reasons the session
+    would refuse the act now in [`use_rejections`][osrlib.crawl.views.MapFeatureView.use_rejections].
+
+    The party acts together, so the command names no member. Someone has to be able to act, and anyone can: a dead
+    or petrified member doesn't stop the others. The act needs no light, because the party can feel for a lever it
+    can't see, as it opens a door in the dark.
+
+    The command does nothing to the dungeon by itself. It reports the act with a
+    [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent], and then the use's
+    [`turns`][osrlib.crawl.dungeon.FeatureUseSpec.turns] pass. What the lever does is the adventure's trigger on a
+    [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern], which the
+    [`Interpreter`][osrlib.crawl.interpreter.Interpreter] fires after the command. The party can use a feature any
+    number of times.
+
+    Modes:
+        `exploring`
+
+    Rejections:
+        - `session.command.wrong_mode` - the session is not exploring a dungeon.
+        - `exploration.feature.nobody_able_to_act` - no living member can act, because each one is paralysed,
+          petrified, asleep, or confused.
+        - `exploration.feature.unknown` - `feature_id` is malformed, stale, or ambiguous, or names no feature that
+          the party can reach where it stands. A feature elsewhere on the level, a construction trick the party
+          hasn't found, and an id that no feature has all get this code, so the refusal never tells the players
+          that a feature exists somewhere else.
+        - `exploration.feature.not_usable` - the feature is here, and it has no `use`: a treasure cache, a
+          construction trick, or a `custom` feature the players can only read about.
+        - `exploration.feature.gate_refused` - the use has a gate
+          ([`GateSpec`][osrlib.crawl.gates.GateSpec]) whose condition doesn't hold. The rejection's `refusal`
+          param has the gate's authored refusal text, when its author wrote one. The session checks the gate after
+          every other reason to refuse.
+
+        A refused command takes no draw, spends no time, and changes nothing.
+
+    Events:
+        An [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] when the use's gate takes an item as its
+        toll, then the [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent], which includes the gate's success
+        text when its author wrote one. Then the use's turns pass, with the turns' usual events, and a wandering
+        check that opens an encounter stops them there with the encounter's events.
+
+    Examples:
+        ```python
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import EnterDungeon, GrantItem, UseFeature
+        from osrlib.crawl.dungeon import DungeonSpec, FeatureSpec, FeatureUseSpec, LevelSpec
+        from osrlib.crawl.events import player_copy
+        from osrlib.crawl.gates import GateSpec, HasItemCondition
+        from osrlib.crawl.narrative import NarrativeBlock
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+        from osrlib.crawl.views import build_player_view
+        from osrlib.messages import format_message
+
+        stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        hero = create_character(
+            name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=Ruleset(), stream=stream
+        ).character
+        crowbar = GateSpec(
+            condition=HasItemCondition(item_id="crowbar"),
+            narrative=NarrativeBlock(
+                refusal="The lever is rusted fast.", success="The crowbar bites, and the lever groans down."
+            ),
+        )
+        lever = FeatureSpec(
+            id="lever",
+            kind="custom",
+            description="A rusted lever.",
+            cell=(0, 0),
+            use=FeatureUseSpec(label="Pull the lever", requires=crowbar),
+        )
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), features=(lever,))
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
+        session = GameSession.new(Party(members=[hero]), adventure, seed=7)
+        session.execute(EnterDungeon(dungeon_id="crypt"))
+
+        # The view offers the lever under its handle, and says why the session would refuse it now.
+        (shown,) = build_player_view(session).explored[0].features
+        print(shown.use_label, [rejection.code for rejection in shown.use_rejections])
+        # Pull the lever ['exploration.feature.gate_refused']
+        refused = session.execute(UseFeature(feature_id=shown.id))
+        print(refused.rejections[0].params["refusal"])
+        # The lever is rusted fast.
+
+        session.execute(GrantItem(character_id=hero.id, item_id="crowbar"))
+        result = session.execute(UseFeature(feature_id=shown.id))
+        print([format_message(copy) for event in result.events if (copy := player_copy(event)) is not None])
+        # ['The party acts: Pull the lever. The crowbar bites, and the lever groans down.']
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
+
+    command_type: Literal["use_feature"] = "use_feature"
+    feature_id: str
+    """Which feature to work: a `feature:` handle from [`MapFeatureView.id`][osrlib.crawl.views.MapFeatureView.id]
+    in the current player view, or the feature's authored [`FeatureSpec.id`][osrlib.crawl.dungeon.FeatureSpec.id].
+    Both forms stay supported. A player client sends the handle, because the player view lists only handles. Both
+    forms resolve against the same features, the ones the party can reach where it stands, so an authored id reaches
+    and reveals nothing that a handle doesn't. A feature anywhere else gets the same `exploration.feature.unknown`
+    rejection as an id that no feature has."""
 
 
 class DropItems(Command):
@@ -7644,6 +7757,7 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     EndTacticalTurn,
     SetBattlefield,
     TakeTacticalAction,
+    UseFeature,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.

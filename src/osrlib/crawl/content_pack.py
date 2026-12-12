@@ -199,7 +199,13 @@ class ContentPackEntry(_Model):
     features: tuple[FeatureSpec, ...] = ()
     """The keyed things in the room: treasure caches, construction tricks, and custom features. A
     pack can't bundle items, so their `item_ids` and `magic_item_ids` have to be ids from the built-in
-    catalogs."""
+    catalogs.
+
+    A custom feature's [`use`][osrlib.crawl.dungeon.FeatureSpec.use] travels with it, gate and all. The gate's
+    condition, like a description variant's, reads the target adventure's flags, items, and clock, so
+    [`validate_content_pack`][osrlib.crawl.content_pack.validate_content_pack] doesn't check it, and
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] resolves its item once a tool has copied
+    the feature into an adventure."""
 
     @model_validator(mode="after")
     def _trap_kind_matches(self) -> ContentPackEntry:
@@ -474,7 +480,9 @@ def validate_content_pack(
     `equipment`, and each feature's `magic_item_ids` and `magic_items` template ids against the built-in
     magic-item catalog, which it loads itself with [`load_magic_items`][osrlib.data.load_magic_items]
     because packs bundle no magic items. It doesn't check the spells a placed scroll states, because the
-    adventure you apply the pack to can bundle spells. It checks each treasure type letter in an entry's
+    adventure you apply the pack to can bundle spells. It doesn't check a condition, in a description variant or
+    in the gate of a feature's use, because a condition reads the state of the adventure you apply the pack to.
+    It checks each treasure type letter in an entry's
     `treasure` and in a bundled monster's `treasure` against the treasure types, `A` to `V`. It checks each
     bundled monster's [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] as
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] does, against `monsters` combined with the

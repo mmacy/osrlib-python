@@ -126,6 +126,7 @@ from osrlib.crawl._doors import (
     _handle_pick_lock,
     _handle_wedge_door,
 )
+from osrlib.crawl._feature_use import _handle_use_feature
 from osrlib.crawl._hauling import _handle_take_treasure
 from osrlib.crawl._items import (
     _handle_drop_items,
@@ -190,6 +191,7 @@ from osrlib.crawl.commands import (
     TravelToTown,
     TurnParty,
     UnequipItem,
+    UseFeature,
     UseItem,
     UseStairs,
     WakeMember,
@@ -1018,6 +1020,7 @@ _HANDLERS = {
     ExchangeCoins: _handle_exchange_coins,
     TakeItems: _handle_take_items,
     WakeMember: _handle_wake_member,
+    UseFeature: _handle_use_feature,
 }
 """The command classes this module handles, each mapped to the function that handles it.
 

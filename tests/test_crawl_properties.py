@@ -745,6 +745,8 @@ MAP_FEATURE_VIEW_KEYS = {
     "guarded",
     "inspect_rejections",
     "remove_trap_rejections",
+    "use_label",
+    "use_rejections",
 }
 """Every key a map feature may have in the player view. A new key is a decision about what the players see."""
 

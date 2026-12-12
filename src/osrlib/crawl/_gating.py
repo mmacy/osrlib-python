@@ -1,7 +1,7 @@
 """Applying an authored gate in a command: the check, the toll the party pays, and the text for a success.
 
-A door, a stair, a trapdoor, a chute, or a passage can have a gate. The check is the last validation step of the
-command, so a refusal costs no draw, no time, and no item.
+A door, a stair, a trapdoor, a chute, a passage, or a feature's use can have a gate. The check comes after the
+command's other validation, so a refusal costs no draw, no time, and no item.
 """
 
 from osrlib.core.events import Event

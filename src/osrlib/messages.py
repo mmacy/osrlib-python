@@ -792,6 +792,9 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "exploration.trap.removal_failed": lambda event: (
         (event.character_id or "The party") + f" fails to remove the trap{_trap(event)}."
     ),
+    "exploration.feature.used": lambda event: (
+        f"The party acts: {event.label}" + ("" if event.label.endswith((".", "!", "?")) else ".")
+    ),
     "exploration.item.acquired": lambda event: f"{event.character_id} acquires " + _goods(event) + ".",
     "exploration.item.consumed": lambda event: f"{event.character_id} uses up {_item_name(event, event.item_id)}.",
     "exploration.item.dropped": lambda event: f"{event.character_id} drops " + _goods(event) + ".",

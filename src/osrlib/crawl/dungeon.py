@@ -83,7 +83,7 @@ from pydantic import ConfigDict, Field, PrivateAttr, field_validator, model_vali
 
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core.alignment import Alignment
-from osrlib.core.clock import TimeUnit
+from osrlib.core.clock import _ADVANCE_TURNS_LIMIT, TimeUnit
 from osrlib.core.combat import _MAX_FALL_FEET
 from osrlib.core.dice import _highest_total, parse
 from osrlib.core.effects import Condition
@@ -107,6 +107,7 @@ __all__ = [
     "Edge",
     "EdgeKind",
     "FeatureSpec",
+    "FeatureUseSpec",
     "GeneratedCache",
     "KeyedEncounter",
     "KeyedGroupState",
@@ -1349,6 +1350,83 @@ class DescriptionVariant(_Model):
         return value
 
 
+class FeatureUseSpec(_Model):
+    """Something the players can choose to do with a custom feature: pull a lever, ring a bell, turn a wheel.
+
+    Put one in the [`use`][osrlib.crawl.dungeon.FeatureSpec.use] of a `custom`
+    [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec]. The player view shows the feature's `label`, so a client can
+    offer a button for the act, and the players do it with [`UseFeature`][osrlib.crawl.commands.UseFeature] from the
+    feature's cell, or from anywhere in its area when the feature has no cell. The session reports the act with a
+    [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent], and `turns` turns pass.
+
+    The use does nothing else by itself. What the lever does is a trigger you write on a
+    [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern], such as one that opens a door with a
+    [`SetDoorState`][osrlib.crawl.commands.SetDoorState]. The party can use a feature any number of times. For a lever
+    that works once, make the trigger fire once, or give the use a gate with a negated
+    [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition] on a flag the trigger sets, and a refusal such as
+    "The lever is already down."
+
+    Attributes:
+        label: What a client puts on the button, such as "Pull the lever".
+        requires: A gate the party has to meet to do it, or `None`.
+        turns: How many turns it takes.
+
+    Examples:
+        A lever that needs a crowbar, and takes a turn to heave down:
+
+        ```python
+        from osrlib.crawl.dungeon import FeatureSpec, FeatureUseSpec
+        from osrlib.crawl.gates import GateSpec, HasItemCondition
+        from osrlib.crawl.narrative import NarrativeBlock
+
+        lever = FeatureSpec(
+            id="rusted_lever",
+            kind="custom",
+            description="A rusted iron lever juts from the wall beside the portcullis.",
+            cell=(1, 0),
+            use=FeatureUseSpec(
+                label="Pull the lever",
+                requires=GateSpec(
+                    condition=HasItemCondition(item_id="crowbar"),
+                    narrative=NarrativeBlock(
+                        refusal="The lever is rusted fast. Bare hands won't shift it.",
+                        success="You lever the crowbar under the handle, and the lever groans down.",
+                    ),
+                ),
+                turns=1,
+            ),
+        )
+        print(lever.use.label, lever.use.turns)
+        # Pull the lever 1
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    label: str = Field(min_length=1, max_length=200)
+    """What a client puts on the button for the act, such as `"Pull the lever"` or `"Ring the bell"`. Write it in
+    sentence case as an instruction to the party, from 1 to 200 characters. It's player text: the player view shows
+    it in [`MapFeatureView.use_label`][osrlib.crawl.views.MapFeatureView.use_label], and the
+    [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent] carries it. So name what the party sees, and never
+    what the lever does when the players can't know yet."""
+    requires: GateSpec | None = None
+    """A gate the party has to meet to do it, or `None` for an act the party can always do. It works as a door's
+    [`requires`][osrlib.crawl.dungeon.DoorSpec.requires] does. [`UseFeature`][osrlib.crawl.commands.UseFeature]
+    checks it last, after every other reason to refuse, and refuses with `exploration.feature.gate_refused` while the
+    condition doesn't hold, with the gate's `refusal` text in the rejection's `refusal` parameter. A refused attempt
+    takes no draw, no time, and no item. On an accepted one, a `has_item` condition with `consumes=True` takes one
+    of the item from the first member in marching order who carries it, and the gate's `success` text goes on the
+    [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent] as its `narrative`.
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] checks it as it checks a door's gate."""
+    turns: Annotated[int, Field(ge=0, le=_ADVANCE_TURNS_LIMIT)] = 0
+    """How many exploration turns the act takes, from 0 to 4,032, which is 28 days. With the default, 0, it takes no
+    time, as opening a door doesn't. Otherwise the turns pass after the
+    [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent], one at a time, as a
+    [`Search`][osrlib.crawl.commands.Search]'s turn does: the clock and the effects advance, the turns count toward
+    the party's next rest, and the wandering-monster checks run when they fall due. A check that opens an encounter
+    stops the time there, and the turns left aren't spent."""
+
+
 class FeatureSpec(_Model):
     """A keyed thing in a room: a treasure cache, a construction trick, or custom content.
 
@@ -1365,7 +1443,12 @@ class FeatureSpec(_Model):
     `construction_trick` is one of the OSE SRD's odd architectural features, like a room that rotates
     or a passage that is an illusion. The party finds one with a
     [`Search`][osrlib.crawl.commands.Search] for construction, and you describe what it does.
-    osrlib does nothing with a `custom` feature.
+
+    A `custom` feature is anything else in the room: an altar, a statue, a lever, a bell. The players read its
+    description. Give it a [`use`][osrlib.crawl.dungeon.FeatureSpec.use] to make it something they can work: the
+    player view shows the use's label, the party does it with [`UseFeature`][osrlib.crawl.commands.UseFeature], and
+    a trigger on a [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern] makes it do what you write. A
+    `custom` feature without a `use` is something the players read about and nothing more.
 
     Attributes:
         id: The feature's id, unique across its level.
@@ -1383,10 +1466,12 @@ class FeatureSpec(_Model):
         trap: A treasure trap guarding the cache.
         hidden: Whether the party has to find the cache before it can see or open it.
         guarded: Whether the area's monsters guard the cache.
+        use: Something the players can choose to do with a `custom` feature.
 
     Raises:
         ValueError: If `trap` is not a treasure trap, or `hidden` is set, `guarded` is `False`, or
-            `description_emptied` is set on a feature that isn't a `treasure_cache`.
+            `description_emptied` is set on a feature that isn't a `treasure_cache`, or `use` is set on a feature
+            that isn't `custom`.
 
     Examples:
         ```python
@@ -1415,8 +1500,9 @@ class FeatureSpec(_Model):
     uses it.
 
     The `feature_id` of [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure],
-    [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure], and
-    [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] takes either this id or the
+    [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure],
+    [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap], and
+    [`UseFeature`][osrlib.crawl.commands.UseFeature] takes either this id or the
     opaque `feature:` handle in [`MapFeatureView.id`][osrlib.crawl.views.MapFeatureView.id], and
     both forms stay supported. A player client sends the handle, because the player view lists
     only handles. A referee tool can send this id. Both forms resolve against the same features,
@@ -1428,7 +1514,8 @@ class FeatureSpec(_Model):
     refuses it with that rejection too."""
     kind: Literal["treasure_cache", "construction_trick", "custom"]
     """What kind of feature this is. osrlib runs `"treasure_cache"` for the party. You decide what
-    `"construction_trick"` and `"custom"` do."""
+    `"construction_trick"` and `"custom"` do, and a `"custom"` feature can have a `use` that the players choose to
+    do."""
     description: str = ""
     """What the players read about the feature. The player view shows it as
     [`MapFeatureView.description`][osrlib.crawl.views.MapFeatureView.description] once the feature
@@ -1537,6 +1624,19 @@ class FeatureSpec(_Model):
     encounter's area covers. The players see whether a cache is guarded in
     [`MapFeatureView.guarded`][osrlib.crawl.views.MapFeatureView.guarded], and only while they stand by it
     with the monsters they met."""
+    use: FeatureUseSpec | None = None
+    """Something the players can choose to do with the feature, such as pull a lever, or `None` for a feature they
+    can only read about. See [`FeatureUseSpec`][osrlib.crawl.dungeon.FeatureUseSpec]. Only a `custom` feature takes
+    one, and the model raises `ValueError` for any other kind.
+
+    The party does it with [`UseFeature`][osrlib.crawl.commands.UseFeature] from where it can reach the feature:
+    the feature's `cell`, or any cell of the area that lists it when `cell` is `None`. A feature on a level needs a
+    `cell`, as every level feature does, so the party can always reach a usable feature from somewhere. The player
+    view shows the use's label in [`MapFeatureView.use_label`][osrlib.crawl.views.MapFeatureView.use_label] wherever
+    it shows the feature, and the reasons the session would refuse the act now in
+    [`MapFeatureView.use_rejections`][osrlib.crawl.views.MapFeatureView.use_rejections]. A trigger on a
+    [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern] that names this feature's id makes the act do
+    what you write."""
 
     @model_validator(mode="after")
     def _trap_kind_matches(self) -> FeatureSpec:
@@ -1548,6 +1648,8 @@ class FeatureSpec(_Model):
             raise ValueError(f"feature {self.id!r} sets guarded, which only a treasure_cache takes")
         if self.description_emptied and self.kind != "treasure_cache":
             raise ValueError(f"feature {self.id!r} sets description_emptied, which only a treasure_cache takes")
+        if self.use is not None and self.kind != "custom":
+            raise ValueError(f"feature {self.id!r} sets use, which only a custom feature takes")
         return self
 
 

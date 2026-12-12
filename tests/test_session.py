@@ -916,6 +916,8 @@ class TestPlayerWorldKnowledge:
             "guarded",
             "inspect_rejections",
             "remove_trap_rejections",
+            "use_label",
+            "use_rejections",
         }
         for name in ("EnteredAreaView", "DungeonNameView", "MapFeatureView", "TransitionView"):
             assert name in views.__all__
@@ -1239,6 +1241,8 @@ class TestPlayerWorldKnowledge:
                 "guarded",
                 "inspect_rejections",
                 "remove_trap_rejections",
+                "use_label",
+                "use_rejections",
             }
             assert feature.id != "pile"
 
