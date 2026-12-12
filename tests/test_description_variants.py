@@ -116,6 +116,27 @@ def build_adventure(emptied: str = "An open coffer, its lid thrown back.") -> Ad
     )
 
 
+def with_variants(
+    area: tuple[DescriptionVariant, ...] | None = None,
+    lamp: tuple[DescriptionVariant, ...] | None = None,
+    town: tuple[DescriptionVariant, ...] | None = None,
+) -> Adventure:
+    """The adventure with the `description_when` of the guardroom, its lamp, and the town replaced where given."""
+    built = build_adventure()
+    level = built.dungeons[0].levels[0]
+    guardroom = level.areas[0]
+    if lamp is not None:
+        lantern = guardroom.features[2].model_copy(update={"description_when": lamp})
+        guardroom = guardroom.model_copy(update={"features": (*guardroom.features[:2], lantern)})
+    if area is not None:
+        guardroom = guardroom.model_copy(update={"description_when": area})
+    level = level.model_copy(update={"areas": (guardroom,)})
+    update: dict = {"dungeons": (built.dungeons[0].model_copy(update={"levels": (level,)}),)}
+    if town is not None:
+        update["town"] = built.town.model_copy(update={"description_when": town})
+    return built.model_copy(update=update)
+
+
 def new_session(adventure: Adventure | None = None) -> GameSession:
     session = GameSession.new(build_party(), adventure or build_adventure(), seed=5)
     assert session.execute(EnterDungeon(dungeon_id="keep")).accepted
@@ -164,30 +185,20 @@ class TestAnArea:
         assert area_text(session) == PLAIN
 
     def test_the_first_variant_in_the_order_written_wins(self):
-        def adventure(*variants: DescriptionVariant) -> Adventure:
-            built = build_adventure()
-            level = built.dungeons[0].levels[0]
-            area = level.areas[0].model_copy(update={"description_when": variants})
-            return built.model_copy(
-                update={
-                    "dungeons": (
-                        built.dungeons[0].model_copy(update={"levels": (level.model_copy(update={"areas": (area,)}),)}),
-                    )
-                }
-            )
-
         both = (variant("guards", "fled", FLED), variant("looted", True, FLED_AND_LOOTED))
         for variants, expected in ((both, FLED), (both[::-1], FLED_AND_LOOTED)):
-            session = new_session(adventure(*variants))
+            session = new_session(with_variants(area=variants))
             set_flag(session, "guards", "fled")
             set_flag(session, "looted", True)
             assert area_text(session) == expected
 
     def test_a_later_variant_shows_when_an_earlier_one_does_not_hold(self):
-        session = new_session()
+        session = new_session(with_variants(area=(variant("guards", "fled", FLED), variant("looted", True, "Looted."))))
         assert area_text(session) == PLAIN
         set_flag(session, "looted", True)
-        assert area_text(session) == PLAIN
+        assert area_text(session) == "Looted."
+        set_flag(session, "guards", "fled")
+        assert area_text(session) == FLED
 
 
 class TestAFeature:
@@ -198,6 +209,14 @@ class TestAFeature:
         assert features(session)["lamp"] == "A ring in the table's dust shows where a lantern stood."
         set_flag(session, "lamp", "back")
         assert features(session)["lamp"] == "A lantern stands on the table."
+
+    def test_a_later_variant_shows_when_an_earlier_one_does_not_hold(self):
+        session = new_session(
+            with_variants(lamp=(variant("lamp", "taken", "Taken."), variant("lamp", "broken", "A broken lantern.")))
+        )
+        assert features(session)["lamp"] == "A lantern stands on the table."
+        set_flag(session, "lamp", "broken")
+        assert features(session)["lamp"] == "A broken lantern."
 
     def test_a_cache_the_party_has_not_emptied_shows_its_variants(self):
         session = new_session()
@@ -242,6 +261,16 @@ class TestTheTown:
         assert player_view(session).town_description == "The village celebrates."
         set_flag(session, "villain", "alive")
         assert player_view(session).town_description == "A quiet village."
+
+    def test_a_later_variant_shows_when_an_earlier_one_does_not_hold(self):
+        session = GameSession.new(
+            build_party(),
+            with_variants(town=(variant("villain", "dead", "Celebrating."), variant("villain", "fled", "Quiet."))),
+            seed=5,
+        )
+        assert player_view(session).town_description == "A quiet village."
+        set_flag(session, "villain", "fled")
+        assert player_view(session).town_description == "Quiet."
 
     def test_a_time_of_day_condition_changes_the_text_as_the_clock_moves(self):
         town = TownSpec(

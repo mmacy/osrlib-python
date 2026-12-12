@@ -1164,7 +1164,9 @@ class MapFeatureView(_Model):
     """True for an authored treasure cache the party has emptied with
     [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure].
 
-    The cache stays in the list under the same `id` and description, so you can draw it opened.
+    The cache stays in the list under the same `id`, so you can draw it opened. Its `description` is the
+    feature's [`description_emptied`][osrlib.crawl.dungeon.FeatureSpec.description_emptied] when the author wrote
+    one, and the text it showed before otherwise.
     Don't offer it to `TakeTreasure`, which refuses it with `exploration.feature.emptied`. It's
     false for every other feature, and for a cache the party hasn't emptied, however little it
     holds. A generated cache is never marked emptied, because the session removes it when the
