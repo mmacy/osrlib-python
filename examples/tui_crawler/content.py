@@ -11,7 +11,7 @@ watches for it, written as adventure data and played by the library's
 """
 
 from osrlib.core.items import Coins, GearTemplate
-from osrlib.core.tables import EncounterTable, EncounterTableRow, NpcPartyEncounterEntry
+from osrlib.core.tables import NpcPartyEncounterEntry
 from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.commands import AwardXP, GrantCoins, SetFlag
 from osrlib.crawl.dungeon import (
@@ -26,7 +26,9 @@ from osrlib.crawl.dungeon import (
     KeyedMonster,
     LevelSpec,
     TransitionSpec,
+    WanderingRow,
     WanderingSpec,
+    WanderingTable,
 )
 from osrlib.crawl.gates import HasItemCondition
 from osrlib.crawl.narrative import NarrativeBlock
@@ -60,10 +62,10 @@ def _open_row(level_y: int, width: int) -> dict[str, Edge]:
 
 
 # --8<-- [start:wandering-table]
-def _rival_party_table() -> EncounterTable:
+def _rival_party_table() -> WanderingTable:
     """A wandering table of rival adventurers: every d20 row fields a Basic pair."""
     rows = tuple(
-        EncounterTableRow(
+        WanderingRow(
             roll=roll,
             name="Basic Adventurers",
             entry=NpcPartyEncounterEntry(party_kind="basic"),
@@ -71,7 +73,7 @@ def _rival_party_table() -> EncounterTable:
         )
         for roll in range(1, 21)
     )
-    return EncounterTable(id="barrow_rivals", label="Barrow halls", min_level=2, rows=rows)
+    return WanderingTable(id="barrow_rivals", label="Barrow halls", min_level=2, rows=rows)
 
 
 # --8<-- [end:wandering-table]

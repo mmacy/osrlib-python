@@ -2090,11 +2090,11 @@ class WanderingSpec(_Model):
         A level with its own table, rolled on a d6 the way many printed adventures roll theirs:
 
         ```python
-        from osrlib.core.tables import EncounterTable, EncounterTableRow, MonsterEncounterEntry
-        from osrlib.crawl.dungeon import WanderingSpec
+        from osrlib.core.tables import MonsterEncounterEntry
+        from osrlib.crawl.dungeon import WanderingRow, WanderingSpec, WanderingTable
 
         rows = tuple(
-            EncounterTableRow(
+            WanderingRow(
                 roll=low,
                 roll_max=high,
                 name=name,
@@ -2108,7 +2108,7 @@ class WanderingSpec(_Model):
             ]
         )
         barrow = WanderingSpec(
-            table=EncounterTable(id="barrow", label="Barrow", min_level=1, max_level=1, dice="1d6", rows=rows)
+            table=WanderingTable(id="barrow", label="Barrow", min_level=1, max_level=1, dice="1d6", rows=rows)
         )
         print(barrow.table.row_for_roll(5).name)
         # Skeleton

@@ -84,23 +84,34 @@ from osrlib.core.events import Visibility
 from osrlib.core.items import Coins
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
-from osrlib.core.tables import EncounterTable, EncounterTableRow, MonsterEncounterEntry
+from osrlib.core.tables import MonsterEncounterEntry
 from osrlib.crawl.adventure import Adventure, PartySpec, RefereeSection, RosterEntry, TownSpec, validate_adventure
 from osrlib.crawl.commands import EnterDungeon, MoveParty
-from osrlib.crawl.dungeon import AreaSpec, Direction, DungeonSpec, Edge, EdgeKind, FeatureSpec, LevelSpec, WanderingSpec
+from osrlib.crawl.dungeon import (
+    AreaSpec,
+    Direction,
+    DungeonSpec,
+    Edge,
+    EdgeKind,
+    FeatureSpec,
+    LevelSpec,
+    WanderingRow,
+    WanderingSpec,
+    WanderingTable,
+)
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
 from osrlib.data import load_equipment, load_monsters
 
 # The module's wandering table, rolled on a d6 as it prints it.
-cellar_table = EncounterTable(
+cellar_table = WanderingTable(
     id="mire_cellars",
     label="The flooded cellars",
     min_level=1,
     max_level=1,
     dice="1d6",
     rows=tuple(
-        EncounterTableRow(
+        WanderingRow(
             roll=low,
             roll_max=high,
             name=name,

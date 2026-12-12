@@ -98,7 +98,7 @@ Level 1 disables wandering-monster checks with `WanderingSpec(chance_in_six=0)`,
 --8<-- "examples/tui_crawler/content.py:idol-shrine-area"
 ```
 
-Level 2 contains an unguarded vault (`AreaTreasureSpec(unguarded=True)`) with no keyed monsters. Instead, its `LevelSpec` sets `wandering=WanderingSpec(chance_in_six=6, interval_turns=1, table=_rival_party_table())`, checking a custom [`EncounterTable`][osrlib.core.tables.EncounterTable] that spawns a pair of rival Basic NPC adventurers on every exploration turn:
+Level 2 contains an unguarded vault (`AreaTreasureSpec(unguarded=True)`) with no keyed monsters. Instead, its `LevelSpec` sets `wandering=WanderingSpec(chance_in_six=6, interval_turns=1, table=_rival_party_table())`, checking a custom [`WanderingTable`][osrlib.crawl.dungeon.WanderingTable] that spawns a pair of rival Basic NPC adventurers on every exploration turn:
 
 ```{.python .no-run}
 --8<-- "examples/tui_crawler/content.py:wandering-table"
