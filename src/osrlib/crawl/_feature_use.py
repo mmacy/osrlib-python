@@ -1,7 +1,7 @@
 """Working a feature: the checks `UseFeature` makes, and the act.
 
 A `custom` feature with a `use` is something the players choose to do, such as pulling a lever. The command checks
-that someone can act, that the feature is one the party reaches where it stands, that it has a use, and the use's
+that the feature is one the party reaches where it stands, that it has a use, that someone can act, and the use's
 gate, in that order, and the player view's `MapFeatureView.use_rejections` reads the same checks. An accepted use
 takes the gate's toll, reports the act, and spends the use's turns. What the act does is the adventure's trigger.
 """
@@ -22,11 +22,13 @@ def _use_feature_rejections(
 ) -> tuple[list[Rejection], _ResolvedFeature | None]:
     """Return why the session refuses a `UseFeature` of `feature_id` now, or no rejection and the feature it names.
 
-    The checks come in this order: `exploration.feature.nobody_able_to_act` when no living member can act,
-    `exploration.feature.unknown` for an id that names no feature the party reaches where it stands,
-    `exploration.feature.not_usable` for a feature here without a `use`, and `exploration.feature.gate_refused` for a
-    use whose gate the party doesn't meet, last, as a door checks its gate. A construction trick the party hasn't found
-    is unknown, as it is to every feature command, so a refusal never shows the players something the view doesn't.
+    The checks come in this order: `exploration.feature.unknown` for an id that names no feature the party reaches
+    where it stands, `exploration.feature.not_usable` for a feature here without a `use`,
+    `exploration.feature.nobody_able_to_act` when no living member can act, and `exploration.feature.gate_refused` for
+    a use whose gate the party doesn't meet, last, as a door checks its gate. The feature comes first, so a feature the
+    party can't reach answers `unknown` whatever state the party is in, and the view offers no button for it. A
+    construction trick the party hasn't found is unknown, as it is to every feature command, so a refusal never
+    shows the players something the view doesn't.
     The command's mode check comes before all of these, in the session. `UseFeature` and the player view's
     `use_rejections` both ask this function, so the two can't disagree. Pass `candidates` as
     `_current_feature_candidates` returns them to skip building them again. The call reads state and takes no draw.
@@ -36,8 +38,6 @@ def _use_feature_rejections(
             with a `use`.
     """
     params: dict[str, int | str | tuple[int | str, ...]] = {"feature": feature_id}
-    if _nobody_able_to_act(session):
-        return [Rejection(code="exploration.feature.nobody_able_to_act")], None
     target = _resolve_current_feature(session, feature_id, candidates)
     feature = None if target is None else target.feature
     if target is None or (
@@ -48,6 +48,8 @@ def _use_feature_rejections(
         return [Rejection(code="exploration.feature.unknown", params=params)], None
     if feature is None or feature.use is None:
         return [Rejection(code="exploration.feature.not_usable", params=params)], None
+    if _nobody_able_to_act(session):
+        return [Rejection(code="exploration.feature.nobody_able_to_act")], None
     refusal = _gate_refusal(session, feature.use.requires)
     if refusal is not None:
         if refusal:

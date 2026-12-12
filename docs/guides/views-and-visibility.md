@@ -120,7 +120,7 @@ Generated area caches appear after their cells become known. The session removes
 
 `PlayerView.features_here` lists the handles that [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure], [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure], and [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] accept from where the party stands, in the order of the level's `features`. The session resolves a command's `feature_id` against the same caches, so offer those handles rather than working out reach yourself. The list is empty unless the session is exploring. To tell whether a listed cache is emptied, read its `MapFeatureView.emptied`. `RemoveTreasureTrap` accepts a listed cache only when its `trap_state` is `"found"`, and it refuses any other with `exploration.feature.unknown`, so its answer doesn't say whether a cache is trapped.
 
-A custom feature the players can work, such as a lever, is never in `features_here`, which lists caches. Its [`MapFeatureView.use_label`][osrlib.crawl.views.MapFeatureView.use_label] carries the text for its button, such as `"Pull the lever"`, on every map entry of such a feature, and is empty on every other feature. While the session is exploring, [`MapFeatureView.use_rejections`][osrlib.crawl.views.MapFeatureView.use_rejections] holds the rejections that [`UseFeature`][osrlib.crawl.commands.UseFeature] with the feature's `id` would get now, from the command's own check, and an empty tuple means that the session accepts it. A feature away from the party's cell gets `exploration.feature.unknown`, so offer the button where the tuple doesn't hold that code. A gate the party doesn't meet gets `exploration.feature.gate_refused` with the author's `refusal` text, and a party in which no living member can act gets `exploration.feature.nobody_able_to_act`. The party works a feature together, so the answer is one tuple rather than a map by member. In every other mode the tuple is empty, and `UseFeature` gets `session.command.wrong_mode`. The view never shows the gate itself, and it shows a usable feature only where it would show any other feature, so a feature in a room the party hasn't entered has no label to give away.
+A custom feature the players can work, such as a lever, is never in `features_here`, which lists caches. Its [`MapFeatureView.use_label`][osrlib.crawl.views.MapFeatureView.use_label] carries the text for its button, such as `"Pull the lever"`, on every map entry of such a feature, and is empty on every other feature. While the session is exploring, [`MapFeatureView.use_rejections`][osrlib.crawl.views.MapFeatureView.use_rejections] holds the rejections that [`UseFeature`][osrlib.crawl.commands.UseFeature] with the feature's `id` would get now, from the command's own check, and an empty tuple means that the session accepts it. A feature away from the party's cell gets `exploration.feature.unknown`, so offer the button where the tuple doesn't hold that code. A gate the party doesn't meet gets `exploration.feature.gate_refused` with the author's `refusal` text, and when no living member can act, every usable feature the party can reach gets `exploration.feature.nobody_able_to_act`, while one out of reach still gets `exploration.feature.unknown`. The party works a feature together, so the answer is one tuple rather than a map by member. In every other mode the tuple is empty, and `UseFeature` gets `session.command.wrong_mode`. The view never shows the gate itself, and it shows a usable feature only where it would show any other feature, so a feature in a room the party hasn't entered has no label to give away.
 
 To build the menus for the actions the party takes where it stands, read which members the session would refuse for each one. Each map is keyed by the member's id and covers every member, the dead included. An empty tuple means that the session accepts the command from that member. Otherwise the tuple contains the rejections that the command gets, with the codes and params it returns, so leave the member out of the menu or show the reason:
 
@@ -221,8 +221,8 @@ assert referee_after.fired_triggers == ("lever-east",)
 # Active quests only, revealed objectives only, and none of the setup behind them.
 quest_view = journal_view.quests[0]
 assert (quest_view.id, quest_view.speaker) == ("the-lamps", "Sister Halda")
-assert [entry.id for entry in quest_view.objectives] == ["find-the-lever"]
-assert quest_view.objectives[0].name == "Find the lever"  # falls back to id when name is omitted
+assert [entry.id for entry in quest_view.objectives] == ["lift-the-curse"]
+assert quest_view.objectives[0].name == "Lift the curse"  # falls back to id when name is omitted
 assert "name-the-dead" not in journal_view.model_dump_json()
 ```
 
@@ -282,9 +282,9 @@ errand = QuestSpec(
     activation=TriggerClause(pattern=DungeonEnteredPattern(dungeon_id="crypt")),
     objectives=(
         ObjectiveSpec(
-            id="find-the-lever",
-            name="Find the lever",
-            when=TriggerClause(pattern=FlagSetPattern(key="crypt.lever")),
+            id="lift-the-curse",
+            name="Lift the curse",
+            when=TriggerClause(pattern=FlagSetPattern(key="crypt.curse", value="lifted")),
             narrative=NarrativeBlock(progress="The lamps come up one by one."),
         ),
         ObjectiveSpec(id="name-the-dead", when=TriggerClause(pattern=FlagSetPattern(key="crypt.name")), hidden=True),
@@ -346,22 +346,23 @@ assert journal_view.journal[0].text == quest_view.narrative
 
 # Only the revealed objective is projected, and none of the setup behind it.
 assert [(entry.id, entry.name, entry.state) for entry in quest_view.objectives] == [
-    ("find-the-lever", "Find the lever", "incomplete")
+    ("lift-the-curse", "Lift the curse", "incomplete")
 ]
 blob = journal_view.model_dump_json()
 assert "name-the-dead" not in blob  # a hidden objective has no view at all
-assert "pattern_type" not in blob and "crypt.lever" not in blob
+assert "pattern_type" not in blob and "crypt.curse" not in blob
 
-# The flag that objective watches: the quest completes it, journals its beat, and
-# reports the beat through its own event, so no journal event follows.
-lit = session.execute(SetFlag(key="crypt.lever", value=True))
+# The referee rules the curse lifted and writes the flag that objective watches: the
+# quest completes it, journals its beat, and reports the beat through its own event,
+# so no journal event follows.
+lit = session.execute(SetFlag(key="crypt.curse", value="lifted"))
 codes = [event.code for event in lit.events]
 assert "session.quest.objective_completed" in codes
 assert "session.journal.entry_added" not in codes
 assert session.journal[-1].text == "The lamps come up one by one."
 
 after = session.view(Visibility.PLAYER)
-assert [(entry.id, entry.state) for entry in after.quests[0].objectives] == [("find-the-lever", "complete")]
+assert [(entry.id, entry.state) for entry in after.quests[0].objectives] == [("lift-the-curse", "complete")]
 assert session.quests["the-lamps"].status == "active"  # the hidden objective is still open
 ```
 

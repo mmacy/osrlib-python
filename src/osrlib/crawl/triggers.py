@@ -610,9 +610,9 @@ class FlagSetPattern(_Model):
         ```python
         from osrlib.crawl.triggers import FlagSetPattern
 
-        broken = FlagSetPattern(key="crypt.seal", value="broken")
-        print(broken.model_dump(mode="json"))
-        # {'pattern_type': 'flag_set', 'key': 'crypt.seal', 'value': 'broken'}
+        lifted = FlagSetPattern(key="crypt.curse", value="lifted")
+        print(lifted.model_dump(mode="json"))
+        # {'pattern_type': 'flag_set', 'key': 'crypt.curse', 'value': 'lifted'}
         ```
     """
 

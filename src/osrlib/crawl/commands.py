@@ -1541,14 +1541,15 @@ class UseFeature(Command):
 
     Rejections:
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
-        - `exploration.feature.nobody_able_to_act` - no living member can act, because each one is paralysed,
-          petrified, asleep, or confused.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, or ambiguous, or names no feature that
           the party can reach where it stands. A feature elsewhere on the level, a construction trick the party
           hasn't found, and an id that no feature has all get this code, so the refusal never tells the players
           that a feature exists somewhere else.
         - `exploration.feature.not_usable` - the feature is here, and it has no `use`: a treasure cache, a
           construction trick, or a `custom` feature the players can only read about.
+        - `exploration.feature.nobody_able_to_act` - no living member can act, because each one is paralysed,
+          petrified, asleep, or confused. The session checks the feature first, so a feature the party can't reach
+          gets `exploration.feature.unknown` whatever state the party is in.
         - `exploration.feature.gate_refused` - the use has a gate
           ([`GateSpec`][osrlib.crawl.gates.GateSpec]) whose condition doesn't hold. The rejection's `refusal`
           param has the gate's authored refusal text, when its author wrote one. The session checks the gate after
@@ -6327,13 +6328,19 @@ class AwardXP(Command):
 
 
 class SetFlag(Command):
-    """Referee: set a session flag, like one that records a lever pulled to open a portcullis.
+    """Referee: set a session flag, like one that records your ruling that the crypt's curse is lifted.
 
     A flag is a named value you store in the session. This command is legal in
     every mode, `game_over` and `victory` included. Flags are saved with the session. Your code and
     listeners read them from the referee view. To test one in an adventure document, use a
     [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition], like the condition on
-    a door that opens once the lever has been pulled.
+    a door that opens once the curse is lifted.
+
+    Something the players do themselves, such as pulling a lever, is a feature's
+    [`use`][osrlib.crawl.dungeon.FeatureSpec.use] that they work with
+    [`UseFeature`][osrlib.crawl.commands.UseFeature], and a trigger on a
+    [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern] says what it does. Such a trigger can
+    set a flag here to record that it happened.
 
     Each write records the clock's round in
     [`GameSession.flag_rounds`][osrlib.crawl.session.GameSession.flag_rounds], and restarts any
@@ -6358,7 +6365,7 @@ class SetFlag(Command):
     """What the flag is set to: a string, an integer, or a boolean. Setting a flag that's
     already set replaces its value. To compare this value in an adventure document, use a
     [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition]. So a door that opens
-    once a lever has been pulled is a flag set here, and a gate on the door that tests it."""
+    once the curse is lifted is a flag set here, and a gate on the door that tests it."""
 
 
 class IncrementFlag(Command):
@@ -6420,8 +6427,8 @@ class IncrementFlag(Command):
         print(session.flags)
         # {'crypt.skeletons_destroyed': 3}
 
-        session.execute(SetFlag(key="crypt.lever", value="pulled"))
-        refused = session.execute(IncrementFlag(key="crypt.lever"))
+        session.execute(SetFlag(key="crypt.curse", value="lifted"))
+        refused = session.execute(IncrementFlag(key="crypt.curse"))
         print(refused.rejections[0].code)
         # session.command.flag_not_a_count
         ```

@@ -454,9 +454,7 @@ rounds = session.clock.rounds
 result = session.execute(UseFeature(feature_id=shown.id))
 print([event.code for event in result.events])
 # ['exploration.feature.used', 'session.trigger.fired', 'exploration.door.opened', 'session.journal.entry_added']
-for event in result.events:
-    if (copy := player_copy(event)) is not None:
-        print(format_message(copy))
+print("\n".join(format_message(copy) for event in result.events if (copy := player_copy(event)) is not None))
 # The party acts: Pull the lever. The crowbar bites, and the lever groans down.
 # Journal: We pulled the gatehouse lever, and the portcullis rose.
 print(session.clock.rounds - rounds)
@@ -466,7 +464,7 @@ print(session.clock.rounds - rounds)
 assert session.execute(MoveParty(direction=Direction.EAST)).accepted
 ```
 
-The party reaches a feature listed on an area without a `cell` from every cell of the area, a feature listed on an area with a `cell` only from that cell, and a feature listed on the level itself, which always has a cell, only from its cell. The session refuses a feature that isn't where the party stands, or doesn't exist, with `exploration.feature.unknown`, so the refusal never shows whether the feature is somewhere else. It refuses a treasure cache, a construction trick, or a custom feature without a use with `exploration.feature.not_usable`, a use whose gate fails with `exploration.feature.gate_refused`, and a party in which no living member can act, because each is paralysed, petrified, asleep, or confused, with `exploration.feature.nobody_able_to_act`. A dead or petrified member doesn't stop the others, and the party needs no light, because a lever can be found by feel. A refused use draws no dice, passes no time, and changes nothing.
+The party reaches a feature listed on an area without a `cell` from every cell of the area, a feature listed on an area with a `cell` only from that cell, and a feature listed on the level itself, which always has a cell, only from its cell. The session refuses a feature that isn't where the party stands, or doesn't exist, with `exploration.feature.unknown`, so the refusal never shows whether the feature is somewhere else. The session checks in this order: it refuses a feature out of reach with `exploration.feature.unknown`, a treasure cache, a construction trick, or a custom feature without a use with `exploration.feature.not_usable`, a party in which no living member can act, because each is paralysed, petrified, asleep, or confused, with `exploration.feature.nobody_able_to_act`, and last a use whose gate fails with `exploration.feature.gate_refused`. The feature comes first, so a feature out of reach answers `unknown` whatever state the party is in. A dead or petrified member doesn't stop the others, and the party needs no light, because a lever can be found by feel. A refused use draws no dice, passes no time, and changes nothing.
 
 On an accepted use, the session takes the gate's toll first, from the first member in marching order who carries the item, a dead member included, as at a door. Then it emits the `FeatureUsedEvent`, with the gate's `success` text in its `narrative`, and passes the use's `turns` as [`Search`][osrlib.crawl.commands.Search] passes its turn: the wandering checks run and the party's light burns down as the time passes, and a wandering encounter that opens stops the time that's left. The interpreter reads the command's events after all of that, so the trigger acts last, even when the time opened an encounter. A trigger's consequences can do anything a consequence does, including moving the party with `PlaceParty` or opening an encounter with `SpawnMonsters`.
 

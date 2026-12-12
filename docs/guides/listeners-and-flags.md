@@ -75,10 +75,10 @@ Notice how `FetchQuestListener` follows the re-entrancy and determinism rules:
 
 ## Store referee-only state in flags
 
-Use [`SetFlag`][osrlib.crawl.commands.SetFlag] to store a `str`, `int`, or `bool` value under a string key in `session.flags` (for example, recording that the party pulled a lever):
+Use [`SetFlag`][osrlib.crawl.commands.SetFlag] to store a `str`, `int`, or `bool` value under a string key in `session.flags` (for example, recording your ruling that the crypt's curse is lifted). Something the players do themselves, such as pulling a lever, is a feature they work with [`UseFeature`][osrlib.crawl.commands.UseFeature], and a trigger on a [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern] says what it does and can set a flag to record it, as [Pulling a lever](gates-triggers-quests.md#pulling-a-lever) shows:
 
 ```{.python .no-run}
-session.execute(SetFlag(key="crypt.lever_pulled", value=True))
+session.execute(SetFlag(key="crypt.curse", value="lifted"))
 ```
 
 `SetFlag` is legal in every `SessionMode`, updates `session.flags`, and emits [`FlagSetEvent`][osrlib.crawl.events.FlagSetEvent]. Each write by `SetFlag` or `IncrementFlag` also records the clock's round in [`GameSession.flag_rounds`][osrlib.crawl.session.GameSession.flag_rounds] and restarts any [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] count from that flag, even a write of the value the flag already holds. Flags persist in saves and rebuild during replays, but remain hidden from [`PlayerView`][osrlib.crawl.views.PlayerView] (see [Views and visibility](views-and-visibility.md)). Read flag values from `session.flags` directly or from `session.view(Visibility.REFEREE).flags`.
@@ -212,12 +212,12 @@ assert session.listener_state["move_counter"] == {"moves": 2}
 
 # Flags are plain session state: referee-only, set by command, read directly.
 assert session.flags == {}
-session.execute(SetFlag(key="crypt.lever_pulled", value=True))
-assert session.flags == {"crypt.lever_pulled": True}
+session.execute(SetFlag(key="crypt.curse", value="lifted"))
+assert session.flags == {"crypt.curse": "lifted"}
 
 # A front end working from views alone reads flags off the referee view instead.
 referee_view = session.view(Visibility.REFEREE)
-assert referee_view.flags == {"crypt.lever_pulled": True}
+assert referee_view.flags == {"crypt.curse": "lifted"}
 
 # The lifecycle vocabulary: mark the trigger, write the beat, annotate the margin. The
 # source stamp says on whose behalf each command was issued.

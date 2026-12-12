@@ -399,17 +399,37 @@ class TestWhoCanAct:
         assert session.execute(UseFeature(feature_id="lever")).accepted
 
     @pytest.mark.parametrize("condition", [Condition.ASLEEP, Condition.PARALYSED])
-    def test_nobody_able_to_act_is_refused_before_the_feature_is_resolved(self, condition):
+    def test_nobody_able_to_act_is_refused_after_the_feature_is_resolved(self, condition):
         session = start()
         walk(session, Direction.EAST)
         for member in session.party.members:
             assert session.execute(SetMemberCondition(character_id=member.id, condition=condition)).accepted
         before = frozen(session)
-        for feature_id in ("lever", "wheel", "crank"):
-            result = session.execute(UseFeature(feature_id=feature_id))
-            assert codes(result) == ["exploration.feature.nobody_able_to_act"]
-            assert result.rejections[0].params == {}
+        lever = session.execute(UseFeature(feature_id="lever"))
+        assert codes(lever) == ["exploration.feature.nobody_able_to_act"]
+        assert lever.rejections[0].params == {}
+        for feature_id in ("wheel", "crank"):
+            assert codes(session.execute(UseFeature(feature_id=feature_id))) == ["exploration.feature.unknown"]
+        assert codes(session.execute(UseFeature(feature_id="altar"))) == ["exploration.feature.not_usable"]
         assert frozen(session) == before
+
+    def test_a_sleeping_party_is_offered_only_the_feature_in_reach(self):
+        session = start()
+        walk(session, Direction.EAST, Direction.EAST, Direction.EAST, Direction.WEST, Direction.WEST)
+        for member in session.party.members:
+            assert session.execute(SetMemberCondition(character_id=member.id, condition=Condition.ASLEEP)).accepted
+        answers = {
+            feature_id: [rejection.code for rejection in shown(session, feature_id).use_rejections]
+            for feature_id in ("lever", "bell", "wheel")
+        }
+        assert answers == {
+            "lever": ["exploration.feature.nobody_able_to_act"],
+            "bell": ["exploration.feature.unknown"],
+            "wheel": ["exploration.feature.unknown"],
+        }
+        for feature_id in answers:
+            view = shown(session, feature_id)
+            assert session.execute(UseFeature(feature_id=view.id)).rejections == view.use_rejections
 
     @pytest.mark.parametrize("mode", ["town", "encounter"])
     def test_only_exploring_accepts_it(self, mode):

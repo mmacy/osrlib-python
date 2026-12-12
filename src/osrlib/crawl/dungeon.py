@@ -34,7 +34,8 @@ The members, in the order you use them:
   [`KeyedMonster`][osrlib.crawl.dungeon.KeyedMonster] lines, an
   [`AreaTreasureSpec`][osrlib.crawl.dungeon.AreaTreasureSpec],
   [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec]s with their
-  [`ValuableSpec`][osrlib.crawl.dungeon.ValuableSpec]s, the
+  [`ValuableSpec`][osrlib.crawl.dungeon.ValuableSpec]s and the
+  [`FeatureUseSpec`][osrlib.crawl.dungeon.FeatureUseSpec] of a feature the players can work, the
   [`DescriptionVariant`][osrlib.crawl.dungeon.DescriptionVariant]s that change what the players read as the
   adventure changes, and a
   [`TrapSpec`][osrlib.crawl.dungeon.TrapSpec] with its [`TrapEffect`][osrlib.crawl.dungeon.TrapEffect].

@@ -1258,8 +1258,10 @@ class MapFeatureView(_Model):
     empty."""
     use_rejections: tuple[Rejection, ...] = ()
     """Why the session would refuse a [`UseFeature`][osrlib.crawl.commands.UseFeature] of this feature now, from
-    the check the command makes, with the `code` and `params` the command's rejection would have. An empty tuple on a
-    feature whose `use_label` isn't empty means that the session accepts it. The party acts together, so the answer
+    the check the command makes, with the `code` and `params` the command's rejection would have. While the session is
+    exploring, an empty tuple on a feature whose `use_label` isn't empty means that the session accepts it. In every
+    other mode the tuple is empty and the session refuses the command, as the last paragraph says. The party acts
+    together, so the answer
     is the same for every member, and the view gives one tuple rather than a map by member.
 
     Read it to grey out the button, or to show the reason. The codes you'll meet are these:
@@ -1267,10 +1269,11 @@ class MapFeatureView(_Model):
     - `exploration.feature.unknown`, for a feature the party can't reach where it stands: one on another cell, or
       in an area the party has left. Show the button only where the tuple doesn't hold this code, or show it greyed
       out as out of reach.
+    - `exploration.feature.nobody_able_to_act`, for every usable feature the party can reach when no living member
+      can act, because each one is paralysed, petrified, asleep, or confused. A feature out of reach still gets
+      `exploration.feature.unknown`.
     - `exploration.feature.gate_refused`, for a use whose gate the party doesn't meet. Its `refusal` param has the
       gate's authored refusal text, such as "The lever is rusted fast", when the author wrote one.
-    - `exploration.feature.nobody_able_to_act`, for every usable feature when no living member can act, because
-      each one is paralysed, petrified, asleep, or confused.
 
     It's filled while the session is exploring, on each feature with a `use_label`, and empty on every other feature
     and in every other mode, where the session refuses a `UseFeature` with `session.command.wrong_mode`. A
