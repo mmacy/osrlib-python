@@ -228,7 +228,8 @@ def _holds_template(template_id: str | None, monster_ids: Sequence[str], session
     """
     if template_id is None:
         return True
-    return any(_creature_template_id(session.combatant(monster_id)) == template_id for monster_id in monster_ids)
+    creatures = (session.combatant(monster_id) for monster_id in monster_ids)
+    return any(creature is not None and _creature_template_id(creature) == template_id for creature in creatures)
 
 
 def _matches_encounter_started(pattern: EncounterStartedPattern, event: Event, session: GameSession) -> bool:

@@ -590,15 +590,13 @@ def _group_intro(session, group) -> str:
     return template.intro if template is not None else ""
 
 
-def _creature_template_id(combatant) -> str | None:
+def _creature_template_id(combatant) -> str:
     """Return the id that records what a creature is: its own template's id, or `npc:<class_id>` for an NPC adventurer.
 
     It's the real template, never the one a disguised creature appears as, because it's for the referee's records and
     the adventure's patterns, never for the players. `MonsterDefeatedEvent.template_id` and the encounter patterns'
-    `template_id` read it. It's `None` for no creature at all.
+    `template_id` read it.
     """
-    if combatant is None:
-        return None
     if getattr(combatant, "definition", None) is not None:
         return f"npc:{combatant.class_id}"
     return combatant.template.id
