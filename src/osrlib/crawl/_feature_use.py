@@ -58,10 +58,10 @@ def _use_feature_rejections(
 
 def _handle_use_feature(session, command: UseFeature) -> tuple[list[Rejection], list[Event]]:
     rejections, target = _use_feature_rejections(session, command.feature_id)
-    if target is None or target.feature is None or target.feature.use is None:
+    feature = None if target is None else target.feature
+    use = None if feature is None else feature.use
+    if target is None or feature is None or use is None:
         return rejections, []
-    feature = target.feature
-    use = feature.use
     dungeon_id, level_number, position = _dungeon_coords(session)
     # The party reaches an area's feature only from the area that owns its cell, so the area that lists it is that one.
     area = _level(session).area_at(position)
