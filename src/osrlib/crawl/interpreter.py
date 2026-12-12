@@ -66,6 +66,7 @@ from osrlib.crawl.events import (
     MonsterDefeatedEvent,
     ParleyAnsweredEvent,
     StanceChangedEvent,
+    TimeElapsedEvent,
 )
 from osrlib.crawl.gates import ConditionSpec, flag_values_equal
 from osrlib.crawl.narrative import _speaker
@@ -83,6 +84,7 @@ from osrlib.crawl.triggers import (
     MonsterDefeatedPattern,
     ParleyAnsweredPattern,
     StanceChangedPattern,
+    TimeElapsedPattern,
     TownEnteredPattern,
     TriggerPattern,
     TriggerSpec,
@@ -223,6 +225,20 @@ def _matches_dawn_dusk(pattern: DawnDuskPattern, event: Event) -> bool:
     return isinstance(event, DawnDuskEvent) and event.moment == pattern.moment
 
 
+def _matches_time_elapsed(pattern: TimeElapsedPattern, event: Event) -> bool:
+    """The clock reached a mark of that count: the first, or any when the pattern repeats.
+
+    The event carries the count and the mark it ends, so the match reads neither the clock nor the flag's round, which
+    a later command in the batch may already have moved.
+    """
+    return (
+        isinstance(event, TimeElapsedEvent)
+        and event.turns == pattern.turns
+        and event.since_flag == pattern.since_flag
+        and (pattern.repeats or event.occurrence == 1)
+    )
+
+
 def _holds_template(template_id: str | None, monster_ids: Sequence[str], session: GameSession) -> bool:
     """Whether the event's creatures include one of that template, or any creature at all when it names none.
 
@@ -296,6 +312,8 @@ def _matches(pattern: TriggerPattern, event: Event, session: GameSession) -> boo
         return _matches_monster_defeated(pattern, event)
     if isinstance(pattern, DawnDuskPattern):
         return _matches_dawn_dusk(pattern, event)
+    if isinstance(pattern, TimeElapsedPattern):
+        return _matches_time_elapsed(pattern, event)
     if isinstance(pattern, FlagSetPattern):
         return _matches_flag_set(pattern, event)
     if isinstance(pattern, EncounterStartedPattern):

@@ -2079,7 +2079,10 @@ class Rest(Command):
           session has ended.
 
     Events:
-        The events of the time that passes come first: light burning down, provisions, and
+        The events of the time that passes come first: light burning down, a
+        [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] for each dawn and dusk, a
+        [`TimeElapsedEvent`][osrlib.crawl.events.TimeElapsedEvent] for each mark of the adventure's
+        [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern]s, provisions, and
         wandering-monster checks. Then comes a [`RestedEvent`][osrlib.crawl.events.RestedEvent]
         with code `exploration.rest.rested`. An interrupted rest ends with the encounter's
         opening events and a `RestedEvent` with code `exploration.rest.interrupted`
@@ -2690,7 +2693,10 @@ class EnterDungeon(Command):
     Events:
         First, the events of the travel time passing:
         [`EffectExpiredEvent`][osrlib.core.events.EffectExpiredEvent] with a
-        [`LightEvent`][osrlib.crawl.events.LightEvent] for a light burning out, and
+        [`LightEvent`][osrlib.crawl.events.LightEvent] for a light burning out, a
+        [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] for each dawn and dusk, a
+        [`TimeElapsedEvent`][osrlib.crawl.events.TimeElapsedEvent] for each mark of the adventure's
+        [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern]s, and
         [`ProvisionsEvent`][osrlib.crawl.events.ProvisionsEvent] on a day boundary.
         The engine makes no wandering-monster checks during travel, and travel doesn't count toward the party's rest,
         so no [`WanderingCheckEvent`][osrlib.crawl.events.WanderingCheckEvent] or
@@ -2747,7 +2753,7 @@ class TravelToTown(Command):
 
     Events:
         [`DoorEvent`][osrlib.crawl.events.DoorEvent]s for the doors swinging shut, the
-        events of the travel time passing, then
+        events of the travel time passing, as [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] lists them, then
         [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] for
         town. Under the on-return XP timing, an
         [`AdventureXpAwardEvent`][osrlib.crawl.events.AdventureXpAwardEvent] and an
@@ -6216,6 +6222,11 @@ class SetFlag(Command):
     [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition], like the condition on
     a door that opens once the lever has been pulled.
 
+    Each write records the clock's round in
+    [`GameSession.flag_rounds`][osrlib.crawl.session.GameSession.flag_rounds], and restarts any
+    [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] count from the flag, even a write of the value
+    the flag already holds.
+
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
@@ -6249,7 +6260,10 @@ class IncrementFlag(Command):
     count reaches eight.
 
     The command is legal in every mode, `game_over` and `victory` included, as
-    [`SetFlag`][osrlib.crawl.commands.SetFlag] is.
+    [`SetFlag`][osrlib.crawl.commands.SetFlag] is. Each accepted increment records the clock's round in
+    [`GameSession.flag_rounds`][osrlib.crawl.session.GameSession.flag_rounds], and restarts any
+    [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] count from the flag, as a `SetFlag` does. A
+    refused increment records nothing.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
@@ -6942,7 +6956,9 @@ class AdvanceTime(Command):
         For a rolled span, a referee-visible [`DiceRolledEvent`][osrlib.crawl.events.DiceRolledEvent] with the
         expression and the dice comes first. Then the events of the time passing: effects that expire, a
         [`LightEvent`][osrlib.crawl.events.LightEvent] for each light that burns out, a
-        [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] for each dawn and dusk, and
+        [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] for each dawn and dusk, a
+        [`TimeElapsedEvent`][osrlib.crawl.events.TimeElapsedEvent] for each mark of the adventure's
+        [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern]s, and
         [`ProvisionsEvent`][osrlib.crawl.events.ProvisionsEvent]s. Then a
         [`TimeAdvancedEvent`][osrlib.crawl.events.TimeAdvancedEvent] with the span and the clock's new
         total.

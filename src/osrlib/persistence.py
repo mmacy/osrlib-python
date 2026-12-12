@@ -36,8 +36,8 @@ nothing it shouldn't have.
 
 A save contains the session's state: the party, the adventure content, the ruleset, the
 explored dungeon, the clock, the id allocator, the active effects, the spawned monsters and
-NPCs, flags, fired triggers, the journal, quest progress, listener state, death records,
-defeated monsters, the session mode, the exploration counters, any encounter or battle in
+NPCs, flags and the round each was last written, fired triggers, the journal, quest progress,
+listener state, death records, defeated monsters, the session mode, the exploration counters, any encounter or battle in
 progress, every RNG stream's position, the master seed, and a supplied player-handle key. The
 save also contains two logs of what happened: the accepted commands and the events, unless
 you leave the events out. `load_game` rebuilds the session from the state and doesn't re-run
@@ -381,6 +381,7 @@ def session_state(session: GameSession, *, include_event_log: bool = True) -> di
         "monsters": [instance.model_dump(mode="json") for instance in session.monsters.values()],
         "npcs": [npc.model_dump(mode="json") for npc in session.npcs.values()],
         "flags": dict(session.flags),
+        "flag_rounds": dict(session.flag_rounds),
         "fired_triggers": list(session.fired_triggers),
         "journal": [entry.model_dump(mode="json") for entry in session.journal],
         "quests": {quest_id: state.model_dump(mode="json") for quest_id, state in session.quests.items()},
@@ -789,6 +790,8 @@ class _SavePayload(_Model):
     """The NPC adventurers."""
     flags: dict[str, str | int | bool]
     """The session's flags, by key."""
+    flag_rounds: dict[str, int] = {}
+    """The round of each flag's most recent write, by key. A save that osrlib 2.28.0 or earlier wrote lacks it."""
     fired_triggers: list[str] = []
     """The ids of the triggers that have fired. A save that osrlib 1.4.0 or earlier wrote lacks it."""
     journal: list[JournalEntry] = []
@@ -817,6 +820,21 @@ class _SavePayload(_Model):
     """The accepted commands. The load checks each entry."""
     event_log: list[object] = []
     """The events, when the save includes them. The load checks each entry."""
+
+
+def _flag_round_problems(flag_rounds: dict[str, int], flags: dict[str, str | int | bool], clock: int) -> list[str]:
+    """What's wrong with a save's flag rounds: a round for a flag the save doesn't hold, or a round off the clock.
+
+    The session records a flag's round as it writes the flag, so each round names a flag the save holds and falls
+    between round 0 and the clock. A round past the clock would start a count in the future.
+    """
+    problems = []
+    for key, at in flag_rounds.items():
+        if key not in flags:
+            problems.append(f"flag_rounds names {key!r}, a flag the save doesn't hold")
+        elif not 0 <= at <= clock:
+            problems.append(f"flag_rounds puts {key!r} at round {at}, outside rounds 0 to {clock}")
+    return problems
 
 
 def _restore_morale_checks_held(session: GameSession) -> None:
@@ -1013,6 +1031,10 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         for npc in session.npcs.values():
             _take_catalog_item_names(session.effective_equipment, npc)
         session.flags = saved.flags
+        problems = _flag_round_problems(saved.flag_rounds, saved.flags, saved.clock_rounds)
+        if problems:
+            raise ContentValidationError("save flag_rounds failed validation:\n" + "\n".join(problems))
+        session.flag_rounds = saved.flag_rounds
         session.fired_triggers = saved.fired_triggers
         session.journal = saved.journal
         if "quests" in saved.model_fields_set:

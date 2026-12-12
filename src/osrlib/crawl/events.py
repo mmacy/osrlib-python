@@ -192,6 +192,7 @@ __all__ = [
     "TacticalInitiativeRolledEvent",
     "TacticalTurnEvent",
     "TimeAdvancedEvent",
+    "TimeElapsedEvent",
     "TrapEvent",
     "TrapStateSetEvent",
     "ParleyAnsweredEvent",
@@ -4174,6 +4175,62 @@ class DawnDuskEvent(Event):
         return self
 
 
+class TimeElapsedEvent(Event):
+    """The clock reached a mark of a count that an adventure's time-elapsed pattern names.
+
+    The session emits one when time passing reaches the round `turns` turns after the anchor, the start of play or the
+    most recent write of the flag `since_flag`, wherever the party is. When a
+    [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] with `repeats=True` names the pair, it also emits
+    one at each later multiple of `turns`, with `occurrence` counting them. It emits one only for the `turns` and
+    `since_flag` pairs that the adventure's triggers and quest clauses name, so an adventure that names none gets none.
+    A span that passes several marks has one event for each, in the order of their rounds. The events of one round
+    come after that round's [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent], and two marks on the same round come
+    in the order their pairs first appear in the adventure, its triggers before its quests.
+
+    A `TimeElapsedPattern` with the same `turns` and `since_flag` matches it: one with `repeats=True` at every
+    `occurrence`, and one with `repeats=False` only at the first.
+
+    It has referee visibility. The players learn of the mark only from what an adventure's trigger does at it.
+
+    Examples:
+        ```python
+        from osrlib.crawl.events import TimeElapsedEvent
+        from osrlib.messages import format_message
+
+        breach = TimeElapsedEvent(turns=6, since_flag="mine.workers", rounds_total=420)
+        print(format_message(breach))
+        # 6 turn(s) have passed since flag mine.workers was written, at round 420.
+        rise = TimeElapsedEvent(turns=3, occurrence=4, rounds_total=720)
+        print(format_message(rise))
+        # 12 turn(s) have passed since play began, mark 4 of a count every 3 turn(s), at round 720.
+        ```
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.time.elapsed"})
+    """The only message code this event uses."""
+
+    event_type: Literal["time_elapsed"] = "time_elapsed"
+    """The event type, `time_elapsed`, which identifies this class in serialized form."""
+    code: str = "session.time.elapsed"
+    """The message code, always `session.time.elapsed`."""
+    visibility: Visibility = Visibility.REFEREE
+    """Referee visibility: the event marks the clock for the adventure's triggers, and the players see what the
+    triggers do."""
+    turns: int = Field(ge=1)
+    """How many turns the count ran, as the pattern's
+    [`TimeElapsedPattern.turns`][osrlib.crawl.triggers.TimeElapsedPattern.turns] gives it."""
+    since_flag: str | None = None
+    """The flag whose most recent write started the count, or `None` for a count from the start of play, as the
+    pattern's [`TimeElapsedPattern.since_flag`][osrlib.crawl.triggers.TimeElapsedPattern.since_flag] gives it."""
+    occurrence: int = Field(default=1, ge=1)
+    """Which mark of the count this is: 1, the default, for the mark `turns` turns after the anchor, 2 for the mark
+    twice `turns` after it, and so on. Only a pair that a repeating pattern names has marks after the first, and
+    writing `since_flag` again starts them from 1."""
+    rounds_total: int = Field(ge=0)
+    """The round the mark fell on, counted from the start of the session as `GameSession.clock.rounds` counts. It can
+    be earlier than the clock after the command, because the command can pass more time after it."""
+
+
 class TacticalRoundEvent(Event):
     """Start or end of a tactical combat round.
 
@@ -4647,6 +4704,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     SleeperWokenEvent,
     MonsterRevealedEvent,
     DawnDuskEvent,
+    TimeElapsedEvent,
     TacticalRoundEvent,
     TacticalTurnEvent,
     TacticalInitiativeRolledEvent,

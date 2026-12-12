@@ -602,7 +602,22 @@ class Adventure(_Model):
         """A day from hour 0 to 24 has no dawn or dusk, so a clause that waits for one could never match."""
         if self.dawn_hour % 24 != self.dusk_hour % 24:
             return self
-        clauses = [(f"trigger {trigger.id!r}", trigger.when) for trigger in self.triggers]
+        for owner, pattern in self._patterns():
+            if isinstance(pattern, DawnDuskPattern):
+                raise ValueError(
+                    f"{owner} waits for {pattern.moment}, and a day from dawn_hour {self.dawn_hour} to dusk_hour "
+                    f"{self.dusk_hour} has neither dawn nor dusk"
+                )
+        return self
+
+    def _patterns(self) -> list[tuple[str, TriggerPattern]]:
+        """Every authored pattern with the clause that holds it, in document order.
+
+        The triggers' patterns come first, then each quest's activation, and each objective's completion and reveal.
+        """
+        clauses: list[tuple[str, TriggerPattern]] = [
+            (f"trigger {trigger.id!r}", trigger.when) for trigger in self.triggers
+        ]
         for quest in self.quests:
             if quest.activation is not None:
                 clauses.append((f"quest {quest.id!r} activation", quest.activation.pattern))
@@ -612,13 +627,7 @@ class Adventure(_Model):
                     clauses.append(
                         (f"quest {quest.id!r} objective {objective.id!r} reveal", objective.reveal_when.pattern)
                     )
-        for owner, pattern in clauses:
-            if isinstance(pattern, DawnDuskPattern):
-                raise ValueError(
-                    f"{owner} waits for {pattern.moment}, and a day from dawn_hour {self.dawn_hour} to dusk_hour "
-                    f"{self.dusk_hour} has neither dawn nor dusk"
-                )
-        return self
+        return clauses
 
     def dungeon(self, dungeon_id: str) -> DungeonSpec:
         """Return the dungeon with `dungeon_id`.

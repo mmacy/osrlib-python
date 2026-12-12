@@ -250,6 +250,7 @@ from osrlib.crawl.events import (
     QuestActivatedEvent,
     QuestCompletedEvent,
     TimeAdvancedEvent,
+    TimeElapsedEvent,
     TrapStateSetEvent,
     TriggerFiredEvent,
     XpAwardedEvent,
@@ -263,6 +264,7 @@ from osrlib.crawl.triggers import (
     FIRST_LIVING_SELECTOR,
     PARTY_SELECTOR,
     ItemAcquiredPattern,
+    TimeElapsedPattern,
     TriggerPattern,
 )
 from osrlib.data import load_equipment, load_magic_items, load_monsters, load_spells
@@ -521,6 +523,20 @@ class DeprivationState(_Model):
             The larger of `food_days` and `water_days`.
         """
         return max(self.food_days, self.water_days)
+
+
+def _time_marks(adventure: Adventure) -> tuple[tuple[int, str | None, bool], ...]:
+    """The `turns` and `since_flag` pairs the adventure's time-elapsed patterns name, each once, in document order.
+
+    Each pair comes with whether some pattern that names it repeats, which gives it a mark every `turns` turns rather
+    than one.
+    """
+    pairs: dict[tuple[int, str | None], bool] = {}
+    for _, pattern in adventure._patterns():
+        if isinstance(pattern, TimeElapsedPattern):
+            key = (pattern.turns, pattern.since_flag)
+            pairs[key] = pairs.get(key, False) or pattern.repeats
+    return tuple((turns, since_flag, repeats) for (turns, since_flag), repeats in pairs.items())
 
 
 _ITEM_NAME_FIELDS = ("display_name", "display_name_plural")
@@ -921,6 +937,24 @@ class GameSession:
         [`SetFlag`][osrlib.crawl.commands.SetFlag] writes. The engine reads it to test the conditions
         an adventure puts on triggers, quests, doors, and level exits. You choose the keys and
         what they mean."""
+        self.flag_rounds: dict[str, int] = {}
+        """The round of each flag's most recent write, keyed by flag, as `clock.rounds` counted it.
+
+        [`SetFlag`][osrlib.crawl.commands.SetFlag] and [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] record
+        it for every flag they write, whatever the value, and whether or not a pattern reads it. A
+        [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] with a `since_flag` counts its turns from it,
+        so writing a flag again starts that count over. For a trigger that fires 6 turns after the party first enters a
+        dungeon, a trigger that fires once on a [`DungeonEnteredPattern`][osrlib.crawl.triggers.DungeonEnteredPattern]
+        sets a flag, and a `TimeElapsedPattern(turns=6, since_flag=...)` on that flag fires at round
+        `flag_rounds[flag] + 360`. Writing the flag again moves its round, which restarts every count from it, a
+        repeating one included, whether or not the value changes.
+
+        Saves include it. A save that lacks it, as one from osrlib 2.28.0 or earlier does, loads with it empty, so a
+        flag the save already holds has no round, and a count from it doesn't start until the flag is written again."""
+        self._time_marks: tuple[tuple[int, str | None, bool], ...] = _time_marks(adventure)
+        # The `turns` and `since_flag` pairs the adventure's time-elapsed patterns name, each once, in the order they
+        # first appear, with whether one of them repeats: the counts whose marks `advance_rounds` reports. A save
+        # doesn't include them, because the adventure does.
         self.fired_triggers: list[str] = []
         """The ids of the triggers that have fired, in the order they first fired. Read it to find
         out whether a trigger has fired before. Each firing, including a repeat, is in the event
@@ -2194,7 +2228,10 @@ class GameSession:
                 *hold portal* that ended, a referee [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] for each
                 dawn and dusk the advance passes, wherever the party is, each after a `LightEvent` at
                 `exploration.light.dawn` or `exploration.light.dusk` while the party stands on a level open to the
-                sky, and then the food and water events for each new day.
+                sky, a referee [`TimeElapsedEvent`][osrlib.crawl.events.TimeElapsedEvent] for each mark of the
+                adventure's [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern]s the advance passes,
+                among the dawns and dusks in the order of their rounds, and then the food and water events for each
+                new day.
 
         Raises:
             ValueError: If `n` is negative. The clock never runs backwards.
@@ -2230,8 +2267,15 @@ class GameSession:
         out.extend(_doors._expire_holds(self))
         # Each dawn and dusk gets a referee event wherever the party is, for the adventure's triggers. On a level open
         # to the sky, the daylight changes the party's light, and the players hear of it first, as they hear of a torch
-        # that goes out. Time passes only while the party stays where it is.
-        out.extend(self._dawn_and_dusk(start, self.clock.rounds, sky=sky))
+        # that goes out. Time passes only while the party stays where it is. Each mark a time-elapsed pattern names gets
+        # a referee event too. The two kinds come in the order of their rounds, a dawn or dusk first on a shared round,
+        # and the sort is stable, so the marks of one round keep the order `_time_elapsed` gives them.
+        moments = [
+            *self._dawn_and_dusk(start, self.clock.rounds, sky=sky),
+            *self._time_elapsed(start, self.clock.rounds),
+        ]
+        for _, group in sorted(moments, key=lambda moment: moment[0]):
+            out.extend(group)
         while self.clock.rounds // ROUNDS_PER_DAY > self._provisions_day:
             from osrlib.crawl import exploration
 
@@ -2239,17 +2283,17 @@ class GameSession:
             out.extend(exploration.consume_provisions(self))
         return out
 
-    def _dawn_and_dusk(self, start: int, end: int, *, sky: bool) -> list[Event]:
-        """A `DawnDuskEvent` for each dawn and dusk from just after round `start` up to round `end`, in order.
+    def _dawn_and_dusk(self, start: int, end: int, *, sky: bool) -> list[tuple[int, list[Event]]]:
+        """A `DawnDuskEvent` for each dawn and dusk from just after round `start` up to round `end`, with its round.
 
-        With `sky`, a player `LightEvent` comes before each one.
+        They come in order. With `sky`, a player `LightEvent` comes before each one.
         """
         dawn = self.adventure.dawn_hour
         dusk = self.adventure.dusk_hour % 24
-        events: list[Event] = []
+        moments: list[tuple[int, list[Event]]] = []
         if dawn == dusk:
             # Day from 0 to 24 has neither dawn nor dusk.
-            return events
+            return moments
         boundary = (start // _ROUNDS_PER_HOUR + 1) * _ROUNDS_PER_HOUR
         for at in range(boundary, end + 1, _ROUNDS_PER_HOUR):
             hour = (self.adventure.start_hour + at // _ROUNDS_PER_HOUR) % 24
@@ -2260,10 +2304,39 @@ class GameSession:
                 moment = "dusk"
             else:
                 continue
+            events: list[Event] = []
             if sky:
                 events.append(LightEvent(code=f"exploration.light.{moment}", source="daylight"))
             events.append(DawnDuskEvent(moment=moment, rounds_total=at))
-        return events
+            moments.append((at, events))
+        return moments
+
+    def _time_elapsed(self, start: int, end: int) -> list[tuple[int, list[Event]]]:
+        """A `TimeElapsedEvent` for each mark the adventure names from just after round `start` up to round `end`.
+
+        Each comes with its round, in the order of the rounds and, on one round, in the order the pairs first appear. A
+        count's anchor is round 0, or the most recent write of its flag, and a flag never written has no mark. The
+        first mark is `turns` turns after the anchor, and a count that a repeating pattern names has one at every
+        multiple of `turns` after it. The multiples an advance passes come from division, so a long advance over a
+        short count costs one step for each mark, not one for each round.
+        """
+        marks: list[tuple[int, int, TimeElapsedEvent]] = []
+        for order, (turns, since_flag, repeats) in enumerate(self._time_marks):
+            origin = 0 if since_flag is None else self.flag_rounds.get(since_flag)
+            if origin is None:
+                continue
+            step = turns * ROUNDS_PER_TURN
+            # The first multiple past `start` and the last at or before `end`.
+            first = max(1, (start - origin) // step + 1)
+            last = (end - origin) // step
+            if not repeats:
+                last = min(last, 1)
+            for occurrence in range(first, last + 1):
+                at = origin + occurrence * step
+                event = TimeElapsedEvent(turns=turns, since_flag=since_flag, occurrence=occurrence, rounds_total=at)
+                marks.append((at, order, event))
+        marks.sort(key=lambda mark: (mark[0], mark[1]))
+        return [(at, [event]) for at, _, event in marks]
 
     def advance_turns(
         self, turns: int, *, resting: bool = False, hidden: bool = False, field: bool | None = None
@@ -3567,6 +3640,7 @@ def _handle_award_xp(session: GameSession, command: AwardXP) -> tuple[list[Rejec
 
 def _handle_set_flag(session: GameSession, command: SetFlag) -> tuple[list[Rejection], list[Event]]:
     session.flags[command.key] = command.value
+    session.flag_rounds[command.key] = session.clock.rounds
     return [], [FlagSetEvent(key=command.key, value=command.value)]
 
 
@@ -3579,6 +3653,7 @@ def _handle_increment_flag(session: GameSession, command: IncrementFlag) -> tupl
             Rejection(code="session.command.flag_count_limit", params={"key": command.key, "limit": _FLAG_COUNT_LIMIT})
         ], []
     session.flags[command.key] = stored + command.by
+    session.flag_rounds[command.key] = session.clock.rounds
     return [], [FlagSetEvent(key=command.key, value=stored + command.by)]
 
 
