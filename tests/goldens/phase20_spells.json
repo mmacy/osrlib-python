@@ -841,6 +841,7 @@
           "distance_feet": 40,
           "event_type": "encounter_group_joined",
           "group_id": "group-0002",
+          "intro": "Larger and nastier relatives of goblins. Dwell underground, but commonly seek prey above ground.",
           "label": "hobgoblin",
           "label_plural": "hobgoblins",
           "monster_ids": [
@@ -901,6 +902,7 @@
           "distance_feet": 60,
           "event_type": "encounter_group_joined",
           "group_id": "group-0003",
+          "intro": "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground.",
           "label": "goblin",
           "label_plural": "goblins",
           "monster_ids": [

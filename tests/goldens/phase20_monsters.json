@@ -11753,6 +11753,7 @@
           "distance_feet": 5,
           "event_type": "encounter_group_joined",
           "group_id": "group-0002",
+          "intro": "Listless, humanoid corpses, reanimated as guardians by powerful clerics or wizards.",
           "label": "zombie",
           "label_plural": "zombies",
           "monster_ids": [

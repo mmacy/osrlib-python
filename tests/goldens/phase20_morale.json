@@ -5787,6 +5787,7 @@
           "distance_feet": 30,
           "event_type": "encounter_group_joined",
           "group_id": "group-0002",
+          "intro": "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground.",
           "label": "goblin",
           "label_plural": "goblins",
           "monster_ids": [

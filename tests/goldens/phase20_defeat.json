@@ -811,6 +811,7 @@
           "distance_feet": 30,
           "event_type": "encounter_group_joined",
           "group_id": "group-0002",
+          "intro": "Lazy, humanoid hyenas of low intelligence that live by intimidation and theft. Legends say that gnolls were magically created by a wizard who crossbred gnomes and trolls.",
           "label": "gnoll",
           "label_plural": "gnolls",
           "monster_ids": [
