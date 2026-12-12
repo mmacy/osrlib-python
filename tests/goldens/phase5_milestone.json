@@ -1018,6 +1018,7 @@
       "visibility": "referee"
     },
     {
+      "area_ref": "barrow:1:guard_room",
       "code": "encounter.started",
       "count": 2,
       "distance_feet": 10,
@@ -1025,11 +1026,18 @@
       "group_counts": [
         2
       ],
+      "group_intros": [
+        "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground."
+      ],
       "group_labels": [
         "goblin"
       ],
       "group_labels_plural": [
         "goblins"
+      ],
+      "monster_ids": [
+        "monster-0001",
+        "monster-0002"
       ],
       "monster_name": "goblin",
       "monster_name_plural": "goblins",
@@ -1047,8 +1055,14 @@
       "visibility": "referee"
     },
     {
+      "area_ref": "barrow:1:guard_room",
+      "cause": "opened",
       "code": "encounter.stance.changed",
       "event_type": "stance_changed",
+      "monster_ids": [
+        "monster-0001",
+        "monster-0002"
+      ],
       "stance": "hostile",
       "visibility": "player"
     },
@@ -1618,8 +1632,13 @@
       "visibility": "player"
     },
     {
+      "area_ref": "barrow:1:guard_room",
       "code": "encounter.ended",
       "event_type": "encounter_ended",
+      "monster_ids": [
+        "monster-0001",
+        "monster-0002"
+      ],
       "outcome": "victory",
       "visibility": "player"
     },
@@ -1974,6 +1993,7 @@
       "visibility": "referee"
     },
     {
+      "area_ref": null,
       "code": "encounter.started",
       "count": 2,
       "distance_feet": 20,
@@ -1981,11 +2001,18 @@
       "group_counts": [
         2
       ],
+      "group_intros": [
+        ""
+      ],
       "group_labels": [
         "adventurer"
       ],
       "group_labels_plural": [
         "adventurers"
+      ],
+      "monster_ids": [
+        "npc-0001",
+        "npc-0002"
       ],
       "monster_name": "adventurer",
       "monster_name_plural": "adventurers",
@@ -2003,8 +2030,14 @@
       "visibility": "referee"
     },
     {
+      "area_ref": null,
+      "cause": "opened",
       "code": "encounter.stance.changed",
       "event_type": "stance_changed",
+      "monster_ids": [
+        "npc-0001",
+        "npc-0002"
+      ],
       "stance": "uncertain",
       "visibility": "player"
     },
@@ -2740,8 +2773,13 @@
       "visibility": "player"
     },
     {
+      "area_ref": null,
       "code": "encounter.ended",
       "event_type": "encounter_ended",
+      "monster_ids": [
+        "npc-0001",
+        "npc-0002"
+      ],
       "outcome": "victory",
       "visibility": "player"
     },
@@ -2974,6 +3012,7 @@
       "visibility": "referee"
     },
     {
+      "area_ref": null,
       "code": "encounter.started",
       "count": 2,
       "distance_feet": 20,
@@ -2981,11 +3020,18 @@
       "group_counts": [
         2
       ],
+      "group_intros": [
+        ""
+      ],
       "group_labels": [
         "adventurer"
       ],
       "group_labels_plural": [
         "adventurers"
+      ],
+      "monster_ids": [
+        "npc-0003",
+        "npc-0004"
       ],
       "monster_name": "adventurer",
       "monster_name_plural": "adventurers",
@@ -3003,8 +3049,14 @@
       "visibility": "referee"
     },
     {
+      "area_ref": null,
+      "cause": "opened",
       "code": "encounter.stance.changed",
       "event_type": "stance_changed",
+      "monster_ids": [
+        "npc-0003",
+        "npc-0004"
+      ],
       "stance": "uncertain",
       "visibility": "player"
     },
@@ -3809,8 +3861,13 @@
       "visibility": "player"
     },
     {
+      "area_ref": null,
       "code": "encounter.ended",
       "event_type": "encounter_ended",
+      "monster_ids": [
+        "npc-0003",
+        "npc-0004"
+      ],
       "outcome": "victory",
       "visibility": "player"
     },

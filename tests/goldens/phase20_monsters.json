@@ -581,6 +581,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 1,
           "distance_feet": 30,
@@ -588,11 +589,17 @@
           "group_counts": [
             1
           ],
+          "group_intros": [
+            "Dwell in hills and mountains."
+          ],
           "group_labels": [
             "red dragon"
           ],
           "group_labels_plural": [
             "red dragons"
+          ],
+          "monster_ids": [
+            "monster-0001"
           ],
           "monster_name": "red dragon",
           "monster_name_plural": "red dragons",
@@ -601,8 +608,13 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -1308,8 +1320,12 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001"
+          ],
           "outcome": "departed",
           "visibility": "player"
         }
@@ -2626,6 +2642,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 1,
           "distance_feet": 30,
@@ -2633,11 +2650,17 @@
           "group_counts": [
             1
           ],
+          "group_intros": [
+            "Monstrous, cunning, and very intelligent hounds, the size of a small pony. Breathe fire and love heat. Dwell in dungeons or near volcanoes."
+          ],
           "group_labels": [
             "hellhound"
           ],
           "group_labels_plural": [
             "hellhounds"
+          ],
+          "monster_ids": [
+            "monster-0001"
           ],
           "monster_name": "hellhound",
           "monster_name_plural": "hellhounds",
@@ -2646,8 +2669,13 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -3312,8 +3340,12 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001"
+          ],
           "outcome": "departed",
           "visibility": "player"
         }
@@ -4557,6 +4589,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 1,
           "distance_feet": 120,
@@ -4564,11 +4597,17 @@
           "group_counts": [
             1
           ],
+          "group_intros": [
+            "14’ tall humanoids with stone-like, grey skin. Dwell in natural caverns or primitive huts built of stone."
+          ],
           "group_labels": [
             "stone giant"
           ],
           "group_labels_plural": [
             "stone giants"
+          ],
+          "monster_ids": [
+            "monster-0001"
           ],
           "monster_name": "stone giant",
           "monster_name_plural": "stone giants",
@@ -4577,8 +4616,13 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -4858,8 +4902,12 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001"
+          ],
           "outcome": "departed",
           "visibility": "player"
         }
@@ -6641,6 +6689,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 6,
           "distance_feet": 60,
@@ -6648,11 +6697,22 @@
           "group_counts": [
             6
           ],
+          "group_intros": [
+            "Larger and nastier relatives of goblins. Dwell underground, but commonly seek prey above ground."
+          ],
           "group_labels": [
             "hobgoblin"
           ],
           "group_labels_plural": [
             "hobgoblins"
+          ],
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004",
+            "monster-0005",
+            "monster-0006"
           ],
           "monster_name": "hobgoblin",
           "monster_name_plural": "hobgoblins",
@@ -6661,8 +6721,18 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004",
+            "monster-0005",
+            "monster-0006"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -8382,8 +8452,17 @@
           "xp": 15
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004",
+            "monster-0005",
+            "monster-0006"
+          ],
           "outcome": "victory",
           "visibility": "player"
         }
@@ -9729,6 +9808,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 1,
           "distance_feet": 5,
@@ -9736,11 +9816,17 @@
           "group_counts": [
             1
           ],
+          "group_intros": [
+            "10’ long, serpentine lizards. Unintelligent, but highly magical. Dwell in caverns and twisted brambles."
+          ],
           "group_labels": [
             "basilisk"
           ],
           "group_labels_plural": [
             "basilisks"
+          ],
+          "monster_ids": [
+            "monster-0001"
           ],
           "monster_name": "basilisk",
           "monster_name_plural": "basilisks",
@@ -9749,8 +9835,13 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -10278,8 +10369,12 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001"
+          ],
           "outcome": "departed",
           "visibility": "player"
         }
@@ -11556,6 +11651,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 2,
           "distance_feet": 5,
@@ -11563,11 +11659,18 @@
           "group_counts": [
             2
           ],
+          "group_intros": [
+            "5’ long snakes with grey/green scales."
+          ],
           "group_labels": [
             "pit viper"
           ],
           "group_labels_plural": [
             "pit vipers"
+          ],
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002"
           ],
           "monster_name": "pit viper",
           "monster_name_plural": "pit vipers",
@@ -11576,8 +11679,14 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -12311,8 +12420,15 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004"
+          ],
           "outcome": "departed",
           "visibility": "player"
         }
@@ -14059,6 +14175,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 6,
           "distance_feet": 20,
@@ -14066,11 +14183,22 @@
           "group_counts": [
             6
           ],
+          "group_intros": [
+            "1’ tall, winged humanoids, related to pixies and elves. They are shy, but driven by curiosity and their odd sense of humour."
+          ],
           "group_labels": [
             "sprite"
           ],
           "group_labels_plural": [
             "sprites"
+          ],
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004",
+            "monster-0005",
+            "monster-0006"
           ],
           "monster_name": "sprite",
           "monster_name_plural": "sprites",
@@ -14079,8 +14207,18 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004",
+            "monster-0005",
+            "monster-0006"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -15373,8 +15511,17 @@
           "xp": 6
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004",
+            "monster-0005",
+            "monster-0006"
+          ],
           "outcome": "victory",
           "visibility": "player"
         }

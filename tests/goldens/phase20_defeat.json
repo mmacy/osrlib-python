@@ -339,6 +339,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 2,
           "distance_feet": 20,
@@ -346,11 +347,18 @@
           "group_counts": [
             2
           ],
+          "group_intros": [
+            "Frightful humanoids, 8–10’ tall, dressed in animal hides. Often dwell in caves."
+          ],
           "group_labels": [
             "ogre"
           ],
           "group_labels_plural": [
             "ogres"
+          ],
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002"
           ],
           "monster_name": "ogre",
           "monster_name_plural": "ogres",
@@ -359,8 +367,14 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },

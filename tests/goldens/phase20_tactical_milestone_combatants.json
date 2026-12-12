@@ -1268,6 +1268,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 6,
           "distance_feet": 30,
@@ -1275,11 +1276,22 @@
           "group_counts": [
             6
           ],
+          "group_intros": [
+            "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground."
+          ],
           "group_labels": [
             "goblin"
           ],
           "group_labels_plural": [
             "goblins"
+          ],
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004",
+            "monster-0005",
+            "monster-0006"
           ],
           "monster_name": "goblin",
           "monster_name_plural": "goblins",
@@ -1288,8 +1300,18 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004",
+            "monster-0005",
+            "monster-0006"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -4551,8 +4573,20 @@
           "xp": 5
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004",
+            "monster-0005",
+            "monster-0006",
+            "monster-0007",
+            "monster-0008",
+            "monster-0009"
+          ],
           "outcome": "escaped",
           "visibility": "player"
         },
@@ -5721,6 +5755,7 @@
           "y": 0
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 6,
           "distance_feet": 30,
@@ -5728,11 +5763,22 @@
           "group_counts": [
             6
           ],
+          "group_intros": [
+            "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground."
+          ],
           "group_labels": [
             "goblin"
           ],
           "group_labels_plural": [
             "goblins"
+          ],
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004",
+            "monster-0005",
+            "monster-0006"
           ],
           "monster_name": "goblin",
           "monster_name_plural": "goblins",
@@ -5741,8 +5787,18 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004",
+            "monster-0005",
+            "monster-0006"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -8857,8 +8913,20 @@
           "xp": 0
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004",
+            "monster-0005",
+            "monster-0006",
+            "monster-0007",
+            "monster-0008",
+            "monster-0009"
+          ],
           "outcome": "escaped",
           "visibility": "player"
         },

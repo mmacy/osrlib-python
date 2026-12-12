@@ -783,6 +783,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 16,
           "distance_feet": 30,
@@ -790,11 +791,32 @@
           "group_counts": [
             16
           ],
+          "group_intros": [
+            "Skeletal remains of humanoids, reanimated as guardians by powerful magic-users or clerics. Often encountered in cemeteries, crypts, or other forlorn places."
+          ],
           "group_labels": [
             "skeleton"
           ],
           "group_labels_plural": [
             "skeletons"
+          ],
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004",
+            "monster-0005",
+            "monster-0006",
+            "monster-0007",
+            "monster-0008",
+            "monster-0009",
+            "monster-0010",
+            "monster-0011",
+            "monster-0012",
+            "monster-0013",
+            "monster-0014",
+            "monster-0015",
+            "monster-0016"
           ],
           "monster_name": "skeleton",
           "monster_name_plural": "skeletons",
@@ -803,8 +825,28 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004",
+            "monster-0005",
+            "monster-0006",
+            "monster-0007",
+            "monster-0008",
+            "monster-0009",
+            "monster-0010",
+            "monster-0011",
+            "monster-0012",
+            "monster-0013",
+            "monster-0014",
+            "monster-0015",
+            "monster-0016"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -2911,8 +2953,27 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0013",
+            "monster-0014",
+            "monster-0015",
+            "monster-0016",
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004",
+            "monster-0005",
+            "monster-0006",
+            "monster-0007",
+            "monster-0008",
+            "monster-0009",
+            "monster-0010",
+            "monster-0011",
+            "monster-0012"
+          ],
           "outcome": "victory",
           "visibility": "player"
         }

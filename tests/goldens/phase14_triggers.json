@@ -227,6 +227,7 @@
       "visibility": "referee"
     },
     {
+      "area_ref": "keep:1:guardroom",
       "code": "encounter.started",
       "count": 2,
       "distance_feet": 10,
@@ -234,11 +235,18 @@
       "group_counts": [
         2
       ],
+      "group_intros": [
+        "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground."
+      ],
       "group_labels": [
         "goblin"
       ],
       "group_labels_plural": [
         "goblins"
+      ],
+      "monster_ids": [
+        "monster-0001",
+        "monster-0002"
       ],
       "monster_name": "goblin",
       "monster_name_plural": "goblins",
@@ -256,8 +264,14 @@
       "visibility": "referee"
     },
     {
+      "area_ref": "keep:1:guardroom",
+      "cause": "opened",
       "code": "encounter.stance.changed",
       "event_type": "stance_changed",
+      "monster_ids": [
+        "monster-0001",
+        "monster-0002"
+      ],
       "stance": "uncertain",
       "visibility": "player"
     },

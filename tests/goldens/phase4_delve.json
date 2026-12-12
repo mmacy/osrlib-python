@@ -2232,6 +2232,7 @@
       "visibility": "referee"
     },
     {
+      "area_ref": "halls:1:guard_room",
       "code": "encounter.started",
       "count": 6,
       "distance_feet": 10,
@@ -2239,11 +2240,22 @@
       "group_counts": [
         6
       ],
+      "group_intros": [
+        "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground."
+      ],
       "group_labels": [
         "goblin"
       ],
       "group_labels_plural": [
         "goblins"
+      ],
+      "monster_ids": [
+        "monster-0001",
+        "monster-0002",
+        "monster-0003",
+        "monster-0004",
+        "monster-0005",
+        "monster-0006"
       ],
       "monster_name": "goblin",
       "monster_name_plural": "goblins",
@@ -2261,8 +2273,18 @@
       "visibility": "referee"
     },
     {
+      "area_ref": "halls:1:guard_room",
+      "cause": "opened",
       "code": "encounter.stance.changed",
       "event_type": "stance_changed",
+      "monster_ids": [
+        "monster-0001",
+        "monster-0002",
+        "monster-0003",
+        "monster-0004",
+        "monster-0005",
+        "monster-0006"
+      ],
       "stance": "uncertain",
       "visibility": "player"
     },
@@ -3089,8 +3111,17 @@
       "visibility": "player"
     },
     {
+      "area_ref": "halls:1:guard_room",
       "code": "encounter.ended",
       "event_type": "encounter_ended",
+      "monster_ids": [
+        "monster-0001",
+        "monster-0002",
+        "monster-0003",
+        "monster-0004",
+        "monster-0005",
+        "monster-0006"
+      ],
       "outcome": "victory",
       "visibility": "player"
     },
@@ -3265,6 +3296,7 @@
       "visibility": "referee"
     },
     {
+      "area_ref": null,
       "code": "encounter.started",
       "count": 8,
       "distance_feet": 10,
@@ -3272,11 +3304,24 @@
       "group_counts": [
         8
       ],
+      "group_intros": [
+        "1st level fighters who live by trading in borderland areas."
+      ],
       "group_labels": [
         "trader"
       ],
       "group_labels_plural": [
         "traders"
+      ],
+      "monster_ids": [
+        "monster-0007",
+        "monster-0008",
+        "monster-0009",
+        "monster-0010",
+        "monster-0011",
+        "monster-0012",
+        "monster-0013",
+        "monster-0014"
       ],
       "monster_name": "trader",
       "monster_name_plural": "traders",
@@ -3294,8 +3339,20 @@
       "visibility": "referee"
     },
     {
+      "area_ref": null,
+      "cause": "opened",
       "code": "encounter.stance.changed",
       "event_type": "stance_changed",
+      "monster_ids": [
+        "monster-0007",
+        "monster-0008",
+        "monster-0009",
+        "monster-0010",
+        "monster-0011",
+        "monster-0012",
+        "monster-0013",
+        "monster-0014"
+      ],
       "stance": "uncertain",
       "visibility": "player"
     },
@@ -4252,8 +4309,19 @@
       "visibility": "player"
     },
     {
+      "area_ref": null,
       "code": "encounter.ended",
       "event_type": "encounter_ended",
+      "monster_ids": [
+        "monster-0007",
+        "monster-0008",
+        "monster-0009",
+        "monster-0010",
+        "monster-0011",
+        "monster-0012",
+        "monster-0013",
+        "monster-0014"
+      ],
       "outcome": "victory",
       "visibility": "player"
     },
@@ -4401,6 +4469,7 @@
       "visibility": "referee"
     },
     {
+      "area_ref": "halls:2:crypt",
       "code": "encounter.started",
       "count": 4,
       "distance_feet": 10,
@@ -4408,11 +4477,20 @@
       "group_counts": [
         4
       ],
+      "group_intros": [
+        "Skeletal remains of humanoids, reanimated as guardians by powerful magic-users or clerics. Often encountered in cemeteries, crypts, or other forlorn places."
+      ],
       "group_labels": [
         "skeleton"
       ],
       "group_labels_plural": [
         "skeletons"
+      ],
+      "monster_ids": [
+        "monster-0015",
+        "monster-0016",
+        "monster-0017",
+        "monster-0018"
       ],
       "monster_name": "skeleton",
       "monster_name_plural": "skeletons",
@@ -4421,8 +4499,16 @@
       "visibility": "player"
     },
     {
+      "area_ref": "halls:2:crypt",
+      "cause": "opened",
       "code": "encounter.stance.changed",
       "event_type": "stance_changed",
+      "monster_ids": [
+        "monster-0015",
+        "monster-0016",
+        "monster-0017",
+        "monster-0018"
+      ],
       "stance": "hostile",
       "visibility": "player"
     },
@@ -5658,8 +5744,15 @@
       "visibility": "referee"
     },
     {
+      "area_ref": "halls:2:crypt",
       "code": "encounter.ended",
       "event_type": "encounter_ended",
+      "monster_ids": [
+        "monster-0015",
+        "monster-0016",
+        "monster-0017",
+        "monster-0018"
+      ],
       "outcome": "victory",
       "visibility": "player"
     },
@@ -5763,6 +5856,7 @@
       "visibility": "referee"
     },
     {
+      "area_ref": "halls:2:kennel_a",
       "code": "encounter.started",
       "count": 3,
       "distance_feet": 10,
@@ -5770,11 +5864,19 @@
       "group_counts": [
         3
       ],
+      "group_intros": [
+        "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground."
+      ],
       "group_labels": [
         "goblin"
       ],
       "group_labels_plural": [
         "goblins"
+      ],
+      "monster_ids": [
+        "monster-0019",
+        "monster-0020",
+        "monster-0021"
       ],
       "monster_name": "goblin",
       "monster_name_plural": "goblins",
@@ -5783,8 +5885,15 @@
       "visibility": "player"
     },
     {
+      "area_ref": "halls:2:kennel_a",
+      "cause": "opened",
       "code": "encounter.stance.changed",
       "event_type": "stance_changed",
+      "monster_ids": [
+        "monster-0019",
+        "monster-0020",
+        "monster-0021"
+      ],
       "stance": "hostile",
       "visibility": "player"
     },
@@ -5853,8 +5962,14 @@
       "visibility": "player"
     },
     {
+      "area_ref": "halls:2:kennel_a",
       "code": "encounter.ended",
       "event_type": "encounter_ended",
+      "monster_ids": [
+        "monster-0019",
+        "monster-0020",
+        "monster-0021"
+      ],
       "outcome": "escaped",
       "visibility": "player"
     },
@@ -5965,6 +6080,7 @@
       "visibility": "referee"
     },
     {
+      "area_ref": "halls:2:kennel_b",
       "code": "encounter.started",
       "count": 3,
       "distance_feet": 10,
@@ -5972,11 +6088,19 @@
       "group_counts": [
         3
       ],
+      "group_intros": [
+        "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground."
+      ],
       "group_labels": [
         "goblin"
       ],
       "group_labels_plural": [
         "goblins"
+      ],
+      "monster_ids": [
+        "monster-0022",
+        "monster-0023",
+        "monster-0024"
       ],
       "monster_name": "goblin",
       "monster_name_plural": "goblins",
@@ -5985,8 +6109,15 @@
       "visibility": "player"
     },
     {
+      "area_ref": "halls:2:kennel_b",
+      "cause": "opened",
       "code": "encounter.stance.changed",
       "event_type": "stance_changed",
+      "monster_ids": [
+        "monster-0022",
+        "monster-0023",
+        "monster-0024"
+      ],
       "stance": "hostile",
       "visibility": "player"
     },
@@ -6311,8 +6442,14 @@
       "visibility": "player"
     },
     {
+      "area_ref": "halls:2:kennel_b",
       "code": "encounter.ended",
       "event_type": "encounter_ended",
+      "monster_ids": [
+        "monster-0022",
+        "monster-0023",
+        "monster-0024"
+      ],
       "outcome": "escaped",
       "visibility": "player"
     },

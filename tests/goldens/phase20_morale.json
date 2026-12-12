@@ -583,6 +583,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 8,
           "distance_feet": 30,
@@ -590,11 +591,24 @@
           "group_counts": [
             8
           ],
+          "group_intros": [
+            "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground."
+          ],
           "group_labels": [
             "goblin"
           ],
           "group_labels_plural": [
             "goblins"
+          ],
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004",
+            "monster-0005",
+            "monster-0006",
+            "monster-0007",
+            "monster-0008"
           ],
           "monster_name": "goblin",
           "monster_name_plural": "goblins",
@@ -603,8 +617,20 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004",
+            "monster-0005",
+            "monster-0006",
+            "monster-0007",
+            "monster-0008"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -1862,8 +1888,19 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0006",
+            "monster-0007",
+            "monster-0008",
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004",
+            "monster-0005"
+          ],
           "outcome": "victory",
           "visibility": "player"
         }
@@ -3282,6 +3319,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 4,
           "distance_feet": 5,
@@ -3289,11 +3327,20 @@
           "group_counts": [
             4
           ],
+          "group_intros": [
+            "Larger and nastier relatives of goblins. Dwell underground, but commonly seek prey above ground."
+          ],
           "group_labels": [
             "hobgoblin"
           ],
           "group_labels_plural": [
             "hobgoblins"
+          ],
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004"
           ],
           "monster_name": "hobgoblin",
           "monster_name_plural": "hobgoblins",
@@ -3302,8 +3349,16 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -4379,8 +4434,15 @@
           "xp": 15
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004"
+          ],
           "outcome": "victory",
           "visibility": "player"
         }
@@ -5665,6 +5727,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 3,
           "distance_feet": 40,
@@ -5672,11 +5735,19 @@
           "group_counts": [
             3
           ],
+          "group_intros": [
+            "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground."
+          ],
           "group_labels": [
             "goblin"
           ],
           "group_labels_plural": [
             "goblins"
+          ],
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003"
           ],
           "monster_name": "goblin",
           "monster_name_plural": "goblins",
@@ -5685,8 +5756,15 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -6492,8 +6570,17 @@
           "xp": 5
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004",
+            "monster-0005",
+            "monster-0006"
+          ],
           "outcome": "victory",
           "visibility": "player"
         }
@@ -7915,6 +8002,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 2,
           "distance_feet": 5,
@@ -7922,11 +8010,18 @@
           "group_counts": [
             2
           ],
+          "group_intros": [
+            "Intelligent, wicked, 8’ tall humanoids with emaciated, rubbery bodies. Consume the flesh of other humanoids. Dwell underground, in barren wilderness, and in the ruined homes of former victims."
+          ],
           "group_labels": [
             "troll"
           ],
           "group_labels_plural": [
             "trolls"
+          ],
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002"
           ],
           "monster_name": "troll",
           "monster_name_plural": "trolls",
@@ -7935,8 +8030,14 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -9318,8 +9419,13 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002"
+          ],
           "outcome": "victory",
           "visibility": "player"
         }

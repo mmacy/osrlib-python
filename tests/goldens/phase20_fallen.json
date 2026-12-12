@@ -1549,6 +1549,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 3,
           "distance_feet": 5,
@@ -1556,11 +1557,19 @@
           "group_counts": [
             3
           ],
+          "group_intros": [
+            "Giant (6’ long), omnivorous, black ants."
+          ],
           "group_labels": [
             "driver ant"
           ],
           "group_labels_plural": [
             "driver ants"
+          ],
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003"
           ],
           "monster_name": "driver ant",
           "monster_name_plural": "driver ants",
@@ -1569,8 +1578,15 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -3802,8 +3818,14 @@
           "xp": 125
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003"
+          ],
           "outcome": "departed",
           "visibility": "player"
         }
@@ -5821,6 +5843,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 2,
           "distance_feet": 5,
@@ -5828,11 +5851,18 @@
           "group_counts": [
             2
           ],
+          "group_intros": [
+            "Intelligent, wicked, 8’ tall humanoids with emaciated, rubbery bodies. Consume the flesh of other humanoids. Dwell underground, in barren wilderness, and in the ruined homes of former victims."
+          ],
           "group_labels": [
             "troll"
           ],
           "group_labels_plural": [
             "trolls"
+          ],
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002"
           ],
           "monster_name": "troll",
           "monster_name_plural": "trolls",
@@ -5841,8 +5871,14 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -8708,8 +8744,13 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002"
+          ],
           "outcome": "departed",
           "visibility": "player"
         }
@@ -10828,6 +10869,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 6,
           "distance_feet": 60,
@@ -10835,11 +10877,22 @@
           "group_counts": [
             6
           ],
+          "group_intros": [
+            ""
+          ],
           "group_labels": [
             "adventurer"
           ],
           "group_labels_plural": [
             "adventurers"
+          ],
+          "monster_ids": [
+            "npc-0001",
+            "npc-0002",
+            "npc-0003",
+            "npc-0004",
+            "npc-0005",
+            "npc-0006"
           ],
           "monster_name": "adventurer",
           "monster_name_plural": "adventurers",
@@ -10857,8 +10910,18 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "npc-0001",
+            "npc-0002",
+            "npc-0003",
+            "npc-0004",
+            "npc-0005",
+            "npc-0006"
+          ],
           "stance": "uncertain",
           "visibility": "player"
         },
@@ -12267,8 +12330,17 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "npc-0001",
+            "npc-0002",
+            "npc-0003",
+            "npc-0004",
+            "npc-0005",
+            "npc-0006"
+          ],
           "outcome": "departed",
           "visibility": "player"
         }
@@ -13497,6 +13569,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 1,
           "distance_feet": 60,
@@ -13504,11 +13577,17 @@
           "group_counts": [
             1
           ],
+          "group_intros": [
+            "Greatly feared undead monsters that live by drinking the blood of mortals. Dwell in ruins, tombs, and deserted locales."
+          ],
           "group_labels": [
             "vampire"
           ],
           "group_labels_plural": [
             "vampires"
+          ],
+          "monster_ids": [
+            "monster-0001"
           ],
           "monster_name": "vampire",
           "monster_name_plural": "vampires",
@@ -13517,8 +13596,13 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -13710,8 +13794,12 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001"
+          ],
           "outcome": "victory",
           "visibility": "player"
         },

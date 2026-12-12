@@ -423,6 +423,7 @@
           "visibility": "referee"
         },
         {
+          "area_ref": null,
           "code": "encounter.started",
           "count": 4,
           "distance_feet": 25,
@@ -430,11 +431,20 @@
           "group_counts": [
             4
           ],
+          "group_intros": [
+            "Larger and nastier relatives of goblins. Dwell underground, but commonly seek prey above ground."
+          ],
           "group_labels": [
             "hobgoblin"
           ],
           "group_labels_plural": [
             "hobgoblins"
+          ],
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004"
           ],
           "monster_name": "hobgoblin",
           "monster_name_plural": "hobgoblins",
@@ -443,8 +453,16 @@
           "visibility": "player"
         },
         {
+          "area_ref": null,
+          "cause": "opened",
           "code": "encounter.stance.changed",
           "event_type": "stance_changed",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004"
+          ],
           "stance": "hostile",
           "visibility": "player"
         },
@@ -1245,8 +1263,15 @@
           "xp": 15
         },
         {
+          "area_ref": null,
           "code": "encounter.ended",
           "event_type": "encounter_ended",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+            "monster-0004"
+          ],
           "outcome": "victory",
           "visibility": "player"
         }
