@@ -1,46 +1,44 @@
 """Grid geometry for tactical combat: movement, distance, line of sight, facing, and areas of effect.
 
-A tactical battle is fought on a map of 5-foot squares, in the style of SSI's Gold Box games. An abstract battle,
-which [`osrlib.crawl.battle`][osrlib.crawl.battle] runs, has no map. This module is the geometry of the tactical map. It
-has no game session, no creatures, and no random numbers: every function takes the map and some squares, and returns the
-same answer every time. Use it to show a player where a combatant can move, whether an archer sees its target, or which
-squares a *fire ball* fills, and to check a move or an attack before your game applies it.
+Tactical combat runs on a grid of 5-foot squares in the style of SSI's Gold Box games, whereas abstract combat
+([`osrlib.crawl.battle`][osrlib.crawl.battle]) tracks party ranks and group distances without a map, in the style of
+*The Bard's Tale* and *Wizardry*. This module provides pure, deterministic geometry functions with no session state,
+creatures, or RNG streams. Call it directly in combat simulators, map editors, or custom front ends to calculate
+reachable squares, check sight lines, or compute area templates. In a running
+[`GameSession`][osrlib.crawl.session.GameSession], use [`osrlib.crawl.tactical`][osrlib.crawl.tactical] instead to
+derive battlefields from dungeon levels and preview session-legal moves and actions.
 
-The map is a [`Battlefield`][osrlib.core.tactical.Battlefield]: a rectangle of squares, some squares blocked outright,
-and thin walls along some edges between squares. A square is a [`Square`][osrlib.core.tactical.Square], an `(x, y)`
-pair with `x` growing east and `y` growing south, as a dungeon level's cells are. A map's squares are numbered from its
-[`origin`][osrlib.core.tactical.Battlefield.origin], its northwest square, which is `(0, 0)` unless you set it. Two
-squares by two make one of a dungeon level's 10-foot cells, and a map built from a level is numbered on the level, two
-squares to a cell.
+A [`Battlefield`][osrlib.core.tactical.Battlefield] is a rectangle of 5-foot squares (`SQUARE_FEET = 5`) with blocked
+squares, thin wall edges, and exit edges. Each [`Square`][osrlib.core.tactical.Square] is an `(x, y)` coordinate pair
+with `x` increasing east and `y` increasing south from [`Battlefield.origin`][osrlib.core.tactical.Battlefield.origin]
+(`(0, 0)` by default). A 10-foot dungeon cell maps to a `2x2` block of squares.
 
-The functions, in the order a battle round uses them:
+Functions in round-execution order:
 
-- [`movement_points`][osrlib.core.tactical.movement_points] turns a combatant's encounter movement rate into points to
-  spend. A straight step costs [`STRAIGHT_STEP_COST`][osrlib.core.tactical.STRAIGHT_STEP_COST] points and a diagonal
-  step [`DIAGONAL_STEP_COST`][osrlib.core.tactical.DIAGONAL_STEP_COST].
-- [`reachable`][osrlib.core.tactical.reachable] lists every square a combatant can end its move in, with the cost.
-  [`nearest`][osrlib.core.tactical.nearest] finds the cheapest of some squares to reach,
-  [`shortest_path`][osrlib.core.tactical.shortest_path] finds the cheapest route to one square, and
-  [`check_path`][osrlib.core.tactical.check_path] and [`check_step`][osrlib.core.tactical.check_step] say why a route
-  or a step isn't allowed.
-- [`adjacent`][osrlib.core.tactical.adjacent] returns whether two squares are within 5 feet for a melee attack, and
-  [`distance_feet`][osrlib.core.tactical.distance_feet] measures the range of a missile or a spell.
-- [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight] returns whether one square sees another past the walls,
-  [`sight_line`][osrlib.core.tactical.sight_line] lists the squares that line of sight crosses, and
-  [`visible_squares`][osrlib.core.tactical.visible_squares] lists every square one square sees.
-- [`facing_toward`][osrlib.core.tactical.facing_toward] turns a combatant toward a square, and
-  [`in_rear_arc`][osrlib.core.tactical.in_rear_arc] returns whether an attacker stands behind its target.
-- [`area_squares`][osrlib.core.tactical.area_squares] lists the squares that a spell's, a breath weapon's, or a magic
-  item's area covers, from the shape and dimensions in the catalog.
+- [`edge_key`][osrlib.core.tactical.edge_key]: format a canonical `"x,y:north"` or `"x,y:west"` key for `walls` and
+  `exits`, and [`exits_from`][osrlib.core.tactical.exits_from] to list exit keys touching a square.
+- [`movement_points`][osrlib.core.tactical.movement_points]: convert an encounter movement rate in feet into a round's
+  point budget ([`STRAIGHT_STEP_COST`][osrlib.core.tactical.STRAIGHT_STEP_COST] = 2,
+  [`DIAGONAL_STEP_COST`][osrlib.core.tactical.DIAGONAL_STEP_COST] = 3).
+- [`reachable`][osrlib.core.tactical.reachable], [`nearest`][osrlib.core.tactical.nearest], and
+  [`shortest_path`][osrlib.core.tactical.shortest_path]: find reachable destinations, lowest-cost goal squares, and
+  deterministic routes; [`check_step`][osrlib.core.tactical.check_step] and
+  [`check_path`][osrlib.core.tactical.check_path] return [`MoveProblem`][osrlib.core.tactical.MoveProblem] and
+  [`PathCheck`][osrlib.core.tactical.PathCheck] diagnostics for illegal moves.
+- [`adjacent`][osrlib.core.tactical.adjacent], [`distance_points`][osrlib.core.tactical.distance_points], and
+  [`distance_feet`][osrlib.core.tactical.distance_feet]: test 5-foot melee reach and measure straight-line range.
+- [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight], [`sight_line`][osrlib.core.tactical.sight_line], and
+  [`visible_squares`][osrlib.core.tactical.visible_squares]: test visibility between squares, trace sight rays, and
+  list visible squares.
+- [`facing_toward`][osrlib.core.tactical.facing_toward] and [`in_rear_arc`][osrlib.core.tactical.in_rear_arc]: compute
+  eight-way [`Facing`][osrlib.core.tactical.Facing] bearings and test rear-arc flanking.
+- [`area_squares`][osrlib.core.tactical.area_squares]: compute squares covered by an
+  [`AreaShape`][osrlib.core.tactical.AreaShape] spell, item, or breath template.
 
-The movement functions know nothing about sides or creatures. You pass the squares that matter to the mover as plain
-collections: `blocking` for the squares it can't enter, such as its enemies' squares, `pass_through` for the squares it
-can cross but not stop in, such as its allies' squares, and `stopping` for the squares where its move ends as it
-enters them, such as the squares next to an enemy.
-
-Each function checks its arguments first and raises `ValueError` for one it can't use, such as a square off the map, so
-it never returns an answer built on a bad argument. Where the order of a result could reach an event or a save, the
-result is a tuple in a documented order, never a set.
+Movement functions accept plain coordinate collections instead of creature objects: `blocking` for impassable squares
+(such as enemies), `pass_through` for squares a mover can cross without ending on (such as allies), and `stopping` for
+squares that end movement upon entry (such as squares adjacent to able enemies). Every function validates its inputs
+up front and raises `ValueError` on invalid arguments, returning ordered tuples rather than sets.
 
 Typical usage:
 
@@ -104,54 +102,51 @@ __all__ = [
 ]
 
 SQUARE_FEET = 5
-"""The side of one square of a [`Battlefield`][osrlib.core.tactical.Battlefield], in feet.
+"""Side length in feet of one [`Battlefield`][osrlib.core.tactical.Battlefield] square.
 
-Two squares by two make one 10-foot cell of a dungeon level. A melee attack reaches the squares next to the attacker,
-as [`adjacent`][osrlib.core.tactical.adjacent] describes.
+A `2x2` block of squares corresponds to one 10-foot dungeon cell. Melee reach covers adjacent squares as tested by
+[`adjacent`][osrlib.core.tactical.adjacent].
 """
 
 STRAIGHT_STEP_COST = 2
-"""The movement points a step north, east, south, or west costs: one square, 5 feet.
+"""Movement-point cost of a cardinal step (`NORTH`, `EAST`, `SOUTH`, or `WEST`): one 5-foot square.
 
-A combatant's points for a round come from [`movement_points`][osrlib.core.tactical.movement_points], and a combatant
-with any movement rate at all has at least this many.
+Compare step totals against the round budget from [`movement_points`][osrlib.core.tactical.movement_points]. Any
+combatant with a positive movement rate receives at least this many points per round.
 """
 
 DIAGONAL_STEP_COST = 3
-"""The movement points a diagonal step costs.
+"""Movement-point cost of a diagonal step (`NORTHEAST`, `SOUTHEAST`, `SOUTHWEST`, or `NORTHWEST`).
 
-A diagonal step crosses about 7 feet, so it costs half as much again as a straight step. Two diagonal steps cost 6
-points, and a straight step and a diagonal step 5. [`distance_points`][osrlib.core.tactical.distance_points] measures
-range with the same two costs.
+Approximates the ~7-foot diagonal at 1.5x a cardinal step: two diagonal steps cost 6 points (15 feet), and one cardinal
+plus one diagonal step costs 5 points. [`distance_points`][osrlib.core.tactical.distance_points] uses the same ratio.
 """
 
 MAX_BATTLEFIELD_SIDE = 128
-"""The most squares a [`Battlefield`][osrlib.core.tactical.Battlefield] can have along each side: 640 feet.
+"""Maximum width or height of a [`Battlefield`][osrlib.core.tactical.Battlefield] in squares (640 feet, or 64 dungeon
+cells).
 
-The cap bounds the work of every function in the module. A battlefield can fit a whole dungeon level of up to 64
-cells a side.
+Caps grid pathfinding, visibility, and area calculations across this module.
 """
 
 Square = tuple[int, int]
-"""A square on a [`Battlefield`][osrlib.core.tactical.Battlefield]: `(x, y)`.
+"""Coordinates `(x, y)` of a square on a [`Battlefield`][osrlib.core.tactical.Battlefield].
 
-`x` increases to the east and `y` increases to the south, as on a dungeon level. Write a square as a plain tuple, like
-`(3, 0)`. A function also accepts a two-item list, as JSON gives it, and returns tuples. A battlefield's northwest
-square is its [`origin`][osrlib.core.tactical.Battlefield.origin], `(0, 0)` unless you set it, and a square whose `x`
-is from `origin[0]` to `origin[0] + width - 1` and whose `y` is from `origin[1]` to `origin[1] + height - 1` is in
-bounds. Call [`Battlefield.in_bounds`][osrlib.core.tactical.Battlefield.in_bounds] to check one.
+`x` increases east and `y` increases south from [`Battlefield.origin`][osrlib.core.tactical.Battlefield.origin]
+(`(0, 0)` by default). Functions in this module accept either a two-element `tuple` (such as `(3, 0)`) or a two-element
+`list` (such as decoded JSON) and always return tuples. Call
+[`Battlefield.in_bounds`][osrlib.core.tactical.Battlefield.in_bounds] to test whether a coordinate pair lies on a map.
 """
 
 
 class Facing(_StrEnum):
-    """The eight compass directions a combatant faces and steps in, clockwise from north.
+    """Eight compass directions for combatant orientation and single-square steps, ordered clockwise from north.
 
-    Iterating the enum gives the directions in that order: `NORTH`, `NORTHEAST`, `EAST`, `SOUTHEAST`, `SOUTH`,
-    `SOUTHWEST`, `WEST`, and `NORTHWEST`. The functions of this module use the order to break ties, so the same call
-    always gives the same answer. The values are lowercase strings, like `"northeast"`, and they're what a save or an
-    event shows.
+    Iterating `Facing` yields `NORTH`, `NORTHEAST`, `EAST`, `SOUTHEAST`, `SOUTH`, `SOUTHWEST`, `WEST`, and `NORTHWEST`.
+    Pathfinding functions break equal-cost ties in this clockwise order so routes stay deterministic. Serialized saves
+    and events use the lowercase string values (such as `"northeast"`).
 
-    The four straight directions also name the sides of a square, for
+    The four cardinal members (`NORTH`, `EAST`, `SOUTH`, `WEST`) also identify square sides in
     [`edge_key`][osrlib.core.tactical.edge_key].
 
     Examples:
@@ -168,53 +163,57 @@ class Facing(_StrEnum):
     """
 
     NORTH = "north"
-    """Decreasing `y`: toward the top of the map."""
+    """Decreasing `y` (upward on the grid)."""
     NORTHEAST = "northeast"
     """Increasing `x` and decreasing `y`."""
     EAST = "east"
-    """Increasing `x`: toward the right of the map."""
+    """Increasing `x` (rightward on the grid)."""
     SOUTHEAST = "southeast"
     """Increasing `x` and increasing `y`."""
     SOUTH = "south"
-    """Increasing `y`: toward the bottom of the map."""
+    """Increasing `y` (downward on the grid)."""
     SOUTHWEST = "southwest"
     """Decreasing `x` and increasing `y`."""
     WEST = "west"
-    """Decreasing `x`: toward the left of the map."""
+    """Decreasing `x` (leftward on the grid)."""
     NORTHWEST = "northwest"
     """Decreasing `x` and decreasing `y`."""
 
     @property
     def vector(self) -> tuple[int, int]:
-        """The `(dx, dy)` change in a square for one step this way, like `(0, -1)` for north or `(1, 1)` for southeast.
+        """Step offset `(dx, dy)` for one square in this direction.
 
-        Add it to a square to get the neighbouring square. Each part is -1, 0, or 1.
+        For example, `(0, -1)` for north or `(1, 1)` for southeast; each component is `-1`, `0`, or `1`.
         """
         return _VECTORS[self]
 
     @property
     def opposite(self) -> Facing:
-        """The reverse direction, like `SOUTH` for `NORTH` or `SOUTHWEST` for `NORTHEAST`."""
+        """Direction 180 degrees opposite, such as `SOUTH` for `NORTH` or `SOUTHWEST` for `NORTHEAST`."""
         return _CLOCKWISE[(_INDEX[self] + 4) % 8]
 
     @property
     def neighbours(self) -> tuple[Facing, Facing]:
-        """The two directions 45 degrees either side: first the one counter-clockwise, then the one clockwise.
+        """Adjacent directions 45 degrees counter-clockwise then clockwise.
 
-        `NORTH.neighbours` is `(NORTHWEST, NORTHEAST)`. A facing, its opposite, and their neighbours make the arcs that
-        [`in_rear_arc`][osrlib.core.tactical.in_rear_arc] reads.
+        For example, `NORTH.neighbours` is `(NORTHWEST, NORTHEAST)`. Used with `opposite` by
+        [`in_rear_arc`][osrlib.core.tactical.in_rear_arc] to define the three-sector rear arc.
         """
         index = _INDEX[self]
         return (_CLOCKWISE[(index - 1) % 8], _CLOCKWISE[(index + 1) % 8])
 
     @property
     def is_diagonal(self) -> bool:
-        """True for the four directions between the compass points, like `NORTHEAST`, which change both `x` and `y`."""
+        """Whether this direction steps diagonally (changing both `x` and `y`), such as `NORTHEAST`."""
         return _INDEX[self] % 2 == 1
 
     @property
     def step_cost(self) -> int:
-        """The movement points one step this way costs: `STRAIGHT_STEP_COST`, or `DIAGONAL_STEP_COST` for a diagonal."""
+        """Movement points required for one step in this direction.
+
+        Equals [`DIAGONAL_STEP_COST`][osrlib.core.tactical.DIAGONAL_STEP_COST] when `is_diagonal` is `True`, else
+        [`STRAIGHT_STEP_COST`][osrlib.core.tactical.STRAIGHT_STEP_COST].
+        """
         return DIAGONAL_STEP_COST if self.is_diagonal else STRAIGHT_STEP_COST
 
 
@@ -240,27 +239,27 @@ _EDGE_KEY = re.compile(r"(0|[1-9][0-9]*),(0|[1-9][0-9]*):(north|west)")
 
 
 def edge_key(square: Square, side: Facing) -> str:
-    """Return the key for the edge on `side` of `square`, for a battlefield's `walls` and `exits`.
+    """Return the canonical `"x,y:north"` or `"x,y:west"` edge key for `side` of `square`.
 
-    Every edge has exactly one key: a square and its `north` or `west` side. A square's south edge is the north edge
-    of the square below it, and its east edge is the west edge of the square to its right. So
-    `edge_key((0, 0), Facing.EAST)` and `edge_key((1, 0), Facing.WEST)` return the same string. The format is
-    `"{x},{y}:{side}"`, like `"1,0:west"`, as a dungeon level's edge keys are.
+    Pass the returned string into [`Battlefield.walls`][osrlib.core.tactical.Battlefield.walls],
+    [`Battlefield.exits`][osrlib.core.tactical.Battlefield.exits],
+    [`Battlefield.with_wall`][osrlib.core.tactical.Battlefield.with_wall], or
+    [`MoveCombatant.exit`][osrlib.crawl.commands.MoveCombatant.exit]. Every grid edge normalizes to a single key: a
+    square's south edge is the `north` edge of `(x, y + 1)`, and its east edge is the `west` edge of `(x + 1, y)`, so
+    `edge_key((0, 0), Facing.EAST)` and `edge_key((1, 0), Facing.WEST)` both return `"1,0:west"`.
 
-    The east edge of the easternmost squares names a square one past the battlefield, like `"6,0:west"` on a
-    battlefield 6 squares wide, and so does the south edge of the southernmost squares. Those keys are the
-    battlefield's boundary.
+    Boundary edges on the east or south side of a map reference the coordinate one step past the map (for example,
+    `"6,0:west"` on the east boundary of a 6-square-wide map starting at `(0, 0)`).
 
     Args:
-        square: The square.
-        side: Which of the square's four sides: `NORTH`, `EAST`, `SOUTH`, or `WEST`.
+        square: Non-negative `(x, y)` coordinate pair.
+        side: Cardinal side of `square` (`Facing.NORTH`, `EAST`, `SOUTH`, or `WEST`).
 
     Returns:
-        The edge's key. It isn't checked against any battlefield.
+        Normalized edge key string, unchecked against any specific `Battlefield` bounds.
 
     Raises:
-        ValueError: If `square` isn't a pair of whole numbers, if either of its coordinates is negative, or if `side`
-            is a diagonal direction, which names a corner and not an edge.
+        ValueError: If `square` is not a pair of non-negative `int` coordinates, or `side` is diagonal.
 
     Examples:
         ```python
@@ -314,37 +313,33 @@ def _edge_squares(edge: _Edge) -> tuple[Square, Square]:
 
 
 class Battlefield(_Model):
-    """The map of a tactical battle: a rectangle of 5-foot squares, its blocked squares, its walls, and its exits.
+    """Rectangular 5-foot square combat map with blocked squares, interior walls, and exit edges.
 
-    Between two squares that are on the map and not blocked, the way is open unless `walls` lists the edge between
-    them. That's the reverse of a dungeon level's [`LevelSpec`][osrlib.crawl.dungeon.LevelSpec], where every edge is
-    a wall until you open it, because a room on a 5-foot grid is mostly open floor. The map's boundary is always a
-    wall, so nothing moves off the map or sees past it. An exit is an edge a combatant leaves the battle by crossing,
-    like the open side of a room that a corridor joins, and the movement functions don't cross one. Call
-    [`exits_from`][osrlib.core.tactical.exits_from] to find the exits beside a square.
+    Construct one directly for standalone geometry calls or pass it to
+    [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] to supply a custom map for a session encounter. In dungeon
+    play without `SetBattlefield`, [`derive_field`][osrlib.crawl.tactical.derive_field] builds one automatically from
+    the dungeon level.
 
-    The model is frozen, and it round-trips through JSON, so a saved game can store it. To change the map in the
-    middle of a battle, such as when a door opens, make a changed copy with
+    Adjacent in-bounds, unblocked squares are open to movement and sight unless `walls` lists the edge between them
+    (unlike [`LevelSpec`][osrlib.crawl.dungeon.LevelSpec], where edges default to walls). Outer map boundaries always
+    block movement and sight unless crossed as an exit. Normal pathfinding never crosses `exits`; call
+    [`exits_from`][osrlib.core.tactical.exits_from] to list exit keys touching a square.
+
+    `Battlefield` is frozen and JSON-serializable. Use [`with_wall`][osrlib.core.tactical.Battlefield.with_wall],
     [`without_wall`][osrlib.core.tactical.Battlefield.without_wall],
-    [`with_wall`][osrlib.core.tactical.Battlefield.with_wall],
-    [`with_exit`][osrlib.core.tactical.Battlefield.with_exit], and
-    [`without_exit`][osrlib.core.tactical.Battlefield.without_exit], or with `model_copy(update=...)`, which validates
-    the copy as building the model does.
+    [`with_exit`][osrlib.core.tactical.Battlefield.with_exit],
+    [`without_exit`][osrlib.core.tactical.Battlefield.without_exit], or `model_copy(update=...)` to produce a validated
+    copy when terrain changes mid-battle (such as opening or closing a door).
 
-    The squares are numbered from `origin`, the map's northwest square, which is `(0, 0)` unless you set it. A map
-    built from a dungeon level sets it so that its squares are numbered on the level, two to a 10-foot cell, and every
-    function here works in those numbers as it does from `(0, 0)`.
+    Validation raises `pydantic.ValidationError` when:
 
-    Building one raises `pydantic.ValidationError` when:
-
-    - `width` or `height` is below 1 or above [`MAX_BATTLEFIELD_SIDE`][osrlib.core.tactical.MAX_BATTLEFIELD_SIDE].
-    - `origin` isn't a pair of whole numbers of 0 or more.
-    - A blocked square is off the map, or listed twice.
-    - A wall or an exit isn't an edge key in the spelling [`edge_key`][osrlib.core.tactical.edge_key] gives, isn't
-      an edge of the map, or is listed twice.
-    - A wall is on the boundary, which is already a wall.
-    - An exit is neither on the boundary nor a listed wall, or neither of its sides is a square a combatant can
-      stand on.
+    - `width` or `height` is outside `1..MAX_BATTLEFIELD_SIDE` (`128`).
+    - `origin` is not a pair of non-negative integers.
+    - `blocked` contains an out-of-bounds or duplicate square.
+    - `walls` or `exits` contains a non-canonical key (use [`edge_key`][osrlib.core.tactical.edge_key]), an off-map
+      edge, or a duplicate.
+    - `walls` lists an outer boundary edge (outer boundaries are already walls).
+    - An exit lies inside the map without a matching entry in `walls`, or has no unblocked in-bounds square beside it.
 
     Examples:
         ```python
@@ -365,38 +360,36 @@ class Battlefield(_Model):
     model_config = ConfigDict(frozen=True)
 
     width: Annotated[int, Field(strict=True, ge=1, le=MAX_BATTLEFIELD_SIDE)]
-    """How many squares the map has from west to east, from 1 to `MAX_BATTLEFIELD_SIDE`."""
+    """East-west span in 5-foot squares, from `1` to
+    [`MAX_BATTLEFIELD_SIDE`][osrlib.core.tactical.MAX_BATTLEFIELD_SIDE]."""
 
     height: Annotated[int, Field(strict=True, ge=1, le=MAX_BATTLEFIELD_SIDE)]
-    """How many squares the map has from north to south, from 1 to `MAX_BATTLEFIELD_SIDE`."""
+    """North-south span in 5-foot squares, from `1` to
+    [`MAX_BATTLEFIELD_SIDE`][osrlib.core.tactical.MAX_BATTLEFIELD_SIDE]."""
 
     origin: Square = (0, 0)
-    """The map's northwest square, where its numbering starts. The map's squares run from `origin` to
-    `(origin[0] + width - 1, origin[1] + height - 1)`. Neither coordinate is negative, so every square has an
-    [`edge_key`][osrlib.core.tactical.edge_key]."""
+    """Northwest square `(x, y)` where coordinate numbering starts (non-negative integers). In-bounds squares span
+    `origin[0]..origin[0] + width - 1` and `origin[1]..origin[1] + height - 1`."""
 
     blocked: tuple[Square, ...] = ()
-    """The squares nobody can stand in, move through, or see through, like a pillar or solid rock.
+    """Impassable, opaque squares (such as pillars or solid rock).
 
-    Each is on the map and listed once, and each coordinate is an `int`. A blocked square is a wall on all four sides,
-    and an area never covers one. The model stores them ordered by `y`, then by `x`, whatever order you give them in,
-    so two maps with the same squares are equal and dump the same JSON.
+    Each entry must be unique and in bounds. Stored sorted by `(y, x)` regardless of input order so equivalent maps
+    compare equal and serialize identically.
     """
 
     walls: tuple[str, ...] = ()
-    """The edges that block movement and sight, as keys from [`edge_key`][osrlib.core.tactical.edge_key].
+    """Interior edges that block movement and sight, formatted by [`edge_key`][osrlib.core.tactical.edge_key].
 
-    Each is an edge inside the map, listed once. The boundary is a wall without being listed. A closed door is a wall
-    until it opens. The model stores them ordered by the `y` in the key, then by its `x`, with `north` before `west`,
-    whatever order you give them in, so a door that opens and closes again leaves a map equal to the one before.
+    Outer map boundaries act as walls automatically and must not be listed here. Stored sorted by `(y, x)` with
+    `"north"` before `"west"` so opening and re-closing a door restores an identical `Battlefield`.
     """
 
     exits: tuple[str, ...] = ()
-    """The edges a combatant leaves the battle by crossing, as keys from [`edge_key`][osrlib.core.tactical.edge_key].
+    """Edges across which combatants can flee the battlefield, formatted by [`edge_key`][osrlib.core.tactical.edge_key].
 
-    Each is listed once, and is on the boundary or is one of `walls`, so no move inside the battle crosses it. At
-    least one of its two sides is a square on the map that isn't blocked, where a combatant stands to leave. The model
-    stores them in the same order as `walls`.
+    Each entry must lie on the map's outer boundary or also appear in `walls`, and must touch at least one unblocked
+    in-bounds square. Stored in the same canonical order as `walls`.
     """
 
     _cache: _GridCache = PrivateAttr(default_factory=lambda: _GridCache())
@@ -484,17 +477,17 @@ class Battlefield(_Model):
         return x in (west, west + self.width) if side == "west" else y in (north, north + self.height)
 
     def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Battlefield:
-        """Return a copy of the map, with the fields in `update` changed and validated as building the map does.
+        """Return a validated copy of the battlefield with the fields in `update` replaced.
 
         Args:
-            update: The fields to change, by name, with their new values. Leave it out for a copy with the same fields.
-            deep: Whether to copy the values of the fields too, as `copy.deepcopy` does.
+            update: Mapping of field names to replacement values, or `None` to copy without changes.
+            deep: If `True`, deep-copy field values via `copy.deepcopy`.
 
         Returns:
-            The copy. The map you copied doesn't change.
+            New `Battlefield` instance with fresh internal geometry caches; `self` is unchanged.
 
         Raises:
-            pydantic.ValidationError: If building a map with the copy's fields would raise it.
+            pydantic.ValidationError: If the updated fields violate `Battlefield` invariants.
         """
         copied = super().model_copy(update=update, deep=deep)
         if update:
@@ -503,17 +496,16 @@ class Battlefield(_Model):
         return copied
 
     def in_bounds(self, square: Square) -> bool:
-        """Return whether `square` is on the map, blocked or not.
+        """Return whether `square` lies within the battlefield rectangle (including `blocked` squares).
 
         Args:
-            square: The square, as a tuple or a two-item list.
+            square: Coordinate pair `(x, y)` as a tuple or two-element list.
 
         Returns:
-            True when `x` is from `origin[0]` to `origin[0] + width - 1` and `y` is from `origin[1]` to
-                `origin[1] + height - 1`.
+            `True` when `origin[0] <= x < origin[0] + width` and `origin[1] <= y < origin[1] + height`.
 
         Raises:
-            ValueError: If `square` isn't a pair of whole numbers.
+            ValueError: If `square` is not a pair of integers.
 
         Examples:
             ```python
@@ -534,17 +526,17 @@ class Battlefield(_Model):
         return west <= x < west + self.width and north <= y < north + self.height
 
     def with_wall(self, key: str) -> Battlefield:
-        """Return a copy of the map with a wall on one more edge, such as a door that closes.
+        """Return a copy of the battlefield with an interior wall added on `key` (for example, when a door closes).
 
         Args:
-            key: The edge, from [`edge_key`][osrlib.core.tactical.edge_key].
+            key: Interior edge key from [`edge_key`][osrlib.core.tactical.edge_key].
 
         Returns:
-            The changed copy. This map doesn't change.
+            New `Battlefield` with `key` inserted into `walls` in canonical order; `self` is unchanged.
 
         Raises:
-            ValueError: If the edge is already a wall, or if the copy wouldn't build, such as for an edge on the
-                boundary or off the map. A `pydantic.ValidationError` is a `ValueError`.
+            ValueError: If `key` is already in `walls`, lies on the outer boundary, is out of bounds, or is malformed
+                (`pydantic.ValidationError` is a subclass of `ValueError`).
 
         Examples:
             ```python
@@ -561,18 +553,17 @@ class Battlefield(_Model):
         return self.model_copy(update={"walls": (*self.walls, key)})
 
     def without_wall(self, key: str) -> Battlefield:
-        """Return a copy of the map with the wall on one edge taken away, such as a door that opens.
+        """Return a copy of the battlefield with `key` removed from `walls` (for example, when an interior door opens).
 
         Args:
-            key: The edge, one of `walls`.
+            key: Edge key currently present in `walls`.
 
         Returns:
-            The changed copy. This map doesn't change.
+            New `Battlefield` without `key` in `walls`; `self` is unchanged.
 
         Raises:
-            ValueError: If the edge isn't one of `walls`, or if the copy wouldn't build, because an exit inside the
-                map is on that wall. Take the exit away first with
-                [`without_exit`][osrlib.core.tactical.Battlefield.without_exit].
+            ValueError: If `key` is not in `walls`, or if `key` is also an interior exit in `exits` (call
+                [`without_exit`][osrlib.core.tactical.Battlefield.without_exit] first).
 
         Examples:
             ```python
@@ -588,21 +579,21 @@ class Battlefield(_Model):
         return self.model_copy(update={"walls": tuple(wall for wall in self.walls if wall != key)})
 
     def with_exit(self, key: str) -> Battlefield:
-        """Return a copy of the map with one more exit, such as a door on the map's edge that opens onto ground beyond.
+        """Return a copy of the battlefield with `key` added to `exits` (such as when a boundary door opens).
 
-        An exit has to be on the boundary or on one of `walls`, so a door inside the map stays a wall when it becomes
-        an exit. Combatants leave across it and nobody walks through it.
+        An exit must lie on the outer boundary or on an edge in `walls`, so combatants cross it only when leaving the
+        battlefield rather than walking through it during normal movement.
 
         Args:
-            key: The edge, from [`edge_key`][osrlib.core.tactical.edge_key].
+            key: Edge key from [`edge_key`][osrlib.core.tactical.edge_key].
 
         Returns:
-            The changed copy, with `exits` in the same order as building the map gives it. This map doesn't change.
+            New `Battlefield` with `key` inserted into `exits` in canonical order; `self` is unchanged.
 
         Raises:
-            ValueError: If the edge is already an exit, or if the copy wouldn't build, such as for an edge off the map,
-                an edge inside the map that isn't a wall, or an edge with blocked squares or the boundary on both
-                sides. A `pydantic.ValidationError` is a `ValueError`.
+            ValueError: If `key` is already in `exits`, is out of bounds, lies inside the map without a matching entry
+                in `walls`, or touches no unblocked in-bounds square (`pydantic.ValidationError` is a subclass of
+                `ValueError`).
 
         Examples:
             ```python
@@ -619,18 +610,18 @@ class Battlefield(_Model):
         return self.model_copy(update={"exits": (*self.exits, key)})
 
     def without_exit(self, key: str) -> Battlefield:
-        """Return a copy of the map with one exit taken away, such as a door on the map's edge that closes.
+        """Return a copy of the battlefield with `key` removed from `exits` (such as when a boundary door closes).
 
-        A wall under the exit stays a wall.
+        Any underlying entry in `walls` remains intact.
 
         Args:
-            key: The edge, one of `exits`.
+            key: Edge key currently present in `exits`.
 
         Returns:
-            The changed copy. This map doesn't change.
+            New `Battlefield` without `key` in `exits`; `self` is unchanged.
 
         Raises:
-            ValueError: If the edge isn't one of `exits`.
+            ValueError: If `key` is not in `exits`.
 
         Examples:
             ```python
@@ -738,88 +729,101 @@ class _Grid:
 
 
 class MoveProblem(_StrEnum):
-    """Why a step or a path isn't allowed.
+    """Reason a single step or path fails movement validation.
 
-    [`check_step`][osrlib.core.tactical.check_step] and [`check_path`][osrlib.core.tactical.check_path] report it.
+    Returned by [`check_step`][osrlib.core.tactical.check_step] and [`check_path`][osrlib.core.tactical.check_path].
+    Serialized rejections (`tactical.move.illegal_step` `problem` param) and
+    [`CombatantBlockedEvent.problem`][osrlib.crawl.events.CombatantBlockedEvent.problem] use the lowercase string
+    values, such as `"cut_corner"`.
 
-    The values are lowercase strings, like `"cut_corner"`, which a game can map to a message for the player.
+    Examples:
+        ```python
+        from osrlib.core.tactical import Battlefield, Facing, MoveProblem, check_step
+
+        room = Battlefield(width=2, height=2, blocked=((1, 0),))
+        print(check_step(room, (0, 0), Facing.SOUTHEAST) is MoveProblem.CUT_CORNER)
+        # True
+        ```
     """
 
     NOT_A_STEP = "not_a_step"
-    """Two squares one after the other on the path aren't neighbours, or are the same square."""
+    """Two consecutive path entries are identical or non-adjacent."""
     OUT_OF_BOUNDS = "out_of_bounds"
-    """The step leaves the map."""
+    """Step leaves the battlefield bounds."""
     BLOCKED = "blocked"
-    """The step enters a blocked square."""
+    """Step enters a square in [`Battlefield.blocked`][osrlib.core.tactical.Battlefield.blocked]."""
     WALL = "wall"
-    """A straight step crosses a wall."""
+    """Cardinal step crosses an edge in [`Battlefield.walls`][osrlib.core.tactical.Battlefield.walls]."""
     CUT_CORNER = "cut_corner"
-    """A diagonal step cuts the corner of a wall or of a blocked square.
+    """Diagonal step cuts past a wall or blocked square.
 
-    A diagonal step needs both ways round the corner open: both of the squares it passes between are on the map and
-    not blocked, and none of the four edges between them and the two ends is a wall.
+    A diagonal step requires both orthogonal intermediate squares to be in bounds and unblocked, with none of the four
+    adjacent edges in `walls`.
     """
     OCCUPIED = "occupied"
-    """The step enters one of the `blocking` squares the caller passed, such as an enemy's."""
+    """Step enters a square in `blocking` (such as an enemy's square)."""
     STOPPED = "stopped"
-    """The path goes on after it entered one of the `stopping` squares, where the move ends."""
+    """Path continues past a square in `stopping` (where movement must end upon entry)."""
     CANNOT_STOP = "cannot_stop"
-    """The path ends in one of the `pass_through` squares, which the mover can cross but not stop in."""
+    """Path ends on a square in `pass_through` (which the mover may cross but not finish on)."""
 
 
 class PathCheck(_Model):
-    """What [`check_path`][osrlib.core.tactical.check_path] found: the path's cost, or why it isn't allowed.
+    """Result of [`check_path`][osrlib.core.tactical.check_path]: movement-point cost and any validation failure.
 
     Examples:
         ```python
         from osrlib.core.tactical import Battlefield, check_path
 
         room = Battlefield(width=4, height=3, walls=("2,1:west",))
-        print(check_path(room, [(0, 1), (1, 1), (2, 1)]))
-        # cost=2 problem=<MoveProblem.WALL: 'wall'> step=2
+        result = check_path(room, [(0, 1), (1, 1), (2, 1)])
+        print(result.allowed, result.cost, result.problem.value, result.step)
+        # False 2 wall 2
         ```
     """
 
     model_config = ConfigDict(frozen=True)
 
     cost: int
-    """The movement points of the path's steps before the first one that isn't allowed, or of the whole path when it's
-    allowed. A path of one square costs 0."""
+    """Movement points of all valid steps before the first failure, or total path cost when `allowed` is `True` (`0` for
+    a single-square path)."""
 
     problem: MoveProblem | None = None
-    """Why the path isn't allowed, or `None` when it is."""
+    """First [`MoveProblem`][osrlib.core.tactical.MoveProblem] encountered along the path, or `None` when legal."""
 
     step: int | None = None
-    """The position in the path of the square where the problem is, counting the start as 0, or `None` when the path
-    is allowed.
-
-    For a step that isn't allowed, it's the square the step would enter. For `CANNOT_STOP`, it's the last square."""
+    """Zero-based index in `path` of the offending destination square (or the final square for `CANNOT_STOP`), or `None`
+    when legal."""
 
     @property
     def allowed(self) -> bool:
-        """True when the path has no problem. Compare `cost` with the mover's points to check the budget."""
+        """Whether `problem` is `None`.
+
+        Compare `cost` against [`movement_points`][osrlib.core.tactical.movement_points] separately to enforce a
+        round's movement budget.
+        """
         return self.problem is None
 
 
 def movement_points(rate_feet: int) -> int:
-    """Return the movement points a combatant with an encounter movement rate of `rate_feet` spends in a round.
+    """Convert an encounter movement rate in feet into tactical movement points for one round.
 
-    The points are the rate times 2, divided by 5, rounded down, so a step of 5 feet costs
-    [`STRAIGHT_STEP_COST`][osrlib.core.tactical.STRAIGHT_STEP_COST] points. A 40-foot rate gives 16 points: 8 straight
-    steps, or 5 diagonal steps. A rate above 0 always gives at least one straight step, so a creature as slow as a
-    grey ooze, whose encounter rate is 3 feet, still moves one square a round. A rate of 0 gives 0.
+    Computes `max(2, rate_feet * 2 // 5)` for any positive rate so one 5-foot cardinal step costs
+    [`STRAIGHT_STEP_COST`][osrlib.core.tactical.STRAIGHT_STEP_COST] (`2`) and any mobile creature (even a 3-foot grey
+    ooze) can move at least one square per round. Returns `0` when `rate_feet` is `0`.
 
-    The encounter movement rate is a third of the base movement rate, as the SRD's Encounters page sets it. A
-    character whose base rate is 120 feet moves 40 feet a round.
+    Pass a character's encounter rate (`character.movement_rate(ruleset) // 3`, or doubled under *haste*) or a
+    monster's `encounter_feet` rate, then pass the returned budget to [`reachable`][osrlib.core.tactical.reachable],
+    [`nearest`][osrlib.core.tactical.nearest], or [`shortest_path`][osrlib.core.tactical.shortest_path].
 
     Args:
-        rate_feet: The combatant's encounter movement rate in feet, 0 or more.
+        rate_feet: Non-negative encounter movement rate in feet (one-third of base exploration rate in B/X).
 
     Returns:
-        The points to spend this round.
+        Movement-point budget for the round (`16` for a standard 40-foot encounter rate).
 
     Raises:
-        ValueError: If `rate_feet` isn't a whole number of 0 or more.
+        ValueError: If `rate_feet` is negative, a `bool`, or not an `int`.
 
     Examples:
         ```python
@@ -839,30 +843,29 @@ def movement_points(rate_feet: int) -> int:
 def check_step(
     battlefield: Battlefield, square: Square, facing: Facing, *, blocking: Collection[Square] = ()
 ) -> MoveProblem | None:
-    """Return why one step from `square` toward `facing` isn't allowed, or `None` when it is.
+    """Validate a single step from `square` in direction `facing`, returning `None` when legal.
 
-    A step enters a neighbouring square on the map that isn't blocked and isn't in `blocking`. A straight step can't
-    cross a wall. A diagonal step can't cut a corner: both ways round, through the two squares it passes between, have
-    to be open, with neither square blocked and no wall on any of the four edges between them and the two ends. The
-    squares the caller passes in `blocking` don't make a corner, so a combatant can step diagonally between two
-    enemies who stand corner to corner.
+    Checks map bounds, `battlefield.blocked`, `battlefield.walls`, diagonal corner-cutting, and `blocking`. Diagonal
+    steps require both orthogonal intermediate squares to be open with none of their four shared edges in `walls`;
+    squares in `blocking` do not block diagonal corners, so a mover can step diagonally between two enemies standing
+    corner to corner.
 
-    Use it to show which of the eight directions a combatant can step in. To check a whole move, use
-    [`check_path`][osrlib.core.tactical.check_path], which also applies the `pass_through` and `stopping` squares.
+    Use this to test individual compass directions from a square. To validate a multi-square route including ally
+    pass-through and melee-engagement stopping rules, call [`check_path`][osrlib.core.tactical.check_path] instead.
 
     Args:
-        battlefield: The map.
-        square: The square the step starts from. A combatant can stand on it.
-        facing: The direction of the step.
-        blocking: The squares the mover can't enter, such as its enemies' squares.
+        battlefield: Tactical map to check against.
+        square: Unblocked in-bounds starting square.
+        facing: Step direction.
+        blocking: In-bounds squares the mover cannot enter, such as enemy positions.
 
     Returns:
-        `None` when the step is allowed, or the problem: `OUT_OF_BOUNDS`, `BLOCKED`, `WALL`, `CUT_CORNER`, or
-        `OCCUPIED`, the first of these that applies.
+        `None` when the step is legal, or the first matching [`MoveProblem`][osrlib.core.tactical.MoveProblem]
+        (`OUT_OF_BOUNDS`, `BLOCKED`, `WALL`, `CUT_CORNER`, or `OCCUPIED`).
 
     Raises:
-        ValueError: If `battlefield` isn't a `Battlefield`, if `square` is off the map or blocked, if `facing` isn't
-            a `Facing`, or if a square in `blocking` isn't a square on the map.
+        ValueError: If `battlefield` is not a `Battlefield`, `square` is out of bounds or blocked, `facing` is not a
+            `Facing`, or `blocking` contains an out-of-bounds coordinate.
 
     Examples:
         ```python
@@ -893,33 +896,34 @@ def check_path(
     pass_through: Collection[Square] = (),
     stopping: Collection[Square] = (),
 ) -> PathCheck:
-    """Return the cost of a path in movement points, or why the path isn't allowed.
+    """Validate a multi-square movement `path` and compute its movement-point cost.
 
-    A path is the squares a combatant moves through, starting with the square it stands on. Each square after the
-    first is a neighbour of the one before it, and each step is one that
-    [`check_step`][osrlib.core.tactical.check_step] allows. Entering one of the `stopping` squares ends the move, so
-    the path can't go on from it. The path can't end in one of the `pass_through` squares. The start doesn't count as
-    any of these, because the mover is already there.
+    `path` starts on the mover's current square, and every subsequent step must pass
+    [`check_step`][osrlib.core.tactical.check_step]. Entering a `stopping` square ends movement (continuing past it
+    fails with `MoveProblem.STOPPED`), and finishing on a `pass_through` square fails with `MoveProblem.CANNOT_STOP`
+    (the starting square is exempt from both checks).
 
-    The check doesn't compare the cost with the mover's points. Compare
-    [`PathCheck.cost`][osrlib.core.tactical.PathCheck.cost] with the result of
-    [`movement_points`][osrlib.core.tactical.movement_points] yourself. Use it to check a move a player draws square by
-    square. To find a route, call [`shortest_path`][osrlib.core.tactical.shortest_path].
+    `check_path` does not enforce a movement budget; compare [`PathCheck.cost`][osrlib.core.tactical.PathCheck.cost]
+    against [`movement_points`][osrlib.core.tactical.movement_points] directly. Use this to validate player-drawn paths
+    on a standalone `Battlefield`; in a running session, use
+    [`GameSession.preview`][osrlib.crawl.session.GameSession.preview] on
+    [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] instead. To find a route automatically, call
+    [`shortest_path`][osrlib.core.tactical.shortest_path].
 
     Args:
-        battlefield: The map.
-        path: The squares in order, the mover's square first.
-        blocking: The squares the mover can't enter, such as its enemies' squares.
-        pass_through: The squares the mover can cross but not end in, such as its allies' squares.
-        stopping: The squares where the move ends as the mover enters them, such as the squares next to an enemy.
+        battlefield: Tactical map to validate against.
+        path: Ordered sequence of squares starting at the mover's current square.
+        blocking: In-bounds squares the mover cannot enter (such as enemies).
+        pass_through: In-bounds squares the mover can traverse but not finish on (such as allies).
+        stopping: In-bounds squares that end movement upon entry (such as squares adjacent to able enemies).
 
     Returns:
-        The cost and, when the path isn't allowed, the first problem and where it is.
+        [`PathCheck`][osrlib.core.tactical.PathCheck] containing accumulated cost and any validation failure.
 
     Raises:
-        ValueError: If `battlefield` isn't a `Battlefield`, if `path` is empty, if a square in it isn't a pair of
-            whole numbers, if the first square is off the map or blocked, if a square in `blocking`, `pass_through`,
-            or `stopping` is off the map, or if a square is in both `blocking` and `pass_through`.
+        ValueError: If `battlefield` is not a `Battlefield`, `path` is empty or contains non-integer coordinates, the
+            starting square is out of bounds or blocked, any occupancy collection contains an out-of-bounds square, or a
+            square appears in both `blocking` and `pass_through`.
 
     Examples:
         ```python
@@ -966,35 +970,33 @@ def reachable(
     pass_through: Collection[Square] = (),
     stopping: Collection[Square] = (),
 ) -> tuple[tuple[Square, int], ...]:
-    """Return every square a combatant at `start` can end its move in, with the fewest points it costs to get there.
+    """Return all destination squares reachable from `start` within `budget`, paired with minimum step cost.
 
-    A square is reachable when some path from `start` to it that [`check_path`][osrlib.core.tactical.check_path]
-    allows costs `budget` points or fewer, or when any allowed path reaches it if `budget` is `None`. Use `None` for
-    the cost of every square a combatant could reach in any number of rounds, such as the distance to the nearest exit.
-    The result includes `start` at cost 0, and never a `pass_through` square
-    other than `start`. A `stopping` square is reachable, but nothing past it is reached through it.
+    Includes `start` at cost `0`, omits `pass_through` squares other than `start`, and stops expanding through
+    `stopping` squares once entered (matching [`check_path`][osrlib.core.tactical.check_path]). Pass `budget=None` for
+    unbounded reachability across multiple rounds.
 
-    Use it to highlight where a combatant can move this round. Pass `dict(...)` of the result to look up one square's
-    cost. Its work grows with the area it reaches, which with no `budget` is everything the mover can get to. To find
-    which of a few squares is cheapest to reach, such as the squares next to an enemy, call
-    [`nearest`][osrlib.core.tactical.nearest] instead, which stops at the cheapest of them.
+    Use this to highlight every valid move destination for a combatant (`dict(reachable(...))` gives `O(1)` cost
+    lookups). When you only need the closest destination among specific candidate squares (such as squares adjacent to a
+    target or exit), call [`nearest`][osrlib.core.tactical.nearest] instead to avoid flooding the rest of the map. In a
+    running session, call [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn] instead.
 
     Args:
-        battlefield: The map.
-        start: The mover's square. A combatant can stand on it.
-        budget: The points to spend, usually from [`movement_points`][osrlib.core.tactical.movement_points], or `None`
-            for no limit.
-        blocking: The squares the mover can't enter, such as its enemies' squares.
-        pass_through: The squares the mover can cross but not end in, such as its allies' squares.
-        stopping: The squares where the move ends as the mover enters them, such as the squares next to an enemy.
+        battlefield: Tactical map to search.
+        start: Unblocked in-bounds starting square.
+        budget: Maximum movement points (from [`movement_points`][osrlib.core.tactical.movement_points]), or `None` for
+            no limit.
+        blocking: In-bounds squares the mover cannot enter.
+        pass_through: In-bounds squares the mover can traverse but not finish on.
+        stopping: In-bounds squares that halt movement upon entry.
 
     Returns:
-        `(square, cost)` pairs, ordered by cost, then by `y`, then by `x`.
+        `(square, cost)` pairs sorted by `(cost, y, x)`.
 
     Raises:
-        ValueError: If `battlefield` isn't a `Battlefield`, if `start` is off the map or blocked, if `budget` isn't
-            `None` or a whole number of 0 or more, if a square in `blocking`, `pass_through`, or `stopping` is off the
-            map, or if a square is in both `blocking` and `pass_through`.
+        ValueError: If `battlefield` is not a `Battlefield`, `start` is out of bounds or blocked, `budget` is negative
+            or not an `int` or `None`, any occupancy collection contains an out-of-bounds square, or `blocking` and
+            `pass_through` overlap.
 
     Examples:
         ```python
@@ -1028,39 +1030,30 @@ def nearest(
     pass_through: Collection[Square] = (),
     stopping: Collection[Square] = (),
 ) -> tuple[tuple[Square, int], ...]:
-    """Return the squares of `goals` that a combatant at `start` can end its move in for the fewest points.
+    """Return the subset of `goals` reachable from `start` at the lowest movement-point cost.
 
-    The squares and their costs are the ones [`reachable`][osrlib.core.tactical.reachable] gives, under the same rules:
-    `start` costs 0, a `pass_through` square other than `start` is never returned, and a `stopping` square is
-    reachable, but nothing past it is reached through it. Of the goals among them, the result keeps those with the
-    lowest cost, so every pair in it has the same cost. A blocked square in `goals`, or one no allowed path reaches, is
-    never returned.
-
-    Use it to pick where a combatant heads, such as a free square next to an enemy or a square beside an exit, and
-    then call [`shortest_path`][osrlib.core.tactical.shortest_path] for the route to the square you pick. The search
-    stops once it has found the cheapest goals, so its work grows with the distance to them, whereas `reachable` with
-    no `budget` searches everything the mover can get to. When no goal can be reached, it searches everything the mover
-    can get to within `budget`, as `reachable` does.
+    Applies the same occupancy and stopping rules as [`reachable`][osrlib.core.tactical.reachable], omitting blocked,
+    unreachable, and `pass_through` goal squares (other than `start`, which costs `0`). Search terminates as soon as all
+    minimum-cost goals are settled, scaling with distance to the nearest goal rather than total map area. Pass a chosen
+    goal square to [`shortest_path`][osrlib.core.tactical.shortest_path] to build the step-by-step route.
 
     Args:
-        battlefield: The map.
-        start: The mover's square. A combatant can stand on it.
-        goals: The squares to choose from, in any order. A square in it that's on the map but blocked is never
-            returned.
-        budget: The most points the move may cost, or `None` for no limit.
-        blocking: The squares the mover can't enter, such as its enemies' squares.
-        pass_through: The squares the mover can cross but not end in, such as its allies' squares.
-        stopping: The squares where the move ends as the mover enters them, such as the squares next to an enemy.
+        battlefield: Tactical map to search.
+        start: Unblocked in-bounds starting square.
+        goals: Candidate destination squares (blocked squares in `goals` are ignored rather than raising).
+        budget: Maximum movement points, or `None` for no limit.
+        blocking: In-bounds squares the mover cannot enter.
+        pass_through: In-bounds squares the mover can traverse but not finish on.
+        stopping: In-bounds squares that halt movement upon entry.
 
     Returns:
-        `(square, cost)` pairs for the goals that cost the fewest points, all with the same cost, ordered by `y`, then
-        by `x`. Empty when `goals` is empty or no goal can be reached within `budget`.
+        `(square, cost)` pairs sharing the minimum cost, sorted by `(y, x)`, or `()` if `goals` is empty or unreachable
+        within `budget`.
 
     Raises:
-        ValueError: If `battlefield` isn't a `Battlefield`, if `start` is off the map or blocked, if `goals` isn't a
-            collection of squares or a square in it is off the map, if `budget` isn't `None` or a whole number of 0 or
-            more, if a square in `blocking`, `pass_through`, or `stopping` is off the map, or if a square is in both
-            `blocking` and `pass_through`.
+        ValueError: If `battlefield` is not a `Battlefield`, `start` is out of bounds or blocked, `goals` is not a
+            collection or contains an out-of-bounds square, `budget` is negative or not an `int` or `None`, any
+            occupancy collection contains an out-of-bounds square, or `blocking` and `pass_through` overlap.
 
     Examples:
         ```python
@@ -1110,37 +1103,32 @@ def shortest_path(
     pass_through: Collection[Square] = (),
     stopping: Collection[Square] = (),
 ) -> tuple[Square, ...] | None:
-    """Return the cheapest path from `start` to `goal` that [`check_path`][osrlib.core.tactical.check_path] allows.
+    """Return the lowest-cost legal path from `start` to `goal`, or `None` if unreachable within `budget`.
 
-    When several paths cost the same, the result is the one whose first step comes first in the clockwise order of
-    [`Facing`][osrlib.core.tactical.Facing], starting at north, and so on for each step after it. So the same call
-    always returns the same path. The path's cost is the cost that [`reachable`][osrlib.core.tactical.reachable]
-    gives `goal`.
+    Breaks equal-cost ties deterministically at every step using the clockwise order of
+    [`Facing`][osrlib.core.tactical.Facing] starting at `NORTH`. Path cost equals the cost reported for `goal` by
+    [`reachable`][osrlib.core.tactical.reachable] under the rules of [`check_path`][osrlib.core.tactical.check_path].
 
-    Use it to move a combatant to a square the player clicks, or to plan a monster's move toward a target. To choose
-    the target first from several squares, call [`nearest`][osrlib.core.tactical.nearest]. The search stops once it
-    knows every cheapest path, so its work depends on the path's cost and the walls in the way, not on the size of
-    the map. When `goal` can't be reached, it searches everything that can reach `goal`, within `budget` when one is
-    given.
+    Call [`nearest`][osrlib.core.tactical.nearest] first when selecting among multiple candidate goals, then pass the
+    chosen goal here to obtain a tuple ready for [`MoveCombatant.path`][osrlib.crawl.commands.MoveCombatant.path].
 
     Args:
-        battlefield: The map.
-        start: The mover's square. A combatant can stand on it.
-        goal: The square to end in.
-        budget: The most points the path may cost, or `None` for no limit.
-        blocking: The squares the mover can't enter, such as its enemies' squares.
-        pass_through: The squares the mover can cross but not end in, such as its allies' squares.
-        stopping: The squares where the move ends as the mover enters them, such as the squares next to an enemy.
+        battlefield: Tactical map to search.
+        start: Unblocked in-bounds starting square.
+        goal: In-bounds destination square.
+        budget: Maximum movement points, or `None` for no limit.
+        blocking: In-bounds squares the mover cannot enter.
+        pass_through: In-bounds squares the mover can traverse but not finish on.
+        stopping: In-bounds squares that halt movement upon entry.
 
     Returns:
-        The squares of the path, `start` first and `goal` last, or `None` when no allowed path costs `budget` or fewer.
-        When `goal` is `start`, the path is `(start,)`.
+        Ordered tuple of squares from `start` to `goal` (`(start,)` when `goal == start`), or `None` if no valid path
+        exists within `budget` (including when `goal` is blocked, in `blocking`, or in `pass_through`).
 
     Raises:
-        ValueError: If `battlefield` isn't a `Battlefield`, if `start` is off the map or blocked, if `goal` is off the
-            map, if `budget` isn't `None` or a whole
-            number of 0 or more, if a square in `blocking`, `pass_through`, or `stopping` is off the map, or if a
-            square is in both `blocking` and `pass_through`.
+        ValueError: If `battlefield` is not a `Battlefield`, `start` is out of bounds or blocked, `goal` is out of
+            bounds, `budget` is negative or not an `int` or `None`, any occupancy collection contains an out-of-bounds
+            square, or `blocking` and `pass_through` overlap.
 
     Examples:
         ```python
@@ -1194,23 +1182,22 @@ def shortest_path(
 
 
 def distance_points(a: Square, b: Square) -> int:
-    """Return the distance between two squares in movement points, as the crow flies, ignoring walls.
+    """Return unobstructed step-cost distance between `a` and `b` in movement points.
 
-    It's the cost of the cheapest path on an empty map: a diagonal step costs
-    [`DIAGONAL_STEP_COST`][osrlib.core.tactical.DIAGONAL_STEP_COST] and a straight one
-    [`STRAIGHT_STEP_COST`][osrlib.core.tactical.STRAIGHT_STEP_COST]. With `dx` and `dy` the differences in `x` and `y`,
-    that's 3 points for each square of the smaller difference and 2 for each square of the rest. It needs no
-    battlefield, so the squares can be anywhere.
+    Equals the cost of a shortest path on an empty grid (`min(dx, dy) * 3 + abs(dx - dy) * 2`), using
+    [`DIAGONAL_STEP_COST`][osrlib.core.tactical.DIAGONAL_STEP_COST] and
+    [`STRAIGHT_STEP_COST`][osrlib.core.tactical.STRAIGHT_STEP_COST]. Requires no `Battlefield`, so coordinates can be
+    arbitrary integers. For range in feet, call [`distance_feet`][osrlib.core.tactical.distance_feet].
 
     Args:
-        a: One square.
-        b: The other square.
+        a: First coordinate pair `(x, y)`.
+        b: Second coordinate pair `(x, y)`.
 
     Returns:
-        The distance in points, 0 for the same square.
+        Non-negative distance in movement points (`0` when `a == b`).
 
     Raises:
-        ValueError: If either square isn't a pair of whole numbers.
+        ValueError: If either coordinate is not a pair of integers.
 
     Examples:
         ```python
@@ -1228,21 +1215,22 @@ def distance_points(a: Square, b: Square) -> int:
 
 
 def distance_feet(a: Square, b: Square) -> int:
-    """Return the distance between two squares in feet, for a missile's or a spell's range, ignoring walls.
+    """Return straight-line grid range in feet between `a` and `b`, ignoring obstacles.
 
-    It's [`distance_points`][osrlib.core.tactical.distance_points] at 2.5 feet a point, rounded down. A straight step
-    is 5 feet and a diagonal one 7, and two diagonal steps are 15 feet. Compare it with a weapon's range bands or a
-    spell's range in feet. Range doesn't decide melee: for that, call [`adjacent`][osrlib.core.tactical.adjacent].
+    Computes `distance_points(a, b) * 5 // 2` (see [`distance_points`][osrlib.core.tactical.distance_points]), so one
+    cardinal step is `5` feet, one diagonal step is `7` feet, and two diagonal steps are `15` feet. Compare the result
+    against weapon range bands or spell `range_feet`. Do not use `distance_feet` to test 5-foot melee reach (diagonal
+    neighbors are `7` feet apart); call [`adjacent`][osrlib.core.tactical.adjacent] instead.
 
     Args:
-        a: One square.
-        b: The other square.
+        a: First coordinate pair `(x, y)`.
+        b: Second coordinate pair `(x, y)`.
 
     Returns:
-        The distance in feet, 0 for the same square.
+        Non-negative range in feet (`0` when `a == b`).
 
     Raises:
-        ValueError: If either square isn't a pair of whole numbers.
+        ValueError: If either coordinate is not a pair of integers.
 
     Examples:
         ```python
@@ -1256,23 +1244,23 @@ def distance_feet(a: Square, b: Square) -> int:
 
 
 def adjacent(battlefield: Battlefield, a: Square, b: Square) -> bool:
-    """Return whether two squares are within 5 feet of each other, so a melee attack reaches from one to the other.
+    """Return whether `a` and `b` are melee-adjacent on `battlefield`.
 
-    The eight squares around a square are within 5 feet of it, the four diagonal ones included, unless a wall stands
-    between them. For a diagonal neighbour, the corner can't be cut, by the same rule as for a diagonal step: both
-    ways round have to be open. A blocked square is next to nothing, and a square isn't next to itself. Occupants
-    don't matter, so an enemy standing between two diagonal squares doesn't break their adjacency.
+    Covers all eight surrounding squares (including the four diagonals) when both squares are unblocked, no wall
+    separates them, and a diagonal reach does not cut a corner past a wall or blocked square. Ignores creature
+    occupancy, so two enemies standing corner to corner do not block diagonal melee reach between the other two corners.
+    Returns `False` when `a == b` or either square is blocked.
 
     Args:
-        battlefield: The map.
-        a: One square.
-        b: The other square.
+        battlefield: Tactical map to check against.
+        a: First in-bounds square.
+        b: Second in-bounds square.
 
     Returns:
-        True when the squares are neighbours with nothing between them.
+        `True` when a melee attack or touch spell can reach between `a` and `b`.
 
     Raises:
-        ValueError: If `battlefield` isn't a `Battlefield`, or if either square is off the map.
+        ValueError: If `battlefield` is not a `Battlefield`, or either square is out of bounds.
 
     Examples:
         ```python
@@ -1293,32 +1281,27 @@ def adjacent(battlefield: Battlefield, a: Square, b: Square) -> bool:
 
 
 def has_line_of_sight(battlefield: Battlefield, a: Square, b: Square) -> bool:
-    """Return whether the centres of two squares can see each other past the map's walls and blocked squares.
+    """Return whether square centers `a` and `b` have unobstructed line of sight across `battlefield`.
 
-    The line runs from the centre of one square to the centre of the other. Sight is blocked when the line crosses a
-    wall or passes through a blocked square. When it passes exactly through a corner where four squares meet, it
-    passes only when both ways round the corner are open, as a diagonal step needs: neither of the two squares beside
-    the corner is blocked, and none of the four edges that meet at the corner is a wall. So a line that grazes the
-    corner of a pillar or the end of a wall is blocked.
+    Traces an exact integer ray between square centers. Any wall or blocked square along the ray blocks sight, and a
+    ray passing directly through a grid vertex requires both adjacent squares to be open and all four meeting edges to
+    have no walls (preventing sight from grazing pillar corners or wall ends).
 
-    The answer is the same from either end. The arithmetic is exact, with whole numbers and no rounding. Creatures
-    never block sight here, and light and darkness are up to the caller. A blocked square sees nothing and can't be
-    seen, and an open square sees itself.
-
-    Use it to check that a spell's target or a missile's target can be seen, as the SRD's Combat page requires of a
-    spell: "the intended target (a specific monster, character, object, or area of effect) must be visible to the
-    caster".
+    Visibility is symmetric (`has_line_of_sight(bf, a, b) == has_line_of_sight(bf, b, a)`), an open square sees itself,
+    and a blocked square sees nothing. Creature occupancy, lighting, and blindness are not checked here. To obtain the
+    squares along the ray, call [`sight_line`][osrlib.core.tactical.sight_line]; to enumerate every square visible from
+    one origin, call [`visible_squares`][osrlib.core.tactical.visible_squares].
 
     Args:
-        battlefield: The map.
-        a: One square.
-        b: The other square.
+        battlefield: Tactical map to check against.
+        a: First in-bounds square.
+        b: Second in-bounds square.
 
     Returns:
-        True when nothing on the map blocks the line.
+        `True` when terrain does not block the center-to-center ray.
 
     Raises:
-        ValueError: If `battlefield` isn't a `Battlefield`, or if either square is off the map.
+        ValueError: If `battlefield` is not a `Battlefield`, or either square is out of bounds.
 
     Examples:
         ```python
@@ -1336,31 +1319,27 @@ def has_line_of_sight(battlefield: Battlefield, a: Square, b: Square) -> bool:
 
 
 def sight_line(battlefield: Battlefield, a: Square, b: Square) -> tuple[Square, ...] | None:
-    """Return the squares the line of sight between two squares crosses, or None when the squares can't see each other.
+    """Return the ordered squares crossed by the sight ray from `a` to `b`, or `None` if blocked.
 
-    The line is the one [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight] judges, from the centre of `a`
-    to the centre of `b`, and this function walks it the same way. So `sight_line(battlefield, a, b) is not None`
-    equals `has_line_of_sight(battlefield, a, b)` for every pair of squares. The squares are the ones the line passes
-    through. Where the line passes exactly through a corner where four squares meet, it goes from one square to the
-    one diagonally across, and neither of the two squares beside the corner is in the result, though both have to be
-    open for the line to pass.
+    Uses the exact center-to-center ray of [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight], so
+    `sight_line(bf, a, b) is not None` always equals `has_line_of_sight(bf, a, b)`. When the ray passes directly through
+    an open grid vertex, it steps diagonally without including the two orthogonal corner squares (though both must be
+    open for the ray to pass).
 
-    Use it to show a player the ground between a combatant and what it sees, such as the squares between a party and
-    a monster beyond its light, or to draw the path of a missile or a ray. To ask only whether the line is open, call
-    `has_line_of_sight`. Creatures never block the line, and light and darkness are up to the caller.
+    Use this to draw missile or spell trajectories or reveal sight corridors; call `has_line_of_sight` instead when you
+    only need a boolean check.
 
     Args:
-        battlefield: The map.
-        a: The square the line starts from.
-        b: The square the line ends on.
+        battlefield: Tactical map to trace across.
+        a: Starting in-bounds square.
+        b: Ending in-bounds square.
 
     Returns:
-        The squares in order from `a` to `b`, both included, each a neighbour of the one before it. From `b` to `a`
-        they're the same squares in reverse. An open square's line to itself is that one square. None when a wall or
-        a blocked square stops the line, or when either square is blocked.
+        Adjacent squares from `a` through `b` inclusive (`(a,)` when `a == b` on an open square; reversed when `a` and
+        `b` are swapped), or `None` if a wall or blocked square obstructs the ray.
 
     Raises:
-        ValueError: If `battlefield` isn't a `Battlefield`, or if either square is off the map.
+        ValueError: If `battlefield` is not a `Battlefield`, or either square is out of bounds.
 
     Examples:
         ```python
@@ -1380,22 +1359,21 @@ def sight_line(battlefield: Battlefield, a: Square, b: Square) -> tuple[Square, 
 
 
 def visible_squares(battlefield: Battlefield, origin: Square) -> tuple[Square, ...]:
-    """Return every square that `origin` sees past the map's walls and blocked squares.
+    """Return all squares on `battlefield` with unobstructed sight from `origin`.
 
-    Each square is judged by the rule of [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight]. Use it to draw
-    what a combatant can see, or to list the targets a spell or a missile can reach before you check range. The result
-    includes `origin`. It's empty for a blocked square, which sees nothing. Creatures don't block sight, and light and
-    darkness are the caller's to apply.
+    Tests each square with [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight]. Includes `origin` when
+    `origin` is unblocked, and returns `()` when `origin` is blocked. Ignores creatures, light, and range; filter by
+    [`distance_feet`][osrlib.core.tactical.distance_feet] afterward when enforcing weapon or spell range.
 
     Args:
-        battlefield: The map.
-        origin: The square to look from.
+        battlefield: Tactical map to scan.
+        origin: In-bounds vantage square.
 
     Returns:
-        The squares, ordered by `y`, then by `x`.
+        Visible squares sorted by `(y, x)`.
 
     Raises:
-        ValueError: If `battlefield` isn't a `Battlefield`, or if `origin` is off the map.
+        ValueError: If `battlefield` is not a `Battlefield`, or `origin` is out of bounds.
 
     Examples:
         ```python
@@ -1416,25 +1394,21 @@ def visible_squares(battlefield: Battlefield, origin: Square) -> tuple[Square, .
 
 
 def facing_toward(a: Square, b: Square) -> Facing:
-    """Return the one of the eight directions that points most nearly from square `a` toward square `b`.
+    """Return the eight-way [`Facing`][osrlib.core.tactical.Facing] bearing from `a` to a distinct square `b`.
 
-    Each direction covers 45 degrees, from 22.5 degrees on one side of it to 22.5 degrees on the other. The test is
-    exact: with `major` the larger and `minor` the smaller of the differences in `x` and `y`, the direction is
-    diagonal when `(major + minor)²` is more than `2 × major²`, and straight along the larger difference otherwise.
-    The boundary between two sectors has an irrational slope, the tangent of 22.5 degrees, so no two squares ever lie
-    on it, and there's never a tie to break. For a neighbouring square, the result is the step that reaches it.
-
-    Use it to turn a combatant toward the square it moves to or attacks.
+    Divides the plane into eight 45-degree sectors centered on each compass direction (`(major + minor) ** 2 > 2 *
+    major ** 2` selects a diagonal sector using exact integer arithmetic). Because `tan(22.5 deg)` is irrational, no
+    integer grid displacement ever falls on a sector boundary, so no tie-breaking is needed.
 
     Args:
-        a: The square to look from.
-        b: The square to look toward. It isn't `a`.
+        a: Origin square `(x, y)`.
+        b: Target square `(x, y)`, distinct from `a`.
 
     Returns:
-        The direction.
+        Closest eight-way compass `Facing` from `a` toward `b`.
 
     Raises:
-        ValueError: If either square isn't a pair of whole numbers, or if they're the same square.
+        ValueError: If either coordinate is not a pair of integers, or `a == b`.
 
     Examples:
         ```python
@@ -1462,27 +1436,25 @@ def facing_toward(a: Square, b: Square) -> Facing:
 
 
 def in_rear_arc(defender: Square, facing: Facing, attacker: Square) -> bool:
-    """Return whether `attacker` stands in the rear arc of a defender on `defender` who faces `facing`.
+    """Return whether `attacker` lies in the 135-degree rear arc behind `defender`.
 
-    The rear arc is the three directions behind the defender: the opposite of `facing` and its two
-    [`neighbours`][osrlib.core.tactical.Facing.neighbours]. The attacker is in it when
-    [`facing_toward`][osrlib.core.tactical.facing_toward] from the defender to the attacker is one of those three. For
-    a neighbouring attacker, that's the three squares behind the defender. Farther away, it's the 135 degrees behind,
-    measured the same way. Walls don't matter. Check sight or adjacency separately.
-
-    Use it for a rule that reads where an attacker stands, such as a thief's back-stab, which the SRD's Thief page
-    states as "When attacking an unaware opponent from behind".
+    Tests whether [`facing_toward`][osrlib.core.tactical.facing_toward] from `defender` to `attacker` matches
+    `facing.opposite` or either of `facing.opposite.neighbours` (see
+    [`Facing.neighbours`][osrlib.core.tactical.Facing.neighbours]). For adjacent combatants, that covers the three
+    squares directly behind `defender` (negating shields in melee and enabling rear-arc back-stabs). Check
+    [`adjacent`][osrlib.core.tactical.adjacent] or [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight]
+    separately, because `in_rear_arc` tests bearing alone without reading walls.
 
     Args:
-        defender: The defender's square.
-        facing: The way the defender faces.
-        attacker: The attacker's square. It isn't `defender`.
+        defender: Defender's square `(x, y)`.
+        facing: Defender's current orientation.
+        attacker: Attacker's square `(x, y)`, distinct from `defender`.
 
     Returns:
-        True when the attacker is behind the defender.
+        `True` when `attacker` lies in one of the three rear compass sectors of `defender`.
 
     Raises:
-        ValueError: If either square isn't a pair of whole numbers, if they're the same square, or if `facing` isn't a
+        ValueError: If either coordinate is not a pair of integers, `attacker == defender`, or `facing` is not a
             `Facing`.
 
     Examples:
@@ -1499,22 +1471,24 @@ def in_rear_arc(defender: Square, facing: Facing, attacker: Square) -> bool:
 
 
 def exits_from(battlefield: Battlefield, square: Square) -> tuple[str, ...]:
-    """Return the battlefield's exits on the four sides of `square`, the edges a combatant there can leave by.
+    """Return the exit keys in `battlefield.exits` touching the four sides of `square`.
 
-    Use it to offer a combatant the way out of the battle when it stands beside an exit. To bring a combatant to an
-    exit, find the squares beside one with this function, pick the cheapest to reach with
-    [`nearest`][osrlib.core.tactical.nearest], then move there with
-    [`shortest_path`][osrlib.core.tactical.shortest_path].
+    Pass a returned key as [`MoveCombatant.exit`][osrlib.crawl.commands.MoveCombatant.exit] when moving a combatant off
+    the battlefield. To route toward the closest exit across a map, collect squares where `exits_from` is non-empty,
+    pass them to [`nearest`][osrlib.core.tactical.nearest], and build the route with
+    [`shortest_path`][osrlib.core.tactical.shortest_path] (or read
+    [`TacticalTurnPreview.exits`][osrlib.crawl.tactical.TacticalTurnPreview.exits] in a running session).
 
     Args:
-        battlefield: The map.
-        square: The square.
+        battlefield: Tactical map to inspect.
+        square: In-bounds square to check.
 
     Returns:
-        The exit keys on the square's north, east, south, and west sides, in that order. Empty for a blocked square.
+        Exit keys on the north, east, south, and west sides of `square`, in that order (`()` if `square` is blocked or
+        touches no exit).
 
     Raises:
-        ValueError: If `battlefield` isn't a `Battlefield`, or if `square` is off the map.
+        ValueError: If `battlefield` is not a `Battlefield`, or `square` is out of bounds.
 
     Examples:
         ```python
@@ -1534,29 +1508,38 @@ def exits_from(battlefield: Battlefield, square: Square) -> tuple[str, ...]:
 
 
 class AreaShape(_StrEnum):
-    """The shapes of an area of effect that [`area_squares`][osrlib.core.tactical.area_squares] covers.
+    """Area-of-effect footprint shapes accepted by [`area_squares`][osrlib.core.tactical.area_squares].
 
-    The values are the `shape` strings of the catalog: a spell mode's
-    [`TargetingSpec.shape`][osrlib.core.spells.TargetingSpec.shape], a magic item's effect `shape`, and the `shape` in a
-    breath weapon's `params`. Each shape reads the dimensions its entry lists, in feet. A shape that points somewhere
-    needs an aim square.
+    Values match the `shape` strings in compiled SRD catalogs:
+    [`TargetingSpec.shape`][osrlib.core.spells.TargetingSpec.shape] on spell modes, magic-item effect `shape` entries,
+    and breath-weapon `params["shape"]`. Directional shapes (`LINE`, `CONE`, and strip `CLOUD`) require an `aim` square.
+
+    Examples:
+        ```python
+        from osrlib.core.tactical import AreaShape
+
+        print(AreaShape.SPHERE.value, [shape.value for shape in AreaShape])
+        # sphere ['sphere', 'cube', 'square', 'line', 'cone', 'cloud']
+        ```
     """
 
     SPHERE = "sphere"
-    """A circle on the map, centred on the origin square: `radius_feet`. *Fire ball* is a 20-foot sphere."""
+    """Circle centered on `origin`, sized by `radius_feet` (for example, *fire ball* uses `radius_feet=20`)."""
     CUBE = "cube"
-    """A block of squares around the origin: `side_feet`. *Death spell* fills a 60-foot cube."""
+    """Axis-aligned block centered on `origin`, sized by `side_feet` (for example, *death spell* uses
+    `side_feet=60`)."""
     SQUARE = "square"
-    """The same block as `CUBE`: `side_feet`. *Bless* covers a 20-foot square."""
+    """Axis-aligned block identical in 2D footprint to `CUBE`, sized by `side_feet` (for example, *bless* uses
+    `side_feet=20`)."""
     LINE = "line"
-    """A strip from the origin toward the aim: `length_feet` and `width_feet`. *Lightning bolt* is 60 feet by 5."""
+    """Rectangular strip extending from `origin` toward `aim`, sized by `length_feet` and `width_feet` (for example,
+    *lightning bolt* is `60` by `5`)."""
     CONE = "cone"
-    """A strip that widens from the origin toward the aim: `length_feet`, then `end_width_feet` and an optional
-    `mouth_width_feet`, or `width_feet` for the far end. A dragon's cone is 2 feet wide at the mouth and 30 at the
-    far end."""
+    """Tapering strip from `origin` toward `aim`, sized by `length_feet`, `end_width_feet` (or `width_feet`), and
+    optional `mouth_width_feet` (`0` by default)."""
     CLOUD = "cloud"
-    """Either a strip from the origin toward the aim, like `LINE`, with `length_feet` and `width_feet` and an optional
-    `height_feet`, or a circle centred on the origin with `diameter_feet`."""
+    """Either a centered circle (`diameter_feet`) or a directional strip from `origin` toward `aim` (`length_feet`,
+    `width_feet`, and optional ignored `height_feet`)."""
 
 
 def area_squares(
@@ -1566,65 +1549,50 @@ def area_squares(
     origin: Square,
     aim: Square | None = None,
 ) -> tuple[Square, ...]:
-    """Return the squares an area of effect covers, from its shape and dimensions in the catalog.
+    """Return the unblocked squares on `battlefield` covered by an area-of-effect template.
 
-    Pass the `shape` and the dimensions the way the catalog has them: a spell mode's
-    [`TargetingSpec`][osrlib.core.spells.TargetingSpec] `shape` and `dimensions`, a magic item's effect `shape` and
-    `dimensions`, or a breath weapon's `shape` and its `params`, which contain its dimensions with its other numbers.
-    Keys the shape doesn't read are ignored. Each dimension is a whole number of feet: an `int`, or a `float` with no
-    fraction, such as `20.0`. A string, a boolean, or a fraction such as `7.5` is refused.
+    Pass `shape` and `dimensions` directly from catalog data: a spell mode's
+    [`TargetingSpec`][osrlib.core.spells.TargetingSpec] `.shape` and `.dimensions`, a magic item's effect `shape` and
+    `dimensions`, or a monster breath weapon's `params["shape"]` and `params` (unused keys in `dimensions` are ignored).
+    Dimension values must be positive whole-number feet (`int` or integer-valued `float` such as `20.0`, with
+    `mouth_width_feet >= 0`).
 
-    A square is covered when its centre lies inside the shape, measured from the centre of the origin square:
+    Coverage is tested from the center of `origin` to each candidate square's center:
 
-    - A `sphere`, or a `cloud` with a `diameter_feet`, covers each square whose centre is within the radius of the
-      origin's centre, the edge included. It ignores `aim`.
-    - A `cube` or a `square` is a block `side_feet` wide centred on the origin's centre. A centre on the block's north
-      or west side is inside and one on its south or east side isn't, so the block is exactly `side_feet / 5` squares
-      a side. A 10-foot cube covers the origin and the squares west, north, and northwest of it. It ignores `aim`.
-    - A `line`, or a `cloud` with a `length_feet` and a `width_feet`, is a strip `width_feet` wide that starts at the
-      origin's centre and runs `length_feet` toward the aim's centre. A centre at the start is inside and one at the
-      far end isn't, so a 60-foot line along a row covers 12 squares, the origin and the 11 past it. The aim sets only
-      the direction, so the strip runs its whole length however near the aim is. A centre on the left side of the
-      strip, looking from the origin toward the aim, is inside, and one on the right side isn't, so a 10-foot-wide
-      strip along a row is exactly 2 squares wide. A cloud's `height_feet` is ignored, because the map is flat.
-    - A `cone` is the same strip, but it widens evenly from `mouth_width_feet` at the origin, 0 when it's absent, to
-      `end_width_feet` at the far end. A cone that lists only `width_feet`, like a magic item's, has that width at the
-      far end.
-    - No strip is narrower or shorter than one square, 5 feet. Where a line or a cone is narrower than that, such as
-      near a dragon's 2-foot mouth, it covers what a strip 5 feet wide along its axis covers. So the squares a strip
-      covers always connect to the origin, whatever square it aims at.
+    - `sphere` (or `cloud` with `diameter_feet`): includes squares within radius of `origin` (boundary inclusive) and
+      ignores `aim`.
+    - `cube` or `square`: covers a `side_feet`-wide block centered on `origin` (north and west boundary inclusive, south
+      and east exclusive, yielding `side_feet // 5` squares per side) and ignores `aim`.
+    - `line` (or `cloud` with `length_feet` and `width_feet`): extends a `width_feet`-wide strip for `length_feet` from
+      `origin` in the direction of `aim` (origin end and left edge inclusive, far end and right edge exclusive; `aim`
+      sets bearing only, and `height_feet` is ignored).
+    - `cone`: widens linearly from `mouth_width_feet` (`0` if omitted) at `origin` to `end_width_feet` (or `width_feet`)
+      at `length_feet`.
+    - Minimum strip width and length are clamped to `5` feet (`1` square) so narrow mouths (such as a dragon's 2-foot
+      cone mouth) remain contiguous with `origin`.
 
-    The origin square is always covered. A wall stops an area: a square is covered only when the origin sees it, as
-    [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight] decides, so a *fire ball* doesn't burn through a
-    wall. The test is made for each square on its own, so a pillar that hides part of a wide strip leaves the squares
-    behind it uncovered while the strip goes on past it on either side. A blocked square is never covered.
-
-    The caller chooses the origin. For a breath weapon or a cone from a wand, it's the square of the creature that
-    breathes or the wand's wielder, whose own square the result includes. For a spell that goes off at a point, like
-    *fire ball* or *lightning bolt*, it's the square the caster picks within range. Who an area affects, such as
-    whether a caster in a *fire ball* is burned, is up to the caller. *Lightning bolt*'s bounce off a barrier back
-    toward the caster isn't covered.
+    `origin` is always included. Every other candidate square must also have unobstructed
+    [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight] from `origin`, so walls and pillars shadow squares
+    behind them (`blocked` squares are never included, and *lightning bolt* does not rebound). In a running session,
+    call [`preview_tactical_area`][osrlib.crawl.tactical.preview_tactical_area] to apply friendly-fire and visibility
+    filtering as well.
 
     Args:
-        battlefield: The map.
-        shape: The shape's name, an [`AreaShape`][osrlib.core.tactical.AreaShape] value.
-        dimensions: The shape's measurements in feet, keyed by name.
-        origin: The square the area starts from or is centred on. A combatant can stand on it.
-        aim: For a `line`, a `cone`, or a `cloud` with a `length_feet`, the square it points toward, which isn't the
-            origin. It gives only the direction, so any square works, on the map or off it, and not only in the eight
-            directions. A shape that points off the map from its edge covers the squares it has on the map, which can
-            be the origin alone. The other shapes ignore it.
+        battlefield: Tactical map to project the template onto.
+        shape: Shape identifier matching [`AreaShape`][osrlib.core.tactical.AreaShape].
+        dimensions: Mapping of dimension keys in whole-number feet.
+        origin: Unblocked in-bounds square where the template is centered or originates.
+        aim: Direction square (distinct from `origin`, in bounds or out of bounds) required for `line`, `cone`, and
+            directional `cloud` shapes; ignored by centered shapes.
 
     Returns:
-        The covered squares, ordered by `y`, then by `x`.
+        Covered squares sorted by `(y, x)`.
 
     Raises:
-        ValueError: If `battlefield` isn't a `Battlefield`, if `shape` isn't an `AreaShape` value, if `dimensions` isn't
-            a mapping or lacks a dimension the shape needs, if a dimension isn't a whole number of feet or is below 1,
-            or a `mouth_width_feet` below 0, if a cone
-            has both `end_width_feet` and `width_feet` or a cloud has both `diameter_feet` and `length_feet`, if
-            `origin` is off the map or blocked, or if a shape that points somewhere has no `aim`, an `aim` that isn't a
-            pair of whole numbers, or an aim on the origin.
+        ValueError: If `battlefield` is not a `Battlefield`, `shape` is not an `AreaShape` value, `dimensions` is not a
+            mapping, lacks required keys, or combines conflicting keys (`end_width_feet` with `width_feet`, or
+            `diameter_feet` with `length_feet`), any read dimension is non-integer or out of range, `origin` is out of
+            bounds or blocked, or a directional shape omits `aim`, passes non-integer `aim`, or sets `aim == origin`.
 
     Examples:
         ```python

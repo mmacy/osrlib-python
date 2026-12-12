@@ -8,26 +8,22 @@ party, and when the party executes [`EngageBattle`][osrlib.crawl.commands.Engage
 [`BattleState`][osrlib.crawl.battle.BattleState], and the rules here resolve every blow, saving
 throw, spell, morale check, and ending.
 
-The ruleset's [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] decides how the battle is
-fought:
+[`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] selects how combat runs:
 
-- `"abstract"`, the default, fights an abstract battle: combat without a map, which tabletop players
-  call theatre of the mind. osrlib tracks the party's ranks and each monster group's distance from the
-  party in feet, as the rest of this description explains. The session is in `battle` mode
+- `"abstract"` (default) resolves combat without a map, in the style of *The Bard's Tale* and
+  *Wizardry*: the session tracks party ranks and monster-group distances in feet in `battle` mode
   ([`SessionMode.BATTLE`][osrlib.crawl.commands.SessionMode.BATTLE]), and a registered
-  [`ActionPolicy`][osrlib.crawl.battle.ActionPolicy] can choose what the monsters do.
-- `"tactical"` fights a battle in a dungeon on a grid of 5-foot squares. The session is in
-  `tactical` mode, [`BattleState.grid`][osrlib.crawl.battle.BattleState.grid] contains the
-  [`TacticalBattle`][osrlib.crawl.tactical.TacticalBattle], and the commands
+  [`ActionPolicy`][osrlib.crawl.battle.ActionPolicy] can choose monster actions.
+- `"tactical"` runs dungeon combat on a 5-foot square grid in the style of SSI's Gold Box games.
+  The session enters `tactical` mode, [`BattleState.grid`][osrlib.crawl.battle.BattleState.grid]
+  stores the [`TacticalBattle`][osrlib.crawl.tactical.TacticalBattle], and rounds advance via
   [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound],
   [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant],
   [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction], and
-  [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] play it. Its state models, battlefield,
-  and previews are in [`osrlib.crawl.tactical`][osrlib.crawl.tactical], its command handlers and its
-  monsters' policy are in the private `_tactical_*` modules, and they call the rules here for each
-  action. A registered `ActionPolicy` doesn't drive the monsters on the grid.
-  [Tactical combat](https://mmacy.github.io/osrlib-python/guides/tactical-combat/) describes the
-  mode.
+  [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn]. Grid models, battlefield derivation,
+  and player previews live in [`osrlib.crawl.tactical`][osrlib.crawl.tactical]. Registered
+  `ActionPolicy` callbacks are ignored on the grid. See
+  [Tactical combat](https://mmacy.github.io/osrlib-python/guides/tactical-combat/).
 
 The rest of this description is the abstract battle's. Each round of an abstract battle is one
 [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] command, with
@@ -732,15 +728,14 @@ class BattleState(_Model):
     [`COMBAT_STREAM`][osrlib.core.combat.COMBAT_STREAM]. The field starts empty with each battle, and a
     save from before it existed loads with nobody hiding."""
     grid: TacticalBattle | None = None
-    """The grid of a tactical battle, or `None` for an abstract battle.
+    """Grid state for an active tactical battle, or `None` in an abstract battle.
 
-    The session fights a battle on a grid of 5-foot squares when the ruleset's
-    [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"` and the party is in a dungeon, and the
-    session is then in `tactical` mode. The [`TacticalBattle`][osrlib.crawl.tactical.TacticalBattle] holds the
-    battlefield, each combatant's square and facing, who has left the field, who waits to enter it, and the round in
-    progress. The rest of this model holds the bookkeeping both kinds of battle share, such as `morale` and
-    `hiding`, and in a tactical battle `advance_feet` and `arrived_round` stay empty. A save from before tactical
-    battles existed loads with it `None`."""
+    Populated when [`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"` and combat opens
+    inside a dungeon (placing the session in `tactical` mode). Stores the
+    [`TacticalBattle`][osrlib.crawl.tactical.TacticalBattle] (battlefield, positions, facings, exited and waiting
+    combatants, and active [`TacticalRound`][osrlib.crawl.tactical.TacticalRound]), while shared combat state such as
+    `morale` and `hiding` remains on `BattleState` (`advance_feet` and `arrived_round` stay empty). Saves written
+    before tactical combat existed load with `grid=None`."""
 
 
 class MonsterAction(_Model):

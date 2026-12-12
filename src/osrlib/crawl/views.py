@@ -1875,46 +1875,60 @@ class EncounterView(_Model):
     empty in a battle, where the session refuses an `EngageBattle` with `session.command.wrong_mode`, and an
     `EncounterView` that osrlib 2.18.0 built validates with it empty."""
     tactical: TacticalView | None = None
-    """The battle on the grid, while the session is in `tactical` mode, or `None` in any other mode, an abstract
-    battle included. While it's set, `declarers`, `front_rank`, `ranks`, `can_hide`, `can_back_stab`, and
-    `advance_feet`, and each group's `member_distance_feet` and `front_rank`, are empty, and each group's
-    [`distance_feet`][osrlib.crawl.views.EncounterGroupView.distance_feet] is measured on the grid, or `None` when no
-    member sees the group."""
+    """Player-filtered tactical grid state while the session is in `tactical` mode, or `None` in every other mode
+    (including abstract battles).
+
+    While populated, abstract-battle fields (`declarers`, `front_rank`, `ranks`, `can_hide`, `can_back_stab`,
+    `advance_feet`, and each group's `member_distance_feet` and `front_rank`) remain empty, and each group's
+    [`distance_feet`][osrlib.crawl.views.EncounterGroupView.distance_feet] reports grid distance to its listed
+    non-invisible monsters (`None` when none are on the field)."""
 
 
 class TacticalCombatantView(_Model):
-    """One combatant on the battlefield of a tactical battle, as the party sees it: its square and facing.
+    """One living combatant's position, facing, and turn status on the battlefield.
 
-    [`TacticalView.combatants`][osrlib.crawl.views.TacticalView.combatants] lists one for each member on the field and
-    each monster on the field that isn't invisible. The model is frozen.
+    Listed in [`TacticalView.combatants`][osrlib.crawl.views.TacticalView.combatants] for every living party member on
+    the grid and every living monster on the grid that is not invisible (whether lit or unlit). Look up character names
+    and hit points on [`PlayerView.members`][osrlib.crawl.views.PlayerView.members] (monster hit points are never
+    exposed). Frozen.
+
+    Examples:
+        ```python
+        from osrlib.crawl.views import TacticalCombatantView
+
+        goblin = TacticalCombatantView(
+            id="monster-0001", group_id="group-0001", square=(8, 2), facing="west", side="monsters", able=True
+        )
+        print(goblin.square, goblin.facing, goblin.turn_over)
+        # (8, 2) west False
+        ```
     """
 
     model_config = ConfigDict(frozen=True)
 
     id: str
-    """The member's or monster's id."""
+    """Session ID of the party member or monster."""
     group_id: str | None = None
-    """The id of the monster's encounter group, or `None` for a party member."""
+    """Encounter group ID for a monster, or `None` for a party member."""
     square: tuple[int, int]
-    """The combatant's square, `(x, y)` on the battlefield."""
+    """Current `(x, y)` square on the battlefield."""
     facing: str
-    """The way the combatant faces, as a [`Facing`][osrlib.core.tactical.Facing] value such as `"east"`."""
+    """Current orientation as a lowercase [`Facing`][osrlib.core.tactical.Facing] value (such as `"east"`)."""
     side: Literal["party", "monsters"]
-    """The combatant's side: `party` for a member and `monsters` for a monster."""
+    """`"party"` for a party member or `"monsters"` for a monster or NPC adventurer."""
     able: bool
-    """Whether the combatant is in the fight: `False` for one that's asleep, paralysed, or turned to stone."""
+    """`True` when able to fight, or `False` when asleep, paralyzed, or petrified."""
     turn_over: bool = False
-    """Whether the combatant's turn in the round in progress is over. `False` for everyone between rounds."""
+    """`True` once the combatant's turn in the active round has ended (`False` between rounds)."""
 
 
 class TacticalDoorView(_Model):
-    """One door on the part of a tactical battlefield the party has seen.
+    """Visible dungeon door touching one or more squares in [`TacticalView.seen`][osrlib.crawl.views.TacticalView.seen].
 
-    You get these from [`TacticalView.doors`][osrlib.crawl.views.TacticalView.doors]. A door lies along the side of
-    a 10-foot cell, so it touches two squares on each side of it. The view lists the seen ones, each with the side of
-    the square the door is on, which is the
-    [`TacticalAction.door_side`][osrlib.crawl.commands.TacticalAction.door_side] a member standing there names. The
-    model is frozen.
+    Listed on [`TacticalView.doors`][osrlib.crawl.views.TacticalView.doors]. Because each 10-foot cell edge spans two
+    5-foot squares, a door touches up to two squares per seen side. Each `(square, side)` pair supplies the
+    [`TacticalAction.door_side`][osrlib.crawl.commands.TacticalAction.door_side] value for a member standing on that
+    square. Frozen.
 
     Examples:
         ```python
@@ -1930,17 +1944,18 @@ class TacticalDoorView(_Model):
     model_config = ConfigDict(frozen=True)
 
     squares: tuple[tuple[int, int], ...]
-    """The seen squares that touch the door, `(x, y)` on the battlefield, ordered by `y`, then `x`."""
+    """Seen `(x, y)` squares touching the door, sorted by `(y, x)`."""
     sides: tuple[Direction, ...]
-    """For each square in `squares`, the side of it the door is on."""
+    """Cardinal [`Direction`][osrlib.crawl.dungeon.Direction] of the door relative to each corresponding entry in
+    `squares`."""
     open: bool
-    """Whether the door stands open."""
+    """`True` when the door is currently open."""
 
 
 class TacticalEffectView(_Model):
-    """A *web* or a pool of burning oil on the part of a tactical battlefield the party has seen.
+    """Visible cell hazard (*web* or burning-oil pool) on the tactical battlefield.
 
-    You get these from [`TacticalView.effects`][osrlib.crawl.views.TacticalView.effects]. The model is frozen.
+    Listed in [`TacticalView.effects`][osrlib.crawl.views.TacticalView.effects]. Frozen.
 
     Examples:
         ```python
@@ -1955,21 +1970,20 @@ class TacticalEffectView(_Model):
     model_config = ConfigDict(frozen=True)
 
     effect_id: str
-    """The effect's id, as the session's events name it."""
+    """Session effect ID matching effect events."""
     kind: str
-    """The effect's kind: `web` or `burning_oil_pool`."""
+    """Hazard kind: `"web"` or `"burning_oil_pool"`."""
     squares: tuple[tuple[int, int], ...]
-    """The seen squares the effect lies on, `(x, y)` on the battlefield, ordered by `y`, then `x`."""
+    """Seen `(x, y)` squares covered by the hazard, sorted by `(y, x)`."""
 
 
 class TacticalBodyView(_Model):
-    """A fallen creature's body on the battlefield of a tactical battle.
+    """Fallen monster or NPC corpse in [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies].
 
-    [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies] lists one for each fallen monster or NPC
-    adventurer of the encounter on the field, in the light or not. A body lies on the square where the creature
-    fell, and it stops nobody's move or sight. A member next to it can strike it with
-    [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction], such as to put fire to a fallen troll. The model
-    is frozen.
+    Lists every fallen monster or NPC adventurer of the encounter on the battlefield (whether lit or unlit), at the
+    square where it fell. Corpses never block movement or sight, and party members can target them via
+    [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction] (such as burning a fallen troll with a torch or
+    thrown oil flask). Frozen.
 
     Examples:
         ```python
@@ -1984,19 +1998,19 @@ class TacticalBodyView(_Model):
     model_config = ConfigDict(frozen=True)
 
     id: str
-    """The fallen creature's id."""
+    """Session ID of the fallen monster or NPC adventurer."""
     group_id: str
-    """The id of the creature's encounter group."""
+    """Encounter group ID of the fallen creature."""
     square: tuple[int, int]
-    """The square the body lies on, `(x, y)` on the battlefield."""
+    """Battlefield `(x, y)` square where the corpse lies."""
 
 
 class TacticalNpcCastView(_Model):
-    """A spell an NPC adventurer the party sees declared for the open round of a tactical battle.
+    """Pending NPC spell declaration in [`TacticalView.npc_casting`][osrlib.crawl.views.TacticalView.npc_casting].
 
-    [`TacticalView.npc_casting`][osrlib.crawl.views.TacticalView.npc_casting] lists one for each NPC adventurer whose
-    [`SpellDeclaredEvent`][osrlib.crawl.events.SpellDeclaredEvent] the players got, so a front end that loads a save
-    in the middle of a round shows the same casters the events showed. The model is frozen.
+    Included for each visible NPC caster whose [`SpellDeclaredEvent`][osrlib.crawl.events.SpellDeclaredEvent] was
+    visible to the party when the round opened, allowing a client restoring mid-round to display active enemy casts.
+    Frozen.
 
     Examples:
         ```python
@@ -2011,39 +2025,34 @@ class TacticalNpcCastView(_Model):
     model_config = ConfigDict(frozen=True)
 
     id: str
-    """The NPC adventurer's id."""
+    """Session ID of the casting NPC adventurer."""
     group_id: str
-    """The id of the NPC's encounter group."""
+    """Encounter group ID of the NPC."""
     spell_id: str
-    """The spell the NPC declared, as its catalog id, as the `SpellDeclaredEvent` gave it."""
+    """Declared spell catalog ID matching the round's `SpellDeclaredEvent`."""
 
 
 class TacticalView(_Model):
-    """A tactical battle as the party sees it: the map it has seen, who stands where, and whose turn it is.
+    """Player-filtered snapshot of an active tactical battle.
 
-    You get one from [`EncounterView.tactical`][osrlib.crawl.views.EncounterView.tactical] while the session is in
-    `tactical` mode. Draw the squares in `seen`, put each combatant on its square, and offer the members in `acting`
-    the tactical commands. Every monster on the field is listed, in the light or not, from the moment the battle opens,
-    except an invisible one, which is listed once its invisibility ends. The view holds no list of legal choices. For
-    those, call
+    Exposed on [`EncounterView.tactical`][osrlib.crawl.views.EncounterView.tactical] while the session is in `tactical`
+    mode. Render map geometry from `seen` (or `width`, `height`, and `origin` on custom battlefields), place
+    `combatants` and `bodies` on their squares, and query
     [`preview_tactical_declaration`][osrlib.crawl.tactical.preview_tactical_declaration] between rounds and
-    [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn] for a member in `acting`.
+    [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn] for members in `acting` to populate legal
+    commands.
 
-    On a battlefield the session built from the dungeon map, the view shows the squares of cells in the party's map
-    memory, the cells it has walked into or its light has shown it, and the squares the fight itself shows: the
-    square of each member, each listed monster, and each body, and the squares along each open line of sight from a
-    member to one of those monsters or bodies. The battle gives away no more of the map than that. A line's squares
-    are seen only while the line is open and never join the map memory, so `seen` can lose squares from one view to
-    the next as well as gain them. The walls, blocked squares, and exits the view lists are the ones that touch a seen
-    square, and `walls` also lists each side of a seen square where the ground ends, in solid rock or at the end of
-    the battlefield. So draw a wall where a side of a seen square is in `walls`, an exit where it's in `exits`, and
-    darkness where the square past it isn't in `seen`. The view gives no width, height, or origin, so size a drawing
-    from the squares in `seen`. Its squares are numbered on the dungeon level, two to a 10-foot cell: cell `(x, y)`
-    holds the squares from `(2 * x, 2 * y)` to `(2 * x + 1, 2 * y + 1)`, so you can draw the battle over your dungeon
-    map without an offset, and no square's numbers depend on ground the party hasn't seen. A battlefield a referee
-    supplied with [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] has no cells, so the view shows all of it,
-    with its width, height, and origin, and `seen` is `None`. Its squares are numbered as the referee numbered them,
-    from its [`origin`][osrlib.core.tactical.Battlefield.origin]. The model is frozen.
+    On a map-derived battlefield, `width`, `height`, and `origin` are `None` so unseen map bounds stay hidden (size your
+    viewport from `seen`). `seen` includes explored or lit dungeon cells, the squares of all listed `combatants` and
+    `bodies` (every non-invisible monster and every corpse on the field is listed, lit or not), and squares along each
+    open [`sight_line`][osrlib.core.tactical.sight_line] from a living, non-blind member to a listed monster or corpse
+    (sight-line squares are transient and leave `seen` when the line closes). `walls`, `blocked`, `exits`, `doors`, and
+    `effects` include features touching `seen`, and `walls` also includes edges of seen, unblocked squares where floor
+    ends against solid rock or the battlefield boundary. Render a wall where an edge is in `walls` (and not `exits`), an
+    exit where it is in `exits`, and darkness where the adjacent square lies outside `seen`. Squares use level
+    coordinates (`2x2` per 10-foot cell). On a custom battlefield from
+    [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield], `width`, `height`, and `origin` define the full rectangle
+    and `seen` is `None`. Frozen.
 
     Examples:
         ```python
@@ -2059,112 +2068,83 @@ class TacticalView(_Model):
     model_config = ConfigDict(frozen=True)
 
     width: int | None = None
-    """The width in 5-foot squares of a battlefield a referee supplied, or `None` for one built from the map.
-    Columns run east from the origin's `x`."""
+    """East-west width in 5-foot squares on a custom [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] map, or
+    `None` on a map-derived battlefield."""
     height: int | None = None
-    """The height in 5-foot squares of a battlefield a referee supplied, or `None` for one built from the map. Rows
-    run south from the origin's `y`."""
+    """North-south height in 5-foot squares on a custom `SetBattlefield` map, or `None` on a map-derived battlefield."""
     origin: tuple[int, int] | None = None
-    """The northwest square of a battlefield a referee supplied, its
-    [`Battlefield.origin`][osrlib.core.tactical.Battlefield.origin], or `None` for one built from the map."""
+    """Northwest square [`Battlefield.origin`][osrlib.core.tactical.Battlefield.origin] on a custom `SetBattlefield`
+    map, or `None` on a map-derived battlefield."""
     seen: tuple[tuple[int, int], ...] | None = None
-    """The squares the party sees, ordered by `y`, then `x`, or `None` when it can see the whole battlefield.
+    """Visible `(x, y)` squares sorted by `(y, x)` on a map-derived battlefield, or `None` when the entire custom
+    battlefield is visible.
 
-    On a battlefield built from the map, they're the squares of the cells in the party's map memory, the squares of
-    the members, of the monsters in `combatants`, and of the `bodies`, and the squares along each line of sight from
-    a member to one of those monsters or bodies. A member has a line when the member is on the field, living, and not
-    blind, and [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight] finds the line open. The line's squares
-    are the ones the straight line between the centres of the two squares passes through. They aren't added to the
-    map memory, so they leave `seen` when a wall, a closed door, or a move closes the line, unless something else
-    shows them."""
+    Combines explored or lit dungeon cells, the squares of `combatants` and `bodies`, and squares along open sight lines
+    ([`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight]) from living, non-blind party members to listed
+    monsters or corpses (transient sight-line squares are not persisted to map memory)."""
     blocked: tuple[tuple[int, int], ...] = ()
-    """The seen squares nobody can enter."""
+    """Impassable squares within `seen`."""
     walls: tuple[str, ...] = ()
-    """The walls beside a seen square, as keys from [`edge_key`][osrlib.core.tactical.edge_key], ordered by the
-    key's `y`, then its `x`, with `north` before `west`.
+    """Wall edge keys touching `seen` from [`edge_key`][osrlib.core.tactical.edge_key], sorted by `(y, x)` with
+    `"north"` before `"west"`.
 
-    On a battlefield built from the map, they also include each side of a seen square that isn't blocked where the
-    ground ends: the square past that side is off the battlefield or is a blocked square that isn't in `seen`, and the
-    side isn't in `exits`. On the level such a side is a wall, a closed door, or the side of a passage. A side of a
-    seen square that is in neither `walls` nor `exits`, with no seen square past it, faces ground the party hasn't
-    seen. [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] refuses a step across a side this lists as a wall,
-    whatever lies past it, so no member spends movement walking into a wall the view shows. A side that is also in
-    `exits` is an exit, and that refusal doesn't apply to it.
-
-    Every key names the north or west side of a square. A square's south side comes as the north side of the square
-    below it, and its east side as the west side of the square to its east, which names a square one past the
-    battlefield at its south and east ends. An exit inside the battlefield is in `walls` as well as in `exits`, as
-    [`Battlefield.exits`][osrlib.core.tactical.Battlefield.exits] describes, so read `exits` first."""
+    On map-derived battlefields, also includes edges of seen, unblocked squares where open floor ends against unseen
+    blocked rock or the battlefield boundary (excluding edges in `exits`).
+    [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] rejects steps across edges listed in `walls` (unless also in
+    `exits`) with `problem="wall"`. Check `exits` before `walls` when rendering, because interior exits appear in both
+    tuples."""
     exits: tuple[str, ...] = ()
-    """The exits beside a seen square, as keys from [`edge_key`][osrlib.core.tactical.edge_key]. A member who stands
-    beside one can leave the battle across it with [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant]."""
+    """Exit edge keys touching `seen` from [`edge_key`][osrlib.core.tactical.edge_key], crossable via
+    [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant]."""
     combatants: tuple[TacticalCombatantView, ...] = ()
-    """Each member on the field in marching order, then each monster on the field that isn't invisible, in the
-    encounter's order. Light, infravision, and line of sight don't decide it. A slain monster isn't listed."""
+    """Living party members on the grid in marching order, followed by non-invisible living monsters in encounter order
+    (unaffected by lighting, infravision, or line of sight)."""
     waiting: tuple[str, ...] = ()
-    """The members waiting off the field to enter, in the order they enter."""
+    """Party member IDs queued off-grid in entry order."""
     left: tuple[str, ...] = ()
-    """The members who left the battle by an exit, in the order they left."""
+    """Party member IDs that exited the battlefield, in departure order."""
     round_open: bool = False
-    """Whether a round is in progress. Between rounds, send
-    [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound]."""
+    """`True` while a round is active; when `False`, submit
+    [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] to open the next round."""
     acting: tuple[str, ...] = ()
-    """The members who may act now, in the round's order. Empty between rounds and while the monsters act."""
+    """Party member IDs eligible to act right now in round order (`()` between rounds or during monster turns)."""
     movement_left: dict[str, int] = {}
-    """The movement points each member on the field has left this round, keyed by member id, or their whole
-    budget between rounds. A straight step costs 2 and a diagonal step 3."""
+    """Remaining movement points this round keyed by party member ID (or full round budget between rounds; cardinal
+    steps cost `2`, diagonal steps cost `3`)."""
     phase: str | None = None
-    """Under side initiative with the ruleset's
-    [`tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns] of `"phases"`, the phase the party's turn
-    has reached: `"movement"`, `"missiles"`, `"spells"`, or `"melee"`. An action is allowed only while the phase hasn't
-    passed the action's own, as [`TacticalRound.phase`][osrlib.crawl.tactical.TacticalRound.phase] lists them, so a
-    move, a hide, or a door action is allowed only in `"movement"`, and a missile attack only before `"spells"`.
-    `None` under any other ordering and between rounds."""
+    """Active party phase (`"movement"`, `"missiles"`, `"spells"`, or `"melee"`) under side initiative with
+    [`Ruleset.tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns] `== "phases"`, or `None` between
+    rounds and under other turn modes."""
     casting: tuple[str, ...] = ()
-    """The members who declared a spell or a scroll read this round in
-    [`TacticalDeclaration`][osrlib.crawl.commands.TacticalDeclaration] and haven't had their turn, in the round's
-    order, leaving out those whose spell was disrupted. Each still has the cast or the read to take with
-    [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction], and the session refuses their moves and any
-    other action. Empty between rounds."""
+    """Unfinished, undisrupted party member IDs that declared a spell or scroll read in
+    [`TacticalDeclaration`][osrlib.crawl.commands.TacticalDeclaration] this round (`()` between rounds)."""
     npc_casting: tuple[TacticalNpcCastView, ...] = ()
-    """The NPC adventurers who declared a spell this round that the players were told of, and haven't had their turn,
-    in the order they declared, leaving out those whose spell was disrupted. An NPC is listed only while the party
-    sees it: one that turns invisible leaves the list, as it leaves `combatants`, and comes back if the party sees
-    it again before its turn. An NPC the party didn't see as the round opened is never listed, because its
-    declaration went to the referee alone. Members who are casting are in `casting`. Empty between rounds."""
+    """Unfinished, undisrupted visible NPC casters whose declaration was revealed at round start (`()` between
+    rounds)."""
     disrupted: tuple[str, ...] = ()
-    """The members and NPC adventurers whose declared spell a hit or a failed saving throw disrupted this round, in
-    the order it happened, leaving out an NPC the party can't see. The spell is gone from memory. The session refuses
-    a member's cast and moves, and an NPC does nothing on its turn. Empty between rounds."""
+    """Party member and visible NPC IDs whose declared spell was disrupted by a hit or failed save this round, in
+    disruption order (`()` between rounds)."""
     declarations: dict[str, TacticalDeclaration] = {}
-    """What each member declared for the open round, keyed by member id, as the
-    [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] that opened it gave it: a spell or a scroll,
-    a fighting withdrawal or a retreat, a slow weapon, and a guard against a gaze. A member with no entry declared
-    nothing. Empty between rounds."""
+    """Active round's [`TacticalDeclaration`][osrlib.crawl.commands.TacticalDeclaration] entries keyed by member ID
+    (`{}` between rounds)."""
     delayed: tuple[str, ...] = ()
-    """The members who delayed this round with `EndTacticalTurn(delay=True)`, in the order they delayed. A member
-    delays once a round, so a member listed here can't delay again. Empty between rounds."""
+    """Party member IDs that already used `EndTacticalTurn(delay=True)` this round (`()` between rounds)."""
     round: int = 0
-    """The number of the round in progress, or of the last round between rounds. Rounds count from 1, and a free
-    round for a side that surprised the other counts as round 1. It's 0 before the first round."""
+    """1-based number of the active or most recently completed round (`0` before round 1; surprise rounds count as
+    round `1`)."""
     order: tuple[str, ...] = ()
-    """Under individual initiative, the round's order as the party knows it: the members and the monsters it sees,
-    in the order their initiative rolls set. An invisible monster isn't listed, so the order doesn't give
-    away how many creatures the party can't see, or where their turns come. Empty under side initiative and between
-    rounds."""
+    """Visible initiative order under `Ruleset.individual_initiative` (omitting invisible monsters; `()` under side
+    initiative and between rounds)."""
     side_acting: Literal["party", "monsters"] | None = None
-    """Under side initiative, the side whose turn it is in the round in progress. `None` under individual initiative,
-    where `order` and each combatant's `turn_over` say whose turn it is, and between rounds."""
+    """Active side under side initiative, or `None` under individual initiative and between rounds."""
     doors: tuple[TacticalDoorView, ...] = ()
-    """The doors that touch a seen square, in the order of their first squares by `y`, then `x`. A secret door the
-    party hasn't found isn't listed: it's a wall in `walls`. A battlefield a referee supplied has no doors."""
+    """Known doors touching `seen`, sorted by first square `(y, x)` (undiscovered secret doors appear only as `walls`;
+    `()` on custom battlefields)."""
     effects: tuple[TacticalEffectView, ...] = ()
-    """The *web* spells and pools of burning oil that lie on a seen square, in the order the session made them. An
-    effect bound to a place that can't be seen, such as a stationary *silence*, isn't listed. A battlefield a referee
-    supplied has none, since its squares belong to no dungeon cell."""
+    """Visible *web* and burning-oil hazards touching `seen` in creation order (`()` on custom battlefields)."""
     bodies: tuple[TacticalBodyView, ...] = ()
-    """The bodies of the fallen monsters and NPC adventurers of the encounter on the field, in the light or not, in
-    the order of the battle's positions. A body's square is in `seen`."""
+    """Fallen monster and NPC corpses on the battlefield (lit or unlit) in position order; every body's square is
+    included in `seen`."""
 
 
 class ObjectiveView(_Model):

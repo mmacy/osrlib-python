@@ -1,44 +1,55 @@
-"""Tactical battles on a grid of 5-foot squares: the battlefield, where everyone stands, and what a member may do.
+"""Battlefield derivation, serialized grid state, and player previews for tactical combat.
 
-A tactical battle is fought on a [`Battlefield`][osrlib.core.tactical.Battlefield] of 5-foot squares, in the style of
-SSI's Gold Box games. An abstract battle, which [`osrlib.crawl.battle`][osrlib.crawl.battle] runs, has none. The
-geometry of the tactical map lives in [`osrlib.core.tactical`][osrlib.core.tactical]. This module builds the map from a
-dungeon level, puts the combatants on it, and previews what the party may do in a battle under way. Every function here
-draws no random numbers and changes nothing it's given, so the same arguments always give the same answer.
+When [`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`, dungeon fights run on a
+[`Battlefield`][osrlib.core.tactical.Battlefield] of 5-foot squares in the style of SSI's Gold Box games, rather than an
+abstract battle without a map ([`osrlib.crawl.battle`][osrlib.crawl.battle]). Pure grid geometry lives in
+[`osrlib.core.tactical`][osrlib.core.tactical]. Every function in this module is pure and deterministic: none mutates
+its inputs, advances the game clock, or draws random numbers.
 
-The functions that build a battle take no session. In the order a battle that opens uses them:
+Exports fall into three groups, in lifecycle order:
 
-1. [`door_edges`][osrlib.crawl.tactical.door_edges] reads, from a session's
-   [`DungeonState`][osrlib.crawl.dungeon.DungeonState], which doors on a level stand open and which secret doors the
-   party has found.
-2. [`derive_field`][osrlib.crawl.tactical.derive_field] floods out from the party's cell and turns the cells it reaches
-   into a [`DerivedField`][osrlib.crawl.tactical.DerivedField]: the battlefield, the cell under its northwest square,
-   its exits, and its doors.
-3. [`choose_anchors`][osrlib.crawl.tactical.choose_anchors] picks the square the party forms up on and the square the
-   monsters gather round, at the encounter distance.
-4. [`place_combatants`][osrlib.crawl.tactical.place_combatants] puts each member and each monster on its own square,
-   facing the other side. It works on any battlefield, so it also places combatants on a map your game supplies.
+1. **Battlefield derivation and placement** (run automatically by [`GameSession`][osrlib.crawl.session.GameSession] when
+   a dungeon tactical battle opens; call directly in map tools, tests, or custom placement):
+   - [`door_edges`][osrlib.crawl.tactical.door_edges]: read open doors and discovered secret doors from
+     [`DungeonState`][osrlib.crawl.dungeon.DungeonState].
+   - [`derive_field`][osrlib.crawl.tactical.derive_field]: flood from the party's cell (extending corridors by
+     [`CORRIDOR_MARGIN_FEET`][osrlib.crawl.tactical.CORRIDOR_MARGIN_FEET]) to build a
+     [`DerivedField`][osrlib.crawl.tactical.DerivedField] with [`FieldExit`][osrlib.crawl.tactical.FieldExit] and
+     [`FieldDoor`][osrlib.crawl.tactical.FieldDoor] records.
+   - [`choose_anchors`][osrlib.crawl.tactical.choose_anchors]: pick starting anchor squares for both sides at the
+     encounter distance.
+   - [`place_combatants`][osrlib.crawl.tactical.place_combatants]: assign each member and monster a square and facing on
+     any `Battlefield`, returning a [`Placement`][osrlib.crawl.tactical.Placement] of
+     [`PlacedCombatant`][osrlib.crawl.tactical.PlacedCombatant] entries.
+2. **Serialized battle and round state** (stored on [`BattleState.grid`][osrlib.crawl.battle.BattleState.grid] and
+   [`EncounterState.supplied_field`][osrlib.crawl.encounter.EncounterState.supplied_field]; inspect directly on the
+   server, or read [`TacticalView`][osrlib.crawl.views.TacticalView] for player-filtered state; mutate only via
+   commands):
+   - [`TacticalBattle`][osrlib.crawl.tactical.TacticalBattle], [`TacticalRound`][osrlib.crawl.tactical.TacticalRound],
+     [`CombatantSquare`][osrlib.crawl.tactical.CombatantSquare], [`LeftField`][osrlib.crawl.tactical.LeftField],
+     [`SuppliedField`][osrlib.crawl.tactical.SuppliedField], [`Disengagement`][osrlib.crawl.tactical.Disengagement],
+     and [`NpcCast`][osrlib.crawl.tactical.NpcCast].
+3. **Player-safe previews** (query in place to drive a front-end turn loop without leaking hidden state):
+   - [`preview_tactical_declaration`][osrlib.crawl.tactical.preview_tactical_declaration]: return a
+     [`TacticalDeclarationPreview`][osrlib.crawl.tactical.TacticalDeclarationPreview]
+     ([`TacticalDeclarationOption`][osrlib.crawl.tactical.TacticalDeclarationOption] and
+     [`TacticalSpellChoice`][osrlib.crawl.tactical.TacticalSpellChoice]) between rounds.
+   - [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn]: return a
+     [`TacticalTurnPreview`][osrlib.crawl.tactical.TacticalTurnPreview]
+     ([`TacticalMoveOption`][osrlib.crawl.tactical.TacticalMoveOption],
+     [`TacticalExitOption`][osrlib.crawl.tactical.TacticalExitOption],
+     [`TacticalAttackOption`][osrlib.crawl.tactical.TacticalAttackOption],
+     [`TacticalBodyAttackOption`][osrlib.crawl.tactical.TacticalBodyAttackOption],
+     [`TacticalDoorOption`][osrlib.crawl.tactical.TacticalDoorOption],
+     [`TacticalMagicOption`][osrlib.crawl.tactical.TacticalMagicOption], and
+     [`TacticalAimRule`][osrlib.crawl.tactical.TacticalAimRule]) for an acting party member.
+   - [`preview_tactical_area`][osrlib.crawl.tactical.preview_tactical_area]: return a
+     [`TacticalAreaPreview`][osrlib.crawl.tactical.TacticalAreaPreview] of covered squares and affected targets.
 
-The squares of a derived field are numbered on the level, two to a 10-foot cell: cell `(x, y)` covers the squares
-from `(2 * x, 2 * y)` to `(2 * x + 1, 2 * y + 1)`, and square `(x, y)` lies in cell `(x // 2, y // 2)`. The
-battlefield's [`origin`][osrlib.core.tactical.Battlefield.origin] is the northwest square of the field's northwest
-cell, so a front end draws the battle over its dungeon map without an offset, and a square's numbers say nothing about
-how far the field runs beyond what the party has seen. Doors are named the way the session names them, by
-[`edge_key`][osrlib.crawl.dungeon.edge_key] within a level and by [`edge_ref`][osrlib.crawl.dungeon.edge_ref] in a
-record a save keeps.
-
-The previews read a session in a tactical battle, for a front end that offers the player only the choices the session
-accepts:
-
-- [`preview_tactical_declaration`][osrlib.crawl.tactical.preview_tactical_declaration] says what each member may
-  declare before a round opens, the spells and scrolls included.
-- [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn] says what a member may do now: move, leave by
-  an exit, attack, hide, open or close a door, cast, use or give an item, turn undead, or wake a sleeper.
-- [`preview_tactical_area`][osrlib.crawl.tactical.preview_tactical_area] gives the squares an area would cover and the
-  creatures it would take, for an aim the player points at.
-
-Each function checks its arguments first and raises `ValueError` for one it can't use, so it never returns an answer
-built on a bad argument. Every result that lists several things is a tuple in a documented order, never a set.
+Derived battlefields use level-global square coordinates (`2x2` squares per 10-foot cell): cell `(x, y)` spans
+`(2 * x, 2 * y)` through `(2 * x + 1, 2 * y + 1)`, so square `(sx, sy)` belongs to cell `(sx // 2, sy // 2)` and
+overlays directly onto the dungeon map without an offset or revealing unseen bounds. Every function validates its inputs
+first, raises `ValueError` on invalid arguments, and returns ordered tuples rather than sets.
 
 Typical usage:
 
@@ -79,11 +90,12 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import ConfigDict, Field, model_validator
 
+import osrlib.crawl
 from osrlib.core import tactical as _kernel
 from osrlib.core.frozen import _Model
 from osrlib.core.tactical import Battlefield, Facing, Square
 from osrlib.core.validation import Rejection
-from osrlib.crawl.commands import TacticalDeclaration
+from osrlib.crawl.commands import TacticalAction, TacticalDeclaration
 from osrlib.crawl.dungeon import Direction, DungeonState, EdgeKind, LevelSpec, Position, edge_key, edge_ref, step
 
 __all__ = [
@@ -122,11 +134,10 @@ __all__ = [
 ]
 
 CORRIDOR_MARGIN_FEET = 30
-"""How much farther than the distance it's asked for the flood in
-[`derive_field`][osrlib.crawl.tactical.derive_field] runs along a corridor, in feet.
+"""Extra distance in feet beyond `distance_feet` that [`derive_field`][osrlib.crawl.tactical.derive_field] floods along
+corridors.
 
-The margin leaves room behind the monsters' anchor at the encounter distance for the rest of their group to stand, and
-room behind the party for its back ranks."""
+Reserves space behind the monster anchor for full groups and behind the party anchor for rear ranks."""
 
 _CELL_FEET = 10
 _WINDOW_CELLS = _kernel.MAX_BATTLEFIELD_SIDE // 2
@@ -152,18 +163,12 @@ _FRONT_LEFT = {
 
 
 class FieldExit(_Model):
-    """A way off a derived battlefield: an edge where the flood that built the field stopped at open floor.
+    """Cell-boundary exit on a derived battlefield where the flood stopped at open floor or an open door.
 
-    The [`derive_field`][osrlib.crawl.tactical.derive_field] flood stops along a corridor at the distance it was asked
-    to cover, and at the edge of the largest field that fits. Where it stops at an open edge or an open door, the edge
-    between the last cell it took and the next cell becomes an exit. A combatant leaves the battle by crossing either of
-    the exit's two square edges, which are in the battlefield's [`exits`][osrlib.core.tactical.Battlefield.exits].
-
-    Attributes:
-        cell: The cell on the field beside the exit.
-        direction: The way out, from `cell`.
-        square_edges: The two square edges the exit covers.
-        door_ref: The door the exit crosses, when it's an open door.
+    Returned in [`DerivedField.exits`][osrlib.crawl.tactical.DerivedField.exits] on a
+    [`DerivedField`][osrlib.crawl.tactical.DerivedField]. Crossing either of `square_edges` via
+    [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] removes a combatant from the battle, and party flight moves
+    into the dungeon cell in `direction` from `cell`. Frozen.
 
     Examples:
         ```python
@@ -178,8 +183,8 @@ class FieldExit(_Model):
         # (3, 0) east ('8,0:west', '8,1:west') None
         ```
 
-        An exit through an open door closes with
-        [`DerivedField.close_door`][osrlib.crawl.tactical.DerivedField.close_door], and becomes a door exit:
+        Closing an open doorway exit via [`DerivedField.close_door`][osrlib.crawl.tactical.DerivedField.close_door]
+        converts it into a door exit:
 
         ```python
         from osrlib.crawl.dungeon import DoorSpec, Edge, EdgeKind, LevelSpec
@@ -203,46 +208,33 @@ class FieldExit(_Model):
     model_config = ConfigDict(frozen=True)
 
     cell: Position
-    """The level cell on the field beside the exit, `(x, y)` on the level's grid."""
+    """In-field dungeon cell `(x, y)` adjacent to the exit."""
     direction: Direction
-    """The direction from `cell` across the exit, off the field. Fleeing through this exit leaves the cell this way."""
+    """Cardinal direction from `cell` across the exit onto the neighboring dungeon cell."""
     square_edges: tuple[str, str]
-    """The exit's two square edges on the battlefield, as keys from [`edge_key`][osrlib.core.tactical.edge_key],
-    in the battlefield's edge order."""
+    """Pair of 5-foot square edge keys from [`edge_key`][osrlib.core.tactical.edge_key] in canonical battlefield order,
+    included in `battlefield.exits`."""
     door_ref: str | None = None
-    """The [`edge_ref`][osrlib.crawl.dungeon.edge_ref] of the open door the exit crosses, or `None` for an exit across
-    open floor. [`DerivedField.close_door`][osrlib.crawl.tactical.DerivedField.close_door] with this reference takes
-    the exit's edges out of the battlefield's `exits` and turns the exit back into a door exit (see
-    [`FieldDoor`][osrlib.crawl.tactical.FieldDoor])."""
+    """Canonical [`edge_ref`][osrlib.crawl.dungeon.edge_ref] when the exit crosses an open door, or `None` across open
+    floor. Passing `door_ref` to [`DerivedField.close_door`][osrlib.crawl.tactical.DerivedField.close_door] removes
+    `square_edges` from `battlefield.exits` and moves the door to `door_exits`."""
 
 
 class FieldDoor(_Model):
-    """A door on a derived battlefield, recorded so that the field can open or close it.
+    """Door record on a [`DerivedField`][osrlib.crawl.tactical.DerivedField] linking dungeon door state to square edges.
 
-    Call [`DerivedField.open_door`][osrlib.crawl.tactical.DerivedField.open_door] and
-    [`DerivedField.close_door`][osrlib.crawl.tactical.DerivedField.close_door] with the door's `edge_ref` for a copy
-    of the field with the door changed. [`DerivedField.door_on`][osrlib.crawl.tactical.DerivedField.door_on] names
-    the door on a side of a square, and
-    [`DerivedField.door_squares`][osrlib.crawl.tactical.DerivedField.door_squares] lists the squares that touch it.
-    How a door opens and closes on the battlefield depends on where it stands:
+    Pass `edge_ref` to [`DerivedField.open_door`][osrlib.crawl.tactical.DerivedField.open_door] or
+    [`DerivedField.close_door`][osrlib.crawl.tactical.DerivedField.close_door] to produce an updated `DerivedField`,
+    [`DerivedField.door_on`][osrlib.crawl.tactical.DerivedField.door_on] to look up a door from an adjacent square, and
+    [`DerivedField.door_squares`][osrlib.crawl.tactical.DerivedField.door_squares] to list squares touching it:
 
-    - A door with field cells on both sides, in
-      [`DerivedField.closed_doors`][osrlib.crawl.tactical.DerivedField.closed_doors] or
-      [`DerivedField.open_doors`][osrlib.crawl.tactical.DerivedField.open_doors], is a wall while it's closed and open
-      floor while it's open. Opening it removes both of its square edges from the battlefield's walls, and closing it
-      adds them back.
-    - A door exit, in [`DerivedField.door_exits`][osrlib.crawl.tactical.DerivedField.door_exits], has the field on one
-      side only, and the squares beyond it are blocked or off the map. Opening it makes it an exit, a
-      [`FieldExit`][osrlib.crawl.tactical.FieldExit] whose `door_ref` names the door: both of its square edges join the
-      battlefield's `exits`, and they stay walls where the kernel needs a listed wall under an exit, which is every
-      edge not on the battlefield's boundary. Closing it takes them out of `exits`. Removing its walls would open it
-      onto blocked squares, and an edge on the boundary has no wall to remove.
+    - **Interior doors** (`closed_doors` and `open_doors`, with flooded cells on both sides): block movement and sight
+      via `battlefield.walls` while closed, and clear both wall edges when opened.
+    - **Boundary door exits** (`door_exits`, with flooded floor on one side only): remain walls while closed, and
+      convert into a [`FieldExit`][osrlib.crawl.tactical.FieldExit] in `exits` (adding `square_edges` to
+      `battlefield.exits`) when opened.
 
-    Attributes:
-        edge_ref: The door's reference in the session's door records.
-        cell: The cell on the field that the door is named from.
-        direction: The side of `cell` the door is on.
-        square_edges: The door's two square edges.
+    Frozen.
 
     Examples:
         ```python
@@ -266,58 +258,39 @@ class FieldDoor(_Model):
     model_config = ConfigDict(frozen=True)
 
     edge_ref: str
-    """The door's [`edge_ref`][osrlib.crawl.dungeon.edge_ref], the key of its
-    [`DoorState`][osrlib.crawl.dungeon.DoorState] in [`DungeonState.doors`][osrlib.crawl.dungeon.DungeonState.doors]."""
+    """Canonical [`edge_ref`][osrlib.crawl.dungeon.edge_ref] key into
+    [`DungeonState.doors`][osrlib.crawl.dungeon.DungeonState.doors]."""
     cell: Position
-    """A level cell on the field beside the door. For a door with the field on one side only, it's the cell on the
-    field. For a door with field cells on both sides, it's the cell whose north or west side the door is, as
-    `edge_ref` names it."""
+    """Reference cell `(x, y)` on the field: the in-field cell for a `door_exits` entry, or the cell whose `north` or
+    `west` edge has an interior door."""
     direction: Direction
-    """The side of `cell` the door stands on. For a door with the field on one side only, it points off the field. For
-    a door with field cells on both sides, it's `north` or `west`."""
+    """Side of `cell` holding the door: outward off the field for `door_exits`, or `NORTH` / `WEST` for interior
+    doors."""
     square_edges: tuple[str, str]
-    """The door's two square edges on the battlefield, as keys from [`edge_key`][osrlib.core.tactical.edge_key], in
-    the battlefield's edge order."""
+    """Pair of 5-foot square edge keys from [`edge_key`][osrlib.core.tactical.edge_key] in canonical battlefield
+    order."""
 
 
 class DerivedField(_Model):
-    """A battlefield built from a dungeon level, with what ties its squares back to the level's cells.
+    """Map-derived [`Battlefield`][osrlib.core.tactical.Battlefield] paired with dungeon-cell exit and door metadata.
 
-    [`derive_field`][osrlib.crawl.tactical.derive_field] returns one. Each cell of the level becomes 2 squares by 2,
-    numbered on the level: cell `(x, y)` covers the squares from `(2 * x, 2 * y)` to `(2 * x + 1, 2 * y + 1)`, so the
-    battlefield's [`origin`][osrlib.core.tactical.Battlefield.origin] is twice the field's northwest cell. A cell
-    inside the field's
-    rectangle that the flood didn't reach is 4 blocked squares, and every other cell in it has all 4 squares open. Call
+    Returned by [`derive_field`][osrlib.crawl.tactical.derive_field] and stored on
+    [`TacticalBattle.field`][osrlib.crawl.tactical.TacticalBattle.field] during dungeon tactical battles. Each 10-foot
+    level cell `(x, y)` maps to the `2x2` square block `(2 * x, 2 * y)` through `(2 * x + 1, 2 * y + 1)`, with unreached
+    cells inside the bounding box represented as four `blocked` squares. Convert between coordinate spaces with
     [`cell_of`][osrlib.crawl.tactical.DerivedField.cell_of] and
-    [`squares_of`][osrlib.crawl.tactical.DerivedField.squares_of] to go between squares and cells.
-
-    The model is frozen and round-trips through JSON, so a saved battle can store it. Loading one checks that its
-    records agree with its battlefield, so a field edited by hand can't put a door or an exit where there is none.
-
-    Attributes:
-        battlefield: The map the battle is fought on, numbered on the level.
-        dungeon_id: The dungeon the level belongs to.
-        level_number: The level's number.
-        exits: The ways off the field across open floor or an open door.
-        door_exits: The closed doors on the field's edge.
-        closed_doors: The closed doors between two cells of the field.
-        open_doors: The open doors between two cells of the field.
+    [`squares_of`][osrlib.crawl.tactical.DerivedField.squares_of]. Frozen and JSON-serializable.
 
     Raises:
-        pydantic.ValidationError: If any of these fails:
+        pydantic.ValidationError: If any consistency invariant between `battlefield` and the cell/door records fails:
 
-            - The battlefield's width, height, and both coordinates of its origin are even, so its squares are whole
-              cells numbered on the level.
-            - Each cell's 4 squares are all blocked or all open.
-            - Each record's `cell` is an open cell of the field, and its `square_edges` are the two square edges on
-              that cell's `direction` side, in edge order.
-            - The cell beyond an exit or a door exit is blocked or off the field. The cell beyond a closed or open door
-              is open, and the door is on the north or west side of its `cell`.
-            - Each door's `edge_ref`, and an exit's `door_ref` when it's set, is the reference for its cell and
-              direction on `dungeon_id` and `level_number`.
-            - The battlefield's `exits` are exactly the edges of the exit records.
-            - A door exit's or a closed door's edges inside the battlefield are walls, and an open door's edges aren't.
-            - No square edge belongs to two records.
+            - `battlefield.width`, `height`, and `origin` coordinates must be even (whole `2x2` cells).
+            - All four squares of each cell must be uniformly blocked or uniformly open.
+            - Every exit and door record must sit on an open cell with matching canonical `square_edges` and valid
+              `edge_ref` / `door_ref` for `dungeon_id` and `level_number`.
+            - Cells beyond `exits` and `door_exits` must be blocked or out of bounds, while cells beyond `closed_doors`
+              and `open_doors` must be open (`NORTH` or `WEST` side).
+            - `battlefield.exits`, `battlefield.walls`, and the exit/door records must agree with no duplicate edges.
 
     Examples:
         ```python
@@ -345,25 +318,21 @@ class DerivedField(_Model):
     model_config = ConfigDict(frozen=True)
 
     battlefield: Battlefield
-    """The map the battle is fought on, numbered on the level. Its width, its height, and its origin's coordinates are
-    even, two squares to each cell."""
+    """Tactical grid numbered in level coordinates (`width`, `height`, and `origin` components are all even)."""
     dungeon_id: str = Field(min_length=1)
-    """The id of the dungeon the level belongs to, as the door references name it."""
+    """Dungeon identifier used in door [`edge_ref`][osrlib.crawl.dungeon.edge_ref] strings."""
     level_number: int = Field(ge=1)
-    """The number of the level the field was built from."""
+    """1-based dungeon level number from which the field was derived."""
     exits: tuple[FieldExit, ...] = ()
-    """The ways off the field across open floor or an open door, ordered by cell, `y` then `x`, then by direction:
-    north, east, south, west. Their square edges are exactly the battlefield's `exits`."""
+    """Open-floor and open-door [`FieldExit`][osrlib.crawl.tactical.FieldExit] ways off the field, sorted by cell `(y,
+    x)` then direction (`NORTH`, `EAST`, `SOUTH`, `WEST`), matching `battlefield.exits`."""
     door_exits: tuple[FieldDoor, ...] = ()
-    """The closed doors on the field's edge, with the field on one side only, in the order of `exits`. Each is a wall
-    on the battlefield, and not one of its exits, until it opens. A door exit opens by becoming an exit, as
-    [`FieldDoor`][osrlib.crawl.tactical.FieldDoor] describes."""
+    """Closed [`FieldDoor`][osrlib.crawl.tactical.FieldDoor] records on the outer boundary of the flooded area, in the
+    same order as `exits` (walls until opened via [`open_door`][osrlib.crawl.tactical.DerivedField.open_door])."""
     closed_doors: tuple[FieldDoor, ...] = ()
-    """The closed doors with field cells on both sides, each a wall on the battlefield, in the order of `exits` by the
-    cell that names the door."""
+    """Closed interior `FieldDoor` records with flooded cells on both sides, in the same order as `exits`."""
     open_doors: tuple[FieldDoor, ...] = ()
-    """The open doors with field cells on both sides, each open floor on the battlefield, in the order of
-    `closed_doors`."""
+    """Open interior `FieldDoor` records with flooded cells on both sides, in the same order as `exits`."""
 
     @model_validator(mode="after")
     def _records_match_the_map(self) -> Self:
@@ -430,16 +399,16 @@ class DerivedField(_Model):
         return self
 
     def cell_of(self, square: Square) -> Position:
-        """Return the level cell a square of the battlefield belongs to: `(x // 2, y // 2)` for square `(x, y)`.
+        """Return the 10-foot dungeon cell `(x // 2, y // 2)` containing `square`.
 
         Args:
-            square: A square on the battlefield, blocked or not.
+            square: In-bounds battlefield square `(x, y)`, blocked or open.
 
         Returns:
-            The cell, `(x, y)` on the level's grid.
+            Dungeon level cell `(cx, cy)`.
 
         Raises:
-            ValueError: If `square` isn't a pair of whole numbers, or is off the battlefield.
+            ValueError: If `square` is not a pair of integers or lies outside `battlefield`.
 
         Examples:
             ```python
@@ -456,18 +425,16 @@ class DerivedField(_Model):
         return (x // 2, y // 2)
 
     def squares_of(self, cell: Position) -> tuple[Square, Square, Square, Square]:
-        """Return the four squares a level cell covers on the battlefield, ordered by `y`, then by `x`.
-
-        For cell `(x, y)` they're the squares from `(2 * x, 2 * y)` to `(2 * x + 1, 2 * y + 1)`.
+        """Return the four 5-foot squares `(2x, 2y)..(2x + 1, 2y + 1)` belonging to dungeon `cell`.
 
         Args:
-            cell: A level cell inside the field's rectangle, whether the flood reached it or not.
+            cell: Level cell `(x, y)` within the derived field's bounding rectangle (flooded or blocked).
 
         Returns:
-            The northwest, northeast, southwest, and southeast squares of the cell.
+            Northwest, northeast, southwest, and southeast squares sorted by `(y, x)`.
 
         Raises:
-            ValueError: If `cell` isn't a pair of whole numbers, or is outside the field's rectangle.
+            ValueError: If `cell` is not a pair of integers or lies outside the derived field's rectangle.
 
         Examples:
             ```python
@@ -486,26 +453,22 @@ class DerivedField(_Model):
         return _cell_squares(x, y)
 
     def door_on(self, square: Square, side: Facing | str) -> str | None:
-        """Return the door on one side of a square, so a combatant standing beside a door can name it.
+        """Return the canonical door [`edge_ref`][osrlib.crawl.dungeon.edge_ref] on `side` of `square`, or `None`.
 
-        The door can be any of the four kinds the field records: a closed or open door between two field cells, a door
-        exit, or an exit through an open door. Pass the result to
-        [`open_door`][osrlib.crawl.tactical.DerivedField.open_door],
+        Pass a returned reference to [`open_door`][osrlib.crawl.tactical.DerivedField.open_door],
         [`close_door`][osrlib.crawl.tactical.DerivedField.close_door], or
         [`door_is_open`][osrlib.crawl.tactical.DerivedField.door_is_open].
 
         Args:
-            square: A square on the battlefield, blocked or not.
-            side: The side of the square: `north`, `east`, `south`, or `west`, as a
-                [`Facing`][osrlib.core.tactical.Facing] or its value.
+            square: In-bounds battlefield square `(x, y)`.
+            side: Cardinal side (`Facing.NORTH`, `EAST`, `SOUTH`, `WEST`, or lowercase string).
 
         Returns:
-            The door's [`edge_ref`][osrlib.crawl.dungeon.edge_ref], or `None` when no door of the field is on that
-                side, such as across open floor, a wall, an exit with no door, or a secret door the party hasn't found.
+            Door `edge_ref` across all open, closed, and boundary door records, or `None` for open floor, plain walls,
+            non-door exits, and undiscovered secret doors.
 
         Raises:
-            ValueError: If `square` isn't a pair of whole numbers or is off the battlefield, or `side` isn't one of the
-                four sides.
+            ValueError: If `square` is out of bounds or not a pair of integers, or `side` is not a cardinal direction.
 
         Examples:
             ```python
@@ -534,20 +497,17 @@ class DerivedField(_Model):
         return None
 
     def door_is_open(self, door_ref: str) -> bool:
-        """Return whether a door of the field stands open.
-
-        An open door between two field cells and an exit through an open door are open. A closed door between two
-        field cells and a door exit are closed.
+        """Return whether `door_ref` is currently open on the derived field.
 
         Args:
-            door_ref: The door's [`edge_ref`][osrlib.crawl.dungeon.edge_ref], such as from
-                [`door_on`][osrlib.crawl.tactical.DerivedField.door_on].
+            door_ref: Door [`edge_ref`][osrlib.crawl.dungeon.edge_ref] (such as from
+                [`door_on`][osrlib.crawl.tactical.DerivedField.door_on]).
 
         Returns:
-            True when the door is open.
+            `True` for entries in `open_doors` or door-backed `exits`, `False` for `closed_doors` or `door_exits`.
 
         Raises:
-            ValueError: If `door_ref` names no door of the field.
+            ValueError: If `door_ref` does not match a door on `self`.
 
         Examples:
             ```python
@@ -566,20 +526,16 @@ class DerivedField(_Model):
         return kind in ("open", "exit")
 
     def door_squares(self, door_ref: str) -> tuple[Square, ...]:
-        """Return the squares on the field that touch a door, from which a combatant can reach it.
-
-        They're the two squares of the door's cell along the door. For a door with field cells on both sides, they're
-        also the two squares across it. A door exit or an exit through an open door has the field on one side only,
-        so it has two.
+        """Return unblocked in-bounds squares touching `door_ref` (`2` for boundary doors, `4` for interior doors).
 
         Args:
-            door_ref: The door's [`edge_ref`][osrlib.crawl.dungeon.edge_ref].
+            door_ref: Door [`edge_ref`][osrlib.crawl.dungeon.edge_ref].
 
         Returns:
-            The squares, ordered by `y`, then by `x`. None of them is blocked.
+            Adjacent unblocked squares sorted by `(y, x)`.
 
         Raises:
-            ValueError: If `door_ref` names no door of the field.
+            ValueError: If `door_ref` does not match a door on `self`.
 
         Examples:
             ```python
@@ -610,26 +566,24 @@ class DerivedField(_Model):
         return tuple(sorted(squares, key=lambda square: (square[1], square[0])))
 
     def open_door(self, door_ref: str) -> Self:
-        """Return a copy of the field with one of its closed doors open.
+        """Return a copy of the derived field with `door_ref` opened.
 
-        - A closed door between two field cells becomes open floor: both of its square edges leave the battlefield's
-          walls, and its record moves from `closed_doors` to `open_doors`.
-        - A door exit becomes an exit through an open door: both of its square edges join the battlefield's `exits`,
-          and the ones inside the battlefield stay walls, as the kernel requires of an exit inside the map. Its record
-          leaves `door_exits` and joins `exits` as a [`FieldExit`][osrlib.crawl.tactical.FieldExit] whose `door_ref`
-          names the door. The ground beyond the door doesn't join the field.
+        - **Interior door (`closed_doors`)**: removes both square edges from `battlefield.walls` and moves the record to
+          `open_doors`.
+        - **Boundary door (`door_exits`)**: adds both square edges to `battlefield.exits` and converts the record into a
+          [`FieldExit`][osrlib.crawl.tactical.FieldExit] in `exits` with `door_ref` set (without flooding additional
+          dungeon cells).
 
-        [`close_door`][osrlib.crawl.tactical.DerivedField.close_door] undoes it: opening a door and closing it again
-        gives back a field equal to this one, and it dumps the same JSON. Nothing else on the field changes.
+        Reversible via [`close_door`][osrlib.crawl.tactical.DerivedField.close_door].
 
         Args:
-            door_ref: The door's [`edge_ref`][osrlib.crawl.dungeon.edge_ref], from `closed_doors` or `door_exits`.
+            door_ref: Door [`edge_ref`][osrlib.crawl.dungeon.edge_ref] in `closed_doors` or `door_exits`.
 
         Returns:
-            The changed copy. This field doesn't change.
+            Updated `DerivedField` copy; `self` is unchanged.
 
         Raises:
-            ValueError: If `door_ref` names no door of the field, or the door is already open.
+            ValueError: If `door_ref` is not on `self` or is already open.
 
         Examples:
             ```python
@@ -677,26 +631,23 @@ class DerivedField(_Model):
         raise ValueError(f"the door {door_ref!r} is already open")
 
     def close_door(self, door_ref: str) -> Self:
-        """Return a copy of the field with one of its open doors closed.
+        """Return a copy of the derived field with `door_ref` closed.
 
-        - An open door between two field cells becomes a wall on both of its square edges, and its record moves from
-          `open_doors` to `closed_doors`.
-        - An exit through an open door becomes a door exit: both of its square edges leave the battlefield's `exits`,
-          and the ones inside the battlefield stay walls. Its record leaves `exits` and joins `door_exits` as a
-          [`FieldDoor`][osrlib.crawl.tactical.FieldDoor] whose `edge_ref` is the exit's `door_ref`.
+        - **Interior door (`open_doors`)**: restores both square edges to `battlefield.walls` and moves the record to
+          `closed_doors`.
+        - **Boundary doorway exit (`exits`)**: removes both square edges from `battlefield.exits` and converts the
+          record back into a [`FieldDoor`][osrlib.crawl.tactical.FieldDoor] in `door_exits`.
 
-        [`open_door`][osrlib.crawl.tactical.DerivedField.open_door] undoes it: closing a door and opening it again
-        gives back a field equal to this one, and it dumps the same JSON. Nothing else on the field changes.
+        Reversible via [`open_door`][osrlib.crawl.tactical.DerivedField.open_door].
 
         Args:
-            door_ref: The door's [`edge_ref`][osrlib.crawl.dungeon.edge_ref], from `open_doors` or the `door_ref` of
-                one of `exits`.
+            door_ref: Door [`edge_ref`][osrlib.crawl.dungeon.edge_ref] in `open_doors` or `exits`.
 
         Returns:
-            The changed copy. This field doesn't change.
+            Updated `DerivedField` copy; `self` is unchanged.
 
         Raises:
-            ValueError: If `door_ref` names no door of the field, or the door is already closed.
+            ValueError: If `door_ref` is not on `self` or is already closed.
 
         Examples:
             ```python
@@ -765,16 +716,13 @@ class DerivedField(_Model):
 
 
 class PlacedCombatant(_Model):
-    """Where one combatant stands at the start of a tactical battle, and which way it faces.
+    """Initial grid position and orientation for one combatant in a [`Placement`][osrlib.crawl.tactical.Placement].
 
-    Attributes:
-        id: The combatant's id.
-        group_id: The monster group it belongs to, or `None` for a party member.
-        square: Its square.
-        facing: The way it faces.
+    Returned in [`Placement.placed`][osrlib.crawl.tactical.Placement.placed] by
+    [`place_combatants`][osrlib.crawl.tactical.place_combatants]. Frozen.
 
     Raises:
-        pydantic.ValidationError: If `id` or `group_id` is an empty string, or `square` has a negative coordinate.
+        pydantic.ValidationError: If `id` or `group_id` is empty, or `square` has a negative coordinate.
 
     Examples:
         ```python
@@ -790,13 +738,13 @@ class PlacedCombatant(_Model):
     model_config = ConfigDict(frozen=True)
 
     id: str = Field(min_length=1)
-    """The member's or monster's id, as passed to [`place_combatants`][osrlib.crawl.tactical.place_combatants]."""
+    """Member or monster identifier supplied to [`place_combatants`][osrlib.crawl.tactical.place_combatants]."""
     group_id: str | None = Field(default=None, min_length=1)
-    """The id of the monster group the combatant belongs to, or `None` for a party member."""
+    """Encounter group identifier for a monster, or `None` for a party member."""
     square: Square
-    """The square the combatant stands on. Neither coordinate is negative."""
+    """Starting square `(x, y)` on the battlefield (non-negative coordinates)."""
     facing: Facing
-    """The way the combatant faces: toward the other side's anchor."""
+    """Initial orientation, pointing toward the opposing side's anchor."""
 
     @model_validator(mode="after")
     def _square_on_a_map(self) -> Self:
@@ -806,17 +754,13 @@ class PlacedCombatant(_Model):
 
 
 class Placement(_Model):
-    """Where everyone stands at the start of a tactical battle.
+    """Starting positions and overflow queue produced by [`place_combatants`][osrlib.crawl.tactical.place_combatants].
 
-    [`place_combatants`][osrlib.crawl.tactical.place_combatants] returns one.
-
-    Attributes:
-        placed: The combatants that have a square.
-        unplaced: The combatants that didn't fit.
+    Frozen.
 
     Raises:
-        pydantic.ValidationError: If an id in `unplaced` is an empty string, an id appears twice across `placed` and
-            `unplaced`, or two combatants share a square.
+        pydantic.ValidationError: If `unplaced` contains an empty ID, any ID appears more than once across `placed` and
+            `unplaced`, or two entries in `placed` share a square.
 
     Examples:
         ```python
@@ -838,10 +782,11 @@ class Placement(_Model):
     model_config = ConfigDict(frozen=True)
 
     placed: tuple[PlacedCombatant, ...] = ()
-    """The combatants that have a square: the members in marching order, then the monsters group by group, each group
-    in its order. No two share a square."""
+    """Combatants assigned a starting square: party members in marching order followed by monsters in group order, with
+    distinct squares."""
     unplaced: tuple[Annotated[str, Field(min_length=1)], ...] = ()
-    """The ids of the combatants that didn't fit, in the same order: members first, then monsters."""
+    """Combatant IDs that did not fit on their side's ground (party members first, then monsters); queued in
+    [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting] during session play."""
 
     @model_validator(mode="after")
     def _one_square_and_one_entry_each(self) -> Self:
@@ -861,26 +806,26 @@ class Placement(_Model):
 
 
 def door_edges(state: DungeonState, dungeon_id: str, level: LevelSpec) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Return which doors on a level stand open, and which secret doors on it the party has found.
+    """Return `(open_doors, known_secret_doors)` level edge keys from `state` and `level`.
 
-    Pass the two results to [`derive_field`][osrlib.crawl.tactical.derive_field] as `open_doors` and
-    `known_secret_doors`. A door is open when its [`DoorState`][osrlib.crawl.dungeon.DoorState] says so, or, for a door
-    play hasn't touched yet, when its [`DoorSpec`][osrlib.crawl.dungeon.DoorSpec] sets `starts_open`. This is the same
-    reading the player view makes. A secret door is found when its state's `discovered` is true.
+    Unpack the returned pair into [`derive_field`][osrlib.crawl.tactical.derive_field] as `open_doors` and
+    `known_secret_doors` (`GameSession` calls both automatically when opening a dungeon tactical battle). Checks
+    [`DoorState.open`][osrlib.crawl.dungeon.DoorState.open] (falling back to
+    [`DoorSpec.starts_open`][osrlib.crawl.dungeon.DoorSpec.starts_open] for untouched doors) and
+    `DoorState.discovered` for secret doors.
 
     Args:
-        state: The session's [`GameSession.dungeon_state`][osrlib.crawl.session.GameSession.dungeon_state]. The call
-            reads it and changes nothing.
-        dungeon_id: The id of the dungeon the level belongs to.
-        level: The level.
+        state: Live [`DungeonState`][osrlib.crawl.dungeon.DungeonState] (such as `session.dungeon_state`); read without
+            mutation.
+        dungeon_id: Non-empty identifier of the dungeon containing `level`.
+        level: Dungeon level specification to scan.
 
     Returns:
-        The [`edge_key`][osrlib.crawl.dungeon.edge_key] of every open door, then the `edge_key` of every found secret
-        door, each tuple ordered by the key's `y`, then its `x`, with `north` before `west`. A door on the level's
-        boundary, which the session treats as a wall, isn't in either.
+        `(open_doors, known_secret_doors)` tuples of level [`edge_key`][osrlib.crawl.dungeon.edge_key] strings, each
+        sorted by `(y, x)` with `"north"` before `"west"` (doors on the outer level boundary are omitted).
 
     Raises:
-        ValueError: If `state` isn't a `DungeonState`, `dungeon_id` isn't a non-empty string, or `level` isn't a
+        ValueError: If `state` is not a `DungeonState`, `dungeon_id` is empty or not a `str`, or `level` is not a
             `LevelSpec`.
 
     Examples:
@@ -944,46 +889,41 @@ def derive_field(
     open_doors: Collection[str] = (),
     known_secret_doors: Collection[str] = (),
 ) -> DerivedField:
-    """Build the battlefield for a fight from the dungeon map around the party.
+    """Derive a [`DerivedField`][osrlib.crawl.tactical.DerivedField] around `party_cell` from a dungeon `level`.
 
-    The field is the cells a flood from the party's cell reaches. The flood crosses open edges and open doors, and
-    never a wall, a closed door, or the side of a cell that a passage leaves by. It takes a keyed room
-    ([`AreaSpec`][osrlib.crawl.dungeon.AreaSpec]) whole: once it enters a cell of an area, it takes every cell of the
-    area it can reach from there without leaving the area, however far. Outside rooms it runs along corridors for
-    `distance_feet` plus [`CORRIDOR_MARGIN_FEET`][osrlib.crawl.tactical.CORRIDOR_MARGIN_FEET], counted in 10-foot steps
-    along the way it walks, and stops there. The field never spans more than 64 cells either way, so its battlefield
-    fits [`MAX_BATTLEFIELD_SIDE`][osrlib.core.tactical.MAX_BATTLEFIELD_SIDE]. That window starts 32 cells west and
-    north of the party's cell, moved as little as it takes to stay on the level, and the flood takes nothing outside
-    it, even of a room.
+    `GameSession` calls this automatically when a dungeon tactical battle opens without a custom
+    [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield]; call it directly to inspect or preview derived maps, then
+    pass the result to [`choose_anchors`][osrlib.crawl.tactical.choose_anchors].
 
-    The battlefield is the smallest rectangle of cells that holds what the flood took, at 2 squares by 2 to a cell. In
-    that rectangle:
+    Floods outward from `party_cell` across open edges and `open_doors` (never crossing walls, closed doors, or passage
+    transitions) within a 64-by-64-cell window centered near `party_cell` so the resulting grid fits
+    [`MAX_BATTLEFIELD_SIDE`][osrlib.core.tactical.MAX_BATTLEFIELD_SIDE]:
 
-    - A cell the flood didn't take is 4 blocked squares.
-    - A wall or a closed door between two cells of the field is a wall on both square edges it covers.
-    - Where the flood stopped at an open edge or an open door, both square edges are a
-      [`FieldExit`][osrlib.crawl.tactical.FieldExit] and in the battlefield's `exits`.
-    - A closed door on the field's edge is a door exit, recorded in `door_exits` and a wall on the battlefield for now.
-    - A secret door the party hasn't found is a wall, with no door record and no exit, as the player view shows it.
-    - A passage's side is a wall, and stairs, trapdoors, and chutes are floor. A transition isn't an exit.
+    - Entering any cell of a keyed [`AreaSpec`][osrlib.crawl.dungeon.AreaSpec] includes every cell reachable inside that
+      area within the window.
+    - Outside keyed rooms, corridor cells extend up to `distance_feet + CORRIDOR_MARGIN_FEET` (`+30` feet) in 10-foot
+      steps.
+    - Unreached cells inside the bounding box become four `blocked` squares; interior walls and closed doors become
+      two square walls; open flood boundaries become [`FieldExit`][osrlib.crawl.tactical.FieldExit] entries; closed
+      boundary doors become `door_exits`; undiscovered secret doors remain plain walls; and stairs, trapdoors, and
+      chutes remain open floor.
 
     Args:
-        level: The level the party is on.
-        dungeon_id: The id of the dungeon the level belongs to, for the door references.
-        party_cell: The party's cell. It's on the field whatever else the flood takes.
-        distance_feet: How far from the party the field has to reach along a corridor, such as the encounter distance.
-            0 or more.
-        open_doors: The [`edge_key`][osrlib.crawl.dungeon.edge_key] of every door on the level that stands open, as
-            [`door_edges`][osrlib.crawl.tactical.door_edges] returns them. A key that isn't a door is ignored.
-        known_secret_doors: The `edge_key` of every secret door the party has found. A normal door needs no entry.
+        level: Dungeon level containing `party_cell`.
+        dungeon_id: Non-empty dungeon identifier used in door `edge_ref` strings.
+        party_cell: In-bounds cell `(x, y)` where the party stands.
+        distance_feet: Non-negative encounter distance in feet to cover along corridors.
+        open_doors: Level [`edge_key`][osrlib.crawl.dungeon.edge_key] strings for currently open doors (from
+            [`door_edges`][osrlib.crawl.tactical.door_edges]; non-door keys are ignored).
+        known_secret_doors: Level `edge_key` strings for discovered secret doors (from `door_edges`).
 
     Returns:
-        The field.
+        `DerivedField` containing the level-numbered `Battlefield` and exit/door records.
 
     Raises:
-        ValueError: If `level` isn't a `LevelSpec`, `dungeon_id` isn't a non-empty string, `party_cell` isn't a cell on
-            the level, `distance_feet` isn't a whole number of 0 or more, or `open_doors` or `known_secret_doors` isn't
-            a collection of level edge keys like `"1,0:west"`.
+        ValueError: If `level` is not a `LevelSpec`, `dungeon_id` is empty or not a `str`, `party_cell` is out of
+            bounds, `distance_feet` is negative or not an `int`, or `open_doors` / `known_secret_doors` contains a
+            malformed level edge key (such as anything outside `"x,y:north"` or `"x,y:west"`).
 
     Examples:
         ```python
@@ -1164,35 +1104,31 @@ def choose_anchors(
     distance_feet: int,
     area_cells: Iterable[Position] | None = None,
 ) -> tuple[Square, Square]:
-    """Choose the square the party forms up on and the square the monsters gather round.
+    """Select `(party_anchor, monster_anchor)` squares on a [`DerivedField`][osrlib.crawl.tactical.DerivedField].
 
-    The party's anchor is the front square on the party's left in its cell, for the way the party faces: the
-    northwest square when it faces north, the northeast square facing east, the southeast square facing south, and the
-    southwest square facing west.
-
-    The monsters' anchor is the square, outside the party's cell, that the party's anchor has line of sight to and
-    whose [`distance_feet`][osrlib.core.tactical.distance_feet] from it is nearest `distance_feet`. For a keyed
-    encounter, pass the area's cells as `area_cells`, and the anchor is chosen from the squares of those cells when any
-    of them qualifies. Ties go to the square most nearly in the direction the party faces, counted in 45-degree turns,
-    then to the smaller `y`, then to the smaller `x`. When no square outside the party's cell qualifies, as in a closet
-    with its door shut, the anchor is the square of the party's cell that best meets the same tests, so the monsters
-    start beside the party.
+    Pass the returned anchor pair to [`place_combatants`][osrlib.crawl.tactical.place_combatants]. Places `party_anchor`
+    on the front-left square of `party_cell` relative to `facing` (northwest facing north, northeast facing east,
+    southeast facing south, southwest facing west). Selects `monster_anchor` outside `party_cell` with unobstructed
+    [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight] from `party_anchor` and closest
+    [`distance_feet`][osrlib.core.tactical.distance_feet] to `distance_feet` (preferring squares in `area_cells` when
+    any qualify, breaking ties by smallest angular deviation from `facing`, then `(y, x)`, and falling back to another
+    square inside `party_cell` in a closed single-cell space).
 
     Args:
-        field: The battlefield from [`derive_field`][osrlib.crawl.tactical.derive_field].
-        party_cell: The party's cell, which is on the field.
-        facing: The way the party faces: a `Direction`, or its value such as `"east"`, as the kernel's functions
-            take a `Facing` or its value.
-        distance_feet: The encounter distance, 0 or more.
-        area_cells: The cells of the keyed area the encounter belongs to, or `None`. A cell off the field is ignored.
+        field: Derived battlefield from [`derive_field`][osrlib.crawl.tactical.derive_field].
+        party_cell: Flooded cell `(x, y)` occupied by the party.
+        facing: Party exploration facing (`Direction` or its lowercase string value).
+        distance_feet: Non-negative target encounter distance in feet.
+        area_cells: Cells of the keyed encounter's [`AreaSpec`][osrlib.crawl.dungeon.AreaSpec], or `None` for wandering
+            or spawned encounters (cells outside `field` are ignored).
 
     Returns:
-        The party's anchor, then the monsters' anchor. They're different squares, and neither is blocked.
+        `(party_anchor, monster_anchor)` as distinct unblocked squares on `field.battlefield`.
 
     Raises:
-        ValueError: If `field` isn't a `DerivedField`, `party_cell` isn't a cell of the field the flood took, `facing`
-            isn't a `Direction` or its value, `distance_feet` isn't a whole number of 0 or more, or `area_cells`
-            isn't a collection of cells.
+        ValueError: If `field` is not a `DerivedField`, `party_cell` is not an unblocked cell of `field`, `facing` is
+            not a valid `Direction`, `distance_feet` is negative or not an `int`, or `area_cells` is not a collection of
+            coordinate pairs.
 
     Examples:
         ```python
@@ -1271,56 +1207,43 @@ def place_combatants(
     columns: int | None = None,
     monster_squares: Collection[Square] | None = None,
 ) -> Placement:
-    """Put each party member and each monster on its own square of a battlefield, facing the other side.
+    """Assign party members and monster groups to starting squares and facings on `battlefield`.
 
-    Each side keeps to its own ground. A square's cost from an anchor is the fewest movement points a walk from the
-    anchor to it costs, by [`reachable`][osrlib.core.tactical.reachable]. The party's ground is the squares it can walk
-    to that cost no more from its anchor than from the monsters' anchor, and the monsters' ground is the squares that
-    cost strictly less from theirs. Because the ground is split by walking cost, each side reaches every square of its
-    ground without passing the other side, and nobody starts across a wall from their side.
+    Works on both map-derived battlefields (with anchors from [`choose_anchors`][osrlib.crawl.tactical.choose_anchors])
+    and custom battlefields from [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield]. Splits reachable ground by
+    walking cost ([`reachable`][osrlib.core.tactical.reachable]): the party claims squares at most as costly from
+    `party_anchor` as from `monster_anchor`, and monsters claim squares strictly closer to `monster_anchor`, keeping
+    each side contiguous behind its own walls:
 
-    The party forms ranks behind its anchor, as seen from the monsters' anchor. The front rank is the row of squares
-    through the party's anchor, square to the direction from it to the monsters' anchor, and each rank after it is one
-    row farther back. No member stands ahead of the front rank. The members fill the ground in this order:
+    1. **Party ranks**: forms rows at and behind `party_anchor` relative to `monster_anchor`, up to `columns` wide per
+       rank outward from the anchor file, then widens ranks with remaining unobstructed squares, then fills remaining
+       party-side squares around corners by walking cost.
+    2. **Monster groups**: fills monster-side ground group by group in walking-cost order around `monster_anchor`
+       (clockwise from `party_anchor`, then `(y, x)`), restricted to `monster_squares` when supplied.
 
-    1. Each rank from the front back, holding at most `columns` members, from the anchor's file outward: the file
-       itself, then one to the right, one to the left, two to the right, and so on. The first members in marching order
-       take the front rank. A rank holds only squares in the open from the anchor, whose walking cost is the
-       [`distance_points`][osrlib.core.tactical.distance_points] in a straight line.
-    2. When every rank holds `columns` members and members remain, as in a room too shallow for the column, the rest
-       widen the ranks with their remaining squares in the open, front rank first and from the anchor's file outward.
-    3. Then the party's other squares, round a corner from the anchor, in order of walking cost from the anchor, then
-       front to back, then from the anchor's file outward.
-
-    The monsters fill their ground group by group, each group in its order, in order of walking cost from their anchor,
-    then clockwise from the direction of the party's anchor, then by `y` and by `x`. With `monster_squares`, they stand
-    only on those squares, so a keyed encounter's monsters can stay in their room.
-
-    Every member faces the monsters' anchor and every monster faces the party's anchor. No two combatants share a
-    square. A side that runs out of its own ground leaves the rest of its combatants unplaced.
+    Every placed combatant faces the opposing anchor, and overflow combatants are returned in
+    [`Placement.unplaced`][osrlib.crawl.tactical.Placement.unplaced].
 
     Args:
-        battlefield: The map, derived or supplied by your game.
-        party_anchor: The square the party forms up on, such as from
-            [`choose_anchors`][osrlib.crawl.tactical.choose_anchors].
-        monster_anchor: The square the monsters gather round. It isn't `party_anchor`.
-        member_ids: The party's member ids, in marching order.
-        groups: Each monster group as a pair: its id, and its monster ids in order.
-        columns: How many members stand side by side at most, as [`Party.columns`][osrlib.crawl.party.Party.columns]
-            sets it, so pass the party's `columns` as it is. `None` means as many as the space allows: each rank is
-            every square of its row in the open.
-        monster_squares: The only squares the monsters may stand on, such as the squares of a keyed area's cells from
-            [`DerivedField.squares_of`][osrlib.crawl.tactical.DerivedField.squares_of], or `None` for anywhere on
-            their ground. A square off the map or blocked is ignored.
+        battlefield: Derived or custom tactical map.
+        party_anchor: Unblocked in-bounds anchor square for the party.
+        monster_anchor: Unblocked in-bounds anchor square for monsters, distinct from `party_anchor`.
+        member_ids: Party member IDs in marching order.
+        groups: `(group_id, monster_ids)` pairs in encounter order.
+        columns: Maximum party rank width (pass [`Party.columns`][osrlib.crawl.party.Party.columns]), or `None` to fill
+            full row width.
+        monster_squares: Allowed squares for monsters (such as keyed room squares from
+            [`DerivedField.squares_of`][osrlib.crawl.tactical.DerivedField.squares_of]), or `None` for any monster-side
+            square.
 
     Returns:
-        The placement.
+        [`Placement`][osrlib.crawl.tactical.Placement] listing placed combatants and overflow IDs.
 
     Raises:
-        ValueError: If `battlefield` isn't a `Battlefield`, an anchor isn't a square on it that a combatant can stand
-            on, the anchors are the same square, an id isn't a non-empty string or appears twice among the members and
-            monsters, a group id appears twice, `groups` isn't a collection of pairs, `columns` isn't `None` or a
-            whole number of 1 or more, or `monster_squares` isn't `None` or a collection of squares.
+        ValueError: If `battlefield` is not a `Battlefield`, either anchor is out of bounds or blocked,
+            `party_anchor == monster_anchor`, any combatant or group ID is empty or duplicated, `groups` is not a
+            collection of 2-tuples, `columns` is `< 1` or not an `int` or `None`, or `monster_squares` is not `None` or
+            a collection of coordinate pairs.
 
     Examples:
         ```python
@@ -1552,10 +1475,10 @@ def _dungeon_id(value: object) -> str:
 
 
 class CombatantSquare(_Model):
-    """Where one combatant stands on the battlefield of a tactical battle, and which way it faces.
+    """Current square and orientation of one combatant on a tactical battlefield.
 
-    [`TacticalBattle.positions`][osrlib.crawl.tactical.TacticalBattle.positions] holds one for each combatant on the
-    field. The model is frozen: a move replaces it.
+    Stored in [`TacticalBattle.positions`][osrlib.crawl.tactical.TacticalBattle.positions]. Frozen; movement and facing
+    updates replace the entry.
 
     Examples:
         ```python
@@ -1571,17 +1494,16 @@ class CombatantSquare(_Model):
     model_config = ConfigDict(frozen=True)
 
     square: Square
-    """The combatant's square, `(x, y)` on the battlefield."""
+    """Combatant's current `(x, y)` square on the battlefield."""
     facing: Facing
-    """The way the combatant faces. A combatant faces the way of its last step, and starts the battle facing the
-    other side."""
+    """Combatant's current eight-way orientation (faces the opposing anchor at battle start, then updates on movement
+    and attacks)."""
 
 
 class LeftField(_Model):
-    """A combatant that has left a tactical battle by crossing an exit.
+    """Record of a combatant that crossed an exit out of a tactical battle.
 
-    [`TacticalBattle.left`][osrlib.crawl.tactical.TacticalBattle.left] lists one for each, in the order they left.
-    The model is frozen.
+    Stored in departure order on [`TacticalBattle.left`][osrlib.crawl.tactical.TacticalBattle.left]. Frozen.
 
     Examples:
         ```python
@@ -1596,20 +1518,19 @@ class LeftField(_Model):
     model_config = ConfigDict(frozen=True)
 
     id: str = Field(min_length=1)
-    """The id of the party member or monster that left."""
+    """Identifier of the departed party member or monster."""
     exit: str
-    """The exit it crossed, as a key from [`edge_key`][osrlib.core.tactical.edge_key]."""
+    """Exit edge key from [`edge_key`][osrlib.core.tactical.edge_key] that the combatant crossed."""
 
 
 class SuppliedField(_Model):
-    """A battlefield a referee supplied with [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield].
+    """Custom battlefield and starting anchors stored by [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield].
 
-    [`EncounterState.supplied_field`][osrlib.crawl.encounter.EncounterState.supplied_field] keeps one for the
-    encounter's next tactical battle. The model is frozen.
+    Persisted on [`EncounterState.supplied_field`][osrlib.crawl.encounter.EncounterState.supplied_field] until a
+    tactical battle opens on it. Frozen.
 
     Raises:
-        pydantic.ValidationError: If an anchor is off the battlefield or blocked, or the two anchors are the same
-            square.
+        pydantic.ValidationError: If either anchor is out of bounds or blocked, or `party_anchor == monster_anchor`.
 
     Examples:
         ```python
@@ -1632,11 +1553,11 @@ class SuppliedField(_Model):
     model_config = ConfigDict(frozen=True)
 
     battlefield: Battlefield
-    """The map."""
+    """Custom tactical map for the battle."""
     party_anchor: Square
-    """The square the party forms up on."""
+    """Unblocked in-bounds anchor square where the party forms ranks."""
     monster_anchor: Square
-    """The square the monsters gather round."""
+    """Unblocked in-bounds anchor square around which monsters are placed (distinct from `party_anchor`)."""
 
     @model_validator(mode="after")
     def _anchors_stand_on_the_map(self) -> Self:
@@ -1650,11 +1571,12 @@ class SuppliedField(_Model):
 
 
 class Disengagement(_Model):
-    """Where a member who declared a fighting withdrawal or a retreat stood at their first move of the round.
+    """Snapshot of a disengaging member's starting square and adjacent foes for the current round.
 
-    [`TacticalRound.disengaging`][osrlib.crawl.tactical.TacticalRound.disengaging] keeps one for each such member who
-    has moved. For the rest of the round, no step of the member's comes nearer, in movement points, to any of
-    `enemies` than the step before, and every move ends out of their reach. The model is frozen.
+    Recorded in [`TacticalRound.disengaging`][osrlib.crawl.tactical.TacticalRound.disengaging] on the first
+    [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] of a member who declared `"fighting_withdrawal"` or
+    `"retreat"`. Subsequent moves that round cannot step closer in movement points to any foe in `enemies` and must end
+    non-adjacent to all of them. Frozen.
 
     Examples:
         ```python
@@ -1669,19 +1591,18 @@ class Disengagement(_Model):
     model_config = ConfigDict(frozen=True)
 
     square: Square
-    """The square the member stood on at their first move of the round."""
+    """Square the member occupied at the start of their first move of the round."""
     enemies: tuple[str, ...] = ()
-    """The ids of the able enemies the member's side could see next to that square, in the order of
+    """IDs of visible able enemies adjacent to `square` when disengagement began, ordered by
     [`TacticalBattle.positions`][osrlib.crawl.tactical.TacticalBattle.positions]."""
 
 
 class NpcCast(_Model):
-    """A spell an NPC adventurer declared before a tactical round's initiative, which it casts on its turn.
+    """Pre-initiative spell declaration chosen by an NPC adventurer's policy for the active round.
 
-    [`TacticalRound.npc_casts`][osrlib.crawl.tactical.TacticalRound.npc_casts] keeps one for each NPC adventurer
-    that declared a cast this round. The NPC's policy chose it as the round opened, with the targets or the aim the
-    grid gave it, and a hit or a failed saving throw before its turn disrupts it, as it does a member's. The model is
-    frozen.
+    Stored in [`TacticalRound.npc_casts`][osrlib.crawl.tactical.TacticalRound.npc_casts] when the round opens. Taking a
+    hit or failing a saving throw before the NPC's turn disrupts the spell under the same rule as a party caster.
+    Frozen.
 
     Examples:
         ```python
@@ -1696,33 +1617,31 @@ class NpcCast(_Model):
     model_config = ConfigDict(frozen=True)
 
     spell_id: str = Field(min_length=1)
-    """The spell, one the NPC holds a memorized copy of in its normal form."""
+    """Catalog ID of the memorized spell declared in normal form."""
     spell_mode: str = Field(min_length=1)
-    """The key of the spell's mode to use."""
+    """Selected spell mode key."""
     target_id: str | None = None
-    """The creature a spell with one target, or a helping spell, is cast at, or `None` for an area spell."""
+    """Target combatant ID for creature-targeted spells, or `None` for area spells."""
     aim: Square | None = None
-    """The square an area spell is centred on or goes off at, or `None` for a spell with no area."""
+    """Origin or center square `(x, y)` for area spells, or `None` when untargeted or creature-targeted."""
     toward: Square | None = None
-    """The square a line from `aim` runs toward, or `None` for any other shape."""
+    """Direction square `(x, y)` for `line` area spells, or `None` for other shapes."""
 
 
 class TacticalRound(_Model):
-    """One round of a tactical battle in progress: the order, whose turns are over, and what each member has spent.
+    """In-progress round state on [`TacticalBattle.round`][osrlib.crawl.tactical.TacticalBattle.round].
 
-    A round spans many commands. [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] opens it,
+    Created by [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound], updated across
     [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant],
     [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction], and
-    [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] play it, and the round ends when every turn in
-    `order` is over. A save can fall between any two of those commands, so this model holds everything the round
-    carries from one command to the next, and the session saves it with the battle. Read it to show the round. To
-    change it, execute commands.
+    [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn], and cleared back to `None` once every combatant in
+    `order` is in `finished`. Serialized inside mid-round saves; inspect
+    [`TacticalView`][osrlib.crawl.views.TacticalView] for player-filtered state and mutate only by executing commands.
 
-    Who may act now follows from `order` and `finished`. The first combatant in `order` whose turn isn't over leads.
-    Under individual initiative, only that combatant may act. Under side initiative, every combatant of the same side
-    that follows it in `order`, before the first of the other side, may act, and the ruleset's
-    [`tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns] decides how they share the turn.
-    The player view lists them in [`TacticalView.acting`][osrlib.crawl.views.TacticalView.acting].
+    Active party members (`TacticalView.acting`) derive from `order` and `finished`: under individual initiative, only
+    the first unfinished entry in `order` acts; under side initiative, all contiguous unfinished party entries before
+    the next monster share the run according to
+    [`Ruleset.tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns].
 
     Examples:
         ```python
@@ -1737,87 +1656,63 @@ class TacticalRound(_Model):
     model_config = ConfigDict(validate_assignment=True)
 
     order: list[Annotated[str, Field(min_length=1)]]
-    """The ids of the party members and monsters in the round, in the order they act, from the initiative roll.
-
-    Under side initiative it's the winning side's combatants, then the other side's, with a combatant whose stat
-    block fixes its place first or last. A member who delays moves to the end of it."""
+    """Initiative-ordered combatant IDs for the round (fixed-timing combatants placed first or last, and delayed members
+    appended to the end)."""
     finished: list[str] = []
-    """The ids of the combatants whose turn in this round is over, in the order their turns ended. A combatant who
-    can't act, such as one asleep, dead, or off the field, counts as finished as soon as its place comes up."""
+    """Combatant IDs whose turn is complete this round, in completion order (incapacitated or off-grid combatants finish
+    immediately when reached)."""
     started: list[str] = []
-    """The ids of the combatants whose turn has started, in the order they started.
-
-    Under side initiative with `"phases"`, every member of the party's run starts together when the run comes up.
-    Under `"combatants"`, a member's turn starts with their first command. Under individual initiative, and for
-    every monster, a turn starts when the combatant's place in `order` comes up."""
+    """Combatant IDs whose turn has started this round, in start order."""
     acting: str | None = None
-    """Under side initiative with `"combatants"`, the member whose turn has started and not ended, or `None`. Until
-    that turn ends, no other member may act."""
+    """Under side initiative with `tactical_side_turns="combatants"`, the party member currently mid-turn, or `None`."""
     delayed: list[str] = []
-    """The ids of the members who delayed this round with `EndTacticalTurn(delay=True)`, which only individual
-    initiative allows. A member delays once a round."""
+    """Party member IDs that used `EndTacticalTurn(delay=True)` this round (at most once per member under individual
+    initiative)."""
     movement_spent: dict[str, int] = {}
-    """The movement points each combatant has spent this round, keyed by id. A combatant with no entry has spent
-    none. The budget is [`movement_points`][osrlib.core.tactical.movement_points] of the combatant's encounter rate,
-    halved for a fighting withdrawal."""
+    """Movement points spent so far this round keyed by combatant ID, against the budget from
+    [`movement_points`][osrlib.core.tactical.movement_points] (halved for `"fighting_withdrawal"`)."""
     declarations: dict[str, TacticalDeclaration] = {}
-    """What each member declared for the round, keyed by member id, as the
-    [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] that opened it gave it. A member with no
-    entry declared nothing."""
+    """Pre-initiative [`TacticalDeclaration`][osrlib.crawl.commands.TacticalDeclaration] entries keyed by member ID."""
     disengaging: dict[str, Disengagement] = {}
-    """Each member who declared a fighting withdrawal or a retreat and has moved this round, keyed by member id: the
-    square they stood on at their first move, and the enemies they stood next to there. The rest of the member's
-    moves this round are held to those enemies (see
-    [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant])."""
+    """Active [`Disengagement`][osrlib.crawl.tactical.Disengagement] constraints keyed by member ID for members who have
+    started a withdrawal or retreat move this round."""
     monsters_held: bool = False
-    """Whether the monsters take no turn this round, because the party surprised them."""
+    """`True` when surprised monsters forfeit their turns in round 1."""
     phase: Literal["movement", "missiles", "spells", "melee"] | None = None
-    """Under side initiative with the ruleset's [`tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns]
-    of `"phases"`, the phase the party's turn has reached, or `None` under any other ordering.
+    """Current phase of the party's block under side initiative with
+    [`Ruleset.tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns] `== "phases"`, or `None` otherwise.
 
-    Each run of the party's turns in the order starts at `"movement"`, and the phases follow the SRD's order of a
-    side's turn: movement, missiles, spells, and melee. An action moves the phase to the one it belongs to, and the
-    phase never moves back within the run, so an action of a phase already passed is refused. A move or a hide belongs
-    to `"movement"`; a missile attack or a thrown flask to `"missiles"`; a cast, a scroll read, a turning, any other
-    use of an item, a hand-over, and a wake to `"spells"`; and a melee attack or a staff's charged strike to
-    `"melee"`."""
+    Advances monotonically through `"movement"` (moves, `"hide"`, door actions), `"missiles"` (ranged weapon attacks and
+    thrown flasks), `"spells"` (`"cast"`, `"use_item"`, `"turn_undead"`, `"give_item"`, `"wake"`), and `"melee"` (melee
+    attacks and charged staff strikes)."""
     disrupted: list[str] = []
-    """The ids of the members and NPC adventurers whose declared spell an attack's hit or a failed saving throw
-    disrupted this round, before they cast it. Each lost the spell when it happened, and casts nothing this round."""
+    """Member and NPC caster IDs whose declared spell was lost to a hit or failed save before their turn."""
     fired: list[str] = []
-    """The ids of the members who fired a weapon that needs reloading this round. When the round ends, they become
-    [`BattleState.fired_last_round`][osrlib.crawl.battle.BattleState.fired_last_round]."""
+    """Member IDs that fired a `reload`-quality weapon this round (copied to
+    [`BattleState.fired_last_round`][osrlib.crawl.battle.BattleState.fired_last_round] at round end)."""
     groups_attacked: list[str] = []
-    """The ids of the encounter groups a monster of which has attacked this round, each counted once in
-    [`BattleState.attack_rounds`][osrlib.crawl.battle.BattleState.attack_rounds]."""
+    """Encounter group IDs with at least one monster attack this round (counted in
+    [`BattleState.attack_rounds`][osrlib.crawl.battle.BattleState.attack_rounds])."""
     fire_damaged: list[str] = []
-    """The ids of the encounter groups that fire or acid damaged this round, which a group's morale reads for a
-    fear of fire."""
+    """Encounter group IDs damaged by fire or acid this round, used by fire-fearing morale checks."""
     averting: list[str] = []
-    """The ids of the members whose declared
-    [`gaze_defense`][osrlib.crawl.commands.TacticalDeclaration.gaze_defense] of `"avert_eyes"` gave them the
-    `averted_eyes` condition this round. The condition goes when the round ends."""
+    """Member IDs under temporary `averted_eyes` from declaring `gaze_defense="avert_eyes"` this round."""
     npc_casts: dict[str, NpcCast] = {}
-    """The spell each NPC adventurer declared this round, keyed by the NPC's id. An NPC whose cast was disrupted keeps
-    its entry, and its id joins `disrupted`."""
+    """Declared [`NpcCast`][osrlib.crawl.tactical.NpcCast] entries keyed by NPC ID."""
     npc_casts_seen: list[str] = []
-    """The ids of the NPC adventurers in `npc_casts` whose declaration the players were told of, because a member saw
-    the NPC as the round opened, in the order they declared. The players' copy of the
-    [`SpellDeclaredEvent`][osrlib.crawl.events.SpellDeclaredEvent] went out for these alone, and
-    [`TacticalView.npc_casting`][osrlib.crawl.views.TacticalView.npc_casting] shows no other."""
+    """NPC IDs in `npc_casts` visible to the party when declared (controlling player-visible
+    [`SpellDeclaredEvent`][osrlib.crawl.events.SpellDeclaredEvent] and
+    [`TacticalView.npc_casting`][osrlib.crawl.views.TacticalView.npc_casting])."""
     free: bool = False
-    """Whether this is the monsters' free round after they surprised the party, in which the party takes no turn."""
+    """`True` during an automatic round-1 surprise turn for monsters, in which the party cannot act."""
 
 
 class TacticalBattle(_Model):
-    """A tactical battle's grid: the battlefield, where each combatant stands, who has left, and the round.
+    """Mutable grid state stored on [`BattleState.grid`][osrlib.crawl.battle.BattleState.grid] during a tactical battle.
 
-    [`BattleState.grid`][osrlib.crawl.battle.BattleState.grid] holds one while a battle is fought on a grid, which
-    the session does when the ruleset's [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"` and
-    the party is in a dungeon. The rest of the battle's bookkeeping, such as morale, stays on
-    [`BattleState`][osrlib.crawl.battle.BattleState]. The session saves this with the battle and changes it as the
-    commands play. Read it to draw the fight, or read
-    [`EncounterView.tactical`][osrlib.crawl.views.EncounterView.tactical], which withholds what the party can't see.
+    Persisted in session saves and updated as tactical commands execute. Read
+    [`EncounterView.tactical`][osrlib.crawl.views.EncounterView.tactical] for the player-filtered view rather than
+    exposing `TacticalBattle` directly to untrusted clients.
 
     Examples:
         ```python
@@ -1838,58 +1733,47 @@ class TacticalBattle(_Model):
     model_config = ConfigDict(validate_assignment=True)
 
     battlefield: Battlefield
-    """The map the battle is fought on, as it stands now."""
+    """Current [`Battlefield`][osrlib.core.tactical.Battlefield], including any doors opened or closed mid-fight."""
     field: DerivedField | None = None
-    """The record of the dungeon cells under the battlefield, when the session built it from the level, or `None`
-    for a battlefield a referee supplied. Its exits name the cell and direction a fleeing party leaves by."""
+    """Underlying [`DerivedField`][osrlib.crawl.tactical.DerivedField] when derived from a dungeon level, or `None` when
+    supplied via [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield]."""
     party_anchor: Square
-    """The square the party formed up on, where a member waiting off the field enters."""
+    """Party formation anchor square, where waiting party members enter at the start of later rounds."""
     monster_anchor: Square
-    """The square the monsters gathered round, where a monster waiting off the field enters."""
+    """Monster anchor square, where waiting or spawned monsters enter at the start of later rounds."""
     positions: dict[str, CombatantSquare] = {}
-    """Where each combatant on the field stands, keyed by its id, in the order they came onto the field: at the
-    battle's opening the members in marching order and then the monsters group by group, and after them each
-    combatant that entered later, in the order it entered. A combatant that leaves by an exit loses its entry. A
-    combatant that dies keeps its entry, and no longer stops anyone moving through or into its square. A dead
-    monster's entry is where its body lies, which
-    [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies] shows and a member next to it can strike. A
-    monster that regenerates gets up on that square when it's free, on the nearest free square otherwise, and off
-    the field, to enter a later round, when the field has none."""
-    waiting: list[str] = []
-    """The ids of the combatants waiting off the field, in the order they enter.
+    """Combatant [`CombatantSquare`][osrlib.crawl.tactical.CombatantSquare] entries keyed by ID in arrival order.
 
-    A combatant waits when the placement found no room for it on its side's ground, or when it joined the battle
-    later, such as a group a [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] adds. At the start of each round,
-    before initiative, each waiting combatant in turn enters on the free square nearest its side's anchor: the anchor,
-    or else the open square a straight or diagonal step from it that comes first clockwise from the direction of the
-    other side's anchor. A combatant that finds none of those squares free waits for the next round."""
+    Exited combatants are removed, while slain combatants remain at the square where they fell (forming
+    [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies] without blocking movement or sight, and marking
+    where regenerating creatures stand back up)."""
+    waiting: list[str] = []
+    """Combatant IDs queued off-grid (from initial overflow or mid-battle
+    [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters]); each enters on the nearest free square around its side's
+    anchor before initiative at the start of a round."""
     left: list[LeftField] = []
-    """The combatants that left the battle by an exit, in the order they left."""
+    """Combatants that crossed an exit out of the battle, in departure order."""
     round: TacticalRound | None = None
-    """The round in progress, or `None` between rounds, before the first round is declared and after a round ends."""
+    """Active [`TacticalRound`][osrlib.crawl.tactical.TacticalRound], or `None` between rounds."""
     struck_at: dict[str, list[str]] = {}
-    """For each combatant, keyed by id, the ids of the combatants who have attacked it in melee since its last turn
-    started, hit or miss, in the order they first attacked. A thief's back-stab on an engaged foe reads it (see
-    [`back_stab_engaged_foe`][osrlib.core.ruleset.Ruleset.back_stab_engaged_foe])."""
+    """Attacker IDs that made a melee attack (hit or miss) against each combatant ID since that target's last turn
+    started, checked by [`Ruleset.back_stab_engaged_foe`][osrlib.core.ruleset.Ruleset.back_stab_engaged_foe]."""
     turned: list[str] = []
-    """The ids of the combatants that a melee attack has turned to face its attacker since their last turn started.
-    Such a combatant keeps facing that attacker, and another melee attack doesn't turn it again, until its own turn
-    starts."""
+    """Combatant IDs already turned toward a melee attacker since their last turn started (preventing subsequent melee
+    attacks from turning them again before their next turn)."""
     blocked_memory: dict[str, list[Square]] = {}
-    """For each monster, keyed by id, the squares where something it couldn't see stopped its move. The monster plans
-    its moves around them until its side sees a creature standing on one, which takes that square off its list."""
+    """Unseen obstacle squares remembered per monster ID so monster pathfinding routes around invisible party members
+    until a visible creature occupies that square."""
 
 
 # ---------------------------------------------------------------------- previews
 
 
 class TacticalMoveOption(_Model):
-    """A square a member can move to this turn.
+    """Legal move destination in [`TacticalTurnPreview.moves`][osrlib.crawl.tactical.TacticalTurnPreview.moves].
 
-    You get these from [`TacticalTurnPreview.moves`][osrlib.crawl.tactical.TacticalTurnPreview.moves]. To move the
-    member there, send [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] with the path that
-    [`TacticalTurnPreview.path`][osrlib.crawl.tactical.TacticalTurnPreview.path] gives for `square`. The model is
-    frozen.
+    Pass `square` to [`TacticalTurnPreview.path`][osrlib.crawl.tactical.TacticalTurnPreview.path] to obtain the planned
+    route for [`MoveCombatant.path`][osrlib.crawl.commands.MoveCombatant.path]. Frozen.
 
     Examples:
         ```python
@@ -1908,34 +1792,27 @@ class TacticalMoveOption(_Model):
     model_config = ConfigDict(frozen=True)
 
     square: Square
-    """The square, `(x, y)` on the battlefield."""
+    """Destination `(x, y)` coordinate on the battlefield."""
     via: Square
-    """The square before this one on the planned path: the member's own square for a first step, or another move's
-    `square`. Follow `via` back through the other moves to the member's square for the whole path, which is the path
-    to send in [`MoveCombatant.path`][osrlib.crawl.commands.MoveCombatant.path]."""
+    """Predecessor square along the planned route (the member's current square on a single-step move); reconstructed
+    into a complete tuple by [`TacticalTurnPreview.path`][osrlib.crawl.tactical.TacticalTurnPreview.path]."""
     cost: int
-    """The movement points the planned path to the square costs: 2 for a straight step and 3 for a diagonal one."""
+    """Total movement points along the planned path (`2` per cardinal step, `3` per diagonal step)."""
     movement_left: int
-    """The points the member would have left after the move."""
+    """Movement points remaining in the member's round budget after completing the move."""
     ends_move: bool
-    """Whether a move that reaches the square is forced to end there, so no planned path goes on past it: a square
-    next to an able enemy the party sees, as the SRD's melee movement rule ends the move, or one in a *web* the party
-    sees, which catches whoever walks into it. Every square in `moves` is one the member may stop on either way. A
-    further move from such a square is a move in melee, which only a member who declared a fighting withdrawal or a
-    retreat can make, so one of them may still be offered moves from it."""
+    """`True` when stepping onto `square` halts further movement along that path (adjacent to a visible able enemy or
+    inside a visible *web*)."""
     hazards: tuple[Literal["web", "burning_oil_pool"], ...] = ()
-    """The kinds of the effects the party sees in the cells the planned path enters, in the order the walker meets
-    them: a `web` entangles the walker, and a `burning_oil_pool` burns them for 1d8. The plan takes a path that meets
-    none wherever one is within the member's movement, whatever it costs. Empty for a path that meets none."""
+    """Visible cell hazards (`"web"` or `"burning_oil_pool"`) crossed along the planned path in encounter order (`()`
+    whenever a hazard-free route exists within budget)."""
 
 
 class TacticalExitOption(_Model):
-    """An exit a member can leave the battle by this turn.
+    """Reachable battlefield exit in [`TacticalTurnPreview.exits`][osrlib.crawl.tactical.TacticalTurnPreview.exits].
 
-    You get these from [`TacticalTurnPreview.exits`][osrlib.crawl.tactical.TacticalTurnPreview.exits]. To leave by
-    it, send [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] with `exit` and the path that
-    [`TacticalTurnPreview.path`][osrlib.crawl.tactical.TacticalTurnPreview.path] gives for `square` and `exit`. The
-    model is frozen.
+    Pass `square` and `exit=option.exit` to [`TacticalTurnPreview.path`][osrlib.crawl.tactical.TacticalTurnPreview.path]
+    and [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] to move off the battlefield. Frozen.
 
     Examples:
         ```python
@@ -1954,24 +1831,22 @@ class TacticalExitOption(_Model):
     model_config = ConfigDict(frozen=True)
 
     exit: str
-    """The exit's key, from [`edge_key`][osrlib.core.tactical.edge_key], for
+    """Exit edge key from [`edge_key`][osrlib.core.tactical.edge_key] for
     [`MoveCombatant.exit`][osrlib.crawl.commands.MoveCombatant.exit]."""
     square: Square
-    """The square beside the exit that the member crosses it from."""
+    """In-bounds square adjacent to `exit` from which the member crosses."""
     cost: int
-    """The movement points the cheapest planned path to `square` costs, with the straight step across the exit."""
+    """Total movement points to reach `square` plus the 2-point step across `exit`."""
     movement_left: int
-    """The points the member would have left after leaving. A member who leaves takes no further part in the
-    battle."""
+    """Movement points remaining after crossing (the departed member takes no further part in the battle)."""
 
 
 class TacticalAttackOption(_Model):
-    """An attack a member can make this turn.
+    """Legal weapon attack against a living monster in a turn preview.
 
-    You get these from [`TacticalTurnPreview.attacks`][osrlib.crawl.tactical.TacticalTurnPreview.attacks]. Send it as a
-    [`TacticalAction`][osrlib.crawl.commands.TacticalAction] with `action="attack"`, `targets` set to `(target_id,)`,
-    `weapon_id`, `ammunition_id`, and `back_stab=True` for a back-stab where `back_stab` isn't `None`. The model is
-    frozen.
+    Listed in [`TacticalTurnPreview.attacks`][osrlib.crawl.tactical.TacticalTurnPreview.attacks]. Build a
+    [`TacticalAction`][osrlib.crawl.commands.TacticalAction] with `action="attack"`, `targets=(target_id,)`,
+    `weapon_id`, `ammunition_id`, and `back_stab=back_stab is not None`. Frozen.
 
     Examples:
         ```python
@@ -1996,35 +1871,30 @@ class TacticalAttackOption(_Model):
     model_config = ConfigDict(frozen=True)
 
     target_id: str
-    """The id of the monster, one the party sees."""
+    """Target monster ID (from [`TacticalView.combatants`][osrlib.crawl.views.TacticalView.combatants])."""
     weapon_id: str | None
-    """The weapon the attack uses, a template id or a magic item's instance id, or `None` for a member who fights with
-    no weapon."""
+    """Wielded weapon template ID or magic-item instance ID, or `None` for an unarmed strike."""
     ammunition_id: str | None = None
-    """For a shot from a weapon that fires ammunition, such as a bow, the stack it fires, for
-    [`TacticalAction.ammunition_id`][osrlib.crawl.commands.TacticalAction.ammunition_id]: an enchanted stack's instance
-    id or plain ammunition's catalog id. The preview lists one option for each stack the weapon can fire. `None` for
-    any other attack."""
+    """Ammunition stack ID for [`TacticalAction.ammunition_id`][osrlib.crawl.commands.TacticalAction.ammunition_id]
+    (magic instance ID or mundane catalog ID, with one option emitted per compatible stack), or `None` for melee and
+    thrown weapons."""
     kind: Literal["melee", "missile"]
-    """Whether the attack is a blow in melee or a missile attack."""
+    """`"melee"` for an adjacent strike or `"missile"` for a ranged attack."""
     range_band: Literal["short", "medium", "long"] | None = None
-    """For a missile attack, the range band the target is in: +1 to hit at short range, +0 at medium, and -1 at long.
-    `None` for a melee attack."""
+    """Missile range band (`"short"` `+1`, `"medium"` `+0`, `"long"` `-1`), or `None` when `kind == "melee"`."""
     back_stab: Literal["surprise", "hiding", "engaged"] | None = None
-    """For a melee attack by a member who can back-stab the target, how: in the party's free round after it surprised
-    the monsters, from hiding, or on a foe another combatant is fighting, from its rear arc. `None`
-    when the member can't back-stab the target."""
+    """Reason a melee back-stab is legal (`"surprise"` on a free round, `"hiding"`, or `"engaged"` from the rear arc),
+    or `None` when `back_stab=True` would be rejected."""
 
 
 class TacticalBodyAttackOption(_Model):
-    """A blow or a shot a member can make this turn at a fallen creature's body.
+    """Legal melee blow or ranged shot at a fallen corpse in a turn preview.
 
-    You get these from [`TacticalTurnPreview.body_attacks`][osrlib.crawl.tactical.TacticalTurnPreview.body_attacks].
-    The body lies on the field, as [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies]
-    lists it: next to the member for a blow in melee, such as a burning torch put to a fallen troll, and in range and
-    line of sight for a shot. The attack makes no attack roll, so it has no range band and no back-stab. Send it as a
-    [`TacticalAction`][osrlib.crawl.commands.TacticalAction] with `action="attack"`, `targets` set to `(target_id,)`,
-    `weapon_id`, and `ammunition_id`. The model is frozen.
+    Listed in [`TacticalTurnPreview.body_attacks`][osrlib.crawl.tactical.TacticalTurnPreview.body_attacks] for corpses
+    in [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies] (adjacent for melee, such as burning a fallen
+    troll with a torch, or within range and line of sight for missiles), resolving automatically without an attack roll.
+    Pass `action="attack"`, `targets=(target_id,)`, `weapon_id`, and `ammunition_id` to
+    [`TacticalAction`][osrlib.crawl.commands.TacticalAction]. Frozen.
 
     Examples:
         ```python
@@ -2043,23 +1913,20 @@ class TacticalBodyAttackOption(_Model):
     model_config = ConfigDict(frozen=True)
 
     target_id: str
-    """The id of the fallen monster or NPC adventurer whose body the blow strikes."""
+    """ID of the fallen monster or NPC adventurer in [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies]."""
     weapon_id: str | None
-    """The weapon the blow or the shot uses, a template id or a magic item's instance id, or `None` for a member who
-    fights with no weapon."""
+    """Weapon template ID or magic-item instance ID, or `None` when unarmed."""
     ammunition_id: str | None = None
-    """For a shot from a weapon that fires ammunition, the stack it fires, as in
-    [`TacticalAttackOption.ammunition_id`][osrlib.crawl.tactical.TacticalAttackOption.ammunition_id]. `None` for any
-    other attack."""
+    """Ammunition stack ID as in
+    [`TacticalAttackOption.ammunition_id`][osrlib.crawl.tactical.TacticalAttackOption.ammunition_id], or `None`."""
     kind: Literal["melee", "missile"] = "melee"
-    """Whether the attack is a blow in melee from a square next to the body or a missile attack from farther off."""
+    """`"melee"` from an adjacent square or `"missile"` from range with line of sight."""
 
 
 class TacticalDoorOption(_Model):
-    """A door a member can open or close this turn.
+    """Legal door action in [`TacticalTurnPreview.doors`][osrlib.crawl.tactical.TacticalTurnPreview.doors].
 
-    You get these from [`TacticalTurnPreview.doors`][osrlib.crawl.tactical.TacticalTurnPreview.doors]. Send it as a
-    [`TacticalAction`][osrlib.crawl.commands.TacticalAction] with this `action` and `door_side`. The model is frozen.
+    Pass `action` and `door_side` to [`TacticalAction`][osrlib.crawl.commands.TacticalAction]. Frozen.
 
     Examples:
         ```python
@@ -2077,18 +1944,17 @@ class TacticalDoorOption(_Model):
     model_config = ConfigDict(frozen=True)
 
     door_side: Direction
-    """The side of the member's square the door is on."""
+    """Cardinal side of the acting member's square where the door sits."""
     action: Literal["open_door", "close_door"]
-    """Whether the member can open the door or close it."""
+    """Door action accepted for that edge right now."""
 
 
 class TacticalTurnPreview(_Model):
-    """What a member may do now in a tactical battle.
+    """Legal moves and actions for one party member at the current point in a tactical round.
 
-    You get one from [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn]. Every option in it is a
-    command the session accepts now, and the lists are complete for what the players can know: an attack at a monster
-    the party doesn't see, a move across a square it hasn't seen, and a door the field doesn't show aren't in it. The
-    model is frozen.
+    Returned by [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn]. Every listed option is accepted
+    by [`GameSession.execute`][osrlib.crawl.session.GameSession.execute] right now, filtered to player-visible squares
+    (`TacticalView.seen`) and non-invisible monsters (`TacticalView.combatants`). Frozen.
 
     Examples:
         ```python
@@ -2105,58 +1971,52 @@ class TacticalTurnPreview(_Model):
     model_config = ConfigDict(frozen=True)
 
     character_id: str
-    """The member the preview is for."""
+    """Party member ID that was previewed."""
     rejection: Rejection | None = None
-    """Why the member can't act now, the rejection any tactical command for them would get, such as
-    `tactical.turn.not_yours` or `tactical.round.not_open`. `None` when they may act, and then the lists below say
-    what they may do. When it's set, the lists are empty."""
+    """Top-level [`Rejection`][osrlib.core.validation.Rejection] when the member cannot act right now (such as
+    `tactical.turn.not_yours` or `tactical.round.not_open`, leaving all option tuples empty), or `None` when able to
+    act."""
     move_rejection: Rejection | None = None
-    """Why the member can't move now, such as `tactical.move.in_melee` for a member next to an enemy who declared no
-    withdrawal, or `None` when they can."""
+    """Reason the member cannot move right now (such as `tactical.move.in_melee` without a declared withdrawal), or
+    `None` when movement is allowed."""
     moves: tuple[TacticalMoveOption, ...] = ()
-    """The squares the member can move to, by cost, then `y`, then `x`. For a member who declared a fighting
-    withdrawal or a retreat, only the squares that move allows. Each one's `via` gives its planned path."""
+    """Reachable destination squares within `TacticalView.seen`, sorted by `(cost, y, x)`."""
     pass_through: tuple[tuple[Square, Square], ...] = ()
-    """The squares a planned path passes through that no move ends on, each as a `(square, via)` pair with the square
-    before it, ordered by the square's `y`, then `x`. They're the squares of fellow members, whom a member walks
-    through but can't stop on, and for a fighting withdrawal or a retreat, the squares next to an enemy that the move
-    can't end on. A `via` that names one of them continues here."""
+    """Intermediate `(square, via)` links for squares traversed without stopping (allies, or enemy-adjacent squares
+    during a withdrawal or retreat), sorted by `(y, x)` and consumed by
+    [`path`][osrlib.crawl.tactical.TacticalTurnPreview.path]."""
     exits: tuple[TacticalExitOption, ...] = ()
-    """The exits the member can leave by, each from each square beside it the member can reach, in the order of the
-    exits' keys by `y`, then `x`."""
+    """Reachable seen exits sorted by exit key `(y, x)`."""
     attacks: tuple[TacticalAttackOption, ...] = ()
-    """The attacks the member can make, for each monster the party sees, in the encounter's order, and each weapon
-    the member wields."""
+    """Legal weapon attacks against non-invisible living monsters, in encounter and wielded-weapon order."""
     body_attacks: tuple[TacticalBodyAttackOption, ...] = ()
-    """The blows and shots the member can make at the bodies of fallen creatures on the field, for each
-    body in the order of the battle's positions and each weapon the member wields. A weapon that fires ammunition is
-    listed once for each stack it can fire, by the stack's `ammunition_id`."""
+    """Legal blows and shots against fallen corpses on the field, in position, weapon, and ammunition order."""
     can_hide: bool = False
-    """Whether the member can hide in shadows now."""
+    """`True` when `TacticalAction(action="hide")` would be accepted."""
     doors: tuple[TacticalDoorOption, ...] = ()
-    """The doors the member can open or close from their square, north, east, south, then west."""
+    """Legal `"open_door"` and `"close_door"` actions from the member's square, ordered `NORTH`, `EAST`, `SOUTH`,
+    `WEST`."""
     disrupted: bool = False
-    """Whether a hit or a failed saving throw disrupted the member's declared spell this round, so it's gone and they
-    can't cast it. It's set even when `rejection` is."""
+    """`True` when a hit or failed saving throw disrupted the member's declared spell earlier this round (populated even
+    when `rejection` is set)."""
     magic: tuple[TacticalMagicOption, ...] = ()
-    """The magic actions open to the member: the declared cast, each magic item, scroll, and thrown flask they
-    carry, the turning, each item they can hand over, and the wake. Each is listed with whether the member can take
-    it now. Casts come first, then items in the order the member carries them, then turning, giving, and waking."""
+    """Spell, item, thrown-flask, `"turn_undead"`, `"give_item"`, and `"wake"` options in that order (inspect each
+    entry's `.rejection` before offering it)."""
 
     def path(self, square: Square, *, exit: str | None = None) -> tuple[Square, ...] | None:
-        """The planned path of a move the preview offers.
+        """Reconstruct the planned `MoveCombatant.path` tuple to `square` (or to `square` for crossing `exit`).
 
-        Send it as [`MoveCombatant.path`][osrlib.crawl.commands.MoveCombatant.path]. It follows `via` back from
-        `square` through `moves` and `pass_through` to the member's square, so it needs no session. Pass a square from
-        `moves` to move there, or the `square` and `exit` of one of `exits` to leave.
+        Traces `via` links across `moves` and `pass_through` back to the member's current square without needing the
+        session. Always pass `exit=option.exit` when building an exit move so zero-step exits from the member's current
+        square resolve.
 
         Args:
-            square: The square the move ends on, `(x, y)`.
-            exit: The key of the exit to leave by from `square`, or `None` for a move that stays on the field.
+            square: Destination `(x, y)` from `moves` (when `exit` is `None`) or `exits` (when `exit` is set).
+            exit: Exit edge key from [`TacticalExitOption.exit`][osrlib.crawl.tactical.TacticalExitOption.exit], or
+                `None` for an in-field move.
 
         Returns:
-            The squares of the path, from the member's square to `square`, or `None` when the preview offers no such
-                move.
+            Ordered coordinates from the member's starting square to `square`, or `None` if no matching option exists.
 
         Examples:
             ```python
@@ -2182,13 +2042,13 @@ class TacticalTurnPreview(_Model):
 
 
 class TacticalAimRule(_Model):
-    """What the `aim` of an area must be.
+    """Placement constraint for area-targeted magic actions.
 
-    You get one from [`TacticalMagicOption.aim`][osrlib.crawl.tactical.TacticalMagicOption.aim]. A front end can check a
-    square against the rule itself, with [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight] and
-    [`distance_feet`][osrlib.core.tactical.distance_feet] from the member's square, and then ask
-    [`preview_tactical_area`][osrlib.crawl.tactical.preview_tactical_area] for the squares the area covers and the
-    creatures it takes. The model is frozen.
+    Exposed on [`TacticalMagicOption.aim`][osrlib.crawl.tactical.TacticalMagicOption.aim]. Check cursor squares
+    client-side with [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight] and
+    [`distance_feet`][osrlib.core.tactical.distance_feet], and pass candidate actions to
+    [`preview_tactical_area`][osrlib.crawl.tactical.preview_tactical_area] to highlight affected squares and creatures.
+    Frozen.
 
     Examples:
         ```python
@@ -2203,32 +2063,31 @@ class TacticalAimRule(_Model):
     model_config = ConfigDict(frozen=True)
 
     kind: Literal["point", "line", "direction"]
-    """How the area is placed:
+    """Placement mode for [`TacticalAction.aim`][osrlib.crawl.commands.TacticalAction.aim]:
 
-    - `point`: it goes off at `aim`, a square the party has seen, on the field and not blocked, in the member's line
-      of sight, and no farther than `range_feet` from the member.
-    - `line`: it goes off at `aim`, a square as for `point`, and runs toward
-      [`TacticalAction.toward`][osrlib.crawl.commands.TacticalAction.toward], any square other than `aim`.
-    - `direction`: it starts at the member and points toward `aim`, any square other than the member's own, on the
-      field or off it."""
+    - `"point"`: centers on `aim` (an unblocked square in `TacticalView.seen` within `range_feet` and line of sight).
+    - `"line"`: starts at `aim` (subject to `"point"` rules) and extends through
+      [`TacticalAction.toward`][osrlib.crawl.commands.TacticalAction.toward] (any square distinct from `aim`).
+    - `"direction"`: originates at the acting member's square and points in the direction of `aim` (any square distinct
+      from the member's square, in bounds or out of bounds)."""
     range_feet: int | None = None
-    """For `point` and `line`, the farthest the aim can be from the member, in feet, or `None` when the action has no
-    range to check. `None` for `direction`."""
+    """Maximum distance in feet to `aim` for `"point"` and `"line"`, or `None` when unlimited or
+    `kind == "direction"`."""
 
 
 class TacticalMagicOption(_Model):
-    """A magic action a member has the means for.
+    """Spell, item, turning, item-transfer, or wake option in a turn preview.
 
-    You get these from [`TacticalTurnPreview.magic`][osrlib.crawl.tactical.TacticalTurnPreview.magic]. Send it as a
-    [`TacticalAction`][osrlib.crawl.commands.TacticalAction] with this `action`, `spell_id`, `spell_mode`, `reversed`,
-    and `item_id`, and then:
+    Listed in [`TacticalTurnPreview.magic`][osrlib.crawl.tactical.TacticalTurnPreview.magic]. Verify
+    `rejection is None` first (an unusable device can populate `aim` alongside `rejection`), copy `action`, `spell_id`,
+    `spell_mode`, `reversed`, and `item_id` into [`TacticalAction`][osrlib.crawl.commands.TacticalAction], and supply
+    targeting from whichever field applies:
 
-    - nothing more when `accepted_untargeted` is set;
-    - one creature from `targets`, in `targets`;
-    - an `aim` that meets the rule in `aim`, and a `toward` for a line.
+    - `accepted_untargeted=True`: pass no `targets` or `aim`.
+    - `targets` non-empty: pass one ID from `targets` as `targets=(target_id,)`.
+    - `aim` set: pass `aim` (plus `toward` when `aim.kind == "line"`).
 
-    Check `rejection` first: when it's set, the session refuses the action whatever it names or aims at, even where
-    `aim` describes its area. The model is frozen.
+    Frozen.
 
     Examples:
         ```python
@@ -2246,44 +2105,36 @@ class TacticalMagicOption(_Model):
     model_config = ConfigDict(frozen=True)
 
     action: Literal["cast", "use_item", "turn_undead", "give_item", "wake"]
-    """The action's kind."""
+    """`TacticalAction.action` discriminator."""
     spell_id: str | None = None
-    """The declared spell, for a cast or a scroll read. `None` for the other actions."""
+    """Declared spell catalog ID for `"cast"` or an identified scroll read, or `None` otherwise."""
     spell_mode: str | None = None
-    """The spell's usage, one option for each usage of the form declared. `None` for an action with no spell, and
-    for the read of a scroll the party hasn't identified, whose spell the players don't know."""
+    """Spell mode key (one option emitted per mode of the declared spell), or `None` for non-spell actions and
+    unidentified scrolls."""
     reversed: bool = False
-    """Whether the spell is its reversed form."""
+    """`True` when casting the reversed form of the spell."""
     item_id: str | None = None
-    """The item the action uses or hands over: a magic item's instance id, or a thrown flask's or a mundane item's
-    template id. `None` for a cast, a turning, and a wake."""
+    """Magic-item instance ID or mundane gear template ID for `"use_item"` and `"give_item"`, or `None` otherwise."""
     accepted_untargeted: bool = False
-    """Whether the session accepts the action now with no targets and no aim, as a turning or a spell on the caster
-    alone."""
+    """`True` when `GameSession.execute` accepts the action immediately with empty `targets` and `aim=None`."""
     targets: tuple[str, ...] = ()
-    """The creatures the action can name, each one alone: the members on the field and the living monsters the party
-    sees, in that order, that the action's checks accept, with range, line of sight, and reach measured on the
-    grid. A dead member's body is listed only for *raise dead*, and a fallen monster's body on a square the party
-    sees, after the living monsters, for a thrown flask."""
+    """Valid single-target IDs (party members in marching order, non-invisible living monsters in encounter order, and
+    fallen corpses on the field for thrown flasks; dead party members appear only for *raise dead*)."""
     aim: TacticalAimRule | None = None
-    """For an action that places an area, the rule its aim must meet. `None` for any other, and for an item the party
-    hasn't identified, whose area the players don't know. An unidentified item's option also names no `targets`."""
+    """Placement rule for aimed area spells and identified area devices, or `None` otherwise."""
     rejection: Rejection | None = None
-    """Why the session refuses the action now, the rejection it gets with no targets and no aim, when it isn't
-    `accepted_untargeted`, names no target in `targets`, and isn't waiting only for its aim. It can be set together
-    with `aim`, for a device the member's class can't use. `None` otherwise."""
+    """Reason the session rejects this option outright before target or aim selection (such as `tactical.phase.passed`
+    or class restrictions), or `None` when usable."""
 
 
 TacticalTurnPreview.model_rebuild()
 
 
 class TacticalSpellChoice(_Model):
-    """A spell a member may declare.
+    """Declarable memorized spell and form in a pre-initiative declaration option.
 
-    You get these from
-    [`TacticalDeclarationOption.spells`][osrlib.crawl.tactical.TacticalDeclarationOption.spells]. Send it as
-    [`TacticalDeclaration.spell_id`][osrlib.crawl.commands.TacticalDeclaration.spell_id] and
-    [`TacticalDeclaration.reversed`][osrlib.crawl.commands.TacticalDeclaration.reversed]. The model is frozen.
+    Listed in [`TacticalDeclarationOption.spells`][osrlib.crawl.tactical.TacticalDeclarationOption.spells]. Unpack
+    `**choice.model_dump()` into [`TacticalDeclaration`][osrlib.crawl.commands.TacticalDeclaration]. Frozen.
 
     Examples:
         ```python
@@ -2300,15 +2151,15 @@ class TacticalSpellChoice(_Model):
     model_config = ConfigDict(frozen=True)
 
     spell_id: str
-    """The spell's id."""
+    """Memorized spell catalog ID."""
     reversed: bool = False
-    """Whether it's the spell's reversed form."""
+    """`True` for the spell's reversed form."""
 
 
 class TacticalAreaPreview(_Model):
-    """Where an area would fall and whom it would take.
+    """Covered squares and affected targets for a candidate magic action.
 
-    You get one from [`preview_tactical_area`][osrlib.crawl.tactical.preview_tactical_area]. The model is frozen.
+    Returned by [`preview_tactical_area`][osrlib.crawl.tactical.preview_tactical_area]. Frozen.
 
     Examples:
         ```python
@@ -2323,27 +2174,23 @@ class TacticalAreaPreview(_Model):
     model_config = ConfigDict(frozen=True)
 
     rejections: tuple[Rejection, ...] = ()
-    """The rejections the action would get, in the order `execute` gives them. Empty when the session accepts it,
-    and then the other fields describe it."""
+    """Validation rejections `GameSession.execute` would return for the action, or `()` when valid."""
     squares: tuple[Square, ...] = ()
-    """The squares the area covers that the party has seen, ordered by `y`, then `x`. Empty for an action that
-    places no area, and when `rejections` isn't empty."""
+    """Covered squares within `TacticalView.seen` sorted by `(y, x)`, or `()` for non-area actions or when `rejections`
+    is non-empty."""
     affected: tuple[str, ...] = ()
-    """The ids of the creatures the party sees that the action would take, in the order it takes them: those on the
-    area's squares that the action's scope takes under the ruleset's `aoe_friendly_fire`, or the creatures it names.
-    For a usage that takes a count, such as *confusion*'s, or spends a Hit Dice budget, such as *sleep*'s, these are
-    the candidates in the order the count or the budget is spent on them, and the dice decide how many it takes. A
-    creature the party doesn't see is never listed, so an area that would take only unseen creatures looks empty."""
+    """Non-invisible combatants in resolution order that the action would target or cover under
+    `Ruleset.aoe_friendly_fire` (candidate pool in Hit Dice or distance order for count- or budget-capped spells such as
+    *sleep* and *confusion*)."""
 
 
 class TacticalDeclarationOption(_Model):
-    """What one member may declare for the next round.
+    """Legal pre-initiative choices for one party member before a tactical round opens.
 
-    You get these from
-    [`TacticalDeclarationPreview.members`][osrlib.crawl.tactical.TacticalDeclarationPreview.members]. Build a
-    [`TacticalDeclaration`][osrlib.crawl.commands.TacticalDeclaration] from its choices for
-    [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound]. A member who declares nothing needs no
-    declaration. The model is frozen.
+    Listed in [`TacticalDeclarationPreview.members`][osrlib.crawl.tactical.TacticalDeclarationPreview.members]. Build a
+    [`TacticalDeclaration`][osrlib.crawl.commands.TacticalDeclaration] for
+    [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] from these fields (members declaring nothing
+    need no entry). Frozen.
 
     Examples:
         ```python
@@ -2361,36 +2208,31 @@ class TacticalDeclarationOption(_Model):
     model_config = ConfigDict(frozen=True)
 
     character_id: str
-    """The member."""
+    """Party member ID."""
     moves: tuple[str, ...] = ()
-    """The moves the member may declare in [`TacticalDeclaration.move`][osrlib.crawl.commands.TacticalDeclaration.move]:
-    `fighting_withdrawal` and `retreat` for a member who can move and stands next to an enemy the party sees, and
-    none otherwise."""
+    """Legal [`TacticalDeclaration.move`][osrlib.crawl.commands.TacticalDeclaration.move] values
+    (`("fighting_withdrawal", "retreat")` when mobile and adjacent to a non-invisible able enemy, else `()`)."""
     weapons: tuple[str, ...] = ()
-    """The weapons the member may name in
-    [`TacticalDeclaration.weapon_id`][osrlib.crawl.commands.TacticalDeclaration.weapon_id], the ones they wield."""
+    """Wielded weapon IDs accepted in
+    [`TacticalDeclaration.weapon_id`][osrlib.crawl.commands.TacticalDeclaration.weapon_id]."""
     slow_weapons: tuple[str, ...] = ()
-    """The weapons in `weapons` that are slow, so declaring one puts the member's turn after everyone who isn't
-    slow, and lets them attack with it."""
+    """Subset of `weapons` with the `slow` quality (must be declared in `weapon_id` to attack with them this round,
+    placing the member's turn after non-slow combatants)."""
     spells: tuple[TacticalSpellChoice, ...] = ()
-    """The spells the member may declare to cast from memory, each in the forms they can cast it, in the order they
-    memorized them. A cleric's spell with a reverse is listed in both forms."""
+    """Memorized spells declarable via `spell_id` and `reversed`, in memorization order (reversible cleric spells appear
+    in both forms)."""
     scrolls: tuple[str, ...] = ()
-    """The instance ids of the spell scrolls the member may declare to read, in
-    [`TacticalDeclaration.item_id`][osrlib.crawl.commands.TacticalDeclaration.item_id], in the order they carry
-    them."""
+    """Carried magic-scroll instance IDs declarable in
+    [`TacticalDeclaration.item_id`][osrlib.crawl.commands.TacticalDeclaration.item_id]."""
     gaze_defenses: tuple[Literal["avert_eyes", "mirror"], ...] = ()
-    """The guards against a petrifying gaze the member may declare in
-    [`TacticalDeclaration.gaze_defense`][osrlib.crawl.commands.TacticalDeclaration.gaze_defense]: `avert_eyes`
-    always, and `mirror` when they carry a mirror. They're offered whether or not a gazer is on the field, as the
-    declaration accepts them, so the list never tells the players that a gazer is near."""
+    """Legal [`TacticalDeclaration.gaze_defense`][osrlib.crawl.commands.TacticalDeclaration.gaze_defense] values
+    (`"avert_eyes"` always, plus `"mirror"` when carrying a mirror, regardless of whether a gazer is present)."""
 
 
 class TacticalDeclarationPreview(_Model):
-    """What each member may declare for the next round of a tactical battle.
+    """Pre-initiative choices for the party before a tactical round opens.
 
-    You get one from [`preview_tactical_declaration`][osrlib.crawl.tactical.preview_tactical_declaration]. The model
-    is frozen.
+    Returned by [`preview_tactical_declaration`][osrlib.crawl.tactical.preview_tactical_declaration]. Frozen.
 
     Examples:
         ```python
@@ -2406,36 +2248,35 @@ class TacticalDeclarationPreview(_Model):
     model_config = ConfigDict(frozen=True)
 
     rejection: Rejection | None = None
-    """`tactical.round.already_open` while a round is in progress, when no declaration can be made, else `None`."""
+    """`tactical.round.already_open` while a round is active (leaving `members` empty), or `None` between rounds."""
     members: tuple[TacticalDeclarationOption, ...] = ()
-    """One entry for each living member on the field who can act, in marching order. Empty when `rejection` is
-    set."""
+    """One [`TacticalDeclarationOption`][osrlib.crawl.tactical.TacticalDeclarationOption] per able living party member
+    on the battlefield, in marching order."""
 
 
-def preview_tactical_turn(session, character_id: str) -> TacticalTurnPreview:
-    """Preview what a member may do now in a tactical battle: move, leave, attack, hide, use doors, and use magic.
+def preview_tactical_turn(session: osrlib.crawl.session.GameSession, character_id: str) -> TacticalTurnPreview:
+    """Return legal moves, exits, attacks, door actions, and magic options for `character_id` right now.
 
-    Call it when a member's turn comes up, and again after each command, to offer the player only the choices the
-    session accepts. Each answer comes from the checks the tactical commands run, so every option in the result is a
-    command that [`execute`][osrlib.crawl.session.GameSession.execute] accepts now, and a choice that isn't in it is
-    refused, within what the players know.
+    Call this for each member in [`TacticalView.acting`][osrlib.crawl.views.TacticalView.acting] (and again after every
+    accepted command) to populate UI controls. Runs the exact validation checks of
+    [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] and
+    [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction] in place without mutating `session`, advancing the
+    clock, or drawing random numbers.
 
-    The preview is the players'. It plans moves over the squares the party has seen, so a path never crosses ground
-    the players don't know, even where `MoveCombatant` would accept one. It judges attacks only at the monsters a
-    member sees, and offers only the doors on the field. A monster the party can't see doesn't stop a planned move,
-    as it doesn't stop the move's checks: the move itself stops short of it.
-
-    The call reads the session and changes nothing. It takes no random number and no game time.
+    Routes are planned strictly across `TacticalView.seen` (avoiding visible *webs* and burning oil where possible), and
+    targets include only non-invisible combatants (`TacticalView.combatants`) and corpses (`TacticalView.bodies`), so
+    the preview never leaks unseen terrain or invisible monsters. To validate a hand-drawn path outside `preview.moves`,
+    pass a `MoveCombatant` to [`GameSession.preview`][osrlib.crawl.session.GameSession.preview].
 
     Args:
-        session (osrlib.crawl.session.GameSession): A session in `tactical` mode.
-        character_id: The member to preview.
+        session: Active session in `tactical` mode.
+        character_id: Party member ID to inspect.
 
     Returns:
-        A [`TacticalTurnPreview`][osrlib.crawl.tactical.TacticalTurnPreview].
+        Player-filtered [`TacticalTurnPreview`][osrlib.crawl.tactical.TacticalTurnPreview].
 
     Raises:
-        ValueError: If no tactical battle is running, or `character_id` isn't a string.
+        ValueError: If `session` has no active tactical battle, or `character_id` is not a `str`.
 
     Examples:
         ```python
@@ -2487,33 +2328,28 @@ def preview_tactical_turn(session, character_id: str) -> TacticalTurnPreview:
     return _preview_turn(session, character_id)
 
 
-def preview_tactical_area(session, action) -> TacticalAreaPreview:
-    """Preview where a member's area would fall and whom it would take, for an aim the player points at.
+def preview_tactical_area(session: osrlib.crawl.session.GameSession, action: TacticalAction) -> TacticalAreaPreview:
+    """Preview covered squares and affected combatants for a candidate magic `action`.
 
-    Call it as the player moves the cursor over the field for an action whose
-    [`TacticalMagicOption.aim`][osrlib.crawl.tactical.TacticalMagicOption.aim] is set, to draw the area and mark the
-    creatures it would take before the player sends it. The answer comes from the checks and the placement the action
-    itself uses, so its `rejections` are the ones `execute` would give the action now, and with none, its `affected`
-    are the creatures the party sees that the action's targeting would take, with the ruleset's `aoe_friendly_fire`
-    applied. A magic action that names creatures instead of placing an area gets no squares, and its `affected` are
-    the named creatures the party sees. An accepted action that isn't magic, such as an attack, and the use of an item
-    the party hasn't identified, get no squares and no creatures.
+    Call this as the player aims an option from
+    [`TacticalTurnPreview.magic`][osrlib.crawl.tactical.TacticalTurnPreview.magic] before submitting
+    [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction]. Evaluates the action's live validation, area
+    geometry, and `Ruleset.aoe_friendly_fire` filtering in place without mutating `session` or drawing random numbers:
 
-    The preview is the players'. Its squares are only those the party has seen, and its creatures only those it
-    sees, so an area over unseen ground, or one that would take only creatures the party can't see, shows nothing
-    there. The call reads the session and changes nothing. It takes no random number.
+    - Aimed area actions return seen covered squares in `.squares` and visible affected combatants in `.affected`.
+    - Creature-targeted magic actions (such as *sleep*) return `squares=()` and visible affected combatants in
+      `.affected`.
+    - Non-magic actions and unidentified items return empty `squares` and `affected` when valid.
 
     Args:
-        session (osrlib.crawl.session.GameSession): A session in `tactical` mode.
-        action (osrlib.crawl.commands.TacticalAction): The member's action, with its `aim`, and its `toward` for a
-            line.
+        session: Active session in `tactical` mode.
+        action: Candidate `TacticalAction` populated with `aim` (and `toward` for lines) or `targets`.
 
     Returns:
-        A [`TacticalAreaPreview`][osrlib.crawl.tactical.TacticalAreaPreview].
+        Player-filtered [`TacticalAreaPreview`][osrlib.crawl.tactical.TacticalAreaPreview].
 
     Raises:
-        ValueError: If no tactical battle is running, or `action` isn't a
-            [`TacticalAction`][osrlib.crawl.commands.TacticalAction].
+        ValueError: If `session` has no active tactical battle, or `action` is not a `TacticalAction`.
 
     Examples:
         ```python
@@ -2548,7 +2384,7 @@ def preview_tactical_area(session, action) -> TacticalAreaPreview:
             stream=stream,
             starting_spell_ids=["sleep"],
         ).character
-        # The example gives her a fire ball to cast, whatever her level.
+        # Grant fire_ball directly for this example.
         mage.memorized_spells = [MemorizedSpell(spell_id="fire_ball")]
         level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), light="daylight")
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
@@ -2574,25 +2410,22 @@ def preview_tactical_area(session, action) -> TacticalAreaPreview:
     return _preview_area(session, action)
 
 
-def preview_tactical_declaration(session) -> TacticalDeclarationPreview:
-    """Preview what each member may declare before a round of a tactical battle opens.
+def preview_tactical_declaration(session: osrlib.crawl.session.GameSession) -> TacticalDeclarationPreview:
+    """Return legal pre-initiative declarations for every able party member before a round opens.
 
-    Call it between rounds to build the [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] the
-    player sends: the withdrawals and retreats each member may declare, the weapons each may name, with the slow ones
-    marked, the memorized spells each may declare to cast, in each form they can cast, and the scrolls each may
-    declare to read. Each answer is the check `DeclareTacticalRound` makes of a declaration with that member alone, so a
-    declaration made of the options is accepted.
-
-    The call reads the session and changes nothing.
+    Call this when [`TacticalView.round_open`][osrlib.crawl.views.TacticalView.round_open] is `False` to build the
+    [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] payload without mutating `session` or drawing
+    random numbers.
 
     Args:
-        session (osrlib.crawl.session.GameSession): A session in `tactical` mode.
+        session: Active session in `tactical` mode.
 
     Returns:
-        A [`TacticalDeclarationPreview`][osrlib.crawl.tactical.TacticalDeclarationPreview].
+        [`TacticalDeclarationPreview`][osrlib.crawl.tactical.TacticalDeclarationPreview] with one entry per able party
+        member on the battlefield (or `rejection` set if a round is already open).
 
     Raises:
-        ValueError: If no tactical battle is running.
+        ValueError: If `session` has no active tactical battle.
 
     Examples:
         ```python
@@ -2625,7 +2458,7 @@ def preview_tactical_declaration(session) -> TacticalDeclarationPreview:
         adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
         session = GameSession.new(Party(members=[hero]), adventure, seed=2, ruleset=rules)
         session.execute(EnterDungeon(dungeon_id="crypt"))
-        # The goblin stands next to the fighter, so the fighter may fall back.
+        # Place the goblin adjacent to the fighter so disengagement moves are offered.
         session.execute(SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=10))
         hall = Battlefield(width=8, height=1)
         session.execute(SetBattlefield(battlefield=hall, party_anchor=(2, 0), monster_anchor=(3, 0)))
