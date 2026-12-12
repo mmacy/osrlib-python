@@ -42,8 +42,9 @@ A trigger has these parts:
   [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern],
   [`StanceChangedPattern`][osrlib.crawl.triggers.StanceChangedPattern],
   [`EncounterEndedPattern`][osrlib.crawl.triggers.EncounterEndedPattern]), a flag written
-  ([`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern]), or dawn or dusk
-  ([`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern]). The interpreter matches a pattern
+  ([`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern]), dawn or dusk
+  ([`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern]), or a number of turns passing
+  ([`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern]). The interpreter matches a pattern
   against the event, never against the current state. A command that the interpreter runs for
   a trigger can move the party, but each event still describes the moment it happened.
 - Conditions ([`ConditionSpec`][osrlib.crawl.gates.ConditionSpec]) narrow the match. Each one has
@@ -74,6 +75,7 @@ from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, StrictInt, model_validator
 
+from osrlib.core.clock import TURNS_PER_DAY
 from osrlib.core.frozen import _Model
 from osrlib.crawl.commands import ConsequenceCommand
 from osrlib.crawl.gates import ConditionSpec
@@ -94,6 +96,7 @@ __all__ = [
     "MonsterDefeatedPattern",
     "ParleyAnsweredPattern",
     "StanceChangedPattern",
+    "TimeElapsedPattern",
     "TownEnteredPattern",
     "TriggerPattern",
     "TriggerSpec",
@@ -618,6 +621,88 @@ class DawnDuskPattern(_Model):
     """Which moment to match: `"dawn"`, when the day begins, or `"dusk"`, when night begins."""
 
 
+class TimeElapsedPattern(_Model):
+    """A pattern that matches a number of turns passing, counted from the start of play or from a flag's last write.
+
+    It matches a [`TimeElapsedEvent`][osrlib.crawl.events.TimeElapsedEvent], which the session emits when the clock
+    reaches the pattern's mark, wherever the party is: in town, on the road, underground, in an encounter or a
+    battle, and after the game has ended, while a referee's [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] still
+    moves the clock. Use it for what a referee tracks on the turn count: a rival party breaking through a wall, water
+    rising, a ritual completing, or a guard changing.
+
+    The mark is the round the count ends on:
+
+    - With no `since_flag`, it's `turns` turns after the session's clock started, at round 0.
+    - With a `since_flag`, it's `turns` turns after the most recent write of that flag by
+      [`SetFlag`][osrlib.crawl.commands.SetFlag] or [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag], whatever
+      value was written. A flag that has never been written has no mark. Writing the flag again moves the mark to
+      `turns` turns after the new write, so a count that hasn't ended starts over, and a count that has ended runs
+      again. [`GameSession.flag_rounds`][osrlib.crawl.session.GameSession.flag_rounds] records each write's round.
+
+    The session emits one event for each mark it passes, however many turns one command passes, and only for the
+    `turns` and `since_flag` pairs that the adventure's triggers and quest clauses name. Two triggers with the same
+    pair share one event, and both fire on it.
+
+    The interpreter reads a command's events only after the command is done, so the trigger fires after everything the
+    command did, and its conditions are checked against the state at the end of the command, not at the mark. A
+    trigger's consequences run as commands of their own after the command whose event fired it, so a flag that a
+    trigger writes starts its count at the round that command ended on.
+
+    Two idioms cover most timed events:
+
+    - **N turns after the party first enters a dungeon.** A trigger that fires once on a
+      [`DungeonEnteredPattern`][osrlib.crawl.triggers.DungeonEnteredPattern] sets a flag, and a trigger with this
+      pattern counts from that flag. A [`LevelEnteredPattern`][osrlib.crawl.triggers.LevelEnteredPattern] or an
+      [`AreaEnteredPattern`][osrlib.crawl.triggers.AreaEnteredPattern] starts a count in the same way.
+    - **Every N turns.** A `repeatable` trigger with this pattern writes its own `since_flag` among its consequences,
+      so each firing starts the next count. Something else starts the first count by writing the flag. The next count
+      starts at the end of the command that passed the mark, so a command that passes several turns, such as a long
+      rest, passes one mark of the count at most.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import IncrementFlag, SetFlag
+        from osrlib.crawl.triggers import DungeonEnteredPattern, TimeElapsedPattern, TriggerSpec
+
+        # The workers break through the wall 6 turns after the party first enters the mine.
+        workers_start = TriggerSpec(
+            id="workers-start",
+            when=DungeonEnteredPattern(dungeon_id="mine"),
+            consequences=(SetFlag(key="mine.workers", value="digging"),),
+        )
+        wall_breached = TriggerSpec(
+            id="wall-breached",
+            when=TimeElapsedPattern(turns=6, since_flag="mine.workers"),
+            consequences=(SetFlag(key="mine.wall", value="breached"),),
+        )
+
+        # The water rises every 3 turns once the sluice opens. Each rise writes the flag it counts from.
+        water_rises = TriggerSpec(
+            id="water-rises",
+            when=TimeElapsedPattern(turns=3, since_flag="mine.water"),
+            repeatable=True,
+            consequences=(IncrementFlag(key="mine.water"),),
+        )
+        print(wall_breached.when.model_dump(mode="json"))
+        # {'pattern_type': 'time_elapsed', 'turns': 6, 'since_flag': 'mine.workers'}
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    pattern_type: Literal["time_elapsed"] = "time_elapsed"
+    """The discriminator value, `time_elapsed`. It appears in the document, and you
+    never set it yourself."""
+    turns: StrictInt = Field(ge=1, le=28 * TURNS_PER_DAY)
+    """How many turns the count runs, a whole number from 1 to 4,032 (28 days, the most one
+    [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] passes). A turn is 10 minutes, or 60 rounds, so the mark falls
+    on a round that is `60 * turns` after the count starts."""
+    since_flag: str | None = Field(default=None, min_length=1)
+    """The flag whose most recent write starts the count, or `None`, the default, to count from the start of play.
+    Nothing checks that the adventure writes the flag, as nothing checks the key of a
+    [`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern]. A flag that is never written never starts the count."""
+
+
 TriggerPattern = Annotated[
     AreaEnteredPattern
     | LevelEnteredPattern
@@ -627,6 +712,7 @@ TriggerPattern = Annotated[
     | MonsterDefeatedPattern
     | FlagSetPattern
     | DawnDuskPattern
+    | TimeElapsedPattern
     | EncounterStartedPattern
     | ParleyAnsweredPattern
     | StanceChangedPattern

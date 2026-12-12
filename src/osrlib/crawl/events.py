@@ -192,6 +192,7 @@ __all__ = [
     "TacticalInitiativeRolledEvent",
     "TacticalTurnEvent",
     "TimeAdvancedEvent",
+    "TimeElapsedEvent",
     "TrapEvent",
     "TrapStateSetEvent",
     "ParleyAnsweredEvent",
@@ -4174,6 +4175,51 @@ class DawnDuskEvent(Event):
         return self
 
 
+class TimeElapsedEvent(Event):
+    """The clock reached the end of a count that an adventure's time-elapsed pattern names.
+
+    A [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] with the same `turns` and `since_flag` matches
+    it. The session emits one when time passing reaches the round `turns` turns after the start of play, or after the
+    most recent write of the flag `since_flag`, wherever the party is. It emits one only for the `turns` and
+    `since_flag` pairs that the adventure's triggers and quest clauses name, so an adventure that names none gets none.
+    A span that passes several marks has one event for each, in the order of their rounds. The events of one round
+    come after that round's [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent], and two marks on the same round come
+    in the order their pairs first appear in the adventure, its triggers before its quests.
+
+    It has referee visibility. The players learn of the mark only from what an adventure's trigger does at it.
+
+    Examples:
+        ```python
+        from osrlib.crawl.events import TimeElapsedEvent
+        from osrlib.messages import format_message
+
+        breach = TimeElapsedEvent(turns=6, since_flag="mine.workers", rounds_total=420)
+        print(format_message(breach))
+        # 6 turn(s) have passed since flag mine.workers was written, at round 420.
+        ```
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.time.elapsed"})
+    """The only message code this event uses."""
+
+    event_type: Literal["time_elapsed"] = "time_elapsed"
+    """The event type, `time_elapsed`, which identifies this class in serialized form."""
+    code: str = "session.time.elapsed"
+    """The message code, always `session.time.elapsed`."""
+    visibility: Visibility = Visibility.REFEREE
+    """Referee visibility: the event marks the clock for the adventure's triggers, and the players see what the
+    triggers do."""
+    turns: int = Field(ge=1)
+    """How many turns the count ran, as the pattern's
+    [`TimeElapsedPattern.turns`][osrlib.crawl.triggers.TimeElapsedPattern.turns] gives it."""
+    since_flag: str | None = None
+    """The flag whose most recent write started the count, or `None` for a count from the start of play, as the
+    pattern's [`TimeElapsedPattern.since_flag`][osrlib.crawl.triggers.TimeElapsedPattern.since_flag] gives it."""
+    rounds_total: int = Field(ge=0)
+    """The round the mark fell on, counted from the start of the session as `GameSession.clock.rounds` counts. It can
+    be earlier than the clock after the command, because the command can pass more time after it."""
+
+
 class TacticalRoundEvent(Event):
     """Start or end of a tactical combat round.
 
@@ -4647,6 +4693,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     SleeperWokenEvent,
     MonsterRevealedEvent,
     DawnDuskEvent,
+    TimeElapsedEvent,
     TacticalRoundEvent,
     TacticalTurnEvent,
     TacticalInitiativeRolledEvent,

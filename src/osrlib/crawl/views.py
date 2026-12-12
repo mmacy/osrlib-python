@@ -3200,6 +3200,11 @@ class RefereeView(_Model):
     """The session flags: the key-value store that [`SetFlag`][osrlib.crawl.commands.SetFlag] writes and
     an adventure's triggers, quests, and door and exit conditions read. Flags are part of the
     adventure's hidden rules, so no flag ever reaches a player view."""
+    flag_rounds: dict[str, int]
+    """The round of each flag's most recent write, keyed by flag, as
+    [`GameSession.flag_rounds`][osrlib.crawl.session.GameSession.flag_rounds] records it. A
+    [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] with a `since_flag` counts its turns from it. Like
+    the flags, it never reaches a player view."""
     fired_triggers: tuple[str, ...]
     """The ids of the triggers that have fired, in the order they first fired. Use it to check whether a
     trigger has fired before. It's for the referee only. The players learn what a trigger did from the
@@ -4989,6 +4994,7 @@ def build_referee_view(session) -> RefereeView:
         monsters=tuple(instance.model_copy(deep=True) for instance in session.monsters.values()),
         npcs=tuple(npc.model_copy(deep=True) for npc in session.npcs.values()),
         flags=dict(session.flags),
+        flag_rounds=dict(session.flag_rounds),
         fired_triggers=tuple(session.fired_triggers),
         journal=tuple(session.journal),
         quests={quest_id: state.model_copy(deep=True) for quest_id, state in session.quests.items()},
