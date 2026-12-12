@@ -392,6 +392,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -421,6 +422,7 @@
             "sword": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -450,6 +452,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -479,6 +482,7 @@
             "sword": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -508,6 +512,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -537,6 +542,7 @@
             "sword": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -566,6 +572,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -595,6 +602,7 @@
             "mace": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -3414,6 +3422,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -3443,6 +3452,7 @@
             "sword": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -3472,6 +3482,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -3501,6 +3512,7 @@
             "sword": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -3530,6 +3542,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -3559,6 +3572,7 @@
             "sword": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -3588,6 +3602,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -3617,6 +3632,7 @@
             "mace": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -5322,6 +5338,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -5351,6 +5368,7 @@
             "sword": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -5380,6 +5398,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -5409,6 +5428,7 @@
             "sword": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -5438,6 +5458,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -5467,6 +5488,7 @@
             "sword": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -5496,6 +5518,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -5525,6 +5548,7 @@
             "mace": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -7362,6 +7386,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -7391,6 +7416,7 @@
             "sword": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -7420,6 +7446,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -7449,6 +7476,7 @@
             "sword": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -7478,6 +7506,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -7507,6 +7536,7 @@
             "sword": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -7536,6 +7566,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -7565,6 +7596,7 @@
             "mace": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"

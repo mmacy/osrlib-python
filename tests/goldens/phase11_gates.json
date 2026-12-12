@@ -187,6 +187,7 @@
         "toll_token": 1
       },
       "origin": "treasure",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -271,6 +272,8 @@
       "item_names_plural": {
         "toll_token": "Ferryman's tokens"
       },
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -321,6 +324,7 @@
         "silver_seal": 1
       },
       "origin": "treasure",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"

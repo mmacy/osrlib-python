@@ -719,7 +719,8 @@ def _digest(game: GameSession) -> str:
     `ItemAcquiredEvent.item_quantities` and `GameOverEvent.cause` (#252), and the player effect ids of the condition
     and dispel events (#612). It reads every `HitPointsReportedEvent` at referee visibility, which each had before the
     session began to show the players the ones about party members (#787). It leaves out the encounter events'
-    `monster_ids`, `area_ref`, `cause`, and `group_intros` (#791, #797).
+    `monster_ids`, `area_ref`, `cause`, and `group_intros` (#791, #797). It leaves out
+    `ItemAcquiredEvent.valuable_authored_ids` when it's empty (#795).
     """
     events = [event.model_dump(mode="json") for event in game.event_log]
     # The rule above leaves out a new field only while it has its default value. The rank fields, the battle start's
@@ -751,7 +752,7 @@ def _digest(game: GameSession) -> str:
                 del event[key]
         for key in ("item_names", "item_names_plural", "saved_item_names", "saved_item_names_plural"):
             event.pop(key, None)
-        for key in ("valuable_names", "valuable_phrases"):
+        for key in ("valuable_names", "valuable_phrases", "valuable_authored_ids"):
             if event.get(key) == {}:
                 del event[key]
         if event["event_type"] == "initiative_rolled" and event["fixed"] == []:

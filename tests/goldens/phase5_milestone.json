@@ -1667,6 +1667,7 @@
         "valuable-0005": 1
       },
       "origin": "treasure",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -1696,6 +1697,7 @@
         "valuable-0006": 1
       },
       "origin": "treasure",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -1729,6 +1731,7 @@
         "valuable-0003": 1
       },
       "origin": "treasure",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -1762,6 +1765,7 @@
         "valuable-0004": 1
       },
       "origin": "treasure",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -1880,6 +1884,7 @@
       "item_names_plural": {},
       "item_quantities": {},
       "origin": "treasure",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -1901,6 +1906,7 @@
       "item_names_plural": {},
       "item_quantities": {},
       "origin": "treasure",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -1922,6 +1928,7 @@
       "item_names_plural": {},
       "item_quantities": {},
       "origin": "treasure",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -1943,6 +1950,7 @@
       "item_names_plural": {},
       "item_quantities": {},
       "origin": "treasure",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -2880,6 +2888,7 @@
         "waterskin": 2
       },
       "origin": "treasure",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -2901,6 +2910,7 @@
       "item_names_plural": {},
       "item_quantities": {},
       "origin": "treasure",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -2930,6 +2940,7 @@
         "valuable-0009": 1
       },
       "origin": "treasure",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -2963,6 +2974,7 @@
         "valuable-0008": 1
       },
       "origin": "treasure",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -4309,6 +4321,7 @@
       "item_names_plural": {},
       "item_quantities": {},
       "origin": "treasure",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -4338,6 +4351,7 @@
         "jade-idol": 1
       },
       "origin": "treasure",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -4359,6 +4373,7 @@
       "item_names_plural": {},
       "item_quantities": {},
       "origin": "treasure",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -4380,6 +4395,7 @@
       "item_names_plural": {},
       "item_quantities": {},
       "origin": "treasure",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -4563,6 +4579,7 @@
       "item_names_plural": {},
       "item_quantities": {},
       "origin": "grant",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"

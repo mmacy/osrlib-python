@@ -1352,6 +1352,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -1381,6 +1382,7 @@
             "sword": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -1410,6 +1412,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -1439,6 +1442,7 @@
             "sword": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -1468,6 +1472,7 @@
             "mirror": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -1497,6 +1502,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -1526,6 +1532,7 @@
             "sword": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -1555,6 +1562,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -1584,6 +1592,7 @@
             "mace": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -1618,6 +1627,7 @@
             "torch": 6
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -1647,6 +1657,7 @@
             "tinder_box": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -9204,6 +9215,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -9233,6 +9245,7 @@
             "sword": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -9262,6 +9275,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -9291,6 +9305,7 @@
             "sword": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -9320,6 +9335,7 @@
             "mirror": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -9349,6 +9365,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -9378,6 +9395,7 @@
             "sword": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -9407,6 +9425,7 @@
             "plate_mail": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -9436,6 +9455,7 @@
             "mace": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -9470,6 +9490,7 @@
             "torch": 6
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"
@@ -9499,6 +9520,7 @@
             "tinder_box": 1
           },
           "origin": "grant",
+          "valuable_authored_ids": {},
           "valuable_names": {},
           "valuable_phrases": {},
           "visibility": "player"

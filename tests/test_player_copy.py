@@ -974,8 +974,15 @@ _allow(
     "TreasureSoldEvent.valuable_phrases",
     "ItemsRemovedEvent.valuable_names",
     "ItemsRemovedEvent.valuable_phrases",
+    "ItemConsumedEvent.valuable_names",
+    "ItemConsumedEvent.valuable_phrases",
     "DeclarationFizzledEvent.valuable_names",
     "DeclarationFizzledEvent.valuable_phrases",
+)
+_allow(
+    "the authored id of a valuable the member just took, which the player view's inventory shows with the piece"
+    " (issue #795)",
+    "ItemAcquiredEvent.valuable_authored_ids",
 )
 _allow(
     "what the players see happen: the attack the attacker makes",

@@ -1014,7 +1014,12 @@ class ValuableSpec(_Model):
     When the party empties the cache with [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure], the
     session turns it into a [`ValuableInstance`][osrlib.core.items.ValuableInstance] with an id.
 
+    Give it an `id` when the adventure has to name the piece later: a trigger that fires when the party takes it, a
+    gate or a condition that holds while the party carries it, or a removal that takes it from whoever has it.
+
     Attributes:
+        id: The id you give the piece, so a trigger, a condition, or a removal can name it. Empty for a piece nothing
+            names.
         kind: Whether it is a gem or jewellery.
         name: The name the party sees.
         phrase: What to call it in the middle of a sentence, if osrlib can't make that from `name`.
@@ -1037,6 +1042,26 @@ class ValuableSpec(_Model):
 
     model_config = ConfigDict(frozen=True)
 
+    id: str = ""
+    """The id you give the piece, like `"abbot_seal_ring"`, so the adventure can name it. Leave it empty, the default,
+    for a piece that nothing in the adventure names.
+
+    The `item_id` of an [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern], a
+    [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition], and a [`RemoveItem`][osrlib.crawl.commands.RemoveItem]
+    accepts it as it accepts an item's catalog id. When the party takes the piece, the
+    [`ValuableInstance`][osrlib.core.items.ValuableInstance] a member then carries keeps the id in
+    [`authored_id`][osrlib.core.items.ValuableInstance.authored_id], through every give, drop, pick-up, and save, so the
+    pattern matches the take, the condition holds while a member carries the piece, and the removal finds it. Selling
+    the piece, a removal, or a gate that takes it as its toll ends that.
+
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] checks that no other valuable in the adventure has
+    the same id, that no item in the equipment catalog (the built-in items plus the adventure's bundled ones) or the
+    magic-item catalog has it, and that it isn't shaped like an instance id the session gives out, such as
+    `"valuable-0002"`, so one id names one thing. In play the id names the valuable and nothing else: a condition, a
+    pattern, or a removal that names it looks only at valuables, so an item with the same catalog id that a member
+    brings in, such as gear another adventure bundled, doesn't satisfy the condition, isn't taken as a toll or by the
+    removal, and doesn't match the pattern. A piece in a [`ContentPack`][osrlib.crawl.content_pack.ContentPack]
+    keeps its id, and the checks apply to it once you copy it into an adventure."""
     kind: Literal["gem", "jewellery"]
     """Whether the valuable is a gem or jewellery. No rule in osrlib depends on it. Use it for display,
     and for any rule you apply to one kind and not the other."""

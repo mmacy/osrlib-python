@@ -479,6 +479,11 @@ class MemberView(_Model):
     key, and neither has a scroll with no spells on it, such as a cursed scroll, a scroll of protection, or a
     treasure map.
 
+    A gem or piece of jewellery in `valuables` appears as a
+    [`ValuableInstance`][osrlib.core.items.ValuableInstance] serializes, with its name, value, and weight. Its
+    `authored_id` is the id the adventure gave the piece, as a bundled item's catalog id is, and it's empty for a
+    piece the adventure doesn't name.
+
     To name an item in a sentence, look up the id it has here in
     [`PlayerView.item_names`][osrlib.crawl.views.PlayerView.item_names]: a mundane item's
     `template.id`, and a magic item's or a valuable's `instance_id`."""

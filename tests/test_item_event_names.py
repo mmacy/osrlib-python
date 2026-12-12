@@ -134,6 +134,7 @@ NAMED = (
 
 VALUABLE_NAMED = (
     ItemAcquiredEvent,
+    ItemConsumedEvent,
     ItemsDroppedEvent,
     ItemsLeftBehindEvent,
     ItemsGivenEvent,

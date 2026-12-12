@@ -58,7 +58,8 @@ A trigger has these parts:
   [`FIRST_LIVING_SELECTOR`][osrlib.crawl.triggers.FIRST_LIVING_SELECTOR] in place of a character
   id. A [`RemoveItem`][osrlib.crawl.commands.RemoveItem] can also take
   [`CARRIER_SELECTOR`][osrlib.crawl.triggers.CARRIER_SELECTOR], which stands for the member
-  who carries the item.
+  who carries the item. A pattern, a condition, or a removal names a gem or piece of jewellery by the
+  [`id`][osrlib.crawl.dungeon.ValuableSpec.id] its author gave it, where it would name an item by its catalog id.
 - A narrative block ([`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock]) contains the
   trigger's text. `fired` is a line for the referee, and `journal` is a line for the players.
   Write `journal` for the text the players should see.
@@ -139,10 +140,11 @@ CARRIER_SELECTOR = "@carrier"
 from whoever carries it.
 
 Use it for a quest item that's used up when the quest completes, or an offering the party
-leaves on an altar, when you can't know which member will carry it. Before the
+leaves on an altar, when you can't know which member will carry it. The item can be a gem or piece of jewellery
+named by its authored [`id`][osrlib.crawl.dungeon.ValuableSpec.id], such as an idol the party delivers. Before the
 [`Interpreter`][osrlib.crawl.interpreter.Interpreter] runs the command, it replaces the
 selector with the id of the first living member in marching order who carries the
-command's `quantity` of the item. When no living member does, the interpreter drops the
+command's `quantity` of the item, or who carries the valuable. When no living member does, the interpreter drops the
 command and records why in a [`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent].
 
 [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] accepts this selector
@@ -277,12 +279,17 @@ class ItemAcquiredPattern(_Model):
     doesn't match, because [`GiveItems`][osrlib.crawl.commands.GiveItems] reports an
     [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] instead. It accepts the same ids as a
     [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition]: ids from the equipment
-    catalog, which is the built-in items plus the adventure's bundled items, or from the
-    magic-item catalog.
+    catalog, which is the built-in items plus the adventure's bundled items, from the
+    magic-item catalog, and the [`id`][osrlib.crawl.dungeon.ValuableSpec.id] of a gem or piece of jewellery that the
+    adventure places in a cache.
 
-    The event contains a mundane item's catalog id, or a magic item's instance id, which the
+    The event contains a mundane item's catalog id, or a magic item's or a valuable's instance id, which the
     session assigns. To match a magic item, the interpreter looks up that instance
-    in the acquiring member's inventory and compares its catalog id.
+    in the acquiring member's inventory and compares its catalog id. To match a valuable, it reads the event's
+    [`valuable_authored_ids`][osrlib.crawl.events.ItemAcquiredEvent.valuable_authored_ids], so the pattern matches
+    when the party takes the piece from its cache, and again when a member picks it up from a pile, even when an
+    earlier trigger on the same event has already taken the piece away. An authored valuable id matches only the
+    valuable, never an item with the same catalog id.
 
     Examples:
         ```python
@@ -301,7 +308,9 @@ class ItemAcquiredPattern(_Model):
     never set it yourself."""
     item_id: str = Field(min_length=1)
     """The catalog id of the item to watch for, from the equipment catalog or the
-    magic-item catalog. For a magic item, write its catalog id, not an instance id."""
+    magic-item catalog, or the authored id of a valuable, from its
+    [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id]. For a magic item, write its catalog id, not an instance
+    id."""
 
 
 class MonsterDefeatedPattern(_Model):

@@ -54,7 +54,8 @@ The guide
 walks through a complete program you can run.
 """
 
-from collections.abc import Mapping
+import re
+from collections.abc import Mapping, Set
 from typing import Annotated, Literal, NamedTuple
 
 from pydantic import ConfigDict, Field, StrictInt, computed_field, model_validator
@@ -104,6 +105,7 @@ from osrlib.crawl.dungeon import (
     Position,
     TransitionSpec,
     TrapSpec,
+    ValuableSpec,
     edge_key,
     step,
 )
@@ -949,7 +951,9 @@ def _validate_feature(
         )
     _validate_trap(feature.trap, level, subject, adventure, errors)
     _validate_feature_items(feature, owner, equipment, magic, spells, errors)
-    _validate_description_variants(feature.description_when, subject, equipment, magic, errors)
+    _validate_description_variants(
+        feature.description_when, subject, equipment, magic, _valuable_ids(adventure), errors
+    )
 
 
 def _validate_feature_items(
@@ -987,18 +991,21 @@ def _validate_feature_items(
 
 
 def _dangling_condition_item(
-    condition: ConditionSpec, equipment: EquipmentCatalog, magic: MagicItemCatalog
+    condition: ConditionSpec, equipment: EquipmentCatalog, magic: MagicItemCatalog, valuables: Set[str]
 ) -> str | None:
     """Return the condition's item id when no item the party could carry has that id, else `None`.
 
-    The domain is the composed equipment catalog and the magic-item catalog, which is exactly what
-    `has_item` evaluates against, so a condition on an id in neither catalog can never be satisfied
-    and is a dangling reference. It returns `None` for every other condition kind: flag keys and
+    The domain is the composed equipment catalog, the magic-item catalog, and `valuables`, the authored ids of the
+    adventure's placed valuables, which is exactly what `has_item` evaluates against, so a condition on an id in none
+    of them can never be satisfied and is a dangling reference. A caller whose id can't name a valuable, a door's key or
+    a granted item, passes an empty set. It returns `None` for every other condition kind: flag keys and
     effect kinds are open domains and get no check, because a flag that is never written is
     something an authoring tool warns about rather than a broken document. Validation resolves gates
     and bare trigger conditions through this one helper, so the domain is the same for both.
     """
     if not isinstance(condition, HasItemCondition):
+        return None
+    if condition.item_id in valuables:
         return None
     try:
         equipment.get(condition.item_id)
@@ -1015,13 +1022,67 @@ def _validate_description_variants(
     subject: str,
     equipment: EquipmentCatalog,
     magic: MagicItemCatalog,
+    valuables: Set[str],
     errors: list[str],
 ) -> None:
     """Resolve a `has_item` id in each variant's condition against the item domain that condition matches."""
     for index, variant in enumerate(variants):
-        dangling = _dangling_condition_item(variant.condition, equipment, magic)
+        dangling = _dangling_condition_item(variant.condition, equipment, magic, valuables)
         if dangling is not None:
             errors.append(f"{subject} description_when[{index}] condition references unknown item {dangling!r}")
+
+
+_INSTANCE_ID_SHAPE = re.compile(r"(?:valuable|magic-item)-\d{4,}")
+"""The form of the instance id the session gives a valuable or a magic item, which an item event lists in `item_ids`.
+
+An authored valuable id of this form could be read as another piece's instance id, so validation refuses one."""
+
+
+def _placed_valuables(adventure: Adventure) -> list[tuple[str, str, ValuableSpec]]:
+    """Return each valuable the adventure places in a cache, with its level's label and its feature's id, in order."""
+    placed: list[tuple[str, str, ValuableSpec]] = []
+    for dungeon in adventure.dungeons:
+        for level in dungeon.levels:
+            owner = f"{dungeon.id} level {level.number}"
+            features = [*(feature for area in level.areas for feature in area.features), *level.features]
+            for feature in features:
+                placed.extend((owner, feature.id, valuable) for valuable in feature.valuables)
+    return placed
+
+
+def _valuable_ids(adventure: Adventure) -> frozenset[str]:
+    """Return the authored ids of the adventure's placed valuables, the ids a pattern, a condition, or a removal names.
+
+    A valuable with no id has none to name, so the empty string is never in the set.
+    """
+    return frozenset(valuable.id for _, _, valuable in _placed_valuables(adventure) if valuable.id)
+
+
+def _validate_valuable_ids(
+    adventure: Adventure, equipment: EquipmentCatalog, magic: MagicItemCatalog, errors: list[str]
+) -> None:
+    """Check that each authored valuable id names one thing.
+
+    The id is unique among the adventure's valuables, isn't an id in the effective equipment catalog or the magic-item
+    catalog, and isn't shaped like the instance id of a valuable or a magic item, so a `has_item` condition, an
+    `item_acquired` pattern, and a `remove_item` can each read it one way.
+    """
+    seen: set[str] = set()
+    for owner, feature_id, valuable in _placed_valuables(adventure):
+        if not valuable.id:
+            continue
+        site = f"{owner}: feature {feature_id!r} valuable {valuable.id!r}"
+        if valuable.id in seen:
+            errors.append(f"{site}: id is not unique among the adventure's valuables")
+        seen.add(valuable.id)
+        for catalog, name in ((equipment, "the equipment catalog"), (magic, "the magic-item catalog")):
+            try:
+                catalog.get(valuable.id)
+            except ValueError:
+                continue
+            errors.append(f"{site}: id is also an item id in {name}")
+        if _INSTANCE_ID_SHAPE.fullmatch(valuable.id):
+            errors.append(f"{site}: id has the form of an instance id the session gives out")
 
 
 def _validate_gate(
@@ -1030,12 +1091,13 @@ def _validate_gate(
     site: str,
     equipment: EquipmentCatalog,
     magic: MagicItemCatalog,
+    valuables: Set[str],
     errors: list[str],
 ) -> None:
     """Resolve a gate's `has_item` id against the item domain that condition matches."""
     if gate is None:
         return
-    dangling = _dangling_condition_item(gate.condition, equipment, magic)
+    dangling = _dangling_condition_item(gate.condition, equipment, magic, valuables)
     if dangling is not None:
         errors.append(f"{owner}: {site} gate references unknown item {dangling!r}")
 
@@ -1102,7 +1164,8 @@ def _validate_clause(
         except ValueError:
             errors.append(f"{owner}: pattern references unknown dungeon {pattern.dungeon_id!r}")
     elif isinstance(pattern, ItemAcquiredPattern):
-        if _dangling_condition_item(HasItemCondition(item_id=pattern.item_id), equipment, magic) is not None:
+        acquired = HasItemCondition(item_id=pattern.item_id)
+        if _dangling_condition_item(acquired, equipment, magic, _valuable_ids(adventure)) is not None:
             errors.append(f"{owner}: pattern references unknown item {pattern.item_id!r}")
     elif isinstance(pattern, MonsterDefeatedPattern):
         try:
@@ -1115,7 +1178,7 @@ def _validate_clause(
         if pattern.template_id is not None and not _creature_id_resolves(pattern.template_id, monsters):
             errors.append(f"{owner}: pattern references unknown monster {pattern.template_id!r}")
     for condition in conditions:
-        dangling = _dangling_condition_item(condition, equipment, magic)
+        dangling = _dangling_condition_item(condition, equipment, magic, _valuable_ids(adventure))
         if dangling is not None:
             errors.append(f"{owner}: condition references unknown item {dangling!r}")
 
@@ -1151,8 +1214,17 @@ def _validate_consequence(
                 f"{consequence.command_type} addresses {' or '.join(repr(selector) for selector in selectors)}"
             )
     if isinstance(consequence, GrantItem | RemoveItem):
-        if _dangling_condition_item(HasItemCondition(item_id=consequence.item_id), equipment, magic) is not None:
+        # A removal can name a placed valuable by its authored id. A grant can't, because a grant makes an item from
+        # the catalogs.
+        valuables = _valuable_ids(adventure) if isinstance(consequence, RemoveItem) else frozenset()
+        named = HasItemCondition(item_id=consequence.item_id)
+        if _dangling_condition_item(named, equipment, magic, valuables) is not None:
             errors.append(f"{site} references unknown item {consequence.item_id!r}")
+        elif consequence.item_id in valuables and consequence.quantity != 1:
+            errors.append(
+                f"{site} removes {consequence.quantity} of valuable {consequence.item_id!r}; "
+                "a valuable is one object, so its removal has quantity 1"
+            )
         elif isinstance(consequence, GrantItem) and consequence.spell_ids:
             errors.extend(f"{site} {line}" for line in _grant_scroll_problems(consequence, adventure, equipment, magic))
     elif isinstance(consequence, SpawnMonsters):
@@ -1563,8 +1635,8 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
       cell is on the grid, outside every area, and walled on its other three sides.
     - No passage leads to the cell it stands on, or to any passage's far cell.
     - No two passages share a cell and side.
-    - The item id of each `has_item` gate on a door or a transition resolves, and so does each door's
-      `key_item_id`.
+    - The item id of each `has_item` gate on a door or a transition resolves, to an item or a placed valuable's `id`,
+      and each door's `key_item_id` resolves to an item.
 
     It checks the conditions of the description variants of the town, each area, and each feature: the item id of
     each `has_item` condition resolves, as a keyed encounter's `requires` does.
@@ -1587,6 +1659,9 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
       row's `requires` condition when it is a `has_item` condition.
     - The ids in each feature's `item_ids` and `magic_item_ids` resolve, and so does the `template_id` of each of
       its `magic_items`.
+    - Each placed valuable's [`id`][osrlib.crawl.dungeon.ValuableSpec.id], when it's set, is unique among the
+      adventure's valuables, isn't an id in the equipment catalog or the magic-item catalog, and doesn't have the form
+      of an instance id the session gives out, like `"valuable-0002"`.
     - Each placed item that states `spell_ids` is a spell scroll, the number of spells is the number the scroll
       holds, every spell is in the spell catalog (the built-in spells and the adventure's bundled ones), and the
       spells are all on the magic-user list or all on the cleric list.
@@ -1595,9 +1670,12 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     monster its pattern refers to exists. The `template_id` of an encounter pattern, such as a
     [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern], can also be
     `npc:<class_id>` for an NPC adventurer, and then the class has to be in
-    [`load_classes`][osrlib.data.load_classes]`()`. For each of the trigger's consequences, it checks that:
+    [`load_classes`][osrlib.data.load_classes]`()`. An item a pattern or a condition names can be a placed valuable's
+    `id`. For each of the trigger's consequences, it checks that:
 
-    - A granted or removed item is in the equipment catalog or the magic item catalog.
+    - A granted item is in the equipment catalog or the magic item catalog.
+    - A removed item is in one of those catalogs or is a placed valuable's `id`, and a removal of a valuable has a
+      `quantity` of 1.
     - A grant that states `spell_ids` grants a spell scroll, and the spells fit it as a placed scroll's do.
     - A spawned monster resolves.
     - A door-state change refers to an edge where a door stands.
@@ -1681,10 +1759,12 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     _validate_canonical_references(adventure, errors)
     _validate_bundled_treasure(adventure, errors)
     _validate_disguises(effective, errors)
+    _validate_valuable_ids(adventure, effective_items, magic, errors)
+    valuables = _valuable_ids(adventure)
     for dungeon_id in adventure.town.travel_turns:
         if not any(dungeon.id == dungeon_id for dungeon in adventure.dungeons):
             errors.append(f"town travel names unknown dungeon {dungeon_id!r}")
-    _validate_description_variants(adventure.town.description_when, "town", effective_items, magic, errors)
+    _validate_description_variants(adventure.town.description_when, "town", effective_items, magic, valuables, errors)
     far_cells = _passage_far_cells(adventure)
     for dungeon in adventure.dungeons:
         if not any(level.entrance is not None for level in dungeon.levels):
@@ -1727,10 +1807,10 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
                 _validate_trap(area.trap, level, f"{owner}: area {area.id!r}", adventure, errors)
                 _validate_area_contents(area, owner, effective, errors)
                 _validate_description_variants(
-                    area.description_when, f"{owner}: area {area.id!r}", effective_items, magic, errors
+                    area.description_when, f"{owner}: area {area.id!r}", effective_items, magic, valuables, errors
                 )
                 if area.encounter is not None and area.encounter.requires is not None:
-                    dangling = _dangling_condition_item(area.encounter.requires, effective_items, magic)
+                    dangling = _dangling_condition_item(area.encounter.requires, effective_items, magic, valuables)
                     if dangling is not None:
                         errors.append(f"{owner}: area {area.id!r} encounter requires unknown item {dangling!r}")
                 for feature in area.features:
@@ -1750,18 +1830,18 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
             if level.wandering.table is not None:
                 for row in level.wandering.table.rows:
                     if row.requires is not None:
-                        dangling = _dangling_condition_item(row.requires, effective_items, magic)
+                        dangling = _dangling_condition_item(row.requires, effective_items, magic, valuables)
                         if dangling is not None:
                             errors.append(f"{owner}: wandering row {row.name!r} requires unknown item {dangling!r}")
             for key, edge in level.edges.items():
                 if not _edge_key_on_grid(key, level):
                     errors.append(f"{owner}: edge key {key!r} is not the edge_key of a side of a cell on the grid")
                 if edge.door is not None:
-                    _validate_gate(edge.door.requires, owner, f"door {key}", effective_items, magic, errors)
+                    _validate_gate(edge.door.requires, owner, f"door {key}", effective_items, magic, valuables, errors)
                     if (
                         edge.door.key_item_id is not None
                         and _dangling_condition_item(
-                            HasItemCondition(item_id=edge.door.key_item_id), effective_items, magic
+                            HasItemCondition(item_id=edge.door.key_item_id), effective_items, magic, frozenset()
                         )
                         is not None
                     ):
@@ -1770,7 +1850,7 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
             doubled_sides: set[tuple[Position, Direction]] = set()
             for transition in level.transitions:
                 site = f"transition at {transition.position}"
-                _validate_gate(transition.requires, owner, site, effective_items, magic, errors)
+                _validate_gate(transition.requires, owner, site, effective_items, magic, valuables, errors)
                 _validate_transition(transition, level, f"{owner}: {site}", adventure, errors)
                 if transition.kind != "passage" or transition.side is None:
                     continue

@@ -25,7 +25,7 @@ gated_door = Edge(kind=EdgeKind.DOOR, door=DoorSpec(requires=sentinel))
 
 The engine evaluates `GateSpec.condition` against live session state each time the party attempts to open a closed door (`OpenDoor`) or cross a transition. If the party drops or sells a required key, the gate blocks them again the next time the door is closed and opened. Each gate uses one of these condition types:
 
-- [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition]: checks whether any party member carries or equips an item matching `item_id` (resolved against the equipment catalog, bundled `Adventure.items`, or the magic-item catalog, see [authoring custom content](authoring-custom-content.md)). Setting `consumes=True` turns the gate into a toll: each time `OpenDoor` opens the closed door (or the party crosses the gated transition), the engine removes one matching item from the first carrying member in marching order and emits [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] before the door or arrival event (walking through an already-open door consumes nothing, whereas closing and reopening the door consumes another item). Because coins are not catalog items, represent a coin toll with a bundled token item instead.
+- [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition]: checks whether any party member carries or equips an item matching `item_id` (resolved against the equipment catalog, bundled `Adventure.items`, or the magic-item catalog, see [authoring custom content](authoring-custom-content.md)), or carries the gem or piece of jewellery whose [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] is `item_id`. Setting `consumes=True` turns the gate into a toll: each time `OpenDoor` opens the closed door (or the party crosses the gated transition), the engine removes one matching item from the first carrying member in marching order and emits [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] before the door or arrival event (walking through an already-open door consumes nothing, whereas closing and reopening the door consumes another item). Because coins are not catalog items, represent a coin toll with a bundled token item instead.
 - [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition]: checks whether `session.flags[key]` strictly equals `value` (set via [`SetFlag`][osrlib.crawl.commands.SetFlag]). Missing keys never match `False`, and `True` does not match `1`.
 - [`EffectActiveCondition`][osrlib.crawl.gates.EffectActiveCondition]: checks whether any party member currently has an active effect of the specified kind (useful when an item or spell must be active rather than in a pack).
 - [`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition]: checks whether `session.flags[key]` holds an `int` of at least `value`. A missing key, a string, and a `bool` never satisfy it. Use it to test a count that [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] keeps, as [Counting with a flag](#counting-with-a-flag) shows.
@@ -87,7 +87,7 @@ Set `TriggerSpec.when` to one of the event patterns:
 - [`AreaEnteredPattern`][osrlib.crawl.triggers.AreaEnteredPattern]: matches when the party enters a keyed area (`dungeon_id`, `level_number`, and `area_id`).
 - [`LevelEnteredPattern`][osrlib.crawl.triggers.LevelEnteredPattern]: matches when the party arrives on a dungeon level via stairs or from town.
 - [`DungeonEnteredPattern`][osrlib.crawl.triggers.DungeonEnteredPattern] and [`TownEnteredPattern`][osrlib.crawl.triggers.TownEnteredPattern]: match dungeon entry (`dungeon_id`) or town entry (no fields required).
-- [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern]: matches when a member acquires an item matching `item_id` from a cache, `GrantItem`, or another party member.
+- [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern]: matches when a member acquires an item matching `item_id` from a cache, a pile, a purchase, or `GrantItem`, or takes the valuable whose `ValuableSpec.id` is `item_id`. An item one member gives another doesn't match.
 - [`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern]: matches when a monster of `template_id` is slain or routed. A monster that fled the battle, and an undead monster that a cleric turned, counts as routed. Set `outcome="slain"` to match only a kill, or `outcome="routed"` to match only a monster that fled or was turned. Because the engine emits defeat events when combat ends, this pattern fires at the end of the battle rather than mid-round.
 - [`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern]: matches a write of `key` by [`SetFlag`][osrlib.crawl.commands.SetFlag] or [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] (and `value`, or any value when `value=None`).
 - [`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern]: matches dawn or dusk (`moment="dawn"` or `moment="dusk"`), wherever the party is. See [Dawn and dusk](#dawn-and-dusk).
@@ -289,7 +289,7 @@ Because character IDs are assigned per session, consequence commands that target
 
 - [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] (`"@party"`): expands to one command per living party member in marching order.
 - [`FIRST_LIVING_SELECTOR`][osrlib.crawl.triggers.FIRST_LIVING_SELECTOR] (`"@first"`): targets the first living party member in marching order.
-- [`CARRIER_SELECTOR`][osrlib.crawl.triggers.CARRIER_SELECTOR] (`"@carrier"`, valid only on `RemoveItem`): targets the first living member in marching order carrying that item.
+- [`CARRIER_SELECTOR`][osrlib.crawl.triggers.CARRIER_SELECTOR] (`"@carrier"`, valid only on `RemoveItem`): targets the first living member in marching order carrying that item, or carrying the valuable that `item_id` names by its authored id.
 
 Write a toll or a bribe as a `RemoveCoins` with `value_cp`, the price in copper pieces, rather than with `coins`. You can't know which coins the party will carry, and `coins` takes exactly the denominations it names, so a member with only gold can't pay `coins=Coins(sp=5)`. `RemoveCoins(character_id="@first", value_cp=50)` takes 5 sp worth from the first living member's coins, smallest coins first, and gives the change back as the fewest coins. The session refuses it with `items.coins.insufficient_value` only when the member's whole purse is worth less.
 
@@ -315,13 +315,95 @@ Quest rules use [`TriggerClause`][osrlib.crawl.quests.TriggerClause], which pair
 
 ### Bundled quest items
 
-Represent unique quest items (such as the Jade Idol above or the brass key in [the complete program](#the-complete-program)) as bundled [`GearTemplate`][osrlib.core.items.GearTemplate] entries in `Adventure.items` rather than named valuables, because acquisition events report mundane items by catalog ID for [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern] and [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] to match:
+A quest object is either a bundled item or a named valuable. Make it a bundled [`GearTemplate`][osrlib.core.items.GearTemplate] in `Adventure.items` when it has no sale value, such as the Jade Idol above or the brass key in [the complete program](#the-complete-program). Make it a valuable with an id when the party can sell it or it counts toward treasure experience, as [A valuable as a quest object](#a-valuable-as-a-quest-object) shows. Acquisition events report a mundane item by its catalog ID, which [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern] and [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] match:
 
 ```{.python .no-run}
 --8<-- "examples/tui_crawler/content.py:bundled-idol"
 ```
 
 Place the item in a cache with `item_ids=("jade-idol",)`, match pickup with `ItemAcquiredPattern`, and guard the return objective with `TownEnteredPattern` plus `HasItemCondition(item_id="jade-idol")` so returning empty-handed does not complete the quest. Setting `cost_gp=0` has no shop side effects because the town shop stocks only built-in SRD equipment and rejects bundled IDs with `items.purchase.not_stocked` (see [bundling custom items](authoring-custom-content.md#bundling-custom-items-with-an-adventure)).
+
+### A valuable as a quest object
+
+A gem or a piece of jewellery has a sale value and a weight, which a bundled item doesn't. To name one in a trigger, a condition, or a removal, give its [`ValuableSpec`][osrlib.crawl.dungeon.ValuableSpec] an [`id`][osrlib.crawl.dungeon.ValuableSpec.id], and write that id where you'd write an item's catalog id: in an `ItemAcquiredPattern`, a `HasItemCondition` on a trigger, a quest clause, or a gate, and a `RemoveItem`. When the party takes the piece, the [`ValuableInstance`][osrlib.core.items.ValuableInstance] the member carries keeps the id in `authored_id`, through gives, drops, pick-ups, and saves. The condition holds while a member carries the piece, and stops holding once the party sells it, a removal takes it, or a gate takes it as a toll. The events list the piece by its instance id, such as `"valuable-0001"`, and an `ItemAcquiredEvent` also has its authored id in `valuable_authored_ids`, which the pattern matches on.
+
+Here a collector pays for the idol on delivery. A `town_entered` trigger with a `has_item` condition on the idol fires only when the party comes home carrying it, takes it from whoever carries it with `"@carrier"`, and pays the first member:
+
+```python
+from osrlib.core.alignment import Alignment
+from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+from osrlib.core.events import Visibility
+from osrlib.core.items import Coins
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import Adventure, TownSpec, validate_adventure
+from osrlib.crawl.commands import EnterDungeon, GrantCoins, RemoveItem, TakeTreasure, TravelToTown
+from osrlib.crawl.dungeon import AreaSpec, DungeonSpec, FeatureSpec, LevelSpec, ValuableSpec
+from osrlib.crawl.gates import HasItemCondition
+from osrlib.crawl.interpreter import Interpreter
+from osrlib.crawl.narrative import NarrativeBlock
+from osrlib.crawl.party import Party
+from osrlib.crawl.session import GameSession
+from osrlib.crawl.triggers import CARRIER_SELECTOR, FIRST_LIVING_SELECTOR, TownEnteredPattern, TriggerSpec
+from osrlib.data import load_equipment, load_monsters
+
+# The idol is a piece of jewellery with a sale value and a weight, and an id the triggers can name.
+idol = ValuableSpec(id="jade_idol", kind="jewellery", name="Jade idol", value_gp=500, weight_coins=10)
+altar = FeatureSpec(id="altar", kind="treasure_cache", cell=(0, 0), valuables=(idol,))
+level = LevelSpec(
+    number=1,
+    width=1,
+    height=1,
+    entrance=(0, 0),
+    areas=(AreaSpec(id="shrine", name="Shrine", cells=((0, 0),), features=(altar,)),),
+)
+
+# The collector pays on delivery: the party comes home carrying the idol, and he takes it.
+delivery = TriggerSpec(
+    id="idol-delivered",
+    when=TownEnteredPattern(),
+    conditions=(HasItemCondition(item_id="jade_idol"),),
+    consequences=(
+        RemoveItem(character_id=CARRIER_SELECTOR, item_id="jade_idol"),
+        GrantCoins(character_id=FIRST_LIVING_SELECTOR, coins=Coins(gp=1000)),
+    ),
+    narrative=NarrativeBlock(journal="The collector weighs the idol in both hands and counts out a thousand gold."),
+)
+
+adventure = Adventure(
+    name="The Collector's Idol",
+    town=TownSpec(name="Startingdale", travel_turns={"shrine": 1}),
+    dungeons=(DungeonSpec(id="shrine", name="The Shrine", levels=(level,)),),
+    triggers=(delivery,),
+)
+validate_adventure(adventure, load_monsters(), load_equipment())
+
+rules = Ruleset()
+creation = RngStreams(master_seed=11).get(CHARACTER_CREATION_STREAM)
+hero = create_character(name="Brakka", class_id="dwarf", alignment=Alignment.LAWFUL, ruleset=rules, stream=creation)
+session = GameSession.new(Party(members=[hero.character]), adventure, seed=11)
+session.register_listener(Interpreter(session))
+
+session.execute(EnterDungeon(dungeon_id="shrine"))
+(cache,) = session.view(Visibility.PLAYER).explored[0].features
+session.execute(TakeTreasure(feature_id=cache.id))
+
+# The piece Brakka carries remembers the id the author gave it.
+brakka = session.party.members[0]
+(carried,) = brakka.inventory.valuables
+print(carried.authored_id, carried.instance_id)
+# jade_idol valuable-0001
+gold = brakka.inventory.purse.gp
+
+session.execute(TravelToTown())
+assert session.fired_triggers == ["idol-delivered"]
+assert brakka.inventory.valuables == []
+assert brakka.inventory.purse.gp == gold + 1000
+print(session.journal[-1].text)
+# The collector weighs the idol in both hands and counts out a thousand gold.
+```
+
+A party that comes home without the idol, because it left the idol in a pile or a gate took it, doesn't satisfy the condition, so the collector pays nothing, and the trigger waits for a later return. A `RemoveItem` that names a valuable by its id takes the one piece, so its `quantity` stays 1, and `validate_adventure` refuses a larger one. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] also checks that no two valuables in the adventure share an id, and that no item in the equipment catalog, the adventure's bundled items, or the magic-item catalog has it, so one id names one thing. In play the id names the valuable alone: a member who carries an item with the same catalog id, such as gear another adventure bundled, doesn't satisfy the condition, and neither `"@carrier"` nor a gate's toll takes that item. A `GrantItem` can't name a valuable, and neither can a door's `key_item_id`. To give the party a gem or a piece of jewellery, use `GrantValuable`, but a piece granted that way has no authored id, so a pattern, a condition, or a removal can't name it.
 
 ### Activation and hidden objectives
 
@@ -337,7 +419,7 @@ Set `concludes_adventure=True` on the main quest whose completion should end the
 
 ### Rewards
 
-`QuestSpec.rewards` accepts the same [`ConsequenceCommand`][osrlib.crawl.commands.ConsequenceCommand] types and character selectors (`"@party"`, `"@first"`, `"@carrier"`) as trigger consequences, executed in authored order *after* the quest completes with `source="quest:{id}"`. To remove a fetched quest item upon delivery, place `RemoveItem(character_id="@carrier", item_id=...)` first in `rewards`.
+`QuestSpec.rewards` accepts the same [`ConsequenceCommand`][osrlib.crawl.commands.ConsequenceCommand] types and character selectors (`"@party"`, `"@first"`, `"@carrier"`) as trigger consequences, executed in authored order *after* the quest completes with `source="quest:{id}"`. To remove a fetched quest item upon delivery, place `RemoveItem(character_id="@carrier", item_id=...)` first in `rewards`, with the item's catalog id or the valuable's authored id.
 
 The interpreter pays the rewards only after a completion it decides. When the party earns a quest in a way no objective watches, such as talking a creature into leaving, the referee completes it with `CompleteQuest(quest_id=..., grant_rewards=True)`, and the session pays the same rewards in the same order: authored order, with selectors expanded, and with the interpreter's note, a `NoteRecordedEvent`, for each reward it drops. The rewards' events follow the completion in that command's result, and a bag of holding that a reward fills is identified right after that reward. The command log records the completion alone, so a replay pays the rewards again from it. A trigger that reacts to a reward fires after all the rewards are paid, because the interpreter sees the completion's events only once the command is done. After the interpreter's own completion, the same trigger fires right after that reward, so a trigger that draws dice can draw different results on the two paths. Without `grant_rewards`, a referee's `CompleteQuest` pays nothing. A quest that's already completed refuses `CompleteQuest` with `session.command.quest_state`, so the rewards are never paid twice.
 

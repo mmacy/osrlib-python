@@ -1507,6 +1507,7 @@
       "item_names_plural": {},
       "item_quantities": {},
       "origin": "grant",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -1563,6 +1564,7 @@
         "waterskin": 1
       },
       "origin": "purchase",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -1584,6 +1586,7 @@
       "item_names_plural": {},
       "item_quantities": {},
       "origin": "grant",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -1625,6 +1628,7 @@
         "waterskin": 1
       },
       "origin": "purchase",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -1646,6 +1650,7 @@
       "item_names_plural": {},
       "item_quantities": {},
       "origin": "grant",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -1687,6 +1692,7 @@
         "waterskin": 1
       },
       "origin": "purchase",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -1708,6 +1714,7 @@
       "item_names_plural": {},
       "item_quantities": {},
       "origin": "grant",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -1749,6 +1756,7 @@
         "waterskin": 1
       },
       "origin": "purchase",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -1770,6 +1778,7 @@
       "item_names_plural": {},
       "item_quantities": {},
       "origin": "grant",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -1807,6 +1816,7 @@
         "waterskin": 1
       },
       "origin": "purchase",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -2157,6 +2167,8 @@
       "item_names_plural": {
         "iron_spikes": "iron spikes"
       },
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -3151,6 +3163,7 @@
       "item_names_plural": {},
       "item_quantities": {},
       "origin": "treasure",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -3172,6 +3185,7 @@
       "item_names_plural": {},
       "item_quantities": {},
       "origin": "treasure",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -3193,6 +3207,7 @@
       "item_names_plural": {},
       "item_quantities": {},
       "origin": "treasure",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -3214,6 +3229,7 @@
       "item_names_plural": {},
       "item_quantities": {},
       "origin": "treasure",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -3235,6 +3251,7 @@
       "item_names_plural": {},
       "item_quantities": {},
       "origin": "treasure",
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
@@ -4361,6 +4378,8 @@
       "item_names_plural": {
         "iron_spikes": "iron spikes"
       },
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {

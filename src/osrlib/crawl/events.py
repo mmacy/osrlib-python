@@ -853,13 +853,21 @@ class ItemAcquiredEvent(Event):
     the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
     [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
     sentence, as in "Wren takes the Prior's chain of office", and use `item_names` for the pieces that aren't keys."""
+    valuable_authored_ids: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """The authored id of each gem and piece of jewellery in `item_ids` that has one, keyed by the same instance id,
+    such as `{"valuable-0007": "jade_idol"}`. It's the
+    [`ValuableInstance.authored_id`][osrlib.core.items.ValuableInstance.authored_id] that the adventure gave the piece
+    with [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id], which the player view's inventory also shows. An
+    [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern] that names a valuable matches on it, so the
+    match depends on the event alone and not on where the piece is by the time the trigger is tested. It's empty on an
+    event that lists no such piece, and on an event from a log written before the field existed."""
 
 
 class ItemConsumedEvent(Event):
     """An item a member carried was used up, like a key a gate takes or an iron spike.
 
-    Emitted when the party passes a gate that requires an item and takes it, which can happen
-    on [`OpenDoor`][osrlib.crawl.commands.OpenDoor],
+    Emitted when the party passes a gate that requires an item, or a named gem or piece of jewellery, and takes it,
+    which can happen on [`OpenDoor`][osrlib.crawl.commands.OpenDoor],
     [`ForceDoor`][osrlib.crawl.commands.ForceDoor],
     [`UseStairs`][osrlib.crawl.commands.UseStairs], and a
     [`MoveParty`][osrlib.crawl.commands.MoveParty] through a passage. A gate is a condition
@@ -884,7 +892,8 @@ class ItemConsumedEvent(Event):
     item_id: str
     """What was consumed: the catalog id for mundane gear, and the session-scoped instance id for
     a magic item, never its template id, so an unidentified item's identity never reaches a
-    player-visible event."""
+    player-visible event. A gem or piece of jewellery a gate takes is reported by its instance id, as every item
+    event lists a valuable."""
     item_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
     """What to call the item in `item_id`, keyed by that id, such as `{"iron_spikes": "iron spike"}`. Each name is
     the name that [`PlayerView.item_names`][osrlib.crawl.views.PlayerView.item_names] has for that id, so an
@@ -898,6 +907,18 @@ class ItemConsumedEvent(Event):
     `{"iron_spikes": "iron spikes"}`, from
     [`PlayerView.item_names_plural`][osrlib.crawl.views.PlayerView.item_names_plural]. Use it with a count of your
     own."""
+    valuable_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """The own name of the gem or piece of jewellery in `item_id`, when a gate took a named one as its toll, keyed by
+    its instance id, such as `{"valuable-0007": "The abbot's seal ring"}`. A gate takes a valuable when its
+    [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] names the piece's authored id. The name is the one that
+    [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names] had for that id before the command, and
+    no view built after it has the piece. Show the name in place of the kind in a list. It's empty when the event
+    reports an item, and on an event from a log written before the field existed."""
+    valuable_phrases: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """What to call the piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
+    the same id, such as `{"valuable-0007": "the abbot's seal ring"}`, from
+    [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
+    sentence, as in "Wren gives up the abbot's seal ring"."""
 
 
 class ItemsDroppedEvent(Event):

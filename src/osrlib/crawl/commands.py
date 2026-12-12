@@ -5438,10 +5438,13 @@ class RemoveItem(Command):
     item, also send [`GrantCoins`][osrlib.crawl.commands.GrantCoins]. This command is legal in
     every mode, `game_over` and `victory` included.
 
-    Name the item in `item_id`, by one of two kinds of id. A mundane item, like a torch, has a
+    Name the item in `item_id`, by one of three kinds of id. A mundane item, like a torch, has a
     catalog id, and a member can carry several units of it. Set `quantity` to the number of units
     to take. A magic item or a valuable has an instance id, which names one item, so `quantity`
-    stays 1.
+    stays 1. A gem or piece of jewellery that the adventure placed with an
+    [`id`][osrlib.crawl.dungeon.ValuableSpec.id] can also be named by that authored id, which is how a trigger or a
+    quest in the adventure document takes it, since the document can't know its instance id. A valuable is one object,
+    so `quantity` stays 1 for an authored id too.
 
     The session takes an equipped item off before it removes it. Any effect the item attached
     ends, as it would with [`UnequipItem`][osrlib.crawl.commands.UnequipItem]. A revealed
@@ -5454,11 +5457,12 @@ class RemoveItem(Command):
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `items.remove.not_carried` - the member doesn't carry `quantity` units of
-          `item_id`, or `item_id` is an instance id and `quantity` isn't 1.
+          `item_id`, or `item_id` is an instance id or a valuable's authored id and `quantity` isn't 1.
 
     Events:
         [`ItemsRemovedEvent`][osrlib.crawl.events.ItemsRemovedEvent] with the removed
-        items. When an equipped magic item's effects end, their events come first.
+        items. It lists a valuable by its instance id, even when the command named it by its authored id. When an
+        equipped magic item's effects end, their events come first.
     """
 
     command_type: Literal["remove_item"] = "remove_item"
@@ -5477,9 +5481,17 @@ class RemoveItem(Command):
     valuable's instance id, like `"magic-item-0003"` or `"valuable-0002"`, takes that one
     item. The session refuses a magic item's catalog id with `items.remove.not_carried`,
     because two copies of a magic item can differ. Read instance ids from the member's
-    inventory in the referee view."""
+    inventory in the referee view.
+
+    A valuable's authored id, the [`id`][osrlib.crawl.dungeon.ValuableSpec.id] the adventure gave it, like
+    `"abbot_seal_ring"`, takes the piece the member carries with that
+    [`authored_id`][osrlib.core.items.ValuableInstance.authored_id]. Write it this way in a trigger's consequences or
+    a quest's rewards, with `"@carrier"` to take the piece from whoever has it."""
     quantity: int = Field(default=1, ge=1)
-    """How many units of a mundane item to take. It has to be 1 for an instance id."""
+    """How many units of a mundane item to take. It has to be 1 for an instance id and for a valuable's authored id,
+    because each names one object. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] refuses an
+    authored removal of a valuable with a larger quantity, and the session refuses one you issue with
+    `items.remove.not_carried`."""
 
 
 class RemoveCoins(Command):
@@ -6069,8 +6081,9 @@ class RemoveMember(Command):
     That means the gate of a door, a stair, or a passage, a trigger, or any clause of a quest. A door's
     [`DoorSpec.key_item_id`][osrlib.crawl.dungeon.DoorSpec.key_item_id] counts too. The
     session matches ids the way a `HasItemCondition` does. Mundane items, magic items, and the
-    adventure's own items all count, equipped or not. An item counts even when another member
-    carries the same item too. When the session refuses, send the command again and name a
+    adventure's own items all count, equipped or not. A gem or piece of jewellery counts the same way when its
+    [`authored_id`][osrlib.core.items.ValuableInstance.authored_id] appears there. An item counts even when another
+    member carries the same item too. When the session refuses, send the command again and name a
     member in `give_to` to take everything, the item included.
 
     Some parts of an adventure can't matter again, and they stop protecting their items. A quest
@@ -6129,10 +6142,11 @@ class RemoveMember(Command):
         - `party.remove.last_standing` - no member would be left standing. That includes
           removing the only member.
         - `party.remove.carries_quest_item` - `give_to` is `None`, and the member carries an
-          item the adventure depends on. The rejection includes the member's id as `character`
-          and the item's catalog id as `item`. When the member carries more than one such item,
-          it names the first in the order that
-          [`Inventory.all_instances`][osrlib.core.items.Inventory.all_instances] lists them.
+          item the adventure depends on, or a gem or piece of jewellery whose authored id the adventure names. The
+          rejection includes the member's id as `character` and the item's catalog id, or the piece's authored id, as
+          `item`. When the member carries more than one such thing, it names the first item in the order that
+          [`Inventory.all_instances`][osrlib.core.items.Inventory.all_instances] lists them, and then the first such
+          piece in `valuables`.
 
         The session checks in this order and reports the first that fails.
 
