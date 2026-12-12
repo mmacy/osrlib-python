@@ -314,17 +314,16 @@ class Ruleset(_Model):
     """
 
     back_stab_engaged_foe: bool = True
-    """Let a thief back-stab a foe that another combatant is fighting, from its rear arc, in a tactical battle. An
-    adaptation, on by default.
+    """Allow a thief in a tactical battle to back-stab from the rear arc of an engaged foe. An adaptation (`True` by
+    default).
 
-    The thief's class page says "When attacking an unaware opponent from behind, a thief receives a +4 bonus to hit
-    and doubles any damage dealt." On the grid, a thief's melee attack from the target's rear arc (see
-    [`in_rear_arc`][osrlib.core.tactical.in_rear_arc]) counts as one on an unaware opponent when another combatant
-    has attacked the target in melee since the target's last turn, hit or miss, so its attention is on that foe.
-    The attack still needs `back_stab` set on the
-    [`TacticalAction`][osrlib.crawl.commands.TacticalAction]. Turn the flag off and a back-stab on the grid needs the
-    party's free round or a hiding thief, as in an abstract battle. It matters only when `combat_mode` is
-    `"tactical"`. [The adaptations register](https://mmacy.github.io/osrlib-python/adaptations/) has the reasoning.
+    The OSE SRD's thief page says "When attacking an unaware opponent from behind, a thief receives a +4 bonus to hit
+    and doubles any damage dealt." When `True`, a melee attack with `back_stab=True` on
+    [`TacticalAction`][osrlib.crawl.commands.TacticalAction] from the target's rear arc (tested by
+    [`in_rear_arc`][osrlib.core.tactical.in_rear_arc]) qualifies as a back-stab whenever another combatant has
+    attacked that target in melee since the target's last turn started, hit or miss. When `False`, a grid back-stab
+    requires the party's surprise round or a hiding thief, matching abstract combat. Ignored unless `combat_mode` is
+    `"tactical"`. See [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/).
     """
 
     back_stab_needs_both_skills: bool = True
@@ -346,40 +345,36 @@ class Ruleset(_Model):
     """
 
     combat_mode: Literal["abstract", "tactical"] = "abstract"
-    """How a battle in a dungeon is fought: as an abstract battle, or on a grid of 5-foot squares. An adaptation.
+    """Select how dungeon combat runs: without a map (`"abstract"`) or on a 5-foot grid (`"tactical"`). An adaptation.
 
-    `"abstract"`, the default, fights every battle as an abstract battle: combat without a map, which tabletop
-    players call theatre of the mind. osrlib tracks the party's ranks and each monster group's distance from the
-    party in feet, as [`osrlib.crawl.battle`][osrlib.crawl.battle] describes, and takes one
-    [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] a round. `"tactical"` fights a battle in a
-    dungeon on a grid built from the dungeon map, in the style of SSI's Gold Box games: each combatant has a square
-    and a facing, moves by a path of squares, and acts on its own turn. The session is then in
-    [`SessionMode.TACTICAL`][osrlib.crawl.commands.SessionMode.TACTICAL] instead of `battle`, and the battle takes
-    [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound],
+    `"abstract"` (default) resolves combat without a map, in the style of *The Bard's Tale* and *Wizardry*: the
+    session tracks party ranks and monster-group distances in feet (see [`osrlib.crawl.battle`][osrlib.crawl.battle])
+    and resolves each round in one [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] command.
+    `"tactical"` runs dungeon combat on a 5-foot square grid derived from the dungeon map, in the style of SSI's Gold
+    Box games: each combatant occupies a square, faces one of eight directions, moves along a path, and acts on an
+    individual turn. The session enters [`SessionMode.TACTICAL`][osrlib.crawl.commands.SessionMode.TACTICAL] instead
+    of `battle` and accepts [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound],
     [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant],
     [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction], and
-    [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] instead of `ResolveBattleRound`.
-    [Tactical combat](https://mmacy.github.io/osrlib-python/guides/tactical-combat/) describes the mode.
+    [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn]. See
+    [Tactical combat](https://mmacy.github.io/osrlib-python/guides/tactical-combat/).
 
-    A battle the party fights outside a dungeon is an abstract battle whatever this says, because osrlib builds a
-    grid only from a dungeon level. The SRD's combat rules are the same in both modes: the grid measures on a map
-    the distances that an abstract battle keeps as numbers of feet.
-    [The adaptations register](https://mmacy.github.io/osrlib-python/adaptations/) has the reasoning.
+    Combat outside a dungeon always runs as an abstract battle regardless of this flag, because tactical grids are
+    derived from dungeon levels. Both modes apply the same B/X combat rules. See
+    [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/).
     """
 
     tactical_side_turns: Literal["phases", "combatants"] = "phases"
-    """How a side's members share its turn in a tactical battle under side initiative. An adaptation.
+    """Select how party members share a turn in a tactical battle under side initiative. An adaptation.
 
-    It matters only when `combat_mode` is `"tactical"` and `individual_initiative` is off. Side initiative decides
-    which side acts first, and this decides how the side's members take the side's turn:
+    Applies only when `combat_mode` is `"tactical"` and `individual_initiative` is `False`:
 
-    - `"phases"`, the default, runs the side's turn in the SRD's phases: movement, missile attacks, spell casting,
-      then melee attacks. Within a phase any member who hasn't finished may act, in any order, and a member's
-      command of a later phase closes the earlier ones.
-    - `"combatants"` gives each member a whole turn before the next member starts, in the order the player chooses.
-      A member's first command starts their turn, and nobody else on the side may act until
-      [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] ends it.
+    - `"phases"` (default): advances the party's turn monotonically through the OSE SRD combat phases (`"movement"`,
+      `"missiles"`, `"spells"`, `"melee"`). Unfinished members can act in any order within the current phase, and
+      taking a later-phase action closes earlier phases for the rest of that run.
+    - `"combatants"`: gives one member a complete turn (movement, then an action or
+      [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn]) before another member on the side may act.
 
-    Under individual initiative every combatant takes a whole turn in the rolled order, whatever this says.
-    [The adaptations register](https://mmacy.github.io/osrlib-python/adaptations/) has the reasoning.
+    Ignored when `individual_initiative` is `True`, where each combatant acts in rolled initiative order. See
+    [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/).
     """

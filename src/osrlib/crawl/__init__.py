@@ -38,6 +38,9 @@ The crawl framework has these modules:
 - [`osrlib.crawl.interpreter`][osrlib.crawl.interpreter]: run an adventure's triggers and quests.
   If the adventure has any, register an interpreter on the session with
   `session.register_listener(Interpreter(session))`.
+- [`osrlib.crawl.tactical`][osrlib.crawl.tactical]: derive a 5-foot tactical battlefield from a
+  dungeon level, place combatants, inspect serialized grid state, and preview legal declarations,
+  moves, and actions for a session in `tactical` mode.
 - [`osrlib.crawl.exploration`][osrlib.crawl.exploration],
   [`osrlib.crawl.encounter`][osrlib.crawl.encounter], and
   [`osrlib.crawl.battle`][osrlib.crawl.battle]: the procedures the session runs for you. Read them
@@ -81,3 +84,16 @@ print([event.code for event in result.events])
 # ['exploration.party.moved']
 ```
 """
+
+import importlib
+from types import ModuleType
+
+_LOADED_ON_FIRST_USE = frozenset({"session"})
+"""Crawl modules loaded lazily when referenced as package attributes in type annotations."""
+
+
+def __getattr__(name: str) -> ModuleType:
+    """Load one of the modules in `_LOADED_ON_FIRST_USE` when an annotation reads it before import."""
+    if name in _LOADED_ON_FIRST_USE:
+        return importlib.import_module(f"{__name__}.{name}")
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
