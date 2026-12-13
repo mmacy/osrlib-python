@@ -9,9 +9,13 @@ entry point, the view's `ready_items` and the tactical preview's options against
 """
 
 import json
+from collections import Counter
+from functools import cache
 from pathlib import Path
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from crawl_fixtures import build_party
 from osrlib.core.effects import Condition, grant_condition, kill
@@ -352,11 +356,74 @@ class TestTheRule:
         assert [rejection.code for rejection in option.rejections] == ["items.equip.shield_forbidden"]
         refused(game, ReadyItem(character_id=THIEF, item_id="shield"), ["items.equip.shield_forbidden"])
 
-    def test_a_refused_readying_can_t_be_carried_out(self):
-        game, _ = exploring(pack=("chainmail",))
-        judged = _readying._ready_rejections(game.member(FIGHTER), "chainmail")
+    def test_a_refused_readying_can_t_be_carried_out_and_changes_nothing(self):
+        # A thief may wield a two-handed sword but not a shield, so the judgement has something to put away.
+        game, _ = exploring(pack=("shield",), worn=("two_handed_sword",), member_id=THIEF)
+        member = game.member(THIEF)
+        judged = _readying._ready_rejections(member, "shield")
+        assert judged.put_away_ids == ("two_handed_sword",)
+        assert [rejection.code for rejection in judged.rejections] == ["items.equip.shield_forbidden"]
+        before = fingerprint(game)
         with pytest.raises(ValueError, match="accepted"):
-            _readying._ready(game, game.member(FIGHTER), judged)
+            _readying._ready(game, member, judged)
+        assert fingerprint(game) == before
+
+    def test_a_shield_puts_the_worn_shield_away_first(self):
+        game, ids = encounter(pack=("shield_plus_1",), worn=("shield",))
+        magic = ids["shield_plus_1"]
+        assert ready_items(game)[FIGHTER] == (ReadyItemOption(item_id=magic, puts_away=("shield",)),)
+        result = ready(game, magic)
+        assert result.accepted, result.rejections
+        assert readied(result).put_away_ids == ("shield",)
+        assert gear(game) == {"wielded": [], "shield": magic, "pack": ["shield"]}
+
+    def test_a_worn_shield_whose_curse_is_revealed_refuses_a_shield_and_nothing_changes(self):
+        game, ids = exploring(pack=("shield",), worn=("cursed_shield_minus_2",))
+        cursed = ids["cursed_shield_minus_2"]
+        assert game.execute(IdentifyItem(character_id=FIGHTER, item_id=cursed)).accepted
+        meet(game)
+        (option,) = ready_items(game)[FIGHTER]
+        assert option.puts_away == (cursed,)
+        assert [(rejection.code, dict(rejection.params)) for rejection in option.rejections] == [
+            ("items.curse.stuck", {"item": cursed})
+        ]
+        refused(game, ReadyItem(character_id=FIGHTER, item_id="shield"), ["items.curse.stuck"])
+        assert gear(game) == {"wielded": [], "shield": cursed, "pack": ["shield"]}
+
+    def test_a_worn_shield_whose_curse_is_unrevealed_goes_to_the_pack_and_stays_unrevealed(self):
+        game, ids = encounter(pack=("shield",), worn=("cursed_shield_minus_2",))
+        cursed = ids["cursed_shield_minus_2"]
+        result = ready(game, "shield")
+        assert result.accepted, result.rejections
+        assert readied(result).put_away_ids == (cursed,)
+        assert gear(game) == {"wielded": [], "shield": "shield", "pack": [cursed]}
+        (instance,) = game.member(FIGHTER).inventory.items
+        assert not instance.identified and not instance.cursed_revealed
+
+    def test_a_worn_magic_shield_releases_its_effects_when_another_shield_is_readied(self, monkeypatch):
+        game, ids = encounter(pack=("shield",), worn=("shield_plus_1",))
+        worn = game.member(FIGHTER).inventory.shield
+        released = []
+        monkeypatch.setattr(
+            _readying, "_release_instance_effects", lambda session, instance: released.append(instance) or []
+        )
+        result = ready(game, "shield")
+        assert result.accepted, result.rejections
+        assert released == [worn]
+        assert readied(result).put_away_ids == (ids["shield_plus_1"],)
+
+    def test_a_shield_worn_beside_a_two_handed_weapon_puts_both_away_shield_first(self):
+        """No command reaches this state, because `validate_equip` refuses the pair either way round, so the test
+        builds it directly, as a hand-made document could."""
+        game, ids = encounter(pack=("shield_plus_1",), worn=("shield",))
+        member = game.member(FIGHTER)
+        member.inventory.wielded.append(ItemInstance(template=load_equipment().get("two_handed_sword")))
+        magic = ids["shield_plus_1"]
+        assert ready_items(game)[FIGHTER] == (ReadyItemOption(item_id=magic, puts_away=("shield", "two_handed_sword")),)
+        result = ready(game, magic)
+        assert result.accepted, result.rejections
+        assert readied(result).put_away_ids == ("shield", "two_handed_sword")
+        assert gear(game) == {"wielded": [], "shield": magic, "pack": ["shield", "two_handed_sword"]}
 
 
 # ---------------------------------------------------------------------- an encounter
@@ -489,6 +556,31 @@ class TestInABattle:
         shot = round_with(game, shoot)
         assert shot.accepted, shot.rejections
         assert any(getattr(event, "attacker_id", None) == FIGHTER for event in shot.events)
+
+    def test_a_shield_readied_in_a_battle_puts_the_worn_shield_away(self):
+        game, ids = battle(pack=("shield_plus_1",), worn=("sword", "shield"))
+        magic = ids["shield_plus_1"]
+        (option,) = [option for option in ready_items(game)[FIGHTER] if option.item_id == magic]
+        assert option == ReadyItemOption(item_id=magic, puts_away=("shield",))
+        result = round_with(game, readying(FIGHTER, magic))
+        assert result.accepted, result.rejections
+        assert readied(result).put_away_ids == ("shield",)
+        assert gear(game) == {"wielded": ["sword"], "shield": magic, "pack": ["shield"]}
+
+    def test_a_worn_shield_whose_curse_is_revealed_refuses_the_round(self):
+        game, ids = battle(pack=("shield",), worn=("cursed_shield_minus_2",))
+        cursed = ids["cursed_shield_minus_2"]
+        assert game.execute(IdentifyItem(character_id=FIGHTER, item_id=cursed)).accepted
+        (option,) = ready_items(game)[FIGHTER]
+        assert (option.puts_away, [rejection.code for rejection in option.rejections]) == (
+            (cursed,),
+            ["items.curse.stuck"],
+        )
+        refused(
+            game,
+            ResolveBattleRound(declarations=hold_all(game, extra=(readying(FIGHTER, "shield"),))),
+            ["items.curse.stuck"],
+        )
 
     def test_readying_resolves_in_the_magic_phase_with_the_party_s_item_uses(self):
         game, _ = battle(pack=("short_bow",))
@@ -739,6 +831,22 @@ class TestOnAGrid:
         assert readied(result).put_away_ids == ("shield",)
         assert gear(game)["shield"] is None
 
+    def test_an_option_names_the_worn_shield_another_shield_puts_away(self):
+        game = tactical("shield")
+        give(game, FIGHTER, "shield_plus_1")
+        member = game.member(FIGHTER)
+        equip(member.inventory, member.definition, member.inventory.carried_item("shield"))
+        (option,) = [
+            option
+            for option in preview_tactical_turn(game, FIGHTER).magic
+            if option.action == "ready_item" and option.item_id == "magic-item-9001"
+        ]
+        assert (option.puts_away, option.rejection) == (("shield",), None)
+        result = take(game, FIGHTER, "magic-item-9001")
+        assert result.accepted, result.rejections
+        assert readied(result).put_away_ids == ("shield",)
+        assert gear(game)["shield"] == "magic-item-9001"
+
     def test_every_other_option_has_nothing_to_put_away(self):
         game = tactical("short_bow")
         magic = preview_tactical_turn(game, FIGHTER).magic
@@ -857,3 +965,92 @@ class TestTheEvent:
         assert format_message(event) == (
             f"{FIGHTER} readies the shield and puts away the two-handed sword and the battle axe."
         )
+
+
+# ---------------------------------------------------------------------- what leaves the slots
+
+
+SHIELDS = {
+    "none": None,
+    "shield": lambda: ItemInstance(template=load_equipment().get("shield")),
+    "magic": lambda: MagicItemInstance(instance_id="magic-item-9101", template_id="shield_plus_1"),
+    "cursed": lambda: MagicItemInstance(instance_id="magic-item-9102", template_id="cursed_shield_minus_2"),
+    "revealed": lambda: MagicItemInstance(
+        instance_id="magic-item-9103", template_id="cursed_shield_minus_2", identified=True, cursed_revealed=True
+    ),
+}
+"""The shield a member can wear, by name."""
+
+WIELDED = ("sword", "dagger", "two_handed_sword", "battle_axe", "short_bow", "staff", "torch")
+"""Mundane items a member can wield, one-handed and two-handed."""
+
+PACK = {
+    "shield": lambda: ItemInstance(template=load_equipment().get("shield")),
+    "shield_plus_1": lambda: MagicItemInstance(instance_id="magic-item-9201", template_id="shield_plus_1"),
+    "two_handed_sword": lambda: ItemInstance(template=load_equipment().get("two_handed_sword")),
+    "long_bow": lambda: ItemInstance(template=load_equipment().get("long_bow")),
+    "mace": lambda: ItemInstance(template=load_equipment().get("mace")),
+    "sword_plus_1": lambda: MagicItemInstance(instance_id="magic-item-9202", template_id="sword_plus_1"),
+    "staff_of_healing": lambda: MagicItemInstance(instance_id="magic-item-9203", template_id="staff_of_healing"),
+    "oil_flask": lambda: ItemInstance(template=load_equipment().get("oil_flask")),
+}
+"""Readyable items a member can carry in the pack."""
+
+
+@cache
+def _quiet_encounter() -> str:
+    game, _ = encounter()
+    return json.dumps(save_game(game))
+
+
+def _equipped_ids(member) -> list[str]:
+    inventory = member.inventory
+    return [
+        _readying._item_id(item) for item in (*inventory.wielded, *([inventory.shield] if inventory.shield else []))
+    ]
+
+
+@settings(max_examples=150, deadline=None)
+@given(
+    member_id=st.sampled_from([FIGHTER, THIEF, CLERIC, MAGIC_USER]),
+    shield=st.sampled_from(sorted(SHIELDS)),
+    wielded=st.lists(st.sampled_from(WIELDED), max_size=3, unique=True),
+    pack=st.lists(st.sampled_from(sorted(PACK)), min_size=1, max_size=4, unique=True),
+)
+def test_what_leaves_the_equipped_slots_is_what_the_event_and_the_option_name(member_id, shield, wielded, pack):
+    """For every accepted readying over a spread of inventories, the items that left the member's wielded items and
+    shield slot are the event's `put_away_ids` and the view option's `puts_away`, in that order of going.
+
+    The inventories are built directly, so they include a shield worn beside a two-handed weapon, which no command
+    reaches.
+    """
+    game = load_game(json.loads(_quiet_encounter()))
+    inventory = game.member(member_id).inventory
+    inventory.shield = None if SHIELDS[shield] is None else SHIELDS[shield]()
+    inventory.wielded = [ItemInstance(template=load_equipment().get(item_id)) for item_id in wielded]
+    inventory.items = [PACK[item_id]() for item_id in pack]
+    document = json.dumps(save_game(game))
+    options = ready_items(game)[member_id]
+    assert [option.item_id for option in options] == [_readying._item_id(item) for item in inventory.items]
+    for option in options:
+        probe = load_game(json.loads(document))
+        member = probe.member(member_id)
+        before = _equipped_ids(member)
+        result = probe.execute(ReadyItem(character_id=member_id, item_id=option.item_id))
+        assert result.rejections == option.rejections
+        if not result.accepted:
+            continue
+        after = _equipped_ids(member)
+        put_away = readied(result).put_away_ids
+        # What is equipped now is what was equipped, less what went back to the pack, plus the readied item.
+        assert Counter(after) == Counter(before) - Counter(put_away) + Counter([option.item_id])
+        assert Counter(put_away) <= Counter(before)
+        assert put_away == option.puts_away
+        readied_item = next(
+            item for item in member.inventory.equipped_instances() if _readying._item_id(item) == option.item_id
+        )
+        if _readying._is_shield(readied_item) or _readying._two_handed(readied_item):
+            # A readied shield or two-handed weapon never leaves the pair `validate_equip` forbids behind it.
+            assert member.inventory.shield is None or not any(
+                _readying._two_handed(item) for item in member.inventory.wielded
+            )

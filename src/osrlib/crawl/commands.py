@@ -3646,9 +3646,10 @@ class ReadyItem(Command):
     The member can ready a weapon, gear with a combat use such as a torch, or a shield, mundane or magic, that is in
     their pack and not equipped. The result is what `EquipItem` gives while exploring, with one difference. The same
     class checks run, the weapon joins the member's wielded items beside the ones already there, and a magic item's
-    worn effects attach. Where `EquipItem` would refuse a two-handed weapon beside a shield, readying puts the
-    conflicting items back in the pack first, in the same action, as `UnequipItem` would: readying a two-handed
-    weapon puts the shield away, and readying a shield puts every wielded two-handed weapon away. An item that can't
+    worn effects attach. The difference is that readying puts what the item would displace or conflict with back in
+    the pack first, in the same action, as `UnequipItem` would, where `EquipItem` would refuse or displace it:
+    readying a two-handed weapon puts the shield away, and readying a shield puts away the shield already worn and
+    then every wielded two-handed weapon. An item that can't
     come off, such as one whose curse has been revealed, makes the session refuse the readying, and nothing changes.
 
     The round passes as it does for a [`UseItem`][osrlib.crawl.commands.UseItem] in an encounter: the monsters act on
@@ -3802,7 +3803,8 @@ class BattleDeclaration(_Model):
       `give_item`. The session refuses the `WakeMember` command in a battle.
     - `ready_item` uses `item_id`. The member readies a weapon, gear with a combat use, or a shield from their pack,
       as [`ReadyItem`][osrlib.crawl.commands.ReadyItem] does in an encounter, putting the shield away for a
-      two-handed weapon, or every wielded two-handed weapon away for a shield. It's the member's action for the
+      two-handed weapon, or the shield already worn and every wielded two-handed weapon away for a shield. It's the
+      member's action for the
       round, and it resolves in the party's magic phase with the round's other item uses, so the member attacks with
       the weapon from the next round. The session checks it as it checks `ReadyItem`, and the item's own checks
       don't depend on where anyone stands.
@@ -5252,9 +5254,10 @@ class TacticalAction(_Model):
     - `"wake"`: shake awake an adjacent party member in `targets` who is asleep from a *sleep* spell.
     - `"ready_item"`: ready the weapon or shield `item_id` names from the member's pack, as
       [`ReadyItem`][osrlib.crawl.commands.ReadyItem] does in an encounter, putting the shield away for a two-handed
-      weapon or every wielded two-handed weapon away for a shield. It ends the member's turn, as a `"use_item"` does,
-      and runs in the `"spells"` phase. [`TacticalTurnPreview.magic`][osrlib.crawl.tactical.TacticalTurnPreview.magic]
-      lists one option for each weapon and shield in the pack."""
+      weapon, or the shield already worn and every wielded two-handed weapon away for a shield. It ends the member's
+      turn, as a `"use_item"` does, and runs in the `"spells"` phase.
+      [`TacticalTurnPreview.magic`][osrlib.crawl.tactical.TacticalTurnPreview.magic] lists one option for each weapon
+      and shield in the pack."""
     targets: tuple[str, ...] = Field(default=(), max_length=64)
     """Target combatant IDs (`1` ID for `"attack"`, thrown flasks, charged staff strikes, *sleep*, `"give_item"`,
     `"wake"`, and administered potions; `"attack"` and thrown flasks also accept corpses from

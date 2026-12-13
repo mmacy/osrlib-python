@@ -2132,7 +2132,8 @@ class TacticalMagicOption(_Model):
     or class restrictions), or `None` when usable."""
     puts_away: tuple[str, ...] = ()
     """For a `"ready_item"`, the items the readying puts back in the pack first, named as `item_id` is, in the order
-    they go: the shield for a two-handed weapon, or every wielded two-handed weapon for a shield. They're the items the
+    they go: the shield for a two-handed weapon, or for a shield the shield already worn and then every wielded
+    two-handed weapon. They're the items the
     [`ItemReadiedEvent`][osrlib.crawl.events.ItemReadiedEvent] reports in `put_away_ids` when the action is taken. The
     tuple is filled whenever the conflict exists, including when `rejection` refuses the option for another reason,
     and when it refuses it because one of these items can't come off. It's empty when nothing conflicts, and for every

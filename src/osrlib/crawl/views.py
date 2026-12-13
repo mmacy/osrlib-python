@@ -1676,7 +1676,8 @@ class ReadyItemOption(_Model):
     the `code` and `params` that it gets. An empty tuple means that the session accepts it."""
     puts_away: tuple[str, ...] = ()
     """The equipped items the readying puts back in the pack first, named as `item_id` is, in the order they go: the
-    shield for a two-handed weapon, or every wielded two-handed weapon for a shield. They're the items the
+    shield for a two-handed weapon, or for a shield the shield already worn and then every wielded two-handed weapon.
+    They're the items the
     [`ItemReadiedEvent`][osrlib.crawl.events.ItemReadiedEvent] reports in `put_away_ids` when the readying happens.
 
     The tuple is filled whenever the conflict exists, including when `rejections` refuses the readying for another

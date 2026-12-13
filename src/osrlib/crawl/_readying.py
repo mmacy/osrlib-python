@@ -2,13 +2,14 @@
 
 [`ReadyItem`][osrlib.crawl.commands.ReadyItem] in an encounter, a battle's `ready_item` declaration, and a tactical
 battle's `ready_item` action all judge a readying with `_ready_rejections` and carry it out with `_ready`, so the three
-can't disagree. The player view's `EncounterView.ready_item_rejections` and the tactical preview's `ready_item` options
-list the items `_readyable_ids` gives and judge each one with the same check.
+can't disagree. The player view's `EncounterView.ready_items` and the tactical preview's `ready_item` options list the
+items `_readyable_ids` gives and judge each one with the same check.
 
 Readying gives what [`EquipItem`][osrlib.crawl.commands.EquipItem] gives while exploring, with the same class checks of
-[`validate_equip`][osrlib.core.items.validate_equip] and the same worn effects, except where `validate_equip` would
-refuse a two-handed weapon beside a shield. There the readying puts the conflicting items away first, in the same
-action, through what [`UnequipItem`][osrlib.crawl.commands.UnequipItem] does. Neither equip command is legal in a fight,
+[`validate_equip`][osrlib.core.items.validate_equip] and the same worn effects, except that it first puts away what
+the item would displace or conflict with: a shield puts away the shield already worn and every wielded two-handed
+weapon, and a two-handed weapon puts away the shield. Each goes back to the pack in the same action, through what
+[`UnequipItem`][osrlib.crawl.commands.UnequipItem] does. Neither equip command is legal in a fight,
 so a refusal would leave a fighter with a sword and shield no way to draw a bow. Readying takes no draw on any stream.
 """
 
@@ -51,8 +52,9 @@ class _Readying(NamedTuple):
     instance: ItemInstance | MagicItemInstance | None
     """The item to ready, the object itself in the member's pack, or `None` when the pack has nothing by the id."""
     put_away: tuple[ItemInstance | MagicItemInstance, ...]
-    """The equipped items that go back to the pack first, in the order they go: the shield for a two-handed weapon,
-    or every wielded two-handed weapon, in the order they were equipped, for a shield. Empty when nothing conflicts,
+    """The equipped items that go back to the pack first, in the order they go: the shield for a two-handed weapon, or
+    for a shield the shield already worn and then every wielded two-handed weapon, in the order they were equipped.
+    Empty when nothing conflicts,
     and when the checks refuse the item before they reach the conflict. It's filled whatever the later checks say,
     so a refusal of a conflicting item that can't come off still names that item here."""
     rejections: list[Rejection]
@@ -139,7 +141,8 @@ def _ready_rejections(member, item_id: str | None) -> _Readying:
        weapon, gear with a combat use, or a shield (see `_readyable`), such as armour or a ring. Both have the id as
        `item`.
     3. The class checks of `validate_equip`, made as if the items the readying puts away were in the pack already.
-       So a member never gets `items.equip.two_handed_with_shield`.
+       So a member never gets `items.equip.two_handed_with_shield`. The items put away are the shield for a
+       two-handed weapon, and for a shield the shield already worn and then every wielded two-handed weapon.
     4. The rejection of `validate_unequip` for each item the readying puts away, `items.curse.stuck` for one whose
        curse has been revealed. A curse that hasn't been revealed doesn't stop the item going back to the pack, as it
        doesn't stop an `UnequipItem`.
@@ -170,7 +173,9 @@ def _ready_rejections(member, item_id: str | None) -> _Readying:
     inventory = member.inventory
     put_away: tuple[ItemInstance | MagicItemInstance, ...] = ()
     if _is_shield(instance):
-        put_away = tuple(wielded for wielded in inventory.wielded if _two_handed(wielded))
+        # The shield already worn comes off first, then each two-handed weapon, so the shield slot is empty for `equip`.
+        worn = () if inventory.shield is None else (inventory.shield,)
+        put_away = (*worn, *(wielded for wielded in inventory.wielded if _two_handed(wielded)))
     elif _two_handed(instance) and inventory.shield is not None:
         put_away = (inventory.shield,)
     # The class checks read what is equipped, so they run on the inventory as the put-away leaves it.
@@ -196,15 +201,15 @@ def _ready(session, member, readying: _Readying) -> list[Event]:
     worn effects first. The readied item is then equipped as `EquipItem` equips it, attaching a magic item's worn
     effects. An `ItemReadiedEvent` closes the events.
     """
+    instance = readying.instance
+    if instance is None or readying.rejections:
+        raise ValueError("only an accepted readying can be carried out")
     events: list[Event] = []
     inventory = member.inventory
     for item in readying.put_away:
         if isinstance(item, MagicItemInstance):
             events.extend(_release_instance_effects(session, item))
         unequip(inventory, item)
-    instance = readying.instance
-    if instance is None or readying.rejections:
-        raise ValueError("only an accepted readying can be carried out")
     equip(inventory, member.definition, instance)
     if isinstance(instance, MagicItemInstance):
         events.extend(_attach_worn_item_effects(session, member, instance))

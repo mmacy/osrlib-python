@@ -1264,8 +1264,8 @@ class ItemReadiedEvent(Event):
     """The item readied, as the command named it: a magic item's instance id, or a mundane item's catalog id."""
     put_away_ids: tuple[str, ...] = ()
     """The items the readying put back in the member's pack first, named as `item_id` is, in the order they went:
-    the shield, when the readied item is a two-handed weapon, or every wielded two-handed weapon, when it's a shield.
-    It's empty when nothing had to be put away."""
+    the shield, when the readied item is a two-handed weapon, or, when it's a shield, the shield already worn and then
+    every wielded two-handed weapon. It's empty when nothing had to be put away."""
     item_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
     """What to call one of `item_id` and of each item in `put_away_ids`, keyed by the same ids, such as
     `{"short_bow": "short bow", "shield": "shield"}`. Each name is the name that
