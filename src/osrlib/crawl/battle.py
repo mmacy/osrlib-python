@@ -30,7 +30,7 @@ The rest of this description is the abstract battle's. Each round of an abstract
 one [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] for each living party member who
 can act. A declaration's
 [`action`][osrlib.crawl.commands.BattleDeclaration.action] is `attack`, `cast`, `turn_undead`,
-`move`, `use_item`, `give_item`, `wake`, `hide`, or `hold`.
+`move`, `use_item`, `give_item`, `wake`, `ready_item`, `hide`, or `hold`.
 
 The battle reference uses these terms:
 
@@ -503,7 +503,7 @@ from osrlib.core.spells import (
     validate_turn_undead,
 )
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _light, _party_location, _party_members, _spells, _waking
+from osrlib.crawl import _light, _party_location, _party_members, _readying, _spells, _waking
 from osrlib.crawl._group_fields import _group_fields, _living_count
 from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound, SessionMode
 from osrlib.crawl.dungeon import Direction, EdgeKind, Position
@@ -3310,6 +3310,10 @@ class BattleCandidate(_Model):
     - Handing over an item is a `give_item` with `item_id`, at member ids in `targets`.
     - Shaking a sleeping member awake is a `wake`, at member ids in `targets`.
 
+    A `ready_item`, like a `turn_undead` or a `hold`, takes no target, so judge it as a planned declaration in
+    `declarations`, or read [`EncounterView.ready_items`][osrlib.crawl.views.EncounterView.ready_items]. A candidate
+    of one is judged as the declaration, and the readying's checks ignore the target.
+
     Name `weapon_id` in every `attack` candidate. When you leave it out, the session picks the
     weapon at the member's projected distance to each group, so an accepted answer doesn't say
     which weapon it judged. The judgement's `attack_kinds` still says whether that attack is a
@@ -4332,8 +4336,9 @@ def _combination_rejection(declaration: BattleDeclaration) -> Rejection | None:
 
     A `move` action takes any move, and an `attack` takes a `close`. A `cast` that sets any move gets
     `battle.declaration.cast_cannot_move`, because the OSE SRD says "The spell caster cannot move and cast a
-    spell in the same round". A `turn_undead`, a `use_item`, a `give_item`, a `wake`, a `hide`, or a `hold` that sets
-    any move, and an `attack` with a `fighting_withdrawal` or a `retreat`, get `battle.declaration.move_not_combinable`.
+    spell in the same round". A `turn_undead`, a `use_item`, a `give_item`, a `wake`, a `ready_item`, a `hide`, or a
+    `hold` that sets any move, and an `attack` with a `fighting_withdrawal` or a `retreat`, get
+    `battle.declaration.move_not_combinable`.
     Both have the member's id as `character`. The call takes no draw.
     """
     if declaration.move is None or declaration.action == "move":
@@ -4593,11 +4598,11 @@ def _validate_declaration(
     """Judge one declaration against the state it refers to, and return every reason it cannot stand.
 
     This runs in the validation pre-phase, where a rejection refuses the whole command. It runs again
-    in the magic phase, just before a `cast`, a `turn_undead`, a `use_item` of a magic item, or a
-    `give_item` resolves, because the phases in between can change what these checks read. A staff's strike
-    for a charge isn't judged again here, because it resolves after both sides' blocks with a melee attack's
-    checks (see `_party_attacks`). It reads state and takes no draw, so the second run costs nothing and
-    changes nothing.
+    in the magic phase, just before a `cast`, a `turn_undead`, a `use_item` of a magic item, a
+    `give_item`, or a `ready_item` resolves, because the phases in between can change what these checks
+    read. A staff's strike for a charge isn't judged again here, because it resolves after both sides' blocks
+    with a melee attack's checks (see `_party_attacks`). It reads state and takes no draw, so the second run
+    costs nothing and changes nothing.
 
     `_handle_resolve_battle_round` fills in a missing `weapon_id` with `_with_default_weapon` before it
     calls this.
@@ -5013,6 +5018,9 @@ def _check_action(session, declaration: BattleDeclaration, member, placement: _G
         return _hand_over(session, declaration, member, placement or _placement(session))[1]
     if declaration.action == "wake":
         return _wake_declaration(session, declaration, member, placement or _placement(session))[1]
+    if declaration.action == "ready_item":
+        # Readying reads only the member's own gear, never where anyone stands.
+        return _readying._ready_rejections(member, declaration.item_id).rejections
     if declaration.action == "turn_undead":
         rejections = validate_turn_undead(member, member.definition)
         if rejections:
@@ -5854,6 +5862,30 @@ def _resolve_wake(session, waker, declaration: BattleDeclaration, placement: _Ge
             )
         ]
     return _waking._wake(session, waker, sleeper)
+
+
+def _resolve_readying(session, member, declaration: BattleDeclaration) -> list[Event]:
+    """Resolve a `ready_item` declaration in the magic phase, with the party's item uses.
+
+    The readying is judged again first, with the checks it passed at the top of the round. A monster's blow earlier in
+    the round can reveal the curse of a shield the member wears (see `_identify_worn_items`), and a cursed shield
+    whose curse is revealed can't be put away. When the re-check refuses the readying now, it fizzles with a
+    `DeclarationFizzledEvent` at `battle.ready.fizzled`, with the item in `item_id` and the first rejection code of the
+    re-check in `reason`, and nothing changes. Otherwise the member readies the item as
+    [`ReadyItem`][osrlib.crawl.commands.ReadyItem] readies it. It takes no draw either way.
+    """
+    readying = _readying._ready_rejections(member, declaration.item_id)
+    if readying.rejections:
+        return [
+            DeclarationFizzledEvent(
+                code="battle.ready.fizzled",
+                actor_id=member.id,
+                item_id=declaration.item_id,
+                reason=readying.rejections[0].code,
+                **_fizzled_item_names(session, member.id, declaration.item_id),
+            )
+        ]
+    return _readying._ready(session, member, readying)
 
 
 def _fizzled_item_names(session, actor_id: str, item_id: str | None) -> _GoodsNameFields:
@@ -8282,7 +8314,8 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state, f
     or rod), and a turning are each checked again just before they resolve, with the checks they passed at the top
     of the round. One that now fails fizzles instead of resolving. The re-check takes no draw, so a declaration that
     passes it resolves with the same draws as before. A potion and a `give_item` are checked again too,
-    where the members stand now. One that fails doesn't happen, and the item stays where it was.
+    where the members stand now. One that fails doesn't happen, and the item stays where it was. A `ready_item` is
+    checked again too, and one that fails doesn't happen (see `_resolve_readying`).
 
     - A fizzled cast or read of an identified spell scroll reports a `SpellDisruptedEvent` at `magic.cast.fizzled`.
       The caster loses the memorized copy, or the scroll loses its spell, as with a disruption.
@@ -8298,6 +8331,8 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state, f
       `magic.potion.fizzled`, and a fizzled `give_item` reports one at `battle.give.fizzled`. Each has the item
       as `item_id` and the member it was for as `target_id` (see `_resolve_magic_item_use` and
       `_resolve_hand_over`). Neither costs more than a hold.
+    - A fizzled `ready_item` reports a `DeclarationFizzledEvent` at `battle.ready.fizzled`, with the item as `item_id`.
+      It costs no more than a hold.
 
     Each fizzle event's `reason` is the first rejection code of the re-check. A fizzled device use or
     turning still releases the actor's concentration, as every declaration other than a cast or a hold
@@ -8320,7 +8355,7 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state, f
         if len(events) > checked:
             events.extend(_ranks_check(session))
             checked = len(events)
-        if declaration.action not in ("cast", "turn_undead", "use_item", "give_item", "wake"):
+        if declaration.action not in ("cast", "turn_undead", "use_item", "give_item", "wake", "ready_item"):
             continue
         events.extend(_member_magic(session, member, declaration, _placement(session), disrupted, acted, state))
     events.extend(_ranks_check(session))
@@ -8335,7 +8370,7 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state, f
 
 
 def _member_magic(session, member, declaration, placement: _Geometry, disrupted, acted, state) -> list[Event]:
-    """Resolve one member's magic-phase declaration: a hand-over, a wake, an item use, a turning, or a cast.
+    """Resolve one member's magic-phase declaration: a hand-over, a wake, a readying, an item use, a turning, or a cast.
 
     `_party_magic` calls this for each such declaration in the order they were declared, and its docstring gives the
     rules. `placement` is where the members stand as the declaration comes up, which a cast's targets and the
@@ -8362,6 +8397,11 @@ def _member_magic(session, member, declaration, placement: _Geometry, disrupted,
     if declaration.action == "wake":
         _stop_hiding(session, member.id)
         events.extend(_resolve_wake(session, member, declaration, placement))
+        acted.add(member.id)
+        return events
+    if declaration.action == "ready_item":
+        _stop_hiding(session, member.id)
+        events.extend(_resolve_readying(session, member, declaration))
         acted.add(member.id)
         return events
     if declaration.action == "use_item":

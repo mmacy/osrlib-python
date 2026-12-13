@@ -146,6 +146,7 @@ __all__ = [
     "ItemAcquiredEvent",
     "ItemConsumedEvent",
     "ItemIdentifiedEvent",
+    "ItemReadiedEvent",
     "ItemUsedEvent",
     "ItemsDroppedEvent",
     "ItemsGivenEvent",
@@ -1234,6 +1235,45 @@ class SleeperWokenEvent(Event):
     """The member, monster, or NPC who woke the sleeper."""
     sleeper_id: str
     """The creature who woke up, a member of the waker's side."""
+
+
+class ItemReadiedEvent(Event):
+    """A party member readied a weapon or a shield from their pack in a fight.
+
+    Emitted by [`ReadyItem`][osrlib.crawl.commands.ReadyItem] in an encounter, by
+    [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] for a `ready_item` declaration in the party's
+    magic phase, and by [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction] for a `ready_item` action.
+    The readied item is in the member's wielded items, or in their shield slot, and the items in `put_away_ids` are
+    back in their pack. Update the member's equipment on screen when it arrives.
+
+    The effect events of the items put away and of the readied item come before it, in that order.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"items.item.readied"})
+    """The only message code this event uses."""
+
+    event_type: Literal["item_readied"] = "item_readied"
+    """The event type, `item_readied`, which identifies this class in serialized form."""
+    code: str = "items.item.readied"
+    """The message code, always `items.item.readied`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party watched the member draw the weapon or take up the shield."""
+    character_id: str
+    """The member who readied the item."""
+    item_id: str
+    """The item readied, as the command named it: a magic item's instance id, or a mundane item's catalog id."""
+    put_away_ids: tuple[str, ...] = ()
+    """The items the readying put back in the member's pack first, named as `item_id` is, in the order they went:
+    the shield, when the readied item is a two-handed weapon, or, when it's a shield, the shield already worn and then
+    every wielded two-handed weapon. It's empty when nothing had to be put away."""
+    item_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """What to call one of `item_id` and of each item in `put_away_ids`, keyed by the same ids, such as
+    `{"short_bow": "short bow", "shield": "shield"}`. Each name is the name that
+    [`PlayerView.item_names`][osrlib.crawl.views.PlayerView.item_names] has for that id, so an unidentified magic
+    item has its masked name, such as `"sword with a faint aura"`, and never its true name."""
+    item_names_plural: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """What to call two or more of each item in `item_names`, with the same keys, from
+    [`PlayerView.item_names_plural`][osrlib.crawl.views.PlayerView.item_names_plural]."""
 
 
 class LightEvent(Event):
@@ -4760,6 +4800,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     GroupMoraleSetEvent,
     JointSpellEvent,
     SleeperWokenEvent,
+    ItemReadiedEvent,
     MonsterRevealedEvent,
     DawnDuskEvent,
     TimeElapsedEvent,

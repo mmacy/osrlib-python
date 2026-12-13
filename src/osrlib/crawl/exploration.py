@@ -4,7 +4,8 @@ A party gives these commands while it explores a dungeon, in `exploring` mode, o
 `town` mode: moving, doors, searching, traps, treasure, items, light, rest, spells, shopping, and
 temple healing.
 [`DropItems`][osrlib.crawl.commands.DropItems] and [`UseItem`][osrlib.crawl.commands.UseItem] also
-work in `encounter` mode, so the party can drop or use gear while monsters stand in front of it.
+work in `encounter` mode, so the party can drop or use gear while monsters stand in front of it, and
+[`ReadyItem`][osrlib.crawl.commands.ReadyItem] works only there, to ready a weapon or a shield from a member's pack.
 
 The command handlers are private, so you don't call one yourself. Build one of the command models in
 [`osrlib.crawl.commands`][osrlib.crawl.commands], like [`MoveParty`][osrlib.crawl.commands.MoveParty],
@@ -150,6 +151,7 @@ from osrlib.crawl._movement import (
 from osrlib.crawl._odometer import _spend_turn
 from osrlib.crawl._party_location import _daylight, _level, _location
 from osrlib.crawl._party_members import _consume_item, _find_item, _member_movement_rate
+from osrlib.crawl._readying import _handle_ready_item
 from osrlib.crawl._search import _handle_inspect_treasure, _handle_remove_treasure_trap, _handle_search
 from osrlib.crawl._spells import _handle_cast_spell, _handle_learn_spell, _handle_prepare_spells
 from osrlib.crawl._town import (
@@ -181,6 +183,7 @@ from osrlib.crawl.commands import (
     PrepareSpells,
     PurchaseEquipment,
     PurchaseHealing,
+    ReadyItem,
     RemoveTreasureTrap,
     ReorderParty,
     Rest,
@@ -1124,6 +1127,7 @@ _HANDLERS = {
     ExchangeCoins: _handle_exchange_coins,
     TakeItems: _handle_take_items,
     WakeMember: _handle_wake_member,
+    ReadyItem: _handle_ready_item,
     UseFeature: _handle_use_feature,
 }
 """The command classes this module handles, each mapped to the function that handles it.

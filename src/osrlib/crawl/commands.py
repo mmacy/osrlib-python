@@ -100,7 +100,8 @@ The commands, grouped by what the party is doing:
   [`ExchangeCoins`][osrlib.crawl.commands.ExchangeCoins].
 - Meeting monsters (`encounter`): [`Parley`][osrlib.crawl.commands.Parley],
   [`Evade`][osrlib.crawl.commands.Evade], [`Wait`][osrlib.crawl.commands.Wait],
-  [`TurnUndead`][osrlib.crawl.commands.TurnUndead], and
+  [`TurnUndead`][osrlib.crawl.commands.TurnUndead],
+  [`ReadyItem`][osrlib.crawl.commands.ReadyItem], and
   [`EngageBattle`][osrlib.crawl.commands.EngageBattle].
 - Fighting (`battle`): [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound],
   with one [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] per member. It's
@@ -284,6 +285,7 @@ __all__ = [
     "PrepareSpells",
     "PurchaseEquipment",
     "PurchaseHealing",
+    "ReadyItem",
     "RecordNote",
     "RemoveCoins",
     "RemoveItem",
@@ -2075,7 +2077,10 @@ class EquipItem(Command):
     """Equip an item from a member's pack: wear armour or a ring, or wield a weapon (takes no game time).
 
     It's legal in town and while exploring. A weapon has to be equipped before a member can
-    attack with it in battle. The session checks the member's class rules for armour and
+    attack with it in battle. Once monsters are met, a member readies a weapon or a shield from
+    the pack instead, with [`ReadyItem`][osrlib.crawl.commands.ReadyItem] in an encounter or a
+    `ready_item` declaration or action in a battle, which takes the member's action for the
+    round. The session checks the member's class rules for armour and
     weapons before anything changes. Name a magic item by its instance id, and a mundane
     item by its catalog id, because mundane items have no per-instance id. A mundane id is
     either a built-in one from [`load_equipment`][osrlib.data.load_equipment] (see the
@@ -3627,6 +3632,87 @@ class TurnUndead(Command):
     class can't turn undead with `magic.turning.not_a_turner`."""
 
 
+class ReadyItem(Command):
+    """Ready a weapon or a shield from a member's pack before a battle starts (one round).
+
+    The SRD has no rule for changing weapons in a fight, so this is osrlib's ruling: readying a carried weapon or
+    shield takes the member's action for the round. [`EquipItem`][osrlib.crawl.commands.EquipItem] and
+    [`UnequipItem`][osrlib.crawl.commands.UnequipItem] aren't legal once monsters are met, so this is how a fighter
+    with a sword and shield draws the short bow from the pack while the goblins are still 60' away. In a battle,
+    declare a [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] with `action="ready_item"` instead, and
+    on a grid take a [`TacticalAction`][osrlib.crawl.commands.TacticalAction] with `action="ready_item"`. All three
+    give the same result.
+
+    The member can ready a weapon, gear with a combat use such as a torch, or a shield, mundane or magic, that is in
+    their pack and not equipped. The result is what `EquipItem` gives while exploring, with one difference. The same
+    class checks run, the weapon joins the member's wielded items beside the ones already there, and a magic item's
+    worn effects attach. The difference is that readying puts what the item would displace or conflict with back in
+    the pack first, in the same action, as `UnequipItem` would, where `EquipItem` would refuse or displace it:
+    readying a two-handed weapon puts the shield away, and readying a shield puts away the shield already worn and
+    then every wielded two-handed weapon. An item that can't
+    come off, such as one whose curse has been revealed, makes the session refuse the readying, and nothing changes.
+
+    The round passes as it does for a [`UseItem`][osrlib.crawl.commands.UseItem] in an encounter: the monsters act on
+    their reaction to the party, as for a [`Wait`][osrlib.crawl.commands.Wait], and while monsters pursue the party,
+    the round is a round of the pursuit. Readying draws no dice.
+
+    [`EncounterView.ready_items`][osrlib.crawl.views.EncounterView.ready_items] lists, for each member, every weapon
+    and shield in the pack with the rejections the session would give the readying now and the items it would put
+    away, from the same check the command makes.
+
+    Modes:
+        `encounter`
+
+    Rejections:
+        - `session.command.wrong_mode` - no encounter is open, a battle is underway, or the session has ended.
+        - `session.command.unknown_member` - `character_id` matches no party member.
+        - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
+        - `session.command.member_afraid` - the member is afraid and fleeing.
+        - `exploration.item.not_carried` - nothing by that id is in the member's pack. An item the member already
+          has equipped isn't in the pack.
+        - `items.equip.not_equippable` - potions, scrolls, ammunition, and gear with no combat use can't be
+          equipped.
+        - `items.ready.not_weapon_or_shield` - the item is one that `EquipItem` equips but that isn't a weapon, gear
+          with a combat use, or a shield: armour, a ring, a wand, a rod, or a miscellaneous magic item.
+        - `items.equip.shield_forbidden`, `items.equip.weapon_not_allowed`, `items.equip.weapon_forbidden` - the
+          member's class may not use it. An unidentified magic staff gets the answer for a mundane staff, as it does
+          from `EquipItem`. A readying never gets `items.equip.two_handed_with_shield`, because it puts the
+          conflicting items away.
+        - `items.curse.stuck` - an item the readying has to put away is cursed, and its curse has been revealed. A
+          curse that hasn't been revealed doesn't stop the item going back to the pack, as it doesn't stop an
+          `UnequipItem`.
+
+        A refused command takes no draw, spends no time, and changes nothing.
+
+    Events:
+        An [`EffectReleasedEvent`][osrlib.core.events.EffectReleasedEvent] for each worn effect of an item put away,
+        an [`EffectAttachedEvent`][osrlib.core.events.EffectAttachedEvent] for each worn effect of the readied item,
+        then an [`ItemReadiedEvent`][osrlib.crawl.events.ItemReadiedEvent]. The encounter round's events follow.
+        During a pursuit, a [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] round follows instead.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import ReadyItem
+
+        command = ReadyItem(character_id="character-0001", item_id="short_bow")
+        print(command.command_type, command.model_dump(mode="json")["item_id"])
+        # ready_item short_bow
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER})
+
+    command_type: Literal["ready_item"] = "ready_item"
+    character_id: str
+    """The member who readies the item, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. What they may wield
+    depends on their class."""
+    item_id: str
+    """What to ready, which has to be in this member's pack. Name it as for
+    [`EquipItem.item_id`][osrlib.crawl.commands.EquipItem.item_id]: a magic item by its per-instance id, and a mundane
+    item by its catalog id. A mundane id readies the member's stack of that item, as `EquipItem` equips it."""
+
+
 class BattleDeclaration(_Model):
     """One party member's declared action for a battle round.
 
@@ -3715,6 +3801,15 @@ class BattleDeclaration(_Model):
       the round's item uses. The session checks it as [`WakeMember`][osrlib.crawl.commands.WakeMember] is
       checked, and the two members have to reach each other once the round's moves are made, as for a
       `give_item`. The session refuses the `WakeMember` command in a battle.
+    - `ready_item` uses `item_id`. The member readies a weapon, gear with a combat use, or a shield from their pack,
+      as [`ReadyItem`][osrlib.crawl.commands.ReadyItem] does in an encounter, putting the shield away for a
+      two-handed weapon, or the shield already worn and every wielded two-handed weapon away for a shield. It's the
+      member's action for the
+      round, and it resolves in the party's magic phase with the round's other item uses, so the member attacks with
+      the weapon from the next round. The session checks it as it checks `ReadyItem`, and the item's own checks
+      don't depend on where anyone stands.
+      [`EncounterView.ready_items`][osrlib.crawl.views.EncounterView.ready_items] gives what the round would refuse
+      for each item in each declarer's pack, and what each readying would put away.
     - `turn_undead` uses nothing else. It reaches every living monster in the groups that
       haven't fled when it resolves. Turning resolves with the spells in the round. A hit
       can't disrupt it, because it's a class ability, not a spell.
@@ -3730,8 +3825,8 @@ class BattleDeclaration(_Model):
       in `declarers` needs a declaration.
 
     Only `attack` and `move` take a `move`. The session refuses a `cast` that sets one with
-    `battle.declaration.cast_cannot_move`, and a `turn_undead`, `use_item`, `give_item`, `wake`, `hide`,
-    or `hold` that sets one with `battle.declaration.move_not_combinable`.
+    `battle.declaration.cast_cannot_move`, and a `turn_undead`, `use_item`, `give_item`, `wake`, `ready_item`,
+    `hide`, or `hold` that sets one with `battle.declaration.move_not_combinable`.
 
     A member who is afraid, as [`MemberView.conditions`][osrlib.crawl.views.MemberView.conditions] shows, flees: the
     OSE SRD's *cause fear* makes its target "flee for the duration", and a wand of fear's creatures "flee from the
@@ -3754,12 +3849,15 @@ class BattleDeclaration(_Model):
     [`MemberView.id`][osrlib.crawl.views.MemberView.id]. It has to be one of the ids in
     [`EncounterView.declarers`][osrlib.crawl.views.EncounterView.declarers], and each of those
     members needs a separate declaration in the same round."""
-    action: Literal["attack", "cast", "turn_undead", "move", "use_item", "give_item", "hide", "hold", "wake"]
+    action: Literal[
+        "attack", "cast", "turn_undead", "move", "use_item", "give_item", "hide", "hold", "wake", "ready_item"
+    ]
     """What this member does. `attack` strikes or shoots at a group, after a `close` when the
     declaration sets one, `cast` casts a spell, `turn_undead` presents a holy symbol, `move` moves
     the member toward the monsters or away from them, `use_item` uses a magic item or throws an
     item, `give_item` hands an item to another member, `wake` shakes awake a member a *sleep* spell put
-    to sleep, `hide` has a thief try to hide in shadows,
+    to sleep, `ready_item` readies a weapon or a shield from the member's pack, `hide` has a thief try to hide in
+    shadows,
     and `hold` does nothing. This field determines which other fields apply, and `hide` and `hold`
     need none of them.
 
@@ -3858,7 +3956,8 @@ class BattleDeclaration(_Model):
 
     Name a mundane weapon by its catalog id, or a magic weapon by its per-instance id. The weapon
     has to be equipped already, so equip it with [`EquipItem`][osrlib.crawl.commands.EquipItem]
-    before the fight. The session refuses a weapon that's only carried with
+    before the fight, or ready it from the pack with a `ready_item` declaration in an earlier
+    round. The session refuses a weapon that's only carried with
     `battle.declaration.weapon_not_wielded`, and a wielded magic item with no weapon stats, like a
     wand, with `battle.declaration.item_unusable`. Every magic staff is a staff, so a member who
     wields one can attack with it. A torch burning on the member is in their hand, so `"torch"`
@@ -4171,7 +4270,8 @@ class BattleDeclaration(_Model):
     `battle.declaration.move_not_combinable` with a `fighting_withdrawal` or a `retreat`. A `cast`
     that sets any move gets `battle.declaration.cast_cannot_move`, because the OSE SRD says "The
     spell caster cannot move and cast a spell in the same round". A `turn_undead`, a `use_item`, a
-    `give_item`, a `hide`, or a `hold` that sets any move gets `battle.declaration.move_not_combinable`. Each
+    `give_item`, a `wake`, a `ready_item`, a `hide`, or a `hold` that sets any move gets
+    `battle.declaration.move_not_combinable`. Each
     of these two codes has the member's id as its `character` param. The session checks for them
     after the back-stab checks and before the action's own checks.
     [The adaptations register](https://mmacy.github.io/osrlib-python/adaptations/)
@@ -4231,7 +4331,11 @@ class BattleDeclaration(_Model):
     which hands over one unit of the stack, or a per-instance id for a magic item, a gem, or a piece
     of jewellery. The session refuses an item the giver doesn't carry, or no item, with
     `exploration.item.not_carried`, and a magic item whose curse has been revealed with
-    `items.curse.stuck`."""
+    `items.curse.stuck`.
+
+    For a `ready_item` declaration, it's the weapon or shield to ready from the member's pack, named as in
+    [`ReadyItem.item_id`][osrlib.crawl.commands.ReadyItem.item_id]. The session refuses it with the rejections
+    `ReadyItem` lists after its checks of the member."""
     gaze_defense: Literal["avert_eyes", "mirror"] | None = None
     """How this member guards against a petrifying gaze this round, or `None` for no guard.
 
@@ -4460,7 +4564,7 @@ class ResolveBattleRound(Command):
           `battle.declaration.unknown_group`, and `battle.declaration.cannot_move`.
         - A `move` set on an action that can't take it: `battle.declaration.cast_cannot_move`
           on a `cast`, and `battle.declaration.move_not_combinable` on a `turn_undead`, a
-          `use_item`, a `give_item`, a `hide`, or a `hold`, and on an `attack` with a
+          `use_item`, a `give_item`, a `wake`, a `ready_item`, a `hide`, or a `hold`, and on an `attack` with a
           `fighting_withdrawal` or a `retreat`. Each has the member's id as its `character` param.
           The session checks for them after the back-stab checks and before the action's own
           checks.
@@ -4566,6 +4670,10 @@ class ResolveBattleRound(Command):
           `session.command.unknown_member`, `session.command.member_incapacitated`,
           `items.curse.stuck`, `exploration.item.not_carried`, and
           `battle.declaration.member_out_of_reach`, in that order.
+        - Readying declarations, `ready_item`: the rejections of
+          [`ReadyItem`][osrlib.crawl.commands.ReadyItem] after its checks of the member, in its order:
+          `exploration.item.not_carried`, `items.equip.not_equippable`, `items.ready.not_weapon_or_shield`, the
+          class codes of `items.equip.*`, and `items.curse.stuck` for an item the readying has to put away.
 
     Events:
         Opening the round:
@@ -4611,7 +4719,7 @@ class ResolveBattleRound(Command):
         engine picks the spell's targets,
         [`SpellDisruptedEvent`][osrlib.core.events.SpellDisruptedEvent],
         [`DeclarationFizzledEvent`][osrlib.core.events.DeclarationFizzledEvent] when a
-        device use, a potion given to another member, a hand-over, or a turning fails the
+        device use, a potion given to another member, a hand-over, a readying, or a turning fails the
         check the session makes just before it resolves, at `battle.melee.fizzled` when
         a melee attack can't resolve when it comes up, because its group has no monster left
         to strike or because of where the member stands, and at `battle.missile.fizzled` when
@@ -4628,7 +4736,9 @@ class ResolveBattleRound(Command):
 
         Items: [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] for a hand-over,
         after an [`EffectReleasedEvent`][osrlib.core.events.EffectReleasedEvent] for each effect
-        of an equipped magic item handed over, and
+        of an equipped magic item handed over,
+        [`ItemReadiedEvent`][osrlib.crawl.events.ItemReadiedEvent] for a readying, after the
+        effect events of the items it puts away and of the item it readies, and
         [`ItemUsedEvent`][osrlib.crawl.events.ItemUsedEvent], with
         [`ItemIdentifiedEvent`][osrlib.crawl.events.ItemIdentifiedEvent] and
         [`CurseRevealedEvent`][osrlib.crawl.events.CurseRevealedEvent] the first time an
@@ -5115,7 +5225,17 @@ class TacticalAction(_Model):
     character_id: str = Field(min_length=1)
     """Session ID of the acting party member."""
     action: Literal[
-        "attack", "hide", "hold", "open_door", "close_door", "cast", "turn_undead", "use_item", "give_item", "wake"
+        "attack",
+        "hide",
+        "hold",
+        "open_door",
+        "close_door",
+        "cast",
+        "turn_undead",
+        "use_item",
+        "give_item",
+        "wake",
+        "ready_item",
     ]
     """Action kind:
 
@@ -5131,12 +5251,18 @@ class TacticalAction(_Model):
     - `"use_item"`: read a declared scroll, drink or administer a potion, activate a wand/staff/rod (`aim`/`toward` or
       `targets`), or throw an oil or holy-water flask at a monster or corpse in `targets`.
     - `"give_item"`: transfer `item_id` to an adjacent party member in `targets`.
-    - `"wake"`: shake awake an adjacent party member in `targets` who is asleep from a *sleep* spell."""
+    - `"wake"`: shake awake an adjacent party member in `targets` who is asleep from a *sleep* spell.
+    - `"ready_item"`: ready the weapon or shield `item_id` names from the member's pack, as
+      [`ReadyItem`][osrlib.crawl.commands.ReadyItem] does in an encounter, putting the shield away for a two-handed
+      weapon, or the shield already worn and every wielded two-handed weapon away for a shield. It ends the member's
+      turn, as a `"use_item"` does, and runs in the `"spells"` phase.
+      [`TacticalTurnPreview.magic`][osrlib.crawl.tactical.TacticalTurnPreview.magic] lists one option for each weapon
+      and shield in the pack."""
     targets: tuple[str, ...] = Field(default=(), max_length=64)
     """Target combatant IDs (`1` ID for `"attack"`, thrown flasks, charged staff strikes, *sleep*, `"give_item"`,
     `"wake"`, and administered potions; `"attack"` and thrown flasks also accept corpses from
-    [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies]; ignored by `"hide"`, `"hold"`, and door
-    actions)."""
+    [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies]; ignored by `"hide"`, `"hold"`, `"ready_item"`, and
+    door actions)."""
     weapon_id: str | None = None
     """Wielded weapon ID for `"attack"`, or `None` to select the first wielded weapon matching target distance."""
     ammunition_id: str | None = None
@@ -5159,7 +5285,7 @@ class TacticalAction(_Model):
     reversed: bool = False
     """`True` when casting the reversed form (must match the member's `TacticalDeclaration` for `"cast"`)."""
     item_id: str | None = None
-    """Magic-item instance ID or mundane gear catalog ID for `"use_item"` and `"give_item"`."""
+    """Magic-item instance ID or mundane gear catalog ID for `"use_item"`, `"give_item"`, and `"ready_item"`."""
     aim: tuple[StrictInt, StrictInt] | None = None
     """Placement coordinate `(x, y)` for aimed area spells and devices (see
     [`TacticalAimRule`][osrlib.crawl.tactical.TacticalAimRule]): center point for spheres/cubes (such as *fire ball*,
@@ -5185,7 +5311,8 @@ class TakeTacticalAction(Command):
       [`TacticalDeclaration`][osrlib.crawl.commands.TacticalDeclaration], checking grid range and line of sight for
       targeted spells, [`area_squares`][osrlib.core.tactical.area_squares] and
       [`Ruleset.aoe_friendly_fire`][osrlib.core.ruleset.Ruleset.aoe_friendly_fire] for areas, and adjacency for touch,
-      potions, `"give_item"`, and `"wake"`.
+      potions, `"give_item"`, and `"wake"`. A `"ready_item"` readies a weapon or shield from the pack with the checks
+      and the result of [`ReadyItem`][osrlib.crawl.commands.ReadyItem].
     - **Doors**: `"open_door"` and `"close_door"` apply [`OpenDoor`][osrlib.crawl.commands.OpenDoor] /
       [`CloseDoor`][osrlib.crawl.commands.CloseDoor] checks on map-derived battlefields (keyed locks require the acting
       member to carry the key; stuck doors cannot be forced in combat; single-target open-trigger traps fire on the
@@ -5231,6 +5358,8 @@ class TakeTacticalAction(Command):
           `battle.declaration.weapon_not_wielded`, `battle.declaration.back_stab_target_aware`,
           `combat.attack.out_of_range`, `battle.declaration.hide_in_front_rank`, `magic.cast.out_of_range`,
           `magic.cast.silenced_area`, `battle.declaration.member_out_of_reach`, and `items.device.inert`.
+        - The rejections of [`ReadyItem`][osrlib.crawl.commands.ReadyItem] after its checks of the member, for a
+          `"ready_item"`, such as `items.ready.not_weapon_or_shield` and `items.curse.stuck`.
 
     Events:
         [`CombatantFacedEvent`][osrlib.crawl.events.CombatantFacedEvent] for any orientation changes, followed by
@@ -7765,6 +7894,7 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     SetBattlefield,
     TakeTacticalAction,
     UseFeature,
+    ReadyItem,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.

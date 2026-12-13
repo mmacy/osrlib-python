@@ -1683,8 +1683,8 @@ class TacticalRound(_Model):
     [`Ruleset.tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns] `== "phases"`, or `None` otherwise.
 
     Advances monotonically through `"movement"` (moves, `"hide"`, door actions), `"missiles"` (ranged weapon attacks and
-    thrown flasks), `"spells"` (`"cast"`, `"use_item"`, `"turn_undead"`, `"give_item"`, `"wake"`), and `"melee"` (melee
-    attacks and charged staff strikes)."""
+    thrown flasks), `"spells"` (`"cast"`, `"use_item"`, `"turn_undead"`, `"give_item"`, `"wake"`, `"ready_item"`), and
+    `"melee"` (melee attacks and charged staff strikes)."""
     disrupted: list[str] = []
     """Member and NPC caster IDs whose declared spell was lost to a hit or failed save before their turn."""
     fired: list[str] = []
@@ -2000,8 +2000,12 @@ class TacticalTurnPreview(_Model):
     """`True` when a hit or failed saving throw disrupted the member's declared spell earlier this round (populated even
     when `rejection` is set)."""
     magic: tuple[TacticalMagicOption, ...] = ()
-    """Spell, item, thrown-flask, `"turn_undead"`, `"give_item"`, and `"wake"` options in that order (inspect each
-    entry's `.rejection` before offering it)."""
+    """Spell, item, thrown-flask, `"turn_undead"`, `"give_item"`, `"wake"`, and `"ready_item"` options in that order
+    (inspect each entry's `.rejection` before offering it).
+
+    The `"ready_item"` options come one for each weapon, piece of gear with a combat use, and shield in the member's
+    pack, in pack order, including those the member's class may not use, which carry the class rejection. Each has its
+    item's `puts_away`, so warn the player before they choose a readying that puts the shield away."""
 
     def path(self, square: Square, *, exit: str | None = None) -> tuple[Square, ...] | None:
         """Reconstruct the planned `MoveCombatant.path` tuple to `square` (or to `square` for crossing `exit`).
@@ -2076,7 +2080,7 @@ class TacticalAimRule(_Model):
 
 
 class TacticalMagicOption(_Model):
-    """Spell, item, turning, item-transfer, or wake option in a turn preview.
+    """Spell, item, turning, item-transfer, wake, or readying option in a turn preview.
 
     Listed in [`TacticalTurnPreview.magic`][osrlib.crawl.tactical.TacticalTurnPreview.magic]. Verify
     `rejection is None` first (an unusable device can populate `aim` alongside `rejection`), copy `action`, `spell_id`,
@@ -2104,7 +2108,7 @@ class TacticalMagicOption(_Model):
 
     model_config = ConfigDict(frozen=True)
 
-    action: Literal["cast", "use_item", "turn_undead", "give_item", "wake"]
+    action: Literal["cast", "use_item", "turn_undead", "give_item", "wake", "ready_item"]
     """`TacticalAction.action` discriminator."""
     spell_id: str | None = None
     """Declared spell catalog ID for `"cast"` or an identified scroll read, or `None` otherwise."""
@@ -2114,7 +2118,8 @@ class TacticalMagicOption(_Model):
     reversed: bool = False
     """`True` when casting the reversed form of the spell."""
     item_id: str | None = None
-    """Magic-item instance ID or mundane gear template ID for `"use_item"` and `"give_item"`, or `None` otherwise."""
+    """Magic-item instance ID or mundane gear template ID for `"use_item"`, `"give_item"`, and `"ready_item"`, or `None`
+    otherwise."""
     accepted_untargeted: bool = False
     """`True` when `GameSession.execute` accepts the action immediately with empty `targets` and `aim=None`."""
     targets: tuple[str, ...] = ()
@@ -2125,6 +2130,14 @@ class TacticalMagicOption(_Model):
     rejection: Rejection | None = None
     """Reason the session rejects this option outright before target or aim selection (such as `tactical.phase.passed`
     or class restrictions), or `None` when usable."""
+    puts_away: tuple[str, ...] = ()
+    """For a `"ready_item"`, the items the readying puts back in the pack first, named as `item_id` is, in the order
+    they go: the shield for a two-handed weapon, or for a shield the shield already worn and then every wielded
+    two-handed weapon. They're the items the
+    [`ItemReadiedEvent`][osrlib.crawl.events.ItemReadiedEvent] reports in `put_away_ids` when the action is taken. The
+    tuple is filled whenever the conflict exists, including when `rejection` refuses the option for another reason,
+    and when it refuses it because one of these items can't come off. It's empty when nothing conflicts, and for every
+    other action. A preview built by osrlib 2.30.0 validates with it empty."""
 
 
 TacticalTurnPreview.model_rebuild()

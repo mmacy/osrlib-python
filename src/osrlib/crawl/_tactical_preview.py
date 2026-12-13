@@ -18,6 +18,7 @@ from osrlib.core.combat import AttackContext, TargetingMode, _range_band_modifie
 from osrlib.core.items import MagicItemCategory, MagicItemInstance, WeaponQuality, magic_item_template
 from osrlib.core.tactical import Battlefield, MoveProblem, Square
 from osrlib.core.validation import Rejection
+from osrlib.crawl import _readying
 from osrlib.crawl._tactical_battle import (
     _able,
     _Aim,
@@ -481,7 +482,7 @@ def _magic_candidates(session, grid: TacticalBattle, member) -> list[dict]:
 
     They're the declared cast in each usage of its form, the declared scroll's read in each usage, each other magic
     item, each flask the member can throw, the turning for a class that turns, each item the member carries to hand
-    over, and the wake.
+    over, the wake, and each weapon or shield in the member's pack to ready (see `_readying._readyable_ids`).
     """
     from osrlib.core.items import _scroll_spells
     from osrlib.core.spells import validate_turn_undead
@@ -540,6 +541,7 @@ def _magic_candidates(session, grid: TacticalBattle, member) -> list[dict]:
             given.add(item_id)
             found.append({"action": "give_item", "item_id": item_id})
     found.append({"action": "wake"})
+    found.extend({"action": "ready_item", "item_id": item_id} for item_id in _readying._readyable_ids(member))
     return found
 
 
@@ -637,6 +639,17 @@ def _magic(session, grid: TacticalBattle, member) -> tuple[TacticalMagicOption, 
         base = TacticalAction(character_id=member.id, **fields)
         bare = _judge(session, grid, member, base)[0]
         ready = not bare
+        if fields["action"] == "ready_item":
+            # A readying takes no target and no aim. What it puts away comes from the rule the readying itself runs.
+            options.append(
+                TacticalMagicOption(
+                    **fields,
+                    accepted_untargeted=ready,
+                    rejection=None if ready else bare[0],
+                    puts_away=_readying._ready_rejections(member, fields["item_id"]).put_away_ids,
+                )
+            )
+            continue
         aim = None if ready else _aim_rule(session, member, fields)
         item_id = fields.get("item_id")
         instance = member.inventory.magic_item(item_id) if item_id is not None else None

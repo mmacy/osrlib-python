@@ -179,6 +179,7 @@ from osrlib.crawl._movement import _most_columns, _party_columns_rejections
 from osrlib.crawl._party_location import _can_travel_to_town, _level
 from osrlib.crawl._party_members import _load_limit_coins, _member_movement_rate, _member_unable, _slowed_rate
 from osrlib.crawl._readings import _Readings
+from osrlib.crawl._readying import _ready_item_rejections, _ready_rejections, _readyable_ids
 from osrlib.crawl._search import _inspect_rejections, _remove_trap_rejections, _search_rejections
 from osrlib.crawl._spells import _cast_context
 from osrlib.crawl._stated_hit_points import _creatures_with_stated_hit_points
@@ -193,6 +194,7 @@ from osrlib.crawl.commands import (
     EngageBattle,
     Evade,
     PurchaseHealing,
+    ReadyItem,
     Search,
     SessionMode,
     TacticalDeclaration,
@@ -273,6 +275,7 @@ __all__ = [
     "PileView",
     "PlayerView",
     "QuestView",
+    "ReadyItemOption",
     "RefereeView",
     "SpellModeView",
     "SuppliesView",
@@ -1643,6 +1646,46 @@ class EncounterGroupView(_Model):
         return value or _regular_plural(info.data.get("label", ""))
 
 
+class ReadyItemOption(_Model):
+    """One weapon or shield a member could ready from their pack, with the session's answer and what it puts away.
+
+    You get these from [`EncounterView.ready_items`][osrlib.crawl.views.EncounterView.ready_items], one for each
+    weapon, piece of gear with a combat use, and shield in a member's pack. Read `rejections` to offer the readying or
+    to show why it's refused, and `puts_away` to warn the player before they choose, such as "Readying the short bow
+    puts the shield away." To ready the item, send `item_id` as
+    [`ReadyItem.item_id`][osrlib.crawl.commands.ReadyItem.item_id] in an encounter or as the `item_id` of a
+    `ready_item` [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] in a battle.
+
+    The model is frozen.
+
+    Examples:
+        ```python
+        from osrlib.crawl.views import ReadyItemOption
+
+        option = ReadyItemOption(item_id="two_handed_sword", puts_away=("shield",))
+        print(not option.rejections, option.puts_away)
+        # True ('shield',)
+        ```
+    """
+
+    item_id: str
+    """The item to ready, named as a command names it: a magic item by its instance id, and a mundane item by its
+    catalog id. [`PlayerView.item_names`][osrlib.crawl.views.PlayerView.item_names] has its name."""
+    rejections: tuple[Rejection, ...] = ()
+    """Why the session would refuse the readying now, as [`Rejection`][osrlib.core.validation.Rejection] models with
+    the `code` and `params` that it gets. An empty tuple means that the session accepts it."""
+    puts_away: tuple[str, ...] = ()
+    """The equipped items the readying puts back in the pack first, named as `item_id` is, in the order they go: the
+    shield for a two-handed weapon, or for a shield the shield already worn and then every wielded two-handed weapon.
+    They're the items the
+    [`ItemReadiedEvent`][osrlib.crawl.events.ItemReadiedEvent] reports in `put_away_ids` when the readying happens.
+
+    The tuple is filled whenever the conflict exists, including when `rejections` refuses the readying for another
+    reason. When the readying is refused because one of these items can't come off, the tuple still names it, and
+    `rejections` says why, with `items.curse.stuck`. It's empty when nothing conflicts. It follows from the item and
+    from what the member has equipped, which the player view shows, so it reveals nothing the view masks."""
+
+
 class EncounterView(_Model):
     """The current encounter or battle's public state.
 
@@ -1933,6 +1976,41 @@ class EncounterView(_Model):
     `EncounterView`, and the session refuses a `TurnUndead` with `session.command.wrong_mode`. An `EncounterView` that
     osrlib 2.15.0 built, such as one in a stored feed entry, has no `turn_undead_rejections`, and it validates with the
     map empty."""
+    ready_items: dict[str, tuple[ReadyItemOption, ...]] = {}
+    """The weapons and shields each member could ready from their pack now, keyed by member id, in marching order.
+
+    Read it to offer a Ready choice in a fight, where [`EquipItem`][osrlib.crawl.commands.EquipItem] isn't legal. Each
+    value is a tuple of [`ReadyItemOption`][osrlib.crawl.views.ReadyItemOption] models, one for each weapon, piece of
+    gear with a combat use, and shield in the member's pack, in pack order, each id once. Each option's `rejections`
+    is what the session would give the readying now, empty when it accepts it, and its `puts_away` names the items the
+    readying would put back in the pack first. Every answer comes from the check the session runs, so the map and the
+    session can't disagree. A member with nothing to ready has an empty tuple. The entries are for the way a readying
+    is sent in the current mode:
+
+    - In the `encounter` mode, a [`ReadyItem`][osrlib.crawl.commands.ReadyItem] command, which is legal there
+      whether or not a pursuit is running. Every member has an entry, the dead included.
+    - In a battle, a `ready_item` [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration]. Each member in
+      `declarers` has an entry, and nobody else, because a round that has a declaration from any other member is
+      refused with `battle.declaration.roster_mismatch`. Each value is what the round lists for that declaration, and
+      every rejection has the member's id as its `character` param.
+
+    The codes you'll meet are these:
+
+    - `session.command.member_incapacitated`, `session.command.member_confused`, and `session.command.member_afraid`,
+      in the `encounter` mode, for a member who can't be told to act.
+    - `battle.declaration.member_afraid`, in a battle, for a member who is afraid and fleeing.
+    - `items.equip.not_equippable` and `items.ready.not_weapon_or_shield`, never for an item listed here, which is
+      always a weapon, gear with a combat use, or a shield.
+    - `items.equip.shield_forbidden`, `items.equip.weapon_not_allowed`, and `items.equip.weapon_forbidden`, for an
+      item the member's class may not use. An unidentified magic weapon, staff, or shield gets the answer for the
+      mundane item underneath, so the answer reveals nothing the view masks.
+    - `items.curse.stuck`, for a readying that has to put away an item whose curse has been revealed.
+
+    The map is empty in every other mode, such as once play has ended. In a tactical battle it's empty too, because a
+    readying there is a [`TacticalAction`][osrlib.crawl.commands.TacticalAction], and
+    [`TacticalTurnPreview.magic`][osrlib.crawl.tactical.TacticalTurnPreview.magic] lists one `"ready_item"` option
+    for each item, with the same `puts_away`. An `EncounterView` that osrlib 2.30.0 built, such as one in a stored
+    feed entry, has no `ready_items`, and it validates with the map empty."""
     engage_rejections: tuple[Rejection, ...] = ()
     """Why the session would refuse an [`EngageBattle`][osrlib.crawl.commands.EngageBattle] now, from the check the
     command makes. An empty tuple means that the session accepts it.
@@ -4783,6 +4861,31 @@ def _encounter_view(session) -> EncounterView | None:
             )
             for member in declarers
         }
+    readyings: dict[str, tuple[ReadyItemOption, ...]] = {}
+    if session.mode in ReadyItem.allowed_modes:
+        readyings = {
+            member.id: tuple(_ready_item_option(session, member, item_id) for item_id in _readyable_ids(member))
+            for member in session.party.members
+        }
+    elif battle is not None and session.mode is SessionMode.BATTLE:
+        readyings = {
+            member.id: tuple(
+                ReadyItemOption(
+                    item_id=item_id,
+                    rejections=tuple(
+                        _judge_declaration(
+                            session,
+                            BattleDeclaration(character_id=member.id, action="ready_item", item_id=item_id),
+                            member,
+                            placement,
+                        ).rejections
+                    ),
+                    puts_away=_ready_rejections(member, item_id).put_away_ids,
+                )
+                for item_id in _readyable_ids(member)
+            )
+            for member in declarers
+        }
     return EncounterView(
         groups=tuple(groups),
         stance=state.stance,
@@ -4815,8 +4918,19 @@ def _encounter_view(session) -> EncounterView | None:
             else {}
         ),
         turn_undead_rejections=turnings,
+        ready_items=readyings,
         engage_rejections=(tuple(_engage_rejections(session)) if session.mode in EngageBattle.allowed_modes else ()),
         tactical=_tactical_view(session),
+    )
+
+
+def _ready_item_option(session, member, item_id: str) -> ReadyItemOption:
+    """The session's answer to a [`ReadyItem`][osrlib.crawl.commands.ReadyItem] of the item now, from its check."""
+    readying, rejections = _ready_item_rejections(session, member.id, item_id)
+    return ReadyItemOption(
+        item_id=item_id,
+        rejections=tuple(rejections),
+        puts_away=readying.put_away_ids if readying is not None else (),
     )
 
 

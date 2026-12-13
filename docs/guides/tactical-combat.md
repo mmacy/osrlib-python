@@ -35,7 +35,7 @@ A tactical round spans multiple `session.execute` calls, with monster turns reso
 | Function | When to call | Returns |
 | --- | --- | --- |
 | [`preview_tactical_declaration`][osrlib.crawl.tactical.preview_tactical_declaration] | Between rounds (`not tactical.round_open`) | [`TacticalDeclarationPreview`][osrlib.crawl.tactical.TacticalDeclarationPreview], whose `.members` lists [`TacticalDeclarationOption`][osrlib.crawl.tactical.TacticalDeclarationOption] entries (`.moves`, `.weapons`, `.slow_weapons`, `.spells`, `.scrolls`, and `.gaze_defenses`) |
-| [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn] | When a member is in `tactical.acting`, and after each command | [`TacticalTurnPreview`][osrlib.crawl.tactical.TacticalTurnPreview] with `.moves`, `.exits`, `.attacks`, `.body_attacks`, `.doors`, `.magic` (spells, items, `turn_undead`, `give_item`, and `wake`), and `.can_hide`, or `.rejection` when unable to act |
+| [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn] | When a member is in `tactical.acting`, and after each command | [`TacticalTurnPreview`][osrlib.crawl.tactical.TacticalTurnPreview] with `.moves`, `.exits`, `.attacks`, `.body_attacks`, `.doors`, `.magic` (spells, items, `turn_undead`, `give_item`, `wake`, and `ready_item`), and `.can_hide`, or `.rejection` when unable to act |
 | [`preview_tactical_area`][osrlib.crawl.tactical.preview_tactical_area] | While aiming an area or targeted magic action | [`TacticalAreaPreview`][osrlib.crawl.tactical.TacticalAreaPreview] with `.squares` and `.affected` in resolution order, or `.rejections` |
 
 [`TacticalTurnPreview.moves`][osrlib.crawl.tactical.TacticalTurnPreview.moves] returns [`TacticalMoveOption`][osrlib.crawl.tactical.TacticalMoveOption] entries with `.cost`, `.movement_left`, and `.ends_move` (whether entering that square stops movement). Pass a destination square to [`TacticalTurnPreview.path`][osrlib.crawl.tactical.TacticalTurnPreview.path] to build `MoveCombatant.path`:
@@ -123,7 +123,7 @@ When at least one member has exited and every member still on the grid is immobi
 
 ## Actions: attacks, spells, areas, and doors
 
-Execute turn actions with [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction], passing a [`TacticalAction`][osrlib.crawl.commands.TacticalAction] whose `action` is `"attack"`, `"cast"`, `"use_item"`, `"turn_undead"`, `"give_item"`, `"wake"`, `"hide"`, `"open_door"`, `"close_door"`, or `"hold"`. Resolving an action ends that member's turn, so move first.
+Execute turn actions with [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction], passing a [`TacticalAction`][osrlib.crawl.commands.TacticalAction] whose `action` is `"attack"`, `"cast"`, `"use_item"`, `"turn_undead"`, `"give_item"`, `"wake"`, `"ready_item"`, `"hide"`, `"open_door"`, `"close_door"`, or `"hold"`. Resolving an action ends that member's turn, so move first.
 
 ### Melee, missiles, facing, and back-stabs
 
@@ -136,9 +136,9 @@ Attack actions (`action="attack"`, with one ID in `targets`) apply standard B/X 
 
 ### Spells, items, and aiming areas
 
-Under `"phases"`, `"cast"`, `"use_item"`, `"turn_undead"`, `"give_item"`, and `"wake"` run in the `"spells"` phase, and all of them appear in [`TacticalTurnPreview.magic`][osrlib.crawl.tactical.TacticalTurnPreview.magic] as [`TacticalMagicOption`][osrlib.crawl.tactical.TacticalMagicOption] entries. Skip any option where `option.rejection` is set, copy `action`, `spell_id`, `spell_mode`, `reversed`, and `item_id`, and populate the action from whichever targeting mode applies:
+Under `"phases"`, `"cast"`, `"use_item"`, `"turn_undead"`, `"give_item"`, `"wake"`, and `"ready_item"` run in the `"spells"` phase, and all of them appear in [`TacticalTurnPreview.magic`][osrlib.crawl.tactical.TacticalTurnPreview.magic] as [`TacticalMagicOption`][osrlib.crawl.tactical.TacticalMagicOption] entries. Skip any option where `option.rejection` is set, copy `action`, `spell_id`, `spell_mode`, `reversed`, and `item_id`, and populate the action from whichever targeting mode applies:
 
-- **Untargeted (`option.accepted_untargeted` is `True`)**: pass no `targets` or `aim` (such as `"turn_undead"`, which affects visible undead on the grid, or caster-centered spells such as *protection from evil 10' radius*).
+- **Untargeted (`option.accepted_untargeted` is `True`)**: pass no `targets` or `aim` (such as `"turn_undead"`, which affects visible undead on the grid, caster-centered spells such as *protection from evil 10' radius*, or `"ready_item"`, which readies a weapon or a shield from the member's pack). A `"ready_item"` option's `puts_away` names the items the readying would put back in the pack first, such as the shield for a two-handed sword, so warn the player before they choose it.
 - **Creature-targeted (`option.targets` is non-empty)**: pass `(target_id,)` in `targets`. Targeted spells require line of sight and grid range (*sleep* takes one visible creature ID in `targets` and affects that creature's group, weakest Hit Dice first), touch spells reach the eight adjacent squares, thrown flasks target a visible monster or corpse in range, and `"give_item"`, `"wake"`, and administering a potion require adjacent squares.
 - **Area-aimed (`option.aim` is a [`TacticalAimRule`][osrlib.crawl.tactical.TacticalAimRule])**: area spells and wands, staves, or rods compute their footprint ([`area_squares`][osrlib.core.tactical.area_squares], blocked by walls) from [`TacticalAction.aim`][osrlib.crawl.commands.TacticalAction.aim] based on `option.aim.kind`:
   - **`kind="point"`**: centers a sphere or cube (such as *fire ball* or *web*) on `aim`, an unblocked seen square in range and line of sight (*confusion* and *haste* select creatures nearest `aim`).

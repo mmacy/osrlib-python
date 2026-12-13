@@ -23,6 +23,8 @@ session in `encounter` mode. From there, you drive it with the encounter command
   pursue.
 - [`TurnUndead`][osrlib.crawl.commands.TurnUndead] ends the encounter when every monster is
   turned or destroyed, and otherwise starts a battle.
+- [`ReadyItem`][osrlib.crawl.commands.ReadyItem] readies a weapon or a shield from a member's pack,
+  and takes one encounter round, a round of the chase during one.
 - [`EngageBattle`][osrlib.crawl.commands.EngageBattle] starts a battle.
 - [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield], a referee command, stores a battlefield
   of your own in [`EncounterState.supplied_field`][osrlib.crawl.encounter.EncounterState.supplied_field]
@@ -1257,12 +1259,13 @@ def _pass_round(session, *, bait: str | None = None) -> list[Event]:
 
     [`Wait`][osrlib.crawl.commands.Wait], [`DropItems`][osrlib.crawl.commands.DropItems],
     [`GiveItems`][osrlib.crawl.commands.GiveItems], [`TakeItems`][osrlib.crawl.commands.TakeItems],
-    [`WakeMember`][osrlib.crawl.commands.WakeMember], and [`UseItem`][osrlib.crawl.commands.UseItem] each take one
-    round in an encounter. While monsters pursue the party, that round is a round of the chase, so the party keeps
-    running and the gap changes as `_pursuit_round` works it out. When the command closed the encounter, no round
-    is left to spend, and the call returns no events. When the command killed the last monster that hadn't got away,
-    the encounter ends with the outcome `"victory"` in place of the round. Before the round, the call splits off the
-    members that the command frightened, as `_split_off_shaken` does in a battle.
+    [`WakeMember`][osrlib.crawl.commands.WakeMember], [`ReadyItem`][osrlib.crawl.commands.ReadyItem], and
+    [`UseItem`][osrlib.crawl.commands.UseItem] each take one round in an encounter. While monsters pursue the party,
+    that round is a round of the chase, so the party keeps running and the gap changes as `_pursuit_round` works it
+    out. When the command closed the encounter, no round is left to spend, and the call returns no events. When the
+    command killed the last monster that hadn't got away, the encounter ends with the outcome `"victory"` in place
+    of the round. Before the round, the call splits off the members that the command frightened, as
+    `_split_off_shaken` does in a battle.
 
     Args:
         session (osrlib.crawl.session.GameSession): The running session, in `encounter` mode.

@@ -1401,7 +1401,10 @@ class DeclarationFizzledEvent(Event):
     can no longer act, or the two members no longer stand within 5' of each other. Either event has the item in
     `item_id` and the member it was for in `target_id`. A `wake` fizzles with the code `battle.wake.fizzled` when the
     waker can no longer act, the sleeper is awake already or has died, or the two members no longer stand within 5'
-    of each other, with the sleeper in `target_id` and no `item_id`.
+    of each other, with the sleeper in `target_id` and no `item_id`. A `ready_item` fizzles with the code
+    `battle.ready.fizzled` when the readying's checks refuse it now, with the item in `item_id`: an item it has to put
+    away has had its curse revealed earlier in the round, as a shield's is when a monster attacks the member who
+    carries it.
 
     A melee attack fizzles when the party's melee step comes and the attack has nothing left to strike, or the
     member stands in the wrong place. The session judges a melee attack before the round starts, as if every move the
@@ -1455,22 +1458,23 @@ class DeclarationFizzledEvent(Event):
             "battle.melee.fizzled",
             "battle.missile.fizzled",
             "battle.wake.fizzled",
+            "battle.ready.fizzled",
             "items.scroll.fizzled",
         }
     )
     """The codes: `magic.device.fizzled` for a wand, staff, or rod use, `magic.potion.fizzled` for a potion given to
     another member, `magic.turning.fizzled` for a turning, `battle.give.fizzled` for a hand-over,
     `battle.melee.fizzled` for a melee attack, `battle.missile.fizzled` for a shot, a thrown weapon, or a thrown
-    flask, `battle.wake.fizzled` for a `wake`, and `items.scroll.fizzled` for a read of a scroll the party hasn't
-    identified or a scroll without spells."""
+    flask, `battle.wake.fizzled` for a `wake`, `battle.ready.fizzled` for a `ready_item`, and `items.scroll.fizzled`
+    for a read of a scroll the party hasn't identified or a scroll without spells."""
 
     event_type: Literal["declaration_fizzled"] = "declaration_fizzled"
     """The fixed string that identifies this event class in a serialized event."""
 
     code: str
     """Which declaration fizzled: `magic.device.fizzled`, `magic.potion.fizzled`, `magic.turning.fizzled`,
-    `battle.give.fizzled`, `battle.melee.fizzled`, `battle.missile.fizzled`, `battle.wake.fizzled`, or
-    `items.scroll.fizzled`."""
+    `battle.give.fizzled`, `battle.melee.fizzled`, `battle.missile.fizzled`, `battle.wake.fizzled`,
+    `battle.ready.fizzled`, or `items.scroll.fizzled`."""
 
     visibility: Visibility = Visibility.PLAYER
     """Player visibility: everyone sees the action fail."""
@@ -1481,8 +1485,9 @@ class DeclarationFizzledEvent(Event):
 
     item_id: str | None = None
     """The item the declaration's `item_id` gave, on a `magic.device.fizzled`, a `magic.potion.fizzled`, or a
-    `battle.give.fizzled` event, and on a `battle.missile.fizzled` event for a thrown flask: a device's or a potion's
-    instance id, the id of the item a hand-over moves, or the flask's catalog id, such as `oil_flask`.
+    `battle.give.fizzled` event, on a `battle.ready.fizzled` event, and on a `battle.missile.fizzled` event for a
+    thrown flask: a device's or a potion's instance id, the id of the item a hand-over moves or a readying readies, or
+    the flask's catalog id, such as `oil_flask`.
 
     The player already used this id, so it reveals nothing about an item that isn't identified. It's `None` on a
     `magic.turning.fizzled` or a `battle.melee.fizzled` event, and on a `battle.missile.fizzled` event for a shot or
@@ -1540,6 +1545,7 @@ class DeclarationFizzledEvent(Event):
       healing's touch no longer stand within 5' of each other.
     - `exploration.wake.not_asleep` and `party.member.dead`: the member a `wake` was for woke or died earlier in the
       round.
+    - `items.curse.stuck`: an item a `ready_item` has to put away had its curse revealed earlier in the round.
     - `items.use.target_cannot_be_healed` and `items.use.target_healed_today`: the creature a staff of healing
       was to touch died or turned to stone, or the staff already healed it today.
 
