@@ -672,7 +672,7 @@ def _take_ration(stock: dict[str, int]) -> str:
     return item_id
 
 
-_RATION_ITEMS = ("rations_standard", "rations_iron")
+_RATION_ITEMS: tuple[str, ...] = ("rations_standard", "rations_iron")
 """The items a member eats, in the order a pack gives them."""
 
 
