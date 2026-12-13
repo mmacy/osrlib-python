@@ -738,6 +738,7 @@ _allow(
     "ItemsGivenEvent.recipient_id",
     "LightEvent.character_id",
     "ProvisionsEvent.character_id",
+    "ProvisionsEvent.from_id",
     "EncounterGroupJoinedEvent.group_id",
     "SpellDeclaredEvent.caster_id",
     "GroupMovedEvent.group_id",

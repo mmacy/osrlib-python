@@ -18,7 +18,7 @@ from crawl_fixtures import (
     build_party,
 )
 from osrlib.core.clock import ROUNDS_PER_TURN, TimeUnit
-from osrlib.core.effects import Condition, has_condition, kill
+from osrlib.core.effects import ActiveCondition, Condition, has_condition, kill
 from osrlib.core.events import Visibility
 from osrlib.core.items import Coins, ItemInstance, MagicItemInstance, ValuableInstance
 from osrlib.core.rng import RngStream
@@ -64,8 +64,10 @@ from osrlib.crawl.dungeon import (
     TrapSpec,
     cell_ref,
 )
-from osrlib.crawl.session import EXPLORATION_STREAM, GameSession
+from osrlib.crawl.events import ProvisionsEvent
+from osrlib.crawl.session import EXPLORATION_STREAM, DeprivationState, GameSession
 from osrlib.data import load_equipment
+from osrlib.messages import format_message
 
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
 
@@ -77,6 +79,38 @@ def quiet_session(seed: int = 5, ruleset: Ruleset | None = None) -> GameSession:
     session.execute(GrantItem(character_id="character-0002", item_id="thieves_tools"))
     session.execute(GrantItem(character_id="character-0001", item_id="iron_spikes", quantity=12))
     return session
+
+
+FIGHTER, THIEF, CLERIC, MAGIC_USER = PARTY = ("character-0001", "character-0002", "character-0003", "character-0004")
+
+
+def shared_session(ruleset: Ruleset | None = None) -> GameSession:
+    """A quiet session whose members carry no rations and no waterskin until a test grants them."""
+    return GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=5, ruleset=ruleset)
+
+
+def grant_rations(session: GameSession, member_id: str, *, standard: int = 0, iron: int = 0) -> None:
+    for item_id, quantity in (("rations_standard", standard), ("rations_iron", iron)):
+        if quantity:
+            assert session.execute(GrantItem(character_id=member_id, item_id=item_id, quantity=quantity)).accepted
+
+
+def pack(session: GameSession, member_id: str) -> tuple[int, int]:
+    """The member's standard and iron rations."""
+    inventory = session.member(member_id).inventory
+    return tuple(
+        sum(instance.quantity for instance in inventory.items if instance.template.id == item_id)
+        for item_id in ("rations_standard", "rations_iron")
+    )
+
+
+def meals(events) -> list[tuple[str, str, str | None]]:
+    """Each food event as the member, `consumed` or `short`, and the companion whose ration it was."""
+    return [
+        (event.character_id, event.code.rsplit(".", 1)[1], event.from_id)
+        for event in events
+        if isinstance(event, ProvisionsEvent) and event.kind == "food"
+    ]
 
 
 def entered(session, dungeon_id: str = "delve") -> None:
@@ -1338,6 +1372,8 @@ class TestProvisions:
         session.execute(GrantItem(character_id="character-0001", item_id="rations_standard", quantity=2))
         session.execute(GrantItem(character_id="character-0001", item_id="rations_iron", quantity=2))
         session.execute(GrantItem(character_id="character-0001", item_id="waterskin"))
+        for member_id in (THIEF, CLERIC, MAGIC_USER):
+            grant_rations(session, member_id, iron=1)
         session.execute(EnterDungeon(dungeon_id="delve"))
         session.execute(AdvanceTime(n=1, unit=TimeUnit.DAY))
         member = session.member("character-0001")
@@ -1380,6 +1416,213 @@ class TestProvisions:
         assert session.deprivation["character-0001"].food_days == 3
         assert session.ledger.active_on("character-0001", exploration.DEPRIVATION_KIND) == []
         assert exploration._fatigue_threshold(session) == 6
+
+    def test_a_member_with_no_ration_eats_from_the_richest_pack(self):
+        session = shared_session()
+        grant_rations(session, FIGHTER, standard=1)
+        grant_rations(session, CLERIC, standard=1, iron=1)
+        grant_rations(session, MAGIC_USER, iron=4)
+        session.execute(EnterDungeon(dungeon_id="delve"))
+        events = exploration.consume_provisions(session)
+        # The thief carries none and eats from the magic-user, who has 3 left after eating, to the cleric's 1.
+        assert meals(events) == [
+            (FIGHTER, "consumed", None),
+            (THIEF, "consumed", MAGIC_USER),
+            (CLERIC, "consumed", None),
+            (MAGIC_USER, "consumed", None),
+        ]
+        assert [pack(session, member_id) for member_id in PARTY] == [(0, 0), (0, 0), (0, 1), (0, 2)]
+        assert session.deprivation[THIEF].food_days == 0
+
+    def test_equal_packs_go_to_the_first_in_marching_order_and_give_standard_before_iron(self):
+        session = shared_session()
+        grant_rations(session, CLERIC, standard=2, iron=1)
+        grant_rations(session, MAGIC_USER, iron=3)
+        session.execute(EnterDungeon(dungeon_id="delve"))
+        events = exploration.consume_provisions(session)
+        # After their own meals the cleric and the magic-user hold 2 each, so the fighter eats the cleric's standard
+        # ration. The cleric then holds 1, so the thief eats from the magic-user.
+        assert meals(events) == [
+            (FIGHTER, "consumed", CLERIC),
+            (THIEF, "consumed", MAGIC_USER),
+            (CLERIC, "consumed", None),
+            (MAGIC_USER, "consumed", None),
+        ]
+        assert pack(session, CLERIC) == (0, 1)
+        assert pack(session, MAGIC_USER) == (0, 1)
+
+    def test_a_party_that_all_carry_rations_each_eats_their_own(self):
+        session = shared_session()
+        grant_rations(session, FIGHTER, standard=2)
+        grant_rations(session, THIEF, iron=1)
+        grant_rations(session, CLERIC, standard=1, iron=3)
+        grant_rations(session, MAGIC_USER, iron=5)
+        for member_id in PARTY:
+            session.execute(GrantItem(character_id=member_id, item_id="waterskin"))
+        session.execute(EnterDungeon(dungeon_id="delve"))
+        events = exploration.consume_provisions(session)
+        assert events == [
+            ProvisionsEvent(code="exploration.provisions.consumed", character_id=member_id, kind=kind)
+            for member_id in PARTY
+            for kind in ("food", "water")
+        ]
+        assert [pack(session, member_id) for member_id in PARTY] == [(1, 0), (0, 0), (0, 3), (0, 4)]
+
+    @pytest.mark.parametrize("penalties", [False, True])
+    def test_a_short_day_feeds_the_longest_hungry_first_and_eats_every_ration(self, penalties):
+        session = shared_session(ruleset=Ruleset(deprivation_penalties=penalties))
+        grant_rations(session, FIGHTER, standard=2)
+        for member_id in PARTY:
+            session.execute(GrantItem(character_id=member_id, item_id="waterskin"))
+        session.execute(EnterDungeon(dungeon_id="delve"))
+        session.deprivation[THIEF] = DeprivationState(food_days=2)
+        session.deprivation[CLERIC] = DeprivationState(food_days=1)
+        session.deprivation[MAGIC_USER] = DeprivationState(food_days=2)
+        events = exploration.consume_provisions(session)
+        # Two rations for four: the thief and the magic-user have gone longest, so they eat, both from the fighter's
+        # pack, and the fighter, who carried the rations, goes short with the cleric.
+        assert meals(events) == [
+            (FIGHTER, "short", None),
+            (THIEF, "consumed", FIGHTER),
+            (CLERIC, "short", None),
+            (MAGIC_USER, "consumed", FIGHTER),
+        ]
+        assert pack(session, FIGHTER) == (0, 0)
+        assert [session.deprivation[member_id].food_days for member_id in PARTY] == [1, 0, 2, 0]
+        hungry = {member_id for member_id in PARTY if session.ledger.active_on(member_id, exploration.DEPRIVATION_KIND)}
+        assert hungry == ({FIGHTER, CLERIC} if penalties else set())
+
+    def test_ties_on_a_short_day_go_to_the_first_in_marching_order(self):
+        session = shared_session()
+        grant_rations(session, MAGIC_USER, iron=1)
+        session.execute(EnterDungeon(dungeon_id="delve"))
+        events = exploration.consume_provisions(session)
+        assert meals(events) == [
+            (FIGHTER, "consumed", MAGIC_USER),
+            (THIEF, "short", None),
+            (CLERIC, "short", None),
+            (MAGIC_USER, "short", None),
+        ]
+        assert pack(session, MAGIC_USER) == (0, 0)
+
+    def test_a_party_on_short_rations_takes_turns(self):
+        session = shared_session()
+        grant_rations(session, FIGHTER, standard=2)
+        session.execute(EnterDungeon(dungeon_id="delve"))
+        day_1 = exploration.consume_provisions(session)
+        assert meals(day_1) == [
+            (FIGHTER, "consumed", None),
+            (THIEF, "consumed", FIGHTER),
+            (CLERIC, "short", None),
+            (MAGIC_USER, "short", None),
+        ]
+        # A partial resupply: three rations for four. The cleric and the magic-user went short, so they eat first,
+        # and the fighter is the first of the two who ate yesterday.
+        grant_rations(session, MAGIC_USER, iron=3)
+        day_2 = exploration.consume_provisions(session)
+        assert meals(day_2) == [
+            (FIGHTER, "consumed", MAGIC_USER),
+            (THIEF, "short", None),
+            (CLERIC, "consumed", MAGIC_USER),
+            (MAGIC_USER, "consumed", None),
+        ]
+        assert pack(session, MAGIC_USER) == (0, 0)
+        grant_rations(session, CLERIC, standard=1)
+        day_3 = exploration.consume_provisions(session)
+        assert meals(day_3) == [
+            (FIGHTER, "short", None),
+            (THIEF, "consumed", CLERIC),
+            (CLERIC, "short", None),
+            (MAGIC_USER, "short", None),
+        ]
+        assert [session.deprivation[member_id].food_days for member_id in PARTY] == [1, 0, 1, 1]
+
+    def test_one_waterskin_waters_the_whole_party(self):
+        session = shared_session()
+        session.execute(GrantItem(character_id=CLERIC, item_id="waterskin"))
+        session.execute(EnterDungeon(dungeon_id="delve"))
+        events = exploration.consume_provisions(session)
+        water = [event for event in events if event.kind == "water"]
+        assert [(event.character_id, event.code) for event in water] == [
+            (member_id, "exploration.provisions.consumed") for member_id in PARTY
+        ]
+        assert all(event.from_id is None for event in water)
+        assert session.member(CLERIC).inventory.carried_item("waterskin") is not None
+        assert all(session.deprivation[member_id].water_days == 0 for member_id in PARTY)
+
+    def test_a_party_with_no_waterskin_goes_short_of_water(self):
+        session = shared_session()
+        session.execute(EnterDungeon(dungeon_id="delve"))
+        events = exploration.consume_provisions(session)
+        water = [event for event in events if event.kind == "water"]
+        assert [(event.character_id, event.code) for event in water] == [
+            (member_id, "exploration.provisions.short") for member_id in PARTY
+        ]
+        assert all(session.deprivation[member_id].water_days == 1 for member_id in PARTY)
+
+    def test_a_statues_rations_and_waterskin_feed_and_water_nobody(self):
+        session = shared_session()
+        grant_rations(session, MAGIC_USER, standard=5)
+        session.execute(GrantItem(character_id=MAGIC_USER, item_id="waterskin"))
+        session.execute(EnterDungeon(dungeon_id="delve"))
+        statue = session.member(MAGIC_USER)
+        statue.conditions = (*statue.conditions, ActiveCondition(condition=Condition.PETRIFIED))
+        events = exploration.consume_provisions(session)
+        assert [(event.character_id, event.kind, event.code) for event in events] == [
+            (member_id, kind, "exploration.provisions.short")
+            for member_id in (FIGHTER, THIEF, CLERIC)
+            for kind in ("food", "water")
+        ]
+        assert pack(session, MAGIC_USER) == (5, 0)
+        assert statue.inventory.carried_item("waterskin") is not None
+        assert MAGIC_USER not in session.deprivation
+
+    def test_a_dead_members_pack_feeds_and_waters_nobody(self):
+        session = shared_session()
+        grant_rations(session, THIEF, standard=5)
+        session.execute(GrantItem(character_id=THIEF, item_id="waterskin"))
+        session.execute(EnterDungeon(dungeon_id="delve"))
+        kill(session.member(THIEF))
+        events = exploration.consume_provisions(session)
+        assert [(event.character_id, event.kind, event.code) for event in events] == [
+            (member_id, kind, "exploration.provisions.short")
+            for member_id in (FIGHTER, CLERIC, MAGIC_USER)
+            for kind in ("food", "water")
+        ]
+        assert pack(session, THIEF) == (5, 0)
+
+    def test_in_town_a_member_with_no_ration_is_fed_without_taking_a_companions(self):
+        session = shared_session()
+        grant_rations(session, THIEF, standard=3)
+        events = exploration.consume_provisions(session)
+        assert meals(events) == [(member_id, "consumed", None) for member_id in PARTY]
+        assert all(event.code == "exploration.provisions.consumed" for event in events)
+        assert pack(session, THIEF) == (2, 0)
+
+    def test_a_food_event_names_the_companion_whose_ration_it_was(self):
+        shared = ProvisionsEvent(
+            code="exploration.provisions.consumed", character_id=THIEF, kind="food", from_id=MAGIC_USER
+        )
+        own = ProvisionsEvent(code="exploration.provisions.consumed", character_id=THIEF, kind="food")
+        assert own.from_id is None
+        assert format_message(shared) == "character-0002 consumes the day's food from character-0004's pack."
+        assert format_message(own) == "character-0002 consumes the day's food."
+        assert ProvisionsEvent.model_validate_json(shared.model_dump_json()) == shared
+        # An event that osrlib 2.29.0 wrote has no from_id.
+        recorded = {"event_type": "provisions", "code": "exploration.provisions.consumed", "visibility": "player"}
+        restored = ProvisionsEvent.model_validate({**recorded, "character_id": THIEF, "kind": "food"})
+        assert restored.from_id is None
+
+    def test_a_refused_rest_feeds_nobody(self):
+        session = shared_session()
+        grant_rations(session, FIGHTER, standard=2)
+        session.execute(EnterDungeon(dungeon_id="delve"))
+        assert session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=60)).accepted
+        rounds = session.clock.rounds
+        result = session.execute(Rest(kind="day"))
+        assert not result.accepted
+        assert [rejection.code for rejection in result.rejections] == ["session.command.wrong_mode"]
+        assert (pack(session, FIGHTER), session.clock.rounds, session.deprivation) == ((2, 0), rounds, {})
 
 
 class TestGiveItems:

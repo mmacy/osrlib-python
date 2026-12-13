@@ -232,6 +232,7 @@ from osrlib.crawl.exploration import (
     FATIGUE_KIND,
     HEALING_SERVICES,
     _carries_water,
+    _food_eaters,
     _provisioned_members,
 )
 from osrlib.crawl.narrative import _speaker
@@ -2277,7 +2278,8 @@ class SuppliesView(_Model):
     living member takes it with [`TakeItems`][osrlib.crawl.commands.TakeItems], which
     [`PlayerView.take_items_rejections`][osrlib.crawl.views.PlayerView.take_items_rejections] says the session would
     accept. Items in a dropped pile don't count either. The food and water fields also leave out a petrified member,
-    whose rations and waterskin are stone, because the session neither feeds nor waters a statue. In town the summary
+    whose rations and waterskin are stone, because the session neither feeds nor waters a statue nor shares out its
+    pack. The living members who aren't petrified eat and drink from what they carry together. In town the summary
     reports the same numbers as in a dungeon, and you decide from
     [`PlayerView.location`][osrlib.crawl.views.PlayerView.location] whether to show them. When every member is dead,
     every count is 0, every flag is false, and `food_short_first_ids` and `water_short_ids` are empty.
@@ -2345,37 +2347,44 @@ class SuppliesView(_Model):
     rations_iron: int
     """The iron rations the living members carry."""
     food_days: int
-    """How many days the party eats before the first living member goes short, as the packs are now.
+    """How many feedings the party's rations cover for every member, as the packs are now.
 
-    Each member eats from their own pack, one ration a day, so it's the fewest rations any living member carries.
-    The session feeds every living member at the start of each new day. The party eats for `food_days` days, and
-    at the feeding after those, the members in `food_short_first_ids` go short. In town nobody goes short,
-    because a member with no rations is fed anyway, but this is still the number of days a member's own pack
-    lasts. It's 0 when every member is dead."""
+    The party eats from its rations together, one ration per member a day, so this is the living members' rations
+    divided by the number of living members, rounded down. Only members who aren't petrified count, as everywhere in
+    the food fields. The session feeds the party at the start of each new day. The party eats for `food_days` days,
+    and at the feeding after those, the members in `food_short_first_ids` go short. In town nobody goes short,
+    because a member with no rations is fed anyway, but this is still the number of days the party's rations last.
+    It's 0 when every member is dead."""
     food_days_shared: int
-    """How many days the party could eat if its rations were shared out evenly: the living members' rations
-    divided by the number of living members, rounded down. When it's larger than `food_days`, passing rations
-    between members with [`GiveItems`][osrlib.crawl.commands.GiveItems] feeds the party longer. It's 0 when every
-    member is dead."""
+    """The same number as `food_days`, because the party eats from its rations together. It's 0 when every member is
+    dead."""
     food_short_first_ids: tuple[str, ...]
-    """The ids of the living members who carry the fewest rations, the count that sets `food_days`, in marching
-    order. They go short first. It's empty when every member is dead."""
+    """The ids of the living members who go short at the first feeding the rations don't cover, in marching order.
+
+    At that feeding every ration left is eaten, one to a member, and the rest go short. The rations go to the members
+    with the most days in a row without food, then to the first in marching order. When `food_days` is 0 the next
+    feeding is that one, so the choice reads each member's current days without food in
+    [`PlayerView.deprivation`][osrlib.crawl.views.PlayerView.deprivation]. When `food_days` is 1 or more, every member
+    will have eaten the day before, so the first members in marching order eat and the members after them are named.
+    When the rations divide evenly among the members, no ration is left for that feeding, and the list names every
+    member. So it names someone whenever a living member isn't petrified, and it's empty when every member is
+    dead."""
     waterskins: int = 0
     """The waterskins the living members carry. A `SuppliesView` that osrlib 2.16.0 or earlier built validates with
     this 0."""
     water_short_ids: tuple[str, ...] = ()
-    """The ids of the living members who carry no waterskin and aren't petrified, in marching order. They go short of
-    water at the next daily check, and at every one after it until they carry a waterskin.
+    """The ids of the living members who aren't petrified, in marching order, when none of them carries a waterskin,
+    and empty when any of them does. These members go short of water at the next daily check, and at every one after
+    it until one of them carries a waterskin.
 
-    The session waters every living member at the start of each new day, as it feeds them, and a member who carries a
-    waterskin is watered every day. The waterskin is never used up, because osrlib doesn't track water by the pint,
-    so water has no quantity and no time left. That's why the water fields stop at this list and the count of
-    waterskins: there's no water counterpart of `food_days` or `food_days_shared`, and this list isn't a countdown.
-    It's empty when every living member carries a waterskin, where `food_short_first_ids` always names someone, and
-    it's empty when every member is dead.
+    The session waters every living member at the start of each new day, as it feeds them, and one waterskin that any
+    of them carries waters the whole party. The waterskin is never used up, because osrlib doesn't track water by the
+    pint, so water has no quantity and no time left. That's why the water fields stop at this list and the count of
+    waterskins: there's no water counterpart of `food_days`, and this list isn't a countdown. It's empty when every
+    member is dead.
 
-    In town nobody goes short, because a member with no waterskin is watered anyway, but the list still names the
-    members without one, as `food_days` still counts a member's own rations in town. The daily check counts
+    In town nobody goes short, because the party is watered anyway, but the list still names the members when the
+    party carries no waterskin, as `food_days` still counts the party's rations in town. The daily check counts
     each member's days without water in
     [`PlayerView.deprivation`][osrlib.crawl.views.PlayerView.deprivation] under `water_days`, which shows a member
     only after they have gone short. A `SuppliesView` that osrlib 2.16.0 or earlier built validates with this
@@ -3801,6 +3810,11 @@ def _supplies_view(session) -> SuppliesView:
     `light_reserve_usable` asks `_member_unable` for the moment of town and exploring, where `LightSource` is legal,
     and `_light_carry_rejection`, the carrying check `LightSource` applies, so the two can't disagree. The flag
     leaves the mode out, and a client reads `PlayerView.mode` for that.
+
+    `food_short_first_ids` asks `_food_eaters`, the choice `consume_provisions` makes, and `water_short_ids` asks
+    `_carries_water` of the same members the daily step waters, so neither can disagree with the daily step. Nothing
+    here steps through the days: `food_days` is one division and the short list one choice, so a pack of any size
+    costs the same.
     """
     living = session.party.living_members()
     living_ids = {member.id for member in living}
@@ -3819,7 +3833,6 @@ def _supplies_view(session) -> SuppliesView:
     open_flame = _party_open_flame(session)
     totals = dict.fromkeys(_TRACKED_SUPPLIES, 0)
     usable = False
-    member_rations: list[tuple[str, int]] = []
     fed = _provisioned_members(session)
     fed_ids = {member.id for member in fed}
     for member in living:
@@ -3836,8 +3849,6 @@ def _supplies_view(session) -> SuppliesView:
                 counts[item_id] = 0
         for item_id, count in counts.items():
             totals[item_id] += count
-        if member.id in fed_ids:
-            member_rations.append((member.id, counts["rations_standard"] + counts["rations_iron"]))
         if not usable and _member_unable(member, in_battle=False, in_encounter=False) is None:
             carried = {item_id for item_id, count in counts.items() if count > 0}
             usable = any(
@@ -3851,7 +3862,11 @@ def _supplies_view(session) -> SuppliesView:
     if totals["lantern"] > 0:
         reserve += totals["oil_flask"] * _burn_rounds("lantern")
     rations = totals["rations_standard"] + totals["rations_iron"]
-    food_days = min((count for _, count in member_rations), default=0)
+    food_days = rations // len(fed) if fed else 0
+    # At the first feeding the rations don't cover, the remainder feeds that many members. Before it, every member
+    # has eaten the day before, so only the next feeding reads the current days without food.
+    eaters = _food_eaters(fed, rations % len(fed) if fed else 0, session.deprivation if food_days == 0 else {})
+    eater_ids = {member.id for member in eaters}
     return SuppliesView(
         light_burning_rounds=burning,
         light_permanent=permanent,
@@ -3864,10 +3879,10 @@ def _supplies_view(session) -> SuppliesView:
         rations_standard=totals["rations_standard"],
         rations_iron=totals["rations_iron"],
         food_days=food_days,
-        food_days_shared=rations // len(fed) if fed else 0,
-        food_short_first_ids=tuple(member_id for member_id, count in member_rations if count == food_days),
+        food_days_shared=food_days,
+        food_short_first_ids=tuple(member.id for member in fed if member.id not in eater_ids),
         waterskins=totals["waterskin"],
-        water_short_ids=tuple(member.id for member in fed if not _carries_water(member)),
+        water_short_ids=() if any(_carries_water(member) for member in fed) else tuple(member.id for member in fed),
     )
 
 
