@@ -198,6 +198,7 @@ def sample_command(command_class):
         "SetGroupMorale": dict(group_id="group-0001", score=8),
         "WakeMember": dict(character_id="pc-1", target_id="pc-3"),
         "UseFeature": dict(feature_id="lever"),
+        "ReadyItem": dict(character_id="pc-1", item_id="short_bow"),
     }
     return command_class(**samples[command_class.__name__])
 

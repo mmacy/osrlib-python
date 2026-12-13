@@ -670,6 +670,9 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"{event.actor_id} can't hand {_item_name(event, event.item_id)} to {event.target_id or 'another member'},"
         " and keeps it."
     ),
+    "battle.ready.fizzled": lambda event: (
+        f"{event.actor_id} can't ready {_item_name(event, event.item_id)}, and keeps what they hold."
+    ),
     "battle.wake.fizzled": lambda event: f"{event.actor_id} can't shake {event.target_id or 'the sleeper'} awake.",
     "magic.turning.fizzled": lambda event: f"{event.actor_id}'s attempt to turn undead fizzles.",
     "battle.melee.fizzled": lambda event: (
@@ -959,6 +962,15 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     ),
     "items.scroll.cursed": lambda event: (
         f"{event.character_id} looks upon {_item_name(event, event.instance_id)}, and a curse takes hold!"
+    ),
+    "items.item.readied": lambda event: (
+        f"{event.character_id} readies {_item_name(event, event.item_id)}"
+        + (
+            " and puts away " + _listed([_item_name(event, item_id) for item_id in event.put_away_ids])
+            if event.put_away_ids
+            else ""
+        )
+        + "."
     ),
     "items.device.activated": lambda event: f"{event.character_id} activates {_item_name(event, event.instance_id)}.",
     "items.device.unusable": lambda event: (

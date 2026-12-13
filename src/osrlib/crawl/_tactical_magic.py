@@ -911,6 +911,10 @@ def _magic_plan(session, grid: TacticalBattle, member, action: TacticalAction) -
             character_id=member.id, action=action.action, item_id=action.item_id, targets=action.targets
         )
         plan = _Magic(declaration, _Cast(session, grid), "spells", "magic")
+    elif action.action == "ready_item":
+        # A readying takes no target, so the declaration carries none whatever the action names.
+        declaration = BattleDeclaration(character_id=member.id, action="ready_item", item_id=action.item_id)
+        plan = _Magic(declaration, _Cast(session, grid), "spells", "magic")
     else:
         raise ValueError(f"not a magic action: {action.action}")
     refused = _phase_rejection(session, grid, member.id, plan.phase)
@@ -925,8 +929,9 @@ def _magic_plan(session, grid: TacticalBattle, member, action: TacticalAction) -
 def _resolve(session, grid: TacticalBattle, member, plan: _Magic) -> list[Event]:
     """Resolve an accepted magic action with the abstract battle's resolvers, and return the events.
 
-    A cast, a read, a turning, an item's use, a hand-over, and a wake go through `_member_magic`. A thrown flask leaves
-    the pack and attacks its target, and a staff's strike is a melee blow that turns the target as an attack does.
+    A cast, a read, a turning, an item's use, a hand-over, a wake, and a readying go through `_member_magic`. A thrown
+    flask leaves the pack and attacks its target, and a staff's strike is a melee blow that turns the target as an
+    attack does.
     Every action but a cast releases the spell the member concentrates on, as every declaration but a cast or a hold
     does in an abstract battle. Fire or acid damage to a group counts toward its fear of fire this round.
     """

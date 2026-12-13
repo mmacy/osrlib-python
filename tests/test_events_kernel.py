@@ -129,6 +129,13 @@ def sample_event(event_class, code):
         ),
         "MonsterDisintegratedEvent": dict(monster_id="monster-0001", group_id="group-0001"),
         "SleeperWokenEvent": dict(waker_id="character-0001", sleeper_id="character-0003"),
+        "ItemReadiedEvent": dict(
+            character_id="character-0001",
+            item_id="two_handed_sword",
+            put_away_ids=("shield",),
+            item_names={"two_handed_sword": "two-handed sword", "shield": "shield"},
+            item_names_plural={"two_handed_sword": "two-handed swords", "shield": "shields"},
+        ),
         "MonsterRevealedEvent": dict(
             monster_id="monster-0001",
             group_id="group-0001",

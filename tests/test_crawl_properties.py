@@ -461,14 +461,14 @@ def command_strategy(*, include_pending: bool = False):
                 BattleDeclaration,
                 character_id=st.sampled_from(CHARACTER_IDS),
                 action=st.sampled_from(
-                    ["attack", "cast", "turn_undead", "move", "use_item", "give_item", "hold", "wake"]
+                    ["attack", "cast", "turn_undead", "move", "use_item", "give_item", "hold", "wake", "ready_item"]
                 ),
                 target_group_id=st.sampled_from([None, "group-0001", "group-9999"]),
                 weapon_id=st.sampled_from([None, "sword", "crossbow"]),
                 spell_id=st.sampled_from([None, "sleep", "fire_ball"]),
                 spell_mode=st.sampled_from([None, "hd_budget", "damage"]),
                 move=st.sampled_from([None, "close", "fighting_withdrawal", "retreat"]),
-                item_id=st.sampled_from([None, "holy_water"]),
+                item_id=st.sampled_from([None, "holy_water", "sword", "shield"]),
                 targets=st.sampled_from([(), ("character-0002",), ("character-9999",)]),
                 back_stab=st.booleans(),
             )
@@ -1352,6 +1352,7 @@ def tactical_command(draw, session: GameSession):
                     "turn_undead",
                     "give_item",
                     "wake",
+                    "ready_item",
                 ]
             )
         )
