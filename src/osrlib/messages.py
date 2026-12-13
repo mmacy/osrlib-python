@@ -834,7 +834,10 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "exploration.rest.interrupted": lambda event: f"The party's {event.kind} rest is interrupted!",
     "exploration.fatigue.gained": lambda event: "The party is fatigued: -1 to attack and damage until they rest.",
     "exploration.fatigue.recovered": lambda event: "The party recovers from fatigue.",
-    "exploration.provisions.consumed": lambda event: f"{event.character_id} consumes the day's {event.kind}.",
+    "exploration.provisions.consumed": lambda event: (
+        f"{event.character_id} consumes the day's {event.kind}"
+        + (f" from {event.from_id}'s pack." if getattr(event, "from_id", None) else ".")
+    ),
     "exploration.provisions.short": lambda event: f"{event.character_id} has no {event.kind} for the day.",
     "exploration.wandering.checked": lambda event: (
         f"Wandering check: {event.roll if event.roll is not None else 'skipped'} vs {event.chance}-in-6. "

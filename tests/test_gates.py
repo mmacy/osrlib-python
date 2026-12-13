@@ -617,7 +617,8 @@ class TestConsumption:
         assert carried(member, "rations_standard") == 5
         events = exploration_module.consume_provisions(session)
         assert any(event.code == "exploration.provisions.consumed" for event in events)
-        assert carried(member, "rations_standard") == 4
+        # The fighter eats one, and the two members with no ration eat from the fighter's pack, the richest.
+        assert carried(member, "rations_standard") == 2
 
 
 class TestGateModels:

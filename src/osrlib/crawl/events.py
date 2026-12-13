@@ -1367,18 +1367,20 @@ class FatigueEvent(Event):
 class ProvisionsEvent(Event):
     """A day passed, and a character either ate and drank or went without.
 
-    Emitted once per living member per kind whenever a day boundary passes, which can
-    happen inside any command that passes time, and most often inside a
+    Emitted once per living member who isn't petrified, per kind, whenever a day boundary
+    passes, which can happen inside any command that passes time, and most often inside a
     [`Rest`][osrlib.crawl.commands.Rest].
 
-    Going short adds a day to a count the session keeps for that member (see
-    [`consume_provisions`][osrlib.crawl.exploration.consume_provisions]). Whether the
-    count brings a penalty depends on
+    The party eats and drinks from what it carries together, so a member with no ration of
+    their own can eat a companion's, and one waterskin waters every member (see
+    [`consume_provisions`][osrlib.crawl.exploration.consume_provisions]). Going short adds a
+    day to a count the session keeps for that member. Whether the count brings a penalty
+    depends on
     [`Ruleset.deprivation_penalties`][osrlib.core.ruleset.Ruleset.deprivation_penalties],
     which is off by default. [The adaptations
     register](https://mmacy.github.io/osrlib-python/adaptations/), the page that lists
     where osrlib settles an ambiguous rule or supplies a default, describes the
-    penalties. In town nobody runs short.
+    penalties and the order in which the party shares its rations. In town nobody runs short.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset(
@@ -1396,6 +1398,11 @@ class ProvisionsEvent(Event):
     kind: str
     """Which supply the event is about: `"food"` or `"water"`. Each member gets one of each per
     day."""
+    from_id: str | None = None
+    """The companion whose pack the member's ration came from, on an `exploration.provisions.consumed` food event
+    when the member carried no ration of their own and ate one of theirs. It's `None` when the member ate from their
+    own pack, was fed in town, or went short, on every water event, and on an event that osrlib 2.29.0 or earlier
+    wrote."""
 
 
 class WanderingCheckEvent(Event):
