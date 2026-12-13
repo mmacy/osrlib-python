@@ -506,7 +506,7 @@ wheels = [
 
 [[package]]
 name = "osrlib"
-version = "2.30.0"
+version = "2.31.0"
 source = { editable = "." }
 dependencies = [
     { name = "pydantic" },
