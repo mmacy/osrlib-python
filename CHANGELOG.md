@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.30.0] - 2026-12-13
+
 ### Changed
 
 - The party now eats and drinks from what it carries together: a member with no ration eats one from the companion who carries the most, the new [`ProvisionsEvent.from_id`][osrlib.crawl.events.ProvisionsEvent.from_id] names that companion, short rations go to the members longest without food, and one waterskin waters every member. [`SuppliesView.food_days`][osrlib.crawl.views.SuppliesView.food_days], `food_short_first_ids`, and `water_short_ids` report the shared supplies ([#821](https://github.com/mmacy/osrlib-python/pull/821)).
@@ -1345,7 +1347,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.29.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.30.0...HEAD
+[2.30.0]: https://github.com/mmacy/osrlib-python/compare/v2.29.0...v2.30.0
 [2.29.0]: https://github.com/mmacy/osrlib-python/compare/v2.28.0...v2.29.0
 [2.28.0]: https://github.com/mmacy/osrlib-python/compare/v2.27.0...v2.28.0
 [2.27.0]: https://github.com/mmacy/osrlib-python/compare/v2.26.0...v2.27.0
