@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- A party member can ready a weapon or a shield from the pack in a fight, as their action for the round, with the new [`ReadyItem`][osrlib.crawl.commands.ReadyItem] command in an encounter or a `ready_item` battle declaration or tactical action, putting away a shield or two-handed weapon that would conflict. [`EncounterView.ready_items`][osrlib.crawl.views.EncounterView.ready_items] lists what each member can ready and what it puts away ([#PR](https://github.com/mmacy/osrlib-python/pull/PR)).
+
 ## [2.30.0] - 2026-12-13
 
 ### Changed
