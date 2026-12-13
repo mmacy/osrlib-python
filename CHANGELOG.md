@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- The party now eats and drinks from what it carries together: a member with no ration eats one from the companion who carries the most, the new [`ProvisionsEvent.from_id`][osrlib.crawl.events.ProvisionsEvent.from_id] names that companion, short rations go to the members longest without food, and one waterskin waters every member. [`SuppliesView.food_days`][osrlib.crawl.views.SuppliesView.food_days], `food_short_first_ids`, and `water_short_ids` report the shared supplies ([#820](https://github.com/mmacy/osrlib-python/issues/820)).
+- The party now eats and drinks from what it carries together: a member with no ration eats one from the companion who carries the most, the new [`ProvisionsEvent.from_id`][osrlib.crawl.events.ProvisionsEvent.from_id] names that companion, short rations go to the members longest without food, and one waterskin waters every member. [`SuppliesView.food_days`][osrlib.crawl.views.SuppliesView.food_days], `food_short_first_ids`, and `water_short_ids` report the shared supplies ([#821](https://github.com/mmacy/osrlib-python/pull/821)).
 
 ## [2.29.0] - 2026-12-12
 
