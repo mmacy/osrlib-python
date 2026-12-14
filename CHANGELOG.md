@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.33.0] - 2026-12-13
+
 ### Added
 
 - A client can ask which modes accept a command under a ruleset with the new [`Command.allowed_modes_under`][osrlib.crawl.commands.Command.allowed_modes_under], the check the session makes before any other. It returns the command's `allowed_modes`, plus `battle` and `tactical` for [`ReadyItem`][osrlib.crawl.commands.ReadyItem] when [`Ruleset.readying_takes_action`][osrlib.core.ruleset.Ruleset.readying_takes_action] is off ([#828](https://github.com/mmacy/osrlib-python/pull/828)).
@@ -1363,7 +1365,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.32.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.33.0...HEAD
+[2.33.0]: https://github.com/mmacy/osrlib-python/compare/v2.32.0...v2.33.0
 [2.32.0]: https://github.com/mmacy/osrlib-python/compare/v2.31.0...v2.32.0
 [2.31.0]: https://github.com/mmacy/osrlib-python/compare/v2.30.0...v2.31.0
 [2.30.0]: https://github.com/mmacy/osrlib-python/compare/v2.29.0...v2.30.0
