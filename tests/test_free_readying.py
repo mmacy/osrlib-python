@@ -144,13 +144,24 @@ class TestTheFlag:
 
     def test_the_modes_the_session_accepts_follow_the_flag_for_ready_item_alone(self):
         assert ReadyItem.allowed_modes == frozenset({SessionMode.ENCOUNTER})
-        assert ReadyItem._modes_under(Ruleset()) == ReadyItem.allowed_modes
-        assert ReadyItem._modes_under(FREE) == frozenset(
+        assert ReadyItem.allowed_modes_under(Ruleset()) == ReadyItem.allowed_modes
+        assert ReadyItem.allowed_modes_under(FREE) == frozenset(
             {SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL}
         )
         for command_class in ALL_COMMAND_CLASSES:
             if command_class is not ReadyItem:
-                assert command_class._modes_under(FREE) == command_class.allowed_modes, command_class.__name__
+                assert command_class.allowed_modes_under(FREE) == command_class.allowed_modes, command_class.__name__
+
+    @pytest.mark.parametrize("command_class", ALL_COMMAND_CLASSES, ids=lambda command_class: command_class.__name__)
+    def test_allowed_modes_under_contains_allowed_modes_for_every_command(self, command_class):
+        assert command_class.allowed_modes_under(Ruleset()) == command_class.allowed_modes
+        assert command_class.allowed_modes_under(FREE) >= command_class.allowed_modes
+
+    def test_ready_item_adds_battle_and_tactical_under_free_readying(self):
+        assert ReadyItem.allowed_modes_under(FREE) == ReadyItem.allowed_modes | {
+            SessionMode.BATTLE,
+            SessionMode.TACTICAL,
+        }
 
     @pytest.mark.parametrize("flag", [True, False])
     def test_the_encounter_view_mirrors_the_flag_and_round_trips(self, flag):
@@ -527,6 +538,16 @@ def _session(mode: str, flag: bool) -> GameSession:
     confuse(game, THIEF)
     grant(game, THIEF, "dagger")
     return game
+
+
+@pytest.mark.parametrize("flag", [True, False], ids=["takes_action", "free"])
+@pytest.mark.parametrize("mode", ["encounter", "battle", "tactical"])
+def test_the_session_refuses_ready_item_for_the_mode_exactly_when_allowed_modes_under_leaves_it_out(mode, flag):
+    game = _session(mode, flag)
+    assert game.mode == SessionMode(mode)
+    result = ready(game, "short_bow")
+    refused_for_mode = any(rejection.code == "session.command.wrong_mode" for rejection in result.rejections)
+    assert refused_for_mode == (game.mode not in ReadyItem.allowed_modes_under(game.ruleset))
 
 
 @pytest.mark.parametrize("flag", [True, False], ids=["takes_action", "free"])

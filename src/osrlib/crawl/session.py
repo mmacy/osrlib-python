@@ -3893,7 +3893,7 @@ def _wrong_mode(session: GameSession, command: Command) -> CommandResult | None:
     [`GameSession.execute`][osrlib.crawl.session.GameSession.execute] and a reward paid inside a referee's
     `CompleteQuest` both refuse through this function, so the two refusals can't differ.
     """
-    if session.mode in type(command)._modes_under(session.ruleset):
+    if session.mode in type(command).allowed_modes_under(session.ruleset):
         return None
     return CommandResult(
         accepted=False,

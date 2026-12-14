@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- A client can ask which modes accept a command under a ruleset with the new [`Command.allowed_modes_under`][osrlib.crawl.commands.Command.allowed_modes_under], the check the session makes before any other. It returns the command's `allowed_modes`, plus `battle` and `tactical` for [`ReadyItem`][osrlib.crawl.commands.ReadyItem] when [`Ruleset.readying_takes_action`][osrlib.core.ruleset.Ruleset.readying_takes_action] is off ([#PR](https://github.com/mmacy/osrlib-python/pull/PR)).
+
 ## [2.32.0] - 2026-12-13
 
 ### Added
