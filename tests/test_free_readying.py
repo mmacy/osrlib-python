@@ -14,29 +14,40 @@ from pathlib import Path
 
 import pytest
 
+from crawl_fixtures import build_party
+from osrlib.core.character import party_to_document
 from osrlib.core.effects import Condition, grant_condition, kill
-from osrlib.core.events import Visibility
+from osrlib.core.events import AttackRolledEvent, Visibility
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import ReactionResult
+from osrlib.core.tactical import Battlefield
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _readying, _tactical_actions
 from osrlib.crawl.commands import (
     ALL_COMMAND_CLASSES,
     BattleDeclaration,
+    DeclareTacticalRound,
     EndTacticalTurn,
+    EngageBattle,
+    EnterDungeon,
     Evade,
+    GrantItem,
     MoveCombatant,
     ReadyItem,
     SessionMode,
     SetMemberCondition,
+    SpawnMonsters,
     TacticalAction,
+    TacticalDeclaration,
     TakeTacticalAction,
+    TurnParty,
 )
+from osrlib.crawl.dungeon import Direction
 from osrlib.crawl.events import ItemReadiedEvent, PursuitEvent
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.tactical import preview_tactical_turn
 from osrlib.crawl.views import PlayerView
-from osrlib.persistence import load_game, save_game
+from osrlib.persistence import load_game, replay_game, save_game, session_state
 from test_confused_party import confuse
 from test_ready_item import (
     CLERIC,
@@ -58,8 +69,20 @@ from test_ready_item import (
     round_with,
     take,
 )
-from test_tactical_battle import COMBATANTS, INDIVIDUAL, PHASES
-from test_tactical_magic import magic_session, open_round, until_acting
+from test_tactical_battle import (
+    COMBATANTS,
+    INDIVIDUAL,
+    PHASES,
+    at,
+    corridor_adventure,
+    corridor_session,
+    declare,
+    put,
+    refused_without_change,
+    tactical_session,
+    west_exit,
+)
+from test_tactical_magic import magic_session, monster_ids, open_round, stand, until_acting
 
 SAVES = Path(__file__).parent / "saves"
 
@@ -150,6 +173,21 @@ class TestTheFlag:
         assert result.accepted, result.rejections
         assert readied(result).put_away_ids == ("shield",)
         assert (game.encounter.round, game.clock.rounds) == (rounds + 1, clock + 1)
+
+    @pytest.mark.parametrize("flag", [True, False])
+    @pytest.mark.parametrize("mode", ["battle", "tactical"])
+    def test_the_battle_views_mirror_the_flag(self, mode, flag):
+        rules = Ruleset(readying_takes_action=flag)
+        if mode == "battle":
+            game, _ = battle(pack=("short_bow",), ruleset=rules)
+        else:
+            game = grid(PHASES.model_copy(update={"readying_takes_action": flag}), "short_bow")
+        assert game.mode.value == mode
+        view = game.view(Visibility.PLAYER)
+        assert view.encounter.readying_takes_action is flag
+        document = json.loads(view.model_dump_json())
+        assert document["encounter"]["readying_takes_action"] is flag
+        assert PlayerView.model_validate(document) == view
 
     def test_a_player_view_from_osrlib_2_31_0_validates_with_the_flag_on(self):
         document = json.loads(VIEW_2_31_0.read_text(encoding="utf-8"))
@@ -560,3 +598,129 @@ def test_the_readied_event_is_the_same_under_either_setting():
         events.append(readied(ready(game, "two_handed_sword")))
     assert events[0] == events[1]
     assert isinstance(events[0], ItemReadiedEvent)
+
+
+# ---------------------------------------------------------------------- more on a grid
+
+
+@pytest.mark.parametrize("rules", [*FREE_GRIDS, free(INDIVIDUAL)], ids=[*GRID_IDS, "individual"])
+def test_a_declared_slow_weapon_put_away_by_a_free_readying_is_refused_for_the_attack(rules):
+    """The fighter readies a two-handed sword, declares it at the next round's start, and readies a shield before
+    attacking, which puts the sword away. The attack with the sword is refused, and the session goes on."""
+    game = grid(rules, "two_handed_sword", "shield")
+    assert ready(game, "two_handed_sword").accepted
+    while game.battle is not None and game.battle.grid.round is not None:
+        assert game.execute(EndTacticalTurn(character_id=acting(game)[0])).accepted
+    assert game.mode is SessionMode.TACTICAL, "precondition: the battle goes on"
+    open_round(game, TacticalDeclaration(character_id=FIGHTER, weapon_id="two_handed_sword"))
+    until_acting(game, FIGHTER)
+    readied_shield = ready(game, "shield")
+    assert readied_shield.accepted, readied_shield.rejections
+    assert readied(readied_shield).put_away_ids == ("two_handed_sword",)
+    (target,) = monster_ids(game)[:1]
+    action = TacticalAction(character_id=FIGHTER, action="attack", targets=(target,), weapon_id="two_handed_sword")
+    refused(game, TakeTacticalAction(action=action), ["battle.declaration.weapon_not_wielded"])
+    game.view(Visibility.PLAYER)
+    preview_tactical_turn(game, FIGHTER)
+
+
+class TestMembersWhoCantReadyOnAGrid:
+    @pytest.mark.parametrize("condition", ["dead", "asleep", "petrified"])
+    def test_a_member_out_of_the_fight_is_refused(self, condition):
+        game = grid(free(PHASES), "short_bow")
+        member = game.member(FIGHTER)
+        if condition == "dead":
+            kill(member)
+        else:
+            grant_condition(member, Condition(condition), None)
+        refused_without_change(game, ReadyItem(character_id=FIGHTER, item_id="short_bow"), "tactical.actor.cannot_act")
+
+    def test_a_member_who_left_the_field_is_refused(self):
+        game = corridor_session("goblin", ruleset=free(PHASES))
+        grant(game, FIGHTER, "short_bow")
+        declare(game)
+        put(game, fighter=at(game, 1, 0))
+        path = (at(game, 1, 0), at(game, 0, 0))
+        assert game.execute(MoveCombatant(character_id=FIGHTER, path=path, exit=west_exit(game))).accepted
+        refused_without_change(game, ReadyItem(character_id=FIGHTER, item_id="short_bow"), "tactical.actor.left_field")
+
+    def test_a_member_waiting_to_enter_the_field_is_refused(self):
+        corridor = Battlefield(width=3, height=1)
+        game = tactical_session(
+            free(PHASES), field=corridor, party_anchor=(0, 0), monster_anchor=(2, 0), count=1, hold=True
+        )
+        grant(game, CLERIC, "short_bow")
+        declare(game)
+        assert CLERIC in game.battle.grid.waiting, "precondition: the cleric waits"
+        refused_without_change(game, ReadyItem(character_id=CLERIC, item_id="short_bow"), "tactical.actor.waiting")
+
+
+def test_a_member_who_delays_readies_before_and_after_the_monsters_act():
+    """Under individual initiative a member readies a shield, delays, takes the goblin's blow against the shield's
+    armour class, and on the delayed turn readies the bow, which puts the shield away, and shoots. That's within the
+    ruling: the member never readies after acting, as for a member whose turn falls after the monsters'."""
+    game = magic_session(free(INDIVIDUAL), hold=False, seed=4)
+    for item_id in ("shield", "short_bow", "arrows"):
+        grant(game, FIGHTER, item_id)
+    near, far = monster_ids(game)
+    stand(game, near, (3, 0))
+    stand(game, far, (10, 3))
+    events = open_round(game)
+    order = list(game.battle.grid.round.order)
+    assert acting(game) == (FIGHTER,) and order.index(FIGHTER) < order.index(near), "precondition: the fighter leads"
+    assert not [event for event in events if isinstance(event, AttackRolledEvent)], "precondition: nobody struck yet"
+    bare = game.view(Visibility.PLAYER).party[0].armour_class
+
+    assert ready(game, "shield").accepted
+    shielded = game.view(Visibility.PLAYER).party[0].armour_class
+    assert shielded == bare - 1
+    delayed = game.execute(EndTacticalTurn(character_id=FIGHTER, delay=True))
+    assert delayed.accepted, delayed.rejections
+    blows = [event for event in delayed.events if isinstance(event, AttackRolledEvent) and event.defender_id == FIGHTER]
+    for _ in range(6):
+        if acting(game) == (FIGHTER,):
+            break
+        result = game.execute(EndTacticalTurn(character_id=acting(game)[0]))
+        assert result.accepted, result.rejections
+        blows += [
+            event for event in result.events if isinstance(event, AttackRolledEvent) and event.defender_id == FIGHTER
+        ]
+    assert acting(game) == (FIGHTER,), "precondition: the delayed turn comes up"
+    assert blows and all(blow.defender_ac == shielded for blow in blows)
+
+    bow = ready(game, "short_bow")
+    assert bow.accepted, bow.rejections
+    assert readied(bow).put_away_ids == ("shield",)
+    fired = shoot(game)
+    assert fired.accepted, fired.rejections
+
+
+# ---------------------------------------------------------------------- replays
+
+
+@pytest.mark.parametrize("combat_mode", ["abstract", "tactical"])
+def test_a_replay_of_a_log_with_free_readyings_reproduces_the_session(combat_mode):
+    """Free readyings in an encounter and in a battle, abstract or on a grid, replay from the command log alone."""
+    rules = Ruleset(readying_takes_action=False, combat_mode=combat_mode)
+    game = GameSession.new(build_party(), corridor_adventure(), seed=0, ruleset=rules)
+    assert game.execute(EnterDungeon(dungeon_id="crypt")).accepted
+    assert game.execute(TurnParty(facing=Direction.EAST)).accepted
+    for item_id in ("shield", "short_bow", "arrows"):
+        assert game.execute(GrantItem(character_id=FIGHTER, item_id=item_id)).accepted
+    assert game.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=60)).accepted
+    assert game.mode is SessionMode.ENCOUNTER, "precondition: the goblins don't attack at once"
+    assert ready(game, "shield").accepted
+    assert game.execute(EngageBattle()).accepted
+    if combat_mode == "tactical":
+        assert game.mode is SessionMode.TACTICAL
+        assert game.execute(DeclareTacticalRound()).accepted
+        assert FIGHTER in acting(game), "precondition: the fighter may act"
+    else:
+        assert game.mode is SessionMode.BATTLE
+    bow = ready(game, "short_bow")
+    assert bow.accepted, bow.rejections
+    assert [command.command_type for command in game.command_log].count("ready_item") == 2
+
+    replayed = replay_game(0, party_to_document(build_party().members), corridor_adventure(), rules, game.command_log)
+
+    assert session_state(replayed) == session_state(game)

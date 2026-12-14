@@ -24,7 +24,13 @@ Which commands the session accepts depends on where the party is. A
 `encounter`, `battle`, and `tactical` while play goes on, and `game_over` or `victory` once the session
 has ended. Each command class lists the modes it's legal in as its `allowed_modes` class
 attribute. The session refuses a command sent in any other mode with
-`session.command.wrong_mode`, before it runs any other check.
+`session.command.wrong_mode`, before it runs any other check. One command is legal in more modes
+under some rulesets: with [`Ruleset.readying_takes_action`][osrlib.core.ruleset.Ruleset.readying_takes_action]
+off, [`ReadyItem`][osrlib.crawl.commands.ReadyItem] is also legal in `battle` and `tactical`. A player
+client reads that from
+[`EncounterView.readying_takes_action`][osrlib.crawl.views.EncounterView.readying_takes_action], and
+[`EncounterView.ready_items`][osrlib.crawl.views.EncounterView.ready_items] lists the readyings the
+session accepts then.
 
 There are two kinds of command. A play command is an action the players choose, like moving
 the party or attacking. A referee command is an action the game's referee takes, like granting
@@ -338,7 +344,13 @@ class SessionMode(_StrEnum):
     [`GameSession.mode`][osrlib.crawl.session.GameSession.mode], and compare it with a
     command class's `allowed_modes` to find out whether the session accepts that command now.
     The session refuses a command sent in a mode outside its `allowed_modes` with
-    `session.command.wrong_mode`.
+    `session.command.wrong_mode`. One command is legal in more modes under some rulesets: with
+    [`Ruleset.readying_takes_action`][osrlib.core.ruleset.Ruleset.readying_takes_action] off,
+    [`ReadyItem`][osrlib.crawl.commands.ReadyItem] is also legal in `battle` and `tactical`. A
+    player client reads that from
+    [`EncounterView.readying_takes_action`][osrlib.crawl.views.EncounterView.readying_takes_action],
+    and [`EncounterView.ready_items`][osrlib.crawl.views.EncounterView.ready_items] lists the
+    readyings the session accepts then.
 
     The values are lowercase strings, and saves contain them, so a value never changes
     within one `schema_version`. `town`, `exploring`, `encounter`, `battle`, and `tactical` are the
