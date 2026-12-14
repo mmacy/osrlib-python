@@ -15,6 +15,7 @@ so a refusal would leave a fighter with a sword and shield no way to draw a bow.
 
 from typing import NamedTuple
 
+from osrlib.core.effects import Condition, has_condition
 from osrlib.core.events import Event
 from osrlib.core.items import (
     AmmunitionTemplate,
@@ -241,11 +242,31 @@ def _readyable_ids(member) -> list[str]:
 def _ready_item_rejections(session, character_id: str, item_id: str) -> tuple[_Readying | None, list[Rejection]]:
     """The checks [`ReadyItem`][osrlib.crawl.commands.ReadyItem] makes, as a `(judgement, rejections)` pair.
 
-    The member has to be able to act (see `_member_able`), and then the readying has to pass `_ready_rejections`.
+    The checks depend on the session's mode, and every mode ends with `_ready_rejections`:
+
+    - In `encounter`, the member has to be able to act (see `_member_able`).
+    - In `battle`, which accepts the command only with the ruleset's `readying_takes_action` off, the member has to be
+      a declarer, so `_member_able` refuses a member who isn't. A confused member gets
+      `session.command.member_confused`, because the free readying would come before the round's confusion roll. The
+      checks of a `ready_item` declaration from the member follow, from `battle._judge_declaration`, so the command
+      and the declaration get the same rejections for any other declarer, each with the member's id as `character`.
+    - In `tactical`, which also accepts the command only with the flag off, a round has to be open
+      (`tactical.round.not_open`), and the member has to pass the actor and turn checks that a
+      [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction] takes, which pass exactly for a member in
+      [`TacticalView.acting`][osrlib.crawl.views.TacticalView.acting]. A confused member gets
+      `session.command.member_confused`, and the checks of a `ready_item` action from the member that don't read the
+      turn's phase or a declared cast follow, from `battle._validate_declaration`.
+
     `_handle_ready_item` asks this for its one item, and the player view's `EncounterView.ready_items` for each item
-    in each member's pack, so the view and the command can't disagree. The judgement is `None` only for an id that
-    names no member. The call reads state and takes no draw.
+    in each member's pack, so the view and the command can't disagree. The judgement is `None` only when the checks
+    refuse the command before they reach the item. The call reads state and takes no draw.
     """
+    from osrlib.crawl.commands import SessionMode
+
+    if session.mode is SessionMode.BATTLE:
+        return _battle_rejections(session, character_id, item_id)
+    if session.mode is SessionMode.TACTICAL:
+        return _tactical_rejections(session, character_id, item_id)
     member, rejections = _member_able(session, character_id)
     if member is None:
         try:
@@ -256,12 +277,66 @@ def _ready_item_rejections(session, character_id: str, item_id: str) -> tuple[_R
     return readying, rejections or readying.rejections
 
 
+def _confused_rejection(member) -> list[Rejection]:
+    """`session.command.member_confused` for a confused member, whom a free readying in a battle can't wait for."""
+    if has_condition(member, Condition.CONFUSED):
+        return [Rejection(code="session.command.member_confused", params={"character": member.id})]
+    return []
+
+
+def _battle_rejections(session, character_id: str, item_id: str) -> tuple[_Readying | None, list[Rejection]]:
+    """The checks of a `ReadyItem` sent between the rounds of an abstract battle (see `_ready_item_rejections`)."""
+    from osrlib.crawl import battle
+    from osrlib.crawl.commands import BattleDeclaration
+
+    member, rejections = _member_able(session, character_id)
+    if member is None:
+        try:
+            member = session.member(character_id)
+        except ValueError:
+            return None, rejections
+        return _ready_rejections(member, item_id), rejections
+    readying = _ready_rejections(member, item_id)
+    confused = _confused_rejection(member)
+    if confused:
+        return readying, confused
+    declaration = BattleDeclaration(character_id=member.id, action="ready_item", item_id=item_id)
+    judged = battle._judge_declaration(session, declaration, member, battle._placement(session))
+    return readying, list(judged.rejections)
+
+
+def _tactical_rejections(session, character_id: str, item_id: str) -> tuple[_Readying | None, list[Rejection]]:
+    """The checks of a `ReadyItem` sent during a tactical battle (see `_ready_item_rejections`)."""
+    from osrlib.crawl import battle
+    from osrlib.crawl._tactical_battle import _grid
+    from osrlib.crawl._tactical_turns import _actor_rejection, _turn_rejection
+    from osrlib.crawl.commands import BattleDeclaration
+
+    grid = _grid(session)
+    if grid is None or grid.round is None:
+        return None, [Rejection(code="tactical.round.not_open")]
+    refused = _actor_rejection(session, grid, character_id) or _turn_rejection(session, grid, character_id)
+    if refused is not None:
+        return None, [refused]
+    member = session.member(character_id)
+    readying = _ready_rejections(member, item_id)
+    confused = _confused_rejection(member)
+    if confused:
+        return readying, confused
+    declaration = BattleDeclaration(character_id=member.id, action="ready_item", item_id=item_id)
+    return readying, battle._validate_declaration(session, declaration, member)
+
+
 def _handle_ready_item(session, command: ReadyItem) -> tuple[list[Rejection], list[Event]]:
     readying, rejections = _ready_item_rejections(session, command.character_id, command.item_id)
     if rejections or readying is None:
         return rejections, []
     from osrlib.crawl import encounter as encounter_module
+    from osrlib.crawl.commands import SessionMode
 
     events = _ready(session, session.member(command.character_id), readying)
-    events.extend(encounter_module._pass_round(session))
+    if session.mode is SessionMode.ENCOUNTER and session.ruleset.readying_takes_action:
+        # A readying that takes the member's action takes the encounter round, as a `UseItem` does. A free one
+        # passes no time, and in a battle it's legal only when it's free.
+        events.extend(encounter_module._pass_round(session))
     return [], events

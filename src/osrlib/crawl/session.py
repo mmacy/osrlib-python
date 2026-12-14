@@ -3888,12 +3888,12 @@ def _note_drop(label: str, site: str, command: Command, reason: str, issue: Call
 
 
 def _wrong_mode(session: GameSession, command: Command) -> CommandResult | None:
-    """The refusal of a command the session's mode doesn't allow, or `None` when the mode allows it.
+    """The refusal of a command the session's mode doesn't allow under its ruleset, or `None` when the mode allows it.
 
     [`GameSession.execute`][osrlib.crawl.session.GameSession.execute] and a reward paid inside a referee's
     `CompleteQuest` both refuse through this function, so the two refusals can't differ.
     """
-    if session.mode in type(command).allowed_modes:
+    if session.mode in type(command)._modes_under(session.ruleset):
         return None
     return CommandResult(
         accepted=False,

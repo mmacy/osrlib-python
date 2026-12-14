@@ -224,6 +224,7 @@ from osrlib.core.events import Event
 from osrlib.core.frozen import _Model
 from osrlib.core.items import Coins
 from osrlib.core.monsters import Element
+from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import MemorizedSpell
 from osrlib.core.tables import ReactionResult, _spawn_count_dice
 from osrlib.core.tactical import Battlefield
@@ -518,7 +519,25 @@ class Command(_Model):
     [`SetGroupMorale`][osrlib.crawl.commands.SetGroupMorale],
     [`AddMember`][osrlib.crawl.commands.AddMember], and
     [`RemoveMember`][osrlib.crawl.commands.RemoveMember]. Each command's `Modes:` section lists
-    its modes."""
+    its modes.
+
+    A command's `allowed_modes` are the modes the session accepts it in under every ruleset. One
+    command is legal in more modes under some rulesets: with
+    [`Ruleset.readying_takes_action`][osrlib.core.ruleset.Ruleset.readying_takes_action] off,
+    [`ReadyItem`][osrlib.crawl.commands.ReadyItem] is also legal in `battle` and `tactical`. A player
+    client reads that from
+    [`EncounterView.readying_takes_action`][osrlib.crawl.views.EncounterView.readying_takes_action], and
+    [`EncounterView.ready_items`][osrlib.crawl.views.EncounterView.ready_items] lists the readyings the
+    session accepts then."""
+
+    @classmethod
+    def _modes_under(cls, ruleset: Ruleset) -> frozenset[SessionMode]:
+        """The modes the session accepts this command in under `ruleset`.
+
+        They're `allowed_modes` unless a class widens them. The session's mode check reads it.
+        """
+        del ruleset
+        return cls.allowed_modes
 
     @classmethod
     def __pydantic_init_subclass__(cls, **kwargs: object) -> None:
@@ -2080,7 +2099,8 @@ class EquipItem(Command):
     attack with it in battle. Once monsters are met, a member readies a weapon or a shield from
     the pack instead, with [`ReadyItem`][osrlib.crawl.commands.ReadyItem] in an encounter or a
     `ready_item` declaration or action in a battle, which takes the member's action for the
-    round. The session checks the member's class rules for armour and
+    round. Under a ruleset whose `readying_takes_action` is off, `ReadyItem` readies for free in
+    a battle too. The session checks the member's class rules for armour and
     weapons before anything changes. Name a magic item by its instance id, and a mundane
     item by its catalog id, because mundane items have no per-instance id. A mundane id is
     either a built-in one from [`load_equipment`][osrlib.data.load_equipment] (see the
@@ -3633,42 +3653,75 @@ class TurnUndead(Command):
 
 
 class ReadyItem(Command):
-    """Ready a weapon or a shield from a member's pack before a battle starts (one round).
+    """Ready a weapon or a shield from a member's pack in a fight (one round, or none when readying is free).
 
-    The SRD has no rule for changing weapons in a fight, so this is osrlib's ruling: readying a carried weapon or
-    shield takes the member's action for the round. [`EquipItem`][osrlib.crawl.commands.EquipItem] and
-    [`UnequipItem`][osrlib.crawl.commands.UnequipItem] aren't legal once monsters are met, so this is how a fighter
-    with a sword and shield draws the short bow from the pack while the goblins are still 60' away. In a battle,
-    declare a [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] with `action="ready_item"` instead, and
-    on a grid take a [`TacticalAction`][osrlib.crawl.commands.TacticalAction] with `action="ready_item"`. All three
-    give the same result.
+    The SRD has no rule for changing weapons in a fight, so osrlib rules on it, and
+    [`Ruleset.readying_takes_action`][osrlib.core.ruleset.Ruleset.readying_takes_action] chooses the ruling.
+    [`EquipItem`][osrlib.crawl.commands.EquipItem] and [`UnequipItem`][osrlib.crawl.commands.UnequipItem] aren't legal
+    once monsters are met, so this is how a fighter with a sword and shield draws the short bow from the pack while
+    the goblins are still 60' away. Read
+    [`EncounterView.readying_takes_action`][osrlib.crawl.views.EncounterView.readying_takes_action] to choose how to
+    send a readying:
 
-    The member can ready a weapon, gear with a combat use such as a torch, or a shield, mundane or magic, that is in
-    their pack and not equipped. The result is what `EquipItem` gives while exploring, with one difference. The same
-    class checks run, the weapon joins the member's wielded items beside the ones already there, and a magic item's
-    worn effects attach. The difference is that readying puts what the item would displace or conflict with back in
-    the pack first, in the same action, as `UnequipItem` would, where `EquipItem` would refuse or displace it:
-    readying a two-handed weapon puts the shield away, and readying a shield puts away the shield already worn and
-    then every wielded two-handed weapon. An item that can't
-    come off, such as one whose curse has been revealed, makes the session refuse the readying, and nothing changes.
+    - With the flag on, the default, readying takes the member's action for the round. Send this command in an
+      encounter. In a battle, declare a [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] with
+      `action="ready_item"` instead, and on a grid take a [`TacticalAction`][osrlib.crawl.commands.TacticalAction]
+      with `action="ready_item"`. The session refuses this command in a battle with `session.command.wrong_mode`.
+    - With the flag off, readying is free. Send this command in an encounter, in an abstract battle, or in a tactical
+      battle, and it takes no time. The declaration and the tactical action stay legal, and each still takes the
+      member's action.
 
-    The round passes as it does for a [`UseItem`][osrlib.crawl.commands.UseItem] in an encounter: the monsters act on
-    their reaction to the party, as for a [`Wait`][osrlib.crawl.commands.Wait], and while monsters pursue the party,
-    the round is a round of the pursuit. Readying draws no dice.
+    Every form gives the same result. The member can ready a weapon, gear with a combat use such as a torch, or a
+    shield, mundane or magic, that is in their pack and not equipped. The result is what `EquipItem` gives while
+    exploring, with one difference. The same class checks run, the weapon joins the member's wielded items beside the
+    ones already there, and a magic item's worn effects attach. The difference is that readying puts what the item
+    would displace or conflict with back in the pack first, in the same action, as `UnequipItem` would, where
+    `EquipItem` would refuse or displace it: readying a two-handed weapon puts the shield away, and readying a shield
+    puts away the shield already worn and then every wielded two-handed weapon. An item that can't come off, such as
+    one whose curse has been revealed, makes the session refuse the readying, and nothing changes.
+
+    In an encounter with the flag on, the round passes as it does for a [`UseItem`][osrlib.crawl.commands.UseItem]:
+    the monsters act on their reaction to the party, as for a [`Wait`][osrlib.crawl.commands.Wait], and while
+    monsters pursue the party, the round is a round of the pursuit. With the flag off, no round passes, during a
+    pursuit too. Readying draws no dice.
+
+    With the flag off, the command is also legal in these places:
+
+    - Between the rounds of an abstract battle, for a member in
+      [`EncounterView.declarers`][osrlib.crawl.views.EncounterView.declarers]. The member then declares any action
+      for the round, such as an attack with the weapon just readied. The command gets the rejections a `ready_item`
+      declaration from the member gets, each with the member's id as `character`, except that a confused member is
+      refused, because a free readying can't come before the round's confusion roll.
+    - During a tactical battle, for a member in [`TacticalView.acting`][osrlib.crawl.views.TacticalView.acting]: a
+      round is open, the member's side is acting, the member hasn't taken their action or ended their turn, and under
+      [`Ruleset.tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns] `"combatants"` no other member
+      is partway through a turn. The member keeps their action and their movement, and readying doesn't end the
+      turn, change the phase, or start the turn. So a member can ready a shield before shooting, but not after.
 
     [`EncounterView.ready_items`][osrlib.crawl.views.EncounterView.ready_items] lists, for each member, every weapon
     and shield in the pack with the rejections the session would give the readying now and the items it would put
     away, from the same check the command makes.
 
     Modes:
-        `encounter`
+        `encounter`. With [`Ruleset.readying_takes_action`][osrlib.core.ruleset.Ruleset.readying_takes_action] off,
+        battle and tactical too. The class's allowed modes leave those two out, because the default ruleset refuses
+        the command there.
 
     Rejections:
-        - `session.command.wrong_mode` - no encounter is open, a battle is underway, or the session has ended.
-        - `session.command.unknown_member` - `character_id` matches no party member.
-        - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.wrong_mode` - no encounter is open, a battle is underway and readying takes the member's
+          action, or the session has ended.
+        - `session.command.unknown_member` - `character_id` matches no party member, in an encounter or an abstract
+          battle.
+        - `session.command.member_incapacitated` - the member can't act, in an encounter or an abstract battle.
         - `session.command.member_confused` - the member is confused and can't be told to act.
-        - `session.command.member_afraid` - the member is afraid and fleeing.
+        - `session.command.member_afraid` - the member is afraid and fleeing, in an encounter.
+        - `battle.declaration.member_afraid` - the member is afraid and fleeing, in a battle.
+        - `tactical.round.not_open` - no round of the tactical battle is open.
+        - `tactical.actor.unknown`, `tactical.actor.monster`, `tactical.actor.cannot_act`,
+          `tactical.actor.left_field`, `tactical.actor.waiting`, `tactical.actor.not_on_field` - on a grid, the id
+          names nobody, a monster, a member who can't act, or a member who isn't on the battlefield.
+        - `tactical.turn.finished` - on a grid, the member has taken their action or ended their turn this round.
+        - `tactical.turn.not_yours` - on a grid, it isn't the member's turn.
         - `exploration.item.not_carried` - nothing by that id is in the member's pack. An item the member already
           has equipped isn't in the pack.
         - `items.equip.not_equippable` - potions, scrolls, ammunition, and gear with no combat use can't be
@@ -3688,8 +3741,9 @@ class ReadyItem(Command):
     Events:
         An [`EffectReleasedEvent`][osrlib.core.events.EffectReleasedEvent] for each worn effect of an item put away,
         an [`EffectAttachedEvent`][osrlib.core.events.EffectAttachedEvent] for each worn effect of the readied item,
-        then an [`ItemReadiedEvent`][osrlib.crawl.events.ItemReadiedEvent]. The encounter round's events follow.
-        During a pursuit, a [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] round follows instead.
+        then an [`ItemReadiedEvent`][osrlib.crawl.events.ItemReadiedEvent]. When the readying takes the encounter
+        round, the round's events follow, or during a pursuit a [`PursuitEvent`][osrlib.crawl.events.PursuitEvent]
+        round.
 
     Examples:
         ```python
@@ -3702,6 +3756,13 @@ class ReadyItem(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER})
+
+    @classmethod
+    def _modes_under(cls, ruleset: Ruleset) -> frozenset[SessionMode]:
+        """`encounter`, and with `readying_takes_action` off `battle` and `tactical` too, where readying is free."""
+        if ruleset.readying_takes_action:
+            return cls.allowed_modes
+        return cls.allowed_modes | {SessionMode.BATTLE, SessionMode.TACTICAL}
 
     command_type: Literal["ready_item"] = "ready_item"
     character_id: str
@@ -3809,7 +3870,11 @@ class BattleDeclaration(_Model):
       the weapon from the next round. The session checks it as it checks `ReadyItem`, and the item's own checks
       don't depend on where anyone stands.
       [`EncounterView.ready_items`][osrlib.crawl.views.EncounterView.ready_items] gives what the round would refuse
-      for each item in each declarer's pack, and what each readying would put away.
+      for each item in each declarer's pack, and what each readying would put away. With
+      [`Ruleset.readying_takes_action`][osrlib.core.ruleset.Ruleset.readying_takes_action] off, as
+      [`EncounterView.readying_takes_action`][osrlib.crawl.views.EncounterView.readying_takes_action] shows, send a
+      `ReadyItem` between rounds instead to ready for free, and declare any action for the round. The declaration
+      stays legal then and still takes the member's action, and `ready_items` judges the command.
     - `turn_undead` uses nothing else. It reaches every living monster in the groups that
       haven't fled when it resolves. Turning resolves with the spells in the round. A hit
       can't disrupt it, because it's a class ability, not a spell.
@@ -3957,7 +4022,8 @@ class BattleDeclaration(_Model):
     Name a mundane weapon by its catalog id, or a magic weapon by its per-instance id. The weapon
     has to be equipped already, so equip it with [`EquipItem`][osrlib.crawl.commands.EquipItem]
     before the fight, or ready it from the pack with a `ready_item` declaration in an earlier
-    round. The session refuses a weapon that's only carried with
+    round, or with a [`ReadyItem`][osrlib.crawl.commands.ReadyItem] between rounds when readying is
+    free. The session refuses a weapon that's only carried with
     `battle.declaration.weapon_not_wielded`, and a wielded magic item with no weapon stats, like a
     wand, with `battle.declaration.item_unusable`. Every magic staff is a staff, so a member who
     wields one can attack with it. A torch burning on the member is in their hand, so `"torch"`
@@ -5257,7 +5323,12 @@ class TacticalAction(_Model):
       weapon, or the shield already worn and every wielded two-handed weapon away for a shield. It ends the member's
       turn, as a `"use_item"` does, and runs in the `"spells"` phase.
       [`TacticalTurnPreview.magic`][osrlib.crawl.tactical.TacticalTurnPreview.magic] lists one option for each weapon
-      and shield in the pack."""
+      and shield in the pack. With
+      [`Ruleset.readying_takes_action`][osrlib.core.ruleset.Ruleset.readying_takes_action] off, as
+      [`EncounterView.readying_takes_action`][osrlib.crawl.views.EncounterView.readying_takes_action] shows, send a
+      `ReadyItem` during the member's turn instead to ready for free, keeping the action and the movement. The action
+      stays legal then and still ends the turn, and
+      [`EncounterView.ready_items`][osrlib.crawl.views.EncounterView.ready_items] judges the command."""
     targets: tuple[str, ...] = Field(default=(), max_length=64)
     """Target combatant IDs (`1` ID for `"attack"`, thrown flasks, charged staff strikes, *sleep*, `"give_item"`,
     `"wake"`, and administered potions; `"attack"` and thrown flasks also accept corpses from

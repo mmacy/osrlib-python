@@ -1,0 +1,1063 @@
+{
+  "adventure_name": "A",
+  "adventure_description": "",
+  "town_name": "Startingdale",
+  "town_description": "",
+  "town_services": [],
+  "town_healing_prices": {
+    "cure_light_wounds": 25,
+    "cure_serious_wounds": 100,
+    "cure_disease": 150,
+    "neutralize_poison": 150,
+    "remove_curse": 200,
+    "raise_dead": 1500
+  },
+  "town_healing_rejections": {},
+  "town_healing_caster_levels": {},
+  "town_healing_mode_rejections": {},
+  "town_healing_mode_names": {
+    "cure_light_wounds": {
+      "heal": "Heal a living subject",
+      "cure_paralysis": "Cure paralysis"
+    }
+  },
+  "town_healing_funds_gp": 0,
+  "party": [
+    {
+      "id": "character-0001",
+      "name": "Brakk",
+      "class_id": "fighter",
+      "class_name": "Fighter",
+      "level": 1,
+      "current_hp": 6,
+      "max_hp": 6,
+      "conditions": [],
+      "inventory": {
+        "items": [
+          {
+            "instance_type": "item",
+            "template": {
+              "item_type": "weapon",
+              "id": "short_bow",
+              "name": "Short bow",
+              "display_name": "short bow",
+              "display_name_plural": "short bows",
+              "cost_gp": 25,
+              "weight_coins": 30,
+              "damage": "1d6",
+              "qualities": [
+                "missile",
+                "two_handed"
+              ],
+              "missile_ranges": {
+                "short": {
+                  "min_feet": 5,
+                  "max_feet": 50
+                },
+                "medium": {
+                  "min_feet": 51,
+                  "max_feet": 100
+                },
+                "long": {
+                  "min_feet": 101,
+                  "max_feet": 150
+                }
+              },
+              "material": "standard",
+              "overrides_applied": []
+            },
+            "quantity": 1
+          },
+          {
+            "instance_type": "item",
+            "template": {
+              "item_type": "ammunition",
+              "id": "arrows",
+              "name": "Arrows (quiver of 20)",
+              "display_name": "arrow",
+              "display_name_plural": "arrows",
+              "cost_gp": 5,
+              "lot_size": 20,
+              "weight_coins": 0,
+              "material": "standard",
+              "fired_by": [
+                "short_bow",
+                "long_bow"
+              ],
+              "overrides_applied": []
+            },
+            "quantity": 1
+          }
+        ],
+        "purse": {
+          "pp": 0,
+          "gp": 0,
+          "ep": 0,
+          "sp": 0,
+          "cp": 0
+        },
+        "valuables": [],
+        "worn_armour": null,
+        "shield": {
+          "instance_type": "item",
+          "template": {
+            "item_type": "armour",
+            "id": "shield",
+            "name": "Shield",
+            "display_name": "shield",
+            "display_name_plural": "shields",
+            "cost_gp": 10,
+            "weight_coins": 100,
+            "ac": null,
+            "ac_ascending": null,
+            "ac_bonus": 1,
+            "category": null,
+            "overrides_applied": []
+          },
+          "quantity": 1
+        },
+        "wielded": [
+          {
+            "instance_type": "item",
+            "template": {
+              "item_type": "weapon",
+              "id": "sword",
+              "name": "Sword",
+              "display_name": "sword",
+              "display_name_plural": "swords",
+              "cost_gp": 10,
+              "weight_coins": 60,
+              "damage": "1d8",
+              "qualities": [
+                "melee"
+              ],
+              "missile_ranges": null,
+              "material": "standard",
+              "overrides_applied": []
+            },
+            "quantity": 1
+          }
+        ],
+        "rings": []
+      },
+      "memorized_spells": [],
+      "encounter_rate_feet": 40,
+      "race": "human",
+      "alignment": "lawful",
+      "title": "Veteran",
+      "xp": 0,
+      "xp_next_level": 2000,
+      "scores": {
+        "str": 11,
+        "int": 11,
+        "wis": 11,
+        "dex": 11,
+        "con": 11,
+        "cha": 11
+      },
+      "effective_strength": 11,
+      "melee_modifier": 0,
+      "missile_modifier": 0,
+      "initiative_modifier": 0,
+      "hit_point_modifier": 0,
+      "magic_save_modifier": 0,
+      "npc_reaction_modifier": 0,
+      "open_doors_chance": 2,
+      "thac0": 19,
+      "attack_bonus": 0,
+      "armour_class": 8,
+      "armour_class_ascending": 11,
+      "saves": {
+        "death": 12,
+        "wands": 13,
+        "paralysis": 14,
+        "breath": 15,
+        "spells": 16
+      },
+      "movement_rate_feet": 120,
+      "encumbrance": {
+        "mode": "basic",
+        "carried_coins": 0,
+        "max_load_coins": 1600,
+        "movement_bands": [],
+        "carrying_treasure": false,
+        "treasure_room_coins": 1600
+      },
+      "languages": [
+        "alignment_lawful",
+        "common"
+      ],
+      "spell_book": [],
+      "spell_slots": [],
+      "preparable_spells": [],
+      "learnable_spells": [],
+      "missile_counts": {},
+      "reversed_missile_counts": {},
+      "mode_missile_counts": {},
+      "reversed_mode_missile_counts": {},
+      "reverses_at": null,
+      "can_prepare_now": false,
+      "needs_sleep_to_prepare": false,
+      "thief_skills": {}
+    },
+    {
+      "id": "character-0002",
+      "name": "Sable",
+      "class_id": "thief",
+      "class_name": "Thief",
+      "level": 1,
+      "current_hp": 6,
+      "max_hp": 6,
+      "conditions": [],
+      "inventory": {
+        "items": [],
+        "purse": {
+          "pp": 0,
+          "gp": 0,
+          "ep": 0,
+          "sp": 0,
+          "cp": 0
+        },
+        "valuables": [],
+        "worn_armour": null,
+        "shield": null,
+        "wielded": [],
+        "rings": []
+      },
+      "memorized_spells": [],
+      "encounter_rate_feet": 40,
+      "race": "human",
+      "alignment": "lawful",
+      "title": "Apprentice",
+      "xp": 0,
+      "xp_next_level": 1200,
+      "scores": {
+        "str": 11,
+        "int": 11,
+        "wis": 11,
+        "dex": 11,
+        "con": 11,
+        "cha": 11
+      },
+      "effective_strength": 11,
+      "melee_modifier": 0,
+      "missile_modifier": 0,
+      "initiative_modifier": 0,
+      "hit_point_modifier": 0,
+      "magic_save_modifier": 0,
+      "npc_reaction_modifier": 0,
+      "open_doors_chance": 2,
+      "thac0": 19,
+      "attack_bonus": 0,
+      "armour_class": 9,
+      "armour_class_ascending": 10,
+      "saves": {
+        "death": 13,
+        "wands": 14,
+        "paralysis": 13,
+        "breath": 16,
+        "spells": 15
+      },
+      "movement_rate_feet": 120,
+      "encumbrance": {
+        "mode": "basic",
+        "carried_coins": 0,
+        "max_load_coins": 1600,
+        "movement_bands": [],
+        "carrying_treasure": false,
+        "treasure_room_coins": 1600
+      },
+      "languages": [
+        "alignment_lawful",
+        "common"
+      ],
+      "spell_book": [],
+      "spell_slots": [],
+      "preparable_spells": [],
+      "learnable_spells": [],
+      "missile_counts": {},
+      "reversed_missile_counts": {},
+      "mode_missile_counts": {},
+      "reversed_mode_missile_counts": {},
+      "reverses_at": null,
+      "can_prepare_now": false,
+      "needs_sleep_to_prepare": false,
+      "thief_skills": {
+        "climb_sheer_surfaces": 87,
+        "find_remove_treasure_traps": 10,
+        "hear_noise": 2,
+        "hide_in_shadows": 10,
+        "move_silently": 20,
+        "open_locks": 15,
+        "pick_pockets": 20
+      }
+    },
+    {
+      "id": "character-0003",
+      "name": "Wynn",
+      "class_id": "cleric",
+      "class_name": "Cleric",
+      "level": 1,
+      "current_hp": 6,
+      "max_hp": 6,
+      "conditions": [],
+      "inventory": {
+        "items": [],
+        "purse": {
+          "pp": 0,
+          "gp": 0,
+          "ep": 0,
+          "sp": 0,
+          "cp": 0
+        },
+        "valuables": [],
+        "worn_armour": null,
+        "shield": null,
+        "wielded": [],
+        "rings": []
+      },
+      "memorized_spells": [],
+      "encounter_rate_feet": 40,
+      "race": "human",
+      "alignment": "lawful",
+      "title": "Acolyte",
+      "xp": 0,
+      "xp_next_level": 1500,
+      "scores": {
+        "str": 11,
+        "int": 11,
+        "wis": 13,
+        "dex": 11,
+        "con": 11,
+        "cha": 11
+      },
+      "effective_strength": 11,
+      "melee_modifier": 0,
+      "missile_modifier": 0,
+      "initiative_modifier": 0,
+      "hit_point_modifier": 0,
+      "magic_save_modifier": 1,
+      "npc_reaction_modifier": 0,
+      "open_doors_chance": 2,
+      "thac0": 19,
+      "attack_bonus": 0,
+      "armour_class": 9,
+      "armour_class_ascending": 10,
+      "saves": {
+        "death": 11,
+        "wands": 12,
+        "paralysis": 14,
+        "breath": 16,
+        "spells": 15
+      },
+      "movement_rate_feet": 120,
+      "encumbrance": {
+        "mode": "basic",
+        "carried_coins": 0,
+        "max_load_coins": 1600,
+        "movement_bands": [],
+        "carrying_treasure": false,
+        "treasure_room_coins": 1600
+      },
+      "languages": [
+        "alignment_lawful",
+        "common"
+      ],
+      "spell_book": [],
+      "spell_slots": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "preparable_spells": [],
+      "learnable_spells": [],
+      "missile_counts": {},
+      "reversed_missile_counts": {},
+      "mode_missile_counts": {},
+      "reversed_mode_missile_counts": {},
+      "reverses_at": "cast",
+      "can_prepare_now": false,
+      "needs_sleep_to_prepare": true,
+      "thief_skills": {}
+    },
+    {
+      "id": "character-0004",
+      "name": "Elara",
+      "class_id": "magic_user",
+      "class_name": "Magic-User",
+      "level": 1,
+      "current_hp": 6,
+      "max_hp": 6,
+      "conditions": [],
+      "inventory": {
+        "items": [],
+        "purse": {
+          "pp": 0,
+          "gp": 0,
+          "ep": 0,
+          "sp": 0,
+          "cp": 0
+        },
+        "valuables": [],
+        "worn_armour": null,
+        "shield": null,
+        "wielded": [],
+        "rings": []
+      },
+      "memorized_spells": [],
+      "encounter_rate_feet": 40,
+      "race": "human",
+      "alignment": "lawful",
+      "title": "Medium",
+      "xp": 0,
+      "xp_next_level": 2500,
+      "scores": {
+        "str": 11,
+        "int": 11,
+        "wis": 11,
+        "dex": 11,
+        "con": 11,
+        "cha": 11
+      },
+      "effective_strength": 11,
+      "melee_modifier": 0,
+      "missile_modifier": 0,
+      "initiative_modifier": 0,
+      "hit_point_modifier": 0,
+      "magic_save_modifier": 0,
+      "npc_reaction_modifier": 0,
+      "open_doors_chance": 2,
+      "thac0": 19,
+      "attack_bonus": 0,
+      "armour_class": 9,
+      "armour_class_ascending": 10,
+      "saves": {
+        "death": 13,
+        "wands": 14,
+        "paralysis": 13,
+        "breath": 16,
+        "spells": 15
+      },
+      "movement_rate_feet": 120,
+      "encumbrance": {
+        "mode": "basic",
+        "carried_coins": 0,
+        "max_load_coins": 1600,
+        "movement_bands": [],
+        "carrying_treasure": false,
+        "treasure_room_coins": 1600
+      },
+      "languages": [
+        "alignment_lawful",
+        "common"
+      ],
+      "spell_book": [
+        "sleep"
+      ],
+      "spell_slots": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "preparable_spells": [
+        "sleep"
+      ],
+      "learnable_spells": [],
+      "missile_counts": {},
+      "reversed_missile_counts": {},
+      "mode_missile_counts": {},
+      "reversed_mode_missile_counts": {},
+      "reverses_at": "memorize",
+      "can_prepare_now": false,
+      "needs_sleep_to_prepare": true,
+      "thief_skills": {}
+    }
+  ],
+  "party_columns": null,
+  "party_columns_rejections": {
+    "none": [
+      {
+        "code": "session.command.wrong_mode",
+        "params": {
+          "command": "set_party_columns",
+          "mode": "encounter"
+        }
+      }
+    ],
+    "1": [
+      {
+        "code": "session.command.wrong_mode",
+        "params": {
+          "command": "set_party_columns",
+          "mode": "encounter"
+        }
+      }
+    ],
+    "2": [
+      {
+        "code": "session.command.wrong_mode",
+        "params": {
+          "command": "set_party_columns",
+          "mode": "encounter"
+        }
+      }
+    ],
+    "3": [
+      {
+        "code": "session.command.wrong_mode",
+        "params": {
+          "command": "set_party_columns",
+          "mode": "encounter"
+        }
+      }
+    ],
+    "4": [
+      {
+        "code": "session.command.wrong_mode",
+        "params": {
+          "command": "set_party_columns",
+          "mode": "encounter"
+        }
+      }
+    ]
+  },
+  "rank_width": 2,
+  "location": {
+    "kind": "dungeon",
+    "dungeon_id": "delve",
+    "level_number": 1,
+    "position": [
+      0,
+      0
+    ],
+    "facing": "north"
+  },
+  "clock_rounds": 60,
+  "hour": 8,
+  "daytime": true,
+  "mode": "encounter",
+  "explored": [
+    {
+      "dungeon_id": "delve",
+      "level_number": 1,
+      "name": "",
+      "description": "",
+      "cells": [
+        [
+          0,
+          0
+        ]
+      ],
+      "edges": {
+        "0,0:north": {
+          "kind": "wall",
+          "door_open": null,
+          "door_wedged": null,
+          "door_held": null,
+          "door_wizard_locked": null,
+          "trap_state": null,
+          "listen_rejections": {},
+          "pick_lock_rejections": {}
+        },
+        "1,0:west": {
+          "kind": "open",
+          "door_open": null,
+          "door_wedged": null,
+          "door_held": null,
+          "door_wizard_locked": null,
+          "trap_state": null,
+          "listen_rejections": {},
+          "pick_lock_rejections": {}
+        },
+        "0,1:north": {
+          "kind": "wall",
+          "door_open": null,
+          "door_wedged": null,
+          "door_held": null,
+          "door_wizard_locked": null,
+          "trap_state": null,
+          "listen_rejections": {},
+          "pick_lock_rejections": {}
+        },
+        "0,0:west": {
+          "kind": "wall",
+          "door_open": null,
+          "door_wedged": null,
+          "door_held": null,
+          "door_wizard_locked": null,
+          "trap_state": null,
+          "listen_rejections": {},
+          "pick_lock_rejections": {}
+        }
+      },
+      "areas": [],
+      "features": [],
+      "transitions": [],
+      "entrance": [
+        0,
+        0
+      ],
+      "light": "dark"
+    }
+  ],
+  "dungeons": [
+    {
+      "id": "delve",
+      "name": "The Delve",
+      "description": ""
+    }
+  ],
+  "can_travel_to_town": false,
+  "door_targets": [],
+  "features_here": [],
+  "search_rejections": {},
+  "piles": {},
+  "emptied_caches": [],
+  "effects": [],
+  "spell_names": {
+    "sleep": "Sleep"
+  },
+  "reversed_spell_names": {},
+  "spell_levels": {
+    "sleep": 1
+  },
+  "spell_ranges": {
+    "sleep": {
+      "kind": "feet",
+      "feet": 240,
+      "per_level_feet": null
+    }
+  },
+  "reversed_spell_ranges": {},
+  "spell_range_texts": {
+    "sleep": "240’"
+  },
+  "reversed_spell_range_texts": {},
+  "spell_modes": {
+    "sleep": [
+      {
+        "key": "single_4_plus",
+        "display_name": "Put a creature with 4+1 Hit Dice to sleep",
+        "manual": false,
+        "manual_target": null,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": false,
+        "accepts_doors": false,
+        "target_group": "none"
+      },
+      {
+        "key": "hd_budget",
+        "display_name": "Put creatures of 4 Hit Dice or lower to sleep",
+        "manual": false,
+        "manual_target": null,
+        "targeting": "hd_budget",
+        "min_targets": 1,
+        "max_targets": null,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": false,
+        "accepts_doors": false,
+        "target_group": "optional"
+      }
+    ]
+  },
+  "reversed_spell_modes": {},
+  "item_names": {
+    "short_bow": "short bow",
+    "arrows": "arrow",
+    "shield": "shield",
+    "sword": "sword"
+  },
+  "item_names_plural": {
+    "short_bow": "short bows",
+    "arrows": "arrows",
+    "shield": "shields",
+    "sword": "swords"
+  },
+  "valuable_names": {},
+  "valuable_phrases": {},
+  "fatigued": false,
+  "exhausted": false,
+  "deprivation": {},
+  "journal": [],
+  "quests": [],
+  "encounter": {
+    "groups": [
+      {
+        "id": "group-0001",
+        "label": "goblin",
+        "label_plural": "goblins",
+        "family_id": "goblin",
+        "categories": [
+          "person"
+        ],
+        "intro": "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground.",
+        "count": 2,
+        "distance_feet": 60,
+        "visible_conditions": [],
+        "condition_counts": {},
+        "fled": false,
+        "fleeing": false,
+        "pursuing": false,
+        "member_distance_feet": {},
+        "front_rank": [],
+        "lit": null,
+        "seen_by": [],
+        "members": [
+          {
+            "id": "monster-0001",
+            "status": "alive",
+            "helpless": false
+          },
+          {
+            "id": "monster-0002",
+            "status": "alive",
+            "helpless": false
+          }
+        ]
+      }
+    ],
+    "stance": "indifferent",
+    "in_battle": false,
+    "battle_round": null,
+    "pursuit_gap_feet": null,
+    "declarers": [
+      "character-0001",
+      "character-0002",
+      "character-0003",
+      "character-0004"
+    ],
+    "front_rank": [
+      "character-0001",
+      "character-0002"
+    ],
+    "immobile": [],
+    "reloading": [],
+    "can_hide": [],
+    "hiding": [],
+    "can_back_stab": [],
+    "ranks": [
+      [
+        "character-0001",
+        "character-0002"
+      ],
+      [
+        "character-0003",
+        "character-0004"
+      ]
+    ],
+    "advance_feet": {},
+    "formation_width": 2,
+    "party_free_round": false,
+    "evade_rejections": {
+      "none": [],
+      "treasure": [
+        {
+          "code": "encounter.evade.nothing_to_drop",
+          "params": {
+            "drop": "treasure"
+          }
+        }
+      ],
+      "food": [
+        {
+          "code": "encounter.evade.nothing_to_drop",
+          "params": {
+            "drop": "food"
+          }
+        }
+      ]
+    },
+    "turn_undead_rejections": {
+      "character-0001": [
+        {
+          "code": "magic.turning.not_a_turner",
+          "params": {
+            "class": "fighter"
+          }
+        }
+      ],
+      "character-0002": [
+        {
+          "code": "magic.turning.not_a_turner",
+          "params": {
+            "class": "thief"
+          }
+        }
+      ],
+      "character-0003": [],
+      "character-0004": [
+        {
+          "code": "magic.turning.not_a_turner",
+          "params": {
+            "class": "magic_user"
+          }
+        }
+      ]
+    },
+    "ready_items": {
+      "character-0001": [
+        {
+          "item_id": "short_bow",
+          "rejections": [],
+          "puts_away": [
+            "shield"
+          ]
+        }
+      ],
+      "character-0002": [],
+      "character-0003": [],
+      "character-0004": []
+    },
+    "engage_rejections": [],
+    "tactical": null
+  },
+  "supplies": {
+    "light_burning_rounds": 0,
+    "light_permanent": false,
+    "light_reserve_rounds": 0,
+    "light_reserve_usable": false,
+    "torches": 0,
+    "oil_flasks": 0,
+    "lanterns": 0,
+    "rations": 0,
+    "rations_standard": 0,
+    "rations_iron": 0,
+    "food_days": 0,
+    "food_days_shared": 0,
+    "food_short_first_ids": [
+      "character-0001",
+      "character-0002",
+      "character-0003",
+      "character-0004"
+    ],
+    "waterskins": 0,
+    "water_short_ids": [
+      "character-0001",
+      "character-0002",
+      "character-0003",
+      "character-0004"
+    ]
+  },
+  "take_items_rejections": {
+    "character-0001": {
+      "character-0002": [
+        {
+          "code": "exploration.take.source_able",
+          "params": {
+            "character": "character-0001"
+          }
+        }
+      ],
+      "character-0003": [
+        {
+          "code": "exploration.take.source_able",
+          "params": {
+            "character": "character-0001"
+          }
+        }
+      ],
+      "character-0004": [
+        {
+          "code": "exploration.take.source_able",
+          "params": {
+            "character": "character-0001"
+          }
+        }
+      ]
+    },
+    "character-0002": {
+      "character-0001": [
+        {
+          "code": "exploration.take.source_able",
+          "params": {
+            "character": "character-0002"
+          }
+        }
+      ],
+      "character-0003": [
+        {
+          "code": "exploration.take.source_able",
+          "params": {
+            "character": "character-0002"
+          }
+        }
+      ],
+      "character-0004": [
+        {
+          "code": "exploration.take.source_able",
+          "params": {
+            "character": "character-0002"
+          }
+        }
+      ]
+    },
+    "character-0003": {
+      "character-0001": [
+        {
+          "code": "exploration.take.source_able",
+          "params": {
+            "character": "character-0003"
+          }
+        }
+      ],
+      "character-0002": [
+        {
+          "code": "exploration.take.source_able",
+          "params": {
+            "character": "character-0003"
+          }
+        }
+      ],
+      "character-0004": [
+        {
+          "code": "exploration.take.source_able",
+          "params": {
+            "character": "character-0003"
+          }
+        }
+      ]
+    },
+    "character-0004": {
+      "character-0001": [
+        {
+          "code": "exploration.take.source_able",
+          "params": {
+            "character": "character-0004"
+          }
+        }
+      ],
+      "character-0002": [
+        {
+          "code": "exploration.take.source_able",
+          "params": {
+            "character": "character-0004"
+          }
+        }
+      ],
+      "character-0003": [
+        {
+          "code": "exploration.take.source_able",
+          "params": {
+            "character": "character-0004"
+          }
+        }
+      ]
+    }
+  },
+  "wake_member_rejections": {
+    "character-0001": {
+      "character-0002": [
+        {
+          "code": "exploration.wake.not_asleep",
+          "params": {
+            "character": "character-0001"
+          }
+        }
+      ],
+      "character-0003": [
+        {
+          "code": "exploration.wake.not_asleep",
+          "params": {
+            "character": "character-0001"
+          }
+        }
+      ],
+      "character-0004": [
+        {
+          "code": "exploration.wake.not_asleep",
+          "params": {
+            "character": "character-0001"
+          }
+        }
+      ]
+    },
+    "character-0002": {
+      "character-0001": [
+        {
+          "code": "exploration.wake.not_asleep",
+          "params": {
+            "character": "character-0002"
+          }
+        }
+      ],
+      "character-0003": [
+        {
+          "code": "exploration.wake.not_asleep",
+          "params": {
+            "character": "character-0002"
+          }
+        }
+      ],
+      "character-0004": [
+        {
+          "code": "exploration.wake.not_asleep",
+          "params": {
+            "character": "character-0002"
+          }
+        }
+      ]
+    },
+    "character-0003": {
+      "character-0001": [
+        {
+          "code": "exploration.wake.not_asleep",
+          "params": {
+            "character": "character-0003"
+          }
+        }
+      ],
+      "character-0002": [
+        {
+          "code": "exploration.wake.not_asleep",
+          "params": {
+            "character": "character-0003"
+          }
+        }
+      ],
+      "character-0004": [
+        {
+          "code": "exploration.wake.not_asleep",
+          "params": {
+            "character": "character-0003"
+          }
+        }
+      ]
+    },
+    "character-0004": {
+      "character-0001": [
+        {
+          "code": "exploration.wake.not_asleep",
+          "params": {
+            "character": "character-0004"
+          }
+        }
+      ],
+      "character-0002": [
+        {
+          "code": "exploration.wake.not_asleep",
+          "params": {
+            "character": "character-0004"
+          }
+        }
+      ],
+      "character-0003": [
+        {
+          "code": "exploration.wake.not_asleep",
+          "params": {
+            "character": "character-0004"
+          }
+        }
+      ]
+    }
+  }
+}

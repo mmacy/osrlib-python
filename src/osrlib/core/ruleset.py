@@ -378,3 +378,34 @@ class Ruleset(_Model):
     Ignored when `individual_initiative` is `True`, where each combatant acts in rolled initiative order. See
     [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/).
     """
+
+    readying_takes_action: bool = True
+    """Make readying a weapon or a shield in a fight take the member's action for the round. An adaptation, on by
+    default.
+
+    The SRD has no rule for changing weapons in a fight, so osrlib supplies one, and tables rule it both ways. With
+    the flag on, a member readies a carried weapon, piece of gear with a combat use, or shield as their action: a
+    [`ReadyItem`][osrlib.crawl.commands.ReadyItem] in an encounter, which takes the round, a `ready_item`
+    [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] in an abstract battle, and a `ready_item`
+    [`TacticalAction`][osrlib.crawl.commands.TacticalAction] on a grid. The session refuses a `ReadyItem` in a battle
+    with `session.command.wrong_mode`.
+
+    Turn it off and readying is free: `ReadyItem` is also legal in a battle and takes no time anywhere. To ready for
+    free, send `ReadyItem` in any of the three modes:
+
+    - In an encounter, the readying passes no round, during a pursuit too.
+    - In an abstract battle, a member in
+      [`EncounterView.declarers`][osrlib.crawl.views.EncounterView.declarers] readies between rounds, and then
+      declares any action for the round, such as an attack with the weapon just readied.
+    - In a tactical battle, a member in [`TacticalView.acting`][osrlib.crawl.views.TacticalView.acting] readies
+      during their own turn, before their action, and keeps both their action and their movement. Once they've taken
+      their action, or ended their turn, they can't ready again until their next turn.
+
+    The `ready_item` declaration and tactical action stay legal with the flag off, and each still takes the member's
+    action. A confused member can't ready for free in a battle, because the readying would come before the round's
+    confusion roll. Either way, a readying draws no dice. A player client reads the flag from
+    [`EncounterView.readying_takes_action`][osrlib.crawl.views.EncounterView.readying_takes_action], and
+    [`EncounterView.ready_items`][osrlib.crawl.views.EncounterView.ready_items] lists each member's choices for the
+    way a readying is sent now. See
+    [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/).
+    """

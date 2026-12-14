@@ -1652,9 +1652,12 @@ class ReadyItemOption(_Model):
     You get these from [`EncounterView.ready_items`][osrlib.crawl.views.EncounterView.ready_items], one for each
     weapon, piece of gear with a combat use, and shield in a member's pack. Read `rejections` to offer the readying or
     to show why it's refused, and `puts_away` to warn the player before they choose, such as "Readying the short bow
-    puts the shield away." To ready the item, send `item_id` as
-    [`ReadyItem.item_id`][osrlib.crawl.commands.ReadyItem.item_id] in an encounter or as the `item_id` of a
-    `ready_item` [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] in a battle.
+    puts the shield away." To ready the item, send `item_id` the way
+    [`EncounterView.readying_takes_action`][osrlib.crawl.views.EncounterView.readying_takes_action] says. When it's
+    `True`, send it as [`ReadyItem.item_id`][osrlib.crawl.commands.ReadyItem.item_id] in an encounter or as the
+    `item_id` of a `ready_item` [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] in a battle. When it's
+    `False`, readying is free, and you send `item_id` as `ReadyItem.item_id` in an encounter, an abstract battle, or a
+    tactical battle.
 
     The model is frozen.
 
@@ -1985,19 +1988,28 @@ class EncounterView(_Model):
     is what the session would give the readying now, empty when it accepts it, and its `puts_away` names the items the
     readying would put back in the pack first. Every answer comes from the check the session runs, so the map and the
     session can't disagree. A member with nothing to ready has an empty tuple. The entries are for the way a readying
-    is sent in the current mode:
+    is sent now, which `readying_takes_action` chooses:
 
     - In the `encounter` mode, a [`ReadyItem`][osrlib.crawl.commands.ReadyItem] command, which is legal there
       whether or not a pursuit is running. Every member has an entry, the dead included.
-    - In a battle, a `ready_item` [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration]. Each member in
-      `declarers` has an entry, and nobody else, because a round that has a declaration from any other member is
-      refused with `battle.declaration.roster_mismatch`. Each value is what the round lists for that declaration, and
-      every rejection has the member's id as its `character` param.
+    - In a battle while `readying_takes_action` is `True`, a `ready_item`
+      [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration]. Each member in `declarers` has an entry, and
+      nobody else, because a round that has a declaration from any other member is refused with
+      `battle.declaration.roster_mismatch`. Each value is what the round lists for that declaration, and every
+      rejection has the member's id as its `character` param.
+    - In a battle while `readying_takes_action` is `False`, a `ReadyItem` command sent between rounds. Each member in
+      `declarers` has an entry, and nobody else. Each value is what the declaration would get, except for a confused
+      member, whose command is refused with `session.command.member_confused`.
+    - In a tactical battle while `readying_takes_action` is `False`, a `ReadyItem` command. Each member in
+      [`TacticalView.acting`][osrlib.crawl.views.TacticalView.acting] has an entry, and nobody else, because the
+      session refuses the command from any other member with a `tactical.round`, `tactical.actor`, or `tactical.turn`
+      code.
 
     The codes you'll meet are these:
 
     - `session.command.member_incapacitated`, `session.command.member_confused`, and `session.command.member_afraid`,
       in the `encounter` mode, for a member who can't be told to act.
+    - `session.command.member_confused`, in a battle while `readying_takes_action` is `False`, for a confused member.
     - `battle.declaration.member_afraid`, in a battle, for a member who is afraid and fleeing.
     - `items.equip.not_equippable` and `items.ready.not_weapon_or_shield`, never for an item listed here, which is
       always a weapon, gear with a combat use, or a shield.
@@ -2006,11 +2018,24 @@ class EncounterView(_Model):
       mundane item underneath, so the answer reveals nothing the view masks.
     - `items.curse.stuck`, for a readying that has to put away an item whose curse has been revealed.
 
-    The map is empty in every other mode, such as once play has ended. In a tactical battle it's empty too, because a
-    readying there is a [`TacticalAction`][osrlib.crawl.commands.TacticalAction], and
+    The map is empty in every other mode, such as once play has ended. In a tactical battle while
+    `readying_takes_action` is `True` it's empty too, because a readying there is a
+    [`TacticalAction`][osrlib.crawl.commands.TacticalAction], and
     [`TacticalTurnPreview.magic`][osrlib.crawl.tactical.TacticalTurnPreview.magic] lists one `"ready_item"` option
-    for each item, with the same `puts_away`. An `EncounterView` that osrlib 2.30.0 built, such as one in a stored
-    feed entry, has no `ready_items`, and it validates with the map empty."""
+    for each item, with the same `puts_away`. That preview lists the options under either setting, because the action
+    stays legal. An `EncounterView` that osrlib 2.30.0 built, such as one in a stored feed entry, has no
+    `ready_items`, and it validates with the map empty."""
+    readying_takes_action: bool = True
+    """Whether readying a weapon or a shield takes the member's action for the round, as the session's
+    [`Ruleset.readying_takes_action`][osrlib.core.ruleset.Ruleset.readying_takes_action] sets it. It's a table rule,
+    so the players see it.
+
+    Read it to choose how to send a readying. When it's `True`, send a [`ReadyItem`][osrlib.crawl.commands.ReadyItem]
+    in an encounter, a `ready_item` [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] in an abstract
+    battle, and a `ready_item` [`TacticalAction`][osrlib.crawl.commands.TacticalAction] in a tactical battle. When
+    it's `False`, readying is free: send a `ReadyItem` in an encounter, an abstract battle, or a tactical battle, and
+    it takes no time. `ready_items` lists the choices for the form you send. An `EncounterView` that osrlib 2.31.0
+    built has no `readying_takes_action`, and it validates with the field `True`, the rule that version played."""
     engage_rejections: tuple[Rejection, ...] = ()
     """Why the session would refuse an [`EngageBattle`][osrlib.crawl.commands.EngageBattle] now, from the check the
     command makes. An empty tuple means that the session accepts it.
@@ -4728,6 +4753,7 @@ def _encounter_view(session) -> EncounterView | None:
     from osrlib.crawl._tactical_battle import _group_distance as _tactical_group_distance
     from osrlib.crawl._tactical_battle import _group_sight as _tactical_group_sight
     from osrlib.crawl._tactical_battle import _seen_monsters as _tactical_seen_monsters
+    from osrlib.crawl._tactical_turns import _acting_members
     from osrlib.crawl.battle import (
         _able_declarers,
         _back_stabbers,
@@ -4862,10 +4888,19 @@ def _encounter_view(session) -> EncounterView | None:
             for member in declarers
         }
     readyings: dict[str, tuple[ReadyItemOption, ...]] = {}
-    if session.mode in ReadyItem.allowed_modes:
+    if session.mode in ReadyItem._modes_under(session.ruleset):
+        # The map judges the command for each member who can send it now: every member in an encounter, each declarer
+        # between an abstract battle's rounds, and each member who may act on a grid.
+        if session.mode is SessionMode.BATTLE:
+            senders = list(declarers)
+        elif session.mode is SessionMode.TACTICAL:
+            acting = _acting_members(session, battle.grid) if battle is not None and battle.grid is not None else ()
+            senders = [member for member in session.party.members if member.id in acting]
+        else:
+            senders = list(session.party.members)
         readyings = {
             member.id: tuple(_ready_item_option(session, member, item_id) for item_id in _readyable_ids(member))
-            for member in session.party.members
+            for member in senders
         }
     elif battle is not None and session.mode is SessionMode.BATTLE:
         readyings = {
@@ -4919,6 +4954,7 @@ def _encounter_view(session) -> EncounterView | None:
         ),
         turn_undead_rejections=turnings,
         ready_items=readyings,
+        readying_takes_action=session.ruleset.readying_takes_action,
         engage_rejections=(tuple(_engage_rejections(session)) if session.mode in EngageBattle.allowed_modes else ()),
         tactical=_tactical_view(session),
     )

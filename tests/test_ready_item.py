@@ -21,6 +21,7 @@ from crawl_fixtures import build_party
 from osrlib.core.effects import Condition, grant_condition, kill
 from osrlib.core.events import DeclarationFizzledEvent, Visibility
 from osrlib.core.items import ItemInstance, MagicItemInstance, equip, validate_equip
+from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import ReactionResult
 from osrlib.crawl import _readying
 from osrlib.crawl import battle as battle_module
@@ -66,6 +67,9 @@ FIGHTER, THIEF, CLERIC, MAGIC_USER = "character-0001", "character-0002", "charac
 """The stock party's ids, in marching order: Brakk the fighter, Sable the thief, Wynn the cleric, Elara the
 magic-user."""
 
+DEFAULT_RULES = Ruleset()
+"""The ruleset of a session the helpers build unless a test passes another."""
+
 
 def corridor() -> Adventure:
     """One level of a dungeon `delve`: a 10' corridor 210' long, with the entrance at its west end."""
@@ -83,12 +87,14 @@ def grant(game: GameSession, member_id: str, item_id: str, quantity: int = 1) ->
     return acquired.item_ids[0]
 
 
-def exploring(*, pack=(), worn=(), member_id: str = FIGHTER) -> tuple[GameSession, dict[str, str]]:
-    """The stock party in the dungeon, with `worn` granted and equipped and `pack` granted to one member.
+def exploring(
+    *, pack=(), worn=(), member_id: str = FIGHTER, ruleset: Ruleset = DEFAULT_RULES
+) -> tuple[GameSession, dict[str, str]]:
+    """The stock party in the dungeon under `ruleset`, with `worn` granted and equipped and `pack` granted to a member.
 
     Returns the session and the id each catalog id was granted as.
     """
-    game = GameSession.new(build_party(), corridor(), seed=5)
+    game = GameSession.new(build_party(), corridor(), seed=5, ruleset=ruleset)
     ids: dict[str, str] = {}
     for item_id in (*worn, *pack):
         ids[item_id] = grant(game, member_id, item_id)
@@ -108,15 +114,21 @@ def meet(game: GameSession, *, monster="goblin", stance=ReactionResult.INDIFFERE
     assert game.mode is SessionMode.ENCOUNTER
 
 
-def encounter(*, pack=(), worn=(), member_id: str = FIGHTER, **kwargs) -> tuple[GameSession, dict[str, str]]:
-    game, ids = exploring(pack=pack, worn=worn, member_id=member_id)
+def encounter(
+    *, pack=(), worn=(), member_id: str = FIGHTER, ruleset: Ruleset = DEFAULT_RULES, **kwargs
+) -> tuple[GameSession, dict[str, str]]:
+    game, ids = exploring(pack=pack, worn=worn, member_id=member_id, ruleset=ruleset)
     meet(game, **kwargs)
     return game, ids
 
 
-def battle(*, pack=(), worn=(), member_id: str = FIGHTER, distance=60) -> tuple[GameSession, dict[str, str]]:
+def battle(
+    *, pack=(), worn=(), member_id: str = FIGHTER, distance=60, ruleset: Ruleset = DEFAULT_RULES
+) -> tuple[GameSession, dict[str, str]]:
     """A battle with two goblins `distance` feet away, in which the goblins hold for the first round."""
-    game, ids = encounter(pack=pack, worn=worn, member_id=member_id, stance=ReactionResult.HOSTILE, distance=distance)
+    game, ids = encounter(
+        pack=pack, worn=worn, member_id=member_id, stance=ReactionResult.HOSTILE, distance=distance, ruleset=ruleset
+    )
     assert game.execute(EngageBattle()).accepted
     assert game.mode is SessionMode.BATTLE
     game.battle.monsters_hold_rounds = 1
@@ -997,9 +1009,19 @@ PACK = {
 """Readyable items a member can carry in the pack."""
 
 
+PATHS = {
+    "encounter": ("encounter", Ruleset()),
+    "free_encounter": ("encounter", Ruleset(readying_takes_action=False)),
+    "free_battle": ("battle", Ruleset(readying_takes_action=False)),
+}
+"""The ways a `ReadyItem` command readies, by name: the mode it's sent in and the ruleset."""
+
+
 @cache
-def _quiet_encounter() -> str:
-    game, _ = encounter()
+def _quiet_session(path: str) -> str:
+    """A save of the stock party in an encounter or, between rounds, in a battle, under the path's ruleset."""
+    mode, ruleset = PATHS[path]
+    game, _ = encounter(ruleset=ruleset) if mode == "encounter" else battle(ruleset=ruleset)
     return json.dumps(save_game(game))
 
 
@@ -1012,19 +1034,21 @@ def _equipped_ids(member) -> list[str]:
 
 @settings(max_examples=150, deadline=None)
 @given(
+    path=st.sampled_from(sorted(PATHS)),
     member_id=st.sampled_from([FIGHTER, THIEF, CLERIC, MAGIC_USER]),
     shield=st.sampled_from(sorted(SHIELDS)),
     wielded=st.lists(st.sampled_from(WIELDED), max_size=3, unique=True),
     pack=st.lists(st.sampled_from(sorted(PACK)), min_size=1, max_size=4, unique=True),
 )
-def test_what_leaves_the_equipped_slots_is_what_the_event_and_the_option_name(member_id, shield, wielded, pack):
+def test_what_leaves_the_equipped_slots_is_what_the_event_and_the_option_name(path, member_id, shield, wielded, pack):
     """For every accepted readying over a spread of inventories, the items that left the member's wielded items and
     shield slot are the event's `put_away_ids` and the view option's `puts_away`, in that order of going.
 
-    The inventories are built directly, so they include a shield worn beside a two-handed weapon, which no command
-    reaches.
+    The command readies in an encounter that takes the round, in an encounter where readying is free, and between the
+    rounds of an abstract battle where readying is free. The inventories are built directly, so they include a shield
+    worn beside a two-handed weapon, which no command reaches.
     """
-    game = load_game(json.loads(_quiet_encounter()))
+    game = load_game(json.loads(_quiet_session(path)))
     inventory = game.member(member_id).inventory
     inventory.shield = None if SHIELDS[shield] is None else SHIELDS[shield]()
     inventory.wielded = [ItemInstance(template=load_equipment().get(item_id)) for item_id in wielded]
