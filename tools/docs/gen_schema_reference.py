@@ -40,11 +40,11 @@ def _summary_line(cls: type) -> str:
 def _modes(cls: type[Command]) -> str:
     """The class's `allowed_modes`, with a note when a ruleset option adds modes to them.
 
-    A class that overrides `Command._modes_under` is legal in more modes under some rulesets, and its description
+    A class that overrides `Command.allowed_modes_under` is legal in more modes under some rulesets, and its description
     says which, so the note points there.
     """
     modes = ", ".join(f"`{mode.value}`" for mode in sorted(cls.allowed_modes))
-    if cls._modes_under.__func__ is Command._modes_under.__func__:  # type: ignore[attr-defined]
+    if cls.allowed_modes_under.__func__ is Command.allowed_modes_under.__func__:
         return modes
     return f"{modes} (a ruleset option adds modes: see {_crossref(cls)})"
 

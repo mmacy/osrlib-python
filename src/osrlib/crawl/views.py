@@ -4888,7 +4888,7 @@ def _encounter_view(session) -> EncounterView | None:
             for member in declarers
         }
     readyings: dict[str, tuple[ReadyItemOption, ...]] = {}
-    if session.mode in ReadyItem._modes_under(session.ruleset):
+    if session.mode in ReadyItem.allowed_modes_under(session.ruleset):
         # The map judges the command for each member who can send it now: every member in an encounter, each declarer
         # between an abstract battle's rounds, and each member who may act on a grid.
         if session.mode is SessionMode.BATTLE:

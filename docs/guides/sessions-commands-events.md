@@ -53,12 +53,14 @@ Lookup failures inside referee commands (for example, `GrantItem` with a stale `
 
 ## Session modes and allowed commands
 
-[`SessionMode`][osrlib.crawl.commands.SessionMode] defines the game phases: `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, and `victory`. The session is in `battle` during an abstract battle, the default, and in `tactical` during a battle when the ruleset's [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`. Every [`Command`][osrlib.crawl.commands.Command] subclass declares the modes in which it is legal on its `allowed_modes` class attribute, which you can inspect directly:
+[`SessionMode`][osrlib.crawl.commands.SessionMode] defines the game phases: `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, and `victory`. The session is in `battle` during an abstract battle, the default, and in `tactical` during a battle when the ruleset's [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`. Every [`Command`][osrlib.crawl.commands.Command] subclass declares the modes in which it is legal under every ruleset on its `allowed_modes` class attribute, which you can inspect directly:
 
 ```{.python .no-run}
 # Each command declares its legal modes as data - MoveParty works only while exploring.
 assert MoveParty.allowed_modes == frozenset({SessionMode.EXPLORING})
 ```
+
+To list the commands the session accepts now, call [`allowed_modes_under`][osrlib.crawl.commands.Command.allowed_modes_under] with the session's ruleset. The session refuses a command with `session.command.wrong_mode` exactly when `session.mode in type(command).allowed_modes_under(session.ruleset)` is false. The result is `allowed_modes` for every command except `ReadyItem` under a ruleset that makes readying free.
 
 Play commands follow the party's current phase:
 

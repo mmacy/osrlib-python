@@ -22,15 +22,13 @@ into a command. It returns `None` for a `command_type` it doesn't recognize.
 Which commands the session accepts depends on where the party is. A
 [`SessionMode`][osrlib.crawl.commands.SessionMode] is one of these states: `town`, `exploring`,
 `encounter`, `battle`, and `tactical` while play goes on, and `game_over` or `victory` once the session
-has ended. Each command class lists the modes it's legal in as its `allowed_modes` class
-attribute. The session refuses a command sent in any other mode with
-`session.command.wrong_mode`, before it runs any other check. One command is legal in more modes
-under some rulesets: with [`Ruleset.readying_takes_action`][osrlib.core.ruleset.Ruleset.readying_takes_action]
-off, [`ReadyItem`][osrlib.crawl.commands.ReadyItem] is also legal in `battle` and `tactical`. A player
-client reads that from
-[`EncounterView.readying_takes_action`][osrlib.crawl.views.EncounterView.readying_takes_action], and
-[`EncounterView.ready_items`][osrlib.crawl.views.EncounterView.ready_items] lists the readyings the
-session accepts then.
+has ended. Each command class lists the modes it's legal in under every ruleset as its `allowed_modes`
+class attribute. The session refuses a command sent in any other mode with
+`session.command.wrong_mode`, before it runs any other check. One command is legal in more modes under
+some rulesets, so to find out whether the session accepts a command in the current mode, call
+[`Command.allowed_modes_under`][osrlib.crawl.commands.Command.allowed_modes_under] with the session's
+ruleset. With [`Ruleset.readying_takes_action`][osrlib.core.ruleset.Ruleset.readying_takes_action] off,
+[`ReadyItem`][osrlib.crawl.commands.ReadyItem] is also legal in `battle` and `tactical`.
 
 There are two kinds of command. A play command is an action the players choose, like moving
 the party or attacking. A referee command is an action the game's referee takes, like granting
@@ -341,16 +339,10 @@ class SessionMode(_StrEnum):
     """Where the party is in play, which determines the commands the session accepts.
 
     Read the current mode from
-    [`GameSession.mode`][osrlib.crawl.session.GameSession.mode], and compare it with a
-    command class's `allowed_modes` to find out whether the session accepts that command now.
-    The session refuses a command sent in a mode outside its `allowed_modes` with
-    `session.command.wrong_mode`. One command is legal in more modes under some rulesets: with
-    [`Ruleset.readying_takes_action`][osrlib.core.ruleset.Ruleset.readying_takes_action] off,
-    [`ReadyItem`][osrlib.crawl.commands.ReadyItem] is also legal in `battle` and `tactical`. A
-    player client reads that from
-    [`EncounterView.readying_takes_action`][osrlib.crawl.views.EncounterView.readying_takes_action],
-    and [`EncounterView.ready_items`][osrlib.crawl.views.EncounterView.ready_items] lists the
-    readyings the session accepts then.
+    [`GameSession.mode`][osrlib.crawl.session.GameSession.mode], and check it against
+    [`Command.allowed_modes_under`][osrlib.crawl.commands.Command.allowed_modes_under] with the session's
+    ruleset to find out whether the session accepts a command now. The session refuses a command sent in a
+    mode outside that set with `session.command.wrong_mode`.
 
     The values are lowercase strings, and saves contain them, so a value never changes
     within one `schema_version`. `town`, `exploring`, `encounter`, `battle`, and `tactical` are the
@@ -534,19 +526,44 @@ class Command(_Model):
     its modes.
 
     A command's `allowed_modes` are the modes the session accepts it in under every ruleset. One
-    command is legal in more modes under some rulesets: with
-    [`Ruleset.readying_takes_action`][osrlib.core.ruleset.Ruleset.readying_takes_action] off,
-    [`ReadyItem`][osrlib.crawl.commands.ReadyItem] is also legal in `battle` and `tactical`. A player
-    client reads that from
-    [`EncounterView.readying_takes_action`][osrlib.crawl.views.EncounterView.readying_takes_action], and
-    [`EncounterView.ready_items`][osrlib.crawl.views.EncounterView.ready_items] lists the readyings the
-    session accepts then."""
+    command is legal in more modes under some rulesets, so to offer only the commands the session accepts
+    now, call [`allowed_modes_under`][osrlib.crawl.commands.Command.allowed_modes_under] with the session's
+    ruleset instead."""
 
     @classmethod
-    def _modes_under(cls, ruleset: Ruleset) -> frozenset[SessionMode]:
-        """The modes the session accepts this command in under `ruleset`.
+    def allowed_modes_under(cls, ruleset: Ruleset) -> frozenset[SessionMode]:
+        """The session modes that accept this command under `ruleset`.
 
-        They're `allowed_modes` unless a class widens them. The session's mode check reads it.
+        This is the check the session makes before any other: `session.mode in
+        type(command).allowed_modes_under(session.ruleset)` is false exactly when the session refuses the command
+        with `session.command.wrong_mode`. For every command it contains
+        [`allowed_modes`][osrlib.crawl.commands.Command.allowed_modes], and it holds more modes when the
+        ruleset makes the command legal in them. Only [`ReadyItem`][osrlib.crawl.commands.ReadyItem] does so
+        today: with [`Ruleset.readying_takes_action`][osrlib.core.ruleset.Ruleset.readying_takes_action] off,
+        it is also legal in `battle` and `tactical`.
+
+        Use this method to list the commands the session accepts now, as a client that offers commands or an
+        HTTP API that serves them does. Use `allowed_modes` for what holds under every ruleset, such as a
+        reference page or a schema that doesn't depend on a session. A command that passes this check can
+        still be refused for another reason, so the method answers only the question of mode.
+
+        Args:
+            ruleset: The ruleset the session plays under, usually
+                [`GameSession.ruleset`][osrlib.crawl.session.GameSession.ruleset].
+
+        Returns:
+            The modes the session accepts the command in under `ruleset`. It contains every mode in
+            `allowed_modes`.
+
+        Examples:
+            ```python
+            from osrlib.core.ruleset import Ruleset
+            from osrlib.crawl.commands import ReadyItem, SessionMode
+
+            assert ReadyItem.allowed_modes_under(Ruleset()) == frozenset({SessionMode.ENCOUNTER})
+            free = ReadyItem.allowed_modes_under(Ruleset(readying_takes_action=False))
+            assert free == frozenset({SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL})
+            ```
         """
         del ruleset
         return cls.allowed_modes
@@ -3683,6 +3700,9 @@ class ReadyItem(Command):
       battle, and it takes no time. The declaration and the tactical action stay legal, and each still takes the
       member's action.
 
+    [`ReadyItem.allowed_modes_under`][osrlib.crawl.commands.Command.allowed_modes_under] returns the modes the
+    session accepts this command in under a ruleset, and its `allowed_modes` holds only `encounter`.
+
     Every form gives the same result. The member can ready a weapon, gear with a combat use such as a torch, or a
     shield, mundane or magic, that is in their pack and not equipped. The result is what `EquipItem` gives while
     exploring, with one difference. The same class checks run, the weapon joins the member's wielded items beside the
@@ -3770,7 +3790,7 @@ class ReadyItem(Command):
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER})
 
     @classmethod
-    def _modes_under(cls, ruleset: Ruleset) -> frozenset[SessionMode]:
+    def allowed_modes_under(cls, ruleset: Ruleset) -> frozenset[SessionMode]:
         """`encounter`, and with `readying_takes_action` off `battle` and `tactical` too, where readying is free."""
         if ruleset.readying_takes_action:
             return cls.allowed_modes
@@ -7984,8 +8004,9 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
 
 Iterate it to build something that covers every command without naming each class: a
 tool definition for an agent framework, a request router, a table of what the current
-mode accepts (read each class's `allowed_modes`), or a test that walks every command.
-The order stays the same between releases, and new commands are added at the end, so an
+mode accepts (call each class's `allowed_modes_under` with the session's ruleset), or a test
+that walks every command. The order stays the same between releases, and new commands are
+added at the end, so an
 index into this tuple always refers to the same class.
 
 To turn a serialized mapping back into a command, call
