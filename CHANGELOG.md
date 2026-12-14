@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- A table can rule that readying a weapon or a shield in a fight is free: with the new [`Ruleset.readying_takes_action`][osrlib.core.ruleset.Ruleset.readying_takes_action] off, [`ReadyItem`][osrlib.crawl.commands.ReadyItem] takes no time and is also legal in abstract and tactical battles, and [`EncounterView.readying_takes_action`][osrlib.crawl.views.EncounterView.readying_takes_action] shows the players the rule ([#826](https://github.com/mmacy/osrlib-python/pull/826)).
+
 ## [2.31.0] - 2026-12-13
 
 ### Added

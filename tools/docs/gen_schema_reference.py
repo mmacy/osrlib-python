@@ -19,7 +19,7 @@ import json
 import mkdocs_gen_files
 from pydantic import TypeAdapter
 
-from osrlib.crawl.commands import ALL_COMMAND_CLASSES, AnyCommand
+from osrlib.crawl.commands import ALL_COMMAND_CLASSES, AnyCommand, Command
 from osrlib.crawl.events import ALL_EVENT_CLASSES, KERNEL_EVENT_CLASSES, AnyEvent
 
 
@@ -37,13 +37,25 @@ def _summary_line(cls: type) -> str:
     return doc.strip().splitlines()[0] if doc.strip() else ""
 
 
+def _modes(cls: type[Command]) -> str:
+    """The class's `allowed_modes`, with a note when a ruleset option adds modes to them.
+
+    A class that overrides `Command._modes_under` is legal in more modes under some rulesets, and its description
+    says which, so the note points there.
+    """
+    modes = ", ".join(f"`{mode.value}`" for mode in sorted(cls.allowed_modes))
+    if cls._modes_under.__func__ is Command._modes_under.__func__:  # type: ignore[attr-defined]
+        return modes
+    return f"{modes} (a ruleset option adds modes: see {_crossref(cls)})"
+
+
 # Commands: one page each, alphabetical.
 
 command_lines = ["- [Overview](index.md)"]
 for cls in sorted(ALL_COMMAND_CLASSES, key=lambda c: c.__name__):
     name = cls.__name__
     command_lines.append(f"- [{name}]({name}.md)")
-    modes = ", ".join(f"`{mode.value}`" for mode in sorted(cls.allowed_modes))
+    modes = _modes(cls)
     with mkdocs_gen_files.open(f"reference/commands/{name}.md", "w") as page:
         page.write(f"# {name}\n\n")
         page.write(f"{_summary_line(cls)}\n\n")
@@ -65,7 +77,7 @@ with mkdocs_gen_files.open("reference/commands/index.md", "w") as index:
     index.write("| Command | Wire type | Legal modes |\n|---|---|---|\n")
     for cls in sorted(ALL_COMMAND_CLASSES, key=lambda c: c.__name__):
         wire = cls.model_fields["command_type"].default
-        modes = ", ".join(f"`{mode.value}`" for mode in sorted(cls.allowed_modes))
+        modes = _modes(cls)
         index.write(f"| [{cls.__name__}]({cls.__name__}.md) | `{wire}` | {modes} |\n")
 
 with mkdocs_gen_files.open("reference/commands/SUMMARY.md", "w") as summary:

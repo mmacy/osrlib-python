@@ -14,12 +14,13 @@ reaching its moments fails here even when the golden is regenerated.
 Regenerate with `uv run python tests/generate_tactical_goldens.py` and explain why in the commit message.
 """
 
+import hashlib
 import json
 from functools import cache
 
 import pytest
 
-from generate_tactical_goldens import FIRE_BALL_AREA, THEMES, final_party, golden_path, players_copies, state_hash
+from generate_tactical_goldens import FIRE_BALL_AREA, THEMES, final_party, golden_path, players_copies
 from osrlib.core import tactical as kernel
 from osrlib.core.character import party_to_document
 from osrlib.core.effects import Condition, has_condition
@@ -66,6 +67,23 @@ def replay(case: tuple[str, str], commands: list[dict] | None = None) -> GameSes
         scenario.ruleset,
         recorded["command_log"] if commands is None else commands,
     )
+
+
+def recorded_state_hash(session: GameSession, recorded_ruleset: dict) -> str:
+    """The SHA-256 of the session's state without its event log, with its ruleset written as the golden records it.
+
+    The golden records the ruleset as it was written, so a flag added later reads back at its default. The hash leaves
+    out each flag the golden doesn't record, once the flag is checked to be at its default, and keeps every other part
+    of the state, so the comparison stays exact. `generate_tactical_goldens.state_hash` writes the whole state's hash
+    into a new golden.
+    """
+    state = session_state(session, include_event_log=False)
+    ruleset = state["ruleset"]
+    defaults = Ruleset().model_dump(mode="json")
+    added = [name for name in ruleset if name not in recorded_ruleset]
+    assert all(ruleset[name] == defaults[name] for name in added), added
+    state["ruleset"] = {name: value for name, value in ruleset.items() if name in recorded_ruleset}
+    return hashlib.sha256(json.dumps(state, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
 
 
 @cache
@@ -128,7 +146,8 @@ class TestRun:
     def test_the_party_and_the_whole_state_end_as_recorded(self, case):
         session, recorded = replayed(case), golden(case)
         assert canonical(final_party(session)) == canonical(recorded["final_party"]), REGENERATE_HINT
-        assert state_hash(session) == recorded["final_state_sha256"], REGENERATE_HINT
+        # The golden records the ruleset as it was written, so a flag added later reads back at its default.
+        assert recorded_state_hash(session, recorded["ruleset"]) == recorded["final_state_sha256"], REGENERATE_HINT
 
     def test_a_save_at_every_command_boundary_loads_back_and_plays_on_identically(self, case):
         # The run goes on from a loaded save after every command, and at each boundary its state is the straight
