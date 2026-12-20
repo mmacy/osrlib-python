@@ -2069,6 +2069,7 @@ def _door_check(session, direction: Direction, pursuers: list[EncounterGroup]) -
         stored = _doors._materialize_door(session, _party_location._position(session), direction)
         _doors._end_hold(stored)
         stored.open = True
+        stored.opened_by_party = False
         broken = DoorEvent(
             code="exploration.door.hold_broken",
             x=x,
@@ -2078,7 +2079,9 @@ def _door_check(session, direction: Direction, pursuers: list[EncounterGroup]) -
             visibility=Visibility.REFEREE,
         )
         return "broken", [broken, DoorEvent(code="exploration.door.opened", x=x, y=y, direction=direction.value)]
-    _doors._materialize_door(session, _party_location._position(session), direction).open = True
+    stored = _doors._materialize_door(session, _party_location._position(session), direction)
+    stored.open = True
+    stored.opened_by_party = False
     return "open", [DoorEvent(code="exploration.door.opened", x=x, y=y, direction=direction.value)]
 
 
