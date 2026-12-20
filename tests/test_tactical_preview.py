@@ -694,11 +694,20 @@ def meets_rule(session, member_id: str, rule, square) -> bool:
 
 
 def check_area(session, member_id: str, option, action, *, compare: bool = True) -> None:
-    """The area preview gives the action's own rejections, and an accepted action's seen selection."""
+    """The area preview gives the action's own rejections, and an accepted action's seen selection.
+
+    The seen selection is the selected members and seen monsters, and a body from the view that the action names. A
+    body that an area covers is left out, as the preview leaves it out (see `TacticalAreaPreview.affected`).
+    """
     member = session.member(member_id)
     area = preview_tactical_area(session, action)
     copy = load_game(save_game(session))
-    seen = _seen_monsters(session, session.battle.grid) | {other.id for other in session.party.members}
+    bodies = {body.id for body in session.view(Visibility.PLAYER).encounter.tactical.bodies}
+    seen = (
+        _seen_monsters(session, session.battle.grid)
+        | {other.id for other in session.party.members}
+        | (set(action.targets) & bodies)
+    )
     result = copy.execute(TakeTacticalAction(action=action))
     assert tuple(result.rejections) == area.rejections, (action, area)
     if result.rejections or not compare:
@@ -997,6 +1006,43 @@ class TestTheMagicPreviews:
         (fire_ball,) = [option for option in preview.magic if option.action == "cast"]
         assert fire_ball.aim == TacticalAimRule(kind="point", range_feet=240) and fire_ball.rejection is None
         assert preview.move_rejection.code == "tactical.move.casting"
+
+    @pytest.mark.parametrize(
+        ("caster", "spell_id", "spell_mode", "reversed_"),
+        [(CLERIC, "cure_light_wounds", "harm", True), (MAGIC_USER, "magic_missile", "missiles", False)],
+        ids=["touch", "missile"],
+    )
+    def test_a_spell_at_a_body_previews_what_execute_selects(self, caster, spell_id, spell_mode, reversed_):
+        """The property's falsifying example of #841: a goblin's body beside the caster, named by a damaging spell."""
+        session = magic_session(PHASES, template="goblin", count=3, field=MAGIC_ROOM, seed=0)
+        put(session, fighter=(0, 0), thief=(1, 0), cleric=(2, 0), magic_user=(3, 0))
+        first, body, last = monster_ids(session)
+        for monster_id, square in ((first, (4, 0)), (body, (1, 1)), (last, (6, 0))):
+            stand(session, monster_id, square)
+        fallen = session.combatant(body)
+        fallen.current_hp = 0
+        afflict(fallen, Condition.DEAD)
+        session.member(caster).memorized_spells = [MemorizedSpell(spell_id=spell_id)]
+        open_round(session, TacticalDeclaration(character_id=caster, spell_id=spell_id, reversed=reversed_))
+        until_acting(session, caster)
+        (option,) = [
+            option
+            for option in preview_tactical_turn(session, caster).magic
+            if option.action == "cast" and option.spell_mode == spell_mode
+        ]
+        action = TacticalAction(
+            character_id=caster,
+            action="cast",
+            spell_id=spell_id,
+            spell_mode=spell_mode,
+            reversed=reversed_,
+            targets=(body,),
+        )
+
+        assert body in option.targets
+        assert preview_tactical_area(session, action).affected == (body,)
+        check_area(session, caster, option, action)
+        assert selected_ids(session.execute(TakeTacticalAction(action=action)).events) == {body}
 
     def test_a_disrupted_caster_is_told_so(self):
         session = magic_session()
