@@ -2124,7 +2124,8 @@ class TacticalMagicOption(_Model):
     """`True` when `GameSession.execute` accepts the action immediately with empty `targets` and `aim=None`."""
     targets: tuple[str, ...] = ()
     """Valid single-target IDs (party members in marching order, non-invisible living monsters in encounter order, and
-    fallen corpses on the field for thrown flasks; dead party members appear only for *raise dead*)."""
+    fallen corpses on the field for thrown flasks and damaging spells such as *magic missile*; dead party members
+    appear only for *raise dead*)."""
     aim: TacticalAimRule | None = None
     """Placement rule for aimed area spells and identified area devices, or `None` otherwise."""
     rejection: Rejection | None = None
@@ -2194,7 +2195,9 @@ class TacticalAreaPreview(_Model):
     affected: tuple[str, ...] = ()
     """Non-invisible combatants in resolution order that the action would target or cover under
     `Ruleset.aoe_friendly_fire` (candidate pool in Hit Dice or distance order for count- or budget-capped spells such as
-    *sleep* and *confusion*)."""
+    *sleep* and *confusion*), and a corpse from [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies] that the
+    action names in `targets`. A corpse that an area covers is not listed, even when the area's damage reaches it, such
+    as a fallen troll under a *fire ball*, so the preview doesn't tell the players which corpses regenerate."""
 
 
 class TacticalDeclarationOption(_Model):
