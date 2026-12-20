@@ -160,7 +160,7 @@ class TestCloseAndAttack:
 
 
 class TestTheDefaultWeaponWithoutAMove:
-    """A guard: a dagger aimed at a group 30' away, with no close, is thrown, before and after the chunk."""
+    """A guard: a dagger aimed at a group 30' away, with no close, is thrown."""
 
     def test_a_dagger_is_thrown_without_a_close(self):
         game = _held(distance=30, spells=MISSILE_SPELLS)
@@ -326,7 +326,7 @@ class TestTheMeleeStep:
 
 
 def test_a_member_within_reach_still_strikes_a_group_that_runs_first():
-    """A guard: the SRD's retreating combatant gives its opponent the attack, before and after the chunk."""
+    """A guard: the SRD's retreating combatant gives its opponent the attack."""
     for seed in seeds(distance=5):
         game = battle(distance=5, first_seed=seed)
         game.encounter.groups[0].fleeing = True
@@ -509,7 +509,7 @@ class TestTheDryRun:
 
 
 def test_the_preview_result_has_the_fields_a_battle_screen_reads():
-    """A guard on the stub's shape, which passes before and after the chunk."""
+    """A guard on the stub's shape."""
     assert set(BattleRoundPreview.model_fields) == {
         "rejections",
         "advance_feet",

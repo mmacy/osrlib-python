@@ -90,7 +90,7 @@ def _order(game) -> list[str]:
 
 
 class TestTheFields:
-    """The new fields, event, and names. These pass before and after the chunk, because the stub ships them."""
+    """The new fields, event, and names."""
 
     def test_a_battle_opens_with_everyone_on_the_line(self):
         game = battle()

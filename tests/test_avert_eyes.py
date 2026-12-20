@@ -249,7 +249,7 @@ def _stream_states(game: GameSession) -> dict:
 
 
 class TestTheField:
-    """The declaration's new field. These pass before and after the chunk, because the stub ships the field."""
+    """The declaration's new field."""
 
     def test_it_defaults_to_no_stance(self):
         assert BattleDeclaration(character_id="character-0001", action="hold").gaze_defense is None

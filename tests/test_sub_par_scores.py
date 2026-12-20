@@ -12,8 +12,8 @@ step. osrlib never discards or rerolls a character, so no draw changes.
 
 Some of the tests hold what 2.8.0 already gave: the draws and the characters that `create_character` gives for the
 seeds below. Every literal 3d6 score and draw was computed by running the source from `git archive v2.8.0` on the
-creation stream of each seed. The 4d6 drop lowest values, which 2.8.0 can't roll, were computed on the source this
-chunk started from, osrlib 2.8.0 with the creation house rules merged.
+creation stream of each seed. The 4d6 drop lowest values, which 2.8.0 can't roll, were computed on the source of
+osrlib 2.8.0 with the creation house rules merged.
 """
 
 import json
@@ -482,13 +482,6 @@ def test_the_quickstart_mentions_the_check_where_it_describes_the_roll():
     (paragraph,) = [line for line in quickstart.splitlines() if described in line]
 
     assert "sub_par" in paragraph
-
-
-def test_the_spec_mentions_the_check_in_the_ability_score_scope():
-    spec = (REPO / "docs" / "spec.md").read_text(encoding="utf-8")
-    (line,) = [line for line in spec.splitlines() if line.startswith("- Ability scores 3d6")]
-
-    assert "sub-par" in line
 
 
 def test_the_changelog_bullet_names_the_function_and_the_field():

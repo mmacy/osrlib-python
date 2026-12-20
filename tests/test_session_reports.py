@@ -9,7 +9,7 @@
 - A staff of healing used on a creature it already healed today is refused, because the OSE SRD's Staff of Healing
   page says it "Is effective on any individual at most once per day."
 
-The tests that pass on the branch's base are guards: they hold what the chunk must keep. Everything here is
+The tests that pass without the new behavior are guards: they hold what it must keep. Everything here is
 additive within the current `schema_version`, and a session in which none of these situations arises draws
 exactly as before.
 """
@@ -430,7 +430,7 @@ def test_a_staff_use_that_becomes_useless_by_its_step_fizzles(monkeypatch):
     assert game.streams.get(MAGIC_STREAM).export_state() == draws
 
 
-# ------------------------------------------------------------------------------- findings from the chunk's review
+# ------------------------------------------------------------------------------- findings from review
 
 
 @pytest.mark.parametrize(

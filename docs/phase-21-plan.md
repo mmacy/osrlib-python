@@ -2,7 +2,7 @@
 
 **Status: the maintainer approved this plan for implementation on 2026-12-20. Nothing here is built.** "Decided" lists the rulings the maintainer made, and "Choices without a separate ruling" lists the choices that the plan made and the maintainer can still change.
 
-Phase 21 of [the osrlib spec](spec.md) lets people who aren't player characters travel with the party. There are two kinds. A character hires a **retainer** in town, pays them, shares treasure and experience with them, and can lose them when the danger or the pay is worse than they agreed to. A **companion** is an NPC who joins because of the story: a freed prisoner, a guide, a person the party escorts, or an ally who later turns on the party. The phase closes issues #172 and #799.
+Phase 21 of the osrlib spec lets people who aren't player characters travel with the party. There are two kinds. A character hires a **retainer** in town, pays them, shares treasure and experience with them, and can lose them when the danger or the pay is worse than they agreed to. A **companion** is an NPC who joins because of the story: a freed prisoner, a guide, a person the party escorts, or an ally who later turns on the party. The phase closes issues #172 and #799.
 
 ## Goal
 
@@ -20,7 +20,7 @@ Clients need this for four jobs, in this order of demand: hiring in town with no
 
 A player character who joins late, such as a replacement for one who died, is a player character added with `AddMember`. It is neither of the new kinds.
 
-Mercenaries and specialists are out of scope. The SRD's Hirelings page says "Hirelings do not accompany characters on adventures", and its Mercenaries page says "Mercenaries will not accompany characters on adventures". Both serve strongholds, armies, ships, and months of downtime, which the spec leaves out. A man-at-arms, a torchbearer, or a porter who goes into the dungeon is a retainer: a 1st-level fighter, or a normal human once that chunk is built.
+Mercenaries and specialists are out of scope. The SRD's Hirelings page says "Hirelings do not accompany characters on adventures", and its Mercenaries page says "Mercenaries will not accompany characters on adventures". Both serve strongholds, armies, ships, and months of downtime, which the spec leaves out. A man-at-arms, a torchbearer, or a porter who goes into the dungeon is a retainer: a 1st-level fighter, or a normal human once that PR is built.
 
 The words "hireling" and "henchman" are not osrlib terms. The docs say once that a B/X retainer covers what other editions call a henchman.
 
@@ -166,7 +166,7 @@ Issue #799 asks for this. The adventure document gains `characters`, a list of p
 
 ## Normal humans
 
-The SRD lets a retainer be a normal human "of level 0", who "must choose an adventuring character class" on gaining experience. `Character.level` is at least 1 today. The last rules chunk adds a `normal_human` class compiled from the SRD's Normal Human page and the NH row of its saving throw table, allows level 0 for that class only, stores the experience a normal human earns, and adds a play command that picks the class. It is separable from the rest of the phase.
+The SRD lets a retainer be a normal human "of level 0", who "must choose an adventuring character class" on gaining experience. `Character.level` is at least 1 today. The last rules PR adds a `normal_human` class compiled from the SRD's Normal Human page and the NH row of its saving throw table, allows level 0 for that class only, stores the experience a normal human earns, and adds a play command that picks the class. It is separable from the rest of the phase.
 
 ## Views, events, and streams
 
@@ -210,15 +210,14 @@ These items are outside this repository. They are listed so that the phase's com
 | Followers a character attracts at name level | They come with strongholds. |
 | Charmed and summoned creatures on the party's side | They are a separate feature with no rule in common with hiring. |
 
-## Chunks
+## Pull requests
 
-Each chunk is one pull request cut from `origin/main`, with its tests, its `docs/adaptations.md` entries, and its changelog bullet.
+Each PR is cut from `origin/main`, with its tests, its `docs/adaptations.md` entries, and its changelog bullet.
 
 | Branch | Contents | Order |
 | --- | --- | --- |
-| `phase-21-spec` | The `docs/spec.md` changes. | First |
-| `phase-21-kernel` | The compiled hiring table, the hiring roll and loyalty check kernel functions, the single-adventurer generator, and the two streams. | After the spec |
-| `phase-21-records` | Both records on `Party`, control and its two referee commands, the function that names a command's members, `SetRetainer`, `MakePlayerCharacter`, the experience share, the view changes, and an old-save fixture. | After the spec |
+| `phase-21-kernel` | The compiled hiring table, the hiring roll and loyalty check kernel functions, the single-adventurer generator, and the two streams. | First |
+| `phase-21-records` | Both records on `Party`, control and its two referee commands, the function that names a command's members, `SetRetainer`, `MakePlayerCharacter`, the experience share, the view changes, and an old-save fixture. | First |
 | `phase-21-hiring` | Applicants, `SeekRetainers`, `OfferRetainer`, `TownSpec.retainers`, reputation, ill will, and the view's hiring data. | After the kernel and the records |
 | `phase-21-pay` | Wages, shares, `SettleRetainers`, the check after an adventure, `DismissRetainer`, and `PromoteRetainer`. | After hiring |
 | `phase-21-peril` | The peril checks and desertion in the abstract battle, the tactical battle, and exploration, and `CheckLoyalty`. | After the records |
@@ -228,7 +227,7 @@ Each chunk is one pull request cut from `origin/main`, with its tests, its `docs
 
 ## Verification
 
-- Every existing golden file and save fixture stays unchanged through every chunk.
+- Every existing golden file and save fixture stays unchanged through every PR.
 - A new golden file runs a hire, an adventure with a peril check, a companion who joins and leaves, a return, and a settlement. It replays from its command log and survives a save and load at every command boundary.
 - Table fidelity tests assert the hiring table and the Charisma columns against `srd/`.
 - The fuzzed command sequences include the new commands and never raise, and every refused command costs no draw, no time, and no state.
@@ -245,14 +244,14 @@ The maintainer ruled on these on 2026-12-20.
 
 ## Choices without a separate ruling
 
-The maintainer approved the plan as a whole and didn't rule on these choices one by one. Each chunk builds the choice as stated here, and the maintainer can change it when reviewing that chunk.
+The maintainer approved the plan as a whole and didn't rule on these choices one by one. Each PR builds the choice as stated here, and the maintainer can change it when reviewing that PR.
 
 1. **Scope.** Retainers and companions only, with mercenaries and specialists left out.
 2. **Money.** Pay leaves the party, everything a retainer carries is the party's property, and `SettleRetainers` is required before the next `EnterDungeon`. The alternative gives each retainer a purse of their own and needs a rule for telling their coin from the treasure they haul.
 3. **Peril triggers.** The employer falls, or half the party has fallen, plus `CheckLoyalty` for rulings and triggers.
 4. **osrlib's numbers.** 1d4-1 applicants for a day's search, 1 gp a day for each level, the offer scoring under "Hiring", the loyalty changes under "Loyalty", and a companion's default half share of experience.
 5. **The class the players see.** A companion's class is shown unless the author writes another. The alternative hides the class of every companion the referee runs.
-6. **Normal humans.** They are built in this phase as its last rules chunk. The alternative defers them to an issue of their own.
+6. **Normal humans.** They are built in this phase as its last rules PR. The alternative defers them to an issue of their own.
 7. **The `Ruleset` fields.** The four fields under "Ruleset options". A ruling elsewhere in this plan might deserve a field too.
 8. **`TakeControl`.** It is a play command, and the session doesn't ask the current controller's player to agree. A client that wants an offer and an acceptance confirms with that player before it sends the command.
-9. **Release.** One minor release when the phase is complete. The alternative adds an earlier release after the pay chunk.
+9. **Release.** One minor release when the phase is complete. The alternative adds an earlier release after the pay PR.

@@ -1,8 +1,7 @@
 """Acceptance tests for seven rules calls from issues #166 and #167.
 
-Each class pins one decision the owner made on behavior the code left ambiguous. A test
-marked with the `rules-calls` chunk fails until that decision is built. The unmarked tests
-pin the behavior next to it that is already right, so a fix can't overreach.
+Each class pins one decision the owner made on behavior the code left ambiguous, and the
+behavior next to it that is already right, so a fix can't overreach.
 """
 
 import pytest

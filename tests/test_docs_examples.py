@@ -36,7 +36,7 @@ _EXAMPLE_SOURCES = (
 _NO_RUN_TAG = "no-run"
 
 
-# Blocks that fail today because their chunk isn't built. The lead removes an entry when its chunk merges.
+# Blocks that fail today because the feature they show isn't built.
 _EXPECTED_TO_FAIL: dict[str, str] = {}
 
 

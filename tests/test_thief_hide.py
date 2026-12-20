@@ -341,7 +341,7 @@ def _hidden(*, passed: bool, **battle_args):
 
 
 class TestTheFields:
-    """The new fields and the new event. These pass before and after the chunk, because the stub ships them."""
+    """The new fields and the new event."""
 
     def test_the_flag_defaults_to_both_skills(self):
         assert Ruleset().back_stab_needs_both_skills is True
@@ -658,8 +658,8 @@ class TestTheRolls:
                 assert (both_attack.back_stab, either_attack.back_stab) == (False, True)
                 assert either_attack.modifier == both_attack.modifier + 4
 
-    def test_a_battle_with_no_hide_draws_as_it_did_before_the_chunk(self):
-        """A guard, before and after the chunk: a battle in which nobody hides draws exactly as `main` did.
+    def test_a_battle_with_no_hide_draws_as_it_always_did(self):
+        """A guard: a battle in which nobody hides draws exactly as `main` did.
 
         The digest is of the event log and every stream's final state after four rounds in which Brakk and Hild
         attack while the goblins stand and fight, and Sable holds, from the seed `_battle` takes. It was taken on
@@ -686,7 +686,7 @@ class TestTheRolls:
         ],
         ids=["npc-party", "red-dragon"],
     )
-    def test_other_battles_with_no_hide_draw_as_they_did_before_the_chunk(self, battle_args, rounds, expected):
+    def test_other_battles_with_no_hide_draw_as_they_always_did(self, battle_args, rounds, expected):
         """Guards like the goblin fight's: a basic NPC party 30' away, and a red dragon that breathes from 20' away.
 
         Every member holds each round, from the seed `_battle` takes, and the digests were taken on `main` at

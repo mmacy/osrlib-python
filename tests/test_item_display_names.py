@@ -216,7 +216,7 @@ BLADE = {
             ("Reliquary", "Reliquaries"),
             id="gear_ies",
         ),
-        # A name written for one keeps a plural written for two or more. This holds before the chunk too.
+        # A name written for one keeps a plural written for two or more.
         pytest.param(
             GearTemplate.model_validate(
                 {

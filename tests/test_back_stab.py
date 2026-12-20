@@ -254,7 +254,7 @@ def _refused(game: GameSession, *declared: BattleDeclaration) -> list[tuple[str,
 
 
 class TestTheFields:
-    """The new fields. These pass before and after the chunk, because the stub ships them."""
+    """The new fields."""
 
     def test_the_declaration_defaults_to_no_back_stab(self):
         assert BattleDeclaration(character_id="character-0001", action="attack").back_stab is False
@@ -611,7 +611,7 @@ class TestCloseAndBackStab:
 
 
 class TestCloseAndBackStabRefusals:
-    """Guards: the back-stab checks keep their place before the move checks, before and after the chunk."""
+    """Guards: the back-stab checks keep their place before the move checks."""
 
     def test_a_close_and_back_stab_outside_the_free_round_is_refused_as_aware(self):
         game = _battle(surprised=False, distance_feet=30)

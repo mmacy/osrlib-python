@@ -234,7 +234,7 @@ def test_an_npc_treats_a_rolled_cursed_item_as_the_plus_1_item_it_tests_as(
 ):
     """The NPC wears the cursed item exactly when it would wear the +1 lookalike, and fights with the real number.
 
-    The cases with no upgrade, or with an item the class can't use, pass before the chunk too: they pin what the fix
+    The cases with no upgrade, or with an item the class can't use, hold either way: they pin what the fix
     must not change.
     """
     worn_cursed, real_cursed, *slots_cursed = _outcome(class_id, kind, template_id, base, shield_plus_2)
@@ -286,7 +286,7 @@ def test_a_generated_npc_wears_a_cursed_item_when_its_lookalike_is_an_upgrade(
 ):
     """`displaced` is the kit item the cursed one replaces, or None when the cursed one stays in the pack.
 
-    The pack cases pass before the chunk too: they pin what the fix must not change.
+    The pack cases hold either way: they pin what the fix must not change.
     """
     member = next(member for member in _expert_party(seed).members if member.id == member_id)
     inventory = member.inventory

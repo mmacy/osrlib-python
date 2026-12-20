@@ -1,10 +1,10 @@
 # Phase 18 plan: procedural dungeon generation
 
-Phase 18 of [the osrlib spec](spec.md) adds a generator that gives a game client a new dungeon each time a game starts, with no author involved. The spec's "Procedural dungeon generation" section is the design. The generator is an authoring tool beside `osrlib.crawl.stocking`: it reads no session, emits no events, and returns the existing document types, so a generated dungeon validates, saves, and plays like a hand-written one. No serialized model gains a field, so the phase is additive within the current `schema_version`.
+Phase 18 of the osrlib spec adds a generator that gives a game client a new dungeon each time a game starts, with no author involved. The spec's "Procedural dungeon generation" section is the design. The generator is an authoring tool beside `osrlib.crawl.stocking`: it reads no session, emits no events, and returns the existing document types, so a generated dungeon validates, saves, and plays like a hand-written one. No serialized model gains a field, so the phase is additive within the current `schema_version`.
 
-## Chunks
+## Pull requests
 
-The phase was a spec pull request, three chunks, and a guide.
+The phase was a spec PR, three code PRs, and a guide.
 
 - **Spec**, pull request 687: the "Procedural dungeon generation" section, which names every public function and model of the three layers with their arguments, defaults, guarantees, and refusals, and the Phase 18 roadmap entry. Issue 688 lists the ideas deferred from this version.
 - **Stocking**, pull request 689: `osrlib.core.dungeon_design` with `DungeonDesignTables`, `DungeonSettingRow`, and `RoomTrapExample`, compiled from the SRD's "Designing a Dungeon" page into `dungeon_design.json` and loaded by `load_dungeon_design_tables`; a table argument on `roll_room_contents` and `contents_table` on `stock_area`; and `SlideLanding`, `StockedRoom`, `StockedLevel`, and `stock_level` in `osrlib.crawl.stocking`, with the `trap_examples` limit. Pull request 693 makes all three refuse a table that isn't a `StockingTable` before their first draw.

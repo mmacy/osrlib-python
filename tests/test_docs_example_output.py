@@ -80,8 +80,8 @@ def check_block(source: str, filename: str) -> list[str]:
     return mismatches
 
 
-# Blocks the gate fails on today. The lead removes an entry when its chunk merges; a block's id
-# carries its line range, so editing the block retires the mark by itself.
+# Blocks the gate fails on today. A block's id carries its line range, so editing the block retires
+# the mark by itself.
 _EXPECTED_TO_FAIL: dict[str, str] = {}
 
 

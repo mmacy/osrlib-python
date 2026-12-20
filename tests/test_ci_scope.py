@@ -256,15 +256,6 @@ CHANGELOG_READERS = " ".join(next(rule for rule in RULES if rule["paths"] == ["C
             },
         ),
         (
-            ["docs/spec.md"],
-            {
-                "run_test": "false",
-                "run_docs": "false",
-                "run_srd_data": "false",
-                "tests": "tests/test_sub_par_scores.py",
-            },
-        ),
-        (
             ["README.md", "src/osrlib/__init__.py"],
             {"run_test": "true", "run_docs": "true", "run_srd_data": "true", "tests": ""},
         ),
