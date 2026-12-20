@@ -24,6 +24,7 @@ from osrlib.core.classes import ClassCatalog
 from osrlib.core.dungeon_design import DungeonDesignTables
 from osrlib.core.items import EquipmentCatalog, MagicItemCatalog
 from osrlib.core.monsters import MonsterCatalog
+from osrlib.core.retainers import RetainerTables
 from osrlib.core.spells import SpellCatalog
 from osrlib.core.tables import CombatTables, EncounterTables
 from osrlib.core.treasure import TreasureTables
@@ -39,6 +40,7 @@ from . import (
     languages,
     magic_items,
     monsters,
+    retainers,
     spells,
     treasure,
 )
@@ -145,6 +147,9 @@ def main() -> None:
         DungeonDesignTables.model_validate(dungeon_design_data),
         (dungeon_design.SOURCE_PAGE,),
     )
+
+    retainers_data = retainers.compile_retainers(srd_dir)
+    _write(out_dir, "retainers.json", RetainerTables.model_validate(retainers_data), (retainers.SOURCE_PAGE,))
 
 
 if __name__ == "__main__":

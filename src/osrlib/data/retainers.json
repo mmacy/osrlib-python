@@ -1,0 +1,53 @@
+{
+  "_meta": {
+    "generator": "tools/srd_compile",
+    "license": "Open Game Content under OGL 1.0a; see LICENSE-OGL.md in this directory",
+    "source_pages": [
+      "Retainers.md"
+    ]
+  },
+  "hiring_reactions": {
+    "bands": [
+      {
+        "label": "2 or less",
+        "loyalty_modifier": 0,
+        "max_total": 2,
+        "min_total": null,
+        "result": "ill_will",
+        "text": "Ill will"
+      },
+      {
+        "label": "3–5",
+        "loyalty_modifier": 0,
+        "max_total": 5,
+        "min_total": 3,
+        "result": "refused",
+        "text": "Offer refused"
+      },
+      {
+        "label": "6–8",
+        "loyalty_modifier": 0,
+        "max_total": 8,
+        "min_total": 6,
+        "result": "roll_again",
+        "text": "Roll again"
+      },
+      {
+        "label": "9–11",
+        "loyalty_modifier": 0,
+        "max_total": 11,
+        "min_total": 9,
+        "result": "accepted",
+        "text": "Offer accepted"
+      },
+      {
+        "label": "12 or more",
+        "loyalty_modifier": 1,
+        "max_total": null,
+        "min_total": 12,
+        "result": "accepted",
+        "text": "Offer accepted, +1 loyalty"
+      }
+    ]
+  }
+}

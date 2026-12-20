@@ -18,6 +18,8 @@ The table below lists every key, the constant for it, and what it governs.
 | `"npc_party"` | [`NPC_PARTY_STREAM`][osrlib.core.npc.NPC_PARTY_STREAM] | NPC adventuring-party generation: composition, class and level, ability scores, hit points, spell picks. |
 | `"magic"` | [`MAGIC_STREAM`][osrlib.core.spells.MAGIC_STREAM] | Spell resolution: targeting, damage, cast-time forced saves, dispel survival rolls, turning undead. |
 | `"treasure"` | [`TREASURE_STREAM`][osrlib.core.treasure.TREASURE_STREAM] | Treasure generation: presence rolls, quantity dice, per-item resolution, magic item rolls. |
+| `"hiring"` | [`HIRING_STREAM`][osrlib.core.retainers.HIRING_STREAM] | Hiring retainers: an applicant's reaction to an offer, with every roll a "Roll again" result calls for. |
+| `"loyalty"` | [`LOYALTY_STREAM`][osrlib.core.retainers.LOYALTY_STREAM] | Retainers' loyalty checks. |
 | `"wandering"` | [`WANDERING_STREAM`][osrlib.crawl.session.WANDERING_STREAM] | Wandering monsters: the wandering check, group counts, variant picks. |
 | `"encounter"` | [`ENCOUNTER_STREAM`][osrlib.crawl.session.ENCOUNTER_STREAM] | Encounter setup: surprise, distance, reaction rolls, distraction, and group counts for monsters or NPC parties spawned by command. |
 | `"exploration"` | [`EXPLORATION_STREAM`][osrlib.crawl.session.EXPLORATION_STREAM] | Exploration: forcing doors, listening, searching, traps, tinder, and thief skill checks outside a battle. |
@@ -54,6 +56,14 @@ The [`MAGIC_STREAM`][osrlib.core.spells.MAGIC_STREAM] (key `"magic"`) covers eve
 ## Treasure stream
 
 The [`TREASURE_STREAM`][osrlib.core.treasure.TREASURE_STREAM] (key `"treasure"`) covers treasure generation end to end, in the order a treasure entry is printed: whether a treasure type is present at all, how much of it there is, and the resolution of each individual coin hoard, gem, piece of jewellery, or magic item. The session also uses this stream to roll the details of a magic item granted with [`GrantItem`][osrlib.crawl.commands.GrantItem], like a wand's charges.
+
+## Retainer streams
+
+The [`HIRING_STREAM`][osrlib.core.retainers.HIRING_STREAM] (key `"hiring"`) covers the reaction roll for an applicant when a character offers to hire them as a retainer: the 2d6 of [`roll_hiring_reaction`][osrlib.core.retainers.roll_hiring_reaction], and every further 2d6 that a "Roll again" result calls for. The roll is separate from the encounter stream's monster reaction rolls, so hiring in town never changes how the next monsters react.
+
+The [`LOYALTY_STREAM`][osrlib.core.retainers.LOYALTY_STREAM] (key `"loyalty"`) covers the 2d6 of each retainer's loyalty check, which [`check_loyalty`][osrlib.core.retainers.check_loyalty] rolls. A retainer checks loyalty in place of morale, and the check has a separate stream from combat, so a check made in the middle of a battle never changes the battle's attack, damage, or morale rolls.
+
+osrlib doesn't write a stream to a save until something draws from it, so a game that never hires a retainer saves and replays exactly as it did before these two streams existed.
 
 ## Crawl-session streams
 

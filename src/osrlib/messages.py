@@ -52,7 +52,9 @@ from osrlib.core.events import (
     DamageAbsorbedEvent,
     DamageDealtEvent,
     Event,
+    HiringReactionRolledEvent,
     InitiativeRolledEvent,
+    LoyaltyCheckedEvent,
     MoraleCheckedEvent,
     SavingThrowRolledEvent,
     SpellCastEvent,
@@ -190,6 +192,26 @@ def _morale(event: MoraleCheckedEvent, outcome: str) -> str:
 def _morale_held(event: MoraleCheckedEvent) -> bool:
     """Whether the side keeps fighting: `held`, or the score for an event from a save made before `held` existed."""
     return event.score >= 12 if event.held is None else event.held
+
+
+def _hiring(event: HiringReactionRolledEvent) -> str:
+    """The hiring line: every roll, the modifier, the total the last roll came to, and the answer."""
+    answers = {"ill_will": "ill will", "refused": "offer refused", "accepted": "offer accepted"}
+    answer = answers.get(event.result, event.result)
+    if event.loyalty_modifier:
+        answer += f", {event.loyalty_modifier:+d} loyalty"
+    rolls = ", ".join(str(roll) for roll in event.rolls)
+    return (
+        f"Hiring roll for {event.applicant_id}, offered by {event.character_id}: "
+        f"rolled {rolls}, {event.modifier:+d} = {event.total} ({answer})."
+    )
+
+
+def _loyalty(event: LoyaltyCheckedEvent, outcome: str) -> str:
+    return (
+        f"Loyalty check for {event.retainer_id} (loyalty {event.loyalty}{event.modifier:+d}): "
+        f"rolled {event.roll}, so {outcome}."
+    )
 
 
 def _memorized(event: SpellsMemorizedEvent) -> str:
@@ -619,6 +641,9 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "encounter.reaction.rolled": lambda event: (
         f"Reaction roll: {event.roll}{event.modifier:+d} = {event.total} ({event.result})."
     ),
+    "retainer.hiring.rolled": _hiring,
+    "retainer.loyalty.passed": lambda event: _loyalty(event, "they stay loyal"),
+    "retainer.loyalty.failed": lambda event: _loyalty(event, "their loyalty fails"),
     "effects.condition.gained": lambda event: _condition_line(event, "is"),
     "effects.condition.removed": lambda event: _condition_line(event, "is no longer"),
     "effects.effect.attached": lambda event: f"Effect {event.effect_id} ({event.kind}) attached to {event.target_ref}.",

@@ -30,6 +30,8 @@ The loaders, one per catalog:
 - [`load_treasure_tables`][osrlib.data.load_treasure_tables]: the treasure types, by letter.
 - [`load_dungeon_design_tables`][osrlib.data.load_dungeon_design_tables]: the dungeon settings and the
   example room traps, for stocking a dungeon.
+- [`load_retainer_tables`][osrlib.data.load_retainer_tables]: the hiring reactions of possible
+  retainers.
 
 To use a catalog with ids, call the loader, look one entry up by id, then pass that entry to
 the function that takes it. `load_classes().get("fighter")` gives you the
@@ -92,6 +94,7 @@ from osrlib.core.dungeon_design import DungeonDesignTables
 from osrlib.core.frozen import _Model
 from osrlib.core.items import EquipmentCatalog, MagicItemCatalog
 from osrlib.core.monsters import MonsterCatalog
+from osrlib.core.retainers import RetainerTables
 from osrlib.core.spells import SpellCatalog
 from osrlib.core.tables import CombatTables, EncounterTables
 from osrlib.core.treasure import TreasureTables
@@ -109,6 +112,7 @@ __all__ = [
     "load_languages",
     "load_magic_items",
     "load_monsters",
+    "load_retainer_tables",
     "load_spells",
     "load_treasure_tables",
 ]
@@ -673,3 +677,39 @@ def load_dungeon_design_tables() -> DungeonDesignTables:
         return DungeonDesignTables.model_validate(data)
     except ValidationError as error:
         raise ContentValidationError(f"dungeon_design.json failed validation: {error}") from error
+
+
+@cache
+def load_retainer_tables() -> RetainerTables:
+    """Load the retainer tables: the Retainer Hiring Reactions table.
+
+    Read [`RetainerTables.hiring_reactions`][osrlib.core.retainers.RetainerTables.hiring_reactions]
+    to show how an applicant answers an offer at each 2d6 total, and look one total up with
+    [`HiringReactionTable.band`][osrlib.core.retainers.HiringReactionTable.band].
+    [`roll_hiring_reaction`][osrlib.core.retainers.roll_hiring_reaction] loads the table itself, so
+    you call this loader only to show or read it. The CHA table's two retainer columns, the most
+    retainers a character can keep and the loyalty they start with, are in
+    [`load_ability_tables`][osrlib.data.load_ability_tables]. No content-id page covers this
+    catalog, because a 2d6 total is its only key.
+
+    Returns:
+        The frozen tables. The first call validates the data, and every later call returns the
+            same object.
+
+    Raises:
+        ContentValidationError: If the generated data is missing, isn't valid JSON, or fails validation.
+
+    Examples:
+        ```python
+        from osrlib.data import load_retainer_tables
+
+        table = load_retainer_tables().hiring_reactions
+        print([(band.label, band.result.value) for band in table.bands][:2])
+        # [('2 or less', 'ill_will'), ('3–5', 'refused')]
+        ```
+    """
+    data = _read("retainers.json")
+    try:
+        return RetainerTables.model_validate(data)
+    except ValidationError as error:
+        raise ContentValidationError(f"retainers.json failed validation: {error}") from error

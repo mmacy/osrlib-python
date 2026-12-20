@@ -22,6 +22,12 @@ functions in [`osrlib.core.combat`][osrlib.core.combat] and cast with the functi
 You set how many adventurers appear. When a wandering monster table row is an NPC party, roll the
 row's `count_dice` and pass the total as `count`.
 
+For one adventurer instead of a party, such as a person for hire,
+[`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer] builds an adventurer of the
+class and level you pass, with a basic party's gear and no treasure.
+[`roll_npc_class_and_level`][osrlib.core.npc.roll_npc_class_and_level] rolls a class and level on
+the SRD's NPC Adventurer Class and Level table. Both draw from the one stream you pass.
+
 The members' rolls come from the stream keyed by
 [`NPC_PARTY_STREAM`][osrlib.core.npc.NPC_PARTY_STREAM]: the shared alignment, and each member's
 class, level, ability scores, hit points, and spells. The party's treasure and the expert members'
@@ -109,9 +115,12 @@ from osrlib.data import load_classes, load_combat_tables, load_encounter_tables,
 
 __all__ = [
     "NPC_PARTY_STREAM",
+    "NpcClassLevel",
     "NpcParty",
+    "generate_npc_adventurer",
     "generate_npc_party",
     "npc_defeat_xp",
+    "roll_npc_class_and_level",
 ]
 
 NPC_PARTY_STREAM = StreamName.NPC_PARTY
@@ -497,6 +506,208 @@ def _roll_expert_items(
             _take_rolled_item(member, definition, instance)
 
 
+class NpcClassLevel(_Model):
+    """One roll on the SRD's NPC Adventurer Class and Level table: a class, and a level for it.
+
+    [`roll_npc_class_and_level`][osrlib.core.npc.roll_npc_class_and_level] returns one. Pass its
+    `class_id` and `level` to [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer]
+    to build the adventurer. You can lower the level first, as a session does when it caps an
+    applicant's level. The model is frozen.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    roll: int
+    """The d8 result, from 1 to 8, which selected the table's row."""
+
+    class_id: str
+    """The id of the class in that row, such as `"cleric"` or `"fighter"`."""
+
+    level: int
+    """The level rolled on the row's level dice: 1 to 3 for a basic adventurer, and higher for an expert one."""
+
+
+def roll_npc_class_and_level(kind: Literal["basic", "expert"], *, stream: RngStream) -> NpcClassLevel:
+    """Roll one NPC adventurer's class and level on the SRD's NPC Adventurer Class and Level table.
+
+    Use it to choose who an NPC adventurer is before you build them: roll here, then pass the
+    class and level to [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer].
+    [`generate_npc_party`][osrlib.core.npc.generate_npc_party] makes this roll for each member
+    itself, so don't call both.
+
+    The function rolls a d8 for the table's row, and then the row's level dice: 1d3 in the Basic
+    column, and dice that depend on the class, such as 1d6+3, in the Expert column. Two of the
+    eight rows are a fighter's, so one adventurer in four is a fighter.
+
+    Args:
+        kind: Which level column to roll: `"basic"` for a level from 1 to 3, or `"expert"` for the
+            class's higher dice.
+        stream: The stream both rolls come from. `generate_npc_party` uses
+            [`NPC_PARTY_STREAM`][osrlib.core.npc.NPC_PARTY_STREAM]. A procedure of your own
+            should name the stream it belongs to.
+
+    Returns:
+        The d8 result, the class in that row, and the level rolled.
+
+    Raises:
+        ValueError: If `kind` is neither `"basic"` nor `"expert"`. The stream doesn't advance.
+
+    Examples:
+        ```python
+        from osrlib.core.npc import NPC_PARTY_STREAM, roll_npc_class_and_level
+        from osrlib.core.rng import RngStreams
+
+        stream = RngStreams(master_seed=5).get(NPC_PARTY_STREAM)
+        rolled = roll_npc_class_and_level("basic", stream=stream)
+        print(rolled.roll, rolled.class_id, rolled.level)
+        # 7 magic_user 2
+        ```
+    """
+    if kind not in ("basic", "expert"):
+        raise ValueError(f"kind must be 'basic' or 'expert', got {kind!r}")
+    class_roll = stream.randbelow(8) + 1
+    row = next(entry for entry in load_encounter_tables().npc_class_levels if entry.roll == class_roll)
+    level = roll(row.basic_dice if kind == "basic" else row.expert_dice, stream).total
+    return NpcClassLevel(roll=class_roll, class_id=row.class_id, level=level)
+
+
+def _roll_alignment(stream: RngStream) -> Alignment:
+    """Roll a d6 on the SRD's NPC Adventurer Alignment table."""
+    alignment_roll = stream.randbelow(6) + 1
+    band = next(
+        band for band in load_encounter_tables().npc_alignment if band.roll_min <= alignment_roll <= band.roll_max
+    )
+    return Alignment(band.alignment)
+
+
+def _build_adventurer(
+    definition: ClassDefinition,
+    level: int,
+    *,
+    kind: str,
+    id: str | None,
+    name: str,
+    alignment: Alignment,
+    stream: RngStream,
+) -> Character:
+    """Build one NPC adventurer of a class and level: scores, hit points, experience, the kit, and spells.
+
+    The draws come from `stream` in a fixed order: the six ability scores, the first-level hit die, one
+    [`level_up`][osrlib.core.classes.level_up] for each level above first, and then a caster's spells.
+    [`generate_npc_party`][osrlib.core.npc.generate_npc_party] and
+    [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer] both build their adventurers here.
+    """
+    scores = roll_ability_scores(stream).scores
+    con_modifier = _hit_point_modifier(scores)
+    first_die = stream.randbelow(definition.hit_die) + 1
+    member = Character(
+        id=id,
+        name=name,
+        class_id=definition.id,
+        race=definition.race,
+        level=1,
+        xp=0,
+        scores=scores,
+        alignment=alignment,
+        max_hp=max(1, first_die + con_modifier),
+        current_hp=max(1, first_die + con_modifier),
+    )
+    for _ in range(level - 1):
+        level_up(member, definition, stream)
+    member.xp = definition.row(level).xp
+    _grant_kit(member, definition, kind)
+    _roll_spells(member, definition, stream)
+    return member
+
+
+def generate_npc_adventurer(
+    class_id: str,
+    level: int,
+    *,
+    stream: RngStream,
+    alignment: Alignment | None = None,
+    id: str | None = None,
+    name: str | None = None,
+) -> Character:
+    """Generate one NPC adventurer of a class and level you choose, with their gear and spells.
+
+    Use it when you need a single adventurer and already know their class and level, such as a
+    person for hire or a guide. To roll the class and level as the SRD does, call
+    [`roll_npc_class_and_level`][osrlib.core.npc.roll_npc_class_and_level] first. For a whole
+    party with treasure, call [`generate_npc_party`][osrlib.core.npc.generate_npc_party] instead.
+
+    The function builds the adventurer the way `generate_npc_party` builds each member of a basic party:
+
+    - Ability scores, 3d6 for each ability in order, with no check against the class's minimum
+      scores.
+    - Hit points for the level: the function rolls the first level's hit die and adds the CON
+      modifier, for at least 1 hit point, and then adds each later level with
+      [`level_up`][osrlib.core.classes.level_up].
+    - Experience points equal to the threshold for the level.
+    - The class's equipment kit, worn and wielded, with rations, a waterskin, and torches. The
+      armour is a basic party's, so a cleric, dwarf, or fighter wears chainmail.
+    - If they cast spells, memorized spells rolled at random from their class's list.
+
+    The adventurer carries no coins, no treasure, and no magic items, whatever their level, so the
+    function needs no treasure stream and assigns no item ids.
+
+    Every draw comes from `stream`, in a fixed order: the alignment d6 when you pass no alignment,
+    then the ability scores, the hit dice, and the spells.
+
+    Args:
+        class_id: The adventurer's class, such as `"fighter"`: one of the seven classes that
+            [`load_classes`][osrlib.data.load_classes] returns.
+        level: The adventurer's level, from 1 to the class's `max_level`.
+        stream: The stream every draw comes from. Name the stream of the procedure the adventurer
+            is generated for, so the draws don't change another procedure's rolls.
+        alignment: The adventurer's alignment. Leave it out to roll it on the SRD's NPC Adventurer
+            Alignment table, a d6 that comes before every other draw.
+        id: The adventurer's id, such as `allocator.allocate("npc")` from an
+            [`IdAllocator`][osrlib.core.monsters.IdAllocator]. Leave it out for a character with
+            no id, which is what [`AddMember`][osrlib.crawl.commands.AddMember] takes.
+        name: The adventurer's name. Leave it out for the class name and the word "adventurer",
+            such as `"Fighter adventurer"`.
+
+    Returns:
+        The adventurer, as a [`Character`][osrlib.core.character.Character] at full hit points.
+
+    Raises:
+        ValueError: If no built-in class has `class_id`, `level` is below 1 or above the class's
+            `max_level`, `name` is empty, or `alignment` is a string that isn't an
+            [`Alignment`][osrlib.core.alignment.Alignment] value. The stream doesn't advance.
+
+    Examples:
+        ```python
+        from osrlib.core.npc import NPC_PARTY_STREAM, generate_npc_adventurer, roll_npc_class_and_level
+        from osrlib.core.rng import RngStreams
+
+        stream = RngStreams(master_seed=5).get(NPC_PARTY_STREAM)
+
+        guard = generate_npc_adventurer("fighter", 2, stream=stream, name="Wulf")
+        print(guard.name, guard.class_id, guard.level, guard.max_hp, guard.armour_class)
+        # Wulf fighter 2 10 3
+
+        # Roll the class and level as the SRD's table does, then build that adventurer.
+        rolled = roll_npc_class_and_level("basic", stream=stream)
+        stranger = generate_npc_adventurer(rolled.class_id, rolled.level, stream=stream)
+        print(stranger.name, stranger.level, stranger.alignment.value)
+        # Halfling adventurer 1 neutral
+        ```
+    """
+    definition = load_classes().get(class_id)
+    if definition.id not in _KITS:
+        raise ValueError(f"class {class_id!r} has no NPC adventurer equipment kit")
+    if not 1 <= level <= definition.max_level:
+        raise ValueError(f"{definition.id} levels are 1-{definition.max_level}, got {level}")
+    if name is None:
+        name = f"{definition.name} adventurer"
+    elif not name:
+        raise ValueError("name can't be empty")
+    # Every argument is checked by here, so a refused call has made no draw.
+    chosen = _roll_alignment(stream) if alignment is None else Alignment(alignment)
+    return _build_adventurer(definition, level, kind="basic", id=id, name=name, alignment=chosen, stream=stream)
+
+
 def generate_npc_party(
     kind: Literal["basic", "expert"],
     *,
@@ -595,38 +806,23 @@ def generate_npc_party(
         raise ValueError(f"kind must be 'basic' or 'expert', got {kind!r}")
     if count < 1:
         raise ValueError(f"count must be positive, got {count}")
-    tables = load_encounter_tables()
     classes = load_classes()
-    alignment_roll = npc_stream.randbelow(6) + 1
-    alignment_band = next(band for band in tables.npc_alignment if band.roll_min <= alignment_roll <= band.roll_max)
-    alignment = Alignment(alignment_band.alignment)
+    alignment = _roll_alignment(npc_stream)
     members: list[Character] = []
     for index in range(count):
-        class_roll = npc_stream.randbelow(8) + 1
-        row = next(entry for entry in tables.npc_class_levels if entry.roll == class_roll)
-        definition = classes.get(row.class_id)
-        level = roll(row.basic_dice if kind == "basic" else row.expert_dice, npc_stream).total
-        scores = roll_ability_scores(npc_stream).scores
-        con_modifier = _hit_point_modifier(scores)
-        first_die = npc_stream.randbelow(definition.hit_die) + 1
-        member = Character(
-            id=allocator.allocate("npc"),
-            name=f"{definition.name} adventurer {index + 1}",
-            class_id=definition.id,
-            race=definition.race,
-            level=1,
-            xp=0,
-            scores=scores,
-            alignment=alignment,
-            max_hp=max(1, first_die + con_modifier),
-            current_hp=max(1, first_die + con_modifier),
+        rolled = roll_npc_class_and_level(kind, stream=npc_stream)
+        definition = classes.get(rolled.class_id)
+        members.append(
+            _build_adventurer(
+                definition,
+                rolled.level,
+                kind=kind,
+                id=allocator.allocate("npc"),
+                name=f"{definition.name} adventurer {index + 1}",
+                alignment=alignment,
+                stream=npc_stream,
+            )
         )
-        for _ in range(level - 1):
-            level_up(member, definition, npc_stream)
-        member.xp = definition.row(level).xp
-        _grant_kit(member, definition, kind)
-        _roll_spells(member, definition, npc_stream)
-        members.append(member)
     for member in members:
         _roll_expert_items(member, member.definition, kind, treasure_stream, allocator)
     bundle_u = generate_treasure("U", tier=kind, stream=treasure_stream, allocator=allocator)

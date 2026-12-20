@@ -34,7 +34,8 @@ Kernel modules never import from `osrlib.crawl`, so you can use them without it.
 | [`osrlib.core.spells`][] | Memorize and cast spells, and turn undead. |
 | [`osrlib.core.tables`][] | Look up the printed tables, like the attack roll a THAC0 needs against an armour class. |
 | [`osrlib.core.character`][] | Roll a 1st-level character, in one call or one step at a time. |
-| [`osrlib.core.npc`][] | Generate a party of non-player characters (NPCs). |
+| [`osrlib.core.npc`][] | Generate a party of non-player characters (NPCs), or one adventurer. |
+| [`osrlib.core.retainers`][] | Roll an applicant's answer to an offer of hire, and a retainer's loyalty check. |
 | [`osrlib.core.creature`][] | The attributes rules functions read, so they accept a character or a monster. |
 | [`osrlib.core.combat`][] | Roll initiative, attacks, damage, saving throws, and morale. |
 | [`osrlib.core.tactical`][] | Measure moves, range, sight, and areas of effect on a battle map of 5-foot squares. |
