@@ -2136,6 +2136,10 @@ class EquipItem(Command):
     [equipment id index](https://mmacy.github.io/osrlib-python/reference/content-ids/equipment/))
     or one the adventure bundles, which isn't in that index.
 
+    A shield or a suit that replaces the one worn sends that one back to the pack, as
+    [`UnequipItem`][osrlib.crawl.commands.UnequipItem] does. A worn item whose curse hasn't been revealed
+    goes back like any other and stays unrevealed.
+
     Modes:
         `town`, `exploring`
 
@@ -2155,10 +2159,14 @@ class EquipItem(Command):
           combat use can't be equipped.
         - `items.equip.not_usable` - the member's class can't use the magic item.
         - `items.ring.hands_full` - the member already wears two rings.
+        - `items.curse.stuck` - the item is a shield or a suit of armour, and the member wears one
+          already whose curse has been revealed, so it can't come off to make room.
 
     Events:
         Usually none. Equipping a magic item that works while it's worn can attach its
-        effects ([`EffectAttachedEvent`][osrlib.core.events.EffectAttachedEvent]). Putting
+        effects ([`EffectAttachedEvent`][osrlib.core.events.EffectAttachedEvent]), and the worn
+        item that it replaces releases its effects
+        ([`EffectReleasedEvent`][osrlib.core.events.EffectReleasedEvent]). Putting
         on a cursed ring identifies it and reveals its curse
         ([`ItemIdentifiedEvent`][osrlib.crawl.events.ItemIdentifiedEvent],
         [`CurseRevealedEvent`][osrlib.crawl.events.CurseRevealedEvent]).

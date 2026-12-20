@@ -3860,6 +3860,19 @@ def _two_handed_rejections(template: WeaponTemplate, inventory: Inventory | None
     return []
 
 
+def _displaced_rejections(inventory: Inventory | None, slot: Literal["shield", "worn_armour"]) -> list[Rejection]:
+    """Return why the item in a single-item slot can't make room for another, or nothing when it can.
+
+    Equipping a shield or a suit of armour sends the one already worn back to the item list, which is taking it off.
+    So the answer is [`validate_unequip`][osrlib.core.items.validate_unequip]'s for the worn item: `items.curse.stuck`
+    when its curse is revealed, and nothing for an empty slot, an item whose curse isn't revealed, or no inventory.
+    """
+    if inventory is None:
+        return []
+    worn = inventory.shield if slot == "shield" else inventory.worn_armour
+    return [] if worn is None else validate_unequip(inventory, worn)
+
+
 def validate_unequip(inventory: Inventory, instance: ItemInstance | MagicItemInstance) -> list[Rejection]:
     """Check whether an equipped item can be taken off.
 
@@ -3932,6 +3945,11 @@ def validate_equip(
     - Two-handed weapons and shields, which can't be used together. Whichever of the pair
       comes second is rejected, so this check reads what is already equipped: pass
       `inventory` whenever you have one.
+    - The shield and suit already worn, which an equip sends back to the item list. The
+      equip is refused with whatever [`validate_unequip`][osrlib.core.items.validate_unequip]
+      says for the worn item, `items.curse.stuck` for one whose curse is revealed. A worn item
+      that can come off is displaced. This check reads the inventory too, and runs after the
+      class checks.
     - For magic items: enchanted arms and magic staves resolve through the policies of the
       mundane item underneath, rings against the two-ring cap, and rods, wands, and
       miscellaneous items against the usability of the item. See
@@ -3961,8 +3979,8 @@ def validate_equip(
         are `items.equip.armour_forbidden`, `items.equip.armour_not_allowed`,
         `items.equip.shield_forbidden`, `items.equip.weapon_not_allowed`,
         `items.equip.weapon_forbidden`, `items.equip.two_handed_with_shield`,
-        `items.equip.not_equippable`, `items.equip.not_usable`, and
-        `items.ring.hands_full`.
+        `items.equip.not_equippable`, `items.equip.not_usable`, `items.ring.hands_full`, and
+        `items.curse.stuck`, for the worn shield or suit that the item would displace.
 
     Examples:
         ```python
@@ -3988,7 +4006,7 @@ def validate_equip(
                 WeaponQuality.TWO_HANDED in _wielded_qualities(wielded) for wielded in inventory.wielded
             ):
                 return [Rejection(code="items.equip.two_handed_with_shield", params={"class": definition.id})]
-            return []
+            return _displaced_rejections(inventory, "shield")
         if definition.armour.kind is ArmourPolicyKind.NONE:
             return [Rejection(code="items.equip.armour_forbidden", params={"class": definition.id})]
         if definition.armour.kind is ArmourPolicyKind.LEATHER_ONLY and template.id != "leather":
@@ -3998,7 +4016,7 @@ def validate_equip(
                     params={"class": definition.id, "item": template.id},
                 )
             ]
-        return []
+        return _displaced_rejections(inventory, "worn_armour")
     if isinstance(template, WeaponTemplate):
         return _weapon_policy_rejections(definition, template) or _two_handed_rejections(template, inventory)
     if isinstance(template, GearTemplate) and template.combat is not None:
@@ -4033,8 +4051,9 @@ def equip(inventory: Inventory, definition: ClassDefinition, instance: ItemInsta
     shield slot, rings to the ring slots, and everything else that can be equipped to the
     wielded list. That includes weapons, torches, wands, and other magic devices and
     miscellaneous magic items. Whatever was in the armour or shield slot
-    goes back to the item list. The item leaves the item list, so it's in exactly one place
-    afterwards.
+    goes back to the item list, taken off as [`unequip`][osrlib.core.items.unequip] takes it
+    off, so a worn item whose curse is revealed can't make room and the call raises. The item
+    leaves the item list, so it's in exactly one place afterwards.
 
     Args:
         inventory: The inventory. Mutated.
@@ -4044,8 +4063,11 @@ def equip(inventory: Inventory, definition: ClassDefinition, instance: ItemInsta
             the character is carrying, not a template or a copy.
 
     Raises:
-        ValueError: If the item isn't in the item list, or the class can't equip it. Call
-            [`validate_equip`][osrlib.core.items.validate_equip] first for the reason.
+        ValueError: If the item isn't in the item list, the class can't equip it, or it's a
+            shield or suit of armour and the one already worn has a revealed curse, so it can't
+            come off. The message for a revealed curse includes `items.curse.stuck`. The call
+            checks before it changes anything, so a refused equip leaves the inventory as it was.
+            Call [`validate_equip`][osrlib.core.items.validate_equip] first for the reason.
 
     Examples:
         ```python
