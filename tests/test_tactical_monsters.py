@@ -1366,20 +1366,24 @@ class TestATrollThatGetsUp:
         assert session_state(restored) == session_state(session)
 
     def test_a_round_a_referee_command_ends_brings_it_up_on_a_free_square(self):
-        """The last member falls asleep, so the session ends the round after the command, and the troll gets up."""
+        """The others end their turns and the last member to act falls asleep, so the session ends the round after
+        the command, and the troll gets up. Members who ended their turns can still act, so the round's end slays
+        nobody."""
         session = troll_session()
         near, _ = monster_ids(session)
         fell(session, near)
         stand_on_body(session, near)
+        *others, last = MEMBERS
         for _ in range(20):
             session.battle.monsters_hold_rounds = 1
             open_round(session)
-            for member in MEMBERS:
-                result = session.execute(SetMemberCondition(character_id=member, condition=Condition.ASLEEP))
-                assert result.accepted, result.rejections
+            for member in others:
+                assert session.execute(EndTacticalTurn(character_id=member)).accepted
+            assert session.battle.grid.round is not None
+            result = session.execute(SetMemberCondition(character_id=last, condition=Condition.ASLEEP))
+            assert result.accepted, result.rejections
             assert session.battle.grid.round is None
-            for member in MEMBERS:
-                assert session.execute(ClearMemberCondition(character_id=member, condition=Condition.ASLEEP)).accepted
+            assert session.execute(ClearMemberCondition(character_id=last, condition=Condition.ASLEEP)).accepted
             if not has_condition(session.combatant(near), Condition.DEAD):
                 break
         else:

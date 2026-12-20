@@ -4031,6 +4031,7 @@ def start_battle(session, *, party_free_round: bool = False, monsters_free_round
         state.round += 1
         events.extend(_round_passes(session))
         events.extend(_ranks_check(session))
+        events.extend(_slay_helpless_party(session))
         end_events = _check_ends(session, party_retreating=False)
         if end_events is not None:
             events.extend(end_events)
@@ -4061,7 +4062,8 @@ def _check_ends(session, *, party_retreating: bool) -> list[Event] | None:
 
     Defeat ends the battle and its encounter with no rewards, through `_abandon_encounter`: the monsters' effects
     end, and a keyed area keeps its survivors. Defeat holds when no member stands,
-    which means every member is dead or petrified. The session's check for a lost party makes
+    which means every member is dead or petrified. At a round's end `_slay_helpless_party` runs first, so a party in
+    which nobody can act is slain and then found lost here. The session's check for a lost party makes
     the transition to `game_over` and posts the ending event, so a party lost to a
     blade trap and a party lost to ogres end the same way.
     """
@@ -4094,6 +4096,60 @@ def _check_ends(session, *, party_retreating: bool) -> list[Event] | None:
         }
         return encounter_module._start_flight(session, distances, fled_through=None)
     return None
+
+
+def _slay_helpless_party(session) -> list[Event]:
+    """At the end of a battle round, slay a party in which nobody can act while a monster that can act is in the fight.
+
+    The OSE SRD's carcass crawler: "Paralysed victims will be devoured, if the crawler is left in peace." osrlib
+    applies that to every monster and NPC adventurer, and to sleeping members as well as paralysed ones. When no living
+    member can act, because each is paralysed, petrified, or asleep (see
+    [`incapacitated`][osrlib.core.combat.incapacitated]), and `_monster_can_act_on` finds a monster that can, every
+    paralysed or sleeping member dies through [`kill`][osrlib.core.effects.kill], and a statue stays a statue. Nobody
+    is left standing then, so the end check that follows ends the battle in defeat, and the session ends in
+    `game_over` as it does for every lost battle.
+
+    A confused member acts by the behaviour table and an entangled one can still fight, so neither is helpless. How
+    long a condition has left doesn't matter: a condition that runs out as the round's clock moves is gone before
+    this runs, because each caller runs it after `_round_passes`. The call draws nothing.
+
+    Returns:
+        The events of the deaths, or nothing when a member can act or no monster that can act is in the fight.
+    """
+    if session.battle is None or session.encounter is None:
+        return []
+    living = session.party.living_members()
+    if any(not incapacitated(member) for member in living) or not _monster_can_act_on(session):
+        return []
+    events: list[Event] = []
+    for member in living:
+        if not has_condition(member, Condition.PETRIFIED):
+            events.extend(kill(member))
+    return events
+
+
+def _monster_can_act_on(session) -> bool:
+    """Whether a monster or NPC adventurer that can act is still in the battle, to do what it likes to a helpless party.
+
+    Such a monster is alive and not incapacitated, so a sleeping, paralysed, or petrified one doesn't count, and a
+    confused one does. It isn't running: its group hasn't fled and isn't fleeing after a failed morale check, and the
+    monster itself isn't turned or afraid (see `_shaken`). On the grid it also stands on the battlefield, so a monster
+    that has left by an exit or is still waiting to enter doesn't count. A monster the party's surprise holds for a
+    round counts, because it's in the fight and acts in the next round. The call reads state and draws nothing.
+    """
+    from osrlib.crawl import _tactical_battle
+
+    grid = session.battle.grid
+    present = _tactical_battle._present(session, grid) if grid is not None else None
+    for group in session.encounter.groups:
+        if group.fled or group.fleeing:
+            continue
+        for monster in _living_monsters(session, group):
+            if incapacitated(monster) or _shaken(monster):
+                continue
+            if present is None or monster.id in present:
+                return True
+    return False
 
 
 def _all_routed(session, group) -> bool:
@@ -6812,6 +6868,7 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
             if incapacitated(hider) or _by_table(session, hider):
                 _stop_hiding(session, member_id)
         events.extend(_ranks_check(session))
+        events.extend(_slay_helpless_party(session))
         end = _check_ends(session, party_retreating=formation == "retreat")
         if end is not None:
             events.extend(end)

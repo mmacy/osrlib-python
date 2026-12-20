@@ -250,9 +250,13 @@ def _carry_on(session) -> list[Event]:
 
 
 def _end_round(session) -> list[Event]:
-    """End the round: the clock's round, the round's end, and the battle's end if the round brought one."""
+    """End the round: the clock's round, the round's end, and the battle's end if the round brought one.
+
+    A party in which nobody can act at the round's end, with a monster that can act still on the field, is slain here
+    (see `battle._slay_helpless_party`), so the battle's end that follows is a defeat.
+    """
     from osrlib.crawl import _tactical_monsters
-    from osrlib.crawl.battle import _by_table, _note_damage, _round_passes, _stop_hiding
+    from osrlib.crawl.battle import _by_table, _note_damage, _round_passes, _slay_helpless_party, _stop_hiding
 
     state = session.battle
     if state.grid is not None and state.grid.round is not None:
@@ -270,6 +274,8 @@ def _end_round(session) -> list[Event]:
         _tactical_monsters._end_averting(session, state.grid)
         state.grid.round = None
         events.append(TacticalRoundEvent(code="tactical.round.ended", round=state.round))
+    # A party in which nobody can act is slain as the round ends, before the end check finds it lost.
+    events.extend(_slay_helpless_party(session))
     end = _settle(session)
     if end is not None:
         events.extend(end)

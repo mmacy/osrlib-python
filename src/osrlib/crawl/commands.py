@@ -4636,6 +4636,8 @@ class ResolveBattleRound(Command):
     send them all in one command. Repeat until the session leaves `battle`. It moves to
     `exploring` when the battle and its encounter end, to `encounter` when a retreat turns
     into a pursuit, and to `game_over` when every party member is dead or turned to stone.
+    When no member can act, `declarers` is empty: send the round with no declarations, and the
+    monsters take their turns.
 
     The session accepts or refuses a round as a whole. It checks every declaration before
     it resolves any of them, against where the members will stand once the moves the round
@@ -4887,6 +4889,13 @@ class ResolveBattleRound(Command):
         party member is dead or turned to stone, a
         [`GameOverEvent`][osrlib.crawl.events.GameOverEvent] follows instead.
 
+        A round that ends with no living member able to act, because each is paralysed, asleep,
+        turned to stone, or dead, while a monster that can act is still in the fight, ends the
+        battle in defeat. Each paralysed or sleeping member dies, with the `dead` condition's
+        [`ConditionGainedEvent`][osrlib.core.events.ConditionGainedEvent] and a
+        [`DeathEvent`][osrlib.core.events.DeathEvent], a statue stays a statue, and the
+        `BattleEndedEvent` with the code `battle.ended.defeat` and the `GameOverEvent` follow.
+
     Examples:
         A fighter and a cleric meet three goblins 30 feet away. Each round, each member in
         `declarers` plans an attack with a `close`. A member out of reach closes first, and a
@@ -5090,7 +5099,12 @@ class DeclareTacticalRound(Command):
         [`TacticalInitiativeRolledEvent`][osrlib.crawl.events.TacticalInitiativeRolledEvent], followed by
         [`TacticalTurnEvent`][osrlib.crawl.events.TacticalTurnEvent] and any leading monster turns
         ([`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent], attacks, and round/battle end events up to
-        [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent]).
+        [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent]). A round that ends with no living member able to
+        act, because each is paralysed, asleep, turned to stone, or dead, while a monster that can act is still on the
+        field, ends the battle in defeat: each paralysed or sleeping member dies, with a
+        [`DeathEvent`][osrlib.core.events.DeathEvent], a statue stays a statue, and the `BattleEndedEvent` with the
+        code `battle.ended.defeat` and a [`GameOverEvent`][osrlib.crawl.events.GameOverEvent] follow. When no member
+        can act, send the round with no declarations, and it plays through to its end inside this command.
 
     Examples:
         A fighter meets a goblin in a 40-foot hall, moves two squares east, ends the turn, and receives the goblin's
@@ -6202,7 +6216,8 @@ class SetMemberCondition(Command):
     These are the conditions a referee can set, and what each one does to a member:
 
     - `paralysed` and `asleep`: the member can't attack, cast, or move, and a melee attack on them hits
-      automatically. A bladed hit kills a sleeper.
+      automatically. A bladed hit kills a sleeper. A battle round that ends with no living member able to act, while
+      a monster that can act is still in the fight, ends in defeat, and the paralysed and sleeping members die.
     - `petrified`: the member is a statue, can't act, and their other effects stop running. A party with nobody
       standing but statues has fallen, and the session ends in `game_over`.
     - `blind`: the member can't attack, and a gaze doesn't affect them.
