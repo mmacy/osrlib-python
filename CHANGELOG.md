@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- A door that a pursuer opens in an [`Evade`][osrlib.crawl.commands.Evade] chase, or that a referee's [`SetDoorState`][osrlib.crawl.commands.SetDoorState] opens, now stays open behind the party even when the party had opened it earlier, as a door a monster opens in a tactical battle already did.
+- A door that a pursuer opens in an [`Evade`][osrlib.crawl.commands.Evade] chase, or that a referee's [`SetDoorState`][osrlib.crawl.commands.SetDoorState] opens, now stays open behind the party even when the party had opened it earlier, as a door a monster opens in a tactical battle already did ([#832](https://github.com/mmacy/osrlib-python/pull/832)).
 
 ## [2.33.0] - 2026-12-13
 
