@@ -68,7 +68,9 @@ Each retainer and companion has a controller: the id of a player character, or n
 - A retainer's controller is their employer.
 - A companion's controller is set when they join, by `Ruleset.companion_control`. The default, `referee`, gives them to the referee. A game with no referee sets `player`, which gives each companion to the first player character in marching order. The session doesn't play a companion itself, so a game with no referee that keeps the default has nobody to give a companion's orders in a battle.
 - **`GrantControl(member_id, character_id)`** and **`RevokeControl(member_id)`** are referee commands for a retainer or a companion. A change of control is a player-visible event.
-- **Enforcement belongs to the server.** osrlib can't tell who sent a command, so it accepts an order for any member, as it does today. It reports each member's controller in the views, and a new public function names the members a command gives orders to. A server that separates player keys from referee keys uses the two to refuse a player's order to a member the referee runs.
+- **`TakeControl(character_id, member_id)`** is a play command that gives a companion to the named character. The session accepts it only for a companion that a player already controls, so the players can settle among themselves who runs a companion, and the referee's companions stay the referee's. It doesn't apply to a retainer, whose controller is the employer.
+- **Asking the players is the client's job.** A command resolves at once, so the session can't wait for an answer to "who takes this companion?", and a companion with no controller in a game with no referee would have nobody to give their orders. The companion therefore always joins with a controller, and the event that reports the join names it. A client with several players asks them and sends `TakeControl` for the one who volunteers. At a table with a referee, the client passes the volunteer to the referee, who sends `GrantControl`.
+- **Enforcement belongs to the server.** osrlib can't tell who sent a command, so it accepts an order for any member, as it does today. It reports each member's controller in the views, and a new public function names the members a command gives orders to. A server uses the two to refuse a player's order to a member the referee runs. A server that knows which player plays which character, as a virtual tabletop does, also refuses an order to a member another player's character controls.
 - A player character's control doesn't change in this phase. A charmed player character that the referee runs would use the same property later.
 
 ## What the players see
@@ -189,7 +191,7 @@ These are outside this repository and are listed so the phase's surface suits th
 
 - bxapi lists the play commands by hand, so each new play command needs an entry there, and its docstring must not start with "Referee:".
 - bxapi enforces its limit on party size only for `AddMember`. A hire or a companion adds a member by another command and isn't checked until bxapi changes.
-- bxapi can refuse a player key's order to a member the referee runs, using the controller in the view and the function that names a command's members.
+- bxapi can refuse a player key's order to a member the referee runs, using the controller in the view and the function that names a command's members. bxapi has no record of which player plays which character, so refusing an order to another player's member is the work of a client that seats players, such as bxvtt.
 - A client reads everything it shows from the player view and from previews, so the applicants, the limit, and the reasons an offer would be refused are all view data.
 
 ## Left out
@@ -220,7 +222,7 @@ Each chunk is one pull request cut from `origin/main`, with its tests, its `docs
 | `phase-21-hiring` | Applicants, `SeekRetainers`, `OfferRetainer`, `TownSpec.retainers`, reputation, ill will, and the view's hiring data. | After the kernel and the records |
 | `phase-21-pay` | Wages, shares, `SettleRetainers`, the check after an adventure, `DismissRetainer`, and `PromoteRetainer`. | After hiring |
 | `phase-21-peril` | The peril checks and desertion in the abstract battle, the tactical battle, and exploration, and `CheckLoyalty`. | After the records |
-| `phase-21-companions` | `Adventure.characters`, `JoinParty`, `LeaveParty`, `companion_control`, the reduced view of a companion the referee runs, and the member patterns. | After the records |
+| `phase-21-companions` | `Adventure.characters`, `JoinParty`, `LeaveParty`, `companion_control`, `TakeControl`, the reduced view of a companion the referee runs, and the member patterns. | After the records |
 | `phase-21-normal-humans` | The `normal_human` class, level 0, and the class choice. | After hiring |
 | `phase-21-docs` | A guide page, the register sweep, and edits to every page and docstring that says osrlib has no retainer rules. | Last |
 
