@@ -3354,10 +3354,11 @@ class Evade(Command):
     bait as the party runs: coins tempt intelligent monsters, and food tempts unintelligent
     ones. Once battle has started, the party can't evade. The OSE SRD allows evasion only
     before combat. The members who can act carry a member who is asleep, paralysed, or turned
-    to stone at the party's usual rate. They can't carry a member out of a *web*, and a member
-    who carries more than the maximum load can't run. If nobody in the party can act during a
-    pursuit, or a member is caught in a *web*, the party stops running, and the pursuers close
-    the gap at their own rate.
+    to stone at the party's usual rate, and a statue's rate and load don't count, as a dead member's
+    body doesn't. They can't carry a member who stands out of a *web*, and a member who stands
+    and carries more than the maximum load can't run. If nobody in the party can act during a
+    pursuit, or a member who stands is caught in a *web*, the party stops running, and the
+    pursuers close the gap at their own rate.
 
     Modes:
         `encounter`
@@ -3370,7 +3371,7 @@ class Evade(Command):
         - `encounter.evade.nobody_able_to_act` - no living member can act, because each one
           is paralysed, petrified, asleep, or confused. A party with nobody able to act can't run.
         - `encounter.evade.cannot_move` - the party can't run. The `reason` param says why, and
-          the `character` param names the first living member in marching order that it applies
+          the `character` param names the first member who stands, in marching order, that it applies
           to. With `entangled`, the member is caught in a *web*. With `overloaded`, the member
           would still carry more than the maximum load once the drop is made. In practice only
           `treasure` can clear an overload, because it scatters every coin first.
@@ -4332,7 +4333,9 @@ class BattleDeclaration(_Model):
 
     - When every member in `declarers` declares the same one, it's a formation move: the whole
       party moves as one body. That includes a round with only one declarer. The party moves at the
-      slowest living member's encounter rate, halved for a `fighting_withdrawal`. Every group's
+      encounter rate of its slowest member who stands, halved for a `fighting_withdrawal`, and doubled
+      by *haste* when every member who stands has it. A statue doesn't move, so it's left out, as a
+      dead member's body is. Every group's
       distance grows by that much, and no member's advance changes, so members who stand apart
       stay apart. A formation `retreat` ends the battle and is an evasion, judged as an
       [`Evade`][osrlib.crawl.commands.Evade] is. If no group can and will pursue the party and

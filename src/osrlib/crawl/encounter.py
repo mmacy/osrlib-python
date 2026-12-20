@@ -181,6 +181,7 @@ from osrlib.core.spells import MAGIC_STREAM, _turns_undead, turn_undead, validat
 from osrlib.core.tables import ReactionResult
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _party_location, _party_members
+from osrlib.crawl._arrival import _walkers
 from osrlib.crawl._group_fields import _group_fields
 from osrlib.crawl.commands import DropItems, EngageBattle, Evade, Parley, SessionMode, TurnUndead, Wait
 from osrlib.crawl.dungeon import Direction, Position, TreasureBundle, _pile_goods
@@ -1355,10 +1356,11 @@ def _evade_rejections(
 
     `_handle_evade` and the player view's `EncounterView.evade_rejections` both call this, so the view and the
     command can't disagree. The check reads whether an encounter is open, whether a pursuit is running, whether any
-    living member can act, whether a living member is entangled, the living members' purses and packs, and whether a
-    living member would carry too much to move once the drop is made. With `through`, it then reads the door on that
-    side of the party's cell, with `spike`, whether a living member carries iron spikes, and with `door_spell`, the
-    checks a `CastSpell` of that spell makes of `caster_id` and the spell. The player view shows each of these, so
+    living member can act, whether a member who stands is entangled, the living members' purses and packs, and whether a
+    member who stands would carry too much to move once the drop is made. A statue doesn't run, so it's neither
+    entangled nor overloaded for this check, as a dead member's body isn't. With `through`, it then reads the door on
+    that side of the party's cell, with `spike`, whether a living member carries iron spikes, and with `door_spell`,
+    the checks a `CastSpell` of that spell makes of `caster_id` and the spell. The player view shows each of these, so
     the answer reveals nothing hidden from the players. The check leaves out the mode gate, because
     the session refuses an `Evade` outside the `encounter` mode with `session.command.wrong_mode` before the handler
     runs. The call draws nothing and changes nothing.
@@ -1385,7 +1387,7 @@ def _evade_rejections(
         return [Rejection(code="encounter.evade.nobody_able_to_act")]
     entangled = _entangled_member(session)
     if entangled is not None:
-        # The others can't carry a member out of a web, so the party can't run while one is caught in it.
+        # The others can't carry a member out of a web, so the party can't run while one who stands is caught in it.
         return [
             Rejection(code="encounter.evade.cannot_move", params={"character": entangled.id, "reason": "entangled"})
         ]
@@ -1396,9 +1398,10 @@ def _evade_rejections(
         for member in living
     ):
         return [Rejection(code="encounter.evade.nothing_to_drop", params={"drop": "food"})]
-    overloaded = next((member for member in living if _overloaded_after_drop(session, member, drop)), None)
+    overloaded = next((member for member in _walkers(session) if _overloaded_after_drop(session, member, drop)), None)
     if overloaded is not None:
-        # The first overloaded member in marching order is named, so a client can say whose pack to lighten.
+        # The first overloaded member who stands, in marching order, is named, so a client can say whose pack to
+        # lighten. A statue doesn't run, so its load doesn't count (see the adaptations register).
         return [
             Rejection(code="encounter.evade.cannot_move", params={"character": overloaded.id, "reason": "overloaded"})
         ]
@@ -1472,10 +1475,13 @@ def _nobody_able_to_act(session) -> bool:
 
 
 def _entangled_member(session):
-    """The first living member in marching order who is caught in a *web*, or None."""
-    return next(
-        (member for member in session.party.living_members() if has_condition(member, Condition.ENTANGLED)), None
-    )
+    """The first member who stands, in marching order, who is caught in a *web*, or None.
+
+    The others can't carry that member out of the web, so the party can't run while one is caught. A statue caught in a
+    web doesn't stop the party, because the party brings a statue along as it brings a dead member's body (see
+    the adaptations register).
+    """
+    return next((member for member in _walkers(session) if has_condition(member, Condition.ENTANGLED)), None)
 
 
 def _overloaded_after_drop(session, member, drop: str) -> bool:
@@ -1749,10 +1755,11 @@ def _party_run_rate(session) -> int:
     """Running: full movement rate in feet per round (rules as written), of the slowest member who stands.
 
     The members who can act carry the ones who are paralysed, petrified, or asleep at the party's rate (see the
-    adaptations register). A party with no living member able to act, or with a living member caught in a *web*, is
+    adaptations register). A statue doesn't run, so its rate, its load, and its *haste* and *web* don't count, as a dead
+    member's body doesn't. A party with no living member able to act, or with a member who stands caught in a *web*, is
     forced to stop, so its rate is 0. `Evade` refuses such a party, so the party gets this rate for those reasons only
     during a pursuit that's already running, and the pursuers then close the gap at their rate. The rate doubles when
-    every living member is hasted, as the battle's formation move does, because the OSE SRD's Haste page says
+    every member who stands is hasted, as the battle's formation move does, because the OSE SRD's Haste page says
     "Subjects’ maximum movement rates are doubled".
     """
     from osrlib.crawl import exploration
