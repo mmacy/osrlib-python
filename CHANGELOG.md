@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A door that a pursuer opens in an [`Evade`][osrlib.crawl.commands.Evade] chase, or that a referee's [`SetDoorState`][osrlib.crawl.commands.SetDoorState] opens, now stays open behind the party even when the party had opened it earlier, as a door a monster opens in a tactical battle already did ([#832](https://github.com/mmacy/osrlib-python/pull/832)).
 - A petrified member no longer slows the party's run: an unhasted statue doesn't stop *haste* from doubling the party's rate in a chase or a battle's formation move, and a statue caught in a *web* or carrying too much no longer refuses `Evade` ([#830](https://github.com/mmacy/osrlib-python/pull/830)).
+- [`EquipItem`][osrlib.crawl.commands.EquipItem] of a shield or a suit of armour over a worn one whose curse has been revealed is refused with `items.curse.stuck`, as [`UnequipItem`][osrlib.crawl.commands.UnequipItem] refuses it, and [`validate_equip`][osrlib.core.items.validate_equip] reports the same refusal. A worn shield or suit that does come off in the swap releases its worn effects, as it does for `UnequipItem`.
 
 ## [2.33.0] - 2026-12-13
 

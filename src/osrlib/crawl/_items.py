@@ -14,6 +14,8 @@ from osrlib.core.items import (
     ItemInstance,
     MagicItemInstance,
     _goods_name_fields,
+    _is_body_armour_instance,
+    _is_shield_instance,
     equip,
     unequip,
     validate_equip,
@@ -318,11 +320,25 @@ def _handle_equip_item(session, command: EquipItem) -> tuple[list[Rejection], li
     equip_rejections = validate_equip(definition, instance, member.inventory)
     if equip_rejections:
         return equip_rejections, []
-    equip(member.inventory, definition, instance)
+    # A shield or a suit goes into a slot that holds one item: the worn one goes back to the pack as `UnequipItem` puts
+    # it there, releasing its worn effects first. `validate_equip` has refused the swap when it can't come off.
+    displaced = _displaced_item(member.inventory, instance)
     events: list[Event] = []
+    if isinstance(displaced, MagicItemInstance):
+        events.extend(_release_instance_effects(session, displaced))
+    equip(member.inventory, definition, instance)
     if isinstance(instance, MagicItemInstance):
         events.extend(_attach_worn_item_effects(session, member, instance))
     return [], events
+
+
+def _displaced_item(inventory, instance: ItemInstance | MagicItemInstance) -> ItemInstance | MagicItemInstance | None:
+    """The worn item that equipping `instance` sends back to the pack: the shield or suit it replaces, or `None`."""
+    if _is_shield_instance(instance):
+        return inventory.shield
+    if _is_body_armour_instance(instance):
+        return inventory.worn_armour
+    return None
 
 
 def _handle_unequip_item(session, command: UnequipItem) -> tuple[list[Rejection], list[Event]]:
