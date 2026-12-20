@@ -2873,7 +2873,9 @@ class BattleEndedEvent(Event):
     A victory ends the encounter in the same result. After a retreat, monsters able to
     give chase start a chase, and the session goes back to `encounter` mode. Otherwise
     the encounter ends. A defeat means nobody is left standing, and a
-    [`GameOverEvent`][osrlib.crawl.events.GameOverEvent] follows in the same result.
+    [`GameOverEvent`][osrlib.crawl.events.GameOverEvent] follows in the same result. A round that ends with no living
+    member able to act, while a monster that can act is still in the fight, slays the paralysed and sleeping members
+    as it ends, so it ends in defeat too.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset(
@@ -3453,6 +3455,12 @@ class GameOverEvent(Event):
     lost battle, a trap, a fall down a chute, starvation, a poison that took effect
     while the referee moved the clock, or a basilisk's gaze. It comes after that command's other
     events, and the session mode becomes `game_over`.
+
+    A battle is lost too when a round ends with no living member able to act, because each is paralysed, asleep,
+    turned to stone, or dead, while a monster that can act is still in the fight. The paralysed and sleeping members
+    die as the round ends, each with a [`DeathEvent`][osrlib.core.events.DeathEvent], so nobody is left standing, and
+    this event follows the `battle.ended.defeat` [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent] with the
+    same `cause`.
 
     The session refuses play commands from then on. Referee commands still work, and
     [`PlaceParty`][osrlib.crawl.commands.PlaceParty] takes the session out of

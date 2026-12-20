@@ -1117,9 +1117,11 @@ class TestSettlingTheOrder:
         result = session.execute(SetMemberCondition(character_id=MAGIC_USER, condition=Condition.ASLEEP))
         assert result.accepted
         assert "tactical.round.ended" in codes(result)
-        assert session.battle.grid.round is None
+        # Nobody in the party can act at the round's end and the goblins can, so the battle ends in defeat (#773).
+        assert codes(result)[-2:] == ["battle.ended.defeat", "session.game_over"]
+        assert session.mode is SessionMode.GAME_OVER
 
-    def test_a_battle_with_every_member_helpless_plays_on_without_a_member_s_turn(self):
+    def test_a_battle_with_every_member_helpless_plays_its_round_without_a_member_s_turn(self):
         session = tactical_session(PHASES)
         park(session)
         for member in session.party.members:
@@ -1130,6 +1132,8 @@ class TestSettlingTheOrder:
         assert not {FIGHTER, THIEF, CLERIC, MAGIC_USER} & set(rolled.order)
         assert "tactical.round.ended" in codes(result)
         assert "tactical.combatant.moved" in codes(result)
+        # The round's end finds nobody in the party able to act, so the sleepers are slain (#773).
+        assert codes(result)[-2:] == ["battle.ended.defeat", "session.game_over"]
 
     def test_a_turn_command_with_nobody_able_to_act_is_refused(self):
         session = tactical_session(PHASES, hold=True)

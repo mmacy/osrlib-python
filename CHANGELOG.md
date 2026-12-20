@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A *raise dead* cast or read from a scroll in a battle now brings a dead member back with the time limit, hit points, and weakness it has outside a battle, and *neutralize poison* in a battle revives a member poison killed. On the grid, a member raised where another combatant stands is placed on the nearest free square ([#833](https://github.com/mmacy/osrlib-python/pull/833)).
 - [`MemberView.conditions`][osrlib.crawl.views.MemberView.conditions] lists each condition once, however many effects give it, so a member hit by several paralysing attacks shows `paralysed` once rather than once for each hit ([#834](https://github.com/mmacy/osrlib-python/pull/834)).
 - In a tactical battle, a damaging spell such as *magic missile* can name a fallen creature's body in range and line of sight, as it can in an abstract battle, and the turn preview offers the body to it ([#831](https://github.com/mmacy/osrlib-python/pull/831)).
+- A battle in which nobody in the party can act now ends: a round that ends with every living member paralysed, asleep, or turned to stone, while a monster that can act is still in the fight, slays the paralysed and the sleeping, and the battle ends in defeat with a [`GameOverEvent`][osrlib.crawl.events.GameOverEvent] ([#840](https://github.com/mmacy/osrlib-python/pull/840)).
 
 ## [2.33.0] - 2026-12-13
 
