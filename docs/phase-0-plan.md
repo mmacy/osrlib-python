@@ -1,6 +1,6 @@
 # Phase 0 plan: scaffolding and contracts
 
-Implementation plan for Phase 0 of [the osrlib spec](spec.md). Phase 0 delivers the project skeleton (uv, ruff, pytest, CI, licensing) and the first real code (`dice`, `rng`, and `clock`) while locking in the contracts every later phase must obey: determinism, event-emission rules, and `schema_version`/engine-version stamping.
+Implementation plan for Phase 0 of the osrlib spec. Phase 0 delivers the project skeleton (uv, ruff, pytest, CI, licensing) and the first real code (`dice`, `rng`, and `clock`) while locking in the contracts every later phase must obey: determinism, event-emission rules, and `schema_version`/engine-version stamping.
 
 ## Scope
 

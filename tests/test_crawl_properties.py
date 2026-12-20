@@ -139,11 +139,10 @@ def plant_magic_items(session) -> None:
 
 
 PENDING_COMMANDS: frozenset[str] = frozenset()
-"""Command classes whose handler belongs to a chunk still in flight.
+"""Command classes whose handler isn't built yet.
 
-The fuzz leaves them out until the chunk merges, because a stub handler raises. The
-chunk's own tests fuzz them under its xfail marker by passing `include_pending=True`.
-The lead empties this set when the chunk's markers come off.
+The fuzz leaves them out, because a stub handler raises. Their own tests fuzz them under
+an xfail marker by passing `include_pending=True`.
 """
 
 RECRUIT_SHAPES = ("fresh", "fresh", "with_id", "dead", "with_magic")

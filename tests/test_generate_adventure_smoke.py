@@ -367,7 +367,7 @@ def test_a_session_plays_generated_adventures(size: str, top_level: int, seeds: 
         for key, value in walker.stats.items():
             totals[key] += value
     assert finished > 0
-    # Each chunk has an odd seed, so it evades, and every walk visits each level's lair.
+    # Each seed range has an odd seed, so it evades, and every walk visits each level's lair.
     for key in ("opened", "forced", "sprung", "fought", "fled", "lair", "treasure"):
         assert totals[key] > 0, (key, totals)
     if size != "small":

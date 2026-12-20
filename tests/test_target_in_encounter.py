@@ -330,7 +330,7 @@ def test_a_scroll_of_raise_dead_still_restores_a_dead_member_after_an_encounter(
 
 
 def test_a_cast_at_the_party_cell_is_unchanged():
-    """A `cell:` reference isn't a creature, so this chunk leaves its checks alone."""
+    """A `cell:` reference isn't a creature, so its checks are left alone."""
     game = pf.session(0, ROSTER, spells={"Wren": ("light_mu",)})
     cell = _cell_ref(game)
     cast = CastSpell(character_id=pf.named(game, "Wren"), spell_id="light_mu", mode="illuminate", targets=(cell,))

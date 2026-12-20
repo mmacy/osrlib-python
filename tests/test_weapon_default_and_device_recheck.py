@@ -420,7 +420,7 @@ class TestAnAttackWithNoWeaponUsesTheWieldedWeapon:
 
 class TestExplicitAndUnarmedAttacksStayAsTheyAre:
     """An explicit `weapon_id` behaves as it always has, and a member with nothing that suits the attack strikes
-    unarmed. These pass before and after the chunk."""
+    unarmed."""
 
     def test_an_explicit_weapon_is_never_swapped_for_a_better_one(self):
         session = armed_battle(("sword", "short_bow"), distance=40)
@@ -760,22 +760,22 @@ STAFF_SEED_0_CODES = [
 ]
 """The staff round under seed 0: the party acts first, and the slow strike comes after the fleeing group runs.
 
-Captured before the chunk, and re-captured when the strike became a blow with a slow weapon, which moved it after
+Captured before the re-check, and re-captured when the strike became a blow with a slow weapon, which moved it after
 the group's move."""
 
 STAFF_SEED_0_ROLL = (16, 18, 13)
 """The cleric's attack roll under seed 0 as `(roll, total, required)`.
 
-Captured before the chunk, and re-captured when the strike took a melee attack's +2 against a fleeing group. The
+Captured before the re-check, and re-captured when the strike took a melee attack's +2 against a fleeing group. The
 roll itself is the same draw."""
 
 STAFF_SEED_0_DAMAGE = (5, (1, 4))
-"""The staff's 2d6 under seed 0 as `(amount, rolls)`, captured before the chunk."""
+"""The staff's 2d6 under seed 0 as `(amount, rolls)`, captured before the re-check."""
 
 
 class TestADeviceTheReCheckPassesResolvesAsItDid:
     """The re-check takes no draw, so a device use that passes it resolves with the same events and the same draws
-    as before the chunk. The literal values below were captured from the engine before the chunk. They pass before
+    as before the re-check existed. The literal values below were captured from the engine before it. They pass before
     and after it."""
 
     def test_a_staff_of_striking_in_reach_strikes_and_spends_a_charge(self):

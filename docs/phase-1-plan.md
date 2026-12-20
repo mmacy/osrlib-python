@@ -1,6 +1,6 @@
 # Phase 1 plan: characters
 
-Implementation plan for Phase 1 of [the osrlib spec](spec.md). Phase 1 delivers the first slice of the SRD data pipeline (classes, ability tables, equipment) and the character kernel: ability scores with the creation-time adjustment step, class definitions, character creation, inventory and encumbrance, and XP/leveling. Milestone from the spec: roll and equip a legal 1st-level party of all seven classes, serialize it with version stamps, level it up.
+Implementation plan for Phase 1 of the osrlib spec. Phase 1 delivers the first slice of the SRD data pipeline (classes, ability tables, equipment) and the character kernel: ability scores with the creation-time adjustment step, class definitions, character creation, inventory and encumbrance, and XP/leveling. Milestone from the spec: roll and equip a legal 1st-level party of all seven classes, serialize it with version stamps, level it up.
 
 ## Scope
 

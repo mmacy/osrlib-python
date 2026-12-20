@@ -8,8 +8,8 @@ catalog template's two names, when it starts, when a save loads, and when `AddMe
 the template changes, because the rest is rules data that travels with the character. A template whose id the
 catalog lacks keeps the names it has.
 
-`tests/test_view_features.py::test_a_save_written_by_2_7_0_loads_with_the_new_fields` is the guard from another
-chunk: the player view of a loaded 2.7.0 save equals the view of the same state built fresh.
+`tests/test_view_features.py::test_a_save_written_by_2_7_0_loads_with_the_new_fields` is a guard from another
+feature: the player view of a loaded 2.7.0 save equals the view of the same state built fresh.
 """
 
 import json
@@ -276,7 +276,7 @@ def test_a_member_added_from_a_2_7_0_document_takes_the_catalogs_names():
 def test_a_save_written_now_loads_to_the_same_save():
     """A session of current documents, a bundled item and a torch of the fighter's own included, re-saves unchanged.
 
-    This holds before the chunk's change too, and it must keep holding after it.
+    This must keep holding.
     """
     party = build_party()
     party.members[0].inventory.items.append(

@@ -1,6 +1,6 @@
 # Phase 19 plan: module text
 
-Phase 19 of [the osrlib spec](spec.md) gives the adventure document a place for each kind of text a printed module contains, and a wandering table on any die. The maintainer approved the design on 2026-12-04, with the `referee_sections` list and the wandering table change both in. The release is 2.22.0. The scope is osrlib alone. bxapi, bxvtt, osr-forge, and osr-editor adopt the fields in their own work, and their current usage is evidence here, never a constraint.
+Phase 19 of the osrlib spec gives the adventure document a place for each kind of text a printed module contains, and a wandering table on any die. The maintainer approved the design on 2026-12-04, with the `referee_sections` list and the wandering table change both in. The release is 2.22.0. The scope is osrlib alone. bxapi, bxvtt, osr-forge, and osr-editor adopt the fields in their own work, and their current usage is evidence here, never a constraint.
 
 ## Goal
 
@@ -126,10 +126,10 @@ A printed table's check frequency in hours or days already converts to `interval
 | Pregenerated characters, treasure totals, a series note | 4 of 30 each | Rare. |
 | A table of contents, a notation key, an index | | Apparatus of a printed book. |
 
-## Chunks
+## Pull requests
 
-The phase is built as two code chunks in parallel and a docs chunk after them. Everything is additive within `SCHEMA_VERSION` 4, and the release is 2.22.0.
+The phase is built as two code PRs in parallel and a docs PR after them. Everything is additive within `SCHEMA_VERSION` 4, and the release is 2.22.0.
 
-- **Module text** (branch `module-text`): the place fields, `RefereeSection`, `RosterEntry`, the view fields, their tests and docstrings, the `docs/spec.md` changes for the whole phase, this record as `docs/phase-19-plan.md`, and the changelog bullets.
+- **Module text** (branch `module-text`): the place fields, `RefereeSection`, `RosterEntry`, the view fields, their tests and docstrings, this record as `docs/phase-19-plan.md`, and the changelog bullets.
 - **Encounter table dice** (branch `encounter-table-dice`): the wandering table change, the regenerated `encounter_tables.json`, its tests and docstrings, and its changelog bullet.
 - **Guide** (branch `module-text-guide`, after both merge): a guide page that maps each part of a printed module to its field and its reader, and the getting-started tutorial, the views guide, and the LLM referee page brought up to date.

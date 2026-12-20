@@ -13,7 +13,7 @@ You own the design and quality of this codebase. Existing code might have been w
 
 ## Invariants
 
-Check the relevant spec sections before changing code governed by these contracts:
+Check these contracts before changing the code they govern:
 
 - **Determinism:** Route all randomness through named PCG64 streams in `core/rng.py`. Never use `random` directly, iterate sets or other order-unstable structures on event-emitting paths, or use UUIDs for entity IDs (use monotonic, session-scoped IDs).
 - **Layering:** `osrlib.core` must never import from `osrlib.crawl`.

@@ -1,10 +1,10 @@
 # Phase 17 plan: passages
 
-Phase 17 of [the osrlib spec](spec.md) adds the passage, a transition the party crosses by walking across one side of its cell with `MoveParty`. osr-forge's map tracing writes passages where two levels' floors meet on a printed map, and re-pod writes each one as a FRUA transfer. The cross-project design is the "Passages" section of re-pod's `docs/plans/map-tracing.md`, and passages ship in osrlib 2.0.
+Phase 17 of the osrlib spec adds the passage, a transition the party crosses by walking across one side of its cell with `MoveParty`. osr-forge's map tracing writes passages where two levels' floors meet on a printed map, and re-pod writes each one as a FRUA transfer. The cross-project design is the "Passages" section of re-pod's `docs/plans/map-tracing.md`, and passages ship in osrlib 2.0.
 
-## Chunks
+## Pull requests
 
-The phase was one chunk, `passage`.
+The phase was one PR, `passage`.
 
 - **Contract**, pull requests 153 and 154: the `"passage"` kind and the `side` field on `TransitionSpec`, the `LevelSpec.passage_at` stub, the spec's passage bullet and roadmap entry, and `tests/test_passages.py`. Pull request 154 added a test that a passage may land on another level's cell with its own coordinates, and on a cell whose coordinates match a far cell on a different level.
 - **Implementation**: the model's side rule, `passage_at`, `transition_at` and `UseStairs` ignoring passages, the passage branch of `MoveParty`, the player view's open side, and the `validate_adventure` refusals.

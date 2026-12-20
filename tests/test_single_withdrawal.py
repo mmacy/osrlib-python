@@ -356,7 +356,7 @@ class TestARetreatAlone:
 
 
 class TestARetreatAloneIsExposed:
-    """Guards: the retreat's penalties and the melee it escapes, before and after the chunk."""
+    """Guards: the retreat's penalties and the melee it escapes."""
 
     def test_attackers_get_the_bonus_against_the_retreater_alone_when_they_strike_first(self):
         retreating = _battle(distance=5, count=4, seed=MONSTERS_FIRST_SEED, shield=True)
@@ -504,7 +504,7 @@ class TestWhoCanBeNamed:
 
 
 class TestWhoCannotBeNamed:
-    """Guards: refusals that stand before and after the chunk, each costing nothing."""
+    """Guards: refusals that each cost nothing."""
 
     @pytest.mark.parametrize("named", [BRAKK, "character-9999"])
     def test_the_named_member_has_to_be_another_member(self, named):

@@ -2,8 +2,8 @@
 
 Issue #172. A running session had no way to add a party member, because only
 `GameSession.new` assigned member ids. So a game couldn't bring in a replacement for a
-fallen character, and the retainer rules had nothing to build on. This chunk is the
-command alone. The retainer rules come later, on top of it.
+fallen character, and the retainer rules had nothing to build on. This command is the
+foundation the retainer rules build on.
 
 The contract these tests pin:
 

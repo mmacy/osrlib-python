@@ -1,6 +1,6 @@
 # Phase 20 plan: tactical combat
 
-Phase 20 of [the osrlib spec](spec.md) adds a second combat mode, the tactical battle, in which every combatant stands on a grid built from the dungeon map and combat runs in the style of SSI's Gold Box games. A game chooses it with one `Ruleset` field. The range-track battle stays the default and doesn't change. The maintainer approved the design on 2026-12-09, including the choice of how a side's turn is ordered under side initiative. The release is 2.23.0. Everything is additive within `SCHEMA_VERSION` 4.
+Phase 20 of the osrlib spec adds a second combat mode, the tactical battle, in which every combatant stands on a grid built from the dungeon map and combat runs in the style of SSI's Gold Box games. A game chooses it with one `Ruleset` field. The range-track battle stays the default and doesn't change. The maintainer approved the design on 2026-12-09, including the choice of how a side's turn is ordered under side initiative. The release is 2.23.0. Everything is additive within `SCHEMA_VERSION` 4.
 
 ## Goal
 
@@ -161,7 +161,7 @@ The commands are these:
 
 ## Reuse
 
-The tactical battle calls the range-track battle's existing rules helpers for blows, hit effects, the gaze roll, morale, disruption, concentration, hiding, items, and the end of a round, among them `_party_blow`, `_apply_hit_effects`, `_gaze`, `_group_morale`, `_watch_disruption`, `_back_stab_from_hiding`, `_resolve_magic_item_use`, and `_round_passes`. The seams chunk prepares them:
+The tactical battle calls the range-track battle's existing rules helpers for blows, hit effects, the gaze roll, morale, disruption, concentration, hiding, items, and the end of a round, among them `_party_blow`, `_apply_hit_effects`, `_gaze`, `_group_morale`, `_watch_disruption`, `_back_stab_from_hiding`, `_resolve_magic_item_use`, and `_round_passes`. The seams PR prepares them:
 
 - The geometry those helpers read becomes an interface, with a range-track implementation and a grid implementation.
 - Three resolvers come out of the round handler: a party attack on a named target, a breath on named targets, and one member's magic.
@@ -183,13 +183,12 @@ The tactical battle calls the range-track battle's existing rules helpers for bl
 | *Lightning bolt*'s bounce | osrlib doesn't bounce the bolt on the range track either, and the grid keeps that reading. |
 | Wilderness battlefields | osrlib has no wilderness adventuring yet. |
 
-## Chunks
+## Pull requests
 
-Each chunk is one pull request cut from `origin/main`, with its tests, its `docs/adaptations.md` entries, and its changelog bullet.
+Each PR is cut from `origin/main`, with its tests, its `docs/adaptations.md` entries, and its changelog bullet.
 
 | Branch | Contents | Order |
 | --- | --- | --- |
-| `phase-20-spec` | The `docs/spec.md` changes and this plan. | First |
 | `phase-20-characterization` | A session command-log golden covering the range-track battle's rules, with no source change. | Parallel with the kernel |
 | `phase-20-seams` | The seams under "Reuse", with every golden, save fixture, and battle test unchanged. | After the characterization |
 | `phase-20-kernel-geometry` | `osrlib.core.tactical` with property tests. | Parallel with the characterization |
@@ -211,7 +210,7 @@ Each chunk is one pull request cut from `origin/main`, with its tests, its `docs
 - The tactical goldens, `tests/goldens/phase20_tactical_*.json`, record the milestone battle and a monsters battle under each of the three orderings. `tests/test_tactical_goldens.py` replays each run from its command log, and each run saved and loaded at every command boundary equals the uninterrupted run and the replay.
 - The fuzzed command sequences include the tactical commands and never raise.
 - Under `"phases"`, a move after the side's first attack is refused at no cost. Under `"combatants"`, a second member can't start until the first member's turn ends.
-- The characterization golden and every other range-track golden stay unchanged through every chunk.
+- The characterization golden and every other range-track golden stay unchanged through every PR.
 
 ## Milestone
 

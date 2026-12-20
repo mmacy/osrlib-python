@@ -47,7 +47,6 @@ markdown_extensions:
 # The design documents live in docs/ beside the site pages but are not part of the
 # published site; the adaptations register (adaptations.md) is a site page and stays.
 exclude_docs: |
-  spec.md
   phase-*-plan.md
   docstring-audit.md
 

@@ -118,7 +118,7 @@ def replay(session: GameSession, seed: int = SEED) -> GameSession:
 
 
 class TestFixtures:
-    """The setup the marked tests stand on. These pass before and after the chunk."""
+    """The setup the marked tests stand on."""
 
     def test_the_opening_spawn_leaves_a_quiet_encounter(self):
         session = in_encounter()

@@ -234,7 +234,7 @@ def test_an_identified_item_in_a_pile_is_named_by_its_instance_id_alone():
 
 
 def test_a_party_that_carries_nothing_has_no_item_names():
-    """The stock party starts with empty packs. This holds before the chunk too."""
+    """The stock party starts with empty packs."""
     game = GameSession.new(build_party(), _adventure(), seed=5)
 
     view = _player_view(game)
