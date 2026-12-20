@@ -15,6 +15,7 @@ import pytest
 
 from crawl_fixtures import build_adventure, build_party
 from osrlib.core.clock import ROUNDS_PER_TURN, GameClock, TimeUnit
+from osrlib.core.combat import incapacitated
 from osrlib.core.effects import (
     EFFECTS_STREAM,
     Condition,
@@ -28,17 +29,26 @@ from osrlib.core.monsters import MONSTER_SPAWN_STREAM, IdAllocator, spawn_monste
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import MemorizedSpell
-from osrlib.crawl.commands import AdvanceTime, CastSpell, EnterDungeon
+from osrlib.crawl.commands import (
+    AdvanceTime,
+    CastSpell,
+    EngageBattle,
+    EnterDungeon,
+    SessionMode,
+    SetPartyColumns,
+    SpawnMonsters,
+)
 from osrlib.crawl.session import GameSession
 from osrlib.data import load_monsters
 from osrlib.persistence import load_game
 from test_casting import Harness, build_caster
 from test_monster_attack_effects import (
     ALWAYS_FAIL,
-    _battle,
+    _character,
     _effect_attacks,
     _effects_with,
     _force_saves,
+    _game,
     _saves,
     _until_hit,
 )
@@ -190,16 +200,44 @@ class TestTheLedger:
 # ---------------------------------------------------------------------- battles
 
 
+def _crawler_battle():
+    """A fighter alone in the front rank against a carcass crawler, with a companion behind out of its reach.
+
+    The party stands one abreast, so the crawler's tentacles reach only the fighter. The companion can still act at
+    each round's end, so the party isn't helpless and the battle goes on (#773).
+    """
+    game = _game(4, [_character("Hild"), _character("Brakk")])
+    assert game.execute(SetPartyColumns(columns=1)).accepted
+    result = game.execute(SpawnMonsters(template_id="carcass_crawler", count_fixed=1, distance_feet=5))
+    assert result.accepted
+    surprise = [event for event in result.events if event.code == "encounter.surprise.rolled"]
+    assert surprise and all(event.roll is None or event.roll > event.threshold for event in surprise), (
+        "precondition: neither side is surprised, so every attack happens in a resolved round"
+    )
+    assert game.execute(EngageBattle()).accepted
+    assert game.mode is SessionMode.BATTLE
+    monster = game.monsters[game.encounter.groups[0].monster_ids[0]]
+    fighter, companion = game.party.members
+    return game, monster, fighter, companion
+
+
+def _assert_out_of_reach(events, companion) -> None:
+    assert not any(getattr(event, "defender_id", None) == companion.id for event in events), (
+        "precondition: the crawler can't reach the companion"
+    )
+    assert not incapacitated(companion), "precondition: the companion can act, so the battle goes on"
+
+
 class TestAnAbstractBattle:
     """A carcass crawler's eight tentacles paralyse a fighter once, however many of them land."""
 
     def test_each_hit_still_saves_and_the_fighter_is_paralysed_once(self):
-        game, monster = _battle(4, "carcass_crawler")
-        fighter = game.party.members[0]
+        game, monster, fighter, companion = _crawler_battle()
         _force_saves(game, fighter, ALWAYS_FAIL)
 
         events = _until_hit(game, fighter, _effect_attacks(monster, "paralysis"))
 
+        _assert_out_of_reach(events, companion)
         failed = [save for save in _saves(events, fighter.id, "paralysis") if save.code == "combat.save.failed"]
         assert len(failed) >= 2, "precondition: more than one paralysing hit lands in the round"
         assert len(_attached(events, fighter.id, "paralysis")) == len(failed), "each failed save attaches its effect"
@@ -208,13 +246,14 @@ class TestAnAbstractBattle:
         assert _member_conditions(game, fighter.id) == ("paralysed",)
 
     def test_a_later_round_of_hits_still_shows_the_condition_once(self):
-        game, monster = _battle(4, "carcass_crawler")
-        fighter = game.party.members[0]
+        game, monster, fighter, companion = _crawler_battle()
         _force_saves(game, fighter, ALWAYS_FAIL)
         names = _effect_attacks(monster, "paralysis")
-        _until_hit(game, fighter, names)
+        _assert_out_of_reach(_until_hit(game, fighter, names), companion)
 
         events = _until_hit(game, fighter, names)
+
+        _assert_out_of_reach(events, companion)
 
         attached = _attached(events, fighter.id, "paralysis")
         assert attached, "precondition: the later hits paralyse again"
