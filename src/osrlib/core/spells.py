@@ -2251,7 +2251,8 @@ class CastContext(_Model):
     """How many days ago the target died, for *raise dead*.
 
     That spell can raise a character dead up to 4 days for each caster level above 7th. Leave it
-    unset, and nobody is raised.
+    unset, and nobody is raised. A [`GameSession`][osrlib.crawl.session.GameSession] sets it from its death records
+    for every cast, in a battle or outside one.
     """
 
     target_retreating: bool = False
