@@ -2057,14 +2057,18 @@ class TestAFlaskOrAShotAtABody:
         )
 
     def test_the_area_preview_names_the_body_a_flask_is_thrown_at(self):
+        """The preview lists the body, and the throw's events strike that body."""
         from osrlib.crawl.tactical import preview_tactical_area
 
         session, near = body_session((6, 1))
         throw = TacticalAction(character_id=THIEF, action="use_item", item_id="oil_flask", targets=(near,))
 
         area = preview_tactical_area(session, throw)
+        result = session.execute(TakeTacticalAction(action=throw))
 
         assert area.rejections == () and area.affected == (near,)
+        (blow,) = [event for event in result.events if isinstance(event, FallenStruckEvent)]
+        assert (blow.target_id,) == area.affected
 
     def test_the_previews_offer_the_flask_and_the_shot(self):
         from osrlib.crawl.tactical import preview_tactical_turn
@@ -2270,14 +2274,29 @@ class TestTheSpellPreviewsAtABody:
 
         assert near not in option.targets
 
-    def test_the_area_preview_names_the_body_a_spell_names(self):
+    @pytest.mark.parametrize("scroll", [False, True], ids=["memory", "scroll"])
+    def test_the_area_preview_names_the_body_a_spell_names(self, scroll):
+        """The preview lists the body, and the cast's events select that body, from memory or from a scroll."""
         from osrlib.crawl.tactical import preview_tactical_area
 
         session, near = spell_body_session()
+        action = missile(targets=(near,)).action
+        if scroll:
+            instance = give(
+                session, MAGIC_USER, "spell_scroll_1", state={"spell_list": "magic_user", "spells": ("magic_missile",)}
+            )
+            session.battle.grid.round.declarations[MAGIC_USER] = TacticalDeclaration(
+                character_id=MAGIC_USER, item_id=instance.instance_id
+            )
+            action = action.model_copy(update={"action": "use_item", "item_id": instance.instance_id})
 
-        area = preview_tactical_area(session, missile(targets=(near,)).action)
+        area = preview_tactical_area(session, action)
+        result = session.execute(TakeTacticalAction(action=action))
 
         assert area.rejections == () and area.affected == (near,)
+        assert result.accepted, result.rejections
+        (cast,) = [event for event in result.events if isinstance(event, SpellCastEvent)]
+        assert cast.target_ids == area.affected
 
     def test_the_area_preview_refuses_an_unseen_body_with_the_command_s_code(self):
         from osrlib.crawl.tactical import preview_tactical_area
