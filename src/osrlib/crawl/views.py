@@ -438,7 +438,9 @@ class MemberView(_Model):
     conditions: tuple[str, ...]
     """The conditions on the member right now, as
     [`Condition`][osrlib.core.effects.Condition] serialized values like `"dead"` or
-    `"asleep"`, in the order the member gained them."""
+    `"asleep"`, in the order the member first gained them. Each appears once, however many effects give it: a member
+    whom a carcass crawler's tentacles paralyse three times over shows `"paralysed"` once, and stays paralysed
+    until the last of the three paralyses ends."""
     inventory: dict
     """The member's pack, as a JSON-ready dict with the keys `items`, `purse`, `valuables`,
     `worn_armour`, `shield`, `wielded`, and `rings`. Mundane items appear as the inventory
@@ -4679,7 +4681,7 @@ def _member_view(session, member) -> MemberView:
         level=member.level,
         current_hp=member.current_hp,
         max_hp=member.max_hp,
-        conditions=tuple(active.condition.value for active in member.conditions),
+        conditions=tuple(dict.fromkeys(active.condition.value for active in member.conditions)),
         inventory=_masked_inventory(member),
         memorized_spells=tuple(copy.model_dump(mode="json") for copy in member.memorized_spells),
         encounter_rate_feet=_encounter_rate_feet(session, member),
