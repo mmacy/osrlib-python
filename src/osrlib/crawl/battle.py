@@ -5042,7 +5042,7 @@ def _check_action(session, declaration: BattleDeclaration, member, placement: _G
         targets, distance, rejections = _cast_targets(session, declaration, spell, placement)
         if rejections:
             return rejections
-        from osrlib.core.spells import CastContext, caster_profile
+        from osrlib.core.spells import caster_profile
 
         profile = caster_profile(member.definition)
         if profile is None:
@@ -5057,7 +5057,7 @@ def _check_action(session, declaration: BattleDeclaration, member, placement: _G
             profile=profile,
             reversed=declaration.reversed,
             targets=targets,
-            context=CastContext(in_combat=True, distance_feet=distance),
+            context=_spells._cast_context(session, targets, in_combat=True, distance_feet=distance),
             ledger=session.ledger,
         )
     return [Rejection(code="battle.declaration.unknown_action", params={"action": declaration.action})]
@@ -5534,7 +5534,7 @@ def _validate_magic_item_declaration(
         )
         if rejections:
             return rejections
-        from osrlib.core.spells import CastContext, validate_scroll_cast
+        from osrlib.core.spells import validate_scroll_cast
 
         # The kernel's pre-check, at the scroll's caster level, so a declaration that
         # passes here cannot raise out of `cast_from_scroll` in the magic phase.
@@ -5544,7 +5544,7 @@ def _validate_magic_item_declaration(
             mode,
             reversed=declaration.reversed,
             targets=targets,
-            context=CastContext(in_combat=True, distance_feet=distance),
+            context=_spells._cast_context(session, targets, in_combat=True, distance_feet=distance),
             ledger=session.ledger,
         )
     if category in (MagicItemCategory.ROD, MagicItemCategory.STAFF, MagicItemCategory.WAND):
@@ -6061,7 +6061,7 @@ def _resolve_scroll_cast(
 
     Targets and areas are measured in `placement`, or where the members stand now without it.
     """
-    from osrlib.core.spells import CastContext, cast_from_scroll
+    from osrlib.core.spells import cast_from_scroll
     from osrlib.crawl import _magic_items
     from osrlib.crawl.events import ItemUsedEvent
 
@@ -6131,8 +6131,12 @@ def _resolve_scroll_cast(
         mode,
         reversed=declaration.reversed,
         targets=targets,
-        context=CastContext(
-            in_combat=True, distance_feet=distance, target_retreating=_cast_target_runs(session, targets)
+        context=_spells._cast_context(
+            session,
+            targets,
+            in_combat=True,
+            distance_feet=distance,
+            target_retreating=_cast_target_runs(session, targets),
         ),
         ledger=session.ledger,
         clock=session.clock,
@@ -8504,7 +8508,7 @@ def _member_magic(session, member, declaration, placement: _Geometry, disrupted,
         return events
     spell = session.effective_spells.get(declaration.spell_id)
     targets, distance, _ = _cast_targets(session, declaration, spell, placement)
-    from osrlib.core.spells import CastContext, caster_profile
+    from osrlib.core.spells import caster_profile
 
     profile = caster_profile(member.definition)
     if profile is None:
@@ -8516,8 +8520,12 @@ def _member_magic(session, member, declaration, placement: _Geometry, disrupted,
         profile=profile,
         reversed=declaration.reversed,
         targets=targets,
-        context=CastContext(
-            in_combat=True, distance_feet=distance, target_retreating=_cast_target_runs(session, targets)
+        context=_spells._cast_context(
+            session,
+            targets,
+            in_combat=True,
+            distance_feet=distance,
+            target_retreating=_cast_target_runs(session, targets),
         ),
         ledger=session.ledger,
         clock=session.clock,
@@ -9525,7 +9533,7 @@ def _npc_cast_rejections(session, npc, group, spell, mode, target) -> list[Rejec
     `_resolve_npc_cast` checks the same thing when the cast comes up. The target's own check comes first (see
     `_npc_target_rejection`), and then `validate_cast`. The call reads state and takes no draw.
     """
-    from osrlib.core.spells import CastContext, caster_profile
+    from osrlib.core.spells import caster_profile
 
     refused = _npc_target_rejection(session, npc, target)
     if refused is not None:
@@ -9537,7 +9545,7 @@ def _npc_cast_rejections(session, npc, group, spell, mode, target) -> list[Rejec
         mode.key,
         profile=caster_profile(npc.definition),
         targets=targets,
-        context=CastContext(in_combat=True, distance_feet=distance),
+        context=_spells._cast_context(session, targets, in_combat=True, distance_feet=distance),
         ledger=session.ledger,
     )
 
@@ -9589,14 +9597,18 @@ def _resolve_npc_cast(
 
     A tactical battle passes the targets and the distance it found on the grid in `placed`, in place of the ranks'.
     """
-    from osrlib.core.spells import CastContext, cast_spell
+    from osrlib.core.spells import cast_spell
 
     spell, mode, target, profile = ready.spell, ready.mode, ready.target, ready.profile
     if npc.id in disrupted:
         return disrupt_casting(npc, spell.id, reversed=False)
     targets, distance = placed if placed is not None else _npc_cast_targets(session, npc, group, mode, target)
-    context = CastContext(
-        in_combat=True, distance_feet=distance, target_retreating=target is not None and target.id in retreating
+    context = _spells._cast_context(
+        session,
+        targets,
+        in_combat=True,
+        distance_feet=distance,
+        target_retreating=target is not None and target.id in retreating,
     )
     refused = _npc_target_rejection(session, npc, target)
     rejections = (

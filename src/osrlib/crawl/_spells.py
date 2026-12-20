@@ -5,7 +5,7 @@ radius* whose target saves anchors to the party's cell, *remove curse* lifts the
 *dispel magic* at a cell ends the holds and wizard locks on its doors, and the door spells act on their door.
 `_cast_outcomes` adds them, and every cast in a session calls it once the kernel has resolved the cast: `CastSpell`,
 a scroll read outside a battle, a `cast` declaration and a scroll read in a battle, an NPC adventurer's cast, and the
-temple's services. The temple's healing and scroll reading also use `_cast_context`. Every level drain in a session
+temple's services. Each of those casts builds its context with `_cast_context`. Every level drain in a session
 runs through `_drain_character`, because a drain looks up each memorized spell.
 """
 
@@ -373,8 +373,26 @@ def _cast_events(session, spell: SpellTemplate, result: CastResult, targets, *, 
     return events
 
 
-def _cast_context(session, targets, *, in_combat: bool, distance_feet: int | None = None) -> CastContext:
-    """Build the cast context from session state, with the actual numbers from the death records."""
+def _cast_context(
+    session, targets, *, in_combat: bool, distance_feet: int | None = None, target_retreating: bool = False
+) -> CastContext:
+    """Build the cast context of a cast in the session, with the time since death from the death records.
+
+    Every cast in a session builds its context here, for its checks and for the kernel: `CastSpell`, a scroll read
+    with `UseItem`, a cast or a scroll read in a battle, abstract or on the grid, an NPC adventurer's cast, and the
+    temple's services. So a revival spell works the same wherever it's cast. The first target with a death record
+    gives `days_since_death`, the whole days since that death, for *raise dead*, and `rounds_since_death` when poison
+    was the cause, for *neutralize poison*. A target with no record leaves both unset, and the spells then raise
+    nobody. The call reads state and takes no draw.
+
+    Args:
+        session: The session the cast happens in.
+        targets: The cast's targets, creatures and references.
+        in_combat: Whether the cast happens in a battle.
+        distance_feet: The distance the range check measures, or `None` for no range check.
+        target_retreating: Whether the target of a touch attack is retreating, as
+            [`CastContext.target_retreating`][osrlib.core.spells.CastContext.target_retreating] describes.
+    """
     from osrlib.core.clock import ROUNDS_PER_DAY
 
     days_since_death = None
@@ -392,6 +410,7 @@ def _cast_context(session, targets, *, in_combat: bool, distance_feet: int | Non
         distance_feet=distance_feet,
         days_since_death=days_since_death,
         rounds_since_death=rounds_since_death,
+        target_retreating=target_retreating,
     )
 
 

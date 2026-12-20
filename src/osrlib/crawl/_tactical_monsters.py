@@ -586,7 +586,8 @@ def _npc_targets(session, grid: TacticalBattle, npc, mode, cast: NpcCast) -> tup
 
 def _npc_cast_refused(session, grid: TacticalBattle, npc, spell, mode, cast: NpcCast) -> bool:
     """Whether the rules refuse the NPC's cast now, by its target's checks and `validate_cast`, measured on the grid."""
-    from osrlib.core.spells import CastContext, caster_profile, validate_cast
+    from osrlib.core.spells import caster_profile, validate_cast
+    from osrlib.crawl._spells import _cast_context
     from osrlib.crawl.battle import _npc_target_rejection
 
     target = session.registry().get(cast.target_id) if cast.target_id is not None else None
@@ -606,7 +607,7 @@ def _npc_cast_refused(session, grid: TacticalBattle, npc, spell, mode, cast: Npc
             mode.key,
             profile=caster_profile(npc.definition),
             targets=targets,
-            context=CastContext(in_combat=True, distance_feet=distance),
+            context=_cast_context(session, targets, in_combat=True, distance_feet=distance),
             ledger=session.ledger,
         )
     )
@@ -1037,11 +1038,13 @@ def _body_target(session, grid: TacticalBattle, target_id: str):
 
 
 def _fallen(session, grid: TacticalBattle) -> frozenset[str]:
-    """The ids of the combatants on the field who are dead now, their bodies lying on their squares."""
+    """The ids of the combatants on the field who are dead now, members and monsters, their bodies on their squares."""
+    members = _members_by_id(session)
     return frozenset(
         combatant_id
         for combatant_id in grid.positions
-        if (creature := session.combatant(combatant_id)) is not None and has_condition(creature, Condition.DEAD)
+        if (creature := members.get(combatant_id) or session.combatant(combatant_id)) is not None
+        and has_condition(creature, Condition.DEAD)
     )
 
 
