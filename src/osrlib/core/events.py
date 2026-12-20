@@ -633,6 +633,12 @@ class ConditionGainedEvent(Event):
     or [`EffectsLedger.attach`][osrlib.core.effects.EffectsLedger.attach] called it while attaching an effect that
     gives a condition. It reports no event for a creature immune to the condition, or for one that already has it
     from the same effect.
+
+    The event is per effect. A creature already under the condition gets another one for each further effect that
+    gives it, such as a second paralysing hit on a paralysed member, so the count of these events isn't the count of
+    conditions. Read whether a creature has the condition from the player view, which counts each condition once in
+    [`MemberView.conditions`][osrlib.crawl.views.MemberView.conditions] and in a group's
+    [`condition_counts`][osrlib.crawl.views.EncounterGroupView.condition_counts].
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"effects.condition.gained"})
@@ -691,6 +697,12 @@ class ConditionRemovedEvent(Event):
     [`remove_condition`][osrlib.core.effects.remove_condition] reports this, whether you called it yourself or an
     [`EffectsLedger`][osrlib.core.effects.EffectsLedger] called it when the effect that gave the condition
     expired or was released.
+
+    The event is per effect. It comes when each effect that gave the condition ends, so a creature that another effect
+    still gives the condition keeps it after this event. Read whether a creature still has the condition from the
+    player view, which counts each condition once in
+    [`MemberView.conditions`][osrlib.crawl.views.MemberView.conditions] and in a group's
+    [`condition_counts`][osrlib.crawl.views.EncounterGroupView.condition_counts].
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"effects.condition.removed"})

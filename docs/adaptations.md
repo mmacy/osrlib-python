@@ -464,6 +464,17 @@ At each round boundary, the ledger resolves expirations before ticks, the period
 
 Only the effects engine writes creature conditions, except `dead`, which the kernel's death routine writes. Locked by `test_effects.py::TestLedger`.
 
+### A creature has a condition once, however many effects give it
+
+The SRD says what a paralysing hit does to a creature, as the carcass crawler's page does: "A hit by a tentacle causes paralysis for 2d4 turns (**save versus paralysis**)." It's silent on a hit that lands on a creature that is already paralysed, and on any other condition given twice, so this reading is osrlib's.
+
+- Each further hit resolves as the monster's page says: the creature saves, and on a failed save the duration is rolled and the hit attaches its own effect. So a creature that is already paralysed makes the same draws as one that isn't.
+- Each effect keeps its own duration and its own release rules. A *dispel magic* ends a *hold person* and leaves a ghoul's paralysis. The creature has the condition while any effect gives it, so it stays paralysed until the last of its effects ends, and a cure that ends them all, like *cure light wounds* against paralysis, clears it.
+- The views list each condition once. [`MemberView.conditions`][osrlib.crawl.views.MemberView.conditions] shows `paralysed` once however many effects give it, and a group's `condition_counts` counts each creature once for each condition it has.
+- The condition events are per effect. Each effect that gives the condition brings a `condition_gained` event, and each one that ends brings a `condition_removed` event, so read whether a creature has a condition from the view, not from a count of the events.
+
+The rule is the same for every condition and every source, on party members and on monsters, in a battle and outside one. A save that holds a record for each effect loads as it was and shows each condition once. Locked by `test_condition_held_once.py`.
+
 ### Troll damage splits into regenerable and non-regenerable ledgers
 
 The ledgers in this heading are two damage totals, not the effects ledger: a troll keeps fire and acid damage apart from its other damage, in a separate total on the instance, `nonregen_damage`. Regeneration never heals that total.
