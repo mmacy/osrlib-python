@@ -36,6 +36,8 @@ from osrlib.core.tables import ReactionResult
 from osrlib.crawl import encounter as encounter_module
 from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.commands import (
+    CloseDoor,
+    EndEncounter,
     EngageBattle,
     EnterDungeon,
     Evade,
@@ -201,6 +203,46 @@ def test_a_plain_shut_door_costs_the_pursuers_nothing_and_they_leave_it_open():
     assert codes(result)[-1] == "encounter.pursuit.round"
     assert session.encounter.pursuit.gap_feet == 60
     assert _door_state(session).open
+
+
+def _step_away_from_the_door(session: GameSession) -> list[str]:
+    """Step west twice, out of the door's two cells, and return the codes of both steps."""
+    steps = [session.execute(MoveParty(direction=WEST)) for _ in range(2)]
+    assert all(step.accepted for step in steps)
+    return [code for step in steps for code in codes(step)]
+
+
+def test_a_door_a_pursuer_opens_stays_open_when_the_party_had_opened_it_first():
+    session = at_the_door()
+    assert _door_state(session).opened_by_party
+    meet(session, distance=60)
+    session.execute(Evade(through=EAST))
+    assert _door_state(session).open
+    assert session.execute(EndEncounter(outcome="departed")).accepted
+    assert "exploration.door.swung_shut" not in _step_away_from_the_door(session)
+    assert _door_state(session).open and not _door_state(session).opened_by_party
+
+
+def test_a_hold_a_pursuer_breaks_leaves_the_door_open_when_the_party_had_opened_it_first():
+    session = at_the_door(caster_level=3)
+    meet(session, "hellhound_6", count=1)
+    session.execute(Evade(through=EAST, door_spell="hold_portal", caster_id=CASTER))
+    session.execute(Wait())
+    assert _door_state(session).open
+    assert session.execute(EndEncounter(outcome="departed")).accepted
+    assert "exploration.door.swung_shut" not in _step_away_from_the_door(session)
+    assert _door_state(session).open and not _door_state(session).opened_by_party
+
+
+def test_a_door_the_party_opens_again_after_a_pursuer_opened_it_swings_shut():
+    session = at_the_door()
+    meet(session, distance=60)
+    session.execute(Evade(through=EAST))
+    assert session.execute(EndEncounter(outcome="departed")).accepted
+    assert session.execute(CloseDoor(direction=EAST)).accepted
+    assert session.execute(OpenDoor(direction=EAST)).accepted
+    assert _door_state(session).opened_by_party
+    assert "exploration.door.swung_shut" in _step_away_from_the_door(session)
 
 
 def test_a_stuck_door_costs_the_pursuers_nothing():

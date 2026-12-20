@@ -4085,6 +4085,9 @@ def _handle_set_door_state(session: GameSession, command: SetDoorState) -> tuple
     events: list[Event] = []
     if command.open is not None and command.open != state.open:
         state.open = command.open
+        if command.open:
+            # The party didn't open it, so it doesn't swing shut behind the party, whoever opened it before.
+            state.opened_by_party = False
         code = "exploration.door.opened" if command.open else "exploration.door.closed"
         events.append(
             DoorEvent(

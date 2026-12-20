@@ -2814,7 +2814,9 @@ class DoorState(_Model):
     opened_by_party: bool = False
     """Whether the party opened this door, with [`OpenDoor`][osrlib.crawl.commands.OpenDoor] or
     [`ForceDoor`][osrlib.crawl.commands.ForceDoor]. Only a door the party opened swings shut behind
-    it, so a door that starts open, or that a referee opened, stays open."""
+    it, so a door that starts open, or that a referee opened, stays open. A monster that opens the door, in a chase or
+    in a tactical battle, and a [`SetDoorState`][osrlib.crawl.commands.SetDoorState] that opens a shut door clear it, so
+    the door stays open behind the party even when the party had opened it before."""
     known_not_locked: bool = False
     """Whether the party has learned that this door, which has no lock, isn't locked. A thief's
     [`PickLock`][osrlib.crawl.commands.PickLock] that finds no lock sets it, and so does an

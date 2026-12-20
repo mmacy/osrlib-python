@@ -277,6 +277,23 @@ class TestDoors:
         assert "exploration.door.swung_shut" in codes
         assert not session.dungeon_state.doors["delve:1:2,1:north"].open
 
+    def test_a_door_a_referee_opens_after_the_party_opened_it_stays_open_behind_the_party(self):
+        session = quiet_session(seed=3)
+        entered(session)
+        session.execute(MoveParty(direction=Direction.EAST))
+        session.execute(MoveParty(direction=Direction.EAST))
+        while True:
+            result = session.execute(ForceDoor(direction=Direction.SOUTH, character_id="character-0001"))
+            if result.events[0].code == "exploration.door.forced":
+                break
+        assert session.execute(CloseDoor(direction=Direction.SOUTH)).accepted
+        door = {"dungeon_id": "delve", "level_number": 1, "x": 2, "y": 1, "direction": Direction.NORTH}
+        assert session.execute(SetDoorState(**door, open=True)).accepted
+        result = session.execute(MoveParty(direction=Direction.WEST))
+        assert "exploration.door.swung_shut" not in [event.code for event in result.events]
+        state = session.dungeon_state.doors["delve:1:2,1:north"]
+        assert state.open and not state.opened_by_party
+
     def test_wedged_door_stays_open_and_consumes_a_spike(self):
         session = quiet_session(seed=3)
         entered(session)

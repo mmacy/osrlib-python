@@ -756,14 +756,15 @@ def _pick_lock_place(readings: _Readings, direction: Direction) -> tuple[tuple[R
     if state.known_wizard_locked and state.wizard_lock_level is not None:
         return (Rejection(code="exploration.lock.wizard_locked"),), {}
     # The players know a door with no lock isn't locked once play has shown them: a thief found no lock, the party
-    # opened the door or tried to force it while it was stuck, which OpenDoor and ForceDoor refuse when it's locked,
-    # or the party shut it. A door the party opened shows it too, open or shut, because nothing clears
-    # `opened_by_party`. A save from osrlib 2.16.0 or earlier has `opened_by_party` on such a door and no record. A
-    # door that stands open shows the party its edge, so the party sees whether it has a lock, however it came to be
-    # open. A door with a lock reads only `unlocked`, which a referee's SetDoorState can clear. A wizard lock the party
-    # doesn't know of locks the shut door whatever they learned of its ordinary lock, as OpenDoor says, so the shortcut
-    # is skipped and the pick takes the masked path of `_handle_pick_lock`. While the door stands open, the wizard lock
-    # doesn't hold it, so the map reads as for an ordinary lock until it shuts.
+    # opened the door or tried to force it while it was stuck, which OpenDoor and ForceDoor refuse when it's
+    # locked, or the party shut it. A door the party opened shows it too, open or shut, until a monster or a
+    # referee opens it, which clears `opened_by_party`. A save from osrlib 2.16.0 or earlier has `opened_by_party`
+    # on such a door and no record. A door that stands open shows the party its edge, so the party sees whether it
+    # has a lock, however it came to be open. A door with a lock reads only `unlocked`, which a referee's
+    # SetDoorState can clear. A wizard lock the party doesn't know of locks the shut door whatever they learned of
+    # its ordinary lock, as OpenDoor says, so the shortcut is skipped and the pick takes the masked path of
+    # `_handle_pick_lock`. While the door stands open, the wizard lock doesn't hold it, so the map reads as for an
+    # ordinary lock until it shuts.
     lock_seen = state.known_not_locked or state.opened_by_party or state.open
     unknown_wizard_lock = state.wizard_lock_level is not None and not state.open
     if not unknown_wizard_lock and ((lock_seen and not edge.door.locked) or state.unlocked):
