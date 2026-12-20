@@ -5374,7 +5374,7 @@ class TacticalAction(_Model):
       [`EncounterView.ready_items`][osrlib.crawl.views.EncounterView.ready_items] judges the command."""
     targets: tuple[str, ...] = Field(default=(), max_length=64)
     """Target combatant IDs (`1` ID for `"attack"`, thrown flasks, charged staff strikes, *sleep*, `"give_item"`,
-    `"wake"`, and administered potions; `"attack"` and thrown flasks also accept corpses from
+    `"wake"`, and administered potions; `"attack"`, thrown flasks, and damaging spells also accept corpses from
     [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies]; ignored by `"hide"`, `"hold"`, `"ready_item"`, and
     door actions)."""
     weapon_id: str | None = None

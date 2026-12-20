@@ -127,18 +127,27 @@ def _in_sight(grid: TacticalBattle, here: Square, there: Square) -> bool:
 
 
 def _target_rejection(
-    session, grid: TacticalBattle, caster_id: str, target_ref: str, *, restores_life: bool = False
+    session,
+    grid: TacticalBattle,
+    caster_id: str,
+    target_ref: str,
+    *,
+    restores_life: bool = False,
+    damaging: bool = False,
 ) -> Rejection | None:
     """Why a magic action can't name this id in `targets` on the grid, or `None` if the abstract battle's checks decide.
 
     A member has to be living and on the field, and in the caster's line of sight unless it's the caster. A dead
     member's body on the field is a target only of a usage that `restores_life`, as *raise dead*'s does, because its
-    page brings back a dead character. Any other dead member gets `tactical.target.unknown` (#739). Any
-    other id that isn't a `cell:` or `door:` reference has to name a living monster on the field that the party sees,
-    or it gets `tactical.target.unknown`, the code an id that names nothing gets, so the refusal never tells an unseen
-    creature from no creature. A seen monster out of the caster's line of sight gets `tactical.action.out_of_sight`.
-    A reference is the abstract battle's to judge.
+    page brings back a dead character. Any other dead member gets `tactical.target.unknown` (#739). Any other id that
+    isn't a `cell:` or `door:` reference has to name a living monster on the field that the party sees. A usage that's
+    `damaging` can also name a fallen creature's body that the view lists (see `_tactical_monsters._bodies`), as it
+    names a fallen creature in an abstract battle. Any other id gets `tactical.target.unknown`, the code an id that
+    names nothing gets, so the refusal never tells an unseen creature from no creature. A seen monster or a body out of
+    the caster's line of sight gets `tactical.action.out_of_sight`. A reference is the abstract battle's to judge.
     """
+    from osrlib.crawl import _tactical_monsters
+
     params: dict[str, int | str | tuple[int | str, ...]] = {"character": caster_id, "target": target_ref}
     here = _square(grid, caster_id)
     if _is_member(session, target_ref):
@@ -149,6 +158,8 @@ def _target_rejection(
         return None
     elif target_ref in _seen_monsters(session, grid):
         there = _present(session, grid)[target_ref]
+    elif damaging and target_ref in (bodies := _tactical_monsters._bodies(session, grid)):
+        there = bodies[target_ref]
     else:
         return Rejection(code="tactical.target.unknown", params=params)
     if here is None or not _in_sight(grid, here, there):
@@ -157,17 +168,27 @@ def _target_rejection(
 
 
 def _named_targets(session, geometry: _GridGeometry, declaration: BattleDeclaration, spell, mode):
-    """The targets a cast names, each judged as an abstract battle judges it, measured to that creature on the grid."""
-    from osrlib.crawl.battle import _named_cast_targets
+    """The targets a cast names, each judged as an abstract battle judges it, measured to that creature on the grid.
+
+    A usage that deals damage can name a body, as `battle._deals_damage` decides for an abstract battle.
+    """
+    from osrlib.crawl.battle import _deals_damage, _named_cast_targets
 
     grid = geometry._grid
     touch = spell.range_spec_for(reversed=declaration.reversed).kind == "touch"
-    damaging = mode.effect is not None and mode.effect.kind == "damage"
+    damaging = _deals_damage(mode)
+    restores_life = mode.effect is not None and mode.effect.kind == "restore_life"
     targets: list = []
     distance: int | None = None
     for target_ref in declaration.targets:
-        restores_life = mode.effect is not None and mode.effect.kind == "restore_life"
-        refused = _target_rejection(session, grid, declaration.character_id, target_ref, restores_life=restores_life)
+        refused = _target_rejection(
+            session,
+            grid,
+            declaration.character_id,
+            target_ref,
+            restores_life=restores_life,
+            damaging=damaging,
+        )
         if refused is not None:
             return [], None, [refused]
         one = declaration.model_copy(update={"targets": (target_ref,)})

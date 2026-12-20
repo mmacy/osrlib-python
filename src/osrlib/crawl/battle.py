@@ -5153,8 +5153,7 @@ def _cast_targets(
             candidates = _living_monsters(session, group)
         return candidates, track.distance(declaration.character_id, group), []
     touch = spell.range_spec_for(reversed=declaration.reversed).kind == "touch"
-    damaging = mode.effect is not None and mode.effect.kind == "damage"
-    return _named_cast_targets(session, declaration, track, touch=touch, damaging=damaging)
+    return _named_cast_targets(session, declaration, track, touch=touch, damaging=_deals_damage(mode))
 
 
 def _named_cast_targets(
@@ -5319,10 +5318,19 @@ def _area_candidates(
     return candidates
 
 
+def _deals_damage(mode) -> bool:
+    """Whether a spell usage deals damage, as *magic missile*'s and the reversed *cure light wounds*' do.
+
+    Such a usage can name a fallen creature, in an abstract battle and on the grid, and its area covers the bodies its
+    damage still counts against.
+    """
+    return mode.effect is not None and mode.effect.kind == "damage"
+
+
 def _damage_element(mode) -> str | None:
     """The element of a spell usage's damage, like *fire ball*'s `fire`, or None when it deals none or has none."""
     effect = mode.effect
-    if effect is None or effect.kind != "damage":
+    if effect is None or not _deals_damage(mode):
         return None
     element = effect.params.get("element")
     return element if isinstance(element, str) else None

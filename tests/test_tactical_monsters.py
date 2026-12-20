@@ -67,7 +67,7 @@ from test_tactical_battle import (
     stream_state,
     where,
 )
-from test_tactical_magic import HALL, ROOM, act, magic_session, open_round, stand, until_acting
+from test_tactical_magic import HALL, ROOM, act, give, magic_session, open_round, stand, until_acting
 
 MEMBERS = (FIGHTER, THIEF, CLERIC, MAGIC_USER)
 
@@ -2056,6 +2056,16 @@ class TestAFlaskOrAShotAtABody:
             "tactical.action.out_of_sight",
         )
 
+    def test_the_area_preview_names_the_body_a_flask_is_thrown_at(self):
+        from osrlib.crawl.tactical import preview_tactical_area
+
+        session, near = body_session((6, 1))
+        throw = TacticalAction(character_id=THIEF, action="use_item", item_id="oil_flask", targets=(near,))
+
+        area = preview_tactical_area(session, throw)
+
+        assert area.rejections == () and area.affected == (near,)
+
     def test_the_previews_offer_the_flask_and_the_shot(self):
         from osrlib.crawl.tactical import preview_tactical_turn
 
@@ -2066,3 +2076,302 @@ class TestAFlaskOrAShotAtABody:
         assert [(option.weapon_id, option.ammunition_id, option.kind) for option in preview.body_attacks] == [
             ("short_bow", "arrows", "missile")
         ]
+
+
+# ---------------------------------------------------------------------- a spell at a body (#753)
+
+
+WALL_AT_10 = Battlefield(width=40, height=4, exits=("0,1:west",), walls=tuple(f"10,{y}:west" for y in range(4)))
+"""The hall with a wall across it between columns 9 and 10."""
+
+
+def spell_body_session(
+    *, template: str = "troll", spell_id: str = "magic_missile", caster: str = MAGIC_USER, field=HALL, ruleset=PHASES
+):
+    """A fallen monster at (3, 0) next to the fighter, the other standing at (30, 3), and `caster` holding `spell_id`,
+    declared, in an open round at the caster's turn. The spell is a scroll's when `spell_id` is `None`."""
+    session = magic_session(ruleset, template=template, count=2, field=field, hold=True)
+    near, far = monster_ids(session)
+    stand(session, near, (3, 0))
+    stand(session, far, (30, 3))
+    fell(session, near)
+    session.member(caster).memorized_spells = [MemorizedSpell(spell_id=spell_id) for _ in range(2)]
+    session.battle.monsters_hold_rounds = 1
+    reversed_ = spell_id == "cure_light_wounds"
+    open_round(session, TacticalDeclaration(character_id=caster, spell_id=spell_id, reversed=reversed_))
+    until_acting(session, caster)
+    return session, near
+
+
+def dealt_to(events, target_id: str) -> list[DamageDealtEvent]:
+    return [event for event in events if isinstance(event, DamageDealtEvent) and event.target_id == target_id]
+
+
+def missile(**fields) -> TakeTacticalAction:
+    """The magic-user's *magic missile*, cast at `targets`."""
+    action = TacticalAction(
+        character_id=MAGIC_USER, action="cast", spell_id="magic_missile", spell_mode="missiles", **fields
+    )
+    return TakeTacticalAction(action=action)
+
+
+class TestASpellAtABody:
+    """A damaging spell names a body on the grid as it names a fallen creature in an abstract battle."""
+
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_magic_missile_strikes_a_troll_s_body(self, ruleset):
+        session, near = spell_body_session(ruleset=ruleset)
+
+        result = session.execute(missile(targets=(near,)))
+
+        assert result.accepted, result.rejections
+        assert dealt_to(result.events, near)
+        assert not saves(result.events)
+        assert not any(isinstance(event, AttackRolledEvent) for event in result.events)
+        assert has_condition(session.combatant(near), Condition.DEAD)
+
+    def test_a_scroll_of_magic_missile_strikes_the_body(self):
+        session = magic_session(PHASES, template="troll", count=2, field=HALL, hold=True)
+        near, far = monster_ids(session)
+        stand(session, near, (3, 0))
+        stand(session, far, (30, 3))
+        fell(session, near)
+        scroll = give(
+            session, MAGIC_USER, "spell_scroll_1", state={"spell_list": "magic_user", "spells": ("magic_missile",)}
+        )
+        session.battle.monsters_hold_rounds = 1
+        open_round(session, TacticalDeclaration(character_id=MAGIC_USER, item_id=scroll.instance_id))
+        until_acting(session, MAGIC_USER)
+
+        result = act(
+            session,
+            MAGIC_USER,
+            "use_item",
+            item_id=scroll.instance_id,
+            spell_id="magic_missile",
+            spell_mode="missiles",
+            targets=(near,),
+        )
+
+        assert result.accepted, result.rejections
+        assert dealt_to(result.events, near)
+
+    def test_a_touch_at_a_body_next_to_the_caster_makes_no_attack_roll(self):
+        session, near = spell_body_session(spell_id="cure_light_wounds", caster=CLERIC)
+        put(session, cleric=(3, 1))
+
+        result = act(
+            session, CLERIC, "cast", spell_id="cure_light_wounds", spell_mode="harm", reversed=True, targets=(near,)
+        )
+
+        assert result.accepted, result.rejections
+        assert dealt_to(result.events, near)
+        assert not any(isinstance(event, AttackRolledEvent) for event in result.events)
+
+    def test_a_touch_at_a_body_farther_off_is_out_of_range(self):
+        session, near = spell_body_session(spell_id="cure_light_wounds", caster=CLERIC)
+        refused_without_change(
+            session,
+            TakeTacticalAction(
+                action=TacticalAction(
+                    character_id=CLERIC,
+                    action="cast",
+                    spell_id="cure_light_wounds",
+                    spell_mode="harm",
+                    reversed=True,
+                    targets=(near,),
+                )
+            ),
+            "magic.cast.out_of_range",
+        )
+
+    def test_a_spell_that_deals_no_damage_cant_name_a_body(self):
+        session, near = spell_body_session(spell_id="cure_light_wounds", caster=CLERIC)
+        session.battle.grid.round.declarations[CLERIC] = TacticalDeclaration(
+            character_id=CLERIC, spell_id="cure_light_wounds"
+        )
+        put(session, cleric=(3, 1))
+        rejection = refused_without_change(
+            session,
+            TakeTacticalAction(
+                action=TacticalAction(
+                    character_id=CLERIC,
+                    action="cast",
+                    spell_id="cure_light_wounds",
+                    spell_mode="heal",
+                    targets=(near,),
+                )
+            ),
+            "tactical.target.unknown",
+        )
+        assert rejection.params == {"character": CLERIC, "target": near}
+
+    def test_a_body_out_of_range_is_refused(self):
+        session, near = spell_body_session()
+        stand(session, near, (35, 0))
+        refused_without_change(session, missile(targets=(near,)), "magic.cast.out_of_range")
+
+    def test_a_body_out_of_the_caster_s_line_of_sight_is_refused(self):
+        session, near = spell_body_session(field=WALL_AT_10)
+        stand(session, near, (12, 0))
+        assert near in {body.id for body in session.view(Visibility.PLAYER).encounter.tactical.bodies}
+        refused_without_change(session, missile(targets=(near,)), "tactical.action.out_of_sight")
+
+    def test_a_body_the_view_doesnt_list_gets_the_code_of_an_id_that_names_nobody(self):
+        """A fled group's bodies aren't in the view, so a spell can't name one, and the preview offers none."""
+        from osrlib.crawl.tactical import preview_tactical_turn
+
+        session, near = spell_body_session()
+        session.encounter.groups[0].fled = True
+        assert near not in {body.id for body in session.view(Visibility.PLAYER).encounter.tactical.bodies}
+
+        body = refused_without_change(session, missile(targets=(near,)), "tactical.target.unknown")
+        nobody = refused_without_change(session, missile(targets=("monster-9999",)), "tactical.target.unknown")
+
+        assert body.params == {"character": MAGIC_USER, "target": near}
+        assert nobody.params == {"character": MAGIC_USER, "target": "monster-9999"}
+        (option,) = [option for option in preview_tactical_turn(session, MAGIC_USER).magic if option.action == "cast"]
+        assert near not in option.targets
+
+
+class TestTheSpellPreviewsAtABody:
+    def test_the_turn_preview_offers_the_body_to_a_damaging_spell(self):
+        from osrlib.crawl.tactical import preview_tactical_turn
+
+        session, near = spell_body_session()
+
+        (option,) = [option for option in preview_tactical_turn(session, MAGIC_USER).magic if option.action == "cast"]
+
+        assert near in option.targets
+        assert session.execute(missile(targets=(near,))).accepted
+
+    def test_the_turn_preview_offers_no_body_to_a_spell_that_deals_no_damage(self):
+        from osrlib.crawl.tactical import preview_tactical_turn
+
+        session, near = spell_body_session(spell_id="cure_light_wounds", caster=CLERIC)
+        put(session, cleric=(3, 1))
+
+        options = {
+            option.spell_mode: option.targets
+            for option in preview_tactical_turn(session, CLERIC).magic
+            if option.action == "cast"
+        }
+
+        assert near in options["harm"]
+        assert all(near not in targets for mode, targets in options.items() if mode != "harm")
+
+    def test_the_turn_preview_offers_no_body_out_of_the_caster_s_line_of_sight(self):
+        from osrlib.crawl.tactical import preview_tactical_turn
+
+        session, near = spell_body_session(field=WALL_AT_10)
+        stand(session, near, (12, 0))
+
+        (option,) = [option for option in preview_tactical_turn(session, MAGIC_USER).magic if option.action == "cast"]
+
+        assert near not in option.targets
+
+    def test_the_area_preview_names_the_body_a_spell_names(self):
+        from osrlib.crawl.tactical import preview_tactical_area
+
+        session, near = spell_body_session()
+
+        area = preview_tactical_area(session, missile(targets=(near,)).action)
+
+        assert area.rejections == () and area.affected == (near,)
+
+    def test_the_area_preview_refuses_an_unseen_body_with_the_command_s_code(self):
+        from osrlib.crawl.tactical import preview_tactical_area
+
+        session, near = spell_body_session(field=WALL_AT_10)
+        stand(session, near, (12, 0))
+
+        area = preview_tactical_area(session, missile(targets=(near,)).action)
+
+        assert [rejection.code for rejection in area.rejections] == ["tactical.action.out_of_sight"]
+
+
+def fire_ball_over(template: str, spell_id: str = "fire_ball"):
+    """A fallen monster lying at (14, 0), the other standing at (30, 3), and the magic-user with `spell_id` declared."""
+    session, near = spell_body_session(template=template, spell_id=spell_id)
+    stand(session, near, (14, 0))
+    return session, near
+
+
+def blast(spell_id: str = "fire_ball") -> TacticalAction:
+    toward = {"toward": (20, 0)} if spell_id == "lightning_bolt" else {}
+    return TacticalAction(
+        character_id=MAGIC_USER, action="cast", spell_id=spell_id, spell_mode="damage", aim=(14, 0), **toward
+    )
+
+
+class TestAnAreaOverABody:
+    """An area on the grid covers a body as an area aimed at a group does in an abstract battle."""
+
+    def test_a_fire_ball_burns_a_troll_s_body_with_no_saving_throw(self):
+        session, near = fire_ball_over("troll")
+
+        result = session.execute(TakeTacticalAction(action=blast()))
+
+        assert result.accepted, result.rejections
+        (burn,) = dealt_to(result.events, near)
+        assert "fire" in burn.keys and burn.non_regenerable
+        assert near not in saves(result.events)
+
+    def test_a_lightning_bolt_passes_over_a_troll_s_body(self):
+        session, near = fire_ball_over("troll", "lightning_bolt")
+
+        result = session.execute(TakeTacticalAction(action=blast("lightning_bolt")))
+
+        assert result.accepted, result.rejections
+        assert not [event for event in result.events if getattr(event, "target_id", None) == near]
+
+    def test_a_fire_ball_passes_over_an_ordinary_corpse(self):
+        session, near = fire_ball_over("goblin")
+
+        result = session.execute(TakeTacticalAction(action=blast()))
+
+        assert result.accepted, result.rejections
+        assert not [event for event in result.events if getattr(event, "target_id", None) == near]
+
+    def test_a_scroll_of_fire_ball_burns_a_troll_s_body(self):
+        session, near = fire_ball_over("troll")
+        scroll = give(
+            session, MAGIC_USER, "spell_scroll_1", state={"spell_list": "magic_user", "spells": ("fire_ball",)}
+        )
+        session.battle.grid.round.declarations[MAGIC_USER] = TacticalDeclaration(
+            character_id=MAGIC_USER, item_id=scroll.instance_id, spell_id="fire_ball"
+        )
+
+        result = act(
+            session,
+            MAGIC_USER,
+            "use_item",
+            item_id=scroll.instance_id,
+            spell_id="fire_ball",
+            spell_mode="damage",
+            aim=(14, 0),
+        )
+
+        assert result.accepted, result.rejections
+        (burn,) = dealt_to(result.events, near)
+        assert burn.non_regenerable
+
+    def test_a_wand_of_fire_balls_burns_a_troll_s_body(self):
+        session, near = fire_ball_over("troll")
+        wand = give(session, MAGIC_USER, "wand_of_fire_balls", charges_remaining=5, instance_id="magic-item-9101")
+        session.battle.grid.round.declarations.pop(MAGIC_USER)
+
+        result = act(session, MAGIC_USER, "use_item", item_id=wand.instance_id, aim=(14, 0))
+
+        assert result.accepted, result.rejections
+        (burn,) = dealt_to(result.events, near)
+        assert burn.non_regenerable
+
+    def test_the_area_preview_is_the_same_over_a_troll_s_body_and_a_goblin_s(self):
+        """Which bodies an area's damage still counts against would tell the players that a body regenerates."""
+        from osrlib.crawl.tactical import preview_tactical_area
+
+        troll, _ = fire_ball_over("troll")
+        goblin, _ = fire_ball_over("goblin")
+
+        assert preview_tactical_area(troll, blast()) == preview_tactical_area(goblin, blast())

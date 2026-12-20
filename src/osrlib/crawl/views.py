@@ -2158,8 +2158,8 @@ class TacticalBodyView(_Model):
 
     Lists every fallen monster or NPC adventurer of the encounter on the battlefield (whether lit or unlit), at the
     square where it fell. Corpses never block movement or sight, and party members can target them via
-    [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction] (such as burning a fallen troll with a torch or
-    thrown oil flask). Frozen.
+    [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction] (such as burning a fallen troll with a torch, a
+    thrown oil flask, or a *fire ball*), or name them with a damaging spell such as *magic missile*. Frozen.
 
     Examples:
         ```python

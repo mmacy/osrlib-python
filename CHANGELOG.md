@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - [`EquipItem`][osrlib.crawl.commands.EquipItem] of a shield or a suit of armour over a worn one whose curse has been revealed is refused with `items.curse.stuck`, as [`UnequipItem`][osrlib.crawl.commands.UnequipItem] refuses it, and [`validate_equip`][osrlib.core.items.validate_equip] reports the same refusal. A worn shield or suit that does come off in the swap releases its worn effects, as it does for `UnequipItem` ([#835](https://github.com/mmacy/osrlib-python/pull/835)).
 - A *raise dead* cast or read from a scroll in a battle now brings a dead member back with the time limit, hit points, and weakness it has outside a battle, and *neutralize poison* in a battle revives a member poison killed. On the grid, a member raised where another combatant stands is placed on the nearest free square ([#833](https://github.com/mmacy/osrlib-python/pull/833)).
 - [`MemberView.conditions`][osrlib.crawl.views.MemberView.conditions] lists each condition once, however many effects give it, so a member hit by several paralysing attacks shows `paralysed` once rather than once for each hit ([#834](https://github.com/mmacy/osrlib-python/pull/834)).
+- In a tactical battle, a damaging spell such as *magic missile* can name a fallen creature's body in range and line of sight, as it can in an abstract battle, and the turn preview offers the body to it ([#831](https://github.com/mmacy/osrlib-python/pull/831)).
 
 ## [2.33.0] - 2026-12-13
 

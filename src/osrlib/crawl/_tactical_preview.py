@@ -549,8 +549,8 @@ def _nameable(session, grid: TacticalBattle) -> list[str]:
     """The creatures an action may name: the members with a square, then the seen monsters, then the bodies.
 
     The members come in marching order, and a dead member's body is among them, because it's the target of *raise
-    dead*. A fallen monster's body on the field follows, because a thrown flask can name it. The action's
-    checks decide which of them each action accepts.
+    dead*. A fallen monster's body on the field follows, because a thrown flask and a damaging spell can name it. The
+    action's checks decide which of them each action accepts.
     """
     from osrlib.crawl import _tactical_monsters
 
@@ -841,6 +841,8 @@ def _preview_area(session, action: TacticalAction) -> TacticalAreaPreview:
 
 
 def _preview_area_now(session, action: TacticalAction) -> TacticalAreaPreview:
+    from osrlib.crawl import _tactical_monsters
+
     if not isinstance(action, TacticalAction):
         raise ValueError(f"preview_tactical_area needs a TacticalAction, not {type(action).__name__}")
     grid = _grid(session)
@@ -857,7 +859,10 @@ def _preview_area_now(session, action: TacticalAction) -> TacticalAreaPreview:
         return TacticalAreaPreview()
     squares, creatures = _area_of(session, grid, member, magic)
     shown = _seen_squares(session, grid)
-    seen = _seen_monsters(session, grid) | {member.id for member in session.party.members}
+    # A body the action names is shown. A body an area covers isn't, because which bodies its damage still counts
+    # against would tell the players that a body regenerates before the damage lands (see `_standing_on`).
+    named = set(magic.declaration.targets) & set(_tactical_monsters._bodies(session, grid))
+    seen = _seen_monsters(session, grid) | {member.id for member in session.party.members} | named
     covered = sorted(
         {square for square in squares if shown is None or square in shown}, key=lambda square: (square[1], square[0])
     )
