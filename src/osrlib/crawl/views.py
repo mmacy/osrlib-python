@@ -1920,10 +1920,10 @@ class EncounterView(_Model):
       paralysed, petrified, asleep, or confused. The OSE SRD's Confusion page says its subjects "become unable to
       control their actions", so a confused member can't choose to run, and the members who can act carry the confused
       ones as they carry the sleepers.
-    - `encounter.evade.cannot_move`, for every value, with the `reason` param `"entangled"`, when a living member is
-      caught in a *web*. The `character` param names the first such member in marching order.
-    - `encounter.evade.cannot_move`, with the `reason` param `"overloaded"`, when a living member would still carry
-      more than the maximum load after the drop. The `character` param names the first such member in marching
+    - `encounter.evade.cannot_move`, for every value, with the `reason` param `"entangled"`, when a member who
+      stands is caught in a *web*. The `character` param names the first such member in marching order.
+    - `encounter.evade.cannot_move`, with the `reason` param `"overloaded"`, when a member who stands would still
+      carry more than the maximum load after the drop. The `character` param names the first such member in marching
       order, so you can say whose pack to lighten. The `"treasure"` drop scatters every coin before the party runs,
       so an overloaded party can get the rejection for `"none"` and `"food"` and none for `"treasure"`.
     - `encounter.evade.nothing_to_drop`, with the `drop` param `"treasure"`, when no living member has a coin in
@@ -1931,7 +1931,9 @@ class EncounterView(_Model):
     - `encounter.evade.nothing_to_drop`, with the `drop` param `"food"`, when no living member carries a
       `rations_standard` or a `rations_iron`.
 
-    A dead member's coins and rations don't count. A member who is alive but can't act, such as one who is asleep or
+    A petrified member doesn't run, so the party brings the statue along as it brings a dead member's body: a statue
+    caught in a *web* or carrying too much doesn't cause either `encounter.evade.cannot_move` rejection. A dead
+    member's coins and rations don't count. A member who is alive but can't act, such as one who is asleep or
     paralysed, counts, as long as another member can act.
 
     While the session is in the `encounter` mode and no pursuit is running, the `"none"` entry is empty unless the party

@@ -504,6 +504,7 @@ from osrlib.core.spells import (
 )
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _light, _party_location, _party_members, _readying, _spells, _waking
+from osrlib.crawl._arrival import _walkers
 from osrlib.crawl._group_fields import _group_fields, _living_count
 from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound, SessionMode
 from osrlib.crawl.dungeon import Direction, EdgeKind, Position
@@ -7065,11 +7066,11 @@ def _party_movement(session, by_member, trades: Sequence[_Trade], formation: str
 def _formation_feet(session, formation: str) -> int:
     """How far a formation move takes the party back, in feet.
 
-    The party moves as one body at the slowest living member's encounter rate, halved for a fighting
-    withdrawal, and doubled by *haste* only when every living member has it (see
-    `_party_move_multiplier`). It reads state and takes no draw.
+    The party moves as one body at the encounter rate of its slowest member who stands, halved for a fighting
+    withdrawal, and doubled by *haste* only when every member who stands has it (see `_party_move_multiplier`). A
+    statue doesn't move, so it's left out, as a dead member's body is. It reads state and takes no draw.
     """
-    slowest = min((_encounter_rate(member, session) for member in session.party.living_members()), default=0)
+    slowest = min((_encounter_rate(member, session) for member in _walkers(session)), default=0)
     return (slowest if formation == "retreat" else slowest // 2) * _party_move_multiplier(session)
 
 
@@ -7223,12 +7224,12 @@ def _members_move(session, moves: Sequence[_MemberMove]) -> list[Event]:
 
 
 def _party_move_multiplier(session) -> int:
-    """*Haste*'s movement multiplier applies only when every living party member is under it.
+    """*Haste*'s movement multiplier applies only when every party member who stands is under it.
 
-    A documented adaptation (see the
+    A statue doesn't move, so it's left out, as a dead member's body is. A documented adaptation (see the
     [adaptations register](https://mmacy.github.io/osrlib-python/adaptations/)).
     """
-    return _side_move_multiplier(session, session.party.living_members())
+    return _side_move_multiplier(session, _walkers(session))
 
 
 def _party_attacks(
