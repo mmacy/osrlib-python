@@ -623,8 +623,16 @@ PLATINUM = 911
 """The platinum pieces in the hidden purse, few enough to carry. The sweep looks for the count under a `pp` key, and
 for the purse's value in gold pieces or copper pieces anywhere, since 911 alone turns up by chance."""
 
-TORCHES = 1_000_000_321
-"""The torches in the hidden pack, a count no party carries, so a supplies figure that adds them is found."""
+TORCHES = 100_321
+"""The torches in the hidden pack, a count no party carries and no game reaches by chance, so a supplies figure that
+adds them is found. It's small enough that a referee's `RemoveMember` hand-over, which lists a stack's units one by one
+in `ItemsGivenEvent.item_ids`, stays cheap, which a count near a billion didn't (issue 866)."""
+
+TORCHES_SLACK = 200
+"""How many more torches the other members' packs could add to the count in a supplies figure."""
+
+BURN_ROUNDS = 360
+"""The rounds one torch burns, which the supplies' light reserve multiplies a torch count by."""
 
 GEM_GP = 987_654
 """The value of a gem a referee puts in the hidden pack during the delve, the most a valuable can be worth. A return
@@ -766,7 +774,9 @@ def leaks(document: dict, member_id: str = FIRST_JOINED, *, text: tuple[str, ...
             found.append(f"experience {number}")
         if (key == "pp" and number == PLATINUM) or number in (PLATINUM * 5, PLATINUM * 500):
             found.append(f"purse {number}")
-        if TORCHES - 1_000 <= number <= TORCHES * 1_000:
+        if TORCHES <= number <= TORCHES + TORCHES_SLACK or BURN_ROUNDS * TORCHES <= number <= BURN_ROUNDS * (
+            TORCHES + TORCHES_SLACK
+        ):
             found.append(f"torches {number}")
         if key in EXPERIENCE_KEYS and number >= GEM_GP // 10:
             found.append(f"treasure {number}")
