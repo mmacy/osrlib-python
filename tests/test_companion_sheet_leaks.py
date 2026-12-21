@@ -47,6 +47,8 @@ from osrlib.crawl.commands import (
     RemoveCoins,
     RemoveItem,
     SetBattlefield,
+    SetRetainer,
+    SettleRetainers,
     SpawnMonsters,
     TravelToTown,
 )
@@ -56,13 +58,23 @@ from osrlib.crawl.events import (
     CombatantMovedEvent,
     ItemsDroppedEvent,
     ProvisionsEvent,
+    RetainerPaidEvent,
+    WagePaidEvent,
     player_copy,
 )
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.triggers import DungeonEnteredPattern, TriggerSpec
 from osrlib.persistence import load_game, save_game
-from test_companion_views import TACTICAL, battle_session, fight_abstract, fight_tactical, player_view
+from test_companion_views import (
+    TACTICAL,
+    battle_session,
+    fight_abstract,
+    fight_tactical,
+    hidden_session,
+    player_view,
+    run,
+)
 
 WEAK = CharacterSpec(
     id="x",
@@ -311,6 +323,23 @@ class TestTheDailyFeeding:
         meals = [copy for copy in copies if isinstance(copy, ProvisionsEvent)]
         assert meals, "the restored log keeps the players' events of the feeding"
         assert all(copy.from_id is None for copy in meals)
+
+
+class TestPayingRetainers:
+    def test_the_wage_and_the_settlement_never_draw_on_or_name_the_hidden_purse(self):
+        session = hidden_session(sturdy=True)
+        terms = {"wage_cp_per_day": 100, "treasure_share_pct": 50}
+        assert session.execute(SetRetainer(member_id=MAGE, employer_id=LEAD, **terms)).accepted
+        events = [
+            *run(session, AdvanceTime(n=2, unit=TimeUnit.DAY)).events,
+            *run(session, SettleRetainers()).events,
+        ]
+        paid = [event for event in events if isinstance(event, (WagePaidEvent, RetainerPaidEvent))]
+        assert paid, "a wage came due and the settlement paid what it could"
+        for event in paid:
+            assert FIRST_JOINED not in event.payers, "the hidden purse pays nothing"
+            assert FIRST_JOINED not in player_copy(event).model_dump_json()
+        assert session.party.member(FIRST_JOINED).inventory.purse.pp == 911
 
 
 def session_supplies_differ_once_shown(rich: GameSession, poor: GameSession) -> bool:
