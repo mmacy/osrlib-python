@@ -1035,8 +1035,11 @@ class GameSession:
         player character. A wage paid from the member's purse lowers it by the wage, to 0 at the least, because the
         coin they brought has left with the wage. Coins and valuables the member hands to another member take what
         they brought with them first: the value given moves from the giver's entry to the recipient's, up to the
-        giver's entry, and the rest is treasure the giver found. A referee's grant to or removal from the pack of a
-        companion the referee controls moves the companion's entry by the value, as it moves the snapshot.
+        giver's entry, and the rest is treasure the giver found. A member who leaves with the rest of their goods
+        after handing over only what the adventure depends on is the exception: what they keep counts against the
+        entry first, and only the part of it that what they keep can't cover moves. A referee's grant to or removal
+        from the pack of a companion the referee controls moves the companion's entry by the value, as it moves the
+        snapshot.
 
         When the member leaves the party, for any reason, the session lowers
         [`treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp] by the smaller of the
@@ -3745,7 +3748,9 @@ def _set_treasure_baseline(session: GameSession, member_id: str, value_cp: int) 
         _put_retainer(session.party, record.model_copy(update={"treasure_baseline_cp": value_cp}))
 
 
-def _move_treasure_baseline(session: GameSession, giver_id: str, recipient_id: str, value_cp: int) -> None:
+def _move_treasure_baseline(
+    session: GameSession, giver_id: str, recipient_id: str, value_cp: int, *, kept_cp: int | None = None
+) -> None:
     """Move what a member brought along with the coins and valuables they hand to another member.
 
     A member's brought value goes first, as it does when they leave or pay a wage: of the `value_cp` handed over,
@@ -3753,10 +3758,18 @@ def _move_treasure_baseline(session: GameSession, giver_id: str, recipient_id: s
     treasure the giver found. `_items._apply_give` calls this for every `GiveItems`, `TakeItems`, battle
     `give_item`, and good-order hand-over, and `_hand_over_everything` for a `RemoveMember` with `give_to`. The
     entries keep their total, so the snapshot still holds them all. With no delve under way nothing changes.
+
+    `kept_cp` is for a member who leaves with the rest of their goods after handing over only what the adventure
+    depends on, `_hand_over_needed`'s hand-over: what they still carry, valued as the award values treasure. Their
+    entry then counts against what they keep first, and only the part of it that what they keep can't cover moves,
+    so the coin they brought still comes off the snapshot when they leave with it.
     """
     if session.treasure_snapshot_cp is None or value_cp <= 0:
         return
-    moved_cp = min(value_cp, _treasure_baseline_cp(session, giver_id))
+    movable_cp = _treasure_baseline_cp(session, giver_id)
+    if kept_cp is not None:
+        movable_cp = max(0, movable_cp - kept_cp)
+    moved_cp = min(value_cp, movable_cp)
     if moved_cp <= 0:
         return
     _set_treasure_baseline(session, giver_id, _treasure_baseline_cp(session, giver_id) - moved_cp)
@@ -3895,7 +3908,8 @@ def _hand_over_needed(session: GameSession, member: Character) -> list[Event]:
     )
     if not item_ids:
         return []
-    reported = _items._apply_give(session, member, recipient, tuple(item_ids), Coins())
+    # The member leaves with everything else, so what they keep counts as what they brought before the hand-over.
+    reported = _items._apply_give(session, member, recipient, tuple(item_ids), Coins(), keeps_rest=True)
     # A burning sword's light goes to the recipient with the sword, before the leaving member's effects go.
     reported.extend(_carry_sword_flames(session))
     return reported
