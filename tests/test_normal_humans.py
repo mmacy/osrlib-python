@@ -38,6 +38,7 @@ from osrlib.core.character import (
     validate_chosen_class,
 )
 from osrlib.core.classes import ClassDefinition, SavingThrows, drain_levels, level_title
+from osrlib.core.clock import TimeUnit
 from osrlib.core.combat import SaveCategory, effective_hd, saving_throw
 from osrlib.core.effects import Condition
 from osrlib.core.events import AttackRolledEvent, Visibility
@@ -51,6 +52,7 @@ from osrlib.crawl import encounter as encounter_module
 from osrlib.crawl.adventure import CharacterSpec, RetainerCandidate, TownRetainers, validate_adventure
 from osrlib.crawl.commands import (
     AddMember,
+    AdvanceTime,
     AwardXP,
     BattleDeclaration,
     ChooseClass,
@@ -71,14 +73,18 @@ from osrlib.crawl.commands import (
     SetBattlefield,
     SetMemberCondition,
     SetRetainer,
+    SettleRetainers,
     TacticalAction,
     TakeTacticalAction,
+    TravelToTown,
     parse_command,
 )
 from osrlib.crawl.events import (
     ClassChosenEvent,
     MemberAddedEvent,
     RetainerHiredEvent,
+    RetainerPaidEvent,
+    WagePaidEvent,
     XpAwardedEvent,
     parse_any_event,
     player_copy,
@@ -991,6 +997,41 @@ class TestHiring:
         assert session.member(hired).xp == 50, "a retainer keeps half of the share"
         choose(session, "fighter", member_id=hired)
         assert session.member(hired).level == 1
+
+    def test_a_hired_normal_human_is_paid_the_wage_they_asked(self):
+        """The 50 cp a normal human asks is the wage in their record, which the day's pay and the settlement use."""
+        for seed in range(200):
+            # The stock party's purses are empty, so the first day's wage is owed and the settlement pays it.
+            session = GameSession.new(build_party(), porter_adventure(), seed=seed)
+            assert session.execute(SeekRetainers()).accepted
+            (porter,) = [applicant for applicant in session.hiring.applicants if applicant.character.name == "Hodge"]
+            assert porter.wage_cp_per_day == 50
+            result = session.execute(
+                OfferRetainer(character_id=LEAD, applicant_id=porter.id, wage_cp_per_day=50, treasure_share_pct=50)
+            )
+            if any(isinstance(event, RetainerHiredEvent) for event in result.events):
+                break
+        else:
+            pytest.fail("no seed hired the porter at the wage he asked")
+        hired = session.party.members[-1].id
+        assert session.party.retainer_record(hired).wage_cp_per_day == 50
+        result = session.execute(AdvanceTime(n=1, unit=TimeUnit.DAY))
+        assert result.accepted, result.rejections
+        (wage,) = [event for event in result.events if isinstance(event, WagePaidEvent)]
+        assert (wage.character_id, wage.wage_cp, wage.paid_cp, wage.owed_cp) == (hired, 50, 0, 50)
+        assert wage.code == "session.retainer.wage_owed"
+        assert session.execute(EnterDungeon(dungeon_id="delve")).accepted
+        assert session.execute(AwardXP(character_id=hired, amount=40)).accepted
+        assert session.execute(TravelToTown()).accepted
+        assert session.party.retainer_record(hired).unsettled
+        assert session.execute(GrantCoins(character_id=LEAD, coins={"gp": 20})).accepted
+        result = session.execute(SettleRetainers())
+        assert result.accepted, result.rejections
+        (paid,) = [event for event in result.events if isinstance(event, RetainerPaidEvent)]
+        assert (paid.character_id, paid.paid_cp, paid.owed_cp) == (hired, 50, 0)
+        # Taking a class keeps the retainer's terms: the wage stays what was agreed until the referee changes it.
+        choose(session, "fighter", member_id=hired)
+        assert session.party.retainer_record(hired).wage_cp_per_day == 50
 
     def test_a_party_of_normal_humans_searches_without_a_crash(self):
         party = Party(members=[normal_human(f"Hand {number}") for number in range(3)])
