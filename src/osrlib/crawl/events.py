@@ -110,7 +110,7 @@ from osrlib.core.frozen import FrozenMap, _Model
 from osrlib.core.items import Coins
 from osrlib.core.monsters import _regular_plural
 from osrlib.core.tactical import Square
-from osrlib.crawl.party import MemberKind, _own_controller
+from osrlib.crawl.party import LoyaltyCheckCause, MemberKind, MemberLeaveReason, _own_controller
 
 __all__ = [
     "ALL_EVENT_CLASSES",
@@ -3985,16 +3985,21 @@ class MemberAddedEvent(Event):
 class MemberRemovedEvent(Event):
     """A member left the party during play.
 
-    Emitted by [`RemoveMember`][osrlib.crawl.commands.RemoveMember]. The member is already gone
-    from the party and from the views, so take them off the party on screen. When `given_to` is
-    set, the [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] just before this event
-    lists what that member took. The event doesn't say why the member left. The command does:
-    read the `source` of the `RemoveMember`, either the one you executed or its entry in
+    Emitted by [`RemoveMember`][osrlib.crawl.commands.RemoveMember], and by the session when a retainer who is
+    deserting leaves. The member is already gone from the party and from the views, so take them off the party on
+    screen. `reason` says why the member left. When `given_to` is set, the
+    [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] just before this event lists what that member took.
+    For a `RemoveMember`, the command says more: read its `source`, on the one you executed or on its entry in
     [`GameSession.command_log`][osrlib.crawl.session.GameSession.command_log].
 
     A `RemoveMember` that names an employer takes the employer's retainers out too. The event for
     the member the command named comes first, and one follows for each retainer, in marching
     order, with the employer's id in `removed_with`.
+
+    A deserter leaves at the end of the command after which no encounter is open, so this event can follow the
+    events of any command, such as the round that won a battle. The deserter takes everything they carry. An
+    item the adventure depends on passes to the first member still standing first, with an `ItemsGivenEvent`
+    just before this event, and `given_to` stays `None`, because the rest left with the deserter.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.member.removed"})
@@ -4018,6 +4023,10 @@ class MemberRemovedEvent(Event):
     """The id of the member whose removal took this one out of the party too: the employer of a
     retainer who left because the employer did. `None` for the member the command named, and on
     an event from a log written before the field existed."""
+    reason: MemberLeaveReason = MemberLeaveReason.REMOVED
+    """Why the member left, as a [`MemberLeaveReason`][osrlib.crawl.party.MemberLeaveReason]: `removed` for a
+    `RemoveMember`, the retainers it takes out included, and `deserted` for a retainer who fled after a failed
+    loyalty check. An event from a log written before the field existed has `removed`."""
 
 
 class ControlChangedEvent(Event):
@@ -4031,19 +4040,31 @@ class ControlChangedEvent(Event):
     A companion returns to the referee, with this event, when the player character who controlled them leaves
     with [`RemoveMember`][osrlib.crawl.commands.RemoveMember] or becomes a retainer.
 
+    The session emits it with the code `session.retainer.deserting` when a retainer fails a loyalty check and
+    deserts: the retainer's orders pass from the employer to the referee, and `cause` says what called for the
+    check. The players never see the roll or the loyalty score, which are in the referee's
+    [`LoyaltyCheckedEvent`][osrlib.core.events.LoyaltyCheckedEvent] just before. From then on the session accepts
+    only a retreat for the retainer in a battle, and the retainer leaves when the encounter ends, or at once when
+    none is open, with a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent]. A retainer the referee
+    already ran when they failed has no orders to change hands, so the players learn of that desertion from the
+    [`RetainerSetEvent`][osrlib.crawl.events.RetainerSetEvent] alone.
+
     osrlib has no model of players, so a controller is a player character, and that character's player gives the
     orders. A client that seats players moves the member to the seat of `controller_id`, or to the referee's when
     it's `None`. The member's [`MemberView.controller_id`][osrlib.crawl.views.MemberView.controller_id] already
     has the new value.
     """
 
-    allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.member.control_changed"})
-    """The only message code this event uses."""
+    allowed_codes: ClassVar[frozenset[str]] = frozenset(
+        {"session.member.control_changed", "session.retainer.deserting"}
+    )
+    """The two message codes: `session.member.control_changed` for a change a command made, and
+    `session.retainer.deserting` for a retainer who failed a loyalty check and left the player's control."""
 
     event_type: Literal["control_changed"] = "control_changed"
     """The event type, `control_changed`, which identifies this class in serialized form."""
     code: str = "session.member.control_changed"
-    """The message code, always `session.member.control_changed`."""
+    """The message code: `session.member.control_changed`, the default, or `session.retainer.deserting`."""
     visibility: Visibility = Visibility.PLAYER
     """Player visibility: the players see who runs each member of their party."""
     character_id: str
@@ -4053,6 +4074,10 @@ class ControlChangedEvent(Event):
     the referee. It's the member's id when the member became a player character."""
     previous_controller_id: str | None
     """Who gave the member's orders before, in the same form. It always differs from `controller_id`."""
+    cause: LoyaltyCheckCause | None = None
+    """For `session.retainer.deserting`, why the retainer checked loyalty, as a
+    [`LoyaltyCheckCause`][osrlib.crawl.party.LoyaltyCheckCause]: their employer fell, half the party has fallen,
+    or a ruling called for the check. `None` for `session.member.control_changed`."""
 
 
 class MemberKindChangedEvent(Event):
@@ -4093,7 +4118,8 @@ class RetainerSetEvent(Event):
 
     Emitted by the referee's [`SetRetainer`][osrlib.crawl.commands.SetRetainer] when it makes a member a retainer,
     after the [`MemberKindChangedEvent`][osrlib.crawl.events.MemberKindChangedEvent], and when it changes any of
-    the fields here on a member who already is one. The fields are the record as it stands after the command, the
+    the fields here on a member who already is one. The session emits it too, with `deserting` set, when a
+    retainer fails a loyalty check and deserts. The fields are the record as it stands after the command, the
     ones that didn't change included, and they're the fields of
     [`MemberView.retainer`][osrlib.crawl.views.MemberView.retainer]. The retainer's loyalty score isn't among
     them, because it's the referee's alone: a change to it gets a referee-visible

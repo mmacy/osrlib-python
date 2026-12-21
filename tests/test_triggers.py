@@ -103,6 +103,7 @@ class TestConsequenceSurface:
             "DamageMember": dict(character_id="@party", amount_dice="1d6"),
             "HealMember": dict(character_id="@first", amount_dice="1d6+1", healing_source="natural"),
             "GrantValuable": dict(character_id="@first", kind="gem", value_gp=100),
+            "CheckLoyalty": dict(member_id="@retainers", modifier=-2),
         }
         for command_class in CONSEQUENCE_COMMAND_CLASSES:
             command = command_class(**samples[command_class.__name__])

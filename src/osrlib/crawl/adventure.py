@@ -88,6 +88,7 @@ from osrlib.crawl._authored_scrolls import _authored_scroll_state, _scroll_probl
 from osrlib.crawl._unknown_fields import _location, _unknown_fields
 from osrlib.crawl.commands import (
     AwardXP,
+    CheckLoyalty,
     ConsequenceCommand,
     DamageMember,
     GrantCoins,
@@ -125,6 +126,7 @@ from osrlib.crawl.triggers import (
     CARRIER_SELECTOR,
     FIRST_LIVING_SELECTOR,
     PARTY_SELECTOR,
+    RETAINERS_SELECTOR,
     AreaEnteredPattern,
     DawnDuskPattern,
     DungeonEnteredPattern,
@@ -1438,6 +1440,12 @@ def _validate_consequence(
                 f"{site} names character {consequence.character_id!r}; an authored "
                 f"{consequence.command_type} addresses {' or '.join(repr(selector) for selector in selectors)}"
             )
+    if isinstance(consequence, CheckLoyalty) and consequence.member_id != RETAINERS_SELECTOR:
+        # A document can't know who a party will have hired, so an authored check is for every retainer.
+        errors.append(
+            f"{site} names member {consequence.member_id!r}; an authored "
+            f"{consequence.command_type} addresses {RETAINERS_SELECTOR!r}"
+        )
     if isinstance(consequence, GrantItem | RemoveItem):
         # A removal can name a placed valuable by its authored id. A grant can't, because a grant makes an item from
         # the catalogs.
@@ -1955,7 +1963,9 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     [`"@party"`][osrlib.crawl.triggers.PARTY_SELECTOR] and
     [`"@first"`][osrlib.crawl.triggers.FIRST_LIVING_SELECTOR]. A
     [`RemoveItem`][osrlib.crawl.commands.RemoveItem] also accepts
-    [`"@carrier"`][osrlib.crawl.triggers.CARRIER_SELECTOR].
+    [`"@carrier"`][osrlib.crawl.triggers.CARRIER_SELECTOR]. A
+    [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty] accepts only
+    [`"@retainers"`][osrlib.crawl.triggers.RETAINERS_SELECTOR], in its `member_id`.
 
     It doesn't check flag keys. Any key can be set during play, so an unset key isn't an error in the
     document.

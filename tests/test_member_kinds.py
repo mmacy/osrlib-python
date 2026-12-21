@@ -364,10 +364,13 @@ class TestChangingARecord:
         assert record.controller_id is None, "clearing the flag leaves the orders with the referee"
 
     def test_the_referee_can_set_deserting(self):
-        session = new_session()
+        # In an encounter, where a deserter stays until it ends. Outside one the retainer leaves with the command,
+        # which test_desertion.py covers.
+        session = session_in("encounter")
         hire(session)
         events = assert_free(session, SetRetainer(member_id=MAGE, deserting=True))
         assert events == [terms(MAGE, LEAD, deserting=True)]
+        assert session.party.retainer_record(MAGE).deserting is True
 
     def test_a_new_employer_gets_the_retainer_s_orders(self):
         session = new_session()
@@ -532,7 +535,7 @@ class TestSavesAndReplays:
         session = new_session()
         hire(session, MAGE, LEAD, loyalty=9, owed_cp=120)
         hire(session, CLERIC, THIEF)
-        assert session.execute(SetRetainer(member_id=CLERIC, employer_id=LEAD, deserting=True)).accepted
+        assert session.execute(SetRetainer(member_id=CLERIC, employer_id=LEAD, owed_cp=30)).accepted
         assert session.execute(MakePlayerCharacter(member_id=MAGE)).accepted
         assert session.execute(AwardXP(character_id=CLERIC, amount=90)).accepted
         return session
@@ -541,7 +544,7 @@ class TestSavesAndReplays:
         session = self.played()
         loaded = load_game(json.loads(json.dumps(save_game(session))))
         assert loaded.party.retainers == session.party.retainers
-        assert loaded.party.retainers == [retainer(CLERIC, LEAD, deserting=True)]
+        assert loaded.party.retainers == [retainer(CLERIC, LEAD, owed_cp=30)]
         assert session_state(loaded) == session_state(session)
 
     def test_a_save_at_every_command_boundary_loads_to_the_same_game(self):

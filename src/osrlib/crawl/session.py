@@ -150,7 +150,7 @@ from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import SpellCatalog
 from osrlib.core.treasure import TREASURE_STREAM, _generate_valuable, _instantiate_magic_item
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _control, _doors, _hidden, _party_location, _party_members, _search, _treasure
+from osrlib.crawl import _control, _doors, _hidden, _party_location, _party_members, _peril, _search, _treasure
 from osrlib.crawl._authored_scrolls import _authored_scroll_state
 from osrlib.crawl._feature_handles import _parse_cell_location
 from osrlib.crawl._light import _CELL_FEET
@@ -174,6 +174,7 @@ from osrlib.crawl.commands import (
     AddMember,
     AdvanceTime,
     AwardXP,
+    CheckLoyalty,
     ClearMemberCondition,
     Command,
     CommandResult,
@@ -255,12 +256,13 @@ from osrlib.crawl.events import (
 from osrlib.crawl.gates import _FLAG_COUNT_LIMIT, ConditionSpec, HasItemCondition, _carried_valuable, condition_holds
 from osrlib.crawl.hiring import HiringState, _forget_member
 from osrlib.crawl.narrative import _speaker
-from osrlib.crawl.party import MemberKind, Party, _anyone_standing, _stands
+from osrlib.crawl.party import MemberKind, MemberLeaveReason, Party, _anyone_standing, _stands
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec
 from osrlib.crawl.triggers import (
     CARRIER_SELECTOR,
     FIRST_LIVING_SELECTOR,
     PARTY_SELECTOR,
+    RETAINERS_SELECTOR,
     ItemAcquiredPattern,
     TimeElapsedPattern,
     TriggerPattern,
@@ -1602,6 +1604,9 @@ class GameSession:
             if self.battle is not None and self.battle.grid is not None:
                 # The turns carried on may end the round, and a creature that gets up as it ends is placed too.
                 events.extend(_tactical_monsters._stand_risen(self, self.battle.grid, fallen_before))
+        # The retainers' loyalty checks in peril and the deserters' departures come before the steps below, so a
+        # light that leaves with a deserter and a member who is the last one standing are settled as for any command.
+        events.extend(_peril._after_command(self, events))
         self._pile_saved_items(events)
         events.extend(self._settle_lantern_lights())
         events.extend(self._identify_filled_bags())
@@ -3564,12 +3569,18 @@ def _quest_item_carried(session: GameSession, member: Character, needed: set[str
 
 
 def _remove_one_member(
-    session: GameSession, member: Character, recipient: Character | None, *, removed_with: str | None
+    session: GameSession,
+    member: Character,
+    recipient: Character | None,
+    *,
+    removed_with: str | None,
+    reason: MemberLeaveReason = MemberLeaveReason.REMOVED,
 ) -> list[Event]:
     """Take one member out of the party, hand over or drop what they carry, and return the events.
 
-    The caller has validated the removal and deleted the member's record. `removed_with` is the employer whose
-    removal takes this retainer out, or `None` for the member the command names.
+    Every departure goes through this function, whatever caused it, and `reason` says which cause it was. The
+    caller has validated the removal and deleted the member's record. `removed_with` is the employer whose removal
+    takes this retainer out, or `None` for the member the command names.
     """
     member_id = _member_id(member)
     events: list[Event] = []
@@ -3579,9 +3590,11 @@ def _remove_one_member(
 
         # A burning sword's light goes to the recipient with the sword, before the member's effects leave.
         events.extend(_carry_sword_flames(session))
-    elif session.treasure_snapshot_cp is not None:
+    elif session.treasure_snapshot_cp is not None and reason is not MemberLeaveReason.DESERTED:
         # The coins and valuables leave the party's total, so the baseline the return award
-        # measures against drops by the same amount, and the award doesn't change.
+        # measures against drops by the same amount, and the award doesn't change. A deserter's
+        # don't come off the baseline: what a deserter takes is treasure the party lost, like
+        # treasure it dropped, so the award is smaller by what they took.
         session.treasure_snapshot_cp -= member.inventory.purse.value_cp + sum(
             valuable.value_gp * 100 for valuable in member.inventory.valuables
         )
@@ -3606,6 +3619,7 @@ def _remove_one_member(
             name=member.name,
             given_to=None if recipient is None else _member_id(recipient),
             removed_with=removed_with,
+            reason=reason,
         )
     )
     events.extend(
@@ -3971,8 +3985,13 @@ def _expand_selectors(
 
     A literal character id isn't a selector, so it passes through unchanged. The session rejects it like any other
     bad id, and the caller drops the command with a note. The carrier selector on any command but a `RemoveItem` goes
-    the same way.
+    the same way. A `CheckLoyalty` takes the retainers selector, which stands for the retainers who can check, so a
+    party with none of them gets no command and no note.
     """
+    if isinstance(command, CheckLoyalty):
+        if command.member_id != RETAINERS_SELECTOR:
+            return [command]
+        return [command.model_copy(update={"member_id": member_id}) for member_id in _peril._selected(session)]
     if not isinstance(
         command, GrantItem | GrantCoins | AwardXP | RemoveItem | RemoveCoins | DamageMember | HealMember | GrantValuable
     ):
@@ -4741,6 +4760,7 @@ _REFEREE_HANDLERS = {
     GrantValuable: _handle_grant_valuable,
     SetGroupMorale: _handle_set_group_morale,
     **_control._HANDLERS,
+    **_peril._HANDLERS,
 }
 
 

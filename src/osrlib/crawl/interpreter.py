@@ -377,8 +377,8 @@ class Interpreter:
        `fired` text. It comes first, so a trigger that fires only once can't fire again on the
        events of its consequences.
     2. The consequences, in the order the trigger lists them. The interpreter replaces the
-       selectors `@party`, `@first`, and `@carrier` with the ids of the living members they
-       select, so the log records real character ids and a replay matches.
+       selectors `@party`, `@first`, `@carrier`, and `@retainers` with the ids of the living
+       members they select, so the log records real character ids and a replay matches.
     3. [`AddJournalEntry`][osrlib.crawl.commands.AddJournalEntry] with the narrative's
        `journal` text, when it has one. It comes last, so the entry records the clock time
        after the consequences.
@@ -433,7 +433,10 @@ class Interpreter:
     - A [`RemoveCoins`][osrlib.crawl.commands.RemoveCoins] toll that the first living member
       can't pay.
     - A command whose selector selects nobody, like `@carrier` when no living member carries
-      the item. Its note gives that reason instead of a rejection code.
+      the item. Its note gives that reason instead of a rejection code. A
+      [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty] is the exception: `@retainers` in a
+      party with no retainer who can check runs nothing and records no note, because an
+      adventure can't know whether a party has hired anyone.
 
     If the party dies partway through and the session ends, the remaining commands are
     accepted or dropped by the ordinary rules of the `game_over` mode.

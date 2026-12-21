@@ -2232,6 +2232,79 @@ The Retainers page says "A penalty of -1 or -2 may be applied, if the hiring PC 
 
 Locked by `test_hiring.py::TestReputation`, whose `test_a_retainer_who_leaves_unpaid_costs_one_to_a_floor_of_minus_two` locks the count, and `test_hiring.py::TestTheHiringRoll`.
 
+### A retainer checks loyalty when their employer falls and when half the party has fallen
+
+The SRD's Morale page says "Retainers do not make morale checks in combat, but a loyalty check may be required in extreme peril", and its Retainers page has the check made "In situations of unexpectedly great danger". Neither page says which situations those are. osrlib's session rolls the check for two of them, with [`check_loyalty`][osrlib.core.retainers.check_loyalty] on the `"loyalty"` stream, at the end of the command that brings the situation about:
+
+- **The employer falls** (`employer_fell`). The retainer's employer is killed or turned to stone. An employer who is asleep or paralysed hasn't fallen. Each of that employer's retainers checks, but another character's retainers don't check.
+- **Half the party has fallen** (`half_fallen`). Half or more of the members who began the battle are dead, paralysed, turned to stone, or asleep, which is how [the morale check for a side](#morale-incapacitated-means-dead-paralysed-petrified-or-asleep) counts the monsters. Every retainer checks, whoever employs them. This cause exists only in a battle.
+- The members who began a battle are the ones who were neither dead nor turned to stone when it opened. A member who was asleep or paralysed then began it, and counts as fallen while they stay that way. A member who has left the party no longer counts either way. The retainers count themselves.
+- In a battle a retainer checks once for each cause, however many employers fall or members follow. One fall can be both causes, and then a retainer checks for each. The record of who began the battle, which employers fell, and who has checked is [`BattleState.peril`][osrlib.crawl.battle.BattleState.peril], which a save includes, so a game saved and loaded in the middle of a battle neither repeats a check nor skips one.
+- Outside a battle, an employer's death or petrification is checked with the command that causes it, whether the party is in town, exploring, or in an encounter.
+- When several retainers check, the `employer_fell` checks come first and the `half_fallen` checks second, each in marching order. A retainer who fails the first makes no second.
+- A retainer checks when they're alive, aren't deserting already, and can act. One who is asleep, paralysed, or turned to stone doesn't know what has happened. In a battle that retainer checks at the end of the first command after which they can act, unless the battle has ended or, for `employer_fell`, the employer stands again. Outside a battle that retainer makes no check, then or later.
+- A member a referee makes a retainer during a battle checks from then on. When the party had no retainer as the battle opened, the members who began it are the ones standing when the first member becomes one.
+- A retainer never makes a morale check. No rule in osrlib checks a party member's morale, and the tests verify that a battle with retainers in it rolls morale only for the monster groups.
+- [`Ruleset.retainer_peril_checks`](#retainer_peril_checks-default-true) turns these checks off. A party with no retainers rolls none, and its game never creates the `"loyalty"` stream, so it saves as it did before osrlib had retainers.
+
+Each check's [`LoyaltyCheckedEvent`][osrlib.core.events.LoyaltyCheckedEvent] states its cause, and only the referee sees it.
+
+Locked by `test_peril.py::TestTheEmployerFallsInABattle`, `TestHalfThePartyFalls`, `TestWhoChecks`, `TestARetainerNeverChecksMorale`, `TestOnTheGrid`, `TestOutsideABattle`, and `TestSavesAndReplays`.
+
+### A referee or a trigger can call for a loyalty check
+
+The SRD leaves "situations of unexpectedly great danger" to the referee, and osrlib's two causes can't cover every table's ruling. [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty] rolls one retainer's check whenever a referee sends it:
+
+- The command is legal in town, while exploring, in an encounter, and in either kind of battle. It isn't legal once the game has ended in defeat or victory, because nobody is left in peril.
+- Its `modifier`, from -12 to 12, is added to the loyalty score for that check alone, as [`check_loyalty`][osrlib.core.retainers.check_loyalty] reads a modifier. A check at -12 always fails, and one at 12 always passes.
+- The session refuses the command for a member who isn't a retainer, for a dead retainer, and for one who is deserting already, and a refusal takes no draw. A retainer who is asleep, paralysed, or turned to stone can be made to check, because the referee has decided that they do.
+- The check's cause is `ruling`. It's separate from the checks the session rolls itself, so it doesn't use up a retainer's check for a cause in a battle, and it rolls with [`Ruleset.retainer_peril_checks`](#retainer_peril_checks-default-true) turned off.
+- A retainer who fails deserts, as [the next entry](#a-retainer-who-fails-a-loyalty-check-deserts) describes.
+- An adventure's author can't know a retainer's id, so an authored `CheckLoyalty`, as a trigger's consequence or a quest's reward, addresses `@retainers`: every retainer who is alive and isn't deserting, in marching order. `validate_adventure` refuses any other address. With no such retainer, the consequence does nothing and records no note.
+
+Locked by `test_check_loyalty.py`.
+
+### A retainer who fails a loyalty check deserts
+
+The SRD's Retainers page says of a check made in peril, "If the roll fails, the retainer will likely flee." osrlib takes the retainer out of the player's control and has them flee as [a frightened member flees](#a-frightened-member-flees):
+
+- The session sets the record's [`deserting`][osrlib.crawl.party.RetainerRecord.deserting] and gives the retainer's orders to the referee. The players see a [`RetainerSetEvent`][osrlib.crawl.events.RetainerSetEvent] with the flag set, and a [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] with the code `session.retainer.deserting` and the check's cause. A retainer the referee already ran reports only the first. Neither event states the roll or the loyalty score, and only the referee sees the check's `LoyaltyCheckedEvent`.
+- In a battle of either kind, the only order the session accepts for a deserter is a retreat, whoever sends it, and a deserter who can't move may only hold. An abstract battle refuses every other declaration with `battle.declaration.member_deserting`. A tactical battle refuses a declared weapon, spell, scroll, or fighting withdrawal, and every action in the deserter's turn, with the same code, and the deserter may move and end their turn. The previews and [`EncounterView.can_hide`][osrlib.crawl.views.EncounterView.can_hide] and `can_back_stab` agree with the commands.
+- A deserter who is also afraid is refused for the fear, with `battle.declaration.member_afraid`, since the fear's check comes first.
+- In an encounter outside a battle, a deserter carries out no command, and the session refuses one with `session.command.member_deserting`. A frightened member may drop items, and a deserter may not, because what they carry leaves with them. For the same reason a deserter neither gives items nor is given them.
+- A referee's commands still act on a deserter.
+- A referee's `SetRetainer` with `deserting` set is a ruling that the retainer deserts. It rolls nothing, leaves the controller as it was, and binds the retainer the same way.
+- A referee who rules that the retainer stays clears the flag with `SetRetainer` and returns the orders with [`GrantControl`][osrlib.crawl.commands.GrantControl], in a battle or out of one. A retainer kept this way has still made their check for the cause in this battle, and doesn't make it again.
+
+Locked by `test_desertion.py::TestAFailedCheck`, `TestADeserterInABattle`, `TestADeserterOnTheGrid`, `TestADoorOnTheGrid`, `TestADeserterInAnEncounter`, and `TestTheRefereeRulesOtherwise`.
+
+### A deserter leaves when no encounter is open
+
+The SRD says a retainer who fails "will likely flee", and doesn't say when they're gone or what they take. In osrlib a deserter leaves the party at the end of the first accepted command after which the session is in town or exploring, which are the modes [`RemoveMember`][osrlib.crawl.commands.RemoveMember] is legal in:
+
+- A retainer who fails a check in town or while exploring leaves with the command that rolled it. So does one a referee sets deserting there with `SetRetainer`.
+- A retainer who fails in an encounter or a battle stays in the party until the encounter ends, and leaves with the command that ends it. That includes an encounter with no battle, such as a parley or a pursuit: the encounter's state counts the party's members, so nobody leaves in the middle of one.
+- The deserter leaves through the path `RemoveMember` uses, so their id is retired and everything the session tracked about them goes. The [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] has the `reason` `deserted`. Several deserters leave in marching order.
+- The deserter takes everything they carry, except what the adventure depends on, which is what `RemoveMember` refuses to let leave the game. Those items pass to the first other member in marching order who can act, or to the first who is neither dead nor turned to stone when nobody can act, with an [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent]. A burning light source among them arrives burning.
+- A deserter who carries the party's only light takes it. The party is told with the `exploration.light.left_party` event, and plays on in the dark.
+- A deserter who dies before they leave never leaves. The body stays in the party with its record, as any dead member's does.
+- A deserter who is asleep, paralysed, or turned to stone leaves at the end of the first command after which they can walk.
+- A deserter who is the only member neither dead nor turned to stone stays. A party with nobody standing has lost the game, and a desertion doesn't decide that. They stay deserting and the referee's to run, and they leave once another member stands.
+- A game that has ended in defeat or victory removes nobody.
+
+Locked by `test_desertion.py::TestTheDeparture`, `TestWhatTheAdventureDependsOn`, `TestThePartysOnlyLight`, and `TestWhoCantLeave`, and by `test_check_loyalty.py::test_fuzzed_sequences_with_retainers_never_raise_and_round_trip`.
+
+### What a deserter takes earns no experience
+
+[The award for an adventure](#the-end-of-adventure-award-is-the-departure-snapshot-valuation-delta) is the change in the party's valuation since it entered the dungeon. When a referee removes a member, the session takes that member's coins and valuables off the snapshot too, so the removal changes no award. A deserter's coins and valuables stay on the snapshot:
+
+- The snapshot stays as it was when a deserter leaves, so everything they carry off is treasure the party lost, and the award is smaller by its value.
+- That value includes the coins and valuables the deserter had when the party entered the dungeon. The valuation is the whole party's, and it doesn't record which member brought what, so osrlib can't leave them out. A deserter who brought 60 gp, found 350 gp of treasure, and left with all of it makes the award 410 XP smaller, not 350.
+- The award never goes below zero, as for any loss of treasure.
+- With `xp_award_timing` set to `immediate`, the experience for treasure was paid when the party got it, and a desertion takes none of it back, as dropping treasure takes none back.
+
+Locked by `test_desertion.py::TestTreasure`.
+
 ### Treasure weight covers coins, valuables, and the five priced magic categories
 
 `treasure_weight_coins` counts the weight of a character's treasure, in coins: the purse, valuables, and the magic items that the heading calls priced, which are the kinds the SRD's encumbrance table gives a weight.
@@ -3128,6 +3201,16 @@ The percentage of each experience award a new retainer keeps. 50 is RAW: the SRD
 - It doesn't set a companion's share.
 
 Locked by `test_member_kinds.py::TestMakingARetainer` and `test_xp_share.py::TestEveryOtherAward`.
+
+### `retainer_peril_checks` (default `True`)
+
+Whether the session rolls a retainer's loyalty checks in peril itself. The SRD says "a loyalty check may be required in extreme peril", and leaves it to the referee to say when. With `True`, the session rolls [the two checks osrlib defines](#a-retainer-checks-loyalty-when-their-employer-falls-and-when-half-the-party-has-fallen). A table whose referee calls every check sets `False`.
+
+- With `False`, an employer's fall and the fall of half the party roll nothing, and a battle keeps no record of them.
+- A referee's or a trigger's [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty] rolls either way, and a retainer who fails it deserts either way.
+- A deserter leaves the party either way, including one a referee sets deserting with `SetRetainer`.
+
+Locked by `test_peril.py::TestTheSwitch`.
 
 ## House rules
 

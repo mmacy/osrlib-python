@@ -72,7 +72,9 @@ from osrlib.data import load_ability_tables
 
 __all__ = [
     "CompanionRecord",
+    "LoyaltyCheckCause",
     "MemberKind",
+    "MemberLeaveReason",
     "Party",
     "RetainerRecord",
 ]
@@ -107,6 +109,53 @@ class MemberKind(_StrEnum):
     player has been given them, and a companion has no employer, no pay, and no loyalty score."""
 
 
+class MemberLeaveReason(_StrEnum):
+    """Why a member left the party, as a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] states it.
+
+    Read it from [`MemberRemovedEvent.reason`][osrlib.crawl.events.MemberRemovedEvent.reason] to tell the players
+    why someone is gone. Every departure reports the same event, whatever caused it, and this value says which
+    cause it was.
+
+    The values are lowercase strings, and saves and events contain them, so a value never changes within one
+    `schema_version`.
+    """
+
+    REMOVED = "removed"
+    """A referee's [`RemoveMember`][osrlib.crawl.commands.RemoveMember] took the member out. It's also the reason
+    on an event from a log written before the field existed."""
+    DESERTED = "deserted"
+    """A retainer who failed a loyalty check in great danger fled, with what they carried."""
+    QUIT = "quit"
+    """A retainer left an employer's service of their own accord."""
+    DISMISSED = "dismissed"
+    """An employer sent a retainer away."""
+    LEFT = "left"
+    """A companion parted from the party, as the adventure or the referee had them do."""
+
+
+class LoyaltyCheckCause(_StrEnum):
+    """Why a retainer made a loyalty check that a session rolled.
+
+    The session puts the value in the check's referee-visible
+    [`LoyaltyCheckedEvent.cause`][osrlib.core.events.LoyaltyCheckedEvent.cause], and, when the check fails, in the
+    [`ControlChangedEvent.cause`][osrlib.crawl.events.ControlChangedEvent.cause] that tells the players the
+    retainer is deserting. The first two are the situations the session counts as the OSE SRD's "unexpectedly
+    great danger", and it rolls a check for them only while
+    [`Ruleset.retainer_peril_checks`][osrlib.core.ruleset.Ruleset.retainer_peril_checks] is on.
+
+    The values are lowercase strings, and saves and events contain them, so a value never changes within one
+    `schema_version`.
+    """
+
+    EMPLOYER_FELL = "employer_fell"
+    """The retainer's employer was killed or turned to stone, in a battle or out of one."""
+    HALF_FALLEN = "half_fallen"
+    """Half or more of the members who began the battle are dead, paralysed, turned to stone, or asleep."""
+    RULING = "ruling"
+    """A referee's [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty], or one an adventure's trigger issued,
+    called for the check."""
+
+
 def _own_controller(data: Any, id_field: str) -> Any:
     """Give a player character's record with no `controller_id` the id in its `id_field`.
 
@@ -139,11 +188,17 @@ class RetainerRecord(_Model):
     A record is frozen. The session replaces a member's record to change it, so every change is checked against the
     party's rules for records, which [`Party.retainers`][osrlib.crawl.party.Party.retainers] lists.
 
-    The session acts on two of the fields. It gives the retainer `xp_share_pct` of every experience award, and it
-    reports `controller_id` in the views. It stores the rest and doesn't act on them: it charges no wage, divides
-    no treasure, adds nothing to `owed_cp`, and rolls no loyalty check. `OfferRetainer` sets them when it hires,
-    and afterwards they change only when a referee's `SetRetainer` changes them, so a game that uses them applies
-    them itself.
+    The session acts on four of the fields. It gives the retainer `xp_share_pct` of every experience award, and it
+    reports `controller_id` in the views. It rolls loyalty checks against `loyalty`: its own when the retainer is in
+    great danger, while [`Ruleset.retainer_peril_checks`][osrlib.core.ruleset.Ruleset.retainer_peril_checks] is on,
+    and one for each [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty]. A retainer who fails one deserts: the
+    session sets `deserting` and clears `controller_id`. While `deserting` is set, the session accepts only a
+    retreat for the retainer in a battle, and the retainer leaves the party once no encounter is open, as the field
+    describes.
+
+    The session stores the other three fields and doesn't act on them: it charges no wage, divides no treasure, and
+    adds nothing to `owed_cp`. `OfferRetainer` sets them when it hires, and afterwards they change only when a
+    referee's `SetRetainer` changes them, so a game that uses them applies them itself.
 
     The referee sees the whole record, in [`RefereeView.party`][osrlib.crawl.views.RefereeView.party]. The players
     see [`MemberView.retainer`][osrlib.crawl.views.MemberView.retainer], which has everything here except `loyalty`.
@@ -177,11 +232,14 @@ class RetainerRecord(_Model):
     controller_id: str | None
     """Who gives the retainer's orders: the employer's id, which means the employer's player, or `None`, which means
     the referee. A retainer's controller is their employer until the referee takes control with
-    [`RevokeControl`][osrlib.crawl.commands.RevokeControl], and
-    [`GrantControl`][osrlib.crawl.commands.GrantControl] gives it back. No other member can control a retainer."""
+    [`RevokeControl`][osrlib.crawl.commands.RevokeControl], or the retainer fails a loyalty check and deserts, which
+    clears it. [`GrantControl`][osrlib.crawl.commands.GrantControl] gives it back. No other member can control a
+    retainer."""
     loyalty: int = Field(ge=2, le=12)
     """The retainer's loyalty score, from 2 to 12. The SRD says "Loyalty is determined by the hiring character’s
-    CHA", and has a loyalty check roll 2d6 against the score. It's for the referee alone: no player view and no
+    CHA", and has a loyalty check roll 2d6 against the score. The session rolls each check with
+    [`check_loyalty`][osrlib.core.retainers.check_loyalty], which passes on a roll at or under the score plus the
+    check's modifier. The session never changes the score. It's for the referee alone: no player view and no
     player-visible event contains it."""
     wage_cp_per_day: int = Field(ge=0)
     """The retainer's daily fee, in copper pieces, 0 or more. The SRD's example of a standard rate is "a fee of 1gp
@@ -198,10 +256,26 @@ class RetainerRecord(_Model):
     """Pay that has come due and hasn't been paid, in copper pieces. 0 when the retainer is paid up. The referee
     sets it with [`SetRetainer`][osrlib.crawl.commands.SetRetainer]."""
     deserting: bool = False
-    """Whether the retainer has decided to leave the employer's service, as the SRD says a retainer who fails a
-    loyalty check in peril "will likely flee". The referee sets and clears it with
+    """Whether the retainer is deserting, as the SRD says a retainer who fails a loyalty check in peril "will likely
+    flee". The session sets it when the retainer fails a loyalty check, and a referee sets and clears it with
     [`SetRetainer`][osrlib.crawl.commands.SetRetainer]. The players see it in
-    [`RetainerView.deserting`][osrlib.crawl.views.RetainerView.deserting]."""
+    [`RetainerView.deserting`][osrlib.crawl.views.RetainerView.deserting].
+
+    While it's set, the session treats the retainer as fleeing, whoever gives their orders:
+
+    - In a battle, the only declaration it accepts from the retainer is a retreat, or a hold when the retainer
+      can't move, and it refuses anything else with `battle.declaration.member_deserting`. On the grid of a
+      tactical battle the retainer may move and takes no action.
+    - In an encounter outside a battle, it refuses every command the retainer would carry out with
+      `session.command.member_deserting`.
+    - At the end of the first command that leaves the session in `town` or `exploring`, where no encounter is
+      open, the retainer leaves the party with everything they carry, and a
+      [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with the reason `deserted` reports it. A
+      retainer who is paralysed, asleep, or turned to stone stays until they can walk away, and one who is the only
+      member still standing stays until another stands. A dead retainer never leaves this way.
+
+    To keep a deserter, clear the field before the encounter ends, and give the orders back to the employer with
+    [`GrantControl`][osrlib.crawl.commands.GrantControl]."""
 
 
 class CompanionRecord(_Model):

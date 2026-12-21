@@ -577,7 +577,9 @@ def starting_loyalty(charisma: int, loyalty_modifier: int = 0) -> int:
     return adjust_loyalty(load_ability_tables().retainer_loyalty(charisma), loyalty_modifier)
 
 
-def check_loyalty(retainer_id: str, loyalty: int, *, modifier: int = 0, stream: RngStream) -> LoyaltyResult:
+def check_loyalty(
+    retainer_id: str, loyalty: int, *, modifier: int = 0, cause: str | None = None, stream: RngStream
+) -> LoyaltyResult:
     """Check a retainer's loyalty: 2d6 against their loyalty score, where a roll at or under it passes.
 
     Call this when a retainer must check loyalty, and act on the result yourself: this function
@@ -597,6 +599,10 @@ def check_loyalty(retainer_id: str, loyalty: int, *, modifier: int = 0, stream: 
         modifier: An adjustment to the loyalty score for this check alone. A positive number makes
             the check easier to pass, and a negative number makes it harder. The SRD specifies none,
             so you decide the size of one.
+        cause: A short code of your own for why the check is made, such as `"employer_fell"`, or
+            `None`, the default, for none. The function doesn't read it. It goes into the event's
+            [`cause`][osrlib.core.events.LoyaltyCheckedEvent.cause], so a referee can tell one check
+            from another in the log.
         stream: The stream the 2d6 comes from, usually
             [`LOYALTY_STREAM`][osrlib.core.retainers.LOYALTY_STREAM]. The check takes two draws.
 
@@ -606,7 +612,8 @@ def check_loyalty(retainer_id: str, loyalty: int, *, modifier: int = 0, stream: 
 
     Raises:
         ValueError: If `retainer_id` isn't a string or is empty, `loyalty` isn't an integer from 2
-            to 12, or `modifier` isn't an integer. The stream doesn't advance.
+            to 12, `modifier` isn't an integer, or `cause` is neither `None` nor a string that isn't
+            empty. The stream doesn't advance.
 
     Examples:
         ```python
@@ -625,6 +632,8 @@ def check_loyalty(retainer_id: str, loyalty: int, *, modifier: int = 0, stream: 
     _require_id("retainer_id", retainer_id)
     _require_int("loyalty", loyalty, MIN_LOYALTY, MAX_LOYALTY)
     _require_int("modifier", modifier)
+    if cause is not None:
+        _require_id("cause", cause)
     rolled = stream.randbelow(6) + 1 + stream.randbelow(6) + 1
     passed = rolled <= loyalty + modifier
     event = LoyaltyCheckedEvent(
@@ -634,5 +643,6 @@ def check_loyalty(retainer_id: str, loyalty: int, *, modifier: int = 0, stream: 
         roll=rolled,
         modifier=modifier,
         passed=passed,
+        cause=cause,
     )
     return LoyaltyResult(passed=passed, roll=rolled, modifier=modifier, events=(event,))

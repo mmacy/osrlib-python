@@ -483,6 +483,7 @@ _REFEREE_COMMANDS: tuple[str, ...] = (
     "MakePlayerCharacter",
     "SetReputation",
     "SetHiringIllWill",
+    "CheckLoyalty",
 )
 """The referee commands. Each is a ruling about a member or the game, not an order to a member."""
 

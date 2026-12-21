@@ -237,6 +237,17 @@ def command_strategy(*, include_pending: bool = False):
         if name == "SetHiringIllWill":
             samples.append(st.builds(command_class, ill_will=st.booleans()))
             continue
+        if name == "CheckLoyalty":
+            # A check on each kind of member, with a modifier at each end so some checks always pass and some
+            # always fail, and the fuzz reaches a desertion and a departure.
+            samples.append(
+                st.builds(
+                    command_class,
+                    member_id=st.sampled_from(CHARACTER_IDS),
+                    modifier=st.sampled_from([-12, 0, 12]),
+                )
+            )
+            continue
         if name == "SetRetainer":
             samples.append(
                 st.builds(
