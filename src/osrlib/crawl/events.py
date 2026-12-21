@@ -117,6 +117,8 @@ __all__ = [
     "AdventureCompletedEvent",
     "AdventureXpAwardEvent",
     "AnyEvent",
+    "ApplicantFound",
+    "ApplicantsFoundEvent",
     "BattleEndedEvent",
     "BattleRoundEvent",
     "BattleStartedEvent",
@@ -153,6 +155,7 @@ __all__ = [
     "HideAttemptedEvent",
     "HitEffectDueEvent",
     "HoardGeneratedEvent",
+    "IllWillChangedEvent",
     "ItemAcquiredEvent",
     "ItemConsumedEvent",
     "ItemIdentifiedEvent",
@@ -186,6 +189,7 @@ __all__ = [
     "NpcPartySpawnedEvent",
     "ObjectiveCompletedEvent",
     "ObjectiveRevealedEvent",
+    "OfferAnsweredEvent",
     "PartyColumnsSetEvent",
     "PartyLineMovedEvent",
     "PartyMovedEvent",
@@ -195,7 +199,9 @@ __all__ = [
     "PursuitEvent",
     "QuestActivatedEvent",
     "QuestCompletedEvent",
+    "ReputationChangedEvent",
     "RestedEvent",
+    "RetainerHiredEvent",
     "RetainerSetEvent",
     "SearchCompletedEvent",
     "SearchFind",
@@ -3924,15 +3930,19 @@ class ItemsRemovedEvent(Event):
 class MemberAddedEvent(Event):
     """A new member joined the party during play.
 
-    Emitted by [`AddMember`][osrlib.crawl.commands.AddMember]. The member is already in the
-    party, at the back of the marching order, so add them to the party on screen. Their full
-    sheet is in the views, under `character_id`. The event doesn't say why they joined. The
-    command does: read the `source` of the `AddMember`, either the one you executed or its
-    entry in [`GameSession.command_log`][osrlib.crawl.session.GameSession.command_log].
+    Emitted by [`AddMember`][osrlib.crawl.commands.AddMember], and by an
+    [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] that an applicant accepts. The member is
+    already in the party, at the back of the marching order, so add them to the party on screen.
+    Their full sheet is in the views, under `character_id`. The event doesn't say why they joined.
+    The command does: read the `source` of the `AddMember`, either the one you executed or its
+    entry in [`GameSession.command_log`][osrlib.crawl.session.GameSession.command_log]. For a hire,
+    the [`RetainerHiredEvent`][osrlib.crawl.events.RetainerHiredEvent] that follows this event has
+    the terms.
 
     `kind` and `controller_id` say what the newcomer is and who gives their orders, so a client
     that seats players can seat the member with the right one. A member that `AddMember` adds is
-    a player character whose own player plays them.
+    a player character whose own player plays them. A member that `OfferRetainer` adds is a
+    retainer, and their controller is the character who hired them.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.member.added"})
@@ -4119,7 +4129,9 @@ class LoyaltyChangedEvent(Event):
     """A retainer's loyalty score was set or changed. Only the referee sees it.
 
     Emitted by the referee's [`SetRetainer`][osrlib.crawl.commands.SetRetainer] when it makes a member a retainer,
-    with the score the retainer starts at, and when it changes a retainer's score. The OSE SRD has the referee
+    with the score the retainer starts at, and when it changes a retainer's score. An
+    [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] that an applicant accepts emits it too, with the score
+    the new retainer starts at. The OSE SRD has the referee
     roll each loyalty check, and osrlib hides the score from the players as well as the roll. So the event has
     referee visibility: [`player_copy`][osrlib.crawl.events.player_copy]
     returns `None` for it, and no player view contains the score. Read the current score from
@@ -4141,6 +4153,195 @@ class LoyaltyChangedEvent(Event):
     """The loyalty score now, from 2 to 12."""
     previous_loyalty: int | None = None
     """The score before, or `None` when this command made the member a retainer, who had no score before."""
+
+
+class ApplicantFound(_Model):
+    """One person for hire, as an [`ApplicantsFoundEvent`][osrlib.crawl.events.ApplicantsFoundEvent] lists them.
+
+    It has what the players learn about an applicant before they hire them: who they are and what they ask. The
+    player view lists the same people as [`ApplicantView`][osrlib.crawl.views.ApplicantView] values, which have
+    the same facts and the class's display name.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    applicant_id: str
+    """The applicant's id, like `"applicant-0001"`, which
+    [`OfferRetainer.applicant_id`][osrlib.crawl.commands.OfferRetainer.applicant_id] names."""
+    name: str
+    """The applicant's name."""
+    class_id: str
+    """The applicant's class, as a class id like `"fighter"`."""
+    level: int
+    """The applicant's level."""
+    wage_cp_per_day: int
+    """The daily fee the applicant asks, in copper pieces."""
+    treasure_share_pct: int
+    """The share of treasure the applicant asks, as a percentage of a player character's share: 50 for a half
+    share."""
+
+
+class ApplicantsFoundEvent(Event):
+    """The party spent a day looking for retainers in town, and these are the people for hire now.
+
+    Emitted by [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers], after the events of the day that passed.
+    `applicants` is everyone the party can make an offer to after the search, which is what
+    [`PlayerView.town_applicants`][osrlib.crawl.views.PlayerView.town_applicants] lists. A search that finds nobody
+    new still emits the event, with the applicants who stayed, or with none.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"town.hiring.applicants_found"})
+    """The only message code this event uses."""
+
+    event_type: Literal["applicants_found"] = "applicants_found"
+    """The event type, `applicants_found`, which identifies this class in serialized form."""
+    code: str = "town.hiring.applicants_found"
+    """The message code, always `town.hiring.applicants_found`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party meets the applicants."""
+    applicants: tuple[ApplicantFound, ...] = ()
+    """Everyone for hire after the search, in the order the player view lists them: the adventure's named
+    candidates first, then the applicants this search rolled."""
+    new_applicant_ids: tuple[str, ...] = ()
+    """The ids of the applicants in `applicants` whom this search found, in the same order. The rest were for hire
+    before it and stayed."""
+    fee_gp: int = 0
+    """What the search cost, in gold pieces: the town's
+    [`search_fee_gp`][osrlib.crawl.adventure.TownRetainers.search_fee_gp], or 0 in a town that charges nothing."""
+    payers: tuple[str, ...] = ()
+    """The ids of the members whose purses paid the fee, in marching order, the order they were charged in. A
+    member whose purse paid nothing isn't listed, and it's empty when the search cost nothing."""
+    payments_gp: tuple[int, ...] = ()
+    """What each purse in `payers` paid, in gold pieces and in the same order. The entries sum to `fee_gp`."""
+
+
+class OfferAnsweredEvent(Event):
+    """An applicant answered a character's offer to hire them as a retainer.
+
+    Emitted by [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer]. The message code is the answer:
+
+    - `town.hiring.offer_accepted`: the applicant took the offer and joined the party. `member_id` is their id as a
+      member, and a [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent] and a
+      [`RetainerHiredEvent`][osrlib.crawl.events.RetainerHiredEvent] follow.
+    - `town.hiring.offer_refused`: the applicant turned the offer down. They stay for hire, and accept no further
+      offer from this character.
+    - `town.hiring.offer_ill_will`: the applicant took offence and left. Later hiring rolls in the town are at -1.
+
+    The event has the answer and the terms that were offered, and nothing of the roll behind the answer. The roll
+    and its modifiers are in the [`HiringReactionRolledEvent`][osrlib.core.events.HiringReactionRolledEvent] before
+    it, which only the referee sees. An acceptance looks the same to the players whether or not the roll was high
+    enough to raise the new retainer's loyalty.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset(
+        {"town.hiring.offer_accepted", "town.hiring.offer_refused", "town.hiring.offer_ill_will"}
+    )
+    """The message codes this event uses, one for each answer."""
+
+    event_type: Literal["offer_answered"] = "offer_answered"
+    """The event type, `offer_answered`, which identifies this class in serialized form."""
+    code: str
+    """The message code, which is the answer: `town.hiring.offer_accepted`, `town.hiring.offer_refused`, or
+    `town.hiring.offer_ill_will`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the applicant answers the character to their face."""
+    character_id: str
+    """The player character who made the offer."""
+    applicant_id: str
+    """The applicant who answered, by the id the list of applicants gave them."""
+    name: str
+    """The applicant's name."""
+    wage_cp_per_day: int
+    """The daily fee the character offered, in copper pieces."""
+    treasure_share_pct: int
+    """The share of treasure the character offered, as a percentage of a player character's share."""
+    member_id: str | None = None
+    """The id the applicant has as a party member after an acceptance, like `"character-0005"`. `None` for the
+    other two answers."""
+
+
+class RetainerHiredEvent(Event):
+    """A player character hired a retainer, on these terms.
+
+    Emitted by [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] when the applicant accepts, after the
+    [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent] for the new member. The terms are the ones the
+    character offered, and they're the terms in
+    [`MemberView.retainer`][osrlib.crawl.views.MemberView.retainer] from then on. A new retainer is owed nothing
+    and isn't deserting. The retainer's loyalty score isn't here, because it's the referee's alone: it follows in
+    a referee-visible [`LoyaltyChangedEvent`][osrlib.crawl.events.LoyaltyChangedEvent].
+
+    A member the referee makes a retainer with [`SetRetainer`][osrlib.crawl.commands.SetRetainer] gets a
+    [`RetainerSetEvent`][osrlib.crawl.events.RetainerSetEvent] instead, as does every later change to a retainer's
+    terms.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"town.hiring.hired"})
+    """The only message code this event uses."""
+
+    event_type: Literal["retainer_hired"] = "retainer_hired"
+    """The event type, `retainer_hired`, which identifies this class in serialized form."""
+    code: str = "town.hiring.hired"
+    """The message code, always `town.hiring.hired`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the players made the hire, and know its terms."""
+    character_id: str
+    """The retainer, by their new member id."""
+    employer_id: str
+    """The player character the retainer works for, who also gives their orders."""
+    wage_cp_per_day: int
+    """The retainer's daily fee, in copper pieces."""
+    treasure_share_pct: int
+    """The retainer's share of treasure, as a percentage of a player character's share: 50 for a half share."""
+    xp_share_pct: int
+    """How much of each experience award the retainer keeps, as a percentage."""
+
+
+class ReputationChangedEvent(Event):
+    """A party member's reputation as an employer changed.
+
+    Emitted by the referee's [`SetReputation`][osrlib.crawl.commands.SetReputation]. The reputation is the modifier
+    to the hiring roll of each [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] the member makes, and it's
+    [`MemberView.reputation`][osrlib.crawl.views.MemberView.reputation] in the player view.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.member.reputation_changed"})
+    """The only message code this event uses."""
+
+    event_type: Literal["reputation_changed"] = "reputation_changed"
+    """The event type, `reputation_changed`, which identifies this class in serialized form."""
+    code: str = "session.member.reputation_changed"
+    """The message code, always `session.member.reputation_changed`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: a character knows what is said about them in town."""
+    character_id: str
+    """The member whose reputation changed."""
+    reputation: int
+    """The reputation now: 0 for none, or -1 or -2 for a bad one."""
+    previous_reputation: int
+    """The reputation before."""
+
+
+class IllWillChangedEvent(Event):
+    """The town's ill will toward the party's hiring began or ended.
+
+    Emitted by [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] after the town's first answer of ill will,
+    and by the referee's [`SetHiringIllWill`][osrlib.crawl.commands.SetHiringIllWill]. While the ill will lasts,
+    every hiring roll in the town is at -1, and
+    [`PlayerView.town_hiring_ill_will`][osrlib.crawl.views.PlayerView.town_hiring_ill_will] is true. A second
+    applicant's ill will changes nothing, so it emits no event.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"town.hiring.ill_will_changed"})
+    """The only message code this event uses."""
+
+    event_type: Literal["ill_will_changed"] = "ill_will_changed"
+    """The event type, `ill_will_changed`, which identifies this class in serialized form."""
+    code: str = "town.hiring.ill_will_changed"
+    """The message code, always `town.hiring.ill_will_changed`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party hears how the town talks about it."""
+    ill_will: bool
+    """Whether hiring rolls in the town have the penalty of 1 now."""
 
 
 class CoinsExchangedEvent(Event):
@@ -5031,6 +5232,11 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     MemberKindChangedEvent,
     RetainerSetEvent,
     LoyaltyChangedEvent,
+    ApplicantsFoundEvent,
+    OfferAnsweredEvent,
+    RetainerHiredEvent,
+    ReputationChangedEvent,
+    IllWillChangedEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

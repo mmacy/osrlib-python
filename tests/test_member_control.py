@@ -413,6 +413,7 @@ PARTY_COMMANDS = {
     "PurchaseHealing",
     "EngageBattle",
     "Wait",
+    "SeekRetainers",
 }
 """The play commands that give no one member an order: the party carries them out together, or, for
 `PurchaseHealing`, the member named is the patient and does nothing."""
@@ -442,6 +443,7 @@ MEMBER_COMMANDS = {
     "Parley",
     "TurnUndead",
     "MoveCombatant",
+    "OfferRetainer",
 }
 """The play commands whose `character_id` is the one member who carries the command out."""
 

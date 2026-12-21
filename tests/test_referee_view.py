@@ -34,6 +34,10 @@ WITHHELD = ("master_seed", "rng_streams", "player_handle_key", "player_effect_id
 DERIVED = ("feature_handles", "clear_member_condition_rejections")
 """The referee view fields the save doesn't contain, because the session works them out when it builds the view."""
 
+WRITTEN_ONCE_FILLED = ("hiring",)
+"""The referee view fields that the save, and the view's dump, leave out until they hold something, so a game that
+never uses them saves as it did before they existed. `test_hiring.py` checks the group once it's filled."""
+
 
 def played_session(player_handle_key: bytes | None = None) -> GameSession:
     """A session with something in every group a referee reads: a flag, a beat, a lit torch, a goblin."""
@@ -65,7 +69,7 @@ def expected_payload(session: GameSession) -> dict:
 class TestTheRefereeViewIsTyped:
     def test_the_fields_are_the_save_groups_minus_the_withheld_keys_plus_the_handles(self):
         session = played_session()
-        assert set(RefereeView.model_fields) == set(expected_payload(session)) | set(DERIVED)
+        assert set(RefereeView.model_fields) == set(expected_payload(session)) | set(DERIVED) | set(WRITTEN_ONCE_FILLED)
         assert "state" not in RefereeView.model_fields
 
     def test_the_view_dumps_as_the_save_does(self):

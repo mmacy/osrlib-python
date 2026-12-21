@@ -67,6 +67,8 @@ CHARACTER_IDS = [
     "character-0099",
     "character-0005",
 ]
+# The ids the first applicants a `SeekRetainers` finds get, and one nobody for hire has.
+APPLICANT_IDS = ["applicant-0001", "applicant-0002", "applicant-0003", "applicant-0004", "applicant-0099"]
 ITEM_IDS = [
     "torch",
     "sword",
@@ -209,6 +211,31 @@ def command_strategy(*, include_pending: bool = False):
             if name == "GrantControl":
                 fields["character_id"] = st.sampled_from(CHARACTER_IDS)
             samples.append(st.builds(command_class, **fields))
+            continue
+        if name == "OfferRetainer":
+            # The ids reach the applicants of the first searches and one nobody for hire has, and the terms run from
+            # an insult to a generous offer, so the fuzz reaches every refusal and every answer.
+            samples.append(
+                st.builds(
+                    command_class,
+                    character_id=st.sampled_from(CHARACTER_IDS),
+                    applicant_id=st.sampled_from(APPLICANT_IDS),
+                    wage_cp_per_day=st.sampled_from([0, 100, 200, 400]),
+                    treasure_share_pct=st.sampled_from([0, 50, 100]),
+                )
+            )
+            continue
+        if name == "SetReputation":
+            samples.append(
+                st.builds(
+                    command_class,
+                    character_id=st.sampled_from(CHARACTER_IDS),
+                    reputation=st.sampled_from([-2, -1, 0]),
+                )
+            )
+            continue
+        if name == "SetHiringIllWill":
+            samples.append(st.builds(command_class, ill_will=st.booleans()))
             continue
         if name == "SetRetainer":
             samples.append(
@@ -813,6 +840,11 @@ PLAYER_VIEW_KEYS = {
     "town_healing_mode_rejections",
     "town_healing_mode_names",
     "town_healing_funds_gp",
+    "town_applicants",
+    "town_offer_rejections",
+    "town_seek_retainers_rejections",
+    "town_retainer_search_fee_gp",
+    "town_hiring_ill_will",
     "party",
     "location",
     "clock_rounds",

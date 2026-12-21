@@ -253,6 +253,7 @@ from osrlib.crawl.events import (
     TriggerFiredEvent,
 )
 from osrlib.crawl.gates import _FLAG_COUNT_LIMIT, ConditionSpec, HasItemCondition, _carried_valuable, condition_holds
+from osrlib.crawl.hiring import HiringState, _forget_member
 from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.party import MemberKind, Party, _anyone_standing, _stands
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec
@@ -971,6 +972,15 @@ class GameSession:
         self.deprivation: dict[str, DeprivationState] = {}
         """Each member's food and water counts, keyed by character id. See
         [`DeprivationState`][osrlib.crawl.session.DeprivationState]."""
+        self.hiring = HiringState()
+        """What the session remembers about hiring retainers, as a
+        [`HiringState`][osrlib.crawl.hiring.HiringState]: the applicants the party can make an offer to, each
+        character's reputation as an employer, and whether an applicant in the town has answered an offer with ill
+        will. [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] and
+        [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] write it, and so do the referee's
+        [`SetReputation`][osrlib.crawl.commands.SetReputation] and
+        [`SetHiringIllWill`][osrlib.crawl.commands.SetHiringIllWill]. A save contains it once it has anything in
+        it."""
         self.treasure_snapshot_cp: int | None = None
         """What the party's treasure was worth, in copper pieces, when it left town, or `None`
         when no delve is under way. The award pays for the difference between this and what comes
@@ -1416,7 +1426,7 @@ class GameSession:
         """Return this session's command-to-handler table, built once and cached on the instance.
 
         Built the first time this session dispatches a command, by merging the private handler tables of
-        the exploration, encounter, and battle modules with the referee handlers this module defines. The
+        the hiring, exploration, encounter, and battle modules with the referee handlers this module defines. The
         import happens inside the call rather than at the top of this module because those three
         modules import [`GameSession`][osrlib.crawl.session.GameSession] from here at their top
         level: importing them before this module has finished defining the class would fail. Each
@@ -1424,10 +1434,11 @@ class GameSession:
         another.
         """
         if self._handlers is None:
-            from osrlib.crawl import _tactical_actions, _tactical_turns, battle, encounter, exploration
+            from osrlib.crawl import _hiring, _tactical_actions, _tactical_turns, battle, encounter, exploration
 
             self._handlers = {
                 **_REFEREE_HANDLERS,
+                **_hiring._HANDLERS,
                 **exploration._HANDLERS,
                 **encounter._HANDLERS,
                 **battle._HANDLERS,
@@ -3433,6 +3444,26 @@ def _handle_set_carrying_treasure(
     return [], [CarryingTreasureSetEvent(character_id=_member_id(member), carrying=command.carrying)]
 
 
+def _join_party(session: GameSession, member: Character) -> Character:
+    """Put a character with no id at the back of the marching order, give them the next member id, and return them.
+
+    The caller has checked that the character can join: no id, no effects, and no instance ids the session didn't
+    assign. The character joins as a player character, and a caller that adds a retainer or a companion writes the
+    record afterwards. The party takes the object it's given, so pass a copy of a character that something else
+    still refers to.
+    """
+    _take_catalog_item_names(session.effective_equipment, member)
+    taken = {existing.id for existing in session.party.members}
+    member.id = session.allocator.allocate("character")
+    while member.id in taken:
+        member.id = session.allocator.allocate("character")
+    session.party.members.append(member)
+    if session.treasure_snapshot_cp is not None:
+        # Coins carried in from outside the dungeon aren't treasure the party found.
+        session.treasure_snapshot_cp += member.inventory.purse.value_cp
+    return member
+
+
 def _handle_add_member(session: GameSession, command: AddMember) -> tuple[list[Rejection], list[Event]]:
     character = command.character
     if character.id is not None:
@@ -3447,24 +3478,16 @@ def _handle_add_member(session: GameSession, command: AddMember) -> tuple[list[R
     if carried:
         return [Rejection(code="party.add.carries_instances", params={"name": character.name, "item": carried[0]})], []
     # The command keeps the character as it arrived, so the log replays the same addition.
-    member = character.model_copy(deep=True)
-    _take_catalog_item_names(session.effective_equipment, member)
-    taken = {existing.id for existing in session.party.members}
-    member.id = session.allocator.allocate("character")
-    while member.id in taken:
-        member.id = session.allocator.allocate("character")
-    session.party.members.append(member)
-    if session.treasure_snapshot_cp is not None:
-        # Coins carried in from outside the dungeon aren't treasure the party found.
-        session.treasure_snapshot_cp += member.inventory.purse.value_cp
+    member = _join_party(session, character.model_copy(deep=True))
+    member_id = _member_id(member)
     return [], [
         MemberAddedEvent(
-            character_id=member.id,
+            character_id=member_id,
             name=member.name,
             class_id=member.class_id,
             level=member.level,
             kind=MemberKind.PLAYER_CHARACTER,
-            controller_id=member.id,
+            controller_id=member_id,
         )
     ]
 
@@ -3574,6 +3597,7 @@ def _remove_one_member(
     session.death_records.pop(member_id, None)
     session.deprivation.pop(member_id, None)
     session.last_prepared_sleep.pop(member_id, None)
+    _forget_member(session.hiring, member_id)
     session.party.members = [other for other in session.party.members if other is not member]
     _retire_member_id(session, member_id)
     events.append(

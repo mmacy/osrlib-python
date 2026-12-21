@@ -108,7 +108,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import cast
 
-from pydantic import ConfigDict
+from pydantic import ConfigDict, Field
 
 from osrlib.core.character import Character
 from osrlib.core.clock import GameClock
@@ -126,6 +126,7 @@ from osrlib.crawl.commands import Command, SessionMode, parse_command
 from osrlib.crawl.dungeon import DungeonState
 from osrlib.crawl.encounter import EncounterState, _restore_chase_distances
 from osrlib.crawl.events import parse_any_event
+from osrlib.crawl.hiring import HiringState
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import (
     DeathRecord,
@@ -406,6 +407,9 @@ def session_state(session: GameSession, *, include_event_log: bool = True) -> di
         "rng_streams": {key: state.model_dump(mode="json") for key, state in session.streams.export_states().items()},
         "command_log": [command.model_dump(mode="json") for command in session.command_log],
     }
+    if not session.hiring.is_empty:
+        # A game that never looks for retainers saves as it did before osrlib had them.
+        payload["hiring"] = session.hiring.model_dump(mode="json")
     if session._player_handle_key is not None:
         payload["player_handle_key"] = session._player_handle_key.hex()
     if include_event_log:
@@ -806,6 +810,9 @@ class _SavePayload(_Model):
     """The monsters the party has defeated since it left town."""
     deprivation: dict[str, DeprivationState]
     """Each member's food and water deprivation, by member id."""
+    hiring: HiringState = Field(default_factory=HiringState)
+    """The applicants for hire in town, each member's reputation as an employer, and the town's ill will. A save
+    leaves it out while it's empty, as every save that osrlib 2.33.0 or earlier wrote does."""
     treasure_snapshot_cp: int | None = None
     """The party's valuation when it left town, in copper pieces, or null in town."""
     exploration: ExplorationCounters
@@ -1046,6 +1053,9 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         session.death_records = saved.death_records
         session.defeated_monsters = saved.defeated_monsters
         session.deprivation = saved.deprivation
+        session.hiring = saved.hiring
+        for applicant in session.hiring.applicants:
+            _take_catalog_item_names(session.effective_equipment, applicant.character)
         session.treasure_snapshot_cp = saved.treasure_snapshot_cp
         exploration = saved.exploration
         session.odometer_thirds = exploration.odometer_thirds

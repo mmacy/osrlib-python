@@ -64,6 +64,8 @@ REFEREE_COMMANDS = {
     "revoke_control",
     "set_retainer",
     "make_player_character",
+    "set_reputation",
+    "set_hiring_ill_will",
 }
 
 # The referee commands that move the party or put monsters in front of it, each legal only
@@ -207,6 +209,12 @@ def sample_command(command_class):
         "RevokeControl": dict(member_id="character-0004"),
         "SetRetainer": dict(member_id="character-0004", employer_id="character-0001", loyalty=8, wage_cp_per_day=200),
         "MakePlayerCharacter": dict(member_id="character-0004"),
+        "SeekRetainers": dict(),
+        "OfferRetainer": dict(
+            character_id="pc-1", applicant_id="applicant-0001", wage_cp_per_day=100, treasure_share_pct=50
+        ),
+        "SetReputation": dict(character_id="character-0001", reputation=-1),
+        "SetHiringIllWill": dict(ill_will=True),
     }
     return command_class(**samples[command_class.__name__])
 
@@ -314,6 +322,10 @@ class TestConsequenceCensus:
             "revoke_control",
             "set_retainer",
             "make_player_character",
+            # A member's session id, and a ruling about what the town thinks of that member or of the party, which
+            # no document written before play can make.
+            "set_reputation",
+            "set_hiring_ill_will",
         }
 
     def test_the_consequence_classes_are_a_subset_of_the_command_census(self):

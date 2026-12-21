@@ -473,6 +473,32 @@ def _retainer_set(event: Any) -> str:
     return line
 
 
+def _applicants_found(event: Any) -> str:
+    """The search line: what the day cost, and each person for hire with what they ask."""
+    line = "The party spends a day looking for retainers"
+    if event.fee_gp:
+        paid = zip(event.payers, event.payments_gp, strict=True)
+        line += f", for {event.fee_gp} gp"
+        if len(event.payers) > 1:
+            line += " paid by " + _listed([f"{payer} {amount} gp" for payer, amount in paid])
+    if not event.applicants:
+        return line + ". Nobody is for hire."
+    found = [
+        f"{applicant.name} ({applicant.applicant_id}), a level {applicant.level} {applicant.class_id} who asks "
+        f"{applicant.wage_cp_per_day} cp a day and {applicant.treasure_share_pct}% of a share of treasure"
+        for applicant in event.applicants
+    ]
+    return line + ". For hire: " + "; ".join(found) + "."
+
+
+def _offer(event: Any) -> str:
+    """The terms of an offer, for the three lines that answer one."""
+    return (
+        f"{event.character_id}'s offer of {event.wage_cp_per_day} cp a day and {event.treasure_share_pct}% of a "
+        "share of treasure"
+    )
+
+
 def _trap(event: Any) -> str:
     """The trap's reference in parentheses, with a leading space, or nothing when a player's copy blanked it."""
     return f" ({event.trap_ref})" if event.trap_ref else ""
@@ -1138,6 +1164,25 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         + (f" in {event.employer_id}'s service." if event.employer_id else ".")
     ),
     "session.retainer.set": _retainer_set,
+    "session.member.reputation_changed": lambda event: (
+        f"{event.character_id}'s reputation as an employer is {event.reputation}, "
+        f"changed from {event.previous_reputation}."
+    ),
+    "town.hiring.applicants_found": _applicants_found,
+    "town.hiring.offer_accepted": lambda event: f"{event.name} accepts {_offer(event)}.",
+    "town.hiring.offer_refused": lambda event: (
+        f"{event.name} refuses {_offer(event)}, and will hear no more from them."
+    ),
+    "town.hiring.offer_ill_will": lambda event: f"{event.name} takes offence at {_offer(event)}, and leaves.",
+    "town.hiring.hired": lambda event: (
+        f"{event.character_id} enters {event.employer_id}'s service for {event.wage_cp_per_day} cp a day, "
+        f"{event.treasure_share_pct}% of a share of treasure, and {event.xp_share_pct}% of their XP."
+    ),
+    "town.hiring.ill_will_changed": lambda event: (
+        "Word of an insulted applicant makes hiring in town harder."
+        if event.ill_will
+        else "The town no longer holds an applicant's ill will against the party."
+    ),
     "session.retainer.loyalty_changed": lambda event: (
         f"Referee: {event.character_id}'s loyalty is {event.loyalty}"
         + ("." if event.previous_loyalty is None else f", changed from {event.previous_loyalty}.")

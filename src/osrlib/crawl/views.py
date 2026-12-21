@@ -116,7 +116,16 @@ from collections.abc import Iterable
 from copy import deepcopy
 from typing import Any, Literal, NamedTuple, get_args
 
-from pydantic import ConfigDict, Field, SerializeAsAny, ValidationInfo, field_validator, model_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    SerializeAsAny,
+    SerializerFunctionWrapHandler,
+    ValidationInfo,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from osrlib.core.abilities import AbilityScore
 from osrlib.core.character import Character, _armour_as_tested
@@ -173,6 +182,7 @@ from osrlib.crawl._feature_handles import (
 from osrlib.crawl._feature_use import _use_feature_rejections
 from osrlib.crawl._group_fields import _group_fields
 from osrlib.crawl._hidden import _cache_unfound, _transition_unfound
+from osrlib.crawl._hiring import _offer_check, _search_fee_gp, _seek_rejections
 from osrlib.crawl._items import _take_rejections
 from osrlib.crawl._light import _burn_rounds, _lantern_free, _light_carry_rejection, _light_reveal, _party_open_flame
 from osrlib.crawl._movement import _most_columns, _party_columns_rejections
@@ -193,9 +203,11 @@ from osrlib.crawl.commands import (
     Command,
     EngageBattle,
     Evade,
+    OfferRetainer,
     PurchaseHealing,
     ReadyItem,
     Search,
+    SeekRetainers,
     SessionMode,
     TacticalDeclaration,
     TakeItems,
@@ -237,6 +249,7 @@ from osrlib.crawl.exploration import (
     _food_eaters,
     _provisioned_members,
 )
+from osrlib.crawl.hiring import Applicant, HiringState
 from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.party import MemberKind, Party, RetainerRecord, _own_controller
 from osrlib.crawl.session import (
@@ -256,6 +269,7 @@ __all__ = [
     "TacticalEffectView",
     "TacticalNpcCastView",
     "TacticalView",
+    "ApplicantView",
     "DoorTargetView",
     "DungeonNameView",
     "EdgeView",
@@ -378,6 +392,41 @@ class EncumbranceView(_Model):
     have without it. A warning built on it can then report an overload that doesn't happen, because the same
     command makes the bag take the treasure and identifies it, but it never misses one. A view from 2.16.0 or
     before has `None` here."""
+
+
+class ApplicantView(_Model):
+    """One person for hire in town, as the players see them.
+
+    You get these from [`PlayerView.town_applicants`][osrlib.crawl.views.PlayerView.town_applicants], which a
+    [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] fills. Use one to list an applicant with what they ask,
+    and send its `id` in an [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer]. The players learn an applicant's
+    name, class, level, and asking terms. The rest of the sheet, such as the ability scores, the hit points, and the
+    gear, is the referee's until the applicant joins the party and has a
+    [`MemberView`][osrlib.crawl.views.MemberView]. The referee reads the whole
+    [`Applicant`][osrlib.crawl.hiring.Applicant] in [`RefereeView.hiring`][osrlib.crawl.views.RefereeView.hiring].
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    """The applicant's id, like `"applicant-0001"`, which
+    [`OfferRetainer.applicant_id`][osrlib.crawl.commands.OfferRetainer.applicant_id] names. The session never
+    gives an id to a second applicant."""
+    name: str
+    """The applicant's name."""
+    class_id: str
+    """The applicant's class, as a class id like `"fighter"`."""
+    class_name: str
+    """The class's display name, like `"Fighter"`."""
+    level: int
+    """The applicant's level. A character can hire an applicant of their own level or lower."""
+    wage_cp_per_day: int
+    """The daily fee the applicant asks, in copper pieces. `100` is 1 gp a day. An offer below it is less likely to
+    be accepted, and an offer of at least twice as much is more likely."""
+    treasure_share_pct: int
+    """The share of treasure the applicant asks, as a percentage of a player character's share, from 0 to 100. `50`
+    is a half share. An offer below it is less likely to be accepted, and an offer of a full share to an applicant
+    who asks less is more likely."""
 
 
 class RetainerView(_Model):
@@ -862,6 +911,23 @@ class MemberView(_Model):
     retainer: RetainerView | None = None
     """The terms the member works on when `kind` is `retainer`, and `None` for a player character and a companion.
     It has no loyalty score, which the players never see."""
+    retainer_limit: int = 0
+    """How many living retainers the member can employ at once, from 1 to 7. The OSE SRD's Retainers page says "A
+    character’s Charisma score defines the maximum number of retainers that will work for them at any one time",
+    and the number is [`Party.retainer_limit`][osrlib.crawl.party.Party.retainer_limit] for the member: 1 at a
+    Charisma of 3, 4 at 9 to 12, and 7 at 18.
+
+    Compare it with the number of members in [`PlayerView.party`][osrlib.crawl.views.PlayerView.party] whose
+    [`retainer`][osrlib.crawl.views.MemberView.retainer] names this member as `employer_id` and who aren't dead:
+    the session refuses an [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] from a member who already has
+    that many. Every member has the number, though only a player character hires. A `MemberView` that osrlib
+    2.33.0 or before built has no `retainer_limit`, and it validates with 0, which means the view doesn't state
+    the limit."""
+    reputation: int = 0
+    """The member's reputation as an employer: 0 for none, or -1 or -2 for a bad one. It's the modifier to the
+    hiring roll of each [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] the member makes. A referee sets it
+    with [`SetReputation`][osrlib.crawl.commands.SetReputation]. A `MemberView` that osrlib 2.33.0 or before built
+    validates with 0."""
 
     @model_validator(mode="before")
     @classmethod
@@ -2867,6 +2933,58 @@ class PlayerView(_Model):
     The session fills it in every mode, like `town_healing_prices`. A `PlayerView` that osrlib 2.10.0 built has no
     `town_healing_funds_gp`, and it validates with `None`, which means the view doesn't state the funds, not that
     the party has none."""
+    town_applicants: tuple[ApplicantView, ...] = ()
+    """The people the party can make an offer to in town, as [`ApplicantView`][osrlib.crawl.views.ApplicantView]
+    values: the adventure's named candidates first, then the applicants the last search rolled.
+
+    A [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] fills the list. An applicant leaves it when a
+    character hires them or when they answer an offer with ill will, and the applicants the session rolled leave
+    at the next search. Send an applicant's `id` in an [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer].
+
+    The list is empty until the party's first search. The session fills it in every mode, so a client can show who
+    is waiting in town while the party is in a dungeon, though the session accepts an offer only in town. A
+    `PlayerView` that osrlib 2.33.0 or before built validates with it empty."""
+    town_offer_rejections: dict[str, dict[str, tuple[Rejection, ...]]] = {}
+    """Why the session would refuse an offer from each party member to each applicant now, keyed by
+    [`MemberView.id`][osrlib.crawl.views.MemberView.id] and then by
+    [`ApplicantView.id`][osrlib.crawl.views.ApplicantView.id].
+
+    Read it to disable the offer a member can't make, and to show the reason. Each value is a tuple of
+    [`Rejection`][osrlib.core.validation.Rejection] models with the `code` and `params` that an
+    [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] from that member to that applicant gets, whatever terms
+    it offers. An empty tuple means the session accepts the command and rolls the applicant's answer. It doesn't
+    mean the applicant accepts the offer. The codes you'll meet:
+
+    - `session.command.member_incapacitated` and `session.command.member_confused`: the member can't act.
+    - `town.hiring.employer_not_player_character`: the member is a retainer or a companion, and employs nobody.
+    - `town.hiring.offer_already_refused`: the applicant has refused an offer from this member.
+    - `town.hiring.retainer_limit_reached`: the member has as many living retainers as their
+      [`retainer_limit`][osrlib.crawl.views.MemberView.retainer_limit].
+    - `town.hiring.applicant_level_too_high`: the applicant's level is above the member's.
+
+    The map has an entry for every party member, the dead included, and under each an entry for every applicant in
+    [`town_applicants`][osrlib.crawl.views.PlayerView.town_applicants], while the session is in the `"town"` mode.
+    In any other mode the map is empty, because the session refuses every `OfferRetainer` there with
+    `session.command.wrong_mode`. A `PlayerView` that osrlib 2.33.0 or before built validates with it empty."""
+    town_seek_retainers_rejections: tuple[Rejection, ...] = ()
+    """Why the session would refuse a [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] now, as the
+    [`Rejection`][osrlib.core.validation.Rejection] models the command gets. An empty tuple in the `"town"` mode
+    means the session accepts the search. The one code you'll meet is `items.purchase.insufficient_funds`, for a
+    party whose purses can't pay
+    [`town_retainer_search_fee_gp`][osrlib.crawl.views.PlayerView.town_retainer_search_fee_gp].
+
+    Outside the `"town"` mode the tuple is empty, because the session refuses every `SeekRetainers` there with
+    `session.command.wrong_mode`. A `PlayerView` that osrlib 2.33.0 or before built validates with it empty."""
+    town_retainer_search_fee_gp: int = 0
+    """What a [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] costs in this town, in gold pieces: the
+    town's [`search_fee_gp`][osrlib.crawl.adventure.TownRetainers.search_fee_gp], or 0 in a town that sets none.
+    The party pays it from the same purses as a temple fee, so compare it with
+    [`town_healing_funds_gp`][osrlib.crawl.views.PlayerView.town_healing_funds_gp] to learn whether the party can
+    pay. The session fills it in every mode."""
+    town_hiring_ill_will: bool = False
+    """Whether an applicant in this town has answered an offer with ill will. While it's true, every hiring roll
+    in the town is at -1. A referee clears it with
+    [`SetHiringIllWill`][osrlib.crawl.commands.SetHiringIllWill]. The session fills it in every mode."""
     party: tuple[MemberView, ...]
     """The party's character sheets, in marching order, the dead included. Each sheet says which kind of member it
     is in [`kind`][osrlib.crawl.views.MemberView.kind], who gives the member's orders in
@@ -3458,6 +3576,12 @@ class RefereeView(_Model):
     the start of a new day, including members whose counts are zero.
     [`PlayerView.deprivation`][osrlib.crawl.views.PlayerView.deprivation] reports the same counts, but
     only for members whose counts aren't zero."""
+    hiring: HiringState = Field(default_factory=HiringState)
+    """What the session remembers about hiring retainers, as a [`HiringState`][osrlib.crawl.hiring.HiringState]:
+    the applicants in town with their whole sheets, each member's reputation as an employer, the town's ill will,
+    and the named candidates who are no longer for hire. The players' reading of the applicants is
+    [`PlayerView.town_applicants`][osrlib.crawl.views.PlayerView.town_applicants]. A save leaves the group out
+    while it's empty, and so does `model_dump` of the view."""
     treasure_snapshot_cp: int | None
     """What the party's treasure was worth in copper pieces when it left town, or `None` when no delve
     is under way. The adventure award pays for the difference between this and what comes back."""
@@ -3523,6 +3647,15 @@ class RefereeView(_Model):
     filled in every mode. Like `feature_handles`, this field isn't in the save: the session works it out from the
     party and the effects when it builds the view. A `RefereeView` that osrlib 2.18.0 built validates with this map
     empty."""
+
+    @model_serializer(mode="wrap")
+    def _omit_empty_hiring(self, handler: SerializerFunctionWrapHandler):
+        # The save leaves the hiring group out until it has something in it, so the view's dump does too, and the two
+        # stay key for key alike. The method has no return annotation on purpose, as `Party`'s serializer explains.
+        dumped = handler(self)
+        if self.hiring.is_empty:
+            dumped.pop("hiring", None)
+        return dumped
 
 
 def _masked_magic_item(instance: MagicItemInstance) -> dict:
@@ -3764,6 +3897,11 @@ def build_player_view(session) -> PlayerView:
         town_healing_mode_rejections=mode_rejections,
         town_healing_mode_names=_town_healing_mode_names(session),
         town_healing_funds_gp=_temple_funds_gp(session),
+        town_applicants=tuple(_applicant_view(applicant) for applicant in session.hiring.applicants),
+        town_offer_rejections=_town_offer_rejections(session),
+        town_seek_retainers_rejections=_town_seek_rejections(session),
+        town_retainer_search_fee_gp=_search_fee_gp(session),
+        town_hiring_ill_will=session.hiring.ill_will,
         party=members,
         marching_order=tuple(member.id for member in session.party.members),
         party_columns=session.party.columns,
@@ -3964,6 +4102,43 @@ def _town_healing_offers(
                     _, refused = _temple_offer(session, member, service, spells[service], mode, context)
                     by_mode[member.id][service][mode.key] = tuple(refused)
     return rejections, levels, by_mode
+
+
+def _applicant_view(applicant: Applicant) -> ApplicantView:
+    """An applicant as the players see them: who they are and what they ask, without the rest of the sheet."""
+    character = applicant.character
+    return ApplicantView(
+        id=applicant.id,
+        name=character.name,
+        class_id=character.class_id,
+        class_name=character.definition.name,
+        level=character.level,
+        wage_cp_per_day=applicant.wage_cp_per_day,
+        treasure_share_pct=applicant.treasure_share_pct,
+    )
+
+
+def _town_offer_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]]]:
+    """The view's `town_offer_rejections`, from `_offer_check`, the check `OfferRetainer` makes before it rolls.
+
+    Outside the modes that accept `OfferRetainer` the map is empty, and the view does no work for it.
+    """
+    if session.mode not in OfferRetainer.allowed_modes:
+        return {}
+    return {
+        member.id: {
+            applicant.id: tuple(_offer_check(session, member.id, applicant.id)[2])
+            for applicant in session.hiring.applicants
+        }
+        for member in session.party.members
+    }
+
+
+def _town_seek_rejections(session) -> tuple[Rejection, ...]:
+    """The view's `town_seek_retainers_rejections`, from `_seek_rejections`, the check `SeekRetainers` makes."""
+    if session.mode not in SeekRetainers.allowed_modes:
+        return ()
+    return tuple(_seek_rejections(session))
 
 
 def _town_healing_mode_names(session) -> dict[str, dict[str, str]]:
@@ -4795,6 +4970,8 @@ def _member_view(session, member) -> MemberView:
         kind=session.party.kind_of(member.id),
         controller_id=session.party.controller_of(member.id),
         retainer=_retainer_view(session.party.retainer_record(member.id)),
+        retainer_limit=session.party.retainer_limit(member.id),
+        reputation=session.hiring.reputation_of(member.id),
     )
 
 
@@ -5317,6 +5494,7 @@ def build_referee_view(session) -> RefereeView:
         death_records=dict(session.death_records),
         defeated_monsters=tuple(session.defeated_monsters),
         deprivation={key: state.model_copy(deep=True) for key, state in session.deprivation.items()},
+        hiring=session.hiring.model_copy(deep=True),
         treasure_snapshot_cp=session.treasure_snapshot_cp,
         exploration=ExplorationCounters(
             odometer_thirds=session.odometer_thirds,
