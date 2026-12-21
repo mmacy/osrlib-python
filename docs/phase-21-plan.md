@@ -1,6 +1,6 @@
 # Phase 21 plan: retainers and companions
 
-**Status: the maintainer approved this plan for implementation on 2026-12-20. Nothing here is built.** "Decided" lists the rulings the maintainer made, and "Choices without a separate ruling" lists the choices that the plan made and the maintainer can still change.
+**Status: built. The maintainer approved this plan for implementation on 2026-12-20, and pull requests #848, #850, #852, #853, #856, #859, #860, #864, and DOCS_PR built it. The open follow-up issues are #847, #849, #851, #854, #855, #857, #858, #862, and #865.** "Decided" lists the rulings the maintainer made, and "Choices without a separate ruling" lists the choices that the plan made and the maintainer can still change.
 
 Phase 21 of the osrlib spec lets people who aren't player characters travel with the party. There are two kinds. A character hires a **retainer** in town, pays them, shares treasure and experience with them, and can lose them when the danger or the pay is worse than they agreed to. A **companion** is an NPC who joins because of the story: a freed prisoner, a guide, a person the party escorts, or an ally who later turns on the party. The phase closes issues #172 and #799.
 

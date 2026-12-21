@@ -221,15 +221,70 @@ Each change reports a [`ControlChangedEvent`][osrlib.crawl.events.ControlChanged
 
 ### What the players see of a companion
 
-The players see the whole sheet of every player character, every retainer, and every companion a player controls, in [`PlayerView.party`][osrlib.crawl.views.PlayerView.party]. A companion the referee controls isn't there. [`PlayerView.companions`][osrlib.crawl.views.PlayerView.companions] lists them as a [`CompanionView`][osrlib.crawl.views.CompanionView] with what the party can observe: the name, the class or the class the author wrote in `appears_as`, the weapons in hand, the armour and shield worn, the conditions, and whether they're dead. Nothing the players get states their ability scores, alignment, level, experience, spells, pack contents, or hit points, so nothing on the sheet gives away a companion who means to turn on the party.
+The players see the whole sheet of every player character, every retainer, and every companion a player controls, in [`PlayerView.party`][osrlib.crawl.views.PlayerView.party]. A companion the referee controls isn't there. [`PlayerView.companions`][osrlib.crawl.views.PlayerView.companions] lists them as a [`CompanionView`][osrlib.crawl.views.CompanionView] with what the party can observe: the name, the class or the class the author wrote in `appears_as`, the weapons in hand, the armour and shield worn, the conditions, and whether they're dead. Nothing the players get states their ability scores, alignment, level, experience, spells, pack contents, or hit points, so the players learn nothing from the numbers about a companion who means to turn on the party.
 
 To draw the party in marching order, read [`PlayerView.marching_order`][osrlib.crawl.views.PlayerView.marching_order] and look each id up in `party` and then in `companions`. A change of control changes the form in the next view. The battle previews take a `visibility` argument and offer the players no orders for a companion the referee controls, and a referee's client passes `Visibility.REFEREE` to plan that companion's turn. [Views and visibility](views-and-visibility.md#companions-the-referee-controls) has the details.
 
 ## Normal humans
 
-The SRD's Retainers page says retainers "can be of any class (including normal humans—effectively of level 0)", such as a porter or a torchbearer. osrlib's `"normal_human"` class is the one class whose level is 0, and an adventure offers one for hire as a [`RetainerCandidate`][osrlib.crawl.adventure.RetainerCandidate] with that class at level 0. A search never rolls a normal human.
+The SRD's Retainers page says retainers "can be of any class (including normal humans—effectively of level 0)", such as a porter or a torchbearer. osrlib's `"normal_human"` class is the one built-in class whose level is 0. An adventure offers a normal human for hire as a [`RetainerCandidate`][osrlib.crawl.adventure.RetainerCandidate] with that class at level 0, who asks 5 sp a day, and writes a normal human companion as a `CharacterSpec` with the same class and level. A search never rolls a normal human.
 
-The SRD says "When a normal human (i.e. a retainer of level 0 with no character class) gains XP, they must choose an adventuring character class." A normal human keeps the experience they're awarded, and from their first point the session accepts [`ChooseClass`][osrlib.crawl.commands.ChooseClass], a play command in town or while exploring, which makes them a 1st-level cleric, fighter, magic-user, or thief. They keep their kind, so a retainer stays a retainer on the same terms. The session doesn't force the choice, so read [`PlayerView.class_choice_rejections`][osrlib.crawl.views.PlayerView.class_choice_rejections] to offer it, with the reason the session would refuse each class.
+The page also says "When a normal human (i.e. a retainer of level 0 with no character class) gains XP, they must choose an adventuring character class." A normal human keeps the experience they're awarded, and from their first point the session accepts [`ChooseClass`][osrlib.crawl.commands.ChooseClass], a play command in town or while exploring, which makes them a 1st-level cleric, fighter, magic-user, or thief. They keep their kind, so a retainer stays a retainer on the same terms. The session never makes the choice for the player and blocks nothing while it waits, so read [`PlayerView.class_choice_rejections`][osrlib.crawl.views.PlayerView.class_choice_rejections] to offer it, with the reason the session would refuse each class. A companion the referee controls has no entry there, and the referee sends their `ChooseClass`.
+
+Here Hild hires Odo, a porter the town names, and Odo takes the fighter class once Odo has experience:
+
+```python
+from osrlib.core.abilities import AbilityScore
+from osrlib.core.alignment import Alignment
+from osrlib.core.character import Character
+from osrlib.core.events import Visibility
+from osrlib.core.items import CoinPurse, Inventory
+from osrlib.crawl.adventure import Adventure, RetainerCandidate, TownRetainers, TownSpec
+from osrlib.crawl.commands import AwardXP, ChooseClass, OfferRetainer, SeekRetainers
+from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+from osrlib.crawl.party import Party
+from osrlib.crawl.session import GameSession
+
+hild = Character(
+    name="Hild",
+    class_id="fighter",
+    race="human",
+    level=2,
+    xp=2000,
+    scores={ability: 13 for ability in AbilityScore},
+    alignment=Alignment.LAWFUL,
+    max_hp=12,
+    current_hp=12,
+    inventory=Inventory(purse=CoinPurse(gp=50)),
+)
+odo = RetainerCandidate(id="odo", name="Odo", class_id="normal_human", level=0)
+town = TownSpec(name="Startingdale", retainers=TownRetainers(candidates=(odo,)))
+crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(LevelSpec(number=1, width=1, height=1, entrance=(0, 0)),))
+session = GameSession.new(Party(members=[hild]), Adventure(name="A First Delve", town=town, dungeons=(crypt,)), seed=3)
+
+# The search finds Odo, who asks 5 sp a day. Hild offers twice that.
+session.execute(SeekRetainers())
+applicant = next(found for found in session.view(Visibility.PLAYER).town_applicants if found.name == "Odo")
+print(applicant.class_id, applicant.level, applicant.wage_cp_per_day)
+# normal_human 0 50
+offer = OfferRetainer(
+    character_id="character-0001", applicant_id=applicant.id, wage_cp_per_day=100, treasure_share_pct=50
+)
+session.execute(offer)
+odo_id = session.party.retainers[0].member_id
+
+# With experience, the choice opens for the four human classes. Odo keeps half of the award, as a retainer.
+session.execute(AwardXP(character_id=odo_id, amount=200))
+choices = session.view(Visibility.PLAYER).class_choice_rejections[odo_id]
+print([class_id for class_id, rejections in choices.items() if not rejections])
+# ['cleric', 'fighter', 'magic_user', 'thief']
+session.execute(ChooseClass(character_id=odo_id, class_id="fighter"))
+odo = session.member(odo_id)
+print(odo.class_id, odo.level, odo.xp, session.party.kind_of(odo_id).value)
+# fighter 1 100 retainer
+```
+
+[Normal humans: the level-0 class and the class choice](../adaptations.md#normal-humans-the-level-0-class-and-the-class-choice) lists osrlib's rulings, and [Level-0 classes and the normal human](authoring-custom-content.md#level-0-classes-and-the-normal-human) describes the class itself.
 
 ## Ruleset options
 
