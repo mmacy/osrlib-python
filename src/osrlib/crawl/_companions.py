@@ -50,6 +50,7 @@ from osrlib.crawl.events import (
     ItemAcquiredEvent,
     ItemsRemovedEvent,
     MemberAddedEvent,
+    ProvisionsEvent,
     XpAwardedEvent,
 )
 from osrlib.crawl.party import MemberKind, MemberLeaveReason, Party, _stands
@@ -336,7 +337,8 @@ leaves. A new level and an energy drain state the level and the hit points gaine
 state what is in a caster's memory or book. A referee's removal states what was in the pack. A normal human's choice
 of a class states the class, the experience, and the hit points; the party sees the new class in the companion's
 `CompanionView`, under the class the author wrote for the players to see when there is one. A grant is here too, by
-its origin: see `_states_a_hidden_sheet`.
+its origin, and so is the daily feeding of a companion, which states what is in their pack: see
+`_states_a_hidden_sheet`.
 
 What a companion does in front of the party isn't on the list, because the party watches it happen, as it watches a
 monster's: a blow, a save, a spell cast, a condition, an item used, dropped, or handed over."""
@@ -349,11 +351,14 @@ def _states_a_hidden_sheet(event: Event, hidden: frozenset[str]) -> bool:
 
     `hidden` is `_referee_companion_ids`: the companions the referee controls. Besides the classes of
     `_SHEET_EVENTS`, a referee's grant counts, because it puts something in the pack that the party didn't see
-    arrive. Goods the party hands the companion, a purchase, and a share of a haul the party named them for are
-    things the party did or watched, and their events stay.
+    arrive, and so does the companion's own daily food and water, because whether they ate from their pack or went
+    short states what it holds. Goods the party hands the companion, a purchase, and a share of a haul the party named
+    them for are things the party did or watched, and their events stay.
     """
     if isinstance(event, ItemAcquiredEvent):
         return event.origin == "grant" and event.character_id in hidden
+    if isinstance(event, ProvisionsEvent):
+        return event.character_id in hidden
     for cls, field in _SHEET_EVENTS.items():
         if isinstance(event, cls):
             return getattr(event, field) in hidden
@@ -368,6 +373,8 @@ def _sheet_flags(event: Event, hidden: frozenset[str]) -> dict[str, bool]:
     state the attacker's level and Strength, the defender's armour class and the total needed state a defender's
     armour, a save's modifier and target state class, level, and Wisdom, and the movement left states the load. The
     event keeps every number for the referee and carries a flag, and `player_copy` blanks the numbers the flag names.
+    A member's meal from a hidden companion's pack is the same kind of event: the party sees the member fed, and the
+    flag keeps the giver out of the copy.
     """
     if isinstance(event, AttackRolledEvent):
         flags = {
@@ -378,6 +385,8 @@ def _sheet_flags(event: Event, hidden: frozenset[str]) -> dict[str, bool]:
         flags = {"target_sheet_hidden": event.target_id in hidden}
     elif isinstance(event, CombatantMovedEvent):
         flags = {"sheet_hidden": event.combatant_id in hidden}
+    elif isinstance(event, ProvisionsEvent):
+        flags = {"source_hidden": event.from_id in hidden}
     else:
         return {}
     return {flag: True for flag, set_ in flags.items() if set_}

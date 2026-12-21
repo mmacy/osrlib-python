@@ -541,11 +541,12 @@ class CompanionView(_Model):
     wielded: tuple[dict, ...] = ()
     """What the companion has in hand, each as [`MemberView.inventory`][osrlib.crawl.views.MemberView.inventory]
     shows a wielded item: a mundane weapon as it serializes, and a magic one masked until the party has identified
-    it. Empty when their hands are empty."""
+    it. Each item has a `quantity` of 1, whatever stack it comes from, because a count would state what the pack
+    holds. Empty when their hands are empty."""
     worn_armour: dict | None = None
-    """The suit of armour the companion wears, in the same form, or `None` for none."""
+    """The suit of armour the companion wears, in the same form, with a `quantity` of 1, or `None` for none."""
     shield: dict | None = None
-    """The shield the companion carries ready, in the same form, or `None` for none."""
+    """The shield the companion carries ready, in the same form, with a `quantity` of 1, or `None` for none."""
     conditions: tuple[str, ...] = ()
     """The conditions on the companion right now, as [`Condition`][osrlib.core.effects.Condition] serialized
     values like `"asleep"` or `"paralysed"`, each once, in the order the companion first gained them, as
@@ -3583,7 +3584,9 @@ class PlayerView(_Model):
     deprivation: dict[str, dict[str, int]]
     """Food and water deprivation, keyed by character id, each value containing
     `food_days` and `water_days`. A member with no deprivation on either track is left
-    out, so an empty dict means the party has been eating and drinking."""
+    out, so an empty dict means the party has been eating and drinking. A companion the
+    referee controls is left out too, because their days without food state what their pack
+    holds, as their own provisions events do."""
     journal: tuple[JournalEntry, ...]
     """The session journal, the players' record of the adventure, in the order the entries were
     written. Each entry has the clock time when it was written. The record of which triggers
@@ -4018,6 +4021,15 @@ def _masked_instance(instance) -> dict:
     return payload
 
 
+def _one_in_hand(instance) -> dict:
+    """One item a companion the referee controls has in hand or on, as the players see it: a single unit.
+
+    A stack can sit in a hand whole, such as the torches an `EquipItem` takes, so the stack's `quantity` would state how
+    many the pack holds. The players see the item the companion holds, so the view says one of it, whatever the stack.
+    """
+    return {**_masked_instance(instance), "quantity": 1}
+
+
 def _masked_inventory(member) -> dict:
     """The inventory as the player sees it: valuables exact, magic items masked."""
     inventory = member.inventory
@@ -4142,7 +4154,7 @@ def build_player_view(session) -> PlayerView:
     deprivation = {
         member_id: {"food_days": state.food_days, "water_days": state.water_days}
         for member_id, state in session.deprivation.items()
-        if state.worst > 0
+        if state.worst > 0 and member_id not in hidden
     }
     spells = _spell_names(session, members, effects)
     item_names, item_names_plural, valuable_names, valuable_phrases = _item_names(session, known_piles.values())
@@ -5302,9 +5314,9 @@ def _companion_view(session, member) -> CompanionView:
         name=member.name,
         class_id=shown_class_id,
         class_name=class_name,
-        wielded=tuple(_masked_instance(instance) for instance in inventory.wielded),
-        worn_armour=_masked_instance(inventory.worn_armour) if inventory.worn_armour is not None else None,
-        shield=_masked_instance(inventory.shield) if inventory.shield is not None else None,
+        wielded=tuple(_one_in_hand(instance) for instance in inventory.wielded),
+        worn_armour=_one_in_hand(inventory.worn_armour) if inventory.worn_armour is not None else None,
+        shield=_one_in_hand(inventory.shield) if inventory.shield is not None else None,
         conditions=tuple(dict.fromkeys(active.condition.value for active in member.conditions)),
         dead=has_condition(member, Condition.DEAD),
     )
