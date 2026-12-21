@@ -33,7 +33,7 @@ Hiring takes two play commands in town: a search, and an offer to one applicant.
 An adventure sets up its town's hiring in [`TownSpec.retainers`][osrlib.crawl.adventure.TownSpec.retainers], a [`TownRetainers`][osrlib.crawl.adventure.TownRetainers] with these fields:
 
 - **`applicants_dice`:** The dice for the number of applicants a search rolls, `"1d4-1"` by default.
-- **`search_fee_gp`:** What a search costs, nothing by default. The party pays it from its purses as it pays a temple fee.
+- **`search_fee_gp`:** What a search costs, nothing by default. The party pays it from its members' purses in marching order, as it pays a temple fee, and a companion the referee controls pays nothing.
 - **`candidates`:** Named people for hire, each a [`RetainerCandidate`][osrlib.crawl.adventure.RetainerCandidate] with its own class, level, gear, and asking terms. A candidate answers the party's first search and stays until the party hires them or they leave with ill will.
 
 [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] has a player character offer an applicant a daily wage, in copper pieces, and a share of treasure, as a percentage of a player character's share. The session rolls the applicant's answer on the SRD's Retainer Hiring Reactions table, with these modifiers:
