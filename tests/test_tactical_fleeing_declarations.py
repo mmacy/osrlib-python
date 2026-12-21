@@ -18,8 +18,9 @@ import json
 import pytest
 
 from osrlib.core.effects import Condition
-from osrlib.core.events import Visibility
+from osrlib.core.events import SavingThrowRolledEvent, Visibility
 from osrlib.core.spells import MemorizedSpell
+from osrlib.crawl import _tactical_magic
 from osrlib.crawl.commands import (
     CheckLoyalty,
     DeclareTacticalRound,
@@ -238,6 +239,29 @@ class TestADeclaredCastIsDropped:
         finish_round(session)
 
         assert sleeps(session) == memorized
+
+    @pytest.mark.parametrize("afraid", [False, True], ids=["steady", "afraid"])
+    def test_a_member_frightened_earlier_in_the_command_loses_nothing_to_a_later_hit(self, ruleset, afraid):
+        # The party's wand of fear under `aoe_friendly_fire` can frighten the caster, and a monster can then hit them,
+        # in one command, before the command's end drops the cast. The steady caster shows the save disrupts.
+        session = declared_then_frightened(ruleset)
+        memorized = sleeps(session)
+        if afraid:
+            afflict(session.member(MAGIC_USER), Condition.AFRAID)
+        failed = SavingThrowRolledEvent(
+            code="combat.save.failed", target_id=MAGIC_USER, category="death", roll=3, required=12
+        )
+
+        lost = _tactical_magic._watch(session, session.battle.grid, [failed])
+
+        if afraid:
+            assert lost == [] and session.battle.grid.round.disrupted == []
+            assert sleeps(session) == memorized
+            assert [event.spell_id for event in _tactical_magic._drop_fleeing(session)] == ["sleep"]
+            assert sleeps(session) == memorized
+        else:
+            assert session.battle.grid.round.disrupted == [MAGIC_USER]
+            assert sleeps(session) == memorized - 1
 
     def test_a_guard_declared_with_the_cast_still_holds(self, ruleset):
         session = magic_session(ruleset)

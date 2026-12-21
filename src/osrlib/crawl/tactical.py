@@ -1964,7 +1964,8 @@ class TacticalTurnPreview(_Model):
     member who declared a spell or a scroll read for the round and then began to flee, such as a retainer who
     deserts after the round opened, has dropped the declaration, with a
     [`DeclarationDroppedEvent`][osrlib.crawl.events.DeclarationDroppedEvent], so their preview is that of a member
-    who declared nothing: `moves` and `exits` list where they can run.
+    who declared nothing: `moves` and `exits` list where they can run, unless they're in melee, where leaving still
+    takes a declared retreat.
 
     Examples:
         ```python
