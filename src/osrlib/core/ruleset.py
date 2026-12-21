@@ -468,3 +468,19 @@ class Ruleset(_Model):
     [`RevokeControl`][osrlib.crawl.commands.RevokeControl] move any companion. See
     [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/).
     """
+
+    retainer_adventure_checks: bool = True
+    """Have [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] roll each retainer's loyalty check after an
+    adventure. An adaptation, on by default.
+
+    The SRD's Retainers page has a retainer check loyalty "After an adventure", and says "If the roll fails, the
+    retainer will not work for the PC again". With the flag on, the settlement rolls the check with
+    [`check_loyalty`][osrlib.core.retainers.check_loyalty], on the `"loyalty"` stream, for each retainer who came
+    back from the adventure, and a retainer who fails quits. At a loyalty of 7, the score an average Charisma gives,
+    the check fails 15 times in 36.
+
+    Set `False` at a table that doesn't use the check. The settlement then pays what is owed and any bonuses, raises
+    or lowers each retainer's loyalty by 1 for a bonus or for pay still owed, and rolls nothing, so no retainer
+    quits. A game with no retainers makes no loyalty draw under either setting. See
+    [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/).
+    """

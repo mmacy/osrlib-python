@@ -530,6 +530,14 @@ def _retainer_set(event: Any) -> str:
     return line
 
 
+def _paid_by(event: Any) -> str:
+    """The purses that paid a retainer, as `" from character-0001's purse"`, or nothing when none paid."""
+    if not event.payers:
+        return ""
+    purses = [f"{payer}'s" for payer in event.payers]
+    return f" from {_listed(purses)} purse" + ("s" if len(purses) > 1 else "")
+
+
 def _applicants_found(event: Any) -> str:
     """The search line: what the day cost, and each person for hire with what they ask."""
     line = "The party spends a day looking for retainers"
@@ -1249,6 +1257,30 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"{event.character_id} is {'now' if event.carrying else 'no longer'} carrying a significant amount of treasure."
     ),
     "session.member.removed": _member_removed,
+    "session.retainer.wage_paid": lambda event: (
+        f"{event.character_id} is paid a day's wage of {event.wage_cp} cp" + _paid_by(event) + "."
+    ),
+    "session.retainer.wage_owed": lambda event: (
+        f"The party's purses pay {event.paid_cp} cp of {event.character_id}'s wage of {event.wage_cp} cp"
+        + _paid_by(event)
+        + f", and {event.character_id} is owed {event.owed_cp} cp."
+    ),
+    "town.retainers.share_due": lambda event: (
+        f"{event.character_id} is owed {event.share_cp} cp, {event.treasure_share_pct} of "
+        f"{event.total_shares} shares of the {event.gain_cp} cp the party brought home, "
+        f"for {event.owed_cp} cp owed in all."
+    ),
+    "town.retainers.paid": lambda event: (
+        f"{event.character_id} is paid {event.paid_cp} cp"
+        + (f" and a bonus of {event.bonus_cp} cp" if event.bonus_cp else "")
+        + _paid_by(event)
+        + (f", and is still owed {event.owed_cp} cp." if event.owed_cp else ".")
+    ),
+    "town.retainers.settled": lambda event: (
+        f"The party settles with its retainers, and {_listed(list(event.character_ids))} stay in its service."
+        if event.character_ids
+        else "The party settles with its retainers."
+    ),
     "battle.hit_effect.due": lambda event: (
         f"Referee: {event.target_id} failed to save against {event.monster_id}'s curse, "
         "which the session leaves to you."

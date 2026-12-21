@@ -205,7 +205,9 @@ __all__ = [
     "ReputationChangedEvent",
     "RestedEvent",
     "RetainerHiredEvent",
+    "RetainerPaidEvent",
     "RetainerSetEvent",
+    "RetainersSettledEvent",
     "SearchCompletedEvent",
     "SearchFind",
     "SleeperWokenEvent",
@@ -215,6 +217,7 @@ __all__ = [
     "TacticalRoundEvent",
     "TacticalInitiativeRolledEvent",
     "TacticalTurnEvent",
+    "TreasureShareDueEvent",
     "TimeAdvancedEvent",
     "TimeElapsedEvent",
     "TrapEvent",
@@ -224,6 +227,7 @@ __all__ = [
     "AreaResolvedEvent",
     "TreasureSoldEvent",
     "TriggerFiredEvent",
+    "WagePaidEvent",
     "WanderingCheckEvent",
     "XpAwardedEvent",
     "parse_any_event",
@@ -4006,12 +4010,17 @@ class MemberRemovedEvent(Event):
     """A member left the party during play.
 
     Emitted by [`RemoveMember`][osrlib.crawl.commands.RemoveMember], by
-    [`LeaveParty`][osrlib.crawl.commands.LeaveParty], and by the session when a retainer who is deserting leaves.
-    The member is already gone from the party and from the views, so take them off the party on screen. `reason`
-    says why the member left. When `given_to` is set, the [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent]
-    just before this event lists what that member took. For a `RemoveMember` or a `LeaveParty`, the command says
-    more: read its `source`, on the one you executed or on its entry in
-    [`GameSession.command_log`][osrlib.crawl.session.GameSession.command_log].
+    [`LeaveParty`][osrlib.crawl.commands.LeaveParty], by [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer], by
+    [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] for a retainer who quits, and by the session when a
+    retainer who is deserting leaves. The member is already gone from the party and from the views, so take them
+    off the party on screen. `reason` says why the member left. When `given_to` is set, the
+    [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] just before this event lists what that member took.
+    For a `RemoveMember` or a `LeaveParty`, the command says more: read its `source`, on the one you executed or on
+    its entry in [`GameSession.command_log`][osrlib.crawl.session.GameSession.command_log].
+
+    A retainer who quits or is dismissed leaves with their mundane gear. The coins, gems, jewellery, and magic items
+    they carried, and an item the adventure depends on, pass to their employer. When the employer is turned to
+    stone, they pass to the first member in marching order who isn't. `given_to` identifies who received them.
 
     A `RemoveMember` that names an employer takes the employer's retainers out too. The event for
     the member the command named comes first, and one follows for each retainer, in marching
@@ -4043,8 +4052,9 @@ class MemberRemovedEvent(Event):
     who leaves in good order, with the reason `left`, `quit`, or `dismissed`, keeps their own gear, and this member
     took their coins, gems, jewellery, and magic items, and anything the adventure depends on. The
     [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] just before this event lists them, and there's none
-    when the leaving member carried none of those. A deserter takes everything except what the adventure depends
-    on, and this stays `None` even when that passed to another member."""
+    when the leaving member carried none of those. A dismissed statue keeps its whole pack, so this is `None`. A
+    deserter takes everything except what the adventure depends on, and this stays `None` even when that passed to
+    another member."""
     removed_with: str | None = None
     """The id of the member whose removal took this one out of the party too: the employer of a
     retainer who left because the employer did. `None` for the member the command named, and on
@@ -4052,8 +4062,9 @@ class MemberRemovedEvent(Event):
     reason: MemberLeaveReason = MemberLeaveReason.REMOVED
     """Why the member left, as a [`MemberLeaveReason`][osrlib.crawl.party.MemberLeaveReason]: `removed` for a
     `RemoveMember`, the retainers it takes out included, `deserted` for a retainer who fled after a failed loyalty
-    check, and `left` for a companion a `LeaveParty` took out. An event from a log written before the field existed
-    has `removed`."""
+    check, `quit` for a retainer who failed the loyalty check after an adventure, `dismissed` for a retainer their
+    employer let go, and `left` for a companion a `LeaveParty` took out. An event from a log written before the
+    field existed has `removed`."""
 
 
 class ControlChangedEvent(Event):
@@ -4353,8 +4364,10 @@ class ReputationChangedEvent(Event):
     """A party member's reputation as an employer changed.
 
     Emitted by the referee's [`SetReputation`][osrlib.crawl.commands.SetReputation], and by the session when a
-    retainer deserts the member with pay still owed, which lowers the reputation by 1. That event follows the
-    deserter's [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent]. The reputation is the modifier
+    retainer leaves the member with pay still owed, which lowers the reputation by 1, to -2 at worst: a retainer
+    who deserts, quits after [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers], or is let go with a
+    [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer]. That event follows the retainer's
+    [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent]. The reputation is the modifier
     to the hiring roll of each [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] the member makes, and it's
     [`MemberView.reputation`][osrlib.crawl.views.MemberView.reputation] in the player view.
     """
@@ -4423,6 +4436,163 @@ class CommandHeldEvent(Event):
     """The held command's type: `join_party` or `leave_party`."""
     character_ref: str
     """The id of the adventure's character the held command names."""
+
+
+class WagePaidEvent(Event):
+    """A day's wage came due for a retainer, and the party's purses paid what they could.
+
+    The session emits one at each day boundary for each retainer in service with a wage, wherever the party is: in town,
+    in a dungeon, on the road, or in a fight. A day boundary is where the session uses up a day's food and water, so
+    the event comes after that day's [`ProvisionsEvent`][osrlib.crawl.events.ProvisionsEvent]s, and every command
+    that passes time can emit it: [`Rest`][osrlib.crawl.commands.Rest], a day of
+    [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers], travel, a referee's
+    [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime], and any command whose turns run past midnight. A retainer
+    who is dead, turned to stone, or deserting, or whose wage is 0, gets no event.
+
+    The wage comes from the employer's purse first, then from the other members' purses in marching order, the dead
+    and the retainers included, as copper pieces: each purse pays with its smallest coins first and takes its
+    change as the fewest coins, down to its last copper piece. A companion the referee controls pays nothing,
+    because the players don't see their purse. The message code says whether the purses paid it all:
+
+    - `session.retainer.wage_paid`: `paid_cp` is the whole wage.
+    - `session.retainer.wage_owed`: the purses ran out, and the rest of the wage is added to `owed_cp`.
+
+    A wage paid while the party is away from town doesn't count against the treasure the experience award pays for.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.retainer.wage_paid", "session.retainer.wage_owed"})
+    """The two message codes: `session.retainer.wage_paid` when the purses paid the whole wage, and
+    `session.retainer.wage_owed` when part of it or all of it went unpaid."""
+
+    event_type: Literal["wage_paid"] = "wage_paid"
+    """The event type, `wage_paid`, which identifies this class in serialized form."""
+    code: str = "session.retainer.wage_paid"
+    """The message code: `session.retainer.wage_paid` or `session.retainer.wage_owed`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party pays its retainers out of its own purses."""
+    character_id: str
+    """The retainer, by member id."""
+    employer_id: str
+    """The retainer's employer, whose purse paid first."""
+    wage_cp: int
+    """The day's wage, in copper pieces: the retainer's `wage_cp_per_day`."""
+    paid_cp: int
+    """What the purses paid, in copper pieces, from 0 to `wage_cp`."""
+    owed_cp: int
+    """What the retainer is owed now, in copper pieces, the unpaid part of this wage included. It's
+    [`RetainerView.owed_cp`][osrlib.crawl.views.RetainerView.owed_cp] after the event."""
+    payers: tuple[str, ...] = ()
+    """The ids of the members whose purses paid, in the order they were charged. A purse that paid nothing isn't
+    listed."""
+    payments_cp: tuple[int, ...] = ()
+    """What each purse in `payers` paid, in copper pieces and in the same order. The entries sum to `paid_cp`."""
+
+
+class TreasureShareDueEvent(Event):
+    """A retainer's share of the treasure the party brought home came due.
+
+    Emitted by [`TravelToTown`][osrlib.crawl.commands.TravelToTown], after the experience award, for each living
+    retainer whose share is more than nothing, in marching order. The share is added to what the retainer is owed,
+    and [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] pays it.
+
+    The OSE SRD's Retainers page says "Fractional shares of treasure are calculated by dividing the treasure by the
+    total number of shares". The treasure is `gain_cp`, what the party's coins, gems, and jewellery gained in value
+    since it left town, with the wages paid during the adventure added back, which is the gain the experience award
+    counts. Each living player character holds 100 shares, each retainer in service holds their `treasure_share_pct`,
+    and a companion, a retainer turned to stone or deserting, and the dead hold none. The retainer's share is
+    `gain_cp * treasure_share_pct // total_shares`, rounded down to the copper piece. For example, 5 player
+    characters and a retainer on a half share hold 550 shares between them, so of 2,750 gp the retainer's share is
+    250 gp, and a player character's would be 500 gp.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"town.retainers.share_due"})
+    """The only message code this event uses."""
+
+    event_type: Literal["treasure_share_due"] = "treasure_share_due"
+    """The event type, `treasure_share_due`, which identifies this class in serialized form."""
+    code: str = "town.retainers.share_due"
+    """The message code, always `town.retainers.share_due`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party divides its own treasure."""
+    character_id: str
+    """The retainer, by member id."""
+    employer_id: str
+    """The retainer's employer."""
+    gain_cp: int
+    """The treasure the adventure brought home, in copper pieces: the gain in value of the party's coins, gems, and
+    jewellery since it left town, plus the retainers' wages paid during the adventure."""
+    total_shares: int
+    """The shares the treasure divides into: 100 for each living player character, plus the
+    `treasure_share_pct` of each retainer who is neither dead, turned to stone, nor deserting."""
+    treasure_share_pct: int
+    """The retainer's shares: their share of treasure as a percentage of a player character's."""
+    share_cp: int
+    """The retainer's share, in copper pieces. It's
+    [`RetainerView.adventure_share_cp`][osrlib.crawl.views.RetainerView.adventure_share_cp] after the event."""
+    owed_cp: int
+    """What the retainer is owed now, in copper pieces, the share included."""
+
+
+class RetainerPaidEvent(Event):
+    """The party paid a retainer what they're owed, and any bonus, as far as its coin went.
+
+    Emitted by [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] for each retainer in service, neither dead,
+    turned to stone, nor deserting, who was owed anything or got a bonus, and by
+    [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer] for a retainer who was owed anything. The coin comes from
+    the employer's purse first, then from the other members' purses in marching order, the dead and the retainers
+    included, but never a companion the referee controls. When `owed_cp` isn't 0, the party's coin ran out and the
+    retainer is still owed that much.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"town.retainers.paid"})
+    """The only message code this event uses."""
+
+    event_type: Literal["retainer_paid"] = "retainer_paid"
+    """The event type, `retainer_paid`, which identifies this class in serialized form."""
+    code: str = "town.retainers.paid"
+    """The message code, always `town.retainers.paid`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party pays its retainers out of its own purses."""
+    character_id: str
+    """The retainer, by member id."""
+    employer_id: str
+    """The retainer's employer, whose purse paid first."""
+    paid_cp: int
+    """What the party paid toward what the retainer was owed, in copper pieces."""
+    bonus_cp: int = 0
+    """The bonus the party paid on top, in copper pieces. 0 for no bonus."""
+    owed_cp: int
+    """What the retainer is still owed after the payment, in copper pieces. 0 when the retainer is paid up."""
+    payers: tuple[str, ...] = ()
+    """The ids of the members whose purses paid, in the order they were charged. A purse that paid nothing isn't
+    listed."""
+    payments_cp: tuple[int, ...] = ()
+    """What each purse in `payers` paid, in copper pieces and in the same order. The entries sum to `paid_cp` plus
+    `bonus_cp`."""
+
+
+class RetainersSettledEvent(Event):
+    """The party settled with its retainers after an adventure.
+
+    Emitted by [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers], after the payments and the loyalty checks.
+    `character_ids` names the retainers who were unsettled and stay in the party's service. A retainer who died, was
+    turned to stone, or began to desert since the return is settled without a check and isn't among them, and neither is
+    a retainer who failed the check: a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with the reason
+    `quit` came before. The players never learn the roll or the loyalty score behind either outcome.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"town.retainers.settled"})
+    """The only message code this event uses."""
+
+    event_type: Literal["retainers_settled"] = "retainers_settled"
+    """The event type, `retainers_settled`, which identifies this class in serialized form."""
+    code: str = "town.retainers.settled"
+    """The message code, always `town.retainers.settled`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party knows who stays in its service."""
+    character_ids: tuple[str, ...] = ()
+    """The retainers in service who were unsettled and stay, in marching order. Empty when nobody in service was
+    unsettled or every one of them quit."""
 
 
 class CoinsExchangedEvent(Event):
@@ -5339,6 +5509,10 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     ReputationChangedEvent,
     IllWillChangedEvent,
     CommandHeldEvent,
+    WagePaidEvent,
+    TreasureShareDueEvent,
+    RetainerPaidEvent,
+    RetainersSettledEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

@@ -20,10 +20,12 @@ from osrlib.crawl import commands as _commands
 from osrlib.crawl.commands import (
     Command,
     DeclareTacticalRound,
+    DismissRetainer,
     EndTacticalTurn,
     Evade,
     GrantControl,
     MakePlayerCharacter,
+    PromoteRetainer,
     ResolveBattleRound,
     RevokeControl,
     SetRetainer,
@@ -361,6 +363,15 @@ def _the_character(session, command) -> tuple[str, ...]:
     return (command.character_id,)
 
 
+def _the_retainer(session, command: DismissRetainer | PromoteRetainer) -> tuple[str, ...]:
+    """The retainer a dismissal or a promotion names, whose controller's player decides it.
+
+    Neither command has the retainer act, but each is the controller's decision, so a server that refuses a
+    player's order to a member another player or the referee runs refuses these the same way.
+    """
+    return (command.member_id,)
+
+
 def _treasure_taker(session, command: TakeTreasure) -> tuple[str, ...]:
     return () if command.recipient_id is None else (command.recipient_id,)
 
@@ -408,6 +419,7 @@ _PARTY_COMMANDS: tuple[str, ...] = (
     "EngageBattle",
     "Wait",
     "SeekRetainers",
+    "SettleRetainers",
 )
 """The play commands the party carries out as a group, which give no one member an order. `ReorderParty` names every
 member and gives none of them an action, and `PurchaseHealing` names the member the temple treats, who does nothing."""
@@ -499,6 +511,8 @@ _ORDERS: dict[type[Command], _Orders] = {
     **{getattr(_commands, name): _nobody for name in (*_PARTY_COMMANDS, *_REFEREE_COMMANDS)},
     **{getattr(_commands, name): _the_character for name in _MEMBER_COMMANDS},
     TakeTreasure: _treasure_taker,
+    DismissRetainer: _the_retainer,
+    PromoteRetainer: _the_retainer,
     Evade: _door_caster,
     ResolveBattleRound: _declarers,
     DeclareTacticalRound: _declarers,

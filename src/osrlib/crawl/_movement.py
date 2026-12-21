@@ -6,6 +6,7 @@ They're `MoveParty`, `TurnParty`, `ReorderParty`, `SetPartyColumns`, `UseStairs`
 
 from osrlib.core.events import Event
 from osrlib.core.validation import Rejection
+from osrlib.crawl import _pay
 from osrlib.crawl._arrival import (
     _boundary_events,
     _cannot_move_rejection,
@@ -261,6 +262,10 @@ def _handle_use_stairs(session, command: UseStairs) -> tuple[list[Rejection], li
 def _handle_enter_dungeon(session, command: EnterDungeon) -> tuple[list[Rejection], list[Event]]:
     if (stuck := _cannot_move_rejection(session)) is not None:
         return [stuck], []
+    # The party settles with the retainers who came back from the last adventure before it sets out on the next.
+    unsettled = _pay._unsettled_refusal(session)
+    if unsettled is not None:
+        return [unsettled], []
     try:
         dungeon = session.adventure.dungeon(command.dungeon_id)
     except ValueError:
@@ -298,10 +303,15 @@ def _handle_travel_to_town(session, command: TravelToTown) -> tuple[list[Rejecti
     )
     from osrlib.core.ruleset import XpAwardTiming
 
+    # The retainers' shares divide the gain the return award counts, read before the award clears the snapshot, so
+    # each share is worked out once, whichever award timing is in force.
+    gain_cp = _pay._treasure_gain_cp(session)
     if session.ruleset.xp_award_timing is XpAwardTiming.ON_RETURN:
         events.extend(session.award_adventure_xp())
     else:
         # Immediate mode: town arrival awards nothing, and the snapshot still resets.
         session.defeated_monsters = []
         session.treasure_snapshot_cp = None
+        session.adventure_wages_cp = 0
+    events.extend(_pay._shares_come_due(session, gain_cp))
     return [], events

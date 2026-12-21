@@ -441,12 +441,13 @@ def test_fuzzed_sequences_with_retainers_never_raise_and_round_trip(seed, mode, 
     session.execute(SetRetainer(member_id=MAGE, employer_id=LEAD, loyalty=6))
     session.execute(SetRetainer(member_id=CLERIC, employer_id=LEAD, loyalty=8))
     for command in commands:
-        before = None if session.party.retainers else loyalty_state(session)
+        had_retainers = bool(session.party.retainers)
+        before = loyalty_state(session)
         result = session.execute(command)
         if not result.accepted:
             continue
         no_deserter_lingers(session)
-        if not session.party.retainers and before is None and not isinstance(command, SetRetainer):
+        if not had_retainers and before is None and not isinstance(command, SetRetainer):
             assert loyalty_state(session) is None, "a party with no retainers rolls no loyalty check"
         document = json.loads(json.dumps(save_game(session)))
         loaded = load_game(document)

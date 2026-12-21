@@ -30,6 +30,7 @@ from osrlib.crawl.commands import (
     BattleDeclaration,
     Command,
     DeclareTacticalRound,
+    DismissRetainer,
     DropItems,
     EndTacticalTurn,
     Evade,
@@ -38,6 +39,7 @@ from osrlib.crawl.commands import (
     GrantControl,
     MakePlayerCharacter,
     MoveCombatant,
+    PromoteRetainer,
     RemoveMember,
     ResolveBattleRound,
     RevokeControl,
@@ -414,6 +416,7 @@ PARTY_COMMANDS = {
     "EngageBattle",
     "Wait",
     "SeekRetainers",
+    "SettleRetainers",
 }
 """The play commands that give no one member an order: the party carries them out together, or, for
 `PurchaseHealing`, the member named is the patient and does nothing."""
@@ -456,6 +459,8 @@ OTHER_COMMANDS = {
     "DeclareTacticalRound",
     "TakeTacticalAction",
     "EndTacticalTurn",
+    "DismissRetainer",
+    "PromoteRetainer",
 }
 """The play commands that name their members another way. `TestTheOtherCommands` covers each."""
 
@@ -542,6 +547,12 @@ class TestTheOtherCommands:
         assert session.ordered_members(give) == (MAGE,)
         assert session.ordered_members(take) == (THIEF,)
         assert session.ordered_members(wake) == (CLERIC,)
+
+    def test_a_dismissal_or_a_promotion_orders_the_retainer_whose_controller_decides_it(self):
+        session = new_session()
+        assert session.ordered_members(DismissRetainer(member_id=MAGE)) == (MAGE,)
+        assert session.ordered_members(PromoteRetainer(member_id=THIEF)) == (THIEF,)
+        assert session.ordered_members(DismissRetainer(member_id=STRANGER)) == ()
 
     def test_take_treasure_orders_the_member_named_to_take_it(self):
         session = new_session()

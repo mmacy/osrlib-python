@@ -955,7 +955,7 @@ Every exploration command has a fixed cost in game time, except `UseFeature`, wh
 | `TurnParty`, `ReorderParty`, `SetPartyColumns`, `OpenDoor`, `CloseDoor`, `WedgeDoor` | None |
 | `ForceDoor` | None. Forcing takes a moment, and its cost is the noise. |
 | `ListenAtDoor` | None. The limit of once per door is what holds it back. |
-| Equipping and unequipping, `DropItems`, `GiveItems`, `TakeItems`, `WakeMember`, `ExtinguishSource` | None |
+| Equipping and unequipping, `DropItems`, `GiveItems`, `TakeItems`, `WakeMember`, `ExtinguishSource`, `PromoteRetainer` | None |
 | `PurchaseEquipment` | None, because time in town is abstract. |
 | Every referee command | None |
 | `CastSpell` and `TurnUndead` outside battle | One round |
@@ -2225,12 +2225,14 @@ Locked by `test_hiring.py::TestRefusingAnOffer`, `TestTheHiringRoll`, `TestAnAcc
 
 The Retainers page says "A penalty of -1 or -2 may be applied, if the hiring PC has a bad reputation", and doesn't say what earns one. osrlib records a reputation for each party member, from 0 to -2, and applies it to the hiring roll of each offer the member makes.
 
-- The count is 1 for each retainer who leaves a character with pay still owed, to -2 at worst.
-- A retainer who deserts with `owed_cp` above 0 lowers their employer's reputation by 1 as they leave, while the employer is a member of the party. No command dismisses a retainer yet. A referee's [`SetReputation`][osrlib.crawl.commands.SetReputation] sets the reputation to any of the three values, to apply the count where the session doesn't, for any other reason, and to clear it.
+- The count is 1 for each retainer who leaves a character with pay still owed, to -2 at worst. The session lowers the employer's reputation by itself when a retainer leaves with [`owed_cp`][osrlib.crawl.party.RetainerRecord.owed_cp] above 0, while the employer is a member of the party: a retainer who deserts, one who quits after [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers], and one let go with a [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer]. The page's "A disgruntled retainer may spread word to others in the area" is the reading. The [`ReputationChangedEvent`][osrlib.crawl.events.ReputationChangedEvent] follows the retainer's [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent].
+- A retainer who quits paid in full costs nothing, because the check after an adventure is the retainer's choice, not the employer's ill treatment.
+- Retainers that a [`RemoveMember`][osrlib.crawl.commands.RemoveMember] of their employer takes with them cost nothing, because the employer's reputation leaves the game with the employer.
+- A referee's [`SetReputation`][osrlib.crawl.commands.SetReputation] sets the reputation to any of the three values, to apply the count where the session doesn't, for any other reason, and to clear it.
 - The players see it as [`MemberView.reputation`][osrlib.crawl.views.MemberView.reputation]. A character knows what the town says about them, whereas the roll that the reputation modifies is the referee's.
 - The reputation is the member's, not the town's, and it leaves the game with the member.
 
-Locked by `test_hiring.py::TestReputation`, whose `test_a_retainer_who_leaves_unpaid_costs_one_to_a_floor_of_minus_two` locks the count, by `test_hiring.py::TestTheHiringRoll`, and by `test_desertion.py::TestADeserterLeftUnpaid`.
+Locked by `test_hiring.py::TestReputation`, whose `test_a_retainer_who_leaves_unpaid_costs_one_to_a_floor_of_minus_two` locks the count, by `test_hiring.py::TestTheHiringRoll`, by `test_desertion.py::TestADeserterLeftUnpaid`, by `test_retainer_pay.py::TestDismissal` and `TestQuitting`, and by `test_retainer_pay.py::test_retainers_removed_with_their_employer_cost_no_reputation`.
 
 ### A retainer checks loyalty when their employer falls and when half the party has fallen
 
@@ -2302,12 +2304,63 @@ Locked by `test_desertion.py::TestTheDeparture`, `TestWhatTheAdventureDependsOn`
 [The award for an adventure](#the-end-of-adventure-award-is-the-departure-snapshot-valuation-delta) is the change in the party's valuation since it entered the dungeon. When a referee removes a member, the session takes that member's coins and valuables off the snapshot too, so the removal changes no award. A deserter is different, because what they carry off can be treasure the party found:
 
 - The session records, for each retainer, what their coins and valuables were worth when the snapshot was taken: on entering the dungeon, or when a member becomes a retainer during the adventure. It's the record's [`treasure_baseline_cp`][osrlib.crawl.party.RetainerRecord.treasure_baseline_cp], valued as the award values treasure.
-- When a deserter leaves, the snapshot drops by the smaller of what they carry then and what they carried at the snapshot, and never below zero. So the coin a retainer brought from town changes no award, and the treasure they found and took is treasure the party lost, by which the award is smaller. A retainer who entered with 1,000 gp and deserts with it, while the others found 500 gp, leaves an award for 500 gp. One who brought 60 gp, found 350 gp, and deserts with all 410 gp makes the award 350 XP smaller.
+- When a deserter leaves, the snapshot drops by the smaller of what they carry then and what they carried at the snapshot, and never below zero. A wage paid from the deserter's purse has already come off their baseline, because the coin they brought left with it, and wages never change the snapshot itself, as [A retainer's wage comes out of the party's purses each day](#a-retainers-wage-comes-out-of-the-partys-purses-each-day) explains. So the coin a retainer brought from town changes no award, and the treasure they found and took is treasure the party lost, by which the award is smaller. A retainer who entered with 1,000 gp and deserts with it, while the others found 500 gp, leaves an award for 500 gp. One who brought 60 gp, found 350 gp, and deserts with all 410 gp makes the award 350 XP smaller.
 - Coins aren't marked, so coin that changes hands in the dungeon can shift the split. A retainer who gives away their own coin and deserts with coin the others found takes it off the snapshot as if it were their own. One who leaves their own coin with the party takes off only what they carry, and the coin left behind stays in the snapshot and earns nothing.
 - The award never goes below zero, as for any loss of treasure.
 - With `xp_award_timing` set to `immediate`, the experience for treasure was paid when the party got it, and a desertion takes none of it back, as dropping treasure takes none back.
 
-Locked by `test_desertion.py::TestTreasure`, `TestTheTreasureBaseline`, and `TestTreasureUnderImmediateTiming`.
+Locked by `test_desertion.py::TestTreasure`, `TestTheTreasureBaseline`, and `TestTreasureUnderImmediateTiming`, and by `test_retainer_pay.py::TestWages::test_wages_paid_out_of_found_treasure_survive_a_desertion`.
+
+### A retainer's wage comes out of the party's purses each day
+
+The Retainers page says retainers "will usually want a guaranteed fee (per day or per adventure)", and its example is "a fee of 1gp per day plus a half share of treasure". osrlib pays the fee per day. osrlib doesn't model a retainer's private money, so everything a retainer carries is the party's, and the wage leaves the party when it's paid. osrlib's rulings:
+
+- The wage is paid at each day boundary, the moment the session uses up the day's food and water, after the [`ProvisionsEvent`][osrlib.crawl.events.ProvisionsEvent]s. Every way time passes goes through that moment, so a day of [`Rest`][osrlib.crawl.commands.Rest], a [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers], an [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime], travel, and a battle's rounds each pay once for each boundary they cross, and the wage is due in town too.
+- Each retainer in service whose `wage_cp_per_day` is above 0 is paid, in marching order. A retainer in service is neither dead, turned to stone, nor deserting. A statue is stone with their pack, as the dead are without one, so neither earns a wage. A retainer who is asleep or paralysed is still in service and earns the wage.
+- The wage comes from the employer's purse first, then from the other members' purses in marching order, the dead and the retainers included, the retainer's own purse among them. The employer pays first even when dead, so a dead employer's coins keep their retainers paid. A companion the referee controls pays nothing, because the players don't see their purse, as at the temple ([Companions: treasure and the temple](#companions-treasure-and-the-temple)). The same purses pay the settlement and a dismissal.
+- A purse pays in copper pieces, exactly: it spends its smallest coins first and takes its change as the fewest coins, as a [`RemoveCoins`][osrlib.crawl.commands.RemoveCoins] with `value_cp` does. The party pays a temple fee in whole gold pieces, but a purse of silver can pay a wage of 1 gp a day for each level.
+- What the purses can't pay is added to the retainer's [`owed_cp`][osrlib.crawl.party.RetainerRecord.owed_cp]. A [`WagePaidEvent`][osrlib.crawl.events.WagePaidEvent] says who paid how much and what is owed now, with the code `session.retainer.wage_owed` when anything of the day's wage went unpaid.
+- Wages don't reduce the experience for treasure. The session leaves the treasure snapshot alone when it pays a wage during an adventure, keeps a running total of the wages paid since the party left town in [`GameSession.adventure_wages_cp`][osrlib.crawl.session.GameSession.adventure_wages_cp], and adds the total back when it works out the treasure gain, for the return award and for the shares. So the gain is what the party's coins and valuables are worth now, less the snapshot, plus the wages paid. The total is 0 in town, and a save contains it only while it's above 0.
+- A wage paid from a retainer's purse lowers that retainer's [`treasure_baseline_cp`][osrlib.crawl.party.RetainerRecord.treasure_baseline_cp] by the same amount, because the coin they brought has left with the wage. A retainer who deserts later takes off the snapshot only what remains of it.
+- A deserting retainer earns no wage, and what they were owed goes with them when they leave, after it costs their employer reputation.
+- The SRD's upkeep, "food and lodgings", is the food and water that every member uses up. Lodging has no price in the SRD and isn't charged.
+
+Locked by `test_retainer_pay.py::TestWages`, `TestWagesAndTheAward`, and `TestOutOfService::test_a_statue_earns_no_wage`.
+
+### A retainer's share of treasure falls due on the return to town
+
+The Retainers page says "Fractional shares of treasure are calculated by dividing the treasure by the total number of shares", with the example of five PCs and a half-share retainer who split 2,750 gp into 500 gp each and 250 gp for the retainer. [`TravelToTown`][osrlib.crawl.commands.TravelToTown] applies it after the experience award:
+
+- The treasure is the treasure gain that the return award counts: what the party's coins and valuables are worth now, less what they were worth when it entered the dungeon, plus the wages paid during the adventure, in copper pieces. The session works the gain out once, before the award, so the share is the same under both [`xp_award_timing`](#xp_award_timing-default-on_return) values. A gain of 0 or less owes no share.
+- Each living player character holds 100 shares and each retainer in service their [`treasure_share_pct`][osrlib.crawl.party.RetainerRecord.treasure_share_pct]. A companion holds none, because a companion isn't paid, and the dead and a retainer out of service hold none.
+- A retainer's share is `gain * treasure_share_pct // total shares`, rounded down to the copper piece. It's added to `owed_cp` and stored as the record's `adventure_share_cp`, and a [`TreasureShareDueEvent`][osrlib.crawl.events.TreasureShareDueEvent] states the gain, the total shares, and the share. The player characters' shares stay with the party, and the session doesn't divide them.
+- Every retainer in service comes back unsettled, with a share or without, so the settlement and its loyalty check follow every adventure. A retainer turned to stone is out of service, as for wages: they hold no share, the others' shares are worked out without them, and they don't come back unsettled.
+- A [`PlaceParty`][osrlib.crawl.commands.PlaceParty] into town isn't a return, so it owes no share.
+
+Locked by `test_retainer_pay.py::TestShares`, whose `test_the_srd_s_worked_example_five_player_characters_and_a_half_share_split_2750_gp` locks the SRD's example.
+
+### The settlement after an adventure pays the retainers and rolls their loyalty
+
+The page makes a loyalty check "After an adventure", and says that a retainer who fails "will not work for the PC again". Its loyalty adjustments are "granting generous treasure rewards may increase loyalty" and "lack of treasure may decrease loyalty". [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] is that moment, and these are osrlib's rulings:
+
+- The settlement is a command the players send in town, after they've sold the gems and jewellery they want to sell, so a share that came home as gems isn't counted as unpaid. [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] is refused with `town.retainers.unsettled` while a retainer in service is unsettled.
+- A retainer out of service is settled as the dead are: one who died, was turned to stone, or began to desert since the return holds nobody back, takes no pay and no bonus, and the settlement clears their flag without a check. A bonus to one is refused with `town.retainers.retainer_dead`, `town.retainers.retainer_deserting`, or `town.retainers.retainer_petrified`. A statue can't quit, because it can't walk away, and a deserter who can't walk away yet leaves only by [the rules for deserters](#a-deserter-leaves-when-no-encounter-is-open).
+- It pays what is owed to every retainer in service first, in marching order, from the purses as a wage is paid, and then each bonus. Too little coin isn't refused: the settlement pays what it can and the rest stays owed. A bonus is refused when the purses can't cover it on top of everything owed, with `town.retainers.bonus_unaffordable`.
+- For each unsettled retainer, a retainer still owed pay loses 1 loyalty, and one paid a bonus at least as large as the larger of their share for the adventure, `adventure_share_cp`, and one day's wage gains 1, to at most 12. The day's wage is the floor so that a tip after an adventure that brought nothing home doesn't buy loyalty. The changes come before the check, have referee visibility, and apply whether or not [`retainer_adventure_checks`](#retainer_adventure_checks-default-true) is on.
+- Then the session rolls each unsettled retainer's check on the `"loyalty"` stream, in marching order. A retainer who fails quits: they leave in town with their mundane gear, and the coins, valuables, and magic items they carried pass to their employer, dead or alive, or, when the employer is turned to stone, to the first other member who isn't. The players learn of it from a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with the reason `quit`. A retainer who quits while owed pay lowers the employer's reputation, as [A bad reputation is a count of the retainers who left unpaid](#a-bad-reputation-is-a-count-of-the-retainers-who-left-unpaid) describes. A quitter leaves even when they're the last member standing, because a quit isn't a command that a refusal could stop.
+- The settlement is also how the party pays wages that fell due in town, with no adventure: a settlement with something owed and nobody unsettled pays and rolls nothing. One with nothing owed, nobody unsettled, and no bonus is refused with `town.retainers.nothing_to_settle`, and creates no stream.
+
+Locked by `test_retainer_pay.py::TestSettling`, `TestSettlementRefusals`, `TestTheGenerousBonus`, `TestOutOfService`, `TestQuitting`, and `TestTheDungeonWaitsForTheSettlement`.
+
+### Dismissing a retainer and promoting one
+
+The SRD says retainers "will not continue working for a PC if treated poorly" and has no rule for letting one go or for taking one over. osrlib's rulings:
+
+- [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer], in town, pays what is owed from the purses as the settlement does, and the retainer leaves as a quitter does: with their mundane gear, and their coins, valuables, and magic items to the employer. Pay left unpaid costs the employer 1 reputation. A dismissal rolls no check, an unsettled retainer can be dismissed, and a living retainer who can't act can be dismissed. The session refuses to dismiss a dead retainer, a deserting one, or the last member standing.
+- A retainer turned to stone can be dismissed, and the party parts with the statue. It's paid nothing, because the coin would leave the game in its purse, it keeps everything it carries, and the employer's reputation doesn't change. A statue that carries an item the adventure depends on can't be dismissed, with `party.remove.carries_quest_item`, as `RemoveMember` refuses.
+- [`PromoteRetainer`][osrlib.crawl.commands.PromoteRetainer], in town or in a dungeon, makes the retainer of a dead employer a player character, who gives their own orders and takes full shares from then on. A deserting retainer can't be promoted. The record goes with the promotion, so the pay owed and the unsettled flag go with it, and the promoted character costs nobody reputation, because the character who owed it is dead. A dead or petrified retainer can be promoted, and becomes a dead or petrified player character whom a spell can bring back.
+
+Locked by `test_retainer_pay.py::TestDismissal`, `TestOutOfService`, and `TestPromotion`.
 
 ### Treasure weight covers coins, valuables, and the five priced magic categories
 
@@ -3329,6 +3382,15 @@ Who gives a companion's orders when they join through [`JoinParty`][osrlib.crawl
 - It changes no draw, and it doesn't apply to a companion in a party's starting records, whose controller the record states.
 
 Locked by `test_companions.py::TestCompanionControl`.
+
+### `retainer_adventure_checks` (default `True`)
+
+On is RAW: the Retainers page makes a loyalty check "After an adventure". With it on, [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] rolls that check for each retainer who came back, as [The settlement after an adventure pays the retainers and rolls their loyalty](#the-settlement-after-an-adventure-pays-the-retainers-and-rolls-their-loyalty) describes. At a loyalty of 7, the score an average Charisma gives, the check fails 15 times in 36, and some tables don't use it.
+
+- With it off, the settlement still pays, still marks the retainers settled, and still changes loyalty by 1 for a bonus or for pay owed, but it rolls no check and never creates the `"loyalty"` stream.
+- A referee's or a trigger's [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty] rolls either way, and the checks in peril follow [`retainer_peril_checks`](#retainer_peril_checks-default-true).
+
+Locked by `test_retainer_pay.py::TestSettling::test_with_the_checks_off_nothing_is_rolled_and_the_loyalty_changes_still_apply`.
 
 ## House rules
 
