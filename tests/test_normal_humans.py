@@ -69,6 +69,7 @@ from osrlib.crawl.commands import (
     RevokeControl,
     SeekRetainers,
     SetBattlefield,
+    SetMemberCondition,
     SetRetainer,
     TacticalAction,
     TakeTacticalAction,
@@ -91,7 +92,9 @@ from osrlib.messages import format_message
 from osrlib.persistence import load_game, replay_game, save_game, session_state
 from test_add_member import SEED, engage, enter, guard_adventure, into_guardroom, quiet_adventure, stream_states
 from test_casting import Harness, build_caster
+from test_confused_party import confuse
 from test_crawl_properties import command_strategy
+from test_remove_member import die
 from test_tactical_battle import PHASES, monster_ids, put
 
 SRD = Path(__file__).parent.parent / "srd"
@@ -801,6 +804,70 @@ class TestRefusals:
     def test_a_spell_book_that_does_not_fit_the_class(self, class_id, spell_ids, codes):
         assert_refused(nh_session(xp=10), ChooseClass(character_id=PIP, class_id=class_id, spell_ids=spell_ids), codes)
 
+    @pytest.mark.parametrize(
+        ("condition", "code"),
+        [
+            ("asleep", "session.command.member_incapacitated"),
+            ("paralysed", "session.command.member_incapacitated"),
+            ("petrified", "session.command.member_incapacitated"),
+            ("confused", "session.command.member_confused"),
+        ],
+    )
+    @pytest.mark.parametrize("mode", ["town", "exploring"])
+    def test_a_member_who_cannot_act(self, condition, code, mode):
+        session = nh_session(xp=10)
+        if mode == "exploring":
+            enter(session)
+        if condition == "confused":
+            confuse(session, PIP)
+        else:
+            assert session.execute(SetMemberCondition(character_id=PIP, condition=condition)).accepted
+        assert_refused(session, ChooseClass(character_id=PIP, class_id="fighter"), code, character=PIP)
+
+    def test_a_dead_member(self):
+        session = nh_session(xp=10)
+        enter(session)
+        die(session, PIP)
+        assert_refused(
+            session,
+            ChooseClass(character_id=PIP, class_id="fighter"),
+            "session.command.member_incapacitated",
+            character=PIP,
+        )
+
+    def test_fear_limits_nothing_where_the_choice_is_made(self):
+        """`member_afraid` applies only while an encounter is open, where `ChooseClass` gets `wrong_mode` first.
+
+        In town and while exploring there is nothing to flee from, so an afraid normal human chooses.
+        """
+        session = GameSession.new(nh_party(xp=10), guard_adventure(), seed=SEED)
+        enter(session, "crypt")
+        assert session.execute(SetMemberCondition(character_id=PIP, condition="afraid")).accepted
+        into_guardroom(session)
+        assert_refused(session, ChooseClass(character_id=PIP, class_id="fighter"), "session.command.wrong_mode")
+        exploring = nh_session(xp=10)
+        enter(exploring)
+        assert exploring.execute(SetMemberCondition(character_id=PIP, condition="afraid")).accepted
+        choose(exploring, "fighter")
+
+    def test_a_deserting_retainer_is_gone_before_the_choice(self):
+        """`member_deserting` applies only while an encounter is open, where `ChooseClass` gets `wrong_mode` first.
+
+        Outside an encounter a deserting retainer leaves the party at the end of the command that set them
+        deserting, so a `ChooseClass` for them names nobody.
+        """
+        session = GameSession.new(nh_party(xp=10), guard_adventure(), seed=SEED)
+        assert session.execute(SetRetainer(member_id=PIP, employer_id=LEAD)).accepted
+        enter(session, "crypt")
+        into_guardroom(session)
+        assert session.execute(SetRetainer(member_id=PIP, deserting=True)).accepted
+        assert_refused(session, ChooseClass(character_id=PIP, class_id="fighter"), "session.command.wrong_mode")
+        exploring = nh_session(xp=10)
+        assert exploring.execute(SetRetainer(member_id=PIP, employer_id=LEAD)).accepted
+        assert exploring.execute(SetRetainer(member_id=PIP, deserting=True)).accepted
+        assert PIP not in [member.id for member in exploring.party.members]
+        assert_refused(exploring, ChooseClass(character_id=PIP, class_id="fighter"), "session.command.unknown_member")
+
     def test_a_revealed_curse_that_the_new_class_cannot_wear(self):
         session = nh_session(xp=10)
         result = session.execute(GrantItem(character_id=PIP, item_id="cursed_shield_minus_2"))
@@ -1031,6 +1098,10 @@ def escort_session(spec: CharacterSpec = ESCORT, ruleset: Ruleset | None = None)
     return session
 
 
+ARMOURED_ESCORT = POSING_ESCORT.model_copy(update={"item_ids": ("leather", "shield", "dagger")})
+"""The escort shown as a fighter, in leather with a shield."""
+
+
 class TestCompanions:
     def test_an_adventure_writes_a_normal_human_companion_at_level_0(self):
         validate_adventure(people_session(ESCORT).adventure, load_monsters(), load_equipment())
@@ -1097,3 +1168,20 @@ class TestCompanions:
         restored = load_game(json.loads(json.dumps(save_game(session))))
         assert session_state(restored) == session_state(session)
         assert build_player_view(restored) == build_player_view(session)
+
+    def test_a_disguised_companion_visibly_takes_off_gear_the_new_class_cannot_use(self):
+        """The view shows what a companion wears and holds, so the gear leaves their hands in front of the party.
+
+        The author's disguise doesn't hide that, and the class the players see stays the fighter.
+        """
+        session = escort_session(ARMOURED_ESCORT)
+        (before,) = build_player_view(session).companions
+        assert before.worn_armour is not None and before.shield is not None
+        assert session.execute(ChooseClass(character_id=PIP, class_id="magic_user", spell_ids=("sleep",))).accepted
+        (after,) = build_player_view(session).companions
+        assert (after.class_id, after.worn_armour, after.shield) == ("fighter", None, None)
+        assert [
+            instance.template.id
+            for instance in session.member(PIP).inventory.all_instances()
+            if instance.template.id in ("leather", "shield")
+        ] == ["leather", "shield"]
