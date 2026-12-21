@@ -314,20 +314,25 @@ class RetainerRecord(_Model):
     snapshot is. It's valued as the return award values treasure: coins and valuables at their exact value, and
     gear at zero.
 
+    A wage paid from the retainer's own purse lowers it by the same amount, because the coin they brought has left
+    with the wage. A wage doesn't change the snapshot: the session counts wages separately, in
+    [`GameSession.adventure_wages_cp`][osrlib.crawl.session.GameSession.adventure_wages_cp], and the award adds
+    them back to the gain.
+
     The session reads it when the retainer deserts: the snapshot drops by this amount, or by what the deserter
     carries then if that's less, and never below zero, so the coins a retainer brought on the adventure don't count
-    against the party's award, and the treasure a deserter found and took earns nothing. A snapshot that wages
-    paid out of found treasure have taken below zero stays where it is. Coins aren't marked, so coin that changes
-    hands in the dungeon can shift that split, as the adaptations register states. A wage paid from the retainer's
-    purse lowers it by the same amount. A save written before the field existed loads with `None`, and the
-    session then sets it at the end of the next command."""
+    against the party's award, and the treasure a deserter found and took earns nothing. Coins aren't marked, so
+    coin that changes hands in the dungeon can shift that split, as the adaptations register states. A save written
+    before the field existed loads with `None`, and the session then sets it at the end of the next command."""
     unsettled: bool = False
     """Whether the retainer came back from an adventure and the party hasn't settled with them yet.
 
     The session sets it for each living retainer who isn't deserting when the party travels back to town with
     [`TravelToTown`][osrlib.crawl.commands.TravelToTown], and
     [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] clears it once it has paid what it can and rolled
-    the retainer's loyalty check for the adventure. While a living retainer has it set, the session refuses
+    the retainer's loyalty check for the adventure. For a retainer who has since died, been turned to stone, or
+    begun to desert, the settlement clears it with no payment and no check. While a retainer who is neither dead,
+    turned to stone, nor deserting has it set, the session refuses
     [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] with `town.retainers.unsettled`. A record from a save
     written before osrlib had the field loads with it `False`."""
     adventure_share_cp: int = Field(default=0, ge=0)
@@ -335,9 +340,10 @@ class RetainerRecord(_Model):
     `owed_cp` when the party last travelled back to town with the retainer. 0 after an adventure that brought home
     no treasure, and for a retainer who hasn't been on one.
 
-    A bonus in [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] of at least this much, and of more than
-    nothing, raises the retainer's loyalty by 1 before the check, as the OSE SRD's "granting generous treasure
-    rewards may increase loyalty" allows."""
+    A bonus in [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] of more than nothing and at least the
+    larger of this and `wage_cp_per_day` raises the retainer's loyalty by 1 before the check, as the OSE SRD's
+    "granting generous treasure rewards may increase loyalty" allows. The day's wage is the floor so that a tip
+    after an adventure that brought nothing home doesn't buy loyalty."""
 
 
 class CompanionRecord(_Model):

@@ -1016,7 +1016,12 @@ class GameSession:
         self.treasure_snapshot_cp: int | None = None
         """What the party's treasure was worth, in copper pieces, when it left town, or `None`
         when no delve is under way. The award pays for the difference between this and what comes
-        back."""
+        back, plus [`adventure_wages_cp`][osrlib.crawl.session.GameSession.adventure_wages_cp]."""
+        self.adventure_wages_cp = 0
+        """The retainers' wages the party has paid since it left town, in copper pieces. The return award and the
+        retainers' shares add it back to the treasure gain, so the coin that wages took from the party isn't
+        counted as treasure lost. It's 0 in town: taking the snapshot and the return to town both reset it. A save
+        contains it only while it's above 0."""
         # Exploration bookkeeping (all serialized into saves).
         self.odometer_thirds = 0
         """How far the party has walked during the current turn, in thirds of a foot. When it
@@ -2775,6 +2780,7 @@ class GameSession:
         how much of the snapshot leaves with a retainer who deserts.
         """
         self.treasure_snapshot_cp = self.party_valuation_cp()
+        self.adventure_wages_cp = 0
         _peril._sync_treasure_baselines(self, restart=True)
 
     def award_adventure_xp(self) -> list[Event]:
@@ -2796,10 +2802,14 @@ class GameSession:
         what the member kept. Each [`XpAwardedEvent`][osrlib.crawl.events.XpAwardedEvent] states the whole share in
         `award` and the percentage in `xp_share_pct`.
 
+        The treasure gain adds back
+        [`adventure_wages_cp`][osrlib.crawl.session.GameSession.adventure_wages_cp], the retainers' wages paid
+        during the adventure, so wages don't make the award smaller.
+
         Whatever happens, the method clears
         [`defeated_monsters`][osrlib.crawl.session.GameSession.defeated_monsters] and resets
-        [`treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp], so the next
-        delve starts from zero.
+        [`treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp] and
+        `adventure_wages_cp`, so the next delve starts from zero.
 
         Returns:
             The [`AdventureXpAwardEvent`][osrlib.crawl.events.AdventureXpAwardEvent], then each
@@ -2814,9 +2824,11 @@ class GameSession:
         monster_xp = sum(record.xp for record in self.defeated_monsters)
         current = self.party_valuation_cp()
         baseline = self.treasure_snapshot_cp if self.treasure_snapshot_cp is not None else current
-        treasure_xp = max(0, (current - baseline) // 100)
+        # The wages paid during the adventure left the party as pay, not as treasure lost, so they count as found.
+        treasure_xp = max(0, (current - baseline + self.adventure_wages_cp) // 100)
         self.defeated_monsters = []
         self.treasure_snapshot_cp = None
+        self.adventure_wages_cp = 0
         if not survivors:
             return events
         total = monster_xp + treasure_xp
@@ -3683,7 +3695,11 @@ def _remove_one_member(
     member_id = _member_id(member)
     events: list[Event] = []
     if recipient is not None and reason in _KEEPS_OWN_GEAR:
-        events.extend(_hand_over_treasure(session, member, recipient))
+        handed = _hand_over_treasure(session, member, recipient)
+        events.extend(handed)
+        if not handed:
+            # Nothing changed hands, so the event names no recipient.
+            recipient = None
     elif recipient is not None:
         events.extend(_hand_over_everything(session, member, recipient))
         from osrlib.crawl._magic_items import _carry_sword_flames
@@ -3698,11 +3714,11 @@ def _remove_one_member(
             if reason is MemberLeaveReason.DESERTED:
                 # What the deserter had when the snapshot was taken was never treasure the party found, so it
                 # comes off the baseline and changes no award. The rest is treasure the party lost, like treasure
-                # it dropped. The baseline never goes below zero, whatever coin changed hands in the dungeon, and a
-                # snapshot that wages paid out of found treasure have taken below zero isn't raised.
+                # it dropped. Wages don't touch the snapshot, and a wage from the deserter's purse has already come
+                # off their baseline, so the coin they brought that's still with them is what comes off. The
+                # baseline never goes below zero, whatever coin changed hands in the dungeon.
                 leaving_cp = min(leaving_cp, treasure_baseline_cp or 0)
-                snapshot = session.treasure_snapshot_cp
-                session.treasure_snapshot_cp = max(min(0, snapshot), snapshot - leaving_cp)
+                session.treasure_snapshot_cp = max(0, session.treasure_snapshot_cp - leaving_cp)
             else:
                 # The coins and valuables leave the party's total, so the baseline the return award
                 # measures against drops by the same amount, and the award doesn't change.

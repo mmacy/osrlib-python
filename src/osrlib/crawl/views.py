@@ -483,15 +483,16 @@ class RetainerView(_Model):
     who is dead, asleep, paralysed, or turned to stone, or the only member still standing. A referee clears it
     with [`SetRetainer`][osrlib.crawl.commands.SetRetainer]."""
     unsettled: bool = False
-    """Whether the retainer came back from an adventure and the party hasn't settled with them yet. While a living
-    retainer is unsettled, the session refuses [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]: send a
+    """Whether the retainer came back from an adventure and the party hasn't settled with them yet. While a retainer
+    who is neither dead, turned to stone, nor deserting is unsettled, the session refuses
+    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]: send a
     [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers], which pays what is owed and rolls the retainer's
     loyalty check for the adventure. A view that osrlib 2.33.0 or before built validates with `False`."""
     adventure_share_cp: int = 0
     """The retainer's share of the treasure from the last adventure, in copper pieces, which the return to town added
-    to `owed_cp`. A bonus in [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] of at least this much, and
-    of more than nothing, makes the retainer more loyal. A view that osrlib 2.33.0 or before built validates with
-    0."""
+    to `owed_cp`. A bonus in [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] of more than nothing and
+    at least the larger of this and the retainer's daily wage makes the retainer more loyal. A view that osrlib
+    2.33.0 or before built validates with 0."""
 
 
 class CompanionView(_Model):
@@ -3111,13 +3112,14 @@ class PlayerView(_Model):
     """Why the session would refuse a [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] with no bonuses
     now, as the [`Rejection`][osrlib.core.validation.Rejection] models the command gets. An empty tuple in the
     `"town"` mode means the session accepts it. The one code you'll meet is `town.retainers.nothing_to_settle`, for a
-    party with no unsettled retainer and no living retainer owed anything.
+    party with no unsettled retainer and no retainer in service owed anything. A retainer in service is one who is
+    neither dead, turned to stone, nor deserting.
 
-    A settlement with bonuses can also be refused for the bonuses: check that each names a living retainer, once,
-    and that [`town_settle_funds_cp`][osrlib.crawl.views.PlayerView.town_settle_funds_cp] covers every bonus on top
-    of what the living retainers are owed. Each retainer's
+    A settlement with bonuses can also be refused for the bonuses: check that each names a retainer in service,
+    once, and that [`town_settle_funds_cp`][osrlib.crawl.views.PlayerView.town_settle_funds_cp] covers every bonus
+    on top of what the retainers in service are owed. Each retainer's
     [`MemberView.retainer`][osrlib.crawl.views.MemberView.retainer] has what they're owed, whether they're
-    unsettled, and the share a bonus is measured against.
+    unsettled, and the share and the daily wage that a bonus is measured against.
 
     Outside the `"town"` mode the tuple is empty, because the session refuses every `SettleRetainers` there with
     `session.command.wrong_mode`. A `PlayerView` that osrlib 2.33.0 or before built validates with it empty."""
@@ -3125,7 +3127,7 @@ class PlayerView(_Model):
     """The coin in all of the party's purses, the dead and the retainers included, in copper pieces: what a
     [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] or a
     [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer] can pay with. A settlement's bonuses are refused
-    when this is less than the bonuses plus what the living retainers are owed. Gems and jewellery don't count, so
+    when this is less than the bonuses plus what the retainers in service are owed. Gems and jewellery don't count, so
     sell them first. The session fills it in every mode."""
     town_dismiss_rejections: dict[str, tuple[Rejection, ...]] = {}
     """Why the session would refuse a [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer] of each party
@@ -3134,7 +3136,10 @@ class PlayerView(_Model):
 
     - `town.retainers.not_retainer`: the member is a player character or a companion.
     - `town.retainers.retainer_dead`: the retainer is dead.
+    - `town.retainers.retainer_deserting`: the retainer is deserting, and leaves by the rules for deserters.
     - `party.remove.last_standing`: nobody else in the party stands.
+    - `party.remove.carries_quest_item`: the retainer is turned to stone and carries an item the adventure depends
+      on.
 
     The map has an entry for every party member, the dead included, while the session is in the `"town"` mode. In
     any other mode it's empty, because the session refuses every `DismissRetainer` there with
@@ -3158,8 +3163,8 @@ class PlayerView(_Model):
     you'll meet:
 
     - `exploration.move.cannot_move`: the party can't walk.
-    - `town.retainers.unsettled`: a living retainer came back from the last adventure and the party hasn't settled
-      with them. The rejection names each one as `retainers`. Send a
+    - `town.retainers.unsettled`: a retainer who is neither dead, turned to stone, nor deserting came back from the
+      last adventure and the party hasn't settled with them. The rejection names each one as `retainers`. Send a
       [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] first.
 
     Outside the `"town"` mode the tuple is empty, because the session refuses every `EnterDungeon` there with
@@ -3796,7 +3801,12 @@ class RefereeView(_Model):
     while it's empty, and so does `model_dump` of the view."""
     treasure_snapshot_cp: int | None
     """What the party's treasure was worth in copper pieces when it left town, or `None` when no delve
-    is under way. The adventure award pays for the difference between this and what comes back."""
+    is under way. The adventure award pays for the difference between this and what comes back, plus
+    `adventure_wages_cp`."""
+    adventure_wages_cp: int = 0
+    """The retainers' wages the party has paid since it left town, in copper pieces, which the return award and
+    the retainers' shares add back to the treasure gain. The view's dump leaves it out while it's 0, as a save
+    does."""
     exploration: ExplorationCounters
     """The exploration counters, as [`ExplorationCounters`][osrlib.crawl.views.ExplorationCounters]:
     distance walked, turns since a rest, turns since a wandering check, noise, sleep, and food."""
@@ -3874,6 +3884,8 @@ class RefereeView(_Model):
             dumped.pop("joined_characters", None)
         if not self.held_commands:
             dumped.pop("held_commands", None)
+        if not self.adventure_wages_cp:
+            dumped.pop("adventure_wages_cp", None)
         return dumped
 
 
@@ -5812,6 +5824,7 @@ def build_referee_view(session) -> RefereeView:
         deprivation={key: state.model_copy(deep=True) for key, state in session.deprivation.items()},
         hiring=session.hiring.model_copy(deep=True),
         treasure_snapshot_cp=session.treasure_snapshot_cp,
+        adventure_wages_cp=session.adventure_wages_cp,
         exploration=ExplorationCounters(
             odometer_thirds=session.odometer_thirds,
             turns_since_rest=session.turns_since_rest,

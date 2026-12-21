@@ -37,10 +37,10 @@ WITHHELD = ("master_seed", "rng_streams", "player_handle_key", "player_effect_id
 DERIVED = ("feature_handles", "clear_member_condition_rejections")
 """The referee view fields the save doesn't contain, because the session works them out when it builds the view."""
 
-WRITTEN_ONCE_FILLED = ("hiring", "joined_characters", "held_commands")
+WRITTEN_ONCE_FILLED = ("hiring", "joined_characters", "held_commands", "adventure_wages_cp")
 """The referee view fields that the save, and the view's dump, leave out until they hold something, so a game that
-never uses them saves as it did before they existed. `test_hiring.py` and `test_companions.py` check each group once
-it's filled."""
+never uses them saves as it did before they existed. `test_hiring.py`, `test_companions.py`, and
+`test_retainer_pay.py` check each group once it's filled."""
 
 
 def played_session(player_handle_key: bytes | None = None) -> GameSession:

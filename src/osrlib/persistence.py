@@ -412,6 +412,9 @@ def session_state(session: GameSession, *, include_event_log: bool = True) -> di
     if not session.hiring.is_empty:
         # A game that never looks for retainers saves as it did before osrlib had them.
         payload["hiring"] = session.hiring.model_dump(mode="json")
+    if session.adventure_wages_cp:
+        # So does a game that pays no wages during an adventure.
+        payload["adventure_wages_cp"] = session.adventure_wages_cp
     if session._player_handle_key is not None:
         payload["player_handle_key"] = session._player_handle_key.hex()
     if session.joined_characters:
@@ -829,6 +832,9 @@ class _SavePayload(_Model):
     leaves it out while it's empty, as every save that osrlib 2.33.0 or earlier wrote does."""
     treasure_snapshot_cp: int | None = None
     """The party's valuation when it left town, in copper pieces, or null in town."""
+    adventure_wages_cp: int = Field(default=0, ge=0)
+    """The retainers' wages paid since the party left town, in copper pieces. A save leaves it out while it's 0, as
+    every save that osrlib 2.33.0 or earlier wrote does."""
     exploration: ExplorationCounters
     """The exploration counters, as the referee view reads them."""
     encounter: EncounterState | None = None
@@ -1115,6 +1121,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         for applicant in session.hiring.applicants:
             _take_catalog_item_names(session.effective_equipment, applicant.character)
         session.treasure_snapshot_cp = saved.treasure_snapshot_cp
+        session.adventure_wages_cp = saved.adventure_wages_cp
         exploration = saved.exploration
         session.odometer_thirds = exploration.odometer_thirds
         session.turns_since_rest = exploration.turns_since_rest

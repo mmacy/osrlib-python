@@ -4047,13 +4047,14 @@ class MemberRemovedEvent(Event):
     name: str
     """The member's name, so you can show the event without the member at hand."""
     given_to: str | None = None
-    """The id of the member who took what the leaving member handed over, or `None` when it all left the game with
-    them. After a `RemoveMember` with `give_to`, whose `reason` is `removed`, that member took everything. A member
-    who leaves in good order, with the reason `left`, `quit`, or `dismissed`, keeps their own gear, and this member
-    took their coins, gems, jewellery, and magic items, and anything the adventure depends on. The
-    [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] just before this event lists them, and there's none
-    when the leaving member carried none of those. A deserter takes everything except what the adventure depends
-    on, and this stays `None` even when that passed to another member."""
+    """The id of the member who took what the leaving member handed over, or `None` when nothing passed to anyone.
+    After a `RemoveMember` with `give_to`, whose `reason` is `removed`, that member took everything. A member who
+    leaves in good order, with the reason `left`, `quit`, or `dismissed`, keeps their own gear, and this member took
+    their coins, gems, jewellery, and magic items, and anything the adventure depends on. The
+    [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] just before this event lists them. When such a member
+    carried none of those, as a dismissed statue's pack never hands anything over, there's no `ItemsGivenEvent` and
+    this is `None`. A deserter takes everything except what the adventure depends on, and this stays `None` even
+    when that passed to another member."""
     removed_with: str | None = None
     """The id of the member whose removal took this one out of the party too: the employer of a
     retainer who left because the employer did. `None` for the member the command named, and on
@@ -4495,7 +4496,8 @@ class TreasureShareDueEvent(Event):
 
     The OSE SRD's Retainers page says "Fractional shares of treasure are calculated by dividing the treasure by the
     total number of shares". The treasure is `gain_cp`, what the party's coins, gems, and jewellery gained in value
-    since it left town, which is the gain the experience award counts. Each living player character holds 100
+    since it left town, with the wages paid during the adventure added back, which is the gain the experience
+    award counts. Each living player character holds 100
     shares, each living retainer holds their `treasure_share_pct`, and a companion, a deserting retainer, and the
     dead hold none. The retainer's share
     is `gain_cp * treasure_share_pct // total_shares`, rounded down to the copper piece. For example, 5 player
@@ -4518,7 +4520,7 @@ class TreasureShareDueEvent(Event):
     """The retainer's employer."""
     gain_cp: int
     """The treasure the adventure brought home, in copper pieces: the gain in value of the party's coins, gems, and
-    jewellery since it left town."""
+    jewellery since it left town, plus the retainers' wages paid during the adventure."""
     total_shares: int
     """The shares the treasure divides into: 100 for each living player character, plus the
     `treasure_share_pct` of each living retainer who isn't deserting."""

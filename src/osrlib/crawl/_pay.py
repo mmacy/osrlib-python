@@ -54,6 +54,20 @@ def _dead(member: Character) -> bool:
     return has_condition(member, Condition.DEAD)
 
 
+def _petrified(member: Character) -> bool:
+    return has_condition(member, Condition.PETRIFIED)
+
+
+def _in_service(member: Character, record: RetainerRecord) -> bool:
+    """Whether a retainer is in their employer's service: neither dead, turned to stone, nor deserting.
+
+    Only a retainer in service earns a wage, is paid at a settlement, takes a bonus, makes the check after an
+    adventure, and holds the party back from a dungeon. A statue is stone with their pack, and a deserter has left
+    the service and leaves by the peril rules alone.
+    """
+    return not record.deserting and not _dead(member) and not _petrified(member)
+
+
 def _id(member: Character) -> str:
     if member.id is None:
         raise ValueError(f"{member.name} has no session-assigned id")
@@ -79,11 +93,13 @@ def _pay(session, employer_id: str, amount_cp: int) -> list[tuple[Character, int
 
     Each purse pays as much of what's still to pay as it holds, in copper pieces, smallest coins first, and takes its
     change as the fewest coins, as a referee's `RemoveCoins` with `value_cp` does. A purse that pays nothing isn't
-    listed. What the purses can't cover is left unpaid, and the caller works it out from the payments. The coin
-    leaves the party, so while the party is away from town the treasure snapshot falls by the same amount, and the
-    experience award doesn't count the payment as treasure lost. A retainer's purse that pays lowers that
-    retainer's treasure baseline by its payment too, through `_peril._lower_treasure_baseline`, so a retainer who
-    deserts later doesn't take the same coin off the snapshot a second time.
+    listed. What the purses can't cover is left unpaid, and the caller works it out from the payments.
+
+    The coin leaves the party. While the party is away from town, the payment is added to the session's
+    `adventure_wages_cp`, which the return award and the shares add back to the treasure gain, so a payment isn't
+    treasure lost. A retainer's purse that pays lowers that retainer's treasure baseline by its payment too, through
+    `_peril._lower_treasure_baseline`, because the coin they brought has left with the payment, and a retainer who
+    deserts later takes only what remains of it off the snapshot.
     """
     from osrlib.crawl import _peril
 
@@ -102,23 +118,23 @@ def _pay(session, employer_id: str, amount_cp: int) -> list[tuple[Character, int
         _peril._lower_treasure_baseline(session, _id(payer), share)
     paid = amount_cp - outstanding
     if paid and session.treasure_snapshot_cp is not None:
-        session.treasure_snapshot_cp -= paid
+        session.adventure_wages_cp += paid
     return payments
 
 
 def _earns_wage(member: Character, record: RetainerRecord) -> bool:
-    """Whether a retainer is due a wage at a day boundary: alive, not deserting, and on a wage of more than 0."""
-    return record.wage_cp_per_day > 0 and not record.deserting and not _dead(member)
+    """Whether a retainer is due a wage at a day boundary: in service, and on a wage of more than 0."""
+    return record.wage_cp_per_day > 0 and _in_service(member, record)
 
 
 def _pay_wages(session) -> list[Event]:
     """Pay each living retainer's wage for the day that has just begun, and return one event for each.
 
-    The session calls this once for each day boundary the clock crosses, after the day's food and water. A party
-    with no retainers gets no event and no change. A dead retainer earns no wage, and neither does one who is
-    deserting, because they have left the employer's service. A retainer whose employer is dead is still in service
-    until a promotion or a dismissal, so their wage comes due, from the dead employer's purse first. Nothing here
-    draws.
+    The session calls this once for each day boundary the clock crosses, after the day's food and water. A party with no
+    retainers gets no event and no change. A dead retainer earns no wage, and neither does one turned to stone, nor one
+    who is deserting, because they have left the employer's service. A retainer whose employer is dead is still in
+    service until a promotion or a dismissal, so their wage comes due, from the dead employer's purse first. Nothing
+    here draws.
     """
     party: Party = session.party
     if not party.retainers:
@@ -155,13 +171,14 @@ def _pay_wages(session) -> list[Event]:
 def _treasure_gain_cp(session) -> int:
     """What the party's treasure gained since it left town, in copper pieces, and 0 for a loss or no delve.
 
-    It's the gain the return award counts, before the award rounds it down to gold pieces. The caller asks before
+    It's the gain the return award counts, before the award rounds it down to gold pieces: what the party's coins
+    and valuables are worth now, less the snapshot, plus the wages paid during the adventure. The caller asks before
     the award clears the snapshot.
     """
     baseline = session.treasure_snapshot_cp
     if baseline is None:
         return 0
-    return max(0, session.party_valuation_cp() - baseline)
+    return max(0, session.party_valuation_cp() - baseline + session.adventure_wages_cp)
 
 
 def _shares_come_due(session, gain_cp: int) -> list[Event]:
@@ -217,7 +234,7 @@ def _shares_come_due(session, gain_cp: int) -> list[Event]:
 
 
 def _unsettled_refusal(session) -> Rejection | None:
-    """The refusal of an `EnterDungeon` while a living retainer is unsettled after an adventure, or `None`.
+    """The refusal of an `EnterDungeon` while a retainer in service is unsettled after an adventure, or `None`.
 
     The rejection names every such retainer, in marching order, as `retainers`. The check reads state and takes no
     draw.
@@ -228,7 +245,9 @@ def _unsettled_refusal(session) -> Rejection | None:
     waiting = tuple(
         _id(member)
         for member in party.members
-        if not _dead(member) and (record := party.retainer_record(_id(member))) is not None and record.unsettled
+        if (record := party.retainer_record(_id(member))) is not None
+        and record.unsettled
+        and _in_service(member, record)
     )
     if not waiting:
         return None
@@ -238,18 +257,23 @@ def _unsettled_refusal(session) -> Rejection | None:
 # ---------------------------------------------------------------------------- settling
 
 
-def _living_retainers(party: Party) -> list[tuple[Character, RetainerRecord]]:
-    """Each living retainer and their record, in marching order."""
+def _serving_retainers(party: Party) -> list[tuple[Character, RetainerRecord]]:
+    """Each retainer in service and their record, in marching order."""
     pairs = []
     for member in party.members:
         record = party.retainer_record(_id(member))
-        if record is not None and not _dead(member):
+        if record is not None and _in_service(member, record):
             pairs.append((member, record))
     return pairs
 
 
-def _retainer_refusal(session, member_id: str) -> tuple[RetainerRecord | None, Rejection | None]:
-    """Return a living retainer's record, or the refusal of an id that names no member, no retainer, or a dead one."""
+def _retainer_refusal(
+    session, member_id: str, *, allow_petrified: bool = False
+) -> tuple[RetainerRecord | None, Rejection | None]:
+    """Return a retainer's record, or the refusal of an id that names no member, no retainer, or one out of service.
+
+    A dead retainer, a deserting one, and, unless `allow_petrified`, one turned to stone are refused, in that order.
+    """
     party: Party = session.party
     try:
         member = party.member(member_id)
@@ -261,21 +285,25 @@ def _retainer_refusal(session, member_id: str) -> tuple[RetainerRecord | None, R
         return None, Rejection(code="town.retainers.not_retainer", params={"character": member_id, "kind": kind.value})
     if _dead(member):
         return None, Rejection(code="town.retainers.retainer_dead", params={"character": member_id})
+    if record.deserting:
+        return None, Rejection(code="town.retainers.retainer_deserting", params={"character": member_id})
+    if _petrified(member) and not allow_petrified:
+        return None, Rejection(code="town.retainers.retainer_petrified", params={"character": member_id})
     return record, None
 
 
 def _settle_rejections(session, command: SettleRetainers) -> list[Rejection]:
     """Why the session would refuse a `SettleRetainers`, or an empty list.
 
-    The checks, in order: `town.retainers.nothing_to_settle`, then each bonus in the order given (an unknown member,
-    a member who isn't a retainer, a dead retainer, a second bonus for one retainer), then whether the party's coin
-    pays every bonus once it has paid what the living retainers are owed. The handler and the player view's
-    `town_settle_rejections` both ask this, the view with no bonuses, so they can't disagree. The check reads state
-    and takes no draw.
+    The checks, in order: `town.retainers.nothing_to_settle`, then each bonus in the order given (an unknown member, a
+    member who isn't a retainer, a dead, deserting, or petrified retainer, a second bonus for one retainer), then
+    whether the party's coin pays every bonus once it has paid what the retainers in service are owed. The handler and
+    the player view's `town_settle_rejections` both ask this, the view with no bonuses, so they can't disagree. The
+    check reads state and takes no draw.
     """
     party: Party = session.party
-    living = _living_retainers(party)
-    owed_total = sum(record.owed_cp for _, record in living)
+    serving = _serving_retainers(party)
+    owed_total = sum(record.owed_cp for _, record in serving)
     if not command.bonuses and not owed_total and not any(record.unsettled for record in party.retainers):
         return [Rejection(code="town.retainers.nothing_to_settle", params={})]
     named: set[str] = set()
@@ -321,7 +349,7 @@ def _handle_settle_retainers(session, command: SettleRetainers) -> tuple[list[Re
         return rejections, []
     party: Party = session.party
     bonuses = {bonus.member_id: bonus.bonus_cp for bonus in command.bonuses}
-    living = _living_retainers(party)
+    living = _serving_retainers(party)
     # Everything owed is paid first, in marching order, then the bonuses, so a bonus never takes the coin another
     # retainer is owed. Validation has made sure the coin covers every bonus.
     payments: dict[str, list[tuple[Character, int]]] = {}
@@ -358,9 +386,10 @@ def _handle_settle_retainers(session, command: SettleRetainers) -> tuple[list[Re
         record = party.retainer_record(_id(member))
         if record is None or not record.unsettled:
             continue
-        if _dead(member):
-            # A dead retainer makes no check and takes no pay. The flag goes, so a retainer raised later isn't held
-            # to an adventure they didn't come back from alive.
+        if not _in_service(member, record):
+            # A dead retainer, a statue, and a deserter make no check and take no pay. The flag goes, so a retainer
+            # raised or restored later isn't held to an adventure they didn't come back from in service, and a
+            # deserter leaves by the peril rules alone.
             _put_retainer(party, record.model_copy(update={"unsettled": False}))
             continue
         check_events, quits = _check_after_adventure(session, member, record, bonuses.get(_id(member), 0))
@@ -371,13 +400,20 @@ def _handle_settle_retainers(session, command: SettleRetainers) -> tuple[list[Re
     return [], events
 
 
+def _generous_bonus_cp(record: RetainerRecord) -> int:
+    """The bonus that raises a retainer's loyalty at a settlement: the larger of their share and one day's wage."""
+    return max(record.adventure_share_cp, record.wage_cp_per_day)
+
+
 def _check_after_adventure(
     session, member: Character, record: RetainerRecord, bonus_cp: int
 ) -> tuple[list[Event], bool]:
     """Adjust one unsettled retainer's loyalty, roll their check, and let them go on a failure.
 
     Returns the events and whether the retainer quit. The loyalty falls by 1 for pay still owed and rises by 1 for a
-    bonus of at least the retainer's share of the adventure and of more than nothing, each within 2 to 12. The check
+    bonus of more than nothing that is at least the larger of the retainer's share of the adventure and one day's
+    wage, each within 2 to 12. The day's wage is the floor so that a tip after an adventure that brought nothing
+    home doesn't buy loyalty. The check
     is rolled only while `Ruleset.retainer_adventure_checks` is on, and the `loyalty` stream comes into being at the
     first roll, so a settlement that rolls nothing leaves no trace of it.
     """
@@ -386,7 +422,7 @@ def _check_after_adventure(
     change = 0
     if record.owed_cp:
         change = -1
-    elif bonus_cp and bonus_cp >= record.adventure_share_cp:
+    elif bonus_cp and bonus_cp >= _generous_bonus_cp(record):
         change = 1
     loyalty = adjust_loyalty(record.loyalty, change)
     updated = record.model_copy(update={"loyalty": loyalty, "unsettled": False})
@@ -434,17 +470,21 @@ def _let_go(session, member: Character, record: RetainerRecord, reason: MemberLe
     """Take a retainer out of the party for `reason`, and lower the employer's reputation when they leave unpaid.
 
     The retainer leaves through the session's one removal path with their mundane gear, and their coins, gems,
-    jewellery, magic items, and any item the adventure depends on pass to `_recipient`.
+    jewellery, magic items, and any item the adventure depends on pass to `_recipient`. A retainer turned to stone
+    is stone with their pack: the statue keeps everything, nobody receives anything, and the employer's reputation
+    doesn't change, because a statue spreads no word. `_dismiss_rejections` has refused the dismissal of a statue
+    that carries an item the adventure depends on.
     """
     from osrlib.crawl import _control
     from osrlib.crawl.session import _remove_one_member
 
     party: Party = session.party
-    recipient = _recipient(party, member, record.employer_id)
+    statue = _petrified(member)
+    recipient = None if statue else _recipient(party, member, record.employer_id)
     _control._drop_record(party, record.member_id)
     events = _remove_one_member(session, member, recipient, removed_with=None, reason=reason)
     # As for a deserter, the reputation's event follows the departure's.
-    if record.owed_cp:
+    if record.owed_cp and not statue:
         events.extend(_lower_reputation(session, record.employer_id))
     return events
 
@@ -452,17 +492,25 @@ def _let_go(session, member: Character, record: RetainerRecord, reason: MemberLe
 def _dismiss_rejections(session, member_id: str) -> list[Rejection]:
     """Why the session would refuse a `DismissRetainer` of `member_id`, or an empty list.
 
-    The checks, in order: an unknown member, a member who isn't a retainer, a dead retainer, and a retainer whose
-    departure would leave nobody standing. The handler and the player view's `town_dismiss_rejections` both ask
-    this. The check reads state and takes no draw.
+    The checks, in order: an unknown member, a member who isn't a retainer, a dead retainer, a deserting one, a
+    retainer whose departure would leave nobody standing, and a retainer turned to stone who carries an item the
+    adventure depends on, which would leave the game inside the statue. The handler and the player view's
+    `town_dismiss_rejections` both ask this. The check reads state and takes no draw.
     """
     from osrlib.crawl.party import _stands
+    from osrlib.crawl.session import _quest_item_carried, _quest_item_ids
 
-    _, refusal = _retainer_refusal(session, member_id)
+    _, refusal = _retainer_refusal(session, member_id, allow_petrified=True)
     if refusal is not None:
         return [refusal]
-    if not any(_stands(other) for other in session.party.members if other.id != member_id):
+    party: Party = session.party
+    if not any(_stands(other) for other in party.members if other.id != member_id):
         return [Rejection(code="party.remove.last_standing", params={"character": member_id})]
+    member = party.member(member_id)
+    if _petrified(member):
+        item = _quest_item_carried(session, member, _quest_item_ids(session))
+        if item is not None:
+            return [Rejection(code="party.remove.carries_quest_item", params={"character": member_id, "item": item})]
     return []
 
 
@@ -476,7 +524,8 @@ def _handle_dismiss_retainer(session, command: DismissRetainer) -> tuple[list[Re
     if record is None:  # unreachable: the check above found the record
         raise ValueError(f"{command.member_id!r} is no retainer")
     events: list[Event] = []
-    if record.owed_cp:
+    # Coin paid to a statue would leave the game in its purse, so a statue is paid nothing.
+    if record.owed_cp and not _petrified(member):
         record, payments = _pay_owed(session, record)
         payers, payments_cp = _merged_payments(payments)
         events.append(

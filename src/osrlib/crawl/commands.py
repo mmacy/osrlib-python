@@ -3628,9 +3628,10 @@ class RetainerBonus(_Model):
 
     Construct one for each retainer you reward and pass them in
     [`SettleRetainers.bonuses`][osrlib.crawl.commands.SettleRetainers.bonuses]. A bonus is coin on top of what the
-    retainer is owed, and it leaves the party. A bonus of at least the retainer's share of the treasure from the
-    adventure, [`RetainerView.adventure_share_cp`][osrlib.crawl.views.RetainerView.adventure_share_cp], raises the
-    loyalty of a retainer the settlement checks by 1 before the check.
+    retainer is owed, and it leaves the party. A bonus of at least the larger of the retainer's share of the
+    treasure from the adventure,
+    [`RetainerView.adventure_share_cp`][osrlib.crawl.views.RetainerView.adventure_share_cp], and one day's wage
+    raises the loyalty of a retainer the settlement checks by 1 before the check.
 
     Examples:
         ```python
@@ -3662,7 +3663,7 @@ class SettleRetainers(Command):
 
     The command does three things, in this order:
 
-    1. It pays each living retainer what they're owed,
+    1. It pays each retainer in service what they're owed,
        [`RetainerView.owed_cp`][osrlib.crawl.views.RetainerView.owed_cp], in marching order: unpaid wages and the
        share of treasure. Each payment comes from the employer's purse first, then from the other members' purses
        in marching order, the dead and the retainers included, down to the last copper piece. When the party's coin
@@ -3673,7 +3674,8 @@ class SettleRetainers(Command):
        [`check_loyalty`][osrlib.core.retainers.check_loyalty] on the `loyalty` stream. The OSE SRD's Retainers page
        has a retainer check loyalty "After an adventure", and says "If the roll fails, the retainer will not work
        for the PC again". Before the roll, a retainer who is still owed pay loses 1 loyalty, and one paid a bonus of
-       at least [`adventure_share_cp`][osrlib.crawl.views.RetainerView.adventure_share_cp] gains 1, to at most 12.
+       at least the larger of [`adventure_share_cp`][osrlib.crawl.views.RetainerView.adventure_share_cp] and one
+       day's wage gains 1, to at most 12.
        [`Ruleset.retainer_adventure_checks`][osrlib.core.ruleset.Ruleset.retainer_adventure_checks] set to `False`
        turns the roll off, and the loyalty changes still apply.
 
@@ -3681,6 +3683,10 @@ class SettleRetainers(Command):
     gems, jewellery, and magic items they carry pass to their employer, as does an item the adventure depends on.
     The employer gets a worse reputation when the retainer leaves still owed pay. Every unsettled retainer is
     settled afterwards, whether or not the check ran.
+
+    A retainer in service is one who is neither dead, turned to stone, nor deserting. The others take no pay and
+    make no check, and the settlement clears their unsettled flag: a statue keeps its pack and can't quit, and a
+    deserter who can't walk away yet leaves only by the rules for deserters.
 
     The players see the payments and who quit, and never the roll, the loyalty score, or a change to it. To learn
     before you send the command whether it would be refused, read
@@ -3692,27 +3698,29 @@ class SettleRetainers(Command):
 
     Rejections:
         - `session.command.wrong_mode` - the party is not in town.
-        - `town.retainers.nothing_to_settle` - no retainer is unsettled, no living retainer is owed anything, and
-          `bonuses` is empty.
+        - `town.retainers.nothing_to_settle` - no retainer is unsettled, no retainer in service is owed anything,
+          and `bonuses` is empty.
         - `session.command.unknown_member` - a bonus names an id that matches no party member.
         - `town.retainers.not_retainer` - a bonus names a member who isn't a retainer. The rejection has the
           member's `kind`.
         - `town.retainers.retainer_dead` - a bonus names a dead retainer, who takes no pay.
+        - `town.retainers.retainer_deserting` - a bonus names a deserting retainer, who has left the service.
+        - `town.retainers.retainer_petrified` - a bonus names a retainer turned to stone.
         - `town.retainers.duplicate_bonus` - two bonuses name the same retainer.
         - `town.retainers.bonus_unaffordable` - the party's coin can't pay every bonus once it has paid what the
-          living retainers are owed. The rejection has the total to pay as `cost_cp` and the coin as `funds_cp`.
+          retainers in service are owed. The rejection has the total to pay as `cost_cp` and the coin as `funds_cp`.
 
         The session checks in this order and reports the first that fails, taking the bonuses in the order given.
 
     Events:
-        A [`RetainerPaidEvent`][osrlib.crawl.events.RetainerPaidEvent] for each living retainer who was owed
-        anything or got a bonus, in marching order. Then, for each unsettled retainer, the referee-visible
-        [`LoyaltyChangedEvent`][osrlib.crawl.events.LoyaltyChangedEvent] of a change to their loyalty and the
-        referee-visible [`LoyaltyCheckedEvent`][osrlib.core.events.LoyaltyCheckedEvent] of the check. For a
-        retainer who fails, a [`ReputationChangedEvent`][osrlib.crawl.events.ReputationChangedEvent] when the
-        employer's reputation falls, an [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] for what passes
-        to the employer, and a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with the reason
-        `quit`. Last, a [`RetainersSettledEvent`][osrlib.crawl.events.RetainersSettledEvent] that names the
+        A [`RetainerPaidEvent`][osrlib.crawl.events.RetainerPaidEvent] for each retainer in service who was owed
+        anything or got a bonus, in marching order. Then, for each unsettled retainer in service, the
+        referee-visible [`LoyaltyChangedEvent`][osrlib.crawl.events.LoyaltyChangedEvent] of a change to their
+        loyalty and the referee-visible [`LoyaltyCheckedEvent`][osrlib.core.events.LoyaltyCheckedEvent] of the
+        check. For a retainer who fails, an [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] for what
+        passes to the employer, a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with the reason
+        `quit`, and a [`ReputationChangedEvent`][osrlib.crawl.events.ReputationChangedEvent] when the employer's
+        reputation falls. Last, a [`RetainersSettledEvent`][osrlib.crawl.events.RetainersSettledEvent] that names the
         retainers who were settled and stay.
 
     Examples:
@@ -3747,7 +3755,12 @@ class DismissRetainer(Command):
     employer's reputation falls by 1, to -2 at worst, which makes their later hiring rolls harder. Compare
     `owed_cp` with the party's coin before you send it.
 
-    A dismissed retainer isn't checked for loyalty, and a retainer who is unsettled can be dismissed. To learn
+    A retainer turned to stone can be dismissed too, and the party parts with the statue: it's paid nothing, it
+    keeps everything it carries, and the employer's reputation doesn't change. A statue that carries an item the
+    adventure depends on can't be dismissed, because the item would leave the game with it.
+
+    A dismissed retainer isn't checked for loyalty, and a retainer who is unsettled can be dismissed. A deserting
+    retainer who can't walk away yet can't be dismissed, because they leave by the rules for deserters. To learn
     before you send the command whether it would be refused, read
     [`PlayerView.town_dismiss_rejections`][osrlib.crawl.views.PlayerView.town_dismiss_rejections]. A refused
     command changes nothing.
@@ -3761,15 +3774,19 @@ class DismissRetainer(Command):
         - `town.retainers.not_retainer` - the member isn't a retainer. The rejection has the member's `kind`.
         - `town.retainers.retainer_dead` - the retainer is dead. A dead retainer stays a member, as any dead member
           does.
+        - `town.retainers.retainer_deserting` - the retainer is deserting.
         - `party.remove.last_standing` - nobody else in the party is neither dead nor turned to stone.
+        - `party.remove.carries_quest_item` - the retainer is turned to stone and carries an item the adventure
+          depends on. The rejection has the retainer as `character` and the item as `item`.
 
         The session checks in this order and reports the first that fails.
 
     Events:
-        A [`RetainerPaidEvent`][osrlib.crawl.events.RetainerPaidEvent] when the retainer was owed anything, a
-        [`ReputationChangedEvent`][osrlib.crawl.events.ReputationChangedEvent] when the employer's reputation
-        falls, an [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] for what passes to the employer, and a
-        [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with the reason `dismissed`.
+        A [`RetainerPaidEvent`][osrlib.crawl.events.RetainerPaidEvent] when the retainer was owed anything and
+        isn't a statue, an [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] for what passes to the
+        employer, a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with the reason `dismissed`, and
+        a [`ReputationChangedEvent`][osrlib.crawl.events.ReputationChangedEvent] when the employer's reputation
+        falls.
 
     Examples:
         ```python
@@ -3799,6 +3816,10 @@ class PromoteRetainer(Command):
     What the retainer was owed goes with the record, and the session pays nothing and changes no reputation for it:
     everything a player character carries is the party's, so there's nobody left to pay. A promoted retainer who was
     unsettled after an adventure makes no loyalty check.
+
+    A dead retainer, or one turned to stone, can be promoted too, and becomes a dead or petrified player character,
+    whom a spell such as *raise dead* or *stone to flesh* can bring back. The party takes a full share of
+    experience for them only when they're alive.
 
     The employer must be dead. A referee who wants a player to take over any retainer or companion uses
     [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter] instead. The command is legal in town and

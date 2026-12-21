@@ -73,7 +73,8 @@ from osrlib.messages import format_message
 from osrlib.persistence import load_game, replay_game, save_game, session_state
 from test_add_member import SEED, frozen_state, stream_states
 from test_party_records import CLERIC, LEAD, MAGE, THIEF
-from test_remove_member import die, petrify
+from test_remove_member import die, petrify, put_to_sleep
+from test_remove_member_quest_items import grant, session_naming
 
 DAY_ROUNDS = 8640
 """A day on the clock: 144 turns of 60 rounds."""
@@ -379,6 +380,106 @@ class TestWages:
         assert award(500) == award(0) == 40
 
 
+# ---------------------------------------------------------------------- wages and the treasure award
+
+
+def deserter_award(*, wage: int, days: int, timing: XpAwardTiming | None = None) -> tuple[int, int]:
+    """The magic-user, a retainer, deserts with what they carry after `days` of the thief's wage.
+
+    The magic-user brings 2 gp, and the fighter finds 5 gp, out of which the thief's wages are paid. Returns the
+    treasure XP of the return award and the gain the thief's share divides.
+    """
+    ruleset = None if timing is None else Ruleset(xp_award_timing=timing)
+    session = session_of(ruleset=ruleset)
+    hire(session, MAGE, LEAD, wage_cp_per_day=0)
+    hire(session, THIEF, LEAD, wage_cp_per_day=wage)
+    give(session, MAGE, gp=2)
+    run(session, EnterDungeon(dungeon_id="delve"))
+    give(session, LEAD, gp=5)
+    for _ in range(days):
+        run(session, AdvanceTime(n=1, unit=TimeUnit.DAY))
+    run(session, SetRetainer(member_id=MAGE, deserting=True))
+    assert MAGE not in [member.id for member in session.party.members]
+    events = run(session, TravelToTown())
+    awards = of_type(events, AdventureXpAwardEvent)
+    shares = of_type(events, TreasureShareDueEvent)
+    return (awards[0].treasure_xp if awards else 0), (shares[0].gain_cp if shares else 0)
+
+
+class TestWagesAndTheAward:
+    def test_a_wage_leaves_the_snapshot_alone_and_is_counted_apart(self):
+        session = session_of()
+        hire(session, wage_cp_per_day=150)
+        give(session, LEAD, gp=5)
+        run(session, EnterDungeon(dungeon_id="delve"))
+        snapshot = session.treasure_snapshot_cp
+        run(session, AdvanceTime(n=2, unit=TimeUnit.DAY))
+        assert session.treasure_snapshot_cp == snapshot
+        assert session.adventure_wages_cp == 300
+        assert session_state(session)["adventure_wages_cp"] == 300
+        assert load_game(json.loads(json.dumps(save_game(session)))).adventure_wages_cp == 300
+        assert session.view(Visibility.REFEREE).adventure_wages_cp == 300
+        run(session, TravelToTown())
+        assert session.adventure_wages_cp == 0
+        assert "adventure_wages_cp" not in session_state(session)
+
+    def test_wages_in_town_count_toward_no_adventure(self):
+        session = session_of()
+        hire(session)
+        give(session, LEAD, gp=5)
+        run(session, AdvanceTime(n=1, unit=TimeUnit.DAY))
+        assert session.adventure_wages_cp == 0
+        assert "adventure_wages_cp" not in session_state(session)
+
+    def test_entering_a_dungeon_starts_the_count_again(self):
+        session = session_of()
+        hire(session)
+        give(session, LEAD, gp=5)
+        session.adventure_wages_cp = 999
+        run(session, EnterDungeon(dungeon_id="delve"))
+        assert session.adventure_wages_cp == 0
+
+    @pytest.mark.parametrize("days", [1, 3])
+    def test_a_deserter_who_brought_coin_leaves_the_award_whole_after_wages_from_another_purse(self, days):
+        # The reviewer's case: the magic-user brings 2 gp and deserts with it, and the thief's wage comes out of
+        # the fighter's 5 gp of treasure. The award is the 5 gp found, whatever the wages.
+        assert deserter_award(wage=100, days=days) == deserter_award(wage=0, days=days) == (5, 500)
+
+    def test_a_deserter_whose_own_purse_paid_wages_takes_off_only_what_remains_of_their_coin(self):
+        # The magic-user's 2 gp pays the thief 150 cp; the 50 cp left goes with them. The 5 gp found is the gain.
+        session = session_of()
+        hire(session, MAGE, LEAD, wage_cp_per_day=0)
+        # Nobody else has a coin, so the magic-user's purse pays the thief.
+        hire(session, THIEF, LEAD, wage_cp_per_day=150)
+        give(session, MAGE, gp=2)
+        run(session, EnterDungeon(dungeon_id="delve"))
+        run(session, AdvanceTime(n=1, unit=TimeUnit.DAY))
+        assert record(session).treasure_baseline_cp == 50
+        give(session, LEAD, gp=5)
+        run(session, SetRetainer(member_id=MAGE, deserting=True))
+        (award,) = of_type(run(session, TravelToTown()), AdventureXpAwardEvent)
+        assert award.treasure_xp == 5
+
+    def test_a_deserter_who_brought_nothing_takes_treasure_the_party_loses(self):
+        # The magic-user brings nothing, picks up 3 gp, and deserts with it; only the fighter's 5 gp counts.
+        session = session_of()
+        hire(session, MAGE, LEAD, wage_cp_per_day=0)
+        hire(session, THIEF, LEAD, wage_cp_per_day=100)
+        run(session, EnterDungeon(dungeon_id="delve"))
+        give(session, LEAD, gp=5)
+        give(session, MAGE, gp=3)
+        run(session, AdvanceTime(n=1, unit=TimeUnit.DAY))
+        run(session, SetRetainer(member_id=MAGE, deserting=True))
+        (award,) = of_type(run(session, TravelToTown()), AdventureXpAwardEvent)
+        assert award.treasure_xp == 5
+
+    @pytest.mark.parametrize("timing", list(XpAwardTiming))
+    def test_the_shares_count_the_wages_under_both_timings(self, timing):
+        treasure_xp, gain_cp = deserter_award(wage=100, days=3, timing=timing)
+        assert gain_cp == 500
+        assert treasure_xp == (5 if timing is XpAwardTiming.ON_RETURN else 0)
+
+
 # ---------------------------------------------------------------------- the share of treasure
 
 
@@ -678,6 +779,133 @@ class TestSettlementRefusals:
         assert session.view(Visibility.PLAYER).town_settle_funds_cp == 0
 
 
+class TestTheGenerousBonus:
+    def test_a_bonus_is_measured_against_a_day_s_wage_when_the_share_is_less(self):
+        # An adventure with no treasure owes no share, so a tip below a day's wage buys no loyalty.
+        session = unsettled_session(wage_cp_per_day=100)
+        assert record(session).adventure_share_cp == 0
+        give(session, LEAD, gp=5)
+        events = run(session, SettleRetainers(bonuses=(RetainerBonus(member_id=MAGE, bonus_cp=99),)))
+        assert of_type(events, LoyaltyChangedEvent) == []
+
+    def test_a_bonus_of_a_day_s_wage_raises_loyalty_after_an_adventure_with_no_treasure(self):
+        session = unsettled_session(wage_cp_per_day=100)
+        give(session, LEAD, gp=5)
+        events = run(session, SettleRetainers(bonuses=(RetainerBonus(member_id=MAGE, bonus_cp=100),)))
+        assert [event.loyalty for event in of_type(events, LoyaltyChangedEvent)] == [8]
+
+    def test_the_share_is_the_measure_when_it_is_more_than_a_day_s_wage(self):
+        session = unsettled_session(wage_cp_per_day=100, found_gp=350)
+        assert record(session).adventure_share_cp == 50 * GP
+        give(session, LEAD, gp=200)
+        short = SettleRetainers(bonuses=(RetainerBonus(member_id=MAGE, bonus_cp=50 * GP - 1),))
+        assert of_type(run(session, short), LoyaltyChangedEvent) == []
+
+
+class TestOutOfService:
+    """A deserter still in the party and a retainer turned to stone take no pay, make no check, and can't quit."""
+
+    def deserter(self) -> GameSession:
+        session = unsettled_session(found_gp=350)
+        put_to_sleep(session, MAGE)
+        run(session, SetRetainer(member_id=MAGE, deserting=True))
+        assert MAGE in [member.id for member in session.party.members], "asleep, they can't walk away"
+        give(session, LEAD, gp=200)
+        return session
+
+    def test_a_bonus_to_a_deserter_is_refused(self):
+        session = self.deserter()
+        assert_refused(
+            session,
+            SettleRetainers(bonuses=(RetainerBonus(member_id=MAGE, bonus_cp=100),)),
+            "town.retainers.retainer_deserting",
+            character=MAGE,
+        )
+
+    def test_a_deserter_is_settled_like_the_dead(self):
+        session = self.deserter()
+        owed = record(session).owed_cp
+        events = run(session, SettleRetainers())
+        assert events == [RetainersSettledEvent(character_ids=())]
+        assert (record(session).unsettled, record(session).owed_cp, record(session).loyalty) == (False, owed, 7)
+        assert LOYALTY_STREAM not in session.streams.export_states()
+
+    def test_a_deserter_holds_nobody_back_and_cannot_be_dismissed(self):
+        session = self.deserter()
+        # The sleeper stops the party walking, but not for want of a settlement.
+        codes = [rejection.code for rejection in session.view(Visibility.PLAYER).town_enter_dungeon_rejections]
+        assert "town.retainers.unsettled" not in codes
+        assert_refused(session, DismissRetainer(member_id=MAGE), "town.retainers.retainer_deserting", character=MAGE)
+
+    def statue(self) -> GameSession:
+        session = quitting_session(owed_cp=1_000)
+        give(session, LEAD, gp=100)
+        petrify(session, MAGE)
+        return session
+
+    def test_a_statue_earns_no_wage(self):
+        session = session_of()
+        hire(session)
+        petrify(session, MAGE)
+        give(session, LEAD, gp=5)
+        assert of_type(run(session, AdvanceTime(n=1, unit=TimeUnit.DAY)), WagePaidEvent) == []
+
+    def test_a_statue_is_settled_with_no_pay_and_no_check_and_cannot_quit(self):
+        session = self.statue()
+        owed = record(session).owed_cp
+        assert session.view(Visibility.PLAYER).town_enter_dungeon_rejections == ()
+        events = run(session, SettleRetainers())
+        assert events == [RetainersSettledEvent(character_ids=())]
+        assert MAGE in [member.id for member in session.party.members]
+        assert (record(session).unsettled, record(session).owed_cp) == (False, owed)
+        assert LOYALTY_STREAM not in session.streams.export_states()
+
+    def test_a_bonus_to_a_statue_is_refused(self):
+        session = self.statue()
+        assert_refused(
+            session,
+            SettleRetainers(bonuses=(RetainerBonus(member_id=MAGE, bonus_cp=100),)),
+            "town.retainers.retainer_petrified",
+            character=MAGE,
+        )
+
+    def test_a_dismissed_statue_keeps_its_pack_is_paid_nothing_and_costs_no_reputation(self):
+        session = self.statue()
+        lead_before = purse_cp(session, LEAD)
+        events = run(session, DismissRetainer(member_id=MAGE))
+        assert [type(event).__name__ for event in events] == ["MemberRemovedEvent"]
+        (removed,) = events
+        assert (removed.reason, removed.given_to) == (MemberLeaveReason.DISMISSED, None)
+        assert purse_cp(session, LEAD) == lead_before
+        assert session.hiring.reputation_of(LEAD) == 0
+        assert session.party.member(LEAD).inventory.valuables == []
+
+    def test_a_statue_that_carries_what_the_adventure_needs_cannot_be_dismissed(self):
+        session = session_naming(("door_gate", "brass_key"))
+        hire(session, MAGE, LEAD)
+        grant(session, MAGE, "brass_key")
+        petrify(session, MAGE)
+        assert session.mode is SessionMode.TOWN
+        assert_refused(
+            session,
+            DismissRetainer(member_id=MAGE),
+            "party.remove.carries_quest_item",
+            character=MAGE,
+            item="brass_key",
+        )
+
+    def test_an_asleep_retainer_still_earns_and_checks(self):
+        session = unsettled_session(wage_cp_per_day=100)
+        give(session, LEAD, gp=5)
+        # A turn before midnight, the magic-user falls asleep for 4 turns, and the day boundary comes while they sleep.
+        to_midnight = DAY_ROUNDS - session.clock.rounds % DAY_ROUNDS
+        run(session, AdvanceTime(n=to_midnight - 60, unit=TimeUnit.ROUND))
+        put_to_sleep(session, MAGE)
+        assert len(of_type(run(session, AdvanceTime(n=2, unit=TimeUnit.TURN)), WagePaidEvent)) == 1
+        events = run(session, SettleRetainers())
+        assert len(of_type(events, LoyaltyCheckedEvent)) == 1
+
+
 # ---------------------------------------------------------------------- quitting
 
 
@@ -733,6 +961,17 @@ class TestQuitting:
         (reputation,) = of_type(events, ReputationChangedEvent)
         assert (reputation.character_id, reputation.reputation, reputation.previous_reputation) == (LEAD, -1, 0)
         assert events.index(reputation) > events.index(of_type(events, MemberRemovedEvent)[0]), "as a deserter's"
+
+    def test_a_quitter_with_nothing_to_hand_over_names_no_recipient(self):
+        seed = seed_with_loyalty_roll(lambda roll: roll > 2)
+        session = session_of(seed=seed)
+        hire(session, MAGE, LEAD, wage_cp_per_day=0, loyalty=2)
+        delve_and_return(session)
+        events = run(session, SettleRetainers())
+        (removed,) = of_type(events, MemberRemovedEvent)
+        assert (removed.reason, removed.given_to) == (MemberLeaveReason.QUIT, None)
+        assert of_type(events, ItemsGivenEvent) == []
+        assert format_message(removed).endswith("quits the party.")
 
     def test_the_players_learn_that_the_retainer_quit_and_nothing_of_the_roll(self):
         session = quitting_session()
@@ -881,6 +1120,16 @@ class TestPromotion:
             "session.command.unknown_member",
             character="character-0099",
         )
+
+    def test_a_dead_retainer_becomes_a_dead_player_character(self):
+        session = session_of()
+        hire(session)
+        die(session, LEAD)
+        die(session, MAGE)
+        assert session.view(Visibility.PLAYER).promote_rejections[MAGE] == ()
+        run(session, PromoteRetainer(member_id=MAGE))
+        assert session.party.kind_of(MAGE) is MemberKind.PLAYER_CHARACTER
+        assert MAGE in session.death_records
 
     def test_a_referee_makes_any_retainer_a_player_character(self):
         session = session_of()
