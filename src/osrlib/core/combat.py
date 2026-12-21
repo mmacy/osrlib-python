@@ -3963,7 +3963,8 @@ def effective_hd(combatant: Creature) -> int:
     A monster counts its Hit Dice without the hit point bonus after them, so a 2+1 HD
     monster counts as 2. A monster that energy drain has taken Hit Dice from counts the Hit
     Dice it has left, its `hit_dice_count`. A monster under 1 Hit Die counts as 1. A
-    character counts its level.
+    character counts its level, and a normal human, at level 0, counts as 1 the way a
+    monster under 1 Hit Die does.
 
     Args:
         combatant: The [`Creature`][osrlib.core.creature.Creature] to measure, which a

@@ -188,17 +188,21 @@ class RetainerCandidate(_Model):
     search, with [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer] on the `hiring` stream: it
     rolls their alignment, ability scores, hit points, and a caster's spells.
 
+    A candidate can be a normal human, a person with no adventuring class such as a porter or a torchbearer: give
+    them the class `"normal_human"` and level 0. A normal human asks 50 cp a day by default, and any character can
+    hire one, since nobody's level is below 0.
+
     Attributes:
         id: The candidate's id, unique among the town's candidates.
         name: The candidate's name, which the players read.
-        class_id: The candidate's class.
-        level: The candidate's level.
+        class_id: The candidate's built-in class id, such as `"fighter"`, or `"normal_human"` for a normal human.
+        level: The candidate's level, from 1 to the class's `max_level`, or 0 for a normal human.
         item_ids: The candidate's gear, or `None` for their class's standard kit.
         wage_cp_per_day: The daily fee the candidate asks, or `None` for the standard rate.
         treasure_share_pct: The share of treasure the candidate asks, or `None` for a half share.
 
     Raises:
-        ValueError: If `id` is empty, `name` is blank, `level` is below 1, `item_ids` lists more than 100 ids,
+        ValueError: If `id` is empty, `name` is blank, `level` is below 0, `item_ids` lists more than 100 ids,
             `wage_cp_per_day` is negative or more than 100,000,000, or `treasure_share_pct` is outside 0 to 100.
 
     Examples:
@@ -228,14 +232,15 @@ class RetainerCandidate(_Model):
     """The candidate's name, like `"Brenna"`, which the players read among the applicants and which becomes the
     retainer's name. It can't be blank."""
     class_id: str
-    """The candidate's class, as the id of one of the seven built-in classes, like `"fighter"`.
-    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports any other id, a class the adventure's
-    own content adds included, because the session builds a candidate with
-    [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer], which builds those seven."""
-    level: int = Field(default=1, ge=1)
-    """The candidate's level, from 1 to the highest level of their class. `validate_adventure` reports a level
-    above that. A character can hire only an applicant of their own level or lower, so a candidate above every
-    player character's level waits among the applicants until one of them catches up."""
+    """The candidate's class, as the id of a built-in class, like `"fighter"`, or `"normal_human"` for a person
+    with no adventuring class. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports any other
+    id, a class the adventure's own content adds included, because the session builds a candidate with
+    [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer], which builds the built-in classes."""
+    level: int = Field(default=1, ge=0)
+    """The candidate's level, from 1 to the highest level of their class, or 0 for a normal human, whose one level is
+    0. `validate_adventure` reports a level outside the class's levels, so a normal human needs `level=0` written
+    out. A character can hire only an applicant of their own level or lower, so a candidate above every player
+    character's level waits among the applicants until one of them catches up."""
     item_ids: tuple[str, ...] | None = Field(default=None, max_length=100)
     """The gear the candidate comes with, as at most 100 ids of mundane equipment: the built-in equipment and the
     items the adventure bundles. `None`, the default, gives them their class's standard kit, which is the weapons,
@@ -251,10 +256,11 @@ class RetainerCandidate(_Model):
     reports one, as it reports an id that names no item."""
     wage_cp_per_day: int | None = Field(default=None, ge=0, le=100_000_000)
     """The daily fee the candidate asks, in copper pieces, from 0 to 100,000,000. `None`, the default, asks the
-    standard rate of 1 gp a day for each level, which is `100 * level`. An offer below what the candidate asks is
-    less likely to be accepted, and an offer of at least twice as much is more likely. Twice nothing
-    is nothing, so for a candidate who asks 0, the offer that is more likely to be accepted is 100 or more, the
-    SRD's example of a standard rate."""
+    standard rate of 1 gp a day for each level, which is `100 * level`, or 50 for a normal human at level 0, whom
+    the SRD's "those employed for unskilled tasks will have lower demands" puts below a 1st-level retainer's 1 gp.
+    An offer below what the candidate asks is less likely to be accepted, and an offer of at least twice as much is
+    more likely. Twice nothing is nothing, so for a candidate who asks 0, the offer that is more likely to be
+    accepted is 100 or more, the SRD's example of a standard rate."""
     treasure_share_pct: int | None = Field(default=None, ge=0, le=100)
     """The share of treasure the candidate asks, as a percentage of a player character's share, from 0 to 100.
     `None`, the default, asks 50, the half share of the SRD's standard rate. An offer below what the candidate asks
@@ -641,8 +647,8 @@ class CharacterSpec(_Model):
         appears_as: The class the players see while the referee controls the companion, or `None` for the true one.
 
     Raises:
-        ValueError: If `id` is empty, `name` is blank, `level` or `hit_points` is below 1, `scores` isn't the six
-            abilities with a score from 3 to 18 each, or `xp_share_pct` is outside 0 to 100.
+        ValueError: If `id` is empty, `name` is blank, `level` is below 0, `hit_points` is below 1, `scores` isn't
+            the six abilities with a score from 3 to 18 each, or `xp_share_pct` is outside 0 to 100.
 
     Examples:
         ```python
@@ -675,13 +681,17 @@ class CharacterSpec(_Model):
     """The character's name, like `"Brenna"`, which the players read once the character has joined. It can't be
     blank."""
     class_id: str
-    """The character's class, as the id of one of the seven built-in classes, like `"fighter"`.
+    """The character's class, as the id of a built-in class, like `"fighter"`, or `"normal_human"` for a person with
+    no adventuring class, such as a guide or someone the party escorts.
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports any other id, because the session
     builds the character with [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer], which builds
-    those seven."""
-    level: StrictInt = Field(default=1, ge=1)
-    """The character's level, from 1 to the highest level of their class. `validate_adventure` reports a level
-    above that. The character joins with the experience points of the level's threshold."""
+    the built-in classes."""
+    level: StrictInt = Field(default=1, ge=0)
+    """The character's level, from 1 to the highest level of their class, or 0 for a normal human, who has to be
+    written with level 0. `validate_adventure` reports a level outside that range. The character joins with the
+    experience points of the level's threshold, which is 0 at level 0. A normal human companion who gains experience
+    takes an adventuring class with [`ChooseClass`][osrlib.crawl.commands.ChooseClass], which whoever controls them
+    sends."""
     scores: Annotated[Mapping[AbilityScore, StrictInt], FrozenMap] | None = None
     """The character's six ability scores, keyed by [`AbilityScore`][osrlib.core.abilities.AbilityScore], each a
     whole number from 3 to 18, or `None`, the default, to roll them 3d6 in order when the character joins. State
@@ -1905,10 +1915,11 @@ def _validate_town_retainers(town: TownSpec, equipment: EquipmentCatalog, errors
         if candidate.class_id not in _KITS:
             errors.append(f"{subject} has unknown class {candidate.class_id!r}")
         else:
-            max_level = classes.get(candidate.class_id).max_level
-            if candidate.level > max_level:
+            definition = classes.get(candidate.class_id)
+            if not definition.min_level <= candidate.level <= definition.max_level:
                 errors.append(
-                    f"{subject} has level {candidate.level}, and {candidate.class_id} levels are 1-{max_level}"
+                    f"{subject} has level {candidate.level}, and {candidate.class_id} levels are "
+                    f"{definition.min_level}-{definition.max_level}"
                 )
         for item_id in dict.fromkeys(candidate.item_ids or ()):
             try:
@@ -1937,10 +1948,11 @@ def _validate_characters(adventure: Adventure, equipment: EquipmentCatalog, erro
         if character.class_id not in _KITS:
             errors.append(f"{subject} has unknown class {character.class_id!r}")
         else:
-            max_level = classes.get(character.class_id).max_level
-            if character.level > max_level:
+            definition = classes.get(character.class_id)
+            if not definition.min_level <= character.level <= definition.max_level:
                 errors.append(
-                    f"{subject} has level {character.level}, and {character.class_id} levels are 1-{max_level}"
+                    f"{subject} has level {character.level}, and {character.class_id} levels are "
+                    f"{definition.min_level}-{definition.max_level}"
                 )
         if character.appears_as is not None:
             try:
@@ -2100,9 +2112,9 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     - Each treasure type letter in a bundled monster's `treasure` is the letter of a treasure type
       in [`load_treasure_tables`][osrlib.data.load_treasure_tables]`()`.
     - Each dungeon id in the town's `travel_turns` is a dungeon of the adventure.
-    - Each named candidate in the town's [`retainers`][osrlib.crawl.adventure.TownSpec.retainers] has one of the
-      seven built-in classes, a level that class reaches, and gear whose every id is a mundane item in `equipment`
-      or among the bundled items.
+    - Each named candidate in the town's [`retainers`][osrlib.crawl.adventure.TownSpec.retainers] has a built-in
+      class, the normal human included, a level that class has, and gear whose every id is a mundane item in
+      `equipment` or among the bundled items.
     - Each dungeon has at least one level whose `entrance` is set.
     - Each of the adventure's [`characters`][osrlib.crawl.adventure.Adventure.characters] has a unique id, a
       `class_id` that is one of the seven built-in classes, a `level` the class reaches, gear whose every id is a

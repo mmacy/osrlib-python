@@ -1106,6 +1106,16 @@ _allow(
     "ApplicantsFoundEvent.applicants.class_id",
 )
 _allow(
+    "a party member's id, and the built-in class ids of the member's sheet, which the player view shows",
+    "ClassChosenEvent.character_id",
+    "ClassChosenEvent.class_id",
+    "ClassChosenEvent.previous_class_id",
+)
+_allow(
+    "a catalog id of the member's own gear, or the instance id the session gave a magic item they carry",
+    "ClassChosenEvent.unequipped_item_ids",
+)
+_allow(
     "the name of a person for hire, which the player view's list of applicants shows: a name the session drew, or"
     " one the adventure's author wrote for the players to read",
     "ApplicantsFoundEvent.applicants.name",

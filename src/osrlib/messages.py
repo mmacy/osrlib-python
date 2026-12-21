@@ -460,12 +460,14 @@ def _controller(controller_id: str | None) -> str:
 
 
 def _member_added(event: Any) -> str:
-    """The joining line, without the level for a companion who joins under the referee's control.
+    """The joining line, without the level for a companion who joins under the referee's control or a normal human.
 
-    `shown_class_id` marks that event: the players' copy has the class they see and no level, and the referee's line
-    leaves the level out too, so the two lines differ only in the class.
+    `shown_class_id` marks the first: the players' copy has the class they see and no level, and the referee's line
+    leaves the level out too, so the two lines differ only in the class. A normal human's level is a real 0, but a
+    line that names it says nothing the class doesn't, so it's left out too.
     """
-    described = f"a level {event.level} {event.class_id}" if event.shown_class_id is None else f"a {event.class_id}"
+    shows_level = event.shown_class_id is None and event.level > 0
+    described = f"a level {event.level} {event.class_id}" if shows_level else f"a {event.class_id}"
     line = f"{event.name}, {described}, joins the party as {event.character_id}"
     return line + ("." if _kind_name(event.kind) == "player character" else f", a {_kind_name(event.kind)}.")
 
@@ -562,6 +564,19 @@ def _offer(event: Any) -> str:
         f"{event.character_id}'s offer of {event.wage_cp_per_day} cp a day and {event.treasure_share_pct}% of a "
         "share of treasure"
     )
+
+
+def _class_chosen(event: Any) -> str:
+    """The class line: the class a normal human took, and what it gave and took away."""
+    line = f"{event.character_id} takes up the {event.class_id} class at level {event.level}"
+    if event.hp_gained:
+        line += f", gaining {event.hp_gained} hit points"
+    if event.xp_after < event.xp_before:
+        line += f", and keeps {event.xp_after} of their {event.xp_before} XP"
+    line += "."
+    if event.unequipped_item_ids:
+        line += " Put away, as the class can't use them: " + ", ".join(event.unequipped_item_ids) + "."
+    return line
 
 
 def _trap(event: Any) -> str:
@@ -1244,6 +1259,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"{event.character_id} enters {event.employer_id}'s service for {event.wage_cp_per_day} cp a day, "
         f"{event.treasure_share_pct}% of a share of treasure, and {event.xp_share_pct}% of their XP."
     ),
+    "session.member.class_chosen": _class_chosen,
     "town.hiring.ill_will_changed": lambda event: (
         "Word of an insulted applicant makes hiring in town harder."
         if event.ill_will

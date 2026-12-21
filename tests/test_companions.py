@@ -146,7 +146,7 @@ class TestTheCharacterSpec:
             {"id": ""},
             {"name": ""},
             {"name": "   "},
-            {"level": 0},
+            {"level": -1},
             {"hit_points": 0},
             {"xp_share_pct": -1},
             {"xp_share_pct": 101},
@@ -222,12 +222,24 @@ class TestValidateAdventure:
             ((spec(class_id="bard"),), "character 'stranger' has unknown class 'bard'"),
             ((spec(level=15),), "character 'stranger' has level 15, and fighter levels are 1-14"),
             ((spec(class_id="halfling", level=9),), "character 'stranger' has level 9, and halfling levels are 1-8"),
+            ((spec(level=0),), "character 'stranger' has level 0, and fighter levels are 1-14"),
+            ((spec(class_id="normal_human"),), "character 'stranger' has level 1, and normal_human levels are 0-0"),
             ((spec(appears_as="bard"),), "character 'stranger' appears as unknown class 'bard'"),
             ((spec(item_ids=("sword", "vorpal_spoon")),), "character 'stranger' carries unknown item 'vorpal_spoon'"),
             # A magic item isn't in the equipment catalog, so gear is mundane.
             ((spec(item_ids=("sword_plus_1",)),), "character 'stranger' carries unknown item 'sword_plus_1'"),
         ],
-        ids=["duplicate", "class", "level", "demihuman level", "appears as", "item", "magic item"],
+        ids=[
+            "duplicate",
+            "class",
+            "level",
+            "demihuman level",
+            "level 0 of a class",
+            "normal human above level 0",
+            "appears as",
+            "item",
+            "magic item",
+        ],
     )
     def test_a_character_the_session_could_not_play_is_refused(self, characters, line):
         assert validation_lines(with_people(hold_adventure(), *characters, triggers=(), quests=())) == [line]

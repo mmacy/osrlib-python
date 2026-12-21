@@ -172,6 +172,7 @@ from osrlib.core.spells import (
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _pay
 from osrlib.crawl._arrival import _cannot_move_rejection
+from osrlib.crawl._class_choice import _class_choice_rejections
 from osrlib.crawl._descriptions import _current_description
 from osrlib.crawl._doors import _door_reading, _held, _known_doors_here, _listen_rejections, _pick_lock_rejections
 from osrlib.crawl._feature_handles import (
@@ -3104,6 +3105,32 @@ class PlayerView(_Model):
     The party pays it from the same purses as a temple fee, so compare it with
     [`town_healing_funds_gp`][osrlib.crawl.views.PlayerView.town_healing_funds_gp] to learn whether the party can
     pay. The session fills it in every mode."""
+    class_choice_rejections: dict[str, dict[str, tuple[Rejection, ...]]] = {}
+    """Why the session would refuse each normal human in the party each adventuring class now, keyed by
+    [`MemberView.id`][osrlib.crawl.views.MemberView.id] and then by class id, like `"fighter"`.
+
+    A normal human is a member of the class `"normal_human"` at level 0, and takes an adventuring class with
+    [`ChooseClass`][osrlib.crawl.commands.ChooseClass] once they have gained experience. Read this map to build the
+    screen for the choice: each member it lists is a normal human, and each value is a tuple of
+    [`Rejection`][osrlib.core.validation.Rejection] models with the `code` and `params` that a `ChooseClass` for that
+    member and that class gets, whatever spells it names. An empty tuple means the session accepts the class. For a
+    magic-user, the command also has to name a starting spell book of one first-level spell. The codes you'll meet:
+
+    - `session.command.member_incapacitated` and `session.command.member_confused`: the member can't act.
+    - `creation.class.no_experience`: the member hasn't gained any experience yet, so every class has it.
+    - `creation.class.race_mismatch`: the class is of another race. A normal human is human, so the dwarf, the elf,
+      and the halfling always have it.
+    - `creation.class.requirements_not_met`: a score is below the class's minimum.
+    - `items.curse.stuck`: the member wears or wields an item the class can't use, and can't take it off because
+      its curse is revealed.
+
+    The map has an entry for every party member in `party` whose class is the normal human, the dead included, and
+    under each an entry for every built-in class whose lowest level is 1, in the order of
+    [`load_classes`][osrlib.data.load_classes]. A member with an adventuring class has no entry, so the map is
+    empty in a game with no normal human. A companion the referee controls has no entry either, because the players
+    don't see their sheet, and the referee chooses their class. It's empty too outside the `"town"` and
+    `"exploring"` modes, because the session refuses every `ChooseClass` there with `session.command.wrong_mode`.
+    A `PlayerView` that osrlib 2.33.0 or before built validates with it empty."""
     town_hiring_ill_will: bool = False
     """Whether an applicant in this town has answered an offer with ill will. While it's true, every hiring roll
     in the town is at -1. A referee clears it with
@@ -4145,6 +4172,7 @@ def build_player_view(session) -> PlayerView:
         town_dismiss_rejections=_pay._town_dismiss_rejections(session),
         promote_rejections=_pay._promote_rejections_by_member(session),
         town_enter_dungeon_rejections=_pay._town_enter_dungeon_rejections(session),
+        class_choice_rejections=_class_choice_rejections(session, _sheet_members(session)),
         party=members,
         companions=companions,
         marching_order=tuple(member.id for member in session.party.members),

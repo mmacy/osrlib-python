@@ -91,6 +91,40 @@ Other tags carry whole numbers that play reads with `int()`, such as an `infravi
 
 `level_titles[i]` gives the title at level `i + 1` (and can contain fewer entries than `progression` when titles stop at name level). `progression` defines one [`ProgressionRow`][osrlib.core.classes.ProgressionRow] per level. [`ClassDefinition.row`][osrlib.core.classes.ClassDefinition.row] looks up THAC0, `attack_bonus`, [`SavingThrows`][osrlib.core.classes.SavingThrows] (`saves`), [`HitDice`][osrlib.core.classes.HitDice] (`count`, `die`, post-name-level `bonus`, and `con_applies`), and `spell_slots` (`spell_slots[i]` slots for spell level `i + 1`) dynamically for the character's current level. Each row's `attack_bonus` is 19 minus its `thac0`, and a row whose two values disagree raises `pydantic.ValidationError`.
 
+### Level-0 classes and the normal human
+
+A class whose `max_level` is `0`, with one progression row at level 0, is a level-0 class. Its characters are level 0 and no other level, and [`ClassDefinition.min_level`][osrlib.core.classes.ClassDefinition.min_level] is `0`. Every other class starts at level 1. A level-0 class needs no prime requisite, and its row at level 0 requires 0 XP. It can't cast spells, turn undead, or read scrolls, because the rules for those read the character's level from 1: `model_validate` refuses a level-0 class with a `divine_magic`, `arcane_magic`, `turn_undead`, or `scroll_use` ability, a spell slot, or thief skills, and so does loading a party document or a save that contains one. The built-in level-0 class is `normal_human`, compiled from the SRD's Normal Human page: a person with no adventuring class, such as a porter or a torchbearer, with a THAC0 of 20, the NH saving throws, and a d4 for hit points. [`create_character`][osrlib.core.character.create_character] and [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer] build a normal human at level 0, and an adventure names one for hire with a [`RetainerCandidate`][osrlib.crawl.adventure.RetainerCandidate] whose `level` is `0`.
+
+A normal human gains experience as any member does, and stays at level 0. The SRD says a normal human who gains XP "must choose an adventuring character class", so once they have any experience, [`ChooseClass`][osrlib.crawl.commands.ChooseClass] makes them a 1st-level member of a built-in class of their race. They keep their name, scores, alignment, gear, and experience, and gain hit points when the new class's roll beats their old maximum. Equipped gear the new class can't use goes to the pack. Without a session, [`validate_chosen_class`][osrlib.core.character.validate_chosen_class] and [`choose_class`][osrlib.core.character.choose_class] make the same check and change. [Normal humans: the level-0 class and the class choice](../adaptations.md#normal-humans-the-level-0-class-and-the-class-choice) lists osrlib's rulings.
+
+```python
+from osrlib.core.abilities import AbilityScore
+from osrlib.core.character import ADVANCEMENT_STREAM, Character, choose_class
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.data import load_classes
+
+classes = load_classes()
+print(classes.get("normal_human").min_level, classes.get("fighter").min_level)
+# 0 1
+
+porter = Character(
+    name="Odo",
+    class_id="normal_human",
+    race="human",
+    level=0,
+    xp=1500,
+    scores={ability: 12 for ability in AbilityScore},
+    alignment="neutral",
+    max_hp=3,
+    current_hp=3,
+)
+advancement = RngStreams(master_seed=4).get(ADVANCEMENT_STREAM)
+result = choose_class(porter, classes.get("fighter"), ruleset=Ruleset(), stream=advancement)
+print(porter.class_id, porter.level, porter.xp, porter.max_hp == 3 + result.hp_gained)
+# fighter 1 1500 True
+```
+
 ## Define a custom spell
 
 Construct a [`SpellTemplate`][osrlib.core.spells.SpellTemplate] with display strings (`duration` and `range`), structured specs ([`DurationSpec`][osrlib.core.spells.DurationSpec] and [`RangeSpec`][osrlib.core.spells.RangeSpec]), a `spell_list` slug matching `CasterProfile.spell_list`, and one or more [`SpellMode`][osrlib.core.spells.SpellMode] entries:

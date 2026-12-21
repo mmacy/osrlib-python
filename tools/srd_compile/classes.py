@@ -13,11 +13,18 @@ tables, and are hand-authored in `overrides/classes.json` rather than brittle pr
 parsing, so the parser emits no tiers for them.
 
 Level titles come from the Advancement page's per-class lists.
+
+The normal human is compiled too, as the class of a character "of level 0" with "no character class", in the words
+of the Retainers page. Its page is a monster's stat block, so `_compile_normal_human` reads it apart from the seven
+class pages: the hit die from its `½` Hit Dice, which the Game Statistics page rolls as 1d4, and its THAC0 and saving
+throws from the Combat Tables page's NH rows, checked against the stat block. The page states no armour, weapons,
+or languages, so `overrides/classes.json` sets those as osrlib's ruling.
 """
 
 import re
 from pathlib import Path
 
+from .combat_tables import _parse_matrix, _parse_save_bands
 from .pipetable import (
     parse_int,
     parse_range,
@@ -37,6 +44,9 @@ SOURCE_PAGES = (
     "Thief.md",
     "Advancement.md",
     "Ability_Scores.md",
+    "Normal_Human.md",
+    "Combat_Tables.md",
+    "Game_Statistics_%28Monsters%29.md",
 )
 
 _CLASS_PAGES = {
@@ -271,8 +281,71 @@ def _parse_may_not_lower(page: str) -> list[str]:
     return [_ABILITY_CODES[code] for code in re.findall(r"may not lower ([A-Z]{3})", page)]
 
 
+_SAVE_CODES = {"D": "death", "W": "wands", "P": "paralysis", "B": "breath", "S": "spells"}
+
+
+def _compile_normal_human(srd_dir: Path) -> dict[str, object]:
+    """Compile the Normal Human page into a class whose one level is level 0.
+
+    The Retainers page calls a normal human "a retainer of level 0 with no character class", so the class has no
+    requirements, no prime requisite, and no experience modifier, and its one progression row is level 0 at 0 XP.
+    The stat block's `½` Hit Dice is the Game Statistics page's "½ (roll 1d4)", which gives the hit die. THAC0 and
+    the saving throws come from the Combat Tables page's rows labelled NH, which the Combat Tables page tells normal
+    humans to use, and the parser checks that the stat block prints the same values. The armour, weapons, and
+    languages that the page doesn't state come from `overrides/classes.json`.
+    """
+    page = (srd_dir / "Normal_Human.md").read_text(encoding="utf-8")
+    combat_page = (srd_dir / "Combat_Tables.md").read_text(encoding="utf-8")
+    statistics_page = (srd_dir / "Game_Statistics_%28Monsters%29.md").read_text(encoding="utf-8")
+    name = strip_links(page.splitlines()[0].lstrip("# ").strip())
+    block = {row[0]: row[1] for row in parse_tables(page)[0] if len(row) >= 2 and row[0]}
+    if "without a character class" not in strip_links(page):
+        raise ValueError("the Normal Human page no longer describes humans without a character class")
+    if not block["Hit Dice"].startswith("½"):
+        raise ValueError(f"unexpected normal human Hit Dice {block['Hit Dice']!r}")
+    fractional = re.search(r"as ½ \(roll 1d(\d+)\)", statistics_page)
+    if fractional is None:
+        raise ValueError("the Game Statistics page no longer says how to roll ½ HD")
+    hit_die = int(fractional[1])
+    matrix_row = next(row for row in _parse_matrix(combat_page) if row["hd_label"] == "NH")
+    save_band = next(band for band in _parse_save_bands(combat_page) if band["label"] == "NH")
+    printed_thac0 = re.fullmatch(r"(\d+) \[([+-]?\d+)\]", block["THAC0"])
+    if printed_thac0 is None:
+        raise ValueError(f"unparseable normal human THAC0 {block['THAC0']!r}")
+    if (int(printed_thac0[1]), int(printed_thac0[2])) != (matrix_row["thac0"], matrix_row["attack_bonus"]):
+        raise ValueError(f"the stat block's THAC0 {block['THAC0']!r} disagrees with the attack matrix's NH row")
+    printed_saves = dict(re.findall(r"([DWPBS])(\d+)", block["Saving Throws"].split("(")[0]))
+    if {_SAVE_CODES[code]: int(value) for code, value in printed_saves.items()} != save_band["saves"]:
+        raise ValueError(f"the stat block's saves {block['Saving Throws']!r} disagree with the NH save row")
+    return {
+        "id": "normal_human",
+        "name": name,
+        "race": "human",
+        "requirements": {},
+        "prime_requisites": [],
+        "xp_tiers": [],
+        "hit_die": hit_die,
+        "max_level": 0,
+        "may_not_lower": [],
+        "abilities": [],
+        "thief_skills": [],
+        "level_titles": [],
+        "progression": [
+            {
+                "level": 0,
+                "xp": 0,
+                "hit_dice": {"count": 1, "die": hit_die, "bonus": 0},
+                "thac0": matrix_row["thac0"],
+                "attack_bonus": matrix_row["attack_bonus"],
+                "saves": save_band["saves"],
+                "spell_slots": [],
+            }
+        ],
+    }
+
+
 def compile_classes(srd_dir: Path, prime_requisite_rows: list[dict[str, int]]) -> dict[str, object]:
-    """Compile the seven class pages into the `classes.json` structure (sans `_meta`).
+    """Compile the seven class pages and the Normal Human page into the `classes.json` structure (sans `_meta`).
 
     Args:
         srd_dir: The directory holding the scraped SRD markdown.
@@ -326,4 +399,6 @@ def compile_classes(srd_dir: Path, prime_requisite_rows: list[dict[str, int]]) -
                 "progression": _parse_progression(page, name),
             }
         )
+    classes.append(_compile_normal_human(srd_dir))
+    classes.sort(key=lambda entry: str(entry["id"]))
     return {"classes": classes}

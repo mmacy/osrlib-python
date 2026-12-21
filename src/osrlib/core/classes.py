@@ -120,6 +120,11 @@ __all__ = [
 
 _CASTING_TAGS = ("arcane_magic", "divine_magic")
 
+_LEVELLED_TAGS = ("arcane_magic", "divine_magic", "scroll_use", "turn_undead")
+"""The class abilities whose rules read the character's level: spellcasting and turning undead by the caster's
+level, and a thief's scroll reading from a minimum level. A level-0 class can't have them, because no rule of these
+abilities has a row for level 0."""
+
 # The pattern of `SpellTemplate.spell_list`, which a class's spell list has to match for the class to cast a spell.
 _SPELL_LIST_PATTERN = re.compile(r"[a-z][a-z0-9_]*")
 
@@ -162,11 +167,15 @@ class HitDice(_Model):
     model_config = ConfigDict(frozen=True)
 
     count: int = Field(ge=1)
-    """The number of hit dice the class has at this level. At least 1."""
+    """The number of hit dice the class has at this level. At least 1.
+
+    The normal human's level-0 row has a `count` of 1 and a `die` of 4: the SRD prints a normal human's Hit Dice as
+    ½, which it rolls as 1d4.
+    """
 
     die: int
-    """The number of sides on each die, which is the class's hit die: 4 for the magic-user and thief, 6 for the cleric,
-    elf, and halfling, and 8 for the dwarf and fighter.
+    """The number of sides on each die, which is the class's hit die: 4 for the magic-user, the thief, and the normal
+    human, 6 for the cleric, elf, and halfling, and 8 for the dwarf and fighter.
     """
 
     bonus: int = Field(default=0, ge=0)
@@ -225,11 +234,13 @@ class ProgressionRow(_Model):
 
     model_config = ConfigDict(frozen=True)
 
-    level: int = Field(ge=1)
-    """The level this row describes, from 1."""
+    level: int = Field(ge=0)
+    """The level this row describes, from 1, or 0 for the one row of a class whose characters are level 0, like the
+    normal human."""
 
     xp: int = Field(ge=0)
-    """The total experience points a character needs to reach this level. It's 0 at level 1, and rises each level."""
+    """The total experience points a character needs to reach this level. It's 0 at a class's lowest level, and rises
+    each level."""
 
     hit_dice: HitDice
     """The class's hit dice at this level. See [`HitDice`][osrlib.core.classes.HitDice]."""
@@ -539,6 +550,17 @@ class ClassDefinition(_Model):
     [`caster_profile`][osrlib.core.spells.caster_profile] always finds the list a casting class uses.
     Another is that a class has at most one of those two abilities, because a character casts from one
     spell list.
+
+    The normal human, `"normal_human"`, is a class of its own kind: its one level is level 0, which
+    [`min_level`][osrlib.core.classes.ClassDefinition.min_level] and `max_level` both give. It's the class of a
+    person with no adventuring class, such as a porter or a torchbearer hired as a retainer, and it's compiled from
+    the SRD's Normal Human page. A normal human gains experience and no levels, and takes an adventuring class with
+    [`choose_class`][osrlib.core.character.choose_class] once they have experience. To list the classes a player can
+    start a character in, keep the definitions whose `min_level` is 1. A class you write can have a level-0 row
+    only in the same way: a `max_level` of 0 and one progression row, for level 0. Such a class can't cast spells,
+    turn undead, or read scrolls, because the rules for those read the character's level from 1, so
+    `model_validate` refuses one with a `divine_magic`, `arcane_magic`, `turn_undead`, or `scroll_use` ability, a
+    spell slot, or thief skills.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -564,6 +586,7 @@ class ClassDefinition(_Model):
 
     prime_requisites: tuple[AbilityScore, ...]
     """The abilities the class depends on most. There's one for most classes, and two for the elf and the halfling.
+    The normal human has none, and only a class whose one level is level 0 may have none.
 
     The ability-score adjustment at creation can raise only these, and can't lower them. The experience modifier in
     `xp_tiers` usually depends on them.
@@ -577,9 +600,9 @@ class ClassDefinition(_Model):
     hit_die: int
     """The number of sides on the class's hit die. It's 4, 6, or 8 for the built-in classes."""
 
-    max_level: int = Field(ge=1)
+    max_level: int = Field(ge=0)
     """The highest level a character of this class can reach. It's 14 for the human classes, 12 for the dwarf, 10 for
-    the elf, and 8 for the halfling.
+    the elf, and 8 for the halfling. It's 0 for the normal human, whose one level is level 0.
     """
 
     armour: ArmourPolicy
@@ -613,14 +636,15 @@ class ClassDefinition(_Model):
 
     level_titles: tuple[str, ...] = ()
     """The title of a character at each level, starting with level 1, like `"Veteran"` for a first-level fighter.
+    Empty for the normal human, for whom the SRD prints no title.
 
     The SRD prints titles only up to name level, so this can be shorter than `progression`. Call
     [`level_title`][osrlib.core.classes.level_title] to read one, which returns `None` for a level past the end.
     """
 
     progression: tuple[ProgressionRow, ...]
-    """One progression row for each level from 1 to `max_level`, in order. Read one with
-    [`row`][osrlib.core.classes.ClassDefinition.row], which checks the level.
+    """One progression row for each level from 1 to `max_level`, in order, or the one row for level 0 of a class whose
+    `max_level` is 0. Read one with [`row`][osrlib.core.classes.ClassDefinition.row], which checks the level.
     """
 
     overrides_applied: tuple[str, ...] = ()
@@ -633,20 +657,27 @@ class ClassDefinition(_Model):
     def _progression_must_cover_levels(self) -> ClassDefinition:
         if self.hit_die not in ALLOWED_SIDES:
             raise ValueError(f"hit die size must be one of {sorted(ALLOWED_SIDES)}, got {self.hit_die}")
-        if not self.prime_requisites:
-            raise ValueError("a class must have at least one prime requisite")
+        first = self.min_level
+        if not self.prime_requisites and first != 0:
+            raise ValueError("a class must have at least one prime requisite, unless its one level is level 0")
         levels = [row.level for row in self.progression]
         # The length comes first, so a huge max_level is refused without building its range.
-        if len(levels) != self.max_level or levels != list(range(1, self.max_level + 1)):
-            raise ValueError(f"progression rows must cover levels 1-{self.max_level} in order")
+        if len(levels) != self.max_level - first + 1 or levels != list(range(first, self.max_level + 1)):
+            raise ValueError(f"progression rows must cover levels {first}-{self.max_level} in order")
         thresholds = [row.xp for row in self.progression]
         if thresholds != sorted(thresholds) or len(set(thresholds)) != len(thresholds):
             raise ValueError("progression XP thresholds must be strictly increasing")
         if self.progression[0].xp != 0:
-            raise ValueError("level 1 must require 0 XP")
+            raise ValueError(f"level {first} must require 0 XP")
         pcts = [tier.modifier_pct for tier in self.xp_tiers]
         if pcts != sorted(pcts, reverse=True):
             raise ValueError("XP tiers must be ordered best-first")
+        if first == 0:
+            levelled = [ability.tag for ability in self.abilities if ability.tag in _LEVELLED_TAGS]
+            if levelled:
+                raise ValueError(f"a level-0 class can't have an ability that reads the level, got {levelled}")
+            if any(any(row.spell_slots) for row in self.progression):
+                raise ValueError("a level-0 class can't have spell slots")
         if self.thief_skills:
             skill_levels = [row.level for row in self.thief_skills]
             if skill_levels != list(range(1, self.max_level + 1)):
@@ -664,6 +695,29 @@ class ClassDefinition(_Model):
                     )
         return self
 
+    @property
+    def min_level(self) -> int:
+        """The lowest level a character of this class can have: 1, or 0 for a class whose one level is level 0.
+
+        It's 1 for every adventuring class and 0 for the normal human, whose `max_level` is 0 as well. A character
+        of a class whose `min_level` is 0 gains experience and no levels, and takes an adventuring class with
+        [`choose_class`][osrlib.core.character.choose_class]. Read it to leave the normal human out of the classes a
+        player can start a character in, and to find the level a new character of the class has, which is what
+        [`create_character`][osrlib.core.character.create_character] gives them.
+
+        Examples:
+            ```python
+            from osrlib.data import load_classes
+
+            classes = load_classes()
+            print(classes.get("fighter").min_level, classes.get("normal_human").min_level)
+            # 1 0
+            print([definition.id for definition in classes.classes if definition.min_level == 1])
+            # ['cleric', 'dwarf', 'elf', 'fighter', 'halfling', 'magic_user', 'thief']
+            ```
+        """
+        return 0 if self.max_level == 0 else 1
+
     def row(self, level: int) -> ProgressionRow:
         """Return the class's progression row for `level`.
 
@@ -674,13 +728,14 @@ class ClassDefinition(_Model):
         it yourself to look at another level, like the experience a character needs for the next level.
 
         Args:
-            level: The level to read, from 1 to `max_level`.
+            level: The level to read, from [`min_level`][osrlib.core.classes.ClassDefinition.min_level] to
+                `max_level`: from 1 for an adventuring class, and 0 for the normal human.
 
         Returns:
             The progression row for that level.
 
         Raises:
-            ValueError: If `level` is below 1 or above `max_level`. The message includes the
+            ValueError: If `level` is below `min_level` or above `max_level`. The message includes the
                 class's level range.
 
         Examples:
@@ -693,9 +748,9 @@ class ClassDefinition(_Model):
             # 4000 19 3 12
             ```
         """
-        if not 1 <= level <= self.max_level:
-            raise ValueError(f"{self.id} levels are 1-{self.max_level}, got {level}")
-        return self.progression[level - 1]
+        if not self.min_level <= level <= self.max_level:
+            raise ValueError(f"{self.id} levels are {self.min_level}-{self.max_level}, got {level}")
+        return self.progression[level - self.min_level]
 
 
 class ClassCatalog(_Model):
@@ -740,7 +795,7 @@ class ClassCatalog(_Model):
             print(catalog.get("halfling").max_level)
             # 8
             print([definition.id for definition in catalog.classes])
-            # ['cleric', 'dwarf', 'elf', 'fighter', 'halfling', 'magic_user', 'thief']
+            # ['cleric', 'dwarf', 'elf', 'fighter', 'halfling', 'magic_user', 'normal_human', 'thief']
             ```
         """
         for definition in self.classes:
@@ -876,18 +931,20 @@ def level_title(definition: ClassDefinition, level: int) -> str | None:
     message you show when a character gains a level.
 
     The SRD prints titles only up to name level, the level at which a character may build a
-    stronghold. Past the last title, this returns `None`, so show the class name instead.
+    stronghold. Past the last title, this returns `None`, so show the class name instead. A normal
+    human at level 0 has no title either.
 
     Args:
         definition: The character's class.
-        level: The level to name, from 1 to the class's `max_level`.
+        level: The level to name, from the class's
+            [`min_level`][osrlib.core.classes.ClassDefinition.min_level] to its `max_level`.
 
     Returns:
-        The title, or `None` when the class's `level_titles` don't reach that level.
+        The title, or `None` when the class's `level_titles` don't reach that level, or the level is 0.
 
     Raises:
-        ValueError: If `level` is below 1 or above the class's `max_level`, because a character
-            of the class can't have that level.
+        ValueError: If `level` is below the class's `min_level` or above its `max_level`, because a
+            character of the class can't have that level.
 
     Examples:
         ```python
@@ -901,9 +958,11 @@ def level_title(definition: ClassDefinition, level: int) -> str | None:
         # None
         ```
     """
-    if not 1 <= level <= definition.max_level:
-        raise ValueError(f"{definition.id} levels run from 1 to {definition.max_level}, got {level}")
-    if level <= len(definition.level_titles):
+    if not definition.min_level <= level <= definition.max_level:
+        raise ValueError(
+            f"{definition.id} levels run from {definition.min_level} to {definition.max_level}, got {level}"
+        )
+    if 1 <= level <= len(definition.level_titles):
         return definition.level_titles[level - 1]
     return None
 
@@ -1299,7 +1358,8 @@ class DrainResult(_Model):
     new_level: int = Field(ge=0)
     """The character's level after the drain, or 0 when the drain killed them.
 
-    A character killed by a drain still has a `level` of 1, because the model doesn't allow 0.
+    A character killed by a drain keeps the lowest `level` of their class: 1, because the model allows 0 only for the
+    normal human, whose `level` stays 0.
     """
 
     hp_rolls: tuple[int, ...] = ()
@@ -1362,10 +1422,12 @@ def drain_levels(
     the character's `nonregen_damage` is more than the new maximum, it drops to that maximum. Losing
     the last level kills the character, as the SRD rules for a character drained of all levels.
     The result's `slain` is then True, its `new_level` is 0, and its events include the death. The
-    character's `level` stays at 1, because the model doesn't allow a level below 1, and their
-    experience becomes 0. A character who survives forgets memorized spells that no longer fit the
-    lower level's spell slots, the most recently memorized first. The function looks up the level of
-    each memorized spell in `spell_catalog`.
+    character's `level` stays at their class's lowest level, 1, because the model allows a level
+    below that only for the normal human, and their experience becomes 0. A normal human, at level 0,
+    has no level to lose, so any drain kills them and leaves their `level` at 0. A character who
+    survives forgets memorized spells that no longer fit the lower level's spell slots, the most
+    recently memorized first. The function looks up the level of each memorized spell in
+    `spell_catalog`.
 
     Experience points change once, after every level is taken. Under `"halfway"`, the character is
     left with the point halfway between the threshold of the level they had and the threshold of
@@ -1459,7 +1521,7 @@ def drain_levels(
     hp_lost = 0
     slain = False
     for _ in range(levels):
-        if character.level <= 1:
+        if character.level <= definition.min_level:
             slain = True
             break
         old_dice = definition.row(character.level).hit_dice
@@ -1480,8 +1542,8 @@ def drain_levels(
     events: list[Event] = []
     if slain:
         # The level that killed them counts as lost, so a level-1 victim loses 1 and a spectre
-        # draining a level-2 fighter reports 2. The stored level stays at 1 because the model
-        # doesn't allow a lower one. The character is dead, not level 0.
+        # draining a level-2 fighter reports 2. The stored level stays at the class's lowest
+        # because the model doesn't allow a lower one. The character is dead, not a level lower.
         levels_lost = former_level - character.level + 1
         character.xp = 0
         events.append(
@@ -1558,7 +1620,9 @@ def apply_xp(
     `clamped` is True when an award was cut.
 
     At the class's maximum level, the character gains no more levels, but the whole award still
-    adds to `xp`.
+    adds to `xp`. That includes a normal human, whose class's one level is 0: they keep the whole
+    award, as experience toward the adventuring class they choose with
+    [`choose_class`][osrlib.core.character.choose_class].
 
     Args:
         character: The character receiving the award. Changed in place: experience points, and on

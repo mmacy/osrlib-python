@@ -6,11 +6,14 @@
       "Ability_Scores.md",
       "Advancement.md",
       "Cleric.md",
+      "Combat_Tables.md",
       "Dwarf.md",
       "Elf.md",
       "Fighter.md",
+      "Game_Statistics_%28Monsters%29.md",
       "Halfling.md",
       "Magic-User.md",
+      "Normal_Human.md",
       "Thief.md"
     ]
   },
@@ -2296,6 +2299,60 @@
           "modifier_pct": -20
         }
       ]
+    },
+    {
+      "abilities": [],
+      "armour": {
+        "kind": "any",
+        "shields_allowed": true
+      },
+      "hit_die": 4,
+      "id": "normal_human",
+      "languages": [
+        "common"
+      ],
+      "level_titles": [],
+      "max_level": 0,
+      "may_not_lower": [],
+      "name": "Normal Human",
+      "overrides_applied": [
+        "armour",
+        "languages",
+        "progression.0.hit_dice.con_applies",
+        "weapons"
+      ],
+      "prime_requisites": [],
+      "progression": [
+        {
+          "attack_bonus": -1,
+          "hit_dice": {
+            "bonus": 0,
+            "con_applies": true,
+            "count": 1,
+            "die": 4
+          },
+          "level": 0,
+          "saves": {
+            "breath": 17,
+            "death": 14,
+            "paralysis": 16,
+            "spells": 18,
+            "wands": 15
+          },
+          "spell_slots": [],
+          "thac0": 20,
+          "xp": 0
+        }
+      ],
+      "race": "human",
+      "requirements": {},
+      "thief_skills": [],
+      "weapons": {
+        "kind": "any",
+        "manual_notes": [],
+        "weapon_ids": []
+      },
+      "xp_tiers": []
     },
     {
       "abilities": [

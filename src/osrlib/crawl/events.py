@@ -128,6 +128,7 @@ __all__ = [
     "CRAWL_EVENT_CLASSES",
     "CarryingTreasureSetEvent",
     "CharacterLeveledUpEvent",
+    "ClassChosenEvent",
     "CoinsExchangedEvent",
     "CombatantLeftEvent",
     "CombatantMovedEvent",
@@ -4438,6 +4439,51 @@ class CommandHeldEvent(Event):
     """The id of the adventure's character the held command names."""
 
 
+class ClassChosenEvent(Event):
+    """A normal human took an adventuring class, and is now level 1 in it.
+
+    Emitted by [`ChooseClass`][osrlib.crawl.commands.ChooseClass]. The member's sheet in the views has the new
+    class, level, experience, and hit points. The event says what changed, so a client can tell the player: the
+    class taken, the experience kept, the hit points gained, and the items the new class can't use, which went into
+    the member's pack.
+
+    For a companion the referee controls, the event has referee visibility, because it states their sheet. The
+    players see the change in the companion's [`CompanionView`][osrlib.crawl.views.CompanionView] instead.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.member.class_chosen"})
+    """The only message code this event uses."""
+
+    event_type: Literal["class_chosen"] = "class_chosen"
+    """The event type, `class_chosen`, which identifies this class in serialized form."""
+    code: str = "session.member.class_chosen"
+    """The message code, always `session.member.class_chosen`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the new class goes on the member's sheet."""
+    character_id: str
+    """The member who took the class."""
+    class_id: str
+    """The class they took, like `"fighter"`."""
+    previous_class_id: str
+    """The class they had before, `"normal_human"`."""
+    level: int
+    """The level they have in the new class, which is 1."""
+    xp_before: int
+    """Their experience points before the choice."""
+    xp_after: int
+    """The experience points they keep: `xp_before`, or one point short of the class's second level when
+    `xp_before` reaches it."""
+    hp_rolled: int
+    """The hit points the class's first-level hit die gave, with the CON modifier, and at least 1."""
+    hp_gained: int
+    """The hit points added to both their maximum and their current hit points: how far `hp_rolled` beats their
+    maximum before the choice, or 0."""
+    unequipped_item_ids: tuple[str, ...] = ()
+    """The items they stopped wearing or wielding because the class can't use them, which are now in their pack.
+    Each is a mundane item's catalog id or a magic item's instance id, the id an
+    [`EquipItem`][osrlib.crawl.commands.EquipItem] takes."""
+
+
 class WagePaidEvent(Event):
     """A day's wage came due for a retainer, and the party's purses paid what they could.
 
@@ -5513,6 +5559,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     TreasureShareDueEvent,
     RetainerPaidEvent,
     RetainersSettledEvent,
+    ClassChosenEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

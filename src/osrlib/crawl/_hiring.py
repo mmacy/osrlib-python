@@ -35,6 +35,17 @@ _WAGE_CP_PER_LEVEL = 100
 rate, "a fee of 1gp per day", for a 1st-level retainer. Scaling it by level is osrlib's ruling, from the SRD's "More
 experienced retainers will want a higher rate of pay"."""
 
+_NORMAL_HUMAN_WAGE_CP = 50
+"""The daily fee a normal human asks, in copper pieces: 5 sp, half the 1st-level rate. The SRD says "those employed
+for unskilled tasks will have lower demands", and a normal human is level 0, so the level-scaled rate would ask
+nothing. The number is osrlib's ruling. The generous mark for the fee is twice this, 1 gp a day."""
+
+
+def _asking_wage_cp(level: int) -> int:
+    """The daily fee an applicant of `level` asks by default: 1 gp for each level, or 5 sp for a normal human."""
+    return _WAGE_CP_PER_LEVEL * level if level else _NORMAL_HUMAN_WAGE_CP
+
+
 _TREASURE_SHARE_PCT = 50
 """The share of treasure an applicant asks: the "half share of treasure" of the SRD's standard rate."""
 
@@ -136,7 +147,9 @@ def _level_cap(session) -> int:
     """The highest level a rolled applicant can have: the highest level among the living player characters.
 
     A character hires only an applicant of their own level or lower, so the cap keeps every rolled applicant within
-    reach of somebody. With no living player character, nobody can hire, and the cap is 1.
+    reach of somebody. With no living player character, nobody can hire, and the cap is 1. The cap is 1 too when
+    every living player character is a normal human at level 0: an applicant the session rolls has a class, so
+    level 1 is their lowest, and such a party can hire only a normal human the adventure names.
     """
     party = session.party
     levels = [
@@ -144,7 +157,7 @@ def _level_cap(session) -> int:
         for member in party.members
         if party.kind_of(member.id) is MemberKind.PLAYER_CHARACTER and not has_condition(member, Condition.DEAD)
     ]
-    return max(levels, default=1)
+    return max(1, max(levels, default=1))
 
 
 def _free_name(taken: set[str], fallback: str, stream: RngStream) -> str:
@@ -200,7 +213,7 @@ def _candidate_applicant(session, candidate, stream: RngStream) -> Applicant:
                 continue
             if not validate_equip(definition, instance, character.inventory):
                 equip(character.inventory, definition, instance)
-    wage = _WAGE_CP_PER_LEVEL * candidate.level if candidate.wage_cp_per_day is None else candidate.wage_cp_per_day
+    wage = _asking_wage_cp(candidate.level) if candidate.wage_cp_per_day is None else candidate.wage_cp_per_day
     share = _TREASURE_SHARE_PCT if candidate.treasure_share_pct is None else candidate.treasure_share_pct
     return Applicant(
         id=_next_applicant_id(session),
@@ -225,7 +238,7 @@ def _rolled_applicant(session, cap: int, taken: set[str], stream: RngStream) -> 
     return Applicant(
         id=applicant_id,
         character=character,
-        wage_cp_per_day=_WAGE_CP_PER_LEVEL * level,
+        wage_cp_per_day=_asking_wage_cp(level),
         treasure_share_pct=_TREASURE_SHARE_PCT,
     )
 
