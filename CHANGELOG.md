@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.35.0] - 2026-12-21
+
+### Changed
+
+- osrlib's source distribution is now a POSIX pax tar archive, the format PyPI requires for new uploads, and building it from source needs `uv_build` 0.14 ([#874](https://github.com/mmacy/osrlib-python/pull/874)).
+
 ### Fixed
 
 - In a tactical battle, [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] refuses a frightened member's spell, scroll, weapon, or fighting withdrawal with `battle.declaration.member_afraid`, as an abstract battle does. A member who becomes afraid or starts deserting after declaring a spell now drops it, with a [`DeclarationDroppedEvent`][osrlib.crawl.events.DeclarationDroppedEvent], and can run on their turn instead of being stuck, and the spell stays memorized ([#870](https://github.com/mmacy/osrlib-python/pull/870)).
@@ -1395,7 +1401,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.34.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.35.0...HEAD
+[2.35.0]: https://github.com/mmacy/osrlib-python/compare/v2.34.0...v2.35.0
 [2.34.0]: https://github.com/mmacy/osrlib-python/compare/v2.33.0...v2.34.0
 [2.33.0]: https://github.com/mmacy/osrlib-python/compare/v2.32.0...v2.33.0
 [2.32.0]: https://github.com/mmacy/osrlib-python/compare/v2.31.0...v2.32.0
