@@ -327,7 +327,8 @@ class RetainerRecord(_Model):
     unsettled: bool = False
     """Whether the retainer came back from an adventure and the party hasn't settled with them yet.
 
-    The session sets it for each living retainer who isn't deserting when the party travels back to town with
+    The session sets it for each retainer who is neither dead, turned to stone, nor deserting when the party travels
+    back to town with
     [`TravelToTown`][osrlib.crawl.commands.TravelToTown], and
     [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] clears it once it has paid what it can and rolled
     the retainer's loyalty check for the adventure. For a retainer who has since died, been turned to stone, or

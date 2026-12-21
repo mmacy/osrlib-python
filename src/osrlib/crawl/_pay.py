@@ -11,7 +11,8 @@ has the retainer check loyalty "After an adventure". This module holds what the 
 osrlib doesn't model a retainer's own money: everything on a retainer's sheet is the party's, so pay leaves the
 party. Every payment comes from the employer's purse first, then from the other purses in marching order, the dead
 and the retainers included, and each purse pays in copper pieces down to its last coin, smallest coins first, taking
-its change as the fewest coins.
+its change as the fewest coins. A companion the referee controls never pays, because the players don't see their
+purse.
 
 The player view imports the checks, and the session module imports the view, so this module imports nothing from
 the session module at its top: what needs the session's helpers imports them when it runs.
@@ -22,6 +23,7 @@ from osrlib.core.effects import Condition, has_condition
 from osrlib.core.events import Event
 from osrlib.core.retainers import LOYALTY_STREAM, adjust_loyalty, check_loyalty
 from osrlib.core.validation import Rejection
+from osrlib.crawl._stated_hit_points import _creatures_with_stated_hit_points, _referee_companion_ids
 from osrlib.crawl.commands import DismissRetainer, PromoteRetainer, SettleRetainers
 from osrlib.crawl.events import (
     ControlChangedEvent,
@@ -77,15 +79,28 @@ def _id(member: Character) -> str:
 # ---------------------------------------------------------------------------- paying
 
 
-def _party_coin_cp(party: Party) -> int:
-    """The value of every coin in the party's purses, in copper pieces: what a payment can draw on."""
-    return sum(member.inventory.purse.value_cp for member in party.members)
+def _paying_members(session) -> list[Character]:
+    """The members whose purses pay a retainer, in marching order: everyone but a companion the referee controls.
+
+    The players don't see such a companion's purse, so the party doesn't spend from it, as a temple fee doesn't.
+    """
+    hidden = _referee_companion_ids(session)
+    return [member for member in session.party.members if member.id not in hidden]
 
 
-def _payers(party: Party, employer_id: str) -> list[Character]:
-    """The purses a retainer's pay comes from, in the order they're charged: the employer's, then everyone else's."""
-    employer = [member for member in party.members if member.id == employer_id]
-    return [*employer, *(member for member in party.members if member.id != employer_id)]
+def _party_coin_cp(session) -> int:
+    """The value of every coin in the paying purses, in copper pieces: what a payment can draw on."""
+    return sum(member.inventory.purse.value_cp for member in _paying_members(session))
+
+
+def _payers(session, employer_id: str) -> list[Character]:
+    """The purses a retainer's pay comes from, in the order they're charged: the employer's, then the others'.
+
+    The others are the paying members in marching order, so a companion the referee controls pays nothing.
+    """
+    paying = _paying_members(session)
+    employer = [member for member in paying if member.id == employer_id]
+    return [*employer, *(member for member in paying if member.id != employer_id)]
 
 
 def _pay(session, employer_id: str, amount_cp: int) -> list[tuple[Character, int]]:
@@ -105,7 +120,7 @@ def _pay(session, employer_id: str, amount_cp: int) -> list[tuple[Character, int
 
     payments: list[tuple[Character, int]] = []
     outstanding = amount_cp
-    for payer in _payers(session.party, employer_id):
+    for payer in _payers(session, employer_id):
         if outstanding <= 0:
             break
         purse = payer.inventory.purse
@@ -128,7 +143,7 @@ def _earns_wage(member: Character, record: RetainerRecord) -> bool:
 
 
 def _pay_wages(session) -> list[Event]:
-    """Pay each living retainer's wage for the day that has just begun, and return one event for each.
+    """Pay each retainer in service their wage for the day that has just begun, and return one event for each.
 
     The session calls this once for each day boundary the clock crosses, after the day's food and water. A party with no
     retainers gets no event and no change. A dead retainer earns no wage, and neither does one turned to stone, nor one
@@ -182,12 +197,13 @@ def _treasure_gain_cp(session) -> int:
 
 
 def _shares_come_due(session, gain_cp: int) -> list[Event]:
-    """Mark every living retainer unsettled, and add each one's share of `gain_cp` to what they're owed.
+    """Mark every retainer in service unsettled, and add each one's share of `gain_cp` to what they're owed.
 
     `TravelToTown` calls this once per return, after the experience award, with the gain `_treasure_gain_cp` read
     before the award, so the share is the same under both award timings. The treasure divides into shares: 100 for
-    each living player character and each living retainer's `treasure_share_pct`. A companion holds no share, and a
-    retainer who is deserting has left the employer's service, so they hold none and aren't marked. A retainer's
+    each living player character and each retainer in service's `treasure_share_pct`. A companion holds no share, and
+    a retainer out of service, turned to stone or deserting, earns none, as they earn no wage, so they hold none,
+    count for none, and aren't marked. A retainer's
     share is `gain_cp * treasure_share_pct // total_shares`, rounded down to the copper piece. A share of nothing
     still marks the retainer unsettled, because the loyalty check after the adventure comes whatever it brought
     home. A party with no retainers gets no event and no change.
@@ -204,7 +220,7 @@ def _shares_come_due(session, gain_cp: int) -> list[Event]:
             total += _FULL_SHARES
             continue
         record = party.retainer_record(_id(member))
-        if record is None or record.deserting:
+        if record is None or not _in_service(member, record):
             continue
         holders.append((member, record))
         total += record.treasure_share_pct
@@ -315,7 +331,7 @@ def _settle_rejections(session, command: SettleRetainers) -> list[Rejection]:
             return [Rejection(code="town.retainers.duplicate_bonus", params={"character": bonus.member_id})]
         named.add(bonus.member_id)
     bonus_total = sum(bonus.bonus_cp for bonus in command.bonuses)
-    funds = _party_coin_cp(party)
+    funds = _party_coin_cp(session)
     if bonus_total and funds < owed_total + bonus_total:
         return [
             Rejection(
@@ -597,17 +613,25 @@ def _town_settle_rejections(session) -> tuple[Rejection, ...]:
 
 
 def _town_dismiss_rejections(session) -> dict[str, tuple[Rejection, ...]]:
-    """The view's `town_dismiss_rejections`: what a `DismissRetainer` of each member would get now."""
+    """The view's `town_dismiss_rejections`: what a `DismissRetainer` of each member would get now.
+
+    A companion the referee controls has no entry, as in every map of what a member could do.
+    """
     if session.mode not in DismissRetainer.allowed_modes:
         return {}
-    return {_id(member): tuple(_dismiss_rejections(session, _id(member))) for member in session.party.members}
+    members = _creatures_with_stated_hit_points(session)
+    return {_id(member): tuple(_dismiss_rejections(session, _id(member))) for member in members}
 
 
 def _promote_rejections_by_member(session) -> dict[str, tuple[Rejection, ...]]:
-    """The view's `promote_rejections`: what a `PromoteRetainer` of each member would get now."""
+    """The view's `promote_rejections`: what a `PromoteRetainer` of each member would get now.
+
+    A companion the referee controls has no entry, as in every map of what a member could do.
+    """
     if session.mode not in PromoteRetainer.allowed_modes:
         return {}
-    return {_id(member): tuple(_promote_rejections(session, _id(member))) for member in session.party.members}
+    members = _creatures_with_stated_hit_points(session)
+    return {_id(member): tuple(_promote_rejections(session, _id(member))) for member in members}
 
 
 def _town_enter_dungeon_rejections(session) -> tuple[Rejection, ...]:

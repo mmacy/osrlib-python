@@ -3124,15 +3124,16 @@ class PlayerView(_Model):
     Outside the `"town"` mode the tuple is empty, because the session refuses every `SettleRetainers` there with
     `session.command.wrong_mode`. A `PlayerView` that osrlib 2.33.0 or before built validates with it empty."""
     town_settle_funds_cp: int = 0
-    """The coin in all of the party's purses, the dead and the retainers included, in copper pieces: what a
+    """The coin in the party's purses, the dead and the retainers included, in copper pieces: what a
     [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] or a
     [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer] can pay with. A settlement's bonuses are refused
     when this is less than the bonuses plus what the retainers in service are owed. Gems and jewellery don't count, so
-    sell them first. The session fills it in every mode."""
+    sell them first, and neither does the purse of a companion the referee controls, which never pays. The session
+    fills it in every mode."""
     town_dismiss_rejections: dict[str, tuple[Rejection, ...]] = {}
     """Why the session would refuse a [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer] of each party
     member now, keyed by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. An empty tuple means the session
-    accepts it. The codes you'll meet:
+    accepts it. A companion the referee controls has no entry. The codes you'll meet:
 
     - `town.retainers.not_retainer`: the member is a player character or a companion.
     - `town.retainers.retainer_dead`: the retainer is dead.
@@ -3147,7 +3148,8 @@ class PlayerView(_Model):
     promote_rejections: dict[str, tuple[Rejection, ...]] = {}
     """Why the session would refuse a [`PromoteRetainer`][osrlib.crawl.commands.PromoteRetainer] of each party
     member now, keyed by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. An empty tuple means the session
-    accepts it, and the member's player can take the retainer over. The codes you'll meet:
+    accepts it, and the member's player can take the retainer over. A companion the referee controls has no entry.
+    The codes you'll meet:
 
     - `party.promote.not_retainer`: the member is a player character or a companion.
     - `party.promote.employer_living`: the retainer's employer isn't dead.
@@ -4139,7 +4141,7 @@ def build_player_view(session) -> PlayerView:
         town_retainer_search_fee_gp=_search_fee_gp(session),
         town_hiring_ill_will=session.hiring.ill_will,
         town_settle_rejections=_pay._town_settle_rejections(session),
-        town_settle_funds_cp=_pay._party_coin_cp(session.party),
+        town_settle_funds_cp=_pay._party_coin_cp(session),
         town_dismiss_rejections=_pay._town_dismiss_rejections(session),
         promote_rejections=_pay._promote_rejections_by_member(session),
         town_enter_dungeon_rejections=_pay._town_enter_dungeon_rejections(session),

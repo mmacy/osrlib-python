@@ -2804,7 +2804,8 @@ class GameSession:
 
         The treasure gain adds back
         [`adventure_wages_cp`][osrlib.crawl.session.GameSession.adventure_wages_cp], the retainers' wages paid
-        during the adventure, so wages don't make the award smaller.
+        during the adventure, so wages don't make the award smaller. With no snapshot there was no adventure, and
+        the award pays nothing for treasure, whatever the wage total holds.
 
         Whatever happens, the method clears
         [`defeated_monsters`][osrlib.crawl.session.GameSession.defeated_monsters] and resets
@@ -2823,9 +2824,12 @@ class GameSession:
         events: list[Event] = []
         monster_xp = sum(record.xp for record in self.defeated_monsters)
         current = self.party_valuation_cp()
-        baseline = self.treasure_snapshot_cp if self.treasure_snapshot_cp is not None else current
         # The wages paid during the adventure left the party as pay, not as treasure lost, so they count as found.
-        treasure_xp = max(0, (current - baseline + self.adventure_wages_cp) // 100)
+        # With no snapshot there's no adventure to count them against, and the award pays no treasure.
+        if self.treasure_snapshot_cp is None:
+            treasure_xp = 0
+        else:
+            treasure_xp = max(0, (current - self.treasure_snapshot_cp + self.adventure_wages_cp) // 100)
         self.defeated_monsters = []
         self.treasure_snapshot_cp = None
         self.adventure_wages_cp = 0
@@ -3695,11 +3699,7 @@ def _remove_one_member(
     member_id = _member_id(member)
     events: list[Event] = []
     if recipient is not None and reason in _KEEPS_OWN_GEAR:
-        handed = _hand_over_treasure(session, member, recipient)
-        events.extend(handed)
-        if not handed:
-            # Nothing changed hands, so the event names no recipient.
-            recipient = None
+        events.extend(_hand_over_treasure(session, member, recipient))
     elif recipient is not None:
         events.extend(_hand_over_everything(session, member, recipient))
         from osrlib.crawl._magic_items import _carry_sword_flames

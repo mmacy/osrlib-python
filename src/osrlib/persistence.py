@@ -834,7 +834,8 @@ class _SavePayload(_Model):
     """The party's valuation when it left town, in copper pieces, or null in town."""
     adventure_wages_cp: int = Field(default=0, ge=0)
     """The retainers' wages paid since the party left town, in copper pieces. A save leaves it out while it's 0, as
-    every save that osrlib 2.33.0 or earlier wrote does."""
+    every save that osrlib 2.33.0 or earlier wrote does, and a save with it above 0 and no `treasure_snapshot_cp`
+    doesn't load."""
     exploration: ExplorationCounters
     """The exploration counters, as the referee view reads them."""
     encounter: EncounterState | None = None
@@ -1121,6 +1122,9 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         for applicant in session.hiring.applicants:
             _take_catalog_item_names(session.effective_equipment, applicant.character)
         session.treasure_snapshot_cp = saved.treasure_snapshot_cp
+        if saved.adventure_wages_cp and saved.treasure_snapshot_cp is None:
+            # The session counts wages only while a snapshot stands, so the pair can't come from a game.
+            raise ContentValidationError("save adventure_wages_cp is above 0 with no treasure_snapshot_cp")
         session.adventure_wages_cp = saved.adventure_wages_cp
         exploration = saved.exploration
         session.odometer_thirds = exploration.odometer_thirds

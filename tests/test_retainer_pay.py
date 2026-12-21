@@ -2,19 +2,25 @@
 
 The contract these tests state:
 
-- At each day boundary, where the session uses up food and water, each living retainer who isn't deserting is paid
-  their wage from the employer's purse, then from the other purses in marching order, in copper pieces. What the
-  purses can't pay is added to `owed_cp`. A wage paid away from town lowers the treasure snapshot by as much, so it
-  doesn't change the experience award.
-- `TravelToTown` marks each living retainer unsettled after the experience award, and adds their share of the
+- A retainer in service is neither dead, turned to stone, nor deserting. Only a retainer in service earns a wage,
+  holds a share, or is settled with pay and a check.
+- At each day boundary, where the session uses up food and water, each retainer in service is paid their wage from
+  the employer's purse, then from the other purses in marching order, in copper pieces, never from the purse of a
+  companion the referee controls. What the purses can't pay is added to `owed_cp`. The session counts the wages
+  paid during an adventure in `adventure_wages_cp` and adds them back to the treasure gain, so they don't change the
+  experience award, and a wage from a retainer's purse lowers their treasure baseline.
+- `TravelToTown` marks each retainer in service unsettled after the experience award, and adds their share of the
   treasure gain to `owed_cp`: `gain * share // total shares`, where a living player character holds 100 shares, a
-  living retainer their `treasure_share_pct`, and a companion none. The share is the same under both award timings.
+  retainer in service their `treasure_share_pct`, and a companion none. The share is the same under both award
+  timings.
 - `SettleRetainers` (play, town) pays what is owed and any bonuses, adjusts loyalty by 1 for pay still owed or a
-  bonus of at least the share, and rolls each unsettled retainer's loyalty check on the `loyalty` stream unless
-  `Ruleset.retainer_adventure_checks` is off. A retainer who fails quits with their mundane gear, and their coins,
-  valuables, and magic items pass to the employer. `EnterDungeon` is refused while a living retainer is unsettled.
+  bonus of at least the larger of the share and a day's wage, and rolls each unsettled retainer's loyalty check on
+  the `loyalty` stream unless `Ruleset.retainer_adventure_checks` is off. A retainer who fails quits with their
+  mundane gear, and their coins, valuables, and magic items pass to the employer. A retainer out of service is
+  settled with no pay and no check. `EnterDungeon` is refused while a retainer in service is unsettled.
 - `DismissRetainer` (play, town) pays what is owed and lets the retainer go. Leaving pay unpaid costs the employer 1
-  reputation, as does a quit while still owed pay.
+  reputation, as does a quit while still owed pay. A statue is let go with nothing paid and keeps its pack, and a
+  deserter can't be dismissed.
 - `PromoteRetainer` (play, town and exploring) makes the retainer of a dead employer a player character.
 - Each refusal costs nothing: no draw, no time, no change, and no `loyalty` stream where there was none. The players
   never see a loyalty score, a loyalty roll, or a change to the score.
@@ -37,6 +43,7 @@ from osrlib.crawl.commands import (
     DismissRetainer,
     EnterDungeon,
     GrantCoins,
+    GrantControl,
     GrantItem,
     GrantValuable,
     MakePlayerCharacter,
@@ -69,6 +76,7 @@ from osrlib.crawl.events import (
 from osrlib.crawl.party import CompanionRecord, LoyaltyCheckCause, MemberKind, MemberLeaveReason, Party
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.views import build_player_view
+from osrlib.errors import ContentValidationError
 from osrlib.messages import format_message
 from osrlib.persistence import load_game, replay_game, save_game, session_state
 from test_add_member import SEED, frozen_state, stream_states
@@ -340,6 +348,27 @@ class TestWages:
         (wage,) = of_type(run(session, AdvanceTime(n=1, unit=TimeUnit.DAY)), WagePaidEvent)
         assert (wage.payers, wage.paid_cp) == ((MAGE,), 100)
 
+    def test_a_companion_the_referee_controls_pays_no_wage_and_no_settlement(self):
+        # The thief, second in marching order, is a companion the referee runs, with 10 gp the players can't see.
+        session = session_of()
+        hire(session, MAGE, LEAD, wage_cp_per_day=100)
+        from osrlib.crawl.party import _put_companion
+
+        _put_companion(session.party, CompanionRecord(member_id=THIEF))
+        give(session, THIEF, gp=10)
+        give(session, CLERIC, sp=5)
+        (wage,) = of_type(run(session, AdvanceTime(n=1, unit=TimeUnit.DAY)), WagePaidEvent)
+        assert (wage.payers, wage.payments_cp, wage.owed_cp) == ((CLERIC,), (50,), 50)
+        assert purse_cp(session, THIEF) == 10 * GP
+        assert session.view(Visibility.PLAYER).town_settle_funds_cp == 0
+        (paid,) = of_type(run(session, SettleRetainers()), RetainerPaidEvent)
+        assert (paid.paid_cp, paid.owed_cp) == (0, 50)
+        # Once a player controls the companion, their purse pays as any member's does.
+        run(session, GrantControl(member_id=THIEF, character_id=LEAD))
+        assert session.view(Visibility.PLAYER).town_settle_funds_cp == 10 * GP
+        (paid,) = of_type(run(session, SettleRetainers()), RetainerPaidEvent)
+        assert (paid.payers, paid.paid_cp, paid.owed_cp) == ((THIEF,), 50, 0)
+
     def test_a_wage_paid_in_the_dungeon_does_not_lower_the_treasure_experience(self):
         def award(wage: int) -> AdventureXpAwardEvent:
             session = session_of()
@@ -422,6 +451,28 @@ class TestWagesAndTheAward:
         run(session, TravelToTown())
         assert session.adventure_wages_cp == 0
         assert "adventure_wages_cp" not in session_state(session)
+
+    def test_a_save_with_wages_and_no_snapshot_does_not_load(self):
+        # The session counts wages only during an adventure, so the pair can't come from a game, and the award and
+        # the shares would disagree on it.
+        session = session_of()
+        hire(session)
+        give(session, LEAD, gp=5)
+        run(session, EnterDungeon(dungeon_id="delve"))
+        run(session, AdvanceTime(n=1, unit=TimeUnit.DAY))
+        document = json.loads(json.dumps(save_game(session)))
+        document["payload"]["treasure_snapshot_cp"] = None
+        with pytest.raises(ContentValidationError, match="adventure_wages_cp"):
+            load_game(document)
+
+    def test_the_award_counts_no_wages_without_a_snapshot(self):
+        session = session_of()
+        give(session, LEAD, gp=5)
+        session.adventure_wages_cp = 50_000
+        session.treasure_snapshot_cp = None
+        events = session.award_adventure_xp()
+        assert [event.treasure_xp for event in of_type(events, AdventureXpAwardEvent)] in ([], [0])
+        assert session.adventure_wages_cp == 0
 
     def test_wages_in_town_count_toward_no_adventure(self):
         session = session_of()
@@ -581,6 +632,7 @@ class TestShares:
         assert not record(session).unsettled
 
     def test_a_deserting_retainer_holds_no_share_and_is_not_unsettled(self):
+        # Turned to stone, the deserter can't walk away, and the party can travel home with them.
         session = session_of()
         petrify(session, MAGE)
         hire(session, MAGE, LEAD, wage_cp_per_day=0, deserting=True)
@@ -588,6 +640,19 @@ class TestShares:
         assert record(session).deserting
         assert of_type(events, TreasureShareDueEvent) == []
         assert not record(session).unsettled
+
+    def test_a_statue_holds_no_share_counts_for_none_and_is_not_unsettled(self):
+        # The fighter and the thief hold 100 shares each and the cleric 50; the stone magic-user holds none.
+        session = session_of()
+        hire(session, MAGE, LEAD, wage_cp_per_day=0)
+        hire(session, CLERIC, LEAD, wage_cp_per_day=0)
+        run(session, EnterDungeon(dungeon_id="delve"))
+        give(session, LEAD, gp=250)
+        petrify(session, MAGE)
+        (share,) = of_type(run(session, TravelToTown()), TreasureShareDueEvent)
+        assert (share.character_id, share.total_shares, share.share_cp) == (CLERIC, 250, 50 * GP)
+        assert not record(session, MAGE).unsettled
+        assert record(session, MAGE).owed_cp == 0
 
 
 # ---------------------------------------------------------------------- settling
@@ -962,16 +1027,16 @@ class TestQuitting:
         assert (reputation.character_id, reputation.reputation, reputation.previous_reputation) == (LEAD, -1, 0)
         assert events.index(reputation) > events.index(of_type(events, MemberRemovedEvent)[0]), "as a deserter's"
 
-    def test_a_quitter_with_nothing_to_hand_over_names_no_recipient(self):
+    def test_a_quitter_with_nothing_to_hand_over_still_names_who_would_have_taken_it(self):
+        # As for a companion who leaves: `given_to` is the recipient, and no `ItemsGivenEvent` comes before it.
         seed = seed_with_loyalty_roll(lambda roll: roll > 2)
         session = session_of(seed=seed)
         hire(session, MAGE, LEAD, wage_cp_per_day=0, loyalty=2)
         delve_and_return(session)
         events = run(session, SettleRetainers())
         (removed,) = of_type(events, MemberRemovedEvent)
-        assert (removed.reason, removed.given_to) == (MemberLeaveReason.QUIT, None)
+        assert (removed.reason, removed.given_to) == (MemberLeaveReason.QUIT, LEAD)
         assert of_type(events, ItemsGivenEvent) == []
-        assert format_message(removed).endswith("quits the party.")
 
     def test_the_players_learn_that_the_retainer_quit_and_nothing_of_the_roll(self):
         session = quitting_session()

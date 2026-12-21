@@ -2921,9 +2921,10 @@ class EnterDungeon(Command):
           `"no_living_member"`, it is overloaded, a living member who isn't petrified can't move, such
           as one who is paralysed or caught in a *web*, every living member is petrified, or every living member who
           isn't petrified is confused, with the `reason` param `"confused"`.
-        - `town.retainers.unsettled` - a living retainer came back from the last adventure and the party hasn't
-          settled with them. Send [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] first. The rejection
-          names each such retainer, in marching order, as `retainers`.
+        - `town.retainers.unsettled` - a retainer in service, one who is neither dead, turned to stone, nor deserting,
+          came back from the last adventure and the party hasn't settled with them. Send
+          [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] first. The rejection names each such retainer, in
+          marching order, as `retainers`.
         - `session.command.unknown_location` - `dungeon_id` matches no dungeon, or
           the dungeon has no level with an entrance.
 
@@ -2978,11 +2979,11 @@ class TravelToTown(Command):
     doors the party opened on the level swing shut behind it. Under the on-return XP
     timing, the session awards the party's XP for the trip when it arrives in town.
 
-    The return ends an adventure for the party's retainers. After the experience award, each living retainer is
-    owed their share of the treasure the party brought home, and is unsettled: the session refuses the next
-    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] until a
-    [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] has paid them and rolled their loyalty. The share
-    is worked out once, under either XP timing, from the gain the return award counts.
+    The return ends an adventure for the party's retainers. After the experience award, each retainer in service,
+    neither dead, turned to stone, nor deserting, is owed their share of the treasure the party brought home, and is
+    unsettled: the session refuses the next [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] until a
+    [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] has paid them and rolled their loyalty. The share is
+    worked out once, under either XP timing, from the gain the return award counts.
 
     Modes:
         `exploring`
@@ -3008,8 +3009,8 @@ class TravelToTown(Command):
         [`XpAwardedEvent`][osrlib.crawl.events.XpAwardedEvent] for each living member follow,
         with a [`CharacterLeveledUpEvent`][osrlib.crawl.events.CharacterLeveledUpEvent] for
         each member who gains a level. Last, a
-        [`TreasureShareDueEvent`][osrlib.crawl.events.TreasureShareDueEvent] for each living retainer whose share
-        of the treasure is more than nothing.
+        [`TreasureShareDueEvent`][osrlib.crawl.events.TreasureShareDueEvent] for each retainer in service whose
+        share of the treasure is more than nothing.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
@@ -3654,9 +3655,10 @@ class RetainerBonus(_Model):
 class SettleRetainers(Command):
     """Settle with the party's retainers in town: pay what they're owed, pay any bonuses, and roll their loyalty.
 
-    The party must be in town. When the party travels back to town from an adventure, each living retainer is owed
-    their share of the treasure the adventure brought home, and is unsettled until this command settles with them.
-    The session refuses [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] while a living retainer is unsettled,
+    The party must be in town. When the party travels back to town from an adventure, each retainer in service, one
+    who is neither dead, turned to stone, nor deserting, is owed their share of the treasure the adventure brought
+    home, and is unsettled until this command settles with them. The session refuses
+    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] while a retainer in service is unsettled,
     so send this command between adventures. Sell gems and jewellery with
     [`SellTreasure`][osrlib.crawl.commands.SellTreasure] first, because the settlement pays in coin. The command
     takes no game time.
@@ -3666,8 +3668,9 @@ class SettleRetainers(Command):
     1. It pays each retainer in service what they're owed,
        [`RetainerView.owed_cp`][osrlib.crawl.views.RetainerView.owed_cp], in marching order: unpaid wages and the
        share of treasure. Each payment comes from the employer's purse first, then from the other members' purses
-       in marching order, the dead and the retainers included, down to the last copper piece. When the party's coin
-       runs out, the rest stays owed, and the command is still accepted.
+       in marching order, the dead and the retainers included, down to the last copper piece. A companion the
+       referee controls pays nothing. When the party's coin runs out, the rest stays owed, and the command is still
+       accepted.
     2. It pays each bonus in `bonuses`, in the same way. A bonus needs coin enough for every payment, so a bonus the
        party can't pay with what's left once it has paid what it owes is refused.
     3. It rolls the loyalty check after the adventure for each retainer who is unsettled, in marching order, with
