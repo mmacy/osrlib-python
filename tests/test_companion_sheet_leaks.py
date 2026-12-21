@@ -8,6 +8,8 @@ the hidden sheet out, and that the referee's keeps it.
 - An `Evade` that drops treasure or food leaves the companion's coins and rations alone, and its refusals count
   only what the players see.
 - `PlayerView.supplies` counts nothing in the companion's pack.
+- The daily feeding tells the players which of their members ate and never whose ration it was, and says nothing of
+  the companion's own meals or days without food.
 - `preview_battle_round` refuses every declaration for the companion, and every candidate naming them, with
   `party.control.referee_controls` at player visibility.
 - An authored grant or removal with `@party` or `@first` passes the companion by.
@@ -20,8 +22,9 @@ the hidden sheet out, and that the referee's keeps it.
 
 import pytest
 
-from companion_fixtures import FIRST_JOINED, LEAD, MAGE, SEED, THIEF, with_people
+from companion_fixtures import CLERIC, FIRST_JOINED, LEAD, MAGE, SEED, THIEF, with_people
 from crawl_fixtures import build_adventure, build_party
+from osrlib.core.clock import TimeUnit
 from osrlib.core.events import AttackRolledEvent, SavingThrowRolledEvent, Visibility
 from osrlib.core.items import MagicItemInstance, ValuableInstance
 from osrlib.core.ruleset import Ruleset
@@ -30,6 +33,7 @@ from osrlib.crawl import _companions
 from osrlib.crawl.adventure import CharacterSpec
 from osrlib.crawl.battle import BattleCandidate, preview_battle_round
 from osrlib.crawl.commands import (
+    AdvanceTime,
     BattleDeclaration,
     EngageBattle,
     EnterDungeon,
@@ -47,10 +51,17 @@ from osrlib.crawl.commands import (
     TravelToTown,
 )
 from osrlib.crawl.dungeon import Direction
-from osrlib.crawl.events import AdventureXpAwardEvent, CombatantMovedEvent, ItemsDroppedEvent, player_copy
+from osrlib.crawl.events import (
+    AdventureXpAwardEvent,
+    CombatantMovedEvent,
+    ItemsDroppedEvent,
+    ProvisionsEvent,
+    player_copy,
+)
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.triggers import DungeonEnteredPattern, TriggerSpec
+from osrlib.persistence import load_game, save_game
 from test_companion_views import TACTICAL, battle_session, fight_abstract, fight_tactical, player_view
 
 WEAK = CharacterSpec(
@@ -186,6 +197,120 @@ class TestSupplies:
         assert supplies.waterskins == 0
         # The companion drinks from the party's store, as the daily step waters them, so they're short too.
         assert FIRST_JOINED in supplies.water_short_ids
+
+
+def feeding(session: GameSession, days: int = 1) -> list[ProvisionsEvent]:
+    """Every provisions event of `days` days passing in the dungeon, in order, as the session reports them."""
+    events = []
+    for _ in range(days):
+        result = session.execute(AdvanceTime(n=1, unit=TimeUnit.DAY))
+        assert result.accepted
+        events.extend(event for event in result.events if isinstance(event, ProvisionsEvent))
+    return events
+
+
+def fed_by_the_companion(ruleset: Ruleset | None = None, rations: int = 7) -> GameSession:
+    """A session in the dungeon where only the hidden companion carries rations, `rations` of them."""
+    session = companion_session(STRONG, ruleset)
+    take_everything_from_the_others(session)
+    assert session.execute(GrantItem(character_id=FIRST_JOINED, item_id="rations_standard", quantity=rations)).accepted
+    assert session.execute(EnterDungeon(dungeon_id="delve")).accepted
+    return session
+
+
+class TestTheDailyFeeding:
+    """Issue 861: the events of the daily feeding named a pack the supplies count leaves out."""
+
+    def test_the_players_never_learn_whose_ration_a_member_ate(self):
+        session = fed_by_the_companion()
+        meals = feeding(session, 3)
+        # The referee's events say whose rations fed the four members on the first day and two on the second.
+        assert len([event for event in meals if event.from_id == FIRST_JOINED]) == 6
+        for event in meals:
+            copy = player_copy(event)
+            if copy is not None:
+                assert copy.from_id is None, event
+                assert event.character_id != FIRST_JOINED, event
+
+    def test_the_players_still_learn_which_of_their_members_ate_and_which_went_short(self):
+        session = fed_by_the_companion()
+        shown = [
+            (copy.character_id, copy.code)
+            for event in feeding(session, 3)
+            if event.kind == "food" and (copy := player_copy(event)) is not None
+        ]
+        ate, short = "exploration.provisions.consumed", "exploration.provisions.short"
+        members = [LEAD, THIEF, CLERIC, MAGE]
+        assert shown == [
+            *[(member, ate) for member in members],
+            (LEAD, ate),
+            (THIEF, ate),
+            (CLERIC, short),
+            (MAGE, short),
+            *[(member, short) for member in members],
+        ]
+
+    def test_the_referee_keeps_the_whole_account(self):
+        session = fed_by_the_companion()
+        events = feeding(session)
+        own = [event for event in events if event.character_id == FIRST_JOINED]
+        assert [(event.kind, event.code, event.visibility) for event in own] == [
+            ("food", "exploration.provisions.consumed", Visibility.REFEREE),
+            ("water", "exploration.provisions.short", Visibility.REFEREE),
+        ]
+        fed = [event for event in events if event.kind == "food" and event.character_id != FIRST_JOINED]
+        assert [event.from_id for event in fed] == [FIRST_JOINED] * 4
+        assert all(event.source_hidden and event.visibility is Visibility.PLAYER for event in fed)
+
+    def test_the_view_and_the_log_agree(self):
+        session = fed_by_the_companion()
+        feeding(session, 2)
+        assert FIRST_JOINED not in player_view(session).deprivation
+        assert player_view(session).deprivation, "the members who went short on the second day show"
+        logged = [event for event in session.event_log if isinstance(event, ProvisionsEvent)]
+        assert logged
+        assert all(event.character_id != FIRST_JOINED for event in logged if event.visibility is Visibility.PLAYER)
+
+    def test_the_players_get_the_companion_s_hunger_once_a_player_controls_them(self):
+        session = fed_by_the_companion()
+        assert session.execute(GrantControl(member_id=FIRST_JOINED, character_id=LEAD)).accepted
+        meals = feeding(session)
+        assert all(event.visibility is Visibility.PLAYER and not event.source_hidden for event in meals)
+        assert [player_copy(event).from_id for event in meals if event.kind == "food"][:4] == [FIRST_JOINED] * 4
+
+    def test_a_meal_from_the_hidden_pack_is_flagged_and_a_meal_from_any_other_is_not(self):
+        hidden = frozenset({FIRST_JOINED})
+        meal = ProvisionsEvent(code="exploration.provisions.consumed", character_id=LEAD, kind="food", from_id=THIEF)
+        assert _companions._sheet_flags(meal, hidden) == {}
+        assert _companions._sheet_flags(meal.model_copy(update={"from_id": FIRST_JOINED}), hidden) == {
+            "source_hidden": True
+        }
+        assert _companions._sheet_flags(meal.model_copy(update={"from_id": None}), hidden) == {}
+
+    def test_an_event_that_names_no_hidden_pack_serializes_as_before_the_flag_existed(self):
+        session = companion_session(STRONG)
+        session.execute(EnterDungeon(dungeon_id="delve"))
+        events = feeding(session)
+        assert events and all("source_hidden" not in event.model_dump() for event in events)
+        flagged = ProvisionsEvent(
+            code="exploration.provisions.consumed",
+            character_id=LEAD,
+            kind="food",
+            from_id=FIRST_JOINED,
+            source_hidden=True,
+        )
+        assert flagged.model_dump()["source_hidden"] is True
+        assert ProvisionsEvent.model_validate(flagged.model_dump()) == flagged
+
+    def test_a_save_and_a_load_keep_what_the_players_get(self):
+        session = fed_by_the_companion()
+        feeding(session, 2)
+        restored = load_game(save_game(session))
+        assert player_view(restored) == player_view(session)
+        copies = [player_copy(entry) for entry in restored.event_log]
+        meals = [copy for copy in copies if isinstance(copy, ProvisionsEvent)]
+        assert meals, "the restored log keeps the players' events of the feeding"
+        assert all(copy.from_id is None for copy in meals)
 
 
 def session_supplies_differ_once_shown(rich: GameSession, poor: GameSession) -> bool:

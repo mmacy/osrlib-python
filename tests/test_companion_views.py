@@ -39,6 +39,7 @@ from companion_fixtures import (
     with_people,
 )
 from crawl_fixtures import build_adventure, build_party
+from osrlib.core.clock import TimeUnit
 from osrlib.core.effects import Condition, has_condition
 from osrlib.core.events import HitPointsReportedEvent, Visibility
 from osrlib.core.items import CoinPurse, ItemInstance, MagicItemInstance, ValuableInstance
@@ -48,6 +49,7 @@ from osrlib.core.tactical import Battlefield
 from osrlib.crawl.adventure import CharacterSpec
 from osrlib.crawl.battle import preview_battle_round
 from osrlib.crawl.commands import (
+    AdvanceTime,
     AwardXP,
     BattleDeclaration,
     ClearMemberCondition,
@@ -92,6 +94,7 @@ from osrlib.crawl.events import (
     CRAWL_EVENT_CLASSES,
     ItemAcquiredEvent,
     MemberAddedEvent,
+    ProvisionsEvent,
     XpAwardedEvent,
     player_copy,
 )
@@ -664,6 +667,18 @@ def plant(session: GameSession, member_id: str = FIRST_JOINED) -> None:
     member.inventory.items.append(ItemInstance(template=load_equipment().get("torch"), quantity=TORCHES))
 
 
+def feed_from_the_companion_alone(session: GameSession) -> None:
+    """Take the rations out of every other pack and give the hidden pack 7, so each member's meal is the companion's."""
+    for member in session.party.members:
+        if member.id != FIRST_JOINED:
+            member.inventory.items = [
+                item
+                for item in member.inventory.items
+                if isinstance(item, MagicItemInstance) or item.template.id not in ("rations_standard", "rations_iron")
+            ]
+    assert session.execute(GrantItem(character_id=FIRST_JOINED, item_id="rations_standard", quantity=7)).accepted
+
+
 def hidden_session(ruleset: Ruleset | None = None, seed: int = SEED, *, sturdy: bool = False) -> GameSession:
     """A session in town with the hidden one in the party, the values planted, and garlic in the pack.
 
@@ -735,7 +750,7 @@ def leaks(document: dict, member_id: str = FIRST_JOINED, *, text: tuple[str, ...
 
 
 def _sheet_numbers(mapping: dict, member_id: str) -> list[str]:
-    """The numbers from the member's sheet in an attack, a save, or a move the member made or took."""
+    """What the member's sheet decides in an attack, a save, a move, or a meal that the member made, took, or gave."""
     shown: list[str] = []
     if mapping.get("event_type") == "attack_rolled":
         if mapping.get("attacker_id") == member_id:
@@ -747,6 +762,12 @@ def _sheet_numbers(mapping: dict, member_id: str) -> list[str]:
     elif mapping.get("event_type") == "combatant_moved" and mapping.get("combatant_id") == member_id:
         if mapping.get("movement_left") is not None or mapping.get("cost"):
             shown.append("movement")
+    elif mapping.get("event_type") == "provisions":
+        # Whether the companion ate from their own pack or went short, and whose pack fed a member, state the pack.
+        if mapping.get("character_id") == member_id:
+            shown.append(f"provisions {mapping.get('code')}")
+        if mapping.get("from_id") == member_id:
+            shown.append("ration from the member's pack")
     return shown
 
 
@@ -819,6 +840,20 @@ class TestTheSweepFindsWhatIsThere:
         assert referee_only
         assert any(leaks(event.model_dump(mode="json")) for event in referee_only)
 
+    def test_the_daily_feeding_would_be_found_if_the_players_were_shown_it(self):
+        session = hidden_session()
+        feed_from_the_companion_alone(session)
+        assert session.execute(EnterDungeon(dungeon_id="delve")).accepted
+        result = session.execute(AdvanceTime(n=1, unit=TimeUnit.DAY))
+        meals = [event for event in result.events if isinstance(event, ProvisionsEvent) and event.kind == "food"]
+        found = [leaks(event.model_dump(mode="json")) for event in meals]
+        assert any("ration from the member's pack" in each for each in found)
+        assert any(
+            f"provisions {event.code}" in each
+            for event, each in zip(meals, found, strict=True)
+            if event.character_id == FIRST_JOINED
+        )
+
 
 class TestTheSweepOverAPlayedScenario:
     def test_nothing_on_the_hidden_sheet_reaches_the_players(self):
@@ -835,8 +870,13 @@ class TestTheSweepOverAPlayedScenario:
         run(session, PurchaseHealing(character_id=FIRST_JOINED, service="cure_light_wounds"))
         # A level gained, which the players aren't told.
         run(session, AwardXP(character_id=FIRST_JOINED, amount=load_classes().get("elf").row(6).xp))
-        # Into the delve, with a light, and what a member does beside them.
+        # Into the delve, where the day's feeding comes from the companion's pack, which the players aren't told.
+        feed_from_the_companion_alone(session)
         run(session, EnterDungeon(dungeon_id="delve"))
+        fed = run(session, AdvanceTime(n=1, unit=TimeUnit.DAY))
+        meals = [event for event in fed.events if isinstance(event, ProvisionsEvent)]
+        assert any(event.from_id == FIRST_JOINED for event in meals), "the companion's rations fed the members"
+        # With a light, and what a member does beside them.
         run(session, GrantItem(character_id=LEAD, item_id="torch", quantity=6))
         run(session, GrantItem(character_id=LEAD, item_id="tinder_box"))
         for _ in range(20):

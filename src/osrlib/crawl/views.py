@@ -3583,7 +3583,9 @@ class PlayerView(_Model):
     deprivation: dict[str, dict[str, int]]
     """Food and water deprivation, keyed by character id, each value containing
     `food_days` and `water_days`. A member with no deprivation on either track is left
-    out, so an empty dict means the party has been eating and drinking."""
+    out, so an empty dict means the party has been eating and drinking. A companion the
+    referee controls is left out too, because their days without food state what their pack
+    holds, as their own provisions events do."""
     journal: tuple[JournalEntry, ...]
     """The session journal, the players' record of the adventure, in the order the entries were
     written. Each entry has the clock time when it was written. The record of which triggers
@@ -4142,7 +4144,7 @@ def build_player_view(session) -> PlayerView:
     deprivation = {
         member_id: {"food_days": state.food_days, "water_days": state.water_days}
         for member_id, state in session.deprivation.items()
-        if state.worst > 0
+        if state.worst > 0 and member_id not in hidden
     }
     spells = _spell_names(session, members, effects)
     item_names, item_names_plural, valuable_names, valuable_phrases = _item_names(session, known_piles.values())

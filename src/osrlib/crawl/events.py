@@ -1459,7 +1459,9 @@ class ProvisionsEvent(Event):
     event_type: Literal["provisions"] = "provisions"
     """The event type, `provisions`, which identifies this class in serialized form."""
     visibility: Visibility = Visibility.PLAYER
-    """Player visibility: the party knows whether it ate and drank."""
+    """Player visibility: the party knows whether it ate and drank. A companion the referee controls is the exception:
+    the session gives their own events referee visibility, because whether they ate from their pack or went short
+    states what it holds."""
     character_id: str
     """The member whose rations or water this was."""
     kind: str
@@ -1469,7 +1471,24 @@ class ProvisionsEvent(Event):
     """The companion whose pack the member's ration came from, on an `exploration.provisions.consumed` food event
     when the member carried no ration of their own and ate one of theirs. It's `None` when the member ate from their
     own pack, was fed in town, or went short, on every water event, and on an event that osrlib 2.29.0 or earlier
-    wrote."""
+    wrote. It's `None` in the players' copy of an event with `source_hidden`."""
+    source_hidden: bool = False
+    """True when `from_id` names a companion the referee controls, whose pack the players don't see.
+
+    The party sees its member fed and doesn't see whose ration it was, so a
+    [`GameSession`][osrlib.crawl.session.GameSession] sets this as it reports the feeding, and
+    [`player_copy`][osrlib.crawl.events.player_copy] gives the players `None` in `from_id`. The event keeps `from_id`
+    for the referee. The serialized event has the key only when it's true, so every other provisions event serializes
+    as it did before the field existed."""
+
+    @model_serializer(mode="wrap")
+    def _omit_an_open_source(self, handler: SerializerFunctionWrapHandler):
+        # An event that names no hidden pack serializes as it did before the flag, so event logs and golden files
+        # don't change. No return annotation, as `XpAwardedEvent`'s serializer explains.
+        dumped = handler(self)
+        if not self.source_hidden:
+            dumped.pop("source_hidden", None)
+        return dumped
 
 
 class WanderingCheckEvent(Event):
@@ -5723,6 +5742,11 @@ def _trim_move(data: dict) -> None:
         data["movement_left"] = None
 
 
+def _hide_the_giver(data: dict) -> None:
+    if data.get("source_hidden"):
+        data["from_id"] = None
+
+
 def _hide_attack_numbers(data: dict) -> None:
     if data.get("attacker_sheet_hidden"):
         data["modifier"] = None
@@ -5746,6 +5770,7 @@ _PLAYER_REWRITES: dict[type[Event], Any] = {
     MemberAddedEvent: _show_the_class_the_players_see,
     AttackRolledEvent: _hide_attack_numbers,
     SavingThrowRolledEvent: _hide_save_numbers,
+    ProvisionsEvent: _hide_the_giver,
 }
 """The functions that `player_copy` runs on the fields of a player event, by event class.
 
@@ -5859,6 +5884,8 @@ def player_copy(event: Event | Mapping[str, object]) -> Event | dict | None:
       `required`. The roll, the outcome, and the damage after it stay.
     - [`SavingThrowRolledEvent`][osrlib.core.events.SavingThrowRolledEvent] with `target_sheet_hidden` has `None` in
       `modifier` and `required`.
+    - [`ProvisionsEvent`][osrlib.crawl.events.ProvisionsEvent] with `source_hidden` has `None` in `from_id`, so the
+      players see which member ate and not whose ration it was.
 
     The copy is the same class as the event, with the same `code` and `visibility`, and it validates against that
     class and against [`AnyEvent`][osrlib.crawl.events.AnyEvent]. Pass it to
