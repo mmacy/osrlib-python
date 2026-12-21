@@ -69,6 +69,7 @@ first, then the session and the modules it runs.
 | [`osrlib.crawl.events`][] | Every event a command can return, and the parser that reads a stored one. |
 | [`osrlib.crawl.views`][] | What the players may see of a session, or the fuller view for the referee (game master). |
 | [`osrlib.crawl.interpreter`][] | Register this listener on a session to run the adventure's triggers and quests. |
+| [`osrlib.crawl.hiring`][] | How the session keeps the people for hire in town, reputations, and a town's ill will. |
 | [`osrlib.crawl.exploration`][] | How the session runs movement, doors, searching, light, rest, and wandering checks. |
 | [`osrlib.crawl.encounter`][] | How the session runs surprise, distance, reaction, evasion, and pursuit. |
 | [`osrlib.crawl.battle`][] | How the session runs a battle, one round at a time. |

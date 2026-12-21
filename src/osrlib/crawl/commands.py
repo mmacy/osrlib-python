@@ -101,8 +101,10 @@ The commands, grouped by what the party is doing:
 - Town (`town`): [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon],
   [`PurchaseEquipment`][osrlib.crawl.commands.PurchaseEquipment],
   [`SellTreasure`][osrlib.crawl.commands.SellTreasure],
-  [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing], and
-  [`ExchangeCoins`][osrlib.crawl.commands.ExchangeCoins].
+  [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing],
+  [`ExchangeCoins`][osrlib.crawl.commands.ExchangeCoins],
+  [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers], and
+  [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer].
 - Meeting monsters (`encounter`): [`Parley`][osrlib.crawl.commands.Parley],
   [`Evade`][osrlib.crawl.commands.Evade], [`Wait`][osrlib.crawl.commands.Wait],
   [`TurnUndead`][osrlib.crawl.commands.TurnUndead],
@@ -133,6 +135,8 @@ The commands, grouped by what the party is doing:
   [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter],
   [`GrantControl`][osrlib.crawl.commands.GrantControl],
   [`RevokeControl`][osrlib.crawl.commands.RevokeControl],
+  [`SetReputation`][osrlib.crawl.commands.SetReputation],
+  [`SetHiringIllWill`][osrlib.crawl.commands.SetHiringIllWill],
   [`AwardXP`][osrlib.crawl.commands.AwardXP],
   [`IdentifyItem`][osrlib.crawl.commands.IdentifyItem],
   [`SetFlag`][osrlib.crawl.commands.SetFlag],
@@ -290,6 +294,7 @@ __all__ = [
     "MarkTriggerFired",
     "MoveCombatant",
     "MoveParty",
+    "OfferRetainer",
     "OpenDoor",
     "Parley",
     "PickLock",
@@ -311,6 +316,7 @@ __all__ = [
     "RevokeControl",
     "RollDice",
     "Search",
+    "SeekRetainers",
     "SessionMode",
     "SetBattlefield",
     "SetCarryingTreasure",
@@ -319,8 +325,10 @@ __all__ = [
     "SetFlag",
     "SetGroupMorale",
     "SetHiddenState",
+    "SetHiringIllWill",
     "SetMemberCondition",
     "SetPartyColumns",
+    "SetReputation",
     "SetRetainer",
     "SetTrapState",
     "SpawnMonsters",
@@ -3302,6 +3310,257 @@ class PurchaseHealing(Command):
     gives the answer for each usage, and
     [`PlayerView.town_healing_mode_names`][osrlib.crawl.views.PlayerView.town_healing_mode_names]
     gives each usage's display name."""
+
+
+class SeekRetainers(Command):
+    """Spend a day in town looking for people to hire as retainers.
+
+    The party must be in town. The OSE SRD's Retainers page says "Potential retainers may be located by frequenting
+    drinking establishments or by paying to post notices of help wanted", and this command is that search. It
+    takes a day, costs the town's search fee, and fills the list of applicants that
+    [`PlayerView.town_applicants`][osrlib.crawl.views.PlayerView.town_applicants] shows. A character then makes an
+    applicant an offer with [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer].
+
+    A search finds two sorts of applicant:
+
+    - The named candidates of the town's
+      [`TownSpec.retainers`][osrlib.crawl.adventure.TownSpec.retainers], whom the adventure describes. Each one
+      answers the party's first search and stays through later searches until the party hires them or they leave
+      with ill will.
+    - Applicants the session rolls. It rolls the town's
+      [`applicants_dice`][osrlib.crawl.adventure.TownRetainers.applicants_dice] for how many, which is 1d4-1
+      unless the adventure says otherwise, so a search can find nobody. Each one's class and level come from the
+      SRD's NPC Adventurer Class and Level table, by its d8 for the class and the Basic column's 1d3 for the level.
+      The level is at most the highest level among the party's living player characters, so that somebody can hire
+      each one. The applicant is then a whole character, with the ability scores, hit points, spells, and gear
+      that [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer] gives an NPC adventurer. They ask
+      1 gp a day for each level and a half share of treasure. The rolled applicants the party didn't hire leave
+      at the next search, and new ones take their place.
+
+    The day is 144 turns, the length of a [`Rest`][osrlib.crawl.commands.Rest] of a day. When the clock is
+    partway through a turn, the turn in progress is the first of the 144, as it is for a rest, so the search ends
+    at the end of a turn and takes less than 8,640 rounds. Food, water, and every effect with a duration run as
+    they do for any day in town. A day of searching isn't a day of rest: nobody heals, and the party hasn't slept,
+    so a caster prepares no spells from it. A `Rest` does those.
+
+    The town's [`search_fee_gp`][osrlib.crawl.adventure.TownRetainers.search_fee_gp] is nothing unless the
+    adventure sets one. The party pays it as it pays a temple fee: from the members' purses in marching order,
+    the dead included, in whole gold pieces. The session refuses the search when the purses can't pay, and
+    [`PlayerView.town_seek_retainers_rejections`][osrlib.crawl.views.PlayerView.town_seek_retainers_rejections] has
+    that answer before you send the command. A refused search takes no time and no money.
+
+    Every die comes from the `hiring` stream. The number of applicants, who they are, and what a search costs are
+    osrlib's rulings, which [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/)
+    records, because the SRD gives no numbers.
+
+    Modes:
+        `town`
+
+    Rejections:
+        - `session.command.wrong_mode` - the party is not in town.
+        - `items.purchase.insufficient_funds` - the whole gold pieces in the party's purses add up to less than the
+          town's search fee. The rejection has the fee as `cost_gp`.
+
+    Events:
+        The events of the day that passes, such as a [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] for
+        dusk and for dawn, a [`ProvisionsEvent`][osrlib.crawl.events.ProvisionsEvent] for each member's food and
+        water, and the end of each effect that runs out, then an
+        [`ApplicantsFoundEvent`][osrlib.crawl.events.ApplicantsFoundEvent] that lists everyone for hire now, says
+        which of them are new, and says which purses paid the fee.
+
+    Examples:
+        ```python
+        from osrlib.core.abilities import AbilityScore
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import Character
+        from osrlib.core.events import Visibility
+        from osrlib.core.items import CoinPurse, Inventory
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import SeekRetainers
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+
+        hild = Character(
+            name="Hild",
+            class_id="fighter",
+            race="human",
+            level=2,
+            xp=2000,
+            scores={ability: 12 for ability in AbilityScore},
+            alignment=Alignment.LAWFUL,
+            max_hp=12,
+            current_hp=12,
+            inventory=Inventory(purse=CoinPurse(gp=50)),
+        )
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
+        session = GameSession.new(Party(members=[hild]), adventure, seed=17)
+
+        result = session.execute(SeekRetainers())
+        print(result.events[-1].code, session.clock.rounds)
+        # town.hiring.applicants_found 8640
+        applicants = session.view(Visibility.PLAYER).town_applicants
+        print([(found.id, found.name, found.class_id, found.level, found.wage_cp_per_day) for found in applicants])
+        # [('applicant-0001', 'Nils', 'fighter', 2, 200), ('applicant-0002', 'Gisela', 'cleric', 2, 200)]
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN})
+
+    command_type: Literal["seek_retainers"] = "seek_retainers"
+
+
+class OfferRetainer(Command):
+    """Have a character offer an applicant a place as their retainer, and roll the applicant's answer.
+
+    The party must be in town. Name the character who makes the offer in `character_id`, the applicant in
+    `applicant_id`, and the terms: a daily fee and a share of treasure. The applicants and what each one asks are
+    in [`PlayerView.town_applicants`][osrlib.crawl.views.PlayerView.town_applicants], which a
+    [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] fills. The offer takes no game time.
+
+    The session rolls the answer on the SRD's Retainer Hiring Reactions table, with
+    [`roll_hiring_reaction`][osrlib.core.retainers.roll_hiring_reaction] on the `hiring` stream. It adds four
+    modifiers to the 2d6:
+
+    - The character's Charisma modifier to NPC reactions,
+      [`MemberView.npc_reaction_modifier`][osrlib.crawl.views.MemberView.npc_reaction_modifier].
+    - The offer. The SRD gives "+1 or +2 for generous offers, -1 or -2 for poor offers" and leaves the judging to
+      the referee, so osrlib scores each of the two terms and adds the scores. The fee scores -1 below what the
+      applicant asks, 0 from there up, and +1 at twice what they ask or more. For an applicant who asks no fee,
+      the fee scores +1 at 100 or more, which is 1 gp a day, the SRD's example of a standard rate. The share of
+      treasure scores -1 below what the applicant asks, 0 from there up, and +1 at a full share, 100. A term has
+      to be above what the applicant asks to score +1, so a full share offered to an applicant who asked a full
+      share scores 0.
+    - The character's reputation as an employer,
+      [`MemberView.reputation`][osrlib.crawl.views.MemberView.reputation]: 0, or the -1 or -2 of a bad one.
+    - -1 when an applicant in this town has answered an offer with ill will,
+      [`PlayerView.town_hiring_ill_will`][osrlib.crawl.views.PlayerView.town_hiring_ill_will].
+
+    The answer is one of three:
+
+    - **Accepted.** The applicant joins the party at the back of the marching order, with a new member id and the
+      gear they came with, as the character's retainer. Their
+      [`RetainerRecord`][osrlib.crawl.party.RetainerRecord] has the terms of the offer, the ruleset's
+      [`retainer_xp_pct`][osrlib.core.ruleset.Ruleset.retainer_xp_pct] as their share of experience, and the
+      loyalty score for the character's Charisma from
+      [`starting_loyalty`][osrlib.core.retainers.starting_loyalty], one higher when the roll came to 12 or more.
+      The character's player gives the retainer's orders.
+    - **Refused.** The applicant stays among the applicants and accepts no further offer from this character.
+      Another character can still make them one.
+    - **Ill will.** The applicant leaves for good, and every later hiring roll in the town is at -1. A second
+      applicant's ill will adds nothing more.
+
+    The players learn the answer and never the roll: the roll, its modifiers, and the retainer's loyalty score go
+    to the referee alone.
+
+    Only a player character hires, and only up to the number of living retainers their Charisma allows, which is
+    [`MemberView.retainer_limit`][osrlib.crawl.views.MemberView.retainer_limit]. The SRD says retainers "must be
+    of equal or lower level to the hiring PC", so the session refuses an applicant of a higher level than the
+    character. Any fee and any share that the command's fields allow is an offer the applicant answers, however
+    poor. To learn before you send the command whether an offer would be refused, read
+    [`PlayerView.town_offer_rejections`][osrlib.crawl.views.PlayerView.town_offer_rejections]. A refused command
+    rolls nothing and changes nothing.
+
+    Modes:
+        `town`
+
+    Rejections:
+        - `session.command.wrong_mode` - the party is not in town.
+        - `session.command.unknown_member` - `character_id` matches no party member.
+        - `session.command.member_incapacitated` - the character is dead, paralysed, petrified, or asleep.
+        - `session.command.member_confused` - the character is confused, and can't be told to do anything.
+        - `town.hiring.employer_not_player_character` - the character is a retainer or a companion. The rejection
+          has the member's `kind`.
+        - `town.hiring.unknown_applicant` - `applicant_id` matches nobody for hire, such as an applicant who was
+          hired or who left at the last search.
+        - `town.hiring.offer_already_refused` - the applicant has refused an offer from this character.
+        - `town.hiring.retainer_limit_reached` - the character has as many living retainers as their Charisma
+          allows. The rejection has that number as `limit`.
+        - `town.hiring.applicant_level_too_high` - the applicant's level is above the character's. The rejection
+          has the two levels as `applicant_level` and `level`.
+
+        The session checks in this order and reports the first that fails.
+
+    Events:
+        A referee-visible [`HiringReactionRolledEvent`][osrlib.core.events.HiringReactionRolledEvent] with the
+        roll, then an [`OfferAnsweredEvent`][osrlib.crawl.events.OfferAnsweredEvent] with the answer. After an
+        acceptance, a [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent] whose kind is `retainer` and
+        whose controller is the character, a [`RetainerHiredEvent`][osrlib.crawl.events.RetainerHiredEvent] with
+        the terms, and a referee-visible [`LoyaltyChangedEvent`][osrlib.crawl.events.LoyaltyChangedEvent] with the
+        loyalty score. After the town's first answer of ill will, an
+        [`IllWillChangedEvent`][osrlib.crawl.events.IllWillChangedEvent].
+
+    Examples:
+        ```python
+        from osrlib.core.abilities import AbilityScore
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import Character
+        from osrlib.core.events import Visibility
+        from osrlib.core.items import CoinPurse, Inventory
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import OfferRetainer, SeekRetainers
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+
+        hild = Character(
+            name="Hild",
+            class_id="fighter",
+            race="human",
+            level=2,
+            xp=2000,
+            scores={ability: 12 for ability in AbilityScore},
+            alignment=Alignment.LAWFUL,
+            max_hp=12,
+            current_hp=12,
+            inventory=Inventory(purse=CoinPurse(gp=50)),
+        )
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
+        session = GameSession.new(Party(members=[hild]), adventure, seed=17)
+
+        session.execute(SeekRetainers())
+        applicant = session.view(Visibility.PLAYER).town_applicants[0]
+        print(applicant.name, applicant.level, applicant.wage_cp_per_day, applicant.treasure_share_pct)
+        # Nils 2 200 50
+
+        # Hild offers twice the fee the applicant asks, and the half share of treasure they ask.
+        offer = OfferRetainer(
+            character_id="character-0001",
+            applicant_id=applicant.id,
+            wage_cp_per_day=2 * applicant.wage_cp_per_day,
+            treasure_share_pct=applicant.treasure_share_pct,
+        )
+        result = session.execute(offer)
+        print([event.code for event in result.events if event.visibility is Visibility.PLAYER])
+        # ['town.hiring.offer_accepted', 'session.member.added', 'town.hiring.hired']
+        print([(member.name, session.party.kind_of(member.id).value) for member in session.party.members])
+        # [('Hild', 'player_character'), ('Nils', 'retainer')]
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN})
+
+    command_type: Literal["offer_retainer"] = "offer_retainer"
+    character_id: str
+    """The player character who makes the offer and becomes the employer, by
+    [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
+    applicant_id: str
+    """The applicant the offer is made to, by
+    [`ApplicantView.id`][osrlib.crawl.views.ApplicantView.id], such as `"applicant-0001"`."""
+    wage_cp_per_day: int = Field(ge=0, le=100_000_000)
+    """The daily fee offered, in copper pieces, from 0 to 100,000,000. 100 is 1 gp a day. Compare it with the
+    applicant's [`wage_cp_per_day`][osrlib.crawl.views.ApplicantView.wage_cp_per_day]: an offer below it takes 1
+    from the hiring roll, and an offer of at least twice as much adds 1. When the applicant asks 0, an offer of 100
+    or more adds 1."""
+    treasure_share_pct: int = Field(ge=0, le=100)
+    """The share of treasure offered, as a percentage of a player character's share, from 0 to 100. 50 is a half
+    share. Compare it with the applicant's
+    [`treasure_share_pct`][osrlib.crawl.views.ApplicantView.treasure_share_pct]: an offer below it takes 1 from
+    the hiring roll, and an offer of 100 to an applicant who asked less adds 1."""
 
 
 class Parley(Command):
@@ -6693,7 +6952,7 @@ class SetRetainer(Command):
     these values:
 
     - `loyalty`: the score the Charisma table gives the employer, from
-      [`AbilityTables.retainer_loyalty`][osrlib.core.abilities.AbilityTables.retainer_loyalty]. The OSE SRD says
+      [`starting_loyalty`][osrlib.core.retainers.starting_loyalty]. The OSE SRD says
       "Loyalty is determined by the hiring character’s CHA".
     - `wage_cp_per_day` and `treasure_share_pct`: 100 and 50, the SRD's example of a standard rate, "a fee of 1gp
       per day plus a half share of treasure".
@@ -6851,6 +7110,87 @@ class MakePlayerCharacter(Command):
     member_id: str
     """The retainer or companion who becomes a player character, by
     [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
+
+
+class SetReputation(Command):
+    """Referee: set a party member's reputation as an employer.
+
+    A character's reputation is the modifier it gives the hiring roll of every
+    [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] the character makes: 0, -1, or -2. The OSE SRD's
+    Retainers page says "A penalty of -1 or -2 may be applied, if the hiring PC has a bad reputation", and leaves
+    what earns one to the referee. osrlib's rule is 1 for each retainer who leaves the character with pay still
+    owed, to -2 at worst. The session never changes a reputation by itself, so use this command to apply that rule
+    and your own rulings: to give a bad name to a character who left a retainer to die, or to clear one that the
+    character has made amends for.
+
+    The players see the reputation as
+    [`MemberView.reputation`][osrlib.crawl.views.MemberView.reputation]. The command draws nothing and takes no
+    time. Any member can be named, and the reputation of a retainer or a companion does nothing until they become a
+    player character, because only a player character hires.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
+
+    Rejections:
+        - `session.command.unknown_member` - `character_id` matches no party member.
+        - `party.reputation.unchanged` - the member's reputation is already `reputation`.
+
+    Events:
+        A [`ReputationChangedEvent`][osrlib.crawl.events.ReputationChangedEvent] with the reputation now and before.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import SetReputation
+
+        ruling = SetReputation(character_id="character-0001", reputation=-1)
+        print(ruling.command_type, ruling.reputation)
+        # set_reputation -1
+        ```
+    """
+
+    command_type: Literal["set_reputation"] = "set_reputation"
+    character_id: str
+    """The member whose reputation is set, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
+    reputation: int = Field(ge=-2, le=0)
+    """The reputation to set: 0 for none, or -1 or -2 for a bad one. The value is the modifier to the member's
+    hiring rolls, and the SRD allows no penalty beyond -2."""
+
+
+class SetHiringIllWill(Command):
+    """Referee: set or clear the ill will that makes hiring in the town harder.
+
+    When an applicant answers an [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] with ill will, the OSE
+    SRD's Retainers page gives "a –1 penalty to further hiring reaction rolls made in the same settlement or
+    area", and the session applies it to every later offer in the town. The SRD doesn't say when the ill will
+    ends, so the session never ends it. Use this command to end it when you rule that the town has forgotten, or
+    to set it when the party has given the town another reason to think badly of it.
+
+    The players see the state as
+    [`PlayerView.town_hiring_ill_will`][osrlib.crawl.views.PlayerView.town_hiring_ill_will]. The command draws
+    nothing and takes no time.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
+
+    Rejections:
+        - `town.hiring.ill_will_unchanged` - the town's ill will is already as `ill_will` states.
+
+    Events:
+        An [`IllWillChangedEvent`][osrlib.crawl.events.IllWillChangedEvent].
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import SetHiringIllWill
+
+        forgiven = SetHiringIllWill(ill_will=False)
+        print(forgiven.command_type, forgiven.ill_will)
+        # set_hiring_ill_will False
+        ```
+    """
+
+    command_type: Literal["set_hiring_ill_will"] = "set_hiring_ill_will"
+    ill_will: bool
+    """Whether hiring rolls in the town have the penalty of 1: `True` to set it, `False` to clear it."""
 
 
 class AwardXP(Command):
@@ -8337,6 +8677,10 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     RevokeControl,
     SetRetainer,
     MakePlayerCharacter,
+    SeekRetainers,
+    OfferRetainer,
+    SetReputation,
+    SetHiringIllWill,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.
@@ -8438,6 +8782,9 @@ The other referee commands are left out for these reasons:
   [`RevokeControl`][osrlib.crawl.commands.RevokeControl] each name one member and, for an employer or a
   controller, a second, and no selector can name either. An adventure also can't know which character would
   employ a retainer.
+- [`SetReputation`][osrlib.crawl.commands.SetReputation] names one member, and no selector can name them.
+  [`SetHiringIllWill`][osrlib.crawl.commands.SetHiringIllWill] records a referee's judgment of how the town
+  regards the party at the moment, which an adventure written before play can't make.
 
 In an authored consequence, the `character_id` of a grant, a removal, an award, a `DamageMember`, or a
 `HealMember` is a selector, never a member id, because the session assigns member ids when it starts. The

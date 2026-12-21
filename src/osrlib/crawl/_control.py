@@ -14,6 +14,7 @@ from osrlib.core.abilities import AbilityScore
 from osrlib.core.character import ADVANCEMENT_STREAM, Character
 from osrlib.core.classes import apply_xp, level_title
 from osrlib.core.events import Event
+from osrlib.core.retainers import starting_loyalty
 from osrlib.core.validation import Rejection
 from osrlib.crawl import commands as _commands
 from osrlib.crawl.commands import (
@@ -46,7 +47,6 @@ from osrlib.crawl.party import (
     _put_companion,
     _put_retainer,
 )
-from osrlib.data import load_ability_tables
 
 __all__ = []
 
@@ -214,12 +214,12 @@ def _retainer_set_event(record: RetainerRecord) -> RetainerSetEvent:
 def _new_retainer_record(session, command: SetRetainer, employer_id: str) -> RetainerRecord:
     """The record of a member who becomes a retainer, with the starting value of each field the command leaves unset.
 
-    Loyalty starts at the score the Charisma table gives the employer, the wage and the treasure share at the SRD's
-    example of a standard rate, and the experience share at the ruleset's `retainer_xp_pct`. The employer is the
-    controller.
+    Loyalty starts at the score `starting_loyalty` gives the employer's Charisma, the wage and the treasure share
+    at the SRD's example of a standard rate, and the experience share at the ruleset's `retainer_xp_pct`. The
+    employer is the controller.
     """
     employer = session.party.member(employer_id)
-    loyalty = load_ability_tables().retainer_loyalty(employer.scores[AbilityScore.CHA])
+    loyalty = starting_loyalty(employer.scores[AbilityScore.CHA])
     return RetainerRecord(
         member_id=command.member_id,
         employer_id=employer_id,
@@ -407,6 +407,7 @@ _PARTY_COMMANDS: tuple[str, ...] = (
     "PurchaseHealing",
     "EngageBattle",
     "Wait",
+    "SeekRetainers",
 )
 """The play commands the party carries out as a group, which give no one member an order. `ReorderParty` names every
 member and gives none of them an action, and `PurchaseHealing` names the member the temple treats, who does nothing."""
@@ -436,6 +437,7 @@ _MEMBER_COMMANDS: tuple[str, ...] = (
     "Parley",
     "TurnUndead",
     "MoveCombatant",
+    "OfferRetainer",
 )
 """The play commands whose `character_id` is the one member who carries the command out."""
 
@@ -479,6 +481,8 @@ _REFEREE_COMMANDS: tuple[str, ...] = (
     "RevokeControl",
     "SetRetainer",
     "MakePlayerCharacter",
+    "SetReputation",
+    "SetHiringIllWill",
 )
 """The referee commands. Each is a ruling about a member or the game, not an order to a member."""
 

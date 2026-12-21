@@ -1072,6 +1072,29 @@ _allow(
 )
 _allow("a party member's id, never authored", "ItemsTakenEvent.character_id", "ItemsTakenEvent.from_id")
 _allow(
+    "a party member's id, or the id the session's allocator mints for a person for hire, never authored: a named"
+    " candidate's authored id stays in the referee's hiring state",
+    "ApplicantsFoundEvent.applicants.applicant_id",
+    "ApplicantsFoundEvent.new_applicant_ids",
+    "ApplicantsFoundEvent.payers",
+    "OfferAnsweredEvent.character_id",
+    "OfferAnsweredEvent.applicant_id",
+    "OfferAnsweredEvent.member_id",
+    "RetainerHiredEvent.character_id",
+    "RetainerHiredEvent.employer_id",
+    "ReputationChangedEvent.character_id",
+)
+_allow(
+    "the class of a person for hire, which the player view's list of applicants shows",
+    "ApplicantsFoundEvent.applicants.class_id",
+)
+_allow(
+    "the name of a person for hire, which the player view's list of applicants shows: a name the session drew, or"
+    " one the adventure's author wrote for the players to read",
+    "ApplicantsFoundEvent.applicants.name",
+    "OfferAnsweredEvent.name",
+)
+_allow(
     "a catalog id of the players' own gear, or an instance id for a valuable or magic item",
     "ItemsTakenEvent.item_ids",
 )

@@ -38,6 +38,9 @@ The crawl framework has these modules:
 - [`osrlib.crawl.interpreter`][osrlib.crawl.interpreter]: run an adventure's triggers and quests.
   If the adventure has any, register an interpreter on the session with
   `session.register_listener(Interpreter(session))`.
+- [`osrlib.crawl.hiring`][osrlib.crawl.hiring]: read what a session remembers about hiring retainers in town:
+  the applicants a [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] found, each character's reputation as
+  an employer, and the town's ill will.
 - [`osrlib.crawl.tactical`][osrlib.crawl.tactical]: derive a 5-foot tactical battlefield from a
   dungeon level, place combatants, inspect serialized grid state, and preview legal declarations,
   moves, and actions for a session in `tactical` mode.

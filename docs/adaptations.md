@@ -2188,6 +2188,50 @@ The SRD has a retainer work for one character, and doesn't say what happens to a
 
 Locked by `test_member_kinds.py::TestRemovingAnEmployer` and `test_member_kinds.py::TestRemovingARetainerOrACompanion`.
 
+### A day's search in town finds 1d4-1 applicants
+
+The SRD's Retainers page says "Potential retainers may be located by frequenting drinking establishments or by paying to post notices of help wanted". It states no time, no cost, and no number of applicants, and it has the referee play the applicants. [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] is the search, and these are osrlib's rulings:
+
+- A search takes a day, 144 turns, the length of a day's [`Rest`][osrlib.crawl.commands.Rest]. When the clock is partway through a turn, the turn in progress is the first of the 144, as it is for a rest. Food, water, and effects run as on any day in town. A search isn't a day of rest, so nobody heals and nobody has slept.
+- A search rolls 1d4-1 for the number of applicants, so it can find nobody. An adventure sets other dice in [`TownRetainers.applicants_dice`][osrlib.crawl.adventure.TownRetainers.applicants_dice], which can roll 20 at most.
+- A search costs nothing unless the adventure sets [`TownRetainers.search_fee_gp`][osrlib.crawl.adventure.TownRetainers.search_fee_gp]. The party pays the fee as it pays [a temple fee](#town-services-full-value-selling-coin-exchange-and-the-temples-six-services): from every member's purse in marching order, the dead included, in whole gold pieces. The session refuses a search the purses can't pay for with `items.purchase.insufficient_funds`, before any time passes.
+- Each applicant is a classed character. The class and the level come from the NPC Adventurer Class and Level table of the SRD's Adventuring Parties page, by its d8 and the Basic column's 1d3, and [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer] builds the rest, as [One NPC adventurer at a time](#one-npc-adventurer-at-a-time) describes. The Retainers page also allows "normal humans", which osrlib doesn't offer for hire yet.
+- An applicant's level is at most the highest level among the party's living player characters. The page says retainers "must be of equal or lower level to the hiring PC", so the party's highest-level player character can hire every applicant a search rolls. A retainer's or a companion's level doesn't raise the limit.
+- The SRD has no table of names. Each rolled applicant gets a name from a list of 40 that osrlib wrote, drawn from the names not already in use in the party or among the applicants.
+- An applicant asks 1 gp a day for each level and a half share of treasure. The page's example of a standard rate is "a fee of 1gp per day plus a half share of treasure", and multiplying the fee by the level is osrlib's reading of "More experienced retainers will want a higher rate of pay".
+- The applicants the session rolled leave at the party's next search. An adventure's named candidates, in [`TownRetainers.candidates`][osrlib.crawl.adventure.TownRetainers.candidates], answer the first search and stay until the party hires them or they leave with ill will. A town names at most 100 candidates, the limit a keyed encounter has on its monsters, and a candidate lists at most 100 items. A candidate has one of the seven built-in classes and mundane gear, and [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports one the session couldn't build.
+- Every die comes from the `"hiring"` stream, in a fixed order: each new candidate's sheet, the number of applicants, and then each applicant's class and level, name, and sheet. A refused search doesn't create the stream.
+- The players see each applicant's name, class, level, and asking terms in [`PlayerView.town_applicants`][osrlib.crawl.views.PlayerView.town_applicants]. The rest of the sheet is the referee's until the applicant joins the party.
+
+Locked by `test_hiring.py::TestSeekingRetainers`, `TestTheSearchFee`, `TestTheTownsDice`, `TestNamedCandidates`, and `TestValidatingCandidates`.
+
+### An offer's terms score against what the applicant asks
+
+The Retainers page lists the modifiers to the hiring roll and has the referee judge the offer: "The referee may apply a bonus or penalty, depending on the attractiveness of the deal (+1 or +2 for generous offers, -1 or -2 for poor offers)." [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] makes one character's offer to one applicant and rolls the answer as [Retainers: the hiring roll](#retainers-the-hiring-roll) describes. osrlib's rulings:
+
+- An offer has two terms, a daily fee and a share of treasure, and each scores against what the applicant asks. The fee scores -1 below the asked fee, 0 from there up, and +1 at twice the asked fee or more. Twice nothing is nothing, so for an applicant who asks no fee, the fee scores +1 at 1 gp a day or more, the page's example of a standard rate. The share scores -1 below the asked share, 0 from there up, and +1 at a full share. The offer's modifier is the sum, from -2 to +2. A term scores +1 only when it's above what the applicant asks, so a full share offered to an applicant who asked a full share scores 0.
+- Only a player character hires, as [A retainer and a companion are party members with a record](#a-retainer-and-a-companion-are-party-members-with-a-record) says, and the character has to be able to act. The session refuses a retainer's or a companion's offer, and a dead, paralysed, petrified, sleeping, or confused character's.
+- The page says "A character’s Charisma score defines the maximum number of retainers that will work for them at any one time". The session counts a character's living retainers against the Charisma table's number, and a dead retainer doesn't count.
+- The session refuses an offer to an applicant of a higher level than the character. It doesn't refuse an offer for its terms: an applicant answers any fee and any share.
+- An applicant who refuses a character accepts no further offer from that character, whatever its terms. Another character can still make one. The page doesn't say whether a character can ask again, and without this ruling a player would repeat the offer until a roll succeeded.
+- An applicant who answers with ill will leaves and doesn't come back, a named candidate included. The page's "–1 penalty to further hiring reaction rolls made in the same settlement or area" then applies to every character's offers in the town. The penalty doesn't end by itself, because the page states no end for it, and a referee's [`SetHiringIllWill`][osrlib.crawl.commands.SetHiringIllWill] clears it. An adventure has one town, so the session stores one value.
+- An applicant who accepts joins at the back of the marching order with the gear they came with. Their record has the terms offered, the loyalty that [`starting_loyalty`][osrlib.core.retainers.starting_loyalty] gives for the character's Charisma and the roll, and [`Ruleset.retainer_xp_pct`](#retainer_xp_pct-default-50). The character's player gives their orders.
+- The players learn the answer and never the roll. The roll's event and the new retainer's loyalty score have referee visibility, and an acceptance on a total of 12 or more looks the same to the players as any other.
+- A refused command makes no roll and doesn't create the `"hiring"` stream. [`PlayerView.town_offer_rejections`][osrlib.crawl.views.PlayerView.town_offer_rejections] states the refusal each offer would get, from the check the command makes.
+
+Locked by `test_hiring.py::TestRefusingAnOffer`, `TestTheHiringRoll`, `TestAnAcceptedOffer`, `TestARefusedOffer`, `TestAnAnswerOfIllWill`, and `TestTheViews`.
+
+### A bad reputation is a count of the retainers who left unpaid
+
+The Retainers page says "A penalty of -1 or -2 may be applied, if the hiring PC has a bad reputation", and doesn't say what earns one. osrlib records a reputation for each party member, from 0 to -2, and applies it to the hiring roll of each offer the member makes.
+
+- The count is 1 for each retainer who leaves a character with pay still owed, to -2 at worst.
+- No command dismisses a retainer or has one desert yet, so the session never lowers a reputation by itself. A referee's [`SetReputation`][osrlib.crawl.commands.SetReputation] sets it to any of the three values, to apply the count, for any other reason, and to clear it.
+- The players see it as [`MemberView.reputation`][osrlib.crawl.views.MemberView.reputation]. A character knows what the town says about them, whereas the roll that the reputation modifies is the referee's.
+- The reputation is the member's, not the town's, and it leaves the game with the member.
+
+Locked by `test_hiring.py::TestReputation`, whose `test_a_retainer_who_leaves_unpaid_costs_one_to_a_floor_of_minus_two` locks the count, and `test_hiring.py::TestTheHiringRoll`.
+
 ### Treasure weight covers coins, valuables, and the five priced magic categories
 
 `treasure_weight_coins` counts the weight of a character's treasure, in coins: the purse, valuables, and the magic items that the heading calls priced, which are the kinds the SRD's encumbrance table gives a weight.

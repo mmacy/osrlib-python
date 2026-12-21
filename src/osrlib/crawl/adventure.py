@@ -58,9 +58,19 @@ import re
 from collections.abc import Mapping, Set
 from typing import Annotated, Literal, NamedTuple
 
-from pydantic import ConfigDict, Field, StrictInt, computed_field, model_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    StrictInt,
+    computed_field,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from osrlib.core.clock import _ADVANCE_TURNS_LIMIT
+from osrlib.core.dice import _highest_total, parse
 from osrlib.core.frozen import FrozenMap, _Model
 from osrlib.core.items import (
     AmmunitionTemplate,
@@ -72,6 +82,7 @@ from osrlib.core.items import (
     WeaponTemplate,
 )
 from osrlib.core.monsters import MonsterCatalog, MonsterTemplate
+from osrlib.core.npc import _KITS
 from osrlib.core.spells import SpellCatalog, SpellTemplate
 from osrlib.crawl._authored_scrolls import _authored_scroll_state, _scroll_problem_line
 from osrlib.crawl._unknown_fields import _location, _unknown_fields
@@ -135,12 +146,185 @@ __all__ = [
     "Adventure",
     "PartySpec",
     "RefereeSection",
+    "RetainerCandidate",
     "RosterEntry",
+    "TownRetainers",
     "TownSpec",
     "UnknownField",
     "find_unknown_fields",
     "validate_adventure",
 ]
+
+
+_APPLICANTS_LIMIT = 20
+"""The most applicants a town's `applicants_dice` can roll for one search."""
+
+
+class RetainerCandidate(_Model):
+    """A named person for hire in the town, whom the adventure describes.
+
+    Put candidates in [`TownRetainers.candidates`][osrlib.crawl.adventure.TownRetainers.candidates] for the people
+    the adventure wants the party to be able to hire: a guide who knows the marsh, or the smith's restless daughter.
+    Every candidate the party hasn't hired answers the party's first
+    [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] and stays among the applicants through later searches,
+    while the applicants the session rolled come and go. The party hires one with
+    [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer], as it hires anyone.
+
+    You state the candidate's class and level. The session builds the rest when the candidate first answers a
+    search, with [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer] on the `hiring` stream: it
+    rolls their alignment, ability scores, hit points, and a caster's spells.
+
+    Attributes:
+        id: The candidate's id, unique among the town's candidates.
+        name: The candidate's name, which the players read.
+        class_id: The candidate's class.
+        level: The candidate's level.
+        item_ids: The candidate's gear, or `None` for their class's standard kit.
+        wage_cp_per_day: The daily fee the candidate asks, or `None` for the standard rate.
+        treasure_share_pct: The share of treasure the candidate asks, or `None` for a half share.
+
+    Raises:
+        ValueError: If `id` is empty, `name` is blank, `level` is below 1, `item_ids` lists more than 100 ids,
+            `wage_cp_per_day` is negative or more than 100,000,000, or `treasure_share_pct` is outside 0 to 100.
+
+    Examples:
+        ```python
+        from osrlib.crawl.adventure import RetainerCandidate
+
+        guide = RetainerCandidate(
+            id="marsh-guide",
+            name="Brenna",
+            class_id="thief",
+            level=2,
+            item_ids=("dagger", "leather", "rope", "lantern", "oil_flask"),
+            wage_cp_per_day=300,
+        )
+        print(guide.name, guide.class_id, guide.level, guide.treasure_share_pct)
+        # Brenna thief 2 None
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str = Field(min_length=1)
+    """The candidate's id, like `"marsh-guide"`. It can't be empty, and it has to be unique among the town's
+    candidates. The session records it to know which candidates are no longer for hire, and the players never see
+    it: they know an applicant by the `applicant-NNNN` id the session gives each one."""
+    name: str
+    """The candidate's name, like `"Brenna"`, which the players read among the applicants and which becomes the
+    retainer's name. It can't be blank."""
+    class_id: str
+    """The candidate's class, as the id of one of the seven built-in classes, like `"fighter"`.
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports any other id, a class the adventure's
+    own content adds included, because the session builds a candidate with
+    [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer], which builds those seven."""
+    level: int = Field(default=1, ge=1)
+    """The candidate's level, from 1 to the highest level of their class. `validate_adventure` reports a level
+    above that. A character can hire only an applicant of their own level or lower, so a candidate above every
+    player character's level waits among the applicants until one of them catches up."""
+    item_ids: tuple[str, ...] | None = Field(default=None, max_length=100)
+    """The gear the candidate comes with, as at most 100 ids of mundane equipment: the built-in equipment and the
+    items the adventure bundles. `None`, the default, gives them their class's standard kit, which is the weapons,
+    armour, rations, waterskin, and torches that `generate_npc_adventurer` gives an NPC adventurer. An empty tuple
+    gives them nothing.
+
+    Each id adds one lot of the item, so `"arrows"` adds a quiver of 20 and `"torch"` adds 6 torches, and an id you
+    list twice adds two lots. A lot of `"sling_stones"` or of `"silver_tipped_arrow"` is a single one, so list the
+    id once for each stone or arrow the candidate has.
+
+    The candidate then equips the armour, the shield, and the weapons that their class and their hands allow, in
+    the order you list the ids, and carries the rest. You can't list a magic item here: `validate_adventure`
+    reports one, as it reports an id that names no item."""
+    wage_cp_per_day: int | None = Field(default=None, ge=0, le=100_000_000)
+    """The daily fee the candidate asks, in copper pieces, from 0 to 100,000,000. `None`, the default, asks the
+    standard rate of 1 gp a day for each level, which is `100 * level`. An offer below what the candidate asks is
+    less likely to be accepted, and an offer of at least twice as much is more likely. Twice nothing
+    is nothing, so for a candidate who asks 0, the offer that is more likely to be accepted is 100 or more, the
+    SRD's example of a standard rate."""
+    treasure_share_pct: int | None = Field(default=None, ge=0, le=100)
+    """The share of treasure the candidate asks, as a percentage of a player character's share, from 0 to 100.
+    `None`, the default, asks 50, the half share of the SRD's standard rate. An offer below what the candidate asks
+    is less likely to be accepted, and an offer of a full share to a candidate who asked less is more likely."""
+
+    @field_validator("name")
+    @classmethod
+    def _name_is_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("a candidate's name can't be blank")
+        return value
+
+
+class TownRetainers(_Model):
+    """Who the party can hire in the town: how many applicants a search finds, what it costs, and who is named.
+
+    Set it as [`TownSpec.retainers`][osrlib.crawl.adventure.TownSpec.retainers] to change what
+    [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] does in this town. A town without it has the defaults
+    here: a day's search finds 1d4-1 applicants, costs nothing, and meets nobody the adventure named.
+
+    The OSE SRD's Retainers page says "Potential retainers may be located by frequenting drinking establishments or
+    by paying to post notices of help wanted", and states no numbers, so the number of applicants and the fee are
+    yours to set.
+
+    Attributes:
+        applicants_dice: The dice a search rolls for the number of applicants.
+        search_fee_gp: What a search costs the party, in gold pieces.
+        candidates: The named people for hire.
+
+    Raises:
+        ValueError: If `applicants_dice` doesn't parse or can roll more than 20, `search_fee_gp` is negative or
+            more than 1,000,000, `candidates` lists more than 100, or two candidates have the same id.
+
+    Examples:
+        ```python
+        from osrlib.crawl.adventure import RetainerCandidate, TownRetainers, TownSpec
+
+        hiring = TownRetainers(
+            applicants_dice="1d6",
+            search_fee_gp=5,
+            candidates=(RetainerCandidate(id="marsh-guide", name="Brenna", class_id="thief", level=2),),
+        )
+        town = TownSpec(name="Startingdale", retainers=hiring)
+        print(town.retainers.applicants_dice, town.retainers.search_fee_gp, len(town.retainers.candidates))
+        # 1d6 5 1
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    applicants_dice: str = "1d4-1"
+    """The dice each [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] rolls for how many applicants answer,
+    besides the named candidates. The default, `"1d4-1"`, finds from none to three, and is osrlib's number. A roll
+    below 0 counts as 0. The expression can roll at most 20, and the model raises `ValueError` for one that can
+    roll more or doesn't parse. For a town where only the named candidates answer, write dice that can't roll above
+    0, such as `"1d4-4"`."""
+    search_fee_gp: int = Field(default=0, ge=0, le=1_000_000)
+    """What a search costs, in gold pieces, from 0 to 1,000,000: the notices and the rounds of drinks. The default
+    is 0. The session takes it from the party's purses in marching order, as it takes a temple fee, and refuses the
+    search when the purses can't pay it."""
+    candidates: tuple[RetainerCandidate, ...] = Field(default=(), max_length=100)
+    """The named people for hire, in the order they're listed among the applicants. Each one answers the party's
+    first search and stays until hired. Two candidates can't share an id. A town names at most 100, the limit a
+    keyed encounter has on its monsters, because every candidate answers the first search and each one is a whole
+    character in every save and in every view from then on."""
+
+    @field_validator("applicants_dice")
+    @classmethod
+    def _dice_roll_few_enough(cls, value: str) -> str:
+        try:
+            highest = _highest_total(parse(value))
+        except ContentValidationError as error:
+            raise ValueError(str(error)) from error
+        if highest > _APPLICANTS_LIMIT:
+            raise ValueError(f"{value!r} can roll {highest}, and a search finds at most {_APPLICANTS_LIMIT} applicants")
+        return value
+
+    @model_validator(mode="after")
+    def _candidate_ids_are_unique(self) -> TownRetainers:
+        ids = [candidate.id for candidate in self.candidates]
+        repeated = sorted({candidate_id for candidate_id in ids if ids.count(candidate_id) > 1})
+        if repeated:
+            raise ValueError(f"candidate ids must be unique, and these repeat: {repeated}")
+        return self
 
 
 class TownSpec(_Model):
@@ -159,6 +343,7 @@ class TownSpec(_Model):
         services: The services the town offers, to list for the player.
         travel_turns: The travel time from town to each dungeon.
         healing_prices: The town's temple prices, for the services it doesn't charge the standard price for.
+        retainers: Who the party can hire in the town, or `None` for the defaults.
 
     Raises:
         ValueError: If a travel time in `travel_turns` is negative or more than 4,032 turns (28
@@ -231,6 +416,25 @@ class TownSpec(_Model):
     what it charged the first time. The session passes what the town charges for every service to
     the player view as
     [`PlayerView.town_healing_prices`][osrlib.crawl.views.PlayerView.town_healing_prices]."""
+    retainers: TownRetainers | None = None
+    """Who the party can hire in the town, as a [`TownRetainers`][osrlib.crawl.adventure.TownRetainers]: the dice
+    for how many applicants a [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] finds, the fee for the search,
+    and the named candidates. `None`, the default, is a town with the defaults of `TownRetainers`: 1d4-1
+    applicants, no fee, and nobody named. The party can look for retainers in any town.
+
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] checks each candidate's class, level, and
+    gear. An adventure document written before osrlib had the field loads with `None`."""
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_retainers(self, handler: SerializerFunctionWrapHandler):
+        # A town that says nothing about hiring serializes as it did before the field existed, so a save of a game
+        # in such a town is byte for byte what an earlier version wrote. The method has no return annotation on
+        # purpose: pydantic would build the serialization JSON schema from it, and with none it keeps the schema
+        # the fields give.
+        dumped = handler(self)
+        if self.retainers is None:
+            dumped.pop("retainers", None)
+        return dumped
 
 
 class PartySpec(_Model):
@@ -1479,6 +1683,34 @@ def _validate_wandering(level: LevelSpec, owner: str, monsters: MonsterCatalog, 
                 errors.append(f"{owner}: wandering row {row.name!r} references unknown monster {monster_id!r}")
 
 
+def _validate_town_retainers(town: TownSpec, equipment: EquipmentCatalog, errors: list[str]) -> None:
+    """Report each named candidate of the town whom the session couldn't build: a class, a level, or gear it lacks.
+
+    A candidate's class has to be one that [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer]
+    builds, their level one the class reaches, and each item of their gear a mundane item of `equipment`, the
+    session's effective catalog. A [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] builds each candidate, so
+    one that fails here would make the command raise.
+    """
+    if town.retainers is None:
+        return
+    classes = load_classes()
+    for candidate in town.retainers.candidates:
+        subject = f"town retainer candidate {candidate.id!r}"
+        if candidate.class_id not in _KITS:
+            errors.append(f"{subject} has unknown class {candidate.class_id!r}")
+        else:
+            max_level = classes.get(candidate.class_id).max_level
+            if candidate.level > max_level:
+                errors.append(
+                    f"{subject} has level {candidate.level}, and {candidate.class_id} levels are 1-{max_level}"
+                )
+        for item_id in dict.fromkeys(candidate.item_ids or ()):
+            try:
+                equipment.get(item_id)
+            except ValueError:
+                errors.append(f"{subject} carries unknown item {item_id!r}")
+
+
 def _play_reference_problems(
     adventure: Adventure,
     monsters: MonsterCatalog,
@@ -1493,7 +1725,8 @@ def _play_reference_problems(
     monsters and the areas, each level's entrance, each keyed encounter's monsters and alignment, each wandering
     table's monsters, each feature's item and magic item ids and the spells it states for a scroll, where each
     transition and each trap's transition lead, and each hidden stairs, trapdoor, or chute that shares its cell with
-    another, which play can't tell apart. A [`GameSession`][osrlib.crawl.session.GameSession] runs them when it's
+    another, which play can't tell apart, and the class, level, and gear of each named candidate for hire in the town.
+    A [`GameSession`][osrlib.crawl.session.GameSession] runs them when it's
     built, so [`load_game`][osrlib.persistence.load_game] refuses a save whose adventure fails one. The other checks of
     `validate_adventure` are authoring rules that play tolerates, such as an area with no cell of its own. `monsters`,
     `equipment`, and `spells` are the session's effective catalogs.
@@ -1501,6 +1734,7 @@ def _play_reference_problems(
     errors: list[str] = []
     _validate_bundled_treasure(adventure, errors)
     _validate_disguises(monsters, errors)
+    _validate_town_retainers(adventure.town, equipment, errors)
     for dungeon in adventure.dungeons:
         for level in dungeon.levels:
             owner = f"{dungeon.id} level {level.number}"
@@ -1621,6 +1855,9 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     - Each treasure type letter in a bundled monster's `treasure` is the letter of a treasure type
       in [`load_treasure_tables`][osrlib.data.load_treasure_tables]`()`.
     - Each dungeon id in the town's `travel_turns` is a dungeon of the adventure.
+    - Each named candidate in the town's [`retainers`][osrlib.crawl.adventure.TownSpec.retainers] has one of the
+      seven built-in classes, a level that class reaches, and gear whose every id is a mundane item in `equipment`
+      or among the bundled items.
     - Each dungeon has at least one level whose `entrance` is set.
 
     For each level, it checks the parts you lay out on the level's grid:
@@ -1790,6 +2027,7 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
         if not any(dungeon.id == dungeon_id for dungeon in adventure.dungeons):
             errors.append(f"town travel names unknown dungeon {dungeon_id!r}")
     _validate_description_variants(adventure.town.description_when, "town", effective_items, magic, valuables, errors)
+    _validate_town_retainers(adventure.town, effective_items, errors)
     far_cells = _passage_far_cells(adventure)
     for dungeon in adventure.dungeons:
         if not any(level.entrance is not None for level in dungeon.levels):

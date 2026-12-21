@@ -130,8 +130,9 @@ class RetainerRecord(_Model):
     A party has one of these in [`Party.retainers`][osrlib.crawl.party.Party.retainers] for each retainer, and
     [`Party.retainer_record`][osrlib.crawl.party.Party.retainer_record] finds a member's. The retainer is an
     ordinary [`Character`][osrlib.core.character.Character] in
-    [`Party.members`][osrlib.crawl.party.Party.members], and the record adds only what the retainer rules need. The
-    referee's [`SetRetainer`][osrlib.crawl.commands.SetRetainer] writes a record, and
+    [`Party.members`][osrlib.crawl.party.Party.members], and the record adds only what the retainer rules need. An
+    accepted [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] writes the record of the applicant it hires, the
+    referee's [`SetRetainer`][osrlib.crawl.commands.SetRetainer] writes or changes any record, and
     [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter] deletes one. Don't write to the party's list
     yourself, because the command log wouldn't record the change.
 
@@ -140,8 +141,9 @@ class RetainerRecord(_Model):
 
     The session acts on two of the fields. It gives the retainer `xp_share_pct` of every experience award, and it
     reports `controller_id` in the views. It stores the rest and doesn't act on them: it charges no wage, divides
-    no treasure, adds nothing to `owed_cp`, and rolls no loyalty check. Those fields change only when a referee's
-    `SetRetainer` changes them, so a game that uses them applies them itself.
+    no treasure, adds nothing to `owed_cp`, and rolls no loyalty check. `OfferRetainer` sets them when it hires,
+    and afterwards they change only when a referee's `SetRetainer` changes them, so a game that uses them applies
+    them itself.
 
     The referee sees the whole record, in [`RefereeView.party`][osrlib.crawl.views.RefereeView.party]. The players
     see [`MemberView.retainer`][osrlib.crawl.views.MemberView.retainer], which has everything here except `loyalty`.
@@ -647,7 +649,8 @@ class Party(_Model):
         [`AbilityTables.max_retainers`][osrlib.core.abilities.AbilityTables.max_retainers]: 1 at a score of 3, 4 at
         9 to 12, and 7 at 18. Compare it with the length of
         [`living_retainers_of`][osrlib.crawl.party.Party.living_retainers_of] to know whether the character can hire
-        another. A companion counts against nobody's limit. A referee's
+        another. [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] makes that comparison and refuses an offer
+        from a character at the limit. A companion counts against nobody's limit. A referee's
         [`SetRetainer`][osrlib.crawl.commands.SetRetainer] isn't bound by the limit.
 
         Args:
