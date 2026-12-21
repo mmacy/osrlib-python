@@ -60,6 +60,7 @@ from osrlib.crawl.commands import (
     EndTacticalTurn,
     EngageBattle,
     EnterDungeon,
+    EquipItem,
     Evade,
     GiveItems,
     GrantCoins,
@@ -165,6 +166,36 @@ class TestTheReducedView:
         assert companion.worn_armour["template"]["id"] == "leather"
         assert companion.shield is None
         assert (companion.conditions, companion.dead) == ((), False)
+
+    def test_a_torch_in_hand_shows_one_torch_and_not_the_pack_s_count(self):
+        # Issue 863: `EquipItem` put the whole stack in hand, and the view stated its quantity.
+        session = hidden_session(Ruleset(), seed=0)
+        assert session.execute(EquipItem(character_id=FIRST_JOINED, item_id="torch")).accepted
+        held = reduced(session).wielded
+        assert [(item["template"]["id"], item["quantity"]) for item in held if item["template"]["id"] == "torch"] == [
+            ("torch", 1)
+        ]
+        assert leaks(player_view(session).model_dump(mode="json")) == []
+        assert session.party.member(FIRST_JOINED).inventory.wielded[-1].quantity == TORCHES, "the pack keeps its count"
+
+    def test_no_stack_in_hand_or_on_shows_a_count(self):
+        session = joined()
+        inventory = session.party.member(FIRST_JOINED).inventory
+        inventory.wielded.append(ItemInstance(template=load_equipment().get("dagger"), quantity=13))
+        inventory.wielded.append(
+            MagicItemInstance(instance_id="magic-arrows", template_id="arrows_plus_1", identified=True, quantity=17)
+        )
+        inventory.shield = ItemInstance(template=load_equipment().get("shield"), quantity=9)
+        companion = reduced(session)
+        assert [item["quantity"] for item in companion.wielded] == [1, 1, 1]
+        assert companion.shield is not None and companion.shield["quantity"] == 1
+        assert "13" not in json.dumps(companion.model_dump(mode="json"))
+
+    def test_a_player_controlled_companion_s_sheet_keeps_every_count(self):
+        session = hidden_session(Ruleset(), seed=0)
+        assert session.execute(EquipItem(character_id=FIRST_JOINED, item_id="torch")).accepted
+        assert session.execute(GrantControl(member_id=FIRST_JOINED, character_id=LEAD)).accepted
+        assert any(item["quantity"] == TORCHES for item in sheet(session).inventory["wielded"])
 
     def test_the_class_is_the_one_the_author_wrote_for_the_players(self):
         # Brenna is a thief who poses as a fighter, and the view doesn't say that there is anything to tell apart.
