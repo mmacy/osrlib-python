@@ -38,6 +38,8 @@ from osrlib.crawl.commands import (
     EnterDungeon,
     EquipItem,
     GrantItem,
+    JoinParty,
+    LeaveParty,
     LightSource,
     MoveCombatant,
     MoveParty,
@@ -270,6 +272,18 @@ def command_strategy(*, include_pending: bool = False):
                     modifier=st.sampled_from([-12, 0, 12]),
                 )
             )
+            continue
+        if name == "HoldUntilEncounterEnds":
+            # The held command names a character to join or leave, one of `FUZZ_CHARACTERS` or nobody, and carries a
+            # trigger's stamp or none, so the fuzz holds commands that run, that the session drops, and that a wipe
+            # drops.
+            ref = st.sampled_from(["fuzz-guide", "fuzz-captive", "nobody"])
+            stamp = st.sampled_from([None, "trigger:lever-east"])
+            held = st.one_of(
+                st.builds(JoinParty, character_ref=ref, source=stamp),
+                st.builds(LeaveParty, character_ref=ref, source=stamp),
+            )
+            samples.append(st.builds(command_class, command=held))
             continue
         if name == "SetRetainer":
             samples.append(

@@ -80,7 +80,7 @@ from osrlib.crawl.events import (
 )
 from osrlib.crawl.interpreter import Interpreter, _matches
 from osrlib.crawl.party import CompanionRecord, MemberKind, MemberLeaveReason, Party
-from osrlib.crawl.session import GameSession
+from osrlib.crawl.session import GameSession, _remove_one_member
 from osrlib.crawl.triggers import (
     MemberDiedPattern,
     MemberJoinedPattern,
@@ -154,6 +154,17 @@ class TestTheCharacterSpec:
             {"scores": {"str": 10}},
             {"scores": {"str": 2, "int": 10, "wis": 10, "dex": 10, "con": 10, "cha": 10}},
             {"scores": {"str": 19, "int": 10, "wis": 10, "dex": 10, "con": 10, "cha": 10}},
+            # Whole numbers only, as the rest of an adventure document takes them: no booleans, strings, or floats.
+            {"level": True},
+            {"level": "2"},
+            {"level": 2.0},
+            {"hit_points": True},
+            {"hit_points": "8"},
+            {"xp_share_pct": True},
+            {"xp_share_pct": "50"},
+            {"scores": {"str": "10", "int": 10, "wis": 10, "dex": 10, "con": 10, "cha": 10}},
+            {"scores": {"str": 10.0, "int": 10, "wis": 10, "dex": 10, "con": 10, "cha": 10}},
+            {"scores": {"str": True, "int": 10, "wis": 10, "dex": 10, "con": 10, "cha": 10}},
         ],
         ids=lambda fields: json.dumps(fields),
     )
@@ -432,9 +443,60 @@ class TestJoinParty:
         assert_refused(session, JoinParty(character_ref="ward"), "party.join.already_joined", **refusal)
 
     def test_the_message_names_the_companion(self):
-        session = people_session()
+        session = people_session(ruleset=PLAYER_RUN)
         event = session.execute(JoinParty(character_ref="guide")).events[0]
         assert format_message(event) == "Brenna, a level 3 thief, joins the party as character-0005, a companion."
+
+    def test_the_message_for_a_companion_the_referee_controls_has_no_level(self):
+        # The event's class the players see marks it, so the referee's line has the class and no level, as the
+        # players' has.
+        session = people_session()
+        event = session.execute(JoinParty(character_ref="guide")).events[0]
+        assert format_message(event) == "Brenna, a thief, joins the party as character-0005, a companion."
+
+    @pytest.mark.parametrize(
+        ("item_ids", "worn", "shield", "wielded", "packed"),
+        [
+            (("plate_mail", "leather"), "plate_mail", None, [], ["leather"]),
+            (("leather", "plate_mail"), "leather", None, [], ["plate_mail"]),
+            (("shield", "two_handed_sword", "sword"), None, "shield", ["sword"], ["two_handed_sword"]),
+            (("two_handed_sword", "shield", "sword"), None, None, ["two_handed_sword"], ["shield", "sword"]),
+            (("dagger", "sword", "mace"), None, None, ["dagger", "sword"], ["mace"]),
+            (("sword", "shield", "shield", "dagger"), None, "shield", ["sword"], ["shield", "dagger"]),
+            (("dagger", "dagger", "dagger"), None, None, ["dagger", "dagger"], ["dagger"]),
+        ],
+        ids=[
+            "two armours",
+            "two armours reversed",
+            "shield first",
+            "two-handed first",
+            "three weapons",
+            "two shields",
+            "three daggers",
+        ],
+    )
+    def test_the_gear_is_worn_and_held_in_the_order_listed_as_far_as_two_hands_go(
+        self, item_ids, worn, shield, wielded, packed
+    ):
+        character = CharacterSpec(id="x", name="Hild", class_id="fighter", level=1, item_ids=item_ids)
+        session = people_session(character)
+        join(session, "x")
+        inventory = session.party.member(FIRST_JOINED).inventory
+        assert (inventory.worn_armour.template.id if inventory.worn_armour else None) == worn
+        assert (inventory.shield.template.id if inventory.shield else None) == shield
+        assert [weapon.template.id for weapon in inventory.wielded] == wielded
+        assert [item.template.id for item in inventory.items for _ in range(item.quantity)] == packed
+
+    def test_a_class_carries_what_it_can_t_use(self):
+        character = CharacterSpec(
+            id="x", name="Wen", class_id="magic_user", level=1, item_ids=("leather", "sword", "dagger")
+        )
+        session = people_session(character)
+        join(session, "x")
+        inventory = session.party.member(FIRST_JOINED).inventory
+        assert inventory.worn_armour is None
+        assert [weapon.template.id for weapon in inventory.wielded] == ["dagger"]
+        assert [item.template.id for item in inventory.items] == ["leather", "sword"]
 
 
 # ---------------------------------------------------------------------- who controls a new companion
@@ -621,12 +683,16 @@ class TestLeaveParty:
         session = people_session()
         join(session, "guide")
         events = assert_free(session, LeaveParty(character_ref="guide"))
-        assert events == [MemberRemovedEvent(character_id=FIRST_JOINED, name="Brenna", reason=MemberLeaveReason.LEFT)]
+        assert events == [
+            MemberRemovedEvent(character_id=FIRST_JOINED, name="Brenna", given_to=LEAD, reason=MemberLeaveReason.LEFT)
+        ]
         assert [member.id for member in session.party.members] == [LEAD, THIEF, CLERIC, MAGE]
         assert session.party.companions == []
         # The session still knows who the character was, so they don't join a second time.
         assert session.joined_characters == {"guide": FIRST_JOINED}
-        assert format_message(events[0]) == "Brenna leaves the party."
+        assert format_message(events[0]) == (
+            "Brenna parts from the party, and character-0001 takes their coins and treasure."
+        )
         assert parse_any_event(events[0].model_dump(mode="json")) == events[0]
 
     def test_a_referee_s_removal_keeps_the_reason_removed(self):
@@ -673,8 +739,7 @@ class TestLeaveParty:
         }
         assert "rope" not in carried
         assert (
-            format_message(removed)
-            == "Brenna leaves the party, and character-0001 takes what they carried for the party."
+            format_message(removed) == "Brenna parts from the party, and character-0001 takes their coins and treasure."
         )
 
     def test_an_item_the_adventure_depends_on_stays_with_the_party(self):
@@ -702,11 +767,63 @@ class TestLeaveParty:
         result = session.execute(LeaveParty(character_ref="guide"))
         assert result.events[-1].given_to == THIEF
 
-    def test_a_companion_who_carries_nothing_of_the_party_s_names_no_recipient(self):
+    @pytest.mark.parametrize(
+        "reason",
+        [
+            MemberLeaveReason.LEFT,
+            MemberLeaveReason.QUIT,
+            MemberLeaveReason.DISMISSED,
+            MemberLeaveReason.DESERTED,
+            MemberLeaveReason.REMOVED,
+        ],
+        ids=str,
+    )
+    def test_the_reason_decides_what_stays_with_the_party(self, reason):
+        session = people_session()
+        member_id = join(session, "guide")
+        assert session.execute(EnterDungeon(dungeon_id="delve")).accepted
+        assert session.execute(GrantCoins(character_id=member_id, coins={"gp": 30})).accepted
+        assert session.execute(GrantValuable(character_id=member_id, kind="gem", name="Opal", value_gp=100)).accepted
+        assert session.execute(GrantItem(character_id=member_id, item_id="potion_of_healing")).accepted
+        found = session.party_valuation_cp() - session.treasure_snapshot_cp
+        member = session.party.member(member_id)
+        _control._drop_record(session.party, member_id)
+        # The command that takes the member out names who takes the goods, except for a deserter, who leaves with them.
+        recipient = None if reason is MemberLeaveReason.DESERTED else session.party.member(LEAD)
+
+        events = _remove_one_member(session, member, recipient, removed_with=None, reason=reason)
+
+        lead = session.party.member(LEAD).inventory
+        kept_by_lead = (
+            lead.purse.gp >= 30,
+            [valuable.name for valuable in lead.valuables],
+            [item.template_id for item in lead.items if hasattr(item, "instance_id")],
+            any(not hasattr(item, "instance_id") and item.template.id == "rope" for item in lead.items),
+        )
+        removed = events[-1]
+        if reason is MemberLeaveReason.REMOVED:
+            # A referee's removal with a recipient hands over everything, the rope included.
+            assert kept_by_lead == (True, ["Opal"], ["potion_of_healing"], True)
+            assert removed.given_to == LEAD
+        elif reason is MemberLeaveReason.DESERTED:
+            # A deserter takes it all, since the adventure depends on none of it.
+            assert kept_by_lead == (False, [], [], False)
+            assert removed.given_to is None
+        else:
+            # A member who leaves in good order keeps their own gear and hands over the party's goods.
+            assert kept_by_lead == (True, ["Opal"], ["potion_of_healing"], False)
+            assert removed.given_to == LEAD
+        assert removed.reason is reason
+        if reason is not MemberLeaveReason.DESERTED:
+            # Nothing of value left the party, or what left came off the baseline, so the award doesn't change.
+            assert session.party_valuation_cp() - session.treasure_snapshot_cp == found
+
+    def test_a_companion_who_carries_nothing_of_the_party_s_hands_nothing_over(self):
         session = people_session()
         join(session, "prisoner")
         (removed,) = session.execute(LeaveParty(character_ref="prisoner")).events
-        assert removed.given_to is None
+        # The event names who would have taken the party's goods, as for a retainer who quits.
+        assert removed.given_to == LEAD
 
     def test_a_dead_companion_leaves_as_a_body(self):
         session = people_session()
@@ -1026,6 +1143,22 @@ class TestTheAuthorsScenario:
         document["payload"]["joined_characters"]["stowaway"] = "character-0009"
         with pytest.raises(ContentValidationError, match="joined_characters names 'stowaway'"):
             load_game(document)
+
+    def test_a_save_that_gives_a_character_an_id_the_session_never_gave_out_does_not_load(self):
+        session = hold_session()
+        session.execute(EnterDungeon(dungeon_id="hold"))
+        document = json.loads(json.dumps(save_game(session)))
+        assert document["payload"]["joined_characters"] == {"guide": "character-0005", "ward": "character-0006"}
+        document["payload"]["joined_characters"]["prisoner"] = "character-0007"
+        with pytest.raises(ContentValidationError, match="hasn't given out"):
+            load_game(document)
+
+    def test_a_save_that_names_a_member_who_left_loads(self):
+        session = hold_session()
+        session.execute(EnterDungeon(dungeon_id="hold"))
+        assert session.execute(LeaveParty(character_ref="guide")).accepted
+        restored = load_game(json.loads(json.dumps(save_game(session))))
+        assert restored.joined_characters == {"guide": "character-0005", "ward": "character-0006"}
 
     def test_a_save_that_gives_two_characters_one_member_does_not_load(self):
         session = hold_session()

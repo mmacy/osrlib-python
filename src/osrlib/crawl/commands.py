@@ -62,6 +62,8 @@ Most referee commands are legal in every mode. These are the exceptions:
   [`RemoveMember`][osrlib.crawl.commands.RemoveMember],
   [`JoinParty`][osrlib.crawl.commands.JoinParty], and
   [`LeaveParty`][osrlib.crawl.commands.LeaveParty] are legal only in `town` and `exploring`.
+- [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds] is legal only in `encounter`,
+  `battle`, and `tactical`, because it holds a `JoinParty` or a `LeaveParty` until the open encounter closes.
 
 Each command class's docstring states its contract in three sections. `Modes:` lists the session
 modes that accept it, `Rejections:` lists the codes it can be refused with, and `Events:`
@@ -138,6 +140,7 @@ The commands, grouped by what the party is doing:
   [`RemoveMember`][osrlib.crawl.commands.RemoveMember],
   [`JoinParty`][osrlib.crawl.commands.JoinParty],
   [`LeaveParty`][osrlib.crawl.commands.LeaveParty],
+  [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds],
   [`SetRetainer`][osrlib.crawl.commands.SetRetainer],
   [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter],
   [`GrantControl`][osrlib.crawl.commands.GrantControl],
@@ -293,6 +296,7 @@ __all__ = [
     "GrantValuable",
     "HealMember",
     "HealingService",
+    "HoldUntilEncounterEnds",
     "IdentifyItem",
     "IncrementFlag",
     "InspectTreasure",
@@ -554,8 +558,9 @@ class Command(_Model):
     [`SetGroupMorale`][osrlib.crawl.commands.SetGroupMorale],
     [`AddMember`][osrlib.crawl.commands.AddMember],
     [`RemoveMember`][osrlib.crawl.commands.RemoveMember],
-    [`JoinParty`][osrlib.crawl.commands.JoinParty], and
-    [`LeaveParty`][osrlib.crawl.commands.LeaveParty]. Each command's `Modes:` section lists
+    [`JoinParty`][osrlib.crawl.commands.JoinParty],
+    [`LeaveParty`][osrlib.crawl.commands.LeaveParty], and
+    [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds]. Each command's `Modes:` section lists
     its modes.
 
     A command's `allowed_modes` are the modes the session accepts it in under every ruleset. One
@@ -3763,7 +3768,8 @@ class Evade(Command):
     unintelligent monsters. `none`, the default, drops nothing. The bait is dropped even when
     the party gets away at once, but it has an effect only during a pursuit. When nobody has anything
     of that kind to drop, the session refuses the command with
-    `encounter.evade.nothing_to_drop`, and the party doesn't run."""
+    `encounter.evade.nothing_to_drop`, and the party doesn't run. A companion the referee controls keeps their
+    coins and rations: the players can't see that pack, so the drop leaves it alone and doesn't count it."""
     through: Direction | None = None
     """The side of the party's cell with the door the party runs out through, or `None`, the default, for a
     flight that names no door. The door must be one the party knows of, and it must stand open, as the door
@@ -7404,9 +7410,10 @@ class JoinParty(Command):
 
     The session refuses the command during an encounter or a battle, as it refuses
     [`AddMember`][osrlib.crawl.commands.AddMember], because the fight is already set up for the party it started
-    with. A trigger that would bring someone in during a fight waits for the fight's end with an
-    [`EncounterEndedPattern`][osrlib.crawl.triggers.EncounterEndedPattern], or ends the encounter first. A refused
-    command draws nothing, takes no time, and changes nothing.
+    with. A trigger or a quest's reward that brings someone in during a fight isn't lost: the session holds the
+    command, as [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds] describes, and the
+    character joins as soon as the encounter closes. A refused command draws nothing, takes no time, and changes
+    nothing.
 
     Modes:
         `town`, `exploring`
@@ -7472,9 +7479,11 @@ class LeaveParty(Command):
     and a referee removes them with `RemoveMember`.
 
     The session refuses the command during an encounter or a battle, as it refuses `RemoveMember`, because the fight
-    is set up for the party it started with. A trigger that takes someone away during a fight waits for the fight's
-    end with an [`EncounterEndedPattern`][osrlib.crawl.triggers.EncounterEndedPattern]. The session also never
-    takes out the last member who stands, because a party with nobody standing has lost the game.
+    is set up for the party it started with. A trigger or a quest's reward that takes someone away during a fight
+    isn't lost: the session holds the command, as
+    [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds] describes, and the companion leaves as
+    soon as the encounter closes. The session also never takes out the last member who stands, because a party with
+    nobody standing has lost the game.
 
     Modes:
         `town`, `exploring`
@@ -7585,6 +7594,61 @@ class TakeControl(Command):
     member_id: str
     """The companion whose orders change hands, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. A player
     has to control them already."""
+
+
+class HoldUntilEncounterEnds(Command):
+    """Referee: hold a `JoinParty` or a `LeaveParty` until the open encounter closes, then run it.
+
+    A companion joins and leaves only in town or while the party explores, because a fight is set up for the party
+    it started with. An adventure's trigger can still fire in the middle of one: a guide who leaves when the party
+    enters a room whose keyed monsters attack at once, or a count of turns whose mark falls during a battle. When a
+    trigger's consequence or a quest's reward is a [`JoinParty`][osrlib.crawl.commands.JoinParty] or a
+    [`LeaveParty`][osrlib.crawl.commands.LeaveParty] and the session is in an encounter or a battle, the
+    [`Interpreter`][osrlib.crawl.interpreter.Interpreter] sends this command with the consequence in it instead, so
+    the consequence isn't dropped. A referee can send it too, to have someone join or leave once the fight is over.
+    A referee who sends `JoinParty` or `LeaveParty` itself during a fight is refused with
+    `session.command.wrong_mode`.
+
+    The session keeps the held commands, in the order it took them, in
+    [`GameSession.held_commands`][osrlib.crawl.session.GameSession.held_commands]. A save writes them, and the
+    referee sees them in [`RefereeView.held_commands`][osrlib.crawl.views.RefereeView.held_commands]. The players
+    don't learn of a held command until it runs. When a command closes the encounter and the session is in
+    `exploring` or `town` again, the session runs every held command inside that command, after its other steps and
+    before any listener sees its events, so the companion has joined or left before the interpreter checks any
+    trigger against the close. Each runs as it would on its own, with the same checks: one the session refuses then,
+    such as a `JoinParty` for a character who has joined since, is dropped with a
+    [`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent] for the referee, as the interpreter drops a
+    consequence. When the party is wiped instead, the session is in `game_over`, and it drops every held command
+    with a note. The command itself draws nothing, takes no time, and changes nothing but the list.
+
+    Modes:
+        `encounter`, `battle`, `tactical`
+
+    Rejections:
+        - `session.command.wrong_mode` - no encounter is open. Send the `JoinParty` or `LeaveParty` itself.
+
+    Events:
+        A [`CommandHeldEvent`][osrlib.crawl.events.CommandHeldEvent], for the referee, with the held command's
+        type and character.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import HoldUntilEncounterEnds, LeaveParty
+
+        held = HoldUntilEncounterEnds(command=LeaveParty(character_ref="marsh-guide"), source="trigger:the-bridge")
+        print(held.command_type, held.command.command_type)
+        # hold_until_encounter_ends leave_party
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL}
+    )
+
+    command_type: Literal["hold_until_encounter_ends"] = "hold_until_encounter_ends"
+    command: Annotated[JoinParty | LeaveParty, Field(discriminator="command_type")]
+    """The `JoinParty` or `LeaveParty` to run when the encounter closes. Its `source` is the one it runs with: the
+    interpreter gives it the trigger's or quest's, as on every command it sends."""
 
 
 class AwardXP(Command):
@@ -9079,6 +9143,7 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     JoinParty,
     LeaveParty,
     TakeControl,
+    HoldUntilEncounterEnds,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.
@@ -9185,6 +9250,8 @@ The other referee commands are left out for these reasons:
   [`RevokeControl`][osrlib.crawl.commands.RevokeControl] each name one member and, for an employer or a
   controller, a second, and no selector can name either. An adventure also can't know which character would
   employ a retainer.
+- [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds] is what the interpreter sends for an
+  authored `JoinParty` or `LeaveParty` during a fight, so an author writes the `JoinParty` or `LeaveParty` itself.
 - [`SetReputation`][osrlib.crawl.commands.SetReputation] names one member, and no selector can name them.
   [`SetHiringIllWill`][osrlib.crawl.commands.SetHiringIllWill] records a referee's judgment of how the town
   regards the party at the moment, which an adventure written before play can't make.

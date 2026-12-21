@@ -140,13 +140,25 @@ def _defender(event: AttackRolledEvent) -> str:
     return f"the retreating {event.defender_id}" if event.defender_retreating else event.defender_id
 
 
+def _arithmetic(event: AttackRolledEvent | SavingThrowRolledEvent) -> str:
+    """The roll and what it was measured against, or the bare roll where the players' copy withholds the numbers.
+
+    The copy of an attack or a save of a companion the referee controls has `None` in the numbers that state the
+    companion's sheet (see `player_copy`).
+    """
+    rolled = f"rolled {event.roll}" if event.modifier is None else f"rolled {event.roll}{event.modifier:+d}"
+    if isinstance(event, AttackRolledEvent) and event.total is not None and event.modifier is not None:
+        rolled += f" = {event.total}"
+    return rolled if event.required is None else f"{rolled}, needing {event.required}"
+
+
 def _attack_hit(event: AttackRolledEvent) -> str:
     natural = " (natural 20)" if event.natural == 20 else ""
     verb = "back-stabs" if event.back_stab else "hits"
     at_range = " at range" if event.missile else ""
     return (
         f"{event.attacker_id} {verb} {_defender(event)}{at_range} with {event.attack_name}: "
-        f"rolled {event.roll}{event.modifier:+d} = {event.total}, needing {event.required}{natural}."
+        f"{_arithmetic(event)}{natural}."
     )
 
 
@@ -154,10 +166,7 @@ def _attack_missed(event: AttackRolledEvent) -> str:
     natural = " (natural 1)" if event.natural == 1 else ""
     attempt = f"a back-stab on {_defender(event)}" if event.back_stab else _defender(event)
     at_range = " at range" if event.missile else ""
-    return (
-        f"{event.attacker_id} misses {attempt}{at_range} with {event.attack_name}: "
-        f"rolled {event.roll}{event.modifier:+d} = {event.total}, needing {event.required}{natural}."
-    )
+    return f"{event.attacker_id} misses {attempt}{at_range} with {event.attack_name}: {_arithmetic(event)}{natural}."
 
 
 def _attack_auto(event: AttackRolledEvent) -> str:
@@ -179,10 +188,7 @@ def _absorbed(event: DamageAbsorbedEvent) -> str:
 
 
 def _save(event: SavingThrowRolledEvent, outcome: str) -> str:
-    return (
-        f"{event.target_id} {outcome} a save versus {event.category}: "
-        f"rolled {event.roll}{event.modifier:+d}, needing {event.required}."
-    )
+    return f"{event.target_id} {outcome} a save versus {event.category}: {_arithmetic(event)}."
 
 
 def _morale(event: MoraleCheckedEvent, outcome: str) -> str:
@@ -454,22 +460,14 @@ def _controller(controller_id: str | None) -> str:
 
 
 def _member_added(event: Any) -> str:
-    """The joining line, without the level in the players' copy of a companion the referee controls."""
-    # That copy has the class the players see and a level of 0, which stands for a level they aren't told.
-    described = f"a level {event.level} {event.class_id}" if event.level else f"a {event.class_id}"
+    """The joining line, without the level for a companion who joins under the referee's control.
+
+    `shown_class_id` marks that event: the players' copy has the class they see and no level, and the referee's line
+    leaves the level out too, so the two lines differ only in the class.
+    """
+    described = f"a level {event.level} {event.class_id}" if event.shown_class_id is None else f"a {event.class_id}"
     line = f"{event.name}, {described}, joins the party as {event.character_id}"
     return line + ("." if _kind_name(event.kind) == "player character" else f", a {_kind_name(event.kind)}.")
-
-
-def _member_removed(event: Any) -> str:
-    """The leaving line, which says what the member who is named in `given_to` took."""
-    line = f"{event.name} leaves the party" + (f" with {event.removed_with}" if event.removed_with else "")
-    if not event.given_to:
-        return line + "."
-    if getattr(event, "reason", "removed") == "left":
-        # A companion who leaves keeps their own gear, and what they carried for the party stays in it.
-        return line + f", and {event.given_to} takes what they carried for the party."
-    return line + f", and {event.given_to} takes their belongings."
 
 
 def _control_changed(event: Any) -> str:
@@ -508,11 +506,14 @@ _LEAVE_VERBS = {
 def _member_removed(event: Any) -> str:
     """The departure line: who left and why, whose removal took them, and who has their belongings."""
     reason = getattr(event, "reason", "removed")
-    verb = _LEAVE_VERBS.get(str(getattr(reason, "value", reason)), "leaves the party")
+    reason = str(getattr(reason, "value", reason))
+    verb = _LEAVE_VERBS.get(reason, "leaves the party")
+    # A member who leaves in good order keeps their own gear and hands over only their coins and treasure.
+    took = "their coins and treasure" if reason in ("quit", "dismissed", "left") else "their belongings"
     return (
         f"{event.name} {verb}"
         + (f" with {event.removed_with}" if event.removed_with else "")
-        + (f", and {event.given_to} takes their belongings." if event.given_to else ".")
+        + (f", and {event.given_to} takes {took}." if event.given_to else ".")
     )
 
 
@@ -1213,6 +1214,9 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "session.member.added": _member_added,
     "session.member.control_changed": _control_changed,
     "session.retainer.deserting": _deserting,
+    "session.command.held": lambda event: (
+        f"The {event.command_type} of {event.character_ref} waits until the encounter is over."
+    ),
     "session.member.kind_changed": lambda event: (
         f"{event.character_id} is now a {_kind_name(event.kind)}"
         + (f" in {event.employer_id}'s service." if event.employer_id else ".")

@@ -365,7 +365,7 @@ A module has people who travel with the party for a while: a guide, a prisoner t
 - **`xp_share_pct`:** The percentage of each experience share the character keeps. The default is 50. Set 0 for a person the party escorts.
 - **`appears_as`:** A class for the players to see in place of the character's own, for a thief who says she's a fighter.
 
-[`JoinParty`][osrlib.crawl.commands.JoinParty] adds the character to the back of the marching order as a companion, and [`LeaveParty`][osrlib.crawl.commands.LeaveParty] takes them out. Both name the character by `character_ref`, the spec's `id`, so they need no selector. A trigger can send either one, and so can a referee. The session accepts both in town and while the party explores, and a character joins once in a game.
+[`JoinParty`][osrlib.crawl.commands.JoinParty] adds the character to the back of the marching order as a companion, and [`LeaveParty`][osrlib.crawl.commands.LeaveParty] takes them out. Both name the character by `character_ref`, the spec's `id`, so they need no selector. A trigger can send either one, and so can a referee. The session runs both in town and while the party explores, and a character joins once in a game. One a trigger or a quest sends while an encounter is open waits, as [Joining or leaving during a fight](#joining-or-leaving-during-a-fight) describes.
 
 Who gives a companion's orders depends on [`Ruleset.companion_control`](ruleset-options.md#documented-adaptations). With the default, `"referee"`, the players see a companion as a [`CompanionView`][osrlib.crawl.views.CompanionView] in [`PlayerView.companions`][osrlib.crawl.views.PlayerView.companions], which has only what the party can observe. With `"player"`, the first player character in marching order controls the companion, and the players see a whole sheet in `PlayerView.party`.
 
@@ -460,7 +460,18 @@ assert [member.id for member in session.party.members] == [hero.character.id]
 
 A companion who leaves keeps their own equipment. Their coins, gems, jewellery, and magic items, and any item the adventure depends on, pass to the first other member who can act, and the [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] names that member in `given_to`.
 
-To free a prisoner the adventure keys as a monster, give one trigger two consequences: an [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with `outcome="parley"` and `resolve_area=True`, and then a `JoinParty`. The session refuses `JoinParty` and `LeaveParty` while an encounter is open, so the encounter ends first. For the same reason a companion can't leave in the middle of a fight. To have one walk out over something that happens in a battle, set a flag there and send `LeaveParty` from a trigger that fires afterwards, such as an `EncounterEndedPattern` with a `FlagEqualsCondition`.
+To free a prisoner the adventure keys as a monster, give one trigger two consequences: an [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with `outcome="parley"` and `resolve_area=True`, and then a `JoinParty`. The encounter ends first, so the prisoner joins at once.
+
+#### Joining or leaving during a fight
+
+The party in an encounter or a battle is the one the fight started with, so nobody joins or leaves it in the middle. A `JoinParty` or `LeaveParty` that a trigger or a quest sends while an encounter is open waits for the encounter to close:
+
+- The interpreter sends it wrapped in a [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds], and the session keeps it in [`GameSession.held_commands`][osrlib.crawl.session.GameSession.held_commands]. The referee sees a [`CommandHeldEvent`][osrlib.crawl.events.CommandHeldEvent], and the players see nothing yet.
+- The command that closes the encounter runs the held commands in the order they were held, after its own events and before the interpreter evaluates any trigger the close sets off. A trigger with an `EncounterEndedPattern` therefore already sees the guide gone or the prisoner in the party.
+- A held command the session refuses then is dropped with a referee note, as any consequence the session refuses is. When the party is wiped before the encounter ends, every held command is dropped with a note.
+- A save includes the held commands, so a game saved in the middle of the fight loads and plays the same.
+
+So a trigger on entering a room with a keyed encounter, or a `TimeElapsedPattern` whose mark passes during a fight, can send `JoinParty` or `LeaveParty` with no special handling. A referee who sends either command directly during an encounter is refused with `session.command.wrong_mode`.
 
 For an escort quest, set a flag when the person joins, clear it when they die, and make the objective need the flag. The quest then can't complete once the person is dead:
 

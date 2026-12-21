@@ -679,14 +679,15 @@ class CharacterSpec(_Model):
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports any other id, because the session
     builds the character with [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer], which builds
     those seven."""
-    level: int = Field(default=1, ge=1)
+    level: StrictInt = Field(default=1, ge=1)
     """The character's level, from 1 to the highest level of their class. `validate_adventure` reports a level
     above that. The character joins with the experience points of the level's threshold."""
-    scores: Annotated[Mapping[AbilityScore, int], FrozenMap] | None = None
-    """The character's six ability scores, keyed by [`AbilityScore`][osrlib.core.abilities.AbilityScore], each from
-    3 to 18, or `None`, the default, to roll them 3d6 in order when the character joins. State all six or none.
-    The session doesn't check them against the class's minimum scores, as it doesn't for any NPC adventurer."""
-    hit_points: int | None = Field(default=None, ge=1)
+    scores: Annotated[Mapping[AbilityScore, StrictInt], FrozenMap] | None = None
+    """The character's six ability scores, keyed by [`AbilityScore`][osrlib.core.abilities.AbilityScore], each a
+    whole number from 3 to 18, or `None`, the default, to roll them 3d6 in order when the character joins. State
+    all six or none. The session doesn't check them against the class's minimum scores, as it doesn't for any NPC
+    adventurer."""
+    hit_points: StrictInt | None = Field(default=None, ge=1)
     """The character's hit points when they join, both current and maximum, or `None`, the default, for the ones
     their hit dice roll. The session rolls the hit dice either way, so stating hit points changes no other draw."""
     alignment: Alignment | None = None
@@ -699,11 +700,13 @@ class CharacterSpec(_Model):
     them nothing.
 
     Each id adds one lot of the item, so `"arrows"` adds a quiver of 20 and `"torch"` adds 6 torches, and an id
-    you list twice adds two lots. The character then wears each suit of armour and each shield, and takes in hand
-    each weapon, that their class and their hands allow, in the order you list them, and carries the rest. A
+    you list twice adds two lots. Then, in the order you list them, the character wears the first suit of armour and
+    the first shield their class allows, and takes in hand each weapon their class allows while their two hands
+    have room: a two-handed weapon takes both hands, any other weapon one, and a shield one. They carry the rest, so
+    a shield listed after a two-handed weapon goes in the pack, and so does a second suit of armour. A
     magic item can't be listed here, and `validate_adventure` reports one, as it reports an id that names no
     item. To give a companion a magic item, grant it after they join."""
-    xp_share_pct: int = Field(default=50, ge=0, le=100)
+    xp_share_pct: StrictInt = Field(default=50, ge=0, le=100)
     """The percentage of each experience award the companion keeps, from 0 to 100, which becomes the
     [`xp_share_pct`][osrlib.crawl.party.CompanionRecord.xp_share_pct] of their record. The default is 50, a
     retainer's share by the SRD. Write 0 for a person the party escorts, who then takes no experience. The

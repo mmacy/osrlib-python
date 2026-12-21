@@ -118,7 +118,7 @@ print([monster.current_hp for monster in referee.monsters])
 
 from collections.abc import Iterable
 from copy import deepcopy
-from typing import Any, Literal, NamedTuple, get_args
+from typing import Annotated, Any, Literal, NamedTuple, get_args
 
 from pydantic import (
     ConfigDict,
@@ -211,6 +211,8 @@ from osrlib.crawl.commands import (
     Command,
     EngageBattle,
     Evade,
+    JoinParty,
+    LeaveParty,
     OfferRetainer,
     PurchaseHealing,
     ReadyItem,
@@ -1835,7 +1837,11 @@ class EncounterGroupView(_Model):
     [`GameSession.party_light`][osrlib.crawl.session.GameSession.party_light] reports, leaves it
     working for nobody. In a tactical battle, the party sees every monster on the field that isn't invisible, in the
     light or not, and a member is listed here while they have a line of sight to one of the group's monsters that
-    isn't invisible. A blind member sees nothing."""
+    isn't invisible. A blind member sees nothing.
+
+    A companion the referee controls is never listed, because what they see, such as a group in the dark within
+    infravision, would tell the players something about a sheet they don't see. What the group's conditions and
+    `helpless` show follows this list, so a group only such a companion sees is a group the players don't see."""
     members: tuple[EncounterMemberView, ...] = ()
     """Every member of this group in the group's existing order, including dead and fled members.
 
@@ -2143,6 +2149,9 @@ class EncounterView(_Model):
       their purse.
     - `encounter.evade.nothing_to_drop`, with the `drop` param `"food"`, when no living member carries a
       `rations_standard` or a `rations_iron`.
+
+    A companion the referee controls keeps their goods when the party drops its own, so neither drop counts or
+    scatters what they carry, and neither lightens their load.
 
     A petrified member doesn't run, so the party brings the statue along as it brings a dead member's body: a statue
     caught in a *web* or carrying too much doesn't cause either `encounter.evade.cannot_move` rejection. A dead
@@ -2603,6 +2612,15 @@ class SuppliesView(_Model):
     reports the same numbers as in a dungeon, and you decide from
     [`PlayerView.location`][osrlib.crawl.views.PlayerView.location] whether to show them. When every member is dead,
     every count is 0, every flag is false, and `food_short_first_ids` and `water_short_ids` are empty.
+
+    The counts cover only what the players can see. A companion the referee controls, listed in
+    [`PlayerView.companions`][osrlib.crawl.views.PlayerView.companions], carries a pack the players don't see, so
+    nothing in it counts toward any field here: no torch, flask, lantern, ration, or waterskin of theirs, and their
+    pack makes `light_reserve_usable` true for nobody. The session still feeds the party from one store, the
+    companion's rations and water included, and the companion eats and drinks from it. So such a companion counts as
+    a member who eats in `food_days` and can be named in `food_short_first_ids` and `water_short_ids`, and the party
+    can last longer than these numbers say. A light burning in their hand is in sight, and it counts in
+    `light_burning_rounds` and `light_permanent`.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -3666,6 +3684,15 @@ class RefereeView(_Model):
     contains it, because the ids are the author's. Empty in a game no character has joined, and then the view's JSON
     dump leaves the key out, as the save does. A view built by osrlib 2.33.0 or earlier, which lacks the field,
     parses with it empty."""
+    held_commands: tuple[Annotated[JoinParty | LeaveParty, Field(discriminator="command_type")], ...] = ()
+    """The `JoinParty` and `LeaveParty` commands the session holds until the open encounter closes, in the order it
+    took them, as [`GameSession.held_commands`][osrlib.crawl.session.GameSession.held_commands] has them. A trigger
+    or a quest's reward that brings a companion in or takes one away during a fight puts its command here, and the
+    command that closes the encounter runs them (see
+    [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds]). Read it to tell the referee who will
+    join or leave when the fight is over. No player view contains it. Empty while nothing is held, and then the
+    view's JSON dump leaves the key out, as the save does. A view built by osrlib 2.33.0 or earlier parses with it
+    empty."""
     quests: dict[str, QuestState]
     """The state of every quest in the adventure, as [`QuestState`][osrlib.crawl.session.QuestState]
     values keyed by quest id, in the order the adventure lists them. It includes the inactive and
@@ -3763,15 +3790,18 @@ class RefereeView(_Model):
 
     @model_serializer(mode="wrap")
     def _omit_empty_groups(self, handler: SerializerFunctionWrapHandler):
-        # The save leaves the hiring group out until it has something in it and writes `joined_characters` only once a
-        # character has joined, so the view's dump does the same, and the two stay key for key alike. Pydantic keeps
-        # only the last model serializer a class defines, so every omitted group belongs in this one method. It has no
-        # return annotation on purpose, as `Party`'s serializer explains.
+        # The save leaves the hiring group out until it has something in it, writes `joined_characters` only once a
+        # character has joined, and writes `held_commands` only while one is held, so the view's dump does the same,
+        # and the two stay key for key alike. Pydantic keeps only the last model serializer a class defines, so every
+        # omitted group belongs in this one method. It has no return annotation on purpose, as `Party`'s serializer
+        # explains.
         dumped = handler(self)
         if self.hiring.is_empty:
             dumped.pop("hiring", None)
         if not self.joined_characters:
             dumped.pop("joined_characters", None)
+        if not self.held_commands:
+            dumped.pop("held_commands", None)
         return dumped
 
 
@@ -4306,9 +4336,14 @@ def _supplies_view(session) -> SuppliesView:
     `_carries_water` of the same members the daily step waters, so neither can disagree with the daily step. Nothing
     here steps through the days: `food_days` is one division and the short list one choice, so a pack of any size
     costs the same.
+
+    A companion the referee controls eats and drinks from the party's store, as the daily step feeds them, so they
+    are among the members fed and in the short lists. Their pack is out of the players' sight, so it adds nothing to a
+    count, carries no water for the party here, and makes no reserve light usable.
     """
     living = session.party.living_members()
     living_ids = {member.id for member in living}
+    hidden = _referee_companion_ids(session)
     now = session.clock.rounds
     burning = 0
     permanent = False
@@ -4327,6 +4362,8 @@ def _supplies_view(session) -> SuppliesView:
     fed = _provisioned_members(session)
     fed_ids = {member.id for member in fed}
     for member in living:
+        if member.id in hidden:
+            continue
         counts = dict.fromkeys(_TRACKED_SUPPLIES, 0)
         for instance in member.inventory.all_instances():
             if isinstance(instance, MagicItemInstance):
@@ -4373,7 +4410,9 @@ def _supplies_view(session) -> SuppliesView:
         food_days_shared=food_days,
         food_short_first_ids=tuple(member.id for member in fed if member.id not in eater_ids),
         waterskins=totals["waterskin"],
-        water_short_ids=() if any(_carries_water(member) for member in fed) else tuple(member.id for member in fed),
+        water_short_ids=()
+        if any(_carries_water(member) for member in fed if member.id not in hidden)
+        else tuple(member.id for member in fed),
     )
 
 
@@ -5221,6 +5260,7 @@ def _encounter_view(session) -> EncounterView | None:
     battle = session.battle
     placement = _placement(session)
     living_ids = [member.id for member in session.party.living_members()]
+    hidden_ids = _referee_companion_ids(session)
     # The pursuers come from the check the next chase round runs, asked once for the whole view. A group's distance
     # and conditions already show the players whether it keeps up, so the flag reveals nothing new.
     pursuer_ids = (
@@ -5253,6 +5293,9 @@ def _encounter_view(session) -> EncounterView | None:
                 if battle.grid is not None
                 else _group_sight(session, group, placement)
             )
+            # A companion the referee controls may see by infravision, which would say what race they are, so the
+            # players learn only what the members whose sheets they see can see.
+            seen_by = tuple(member_id for member_id in seen_by if member_id not in hidden_ids)
             known = bool(seen_by)
             if battle.grid is not None:
                 # On the grid the distance is measured to the monsters `TacticalView.combatants` lists, and the
@@ -5682,6 +5725,7 @@ def build_referee_view(session) -> RefereeView:
         fired_triggers=tuple(session.fired_triggers),
         journal=tuple(session.journal),
         joined_characters=dict(session.joined_characters),
+        held_commands=tuple(session.held_commands),
         quests={quest_id: state.model_copy(deep=True) for quest_id, state in session.quests.items()},
         listener_state={key: deepcopy(value) for key, value in session.listener_state.items()},
         death_records=dict(session.death_records),

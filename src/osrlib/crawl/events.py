@@ -95,12 +95,14 @@ from pydantic import (
 
 from osrlib.core.events import (
     KERNEL_EVENT_CLASSES,
+    AttackRolledEvent,
     ConditionGainedEvent,
     ConditionRemovedEvent,
     Event,
     InitiativeRolledEvent,
     LevelDrainedEvent,
     MagicDispelledEvent,
+    SavingThrowRolledEvent,
     UndeadTurnedEvent,
     Visibility,
     _classes_by_type,
@@ -132,6 +134,7 @@ __all__ = [
     "CombatantBlockedEvent",
     "CombatantFacedEvent",
     "CombatantPlacedEvent",
+    "CommandHeldEvent",
     "ControlChangedEvent",
     "CurseRevealedEvent",
     "DawnDuskEvent",
@@ -3970,7 +3973,8 @@ class MemberAddedEvent(Event):
     class_id: str
     """The new member's class id, like `"fighter"`."""
     level: int
-    """The new member's experience level when they joined."""
+    """The new member's experience level when they joined. When `shown_class_id` is set, read it only in the
+    referee's event: the players' copy has `0` here, which means nothing, because the level is withheld from them."""
     kind: MemberKind = MemberKind.PLAYER_CHARACTER
     """What the new member is, as a [`MemberKind`][osrlib.crawl.party.MemberKind]: `player_character` for a
     member that [`AddMember`][osrlib.crawl.commands.AddMember] adds, and on an event from a log written before
@@ -3986,8 +3990,11 @@ class MemberAddedEvent(Event):
     shown_class_id: str | None = None
     """The class the players see, set only on the event of a companion who joins under the referee's control: the
     class the adventure's author wrote for the players to see, or the companion's own when the author wrote none.
-    The players' copy has it in `class_id`, `0` in `level`, and `None` here. `None` on every other event, whose
-    `class_id` and `level` the players see as they are."""
+    `None` on every other event, whose `class_id` and `level` the players see as they are.
+
+    The players' copy keeps it, as the mark that the class in `class_id` is the one shown to the players and that
+    `level` is withheld: the copy has this class in `class_id` too, and `0` in `level`, which a client doesn't
+    show. Test this field, not the level, because a level of 0 can be a real level."""
 
     @model_validator(mode="before")
     @classmethod
@@ -4031,11 +4038,13 @@ class MemberRemovedEvent(Event):
     name: str
     """The member's name, so you can show the event without the member at hand."""
     given_to: str | None = None
-    """The id of the member who took what the leaving member carried, or `None` when it
-    all left the game with them. After a `RemoveMember` that member took everything. After a
-    [`LeaveParty`][osrlib.crawl.commands.LeaveParty], whose `reason` is `left`, the member took only what the
-    companion carried for the party, and the companion kept their own gear. It's `None` when the companion
-    carried nothing of the party's."""
+    """The id of the member who took what the leaving member handed over, or `None` when it all left the game with
+    them. After a `RemoveMember` with `give_to`, whose `reason` is `removed`, that member took everything. A member
+    who leaves in good order, with the reason `left`, `quit`, or `dismissed`, keeps their own gear, and this member
+    took their coins, gems, jewellery, and magic items, and anything the adventure depends on. The
+    [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] just before this event lists them, and there's none
+    when the leaving member carried none of those. A deserter takes everything except what the adventure depends
+    on, and this stays `None` even when that passed to another member."""
     removed_with: str | None = None
     """The id of the member whose removal took this one out of the party too: the employer of a
     retainer who left because the employer did. `None` for the member the command named, and on
@@ -4388,6 +4397,32 @@ class IllWillChangedEvent(Event):
     """Player visibility: the party hears how the town talks about it."""
     ill_will: bool
     """Whether hiring rolls in the town have the penalty of 1 now."""
+
+
+class CommandHeldEvent(Event):
+    """The session is holding a `JoinParty` or a `LeaveParty` until the open encounter closes.
+
+    Emitted by [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds], which the
+    [`Interpreter`][osrlib.crawl.interpreter.Interpreter] sends when a trigger or a quest's reward brings a
+    companion in or takes one away during a fight. The held command is in
+    [`RefereeView.held_commands`][osrlib.crawl.views.RefereeView.held_commands] until it runs, and its own events,
+    such as a [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent], come in the result of the command that
+    closes the encounter.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.command.held"})
+    """The only message code this event uses."""
+
+    event_type: Literal["command_held"] = "command_held"
+    """The event type, `command_held`, which identifies this class in serialized form."""
+    code: str = "session.command.held"
+    """The message code, always `session.command.held`."""
+    visibility: Visibility = Visibility.REFEREE
+    """Referee visibility: the players learn who joins or leaves when it happens."""
+    command_type: str
+    """The held command's type: `join_party` or `leave_party`."""
+    character_ref: str
+    """The id of the adventure's character the held command names."""
 
 
 class CoinsExchangedEvent(Event):
@@ -4931,11 +4966,31 @@ class CombatantMovedEvent(Event):
     """Final orientation as a lowercase [`Facing`][osrlib.core.tactical.Facing] value (such as `"east"`), or `None` in a
     legacy `player_copy` that ended out of sight."""
     cost: int
-    """Movement points spent (`2` per cardinal step, `3` per diagonal step, plus `2` when crossing an exit)."""
+    """Movement points spent (`2` per cardinal step, `3` per diagonal step, plus `2` when crossing an exit). `0` in
+    the players' copy of a move with `sheet_hidden`."""
     movement_left: int | None = None
-    """Remaining movement points this round for a party member, or `None` for a monster."""
+    """Remaining movement points this round for a party member, or `None` for a monster, and in the players' copy of
+    a move with `sheet_hidden`."""
     move: str | None = None
     """`"fighting_withdrawal"` or `"retreat"` when moving under a declared disengagement, or `None` otherwise."""
+    sheet_hidden: bool = False
+    """True when the member who moved is a companion the referee controls, whose sheet the players don't see.
+
+    The movement a member has left depends on the load they carry, so a
+    [`GameSession`][osrlib.crawl.session.GameSession] sets this as it reports the move, and
+    [`player_copy`][osrlib.crawl.events.player_copy] gives the players `None` in `movement_left` and `0` in `cost`,
+    as [`TacticalView.movement_left`][osrlib.crawl.views.TacticalView.movement_left] has no entry for such a
+    companion. The copy keeps the flag and the path. The serialized event has the key only when it's true, so every
+    other move serializes as it did before the field existed."""
+
+    @model_serializer(mode="wrap")
+    def _omit_an_open_sheet(self, handler: SerializerFunctionWrapHandler):
+        # A move with no companion of the referee's serializes as it did before the flag, so event logs and golden
+        # files don't change. No return annotation, as `XpAwardedEvent`'s serializer explains.
+        dumped = handler(self)
+        if not self.sheet_hidden:
+            dumped.pop("sheet_hidden", None)
+        return dumped
 
 
 class CombatantPlacedEvent(Event):
@@ -5283,6 +5338,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     RetainerHiredEvent,
     ReputationChangedEvent,
     IllWillChangedEvent,
+    CommandHeldEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 
@@ -5433,23 +5489,49 @@ def _hide_field_size(data: dict) -> None:
 
 
 def _show_the_class_the_players_see(data: dict) -> None:
+    # `shown_class_id` stays, as the mark that the level is withheld.
     if data.get("shown_class_id") is not None:
         data["class_id"] = data["shown_class_id"]
         data["level"] = 0
-        data["shown_class_id"] = None
+
+
+def _trim_move(data: dict) -> None:
+    _trim_path(data)
+    if data.get("sheet_hidden"):
+        data["cost"] = 0
+        data["movement_left"] = None
+
+
+def _hide_attack_numbers(data: dict) -> None:
+    if data.get("attacker_sheet_hidden"):
+        data["modifier"] = None
+        data["total"] = None
+        data["required"] = None
+    if data.get("defender_sheet_hidden"):
+        data["defender_ac"] = None
+        data["required"] = None
+
+
+def _hide_save_numbers(data: dict) -> None:
+    if data.get("target_sheet_hidden"):
+        data["modifier"] = None
+        data["required"] = None
 
 
 _PLAYER_REWRITES: dict[type[Event], Any] = {
     TacticalInitiativeRolledEvent: _trim_initiative,
-    CombatantMovedEvent: _trim_path,
+    CombatantMovedEvent: _trim_move,
     BattlefieldSetEvent: _hide_field_size,
     MemberAddedEvent: _show_the_class_the_players_see,
+    AttackRolledEvent: _hide_attack_numbers,
+    SavingThrowRolledEvent: _hide_save_numbers,
 }
 """The functions that `player_copy` runs on the fields of a player event, by event class.
 
 Each one leaves out what the party couldn't see when the event happened: an unseen monster's place in the initiative
-roll, the squares of a monster's path the party didn't see, the size of a battlefield built from the map, and the true
-class and the level of a companion who joined under the referee's control. The event itself records what to leave
+roll, the squares of a monster's path the party didn't see, the size of a battlefield built from the map, and, for a
+companion under the referee's control, the true class and the level they joined at, the movement they have left, and
+the numbers of their attacks and saves that state their sheet. The event itself records what to leave
 out, so the copy reads no session."""
 
 _RECORD_FIELDS = ("event_type", "code", "visibility")
@@ -5548,7 +5630,14 @@ def player_copy(event: Event | Mapping[str, object]) -> Event | dict | None:
     joining leaves the sheet out too:
 
     - [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent] with a `shown_class_id` has that class in
-      `class_id`, `0` in `level`, and `None` in `shown_class_id`.
+      `class_id` and `0` in `level`, and keeps `shown_class_id` as the mark that the level is withheld.
+    - [`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent] with `sheet_hidden` has `0` in `cost` and
+      `None` in `movement_left`, which depend on the load the companion carries.
+    - [`AttackRolledEvent`][osrlib.core.events.AttackRolledEvent] with `attacker_sheet_hidden` has `None` in
+      `modifier`, `total`, and `required`, and with `defender_sheet_hidden` has `None` in `defender_ac` and
+      `required`. The roll, the outcome, and the damage after it stay.
+    - [`SavingThrowRolledEvent`][osrlib.core.events.SavingThrowRolledEvent] with `target_sheet_hidden` has `None` in
+      `modifier` and `required`.
 
     The copy is the same class as the event, with the same `code` and `visibility`, and it validates against that
     class and against [`AnyEvent`][osrlib.crawl.events.AnyEvent]. Pass it to

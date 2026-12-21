@@ -12,8 +12,10 @@ from collections.abc import Iterable
 from osrlib.core.character import Character
 from osrlib.core.combat import incapacitated
 from osrlib.core.events import (
+    AttackRolledEvent,
     Event,
     LevelDrainedEvent,
+    SavingThrowRolledEvent,
     SpellBookUpdatedEvent,
     SpellForgottenEvent,
     SpellsMemorizedEvent,
@@ -21,11 +23,9 @@ from osrlib.core.events import (
 )
 from osrlib.core.items import (
     ArmourTemplate,
-    Coins,
     ItemInstance,
-    MagicItemInstance,
+    WeaponQuality,
     WeaponTemplate,
-    _goods_name_fields,
     equip,
     validate_equip,
 )
@@ -34,11 +34,19 @@ from osrlib.core.validation import Rejection
 from osrlib.crawl import _control
 from osrlib.crawl._party_members import _grant_mundane
 from osrlib.crawl._stated_hit_points import _referee_companion_ids
-from osrlib.crawl.commands import JoinParty, LeaveParty, TakeControl
+from osrlib.crawl.commands import (
+    CommandResult,
+    HoldUntilEncounterEnds,
+    JoinParty,
+    LeaveParty,
+    SessionMode,
+    TakeControl,
+)
 from osrlib.crawl.events import (
     CharacterLeveledUpEvent,
+    CombatantMovedEvent,
+    CommandHeldEvent,
     ItemAcquiredEvent,
-    ItemsGivenEvent,
     ItemsRemovedEvent,
     MemberAddedEvent,
     XpAwardedEvent,
@@ -54,28 +62,54 @@ __all__ = []
 def _outfit(character: Character, item_ids: Iterable[str], equipment) -> None:
     """Give a new character the gear an adventure lists for them, and put on what they can wear and wield.
 
-    Each id adds one lot of the item, so a second listing of an id adds a second lot. The character then wears each
-    suit of armour and each shield, and takes in hand each weapon, that their class and their hands allow, in the
-    order the ids are listed, and carries the rest. The caller has checked every id against `equipment`.
+    Each id adds one lot of the item, so a second listing of an id adds a second lot. Then, going through the ids
+    in the order they're listed, each listing once, the character wears the first suit of armour and the first
+    shield their class allows, and takes in hand each weapon their class allows while their two hands have room: a
+    two-handed weapon takes both, any other weapon one, and a shield one. What doesn't fit stays in the pack, so a
+    shield listed after a two-handed weapon is carried, and so is a third weapon. The caller has checked every id
+    against `equipment`.
     """
     listed = list(item_ids)
     for item_id in listed:
         template = equipment.get(item_id)
         _grant_mundane(character, template, getattr(template, "lot_size", 1))
     definition = character.definition
-    for item_id in dict.fromkeys(listed):
+    inventory = character.inventory
+    hands = 2
+    for item_id in listed:
         instance = next(
-            (
-                held
-                for held in character.inventory.items
-                if isinstance(held, ItemInstance) and held.template.id == item_id
-            ),
+            (held for held in inventory.items if isinstance(held, ItemInstance) and held.template.id == item_id),
             None,
         )
-        if instance is None or not isinstance(instance.template, ArmourTemplate | WeaponTemplate):
+        if instance is None:
             continue
-        if not validate_equip(definition, instance, character.inventory):
-            equip(character.inventory, definition, instance)
+        template = instance.template
+        if isinstance(template, ArmourTemplate):
+            if template.is_shield:
+                wanted = inventory.shield is None and hands >= 1
+            else:
+                wanted = inventory.worn_armour is None
+        elif isinstance(template, WeaponTemplate):
+            wanted = hands >= _hands_for(template)
+        else:
+            continue
+        if wanted and not validate_equip(definition, instance, inventory):
+            if instance.quantity > 1:
+                # Two of an item listed make one stack, and the kernel's `equip` takes up the whole stack, so one comes
+                # off it to be worn or held.
+                instance.quantity -= 1
+                instance = ItemInstance(template=template, quantity=1)
+                inventory.items.append(instance)
+            equip(inventory, definition, instance)
+            if isinstance(template, WeaponTemplate):
+                hands -= _hands_for(template)
+            elif template.is_shield:
+                hands -= 1
+
+
+def _hands_for(template: WeaponTemplate) -> int:
+    """The hands a weapon takes: both for a two-handed weapon, one for any other."""
+    return 2 if WeaponQuality.TWO_HANDED in template.qualities else 1
 
 
 def _companion_controller(session) -> str | None:
@@ -149,70 +183,6 @@ def _handle_join_party(session, command: JoinParty) -> tuple[list[Rejection], li
 # ---------------------------------------------------------------------------- leaving
 
 
-def _hand_over_party_goods(session, giver: Character, recipient: Character) -> list[Event]:
-    """Move what a leaving companion carries for the party to `recipient`, and leave the companion their own gear.
-
-    The party's goods are every coin, every valuable, every magic item, and each mundane item the adventure depends
-    on, as `_quest_item_ids` counts them. An equipped magic item releases its effects first, with events, and every
-    item arrives unequipped in the recipient's pack, as after `_hand_over_everything`. The companion keeps the rest
-    of their mundane gear, a burning lantern or torch included. Returns the releases and one `ItemsGivenEvent`, or
-    no events when the companion carried nothing of the party's.
-    """
-    from osrlib.crawl import _magic_items
-    from osrlib.crawl import session as session_module
-
-    needed = session_module._quest_item_ids(session) - set(session.valuable_ids)
-    inventory = giver.inventory
-    moved: list[ItemInstance | MagicItemInstance] = []
-    events: list[Event] = []
-    item_ids: list[str] = []
-    for instance in inventory.all_instances():
-        if isinstance(instance, MagicItemInstance):
-            events.extend(_magic_items._release_instance_effects(session, instance))
-            instance.cursed_revealed = False
-            recipient.inventory.items.append(instance)
-            item_ids.append(instance.instance_id)
-            moved.append(instance)
-        elif instance.template.id in needed and instance.quantity >= 1:
-            _grant_mundane(recipient, instance.template, instance.quantity)
-            item_ids.extend([instance.template.id] * instance.quantity)
-            moved.append(instance)
-
-    def stays(instance) -> bool:
-        return not any(instance is gone for gone in moved)
-
-    inventory.items = [instance for instance in inventory.items if stays(instance)]
-    inventory.wielded = [instance for instance in inventory.wielded if stays(instance)]
-    inventory.rings = [instance for instance in inventory.rings if stays(instance)]
-    if inventory.worn_armour is not None and not stays(inventory.worn_armour):
-        inventory.worn_armour = None
-    if inventory.shield is not None and not stays(inventory.shield):
-        inventory.shield = None
-    valuables = list(inventory.valuables)
-    for valuable in valuables:
-        recipient.inventory.valuables.append(valuable)
-        item_ids.append(valuable.instance_id)
-    inventory.valuables = []
-    purse = inventory.purse
-    coins = Coins(pp=purse.pp, gp=purse.gp, ep=purse.ep, sp=purse.sp, cp=purse.cp)
-    recipient_purse = recipient.inventory.purse
-    for denomination in ("pp", "gp", "ep", "sp", "cp"):
-        setattr(recipient_purse, denomination, getattr(recipient_purse, denomination) + getattr(purse, denomination))
-        setattr(purse, denomination, 0)
-    if item_ids or coins.total_coins:
-        events.append(
-            ItemsGivenEvent(
-                character_id=_control._member_id(giver),
-                recipient_id=_control._member_id(recipient),
-                item_ids=tuple(item_ids),
-                coins_gp_value=coins.value_gp,
-                coins=coins,
-                **_goods_name_fields([*moved, *valuables]),
-            )
-        )
-    return events
-
-
 def _goods_recipient(staying: list[Character]) -> Character:
     """Who takes what a leaving companion carried for the party: the first who can act, else the first who stands.
 
@@ -246,7 +216,7 @@ def _handle_leave_party(session, command: LeaveParty) -> tuple[list[Rejection], 
     recipient = _goods_recipient(staying)
     _control._drop_record(party, member_id)
     return [], session_module._remove_one_member(
-        session, member, recipient, removed_with=None, reason=MemberLeaveReason.LEFT, keeps_own_gear=True
+        session, member, recipient, removed_with=None, reason=MemberLeaveReason.LEFT
     )
 
 
@@ -283,10 +253,65 @@ def _handle_take_control(session, command: TakeControl) -> tuple[list[Rejection]
     return [], _control._set_controller(party, command.member_id, command.character_id)
 
 
+# ---------------------------------------------------------------------------- holding until a fight is over
+
+
+_HOLDING_MODES = frozenset({SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL})
+"""The modes in which the session holds an authored `JoinParty` or `LeaveParty`: the modes of an open encounter."""
+
+
+def _handle_hold(session, command: HoldUntilEncounterEnds) -> tuple[list[Rejection], list[Event]]:
+    # The command's modes are the holding modes, so the session has refused it already outside an encounter.
+    held = command.command
+    session.held_commands.append(held)
+    return [], [CommandHeldEvent(command_type=held.command_type, character_ref=held.character_ref)]
+
+
+def _run_held_commands(session) -> list[Event]:
+    """Run each held command, in the order held, inside the command that closed the encounter, and empty the list.
+
+    `GameSession.execute` calls it once a command leaves the session in a mode that isn't an encounter's. Each held
+    command goes through the mode check and the handler that `execute` would run for it, without a log entry of its
+    own, as `_pay_rewards_inline` applies a quest's rewards: the command that closed the encounter stands for it in
+    the log, and a replay of that command runs it again from the saved list. One the session refuses is dropped with
+    the note the interpreter records for a consequence it drops. When the party has been wiped, the session is in
+    `game_over`, and every held command is dropped with a note that says so.
+    """
+    from osrlib.crawl import session as session_module
+
+    held, session.held_commands = session.held_commands, []
+    events: list[Event] = []
+
+    def apply(command) -> CommandResult:
+        if (refused := session_module._wrong_mode(session, command)) is not None:
+            return refused
+        rejections, applied = session._handler_table()[type(command)](session, command)
+        if rejections:
+            return CommandResult(accepted=False, rejections=tuple(rejections))
+        # As after a reward applied inline: a light that left with a companion, or a bag a newcomer fills.
+        applied.extend(session._settle_lantern_lights())
+        applied.extend(session._identify_filled_bags())
+        session._persist_sight()
+        events.extend(applied)
+        return CommandResult(accepted=True, events=tuple(applied))
+
+    for position, command in enumerate(held):
+        label = (command.source or "referee").replace(":", " ", 1)
+        site = f"held command {position}"
+        if session.mode is SessionMode.GAME_OVER:
+            session_module._note_drop(label, site, command, "the party was wiped before the encounter ended", apply)
+            continue
+        result = apply(command)
+        if not result.accepted:
+            session_module._note_drop(label, site, command, result.rejections[0].code, apply)
+    return events
+
+
 _HANDLERS = {
     JoinParty: _handle_join_party,
     LeaveParty: _handle_leave_party,
     TakeControl: _handle_take_control,
+    HoldUntilEncounterEnds: _handle_hold,
 }
 
 
@@ -331,20 +356,54 @@ def _states_a_hidden_sheet(event: Event, hidden: frozenset[str]) -> bool:
     return False
 
 
-def _withhold_hidden_sheets(session, events: Iterable[Event]) -> list[Event]:
-    """Give referee visibility to each player event that states what is on the sheet of a companion the referee runs.
+def _sheet_flags(event: Event, hidden: frozenset[str]) -> dict[str, bool]:
+    """The flags that make `player_copy` leave a hidden sheet's numbers out of a player event the party watches.
 
-    `GameSession.execute` calls it on every accepted command's events before they go to the event log, after
-    `_show_stated_hit_points`, so the two read one list at one moment: the party's after the command. A game with
-    no companion under the referee's control gets its events back untouched. The call takes no draw and changes
-    only the visibility of the events it withholds.
+    An attack, a save, and a tactical move by such a companion happen in front of the party, so their events stay
+    the players', but some of their numbers come from the sheet: an attack's modifier and the total needed to hit
+    state the attacker's level and Strength, the defender's armour class and the total needed state a defender's
+    armour, a save's modifier and target state class, level, and Wisdom, and the movement left states the load. The
+    event keeps every number for the referee and carries a flag, and `player_copy` blanks the numbers the flag names.
     """
-    hidden = _referee_companion_ids(session)
+    if isinstance(event, AttackRolledEvent):
+        flags = {
+            "attacker_sheet_hidden": event.attacker_id in hidden,
+            "defender_sheet_hidden": event.defender_id in hidden,
+        }
+    elif isinstance(event, SavingThrowRolledEvent):
+        flags = {"target_sheet_hidden": event.target_id in hidden}
+    elif isinstance(event, CombatantMovedEvent):
+        flags = {"sheet_hidden": event.combatant_id in hidden}
+    else:
+        return {}
+    return {flag: True for flag, set_ in flags.items() if set_}
+
+
+def _withhold_hidden_sheets(
+    session, events: Iterable[Event], hidden_before: frozenset[str] = frozenset()
+) -> list[Event]:
+    """Keep what is on the sheet of a companion the referee runs out of what the players get from each event.
+
+    A player event that states part of such a sheet gets referee visibility (`_states_a_hidden_sheet`), and a player
+    event the party watches that carries a number from the sheet gets the flag that makes `player_copy` leave the
+    number out (`_sheet_flags`). `GameSession.execute` calls it on every accepted command's events before they go to
+    the event log, after `_show_stated_hit_points`, so the two read one list at one moment: the party's after the
+    command. `hidden_before` adds the companions the referee controlled before the command's held commands ran, so
+    the events of a command that closed an encounter stay withheld for a companion a held `LeaveParty` then took
+    out. A game with no companion under the referee's control gets its events back untouched. The call takes no
+    draw and changes only the visibility and the flags of the events it changes.
+    """
+    hidden = _referee_companion_ids(session) | hidden_before
     if not hidden:
         return list(events)
     kept: list[Event] = []
     for event in events:
-        if event.visibility is Visibility.PLAYER and _states_a_hidden_sheet(event, hidden):
-            event = event.model_copy(update={"visibility": Visibility.REFEREE})
+        if event.visibility is Visibility.PLAYER:
+            if _states_a_hidden_sheet(event, hidden):
+                event = event.model_copy(update={"visibility": Visibility.REFEREE})
+            else:
+                flags = _sheet_flags(event, hidden)
+                if flags:
+                    event = event.model_copy(update=flags)
         kept.append(event)
     return kept

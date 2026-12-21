@@ -32,6 +32,7 @@ from companion_fixtures import (
     LEAD,
     MAGE,
     PLAYER_RUN,
+    PRISONER,
     SEED,
     THIEF,
     people_session,
@@ -40,7 +41,7 @@ from companion_fixtures import (
 from crawl_fixtures import build_adventure, build_party
 from osrlib.core.effects import Condition, has_condition
 from osrlib.core.events import HitPointsReportedEvent, Visibility
-from osrlib.core.items import CoinPurse, MagicItemInstance, ValuableInstance
+from osrlib.core.items import CoinPurse, ItemInstance, MagicItemInstance, ValuableInstance
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import MemorizedSpell
 from osrlib.core.tactical import Battlefield
@@ -53,13 +54,16 @@ from osrlib.crawl.commands import (
     DamageMember,
     DeclareTacticalRound,
     DropItems,
+    EndEncounter,
     EndTacticalTurn,
     EngageBattle,
     EnterDungeon,
+    Evade,
     GiveItems,
     GrantCoins,
     GrantControl,
     GrantItem,
+    GrantValuable,
     HealMember,
     JoinParty,
     LeaveParty,
@@ -95,7 +99,7 @@ from osrlib.crawl.party import CompanionRecord, MemberKind, Party
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.tactical import preview_tactical_area, preview_tactical_declaration, preview_tactical_turn
 from osrlib.crawl.views import CompanionView, MemberView, PlayerView
-from osrlib.data import load_classes
+from osrlib.data import load_classes, load_equipment
 from osrlib.messages import format_message
 from osrlib.persistence import load_game, save_game, session_state
 from test_add_member import frozen_state, stream_states
@@ -279,11 +283,21 @@ class TestTheJoiningEvent:
             level=0,
             kind=MemberKind.COMPANION,
             controller_id=None,
+            shown_class_id="fighter",
         )
         assert "thief" not in copy.model_dump_json()
         assert format_message(copy) == "Brenna, a fighter, joins the party as character-0005, a companion."
-        # The referee's event has both classes.
+        # The referee's event has both classes, and its line differs from the players' only in the class.
         assert (event.class_id, event.shown_class_id, event.level) == ("thief", "fighter", 3)
+        assert format_message(event) == "Brenna, a thief, joins the party as character-0005, a companion."
+
+    def test_a_companion_who_poses_as_nothing_still_has_the_marker_and_no_level(self):
+        # The class the players see is the companion's own, so only the marker says the level is meaningless.
+        session = people_session(PRISONER)
+        (event,) = session.execute(JoinParty(character_ref="prisoner")).events
+        copy = player_copy(event)
+        assert (copy.class_id, copy.shown_class_id, copy.level) == ("cleric", "cleric", 0)
+        assert format_message(copy) == "Ansel, a cleric, joins the party as character-0005, a companion."
 
     def test_the_players_copy_of_a_companion_a_player_controls_is_the_whole_event(self):
         session = people_session(ruleset=PLAYER_RUN)
@@ -301,6 +315,20 @@ class TestTheJoiningEvent:
 
 
 class TestTheMemberMaps:
+    def test_the_offers_a_member_could_make_have_no_entry_for_the_companion(self):
+        from osrlib.crawl._hiring import _offer_rejections
+        from test_hiring import stand
+
+        session = joined()
+        applicant = stand(session)
+        # The session knows whether the companion could hire, but the players don't see the companion's sheet.
+        assert FIRST_JOINED in _offer_rejections(session)
+        offers = player_view(session).town_offer_rejections
+        assert LEAD in offers and applicant.id in offers[LEAD]
+        assert FIRST_JOINED not in offers
+        assert session.execute(GrantControl(member_id=FIRST_JOINED, character_id=LEAD)).accepted
+        assert FIRST_JOINED in player_view(session).town_offer_rejections
+
     def test_no_map_of_what_a_member_could_do_has_an_entry_for_the_companion(self):
         session = joined()
         assert session.execute(EnterDungeon(dungeon_id="delve")).accepted
@@ -548,10 +576,25 @@ HIDDEN_ONE = CharacterSpec(
 )
 """An elf who poses as a fighter. Only the elf has a score above 13 or is chaotic, so those values name the sheet."""
 
-HP_NOW, HP_MAX = 773_100, 883_170
+HP_NOW, HP_MAX = 1_000_773_100, 1_000_883_170
+"""The hidden hit points: numbers near a billion, which nothing else in these games comes near."""
+
 XP_NOW = load_classes().get("elf").row(5).xp + 777
+"""The hidden experience, which has to suit the level, so the sweep looks for it only under a key that states
+experience (`EXPERIENCE_KEYS`) and leaves alike numbers elsewhere, like a sum of coins, alone."""
+
+EXPERIENCE_KEYS = frozenset({"xp", "xp_after", "award", "modified_award", "amount", "treasure_xp", "share"})
+
 PLATINUM = 911
-"""The platinum pieces in the hidden purse: few enough to carry, and a number nothing else in these games comes to."""
+"""The platinum pieces in the hidden purse, few enough to carry. The sweep looks for the count under a `pp` key, and
+for the purse's value in gold pieces or copper pieces anywhere, since 911 alone turns up by chance."""
+
+TORCHES = 1_000_000_321
+"""The torches in the hidden pack, a count no party carries, so a supplies figure that adds them is found."""
+
+GEM_GP = 987_654
+"""The value of a gem a referee puts in the hidden pack during the delve, the most a valuable can be worth. A return
+award that counted it would give each member at least a tenth of it, far more experience than anything else here."""
 
 HIDDEN_TEXT = (
     "chaotic",
@@ -618,6 +661,7 @@ def plant(session: GameSession, member_id: str = FIRST_JOINED) -> None:
     member.inventory.valuables.append(
         ValuableInstance(instance_id="valuable-7777", kind="gem", name="Star sapphire", value_gp=5_000)
     )
+    member.inventory.items.append(ItemInstance(template=load_equipment().get("torch"), quantity=TORCHES))
 
 
 def hidden_session(ruleset: Ruleset | None = None, seed: int = SEED, *, sturdy: bool = False) -> GameSession:
@@ -637,15 +681,16 @@ def hidden_session(ruleset: Ruleset | None = None, seed: int = SEED, *, sturdy: 
     return session
 
 
-def _numbers(node) -> list[int]:
+def _numbers(node, key: str = "") -> list[tuple[str, int]]:
+    """Every whole number in a JSON value, with the key it is under, or the key of the list it is in."""
     if isinstance(node, bool):
         return []
     if isinstance(node, int):
-        return [node]
+        return [(key, node)]
     if isinstance(node, dict):
-        return [number for value in node.values() for number in _numbers(value)]
+        return [found for name, value in node.items() for found in _numbers(value, name)]
     if isinstance(node, list):
-        return [number for value in node for number in _numbers(value)]
+        return [found for value in node for found in _numbers(value, key)]
     return []
 
 
@@ -668,18 +713,54 @@ def leaks(document: dict, member_id: str = FIRST_JOINED, *, text: tuple[str, ...
     found = []
     blob = json.dumps(document)
     found.extend(f"text {needle!r}" for needle in text if needle in blob)
-    for number in _numbers(document):
+    for key, number in _numbers(document):
         if HP_NOW - 5_000 <= number <= HP_MAX + 5_000:
             found.append(f"hit points {number}")
-        if XP_NOW <= number <= XP_NOW + 20_000:
+        if key in EXPERIENCE_KEYS and XP_NOW <= number <= XP_NOW + 20_000:
             found.append(f"experience {number}")
-        if number == PLATINUM:
+        if (key == "pp" and number == PLATINUM) or number in (PLATINUM * 5, PLATINUM * 500):
             found.append(f"purse {number}")
+        if TORCHES - 1_000 <= number <= TORCHES * 1_000:
+            found.append(f"torches {number}")
+        if key in EXPERIENCE_KEYS and number >= GEM_GP // 10:
+            found.append(f"treasure {number}")
     for mapping in _dicts_naming(document, member_id):
         for key in sorted(SHEET_KEYS & set(mapping)):
             found.append(f"key {key!r} beside the member's id")
         if "level" in mapping and mapping["level"] != 0:
             found.append(f"level {mapping['level']}")
+        found.extend(_sheet_numbers(mapping, member_id))
+    found.extend(f"seen by the member in {key!r}" for key, seers in _seers(document) if member_id in seers)
+    return found
+
+
+def _sheet_numbers(mapping: dict, member_id: str) -> list[str]:
+    """The numbers from the member's sheet in an attack, a save, or a move the member made or took."""
+    shown: list[str] = []
+    if mapping.get("event_type") == "attack_rolled":
+        if mapping.get("attacker_id") == member_id:
+            shown.extend(f"attack {key}" for key in ("modifier", "total", "required") if mapping.get(key) is not None)
+        if mapping.get("defender_id") == member_id:
+            shown.extend(f"defence {key}" for key in ("defender_ac", "required") if mapping.get(key) is not None)
+    elif mapping.get("event_type") == "saving_throw_rolled" and mapping.get("target_id") == member_id:
+        shown.extend(f"save {key}" for key in ("modifier", "required") if mapping.get(key) is not None)
+    elif mapping.get("event_type") == "combatant_moved" and mapping.get("combatant_id") == member_id:
+        if mapping.get("movement_left") is not None or mapping.get("cost"):
+            shown.append("movement")
+    return shown
+
+
+def _seers(node) -> list[tuple[str, list]]:
+    """Every list of who sees a group in a JSON value."""
+    found: list[tuple[str, list]] = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "seen_by" and isinstance(value, list):
+                found.append((key, value))
+            found.extend(_seers(value))
+    elif isinstance(node, list):
+        for value in node:
+            found.extend(_seers(value))
     return found
 
 
@@ -714,7 +795,7 @@ class TestTheSweepFindsWhatIsThere:
         for needle in set(HIDDEN_TEXT) - {"Elf", "wolfsbane"}:
             assert f"text {needle!r}" in found, needle
         assert f"hit points {HP_NOW}" in found and f"hit points {HP_MAX}" in found
-        assert f"experience {XP_NOW}" in found and f"purse {PLATINUM}" in found
+        assert f"experience {XP_NOW}" in found and f"purse {PLATINUM}" in found and f"torches {TORCHES}" in found
 
     def test_the_players_view_has_them_once_a_player_controls_the_companion(self):
         session = hidden_session()
@@ -725,6 +806,7 @@ class TestTheSweepFindsWhatIsThere:
         for needle in set(HIDDEN_TEXT) - {"the-hidden-one", "wolfsbane"}:
             assert f"text {needle!r}" in found, needle
         assert f"hit points {HP_NOW}" in found and f"experience {XP_NOW}" in found and f"purse {PLATINUM}" in found
+        assert f"torches {TORCHES}" in found, "the supplies count the pack of a companion a player controls"
         assert "level 5" in found and "key 'scores' beside the member's id" in found
         assert session.execute(RevokeControl(member_id=FIRST_JOINED)).accepted
         assert leaks(player_view(session).model_dump(mode="json")) == []
@@ -768,10 +850,30 @@ class TestTheSweepOverAPlayedScenario:
         run(session, GrantCoins(character_id=LEAD, coins={"gp": 40}))
         run(session, DropItems(character_id=LEAD, coins={"gp": 40}))
         run(session, TakeTreasure(feature_id="pile"))
+        # A referee's gem for the companion, which the return award mustn't count.
+        run(session, GrantValuable(character_id=FIRST_JOINED, kind="gem", name="Moonstone", value_gp=GEM_GP))
+        # Goblins the party runs from, dropping treasure, which the companion keeps.
+        run(session, SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=60))
+        assert player_view(session).encounter.evade_rejections["treasure"] == ()
+        run(session, Evade(drop="treasure"))
+        if session.mode is SessionMode.ENCOUNTER:
+            run(session, EndEncounter(outcome="departed"))
         # A fight, in which the referee declares for the companion, who goes in front.
         run(session, ReorderParty(order=(FIRST_JOINED, LEAD, THIEF, CLERIC, MAGE)))
         run(session, SpawnMonsters(template_id="goblin", count_fixed=3, distance_feet=20))
         run(session, EngageBattle())
+        # The players' preview refuses every order for the companion one way, whatever the sheet would say.
+        group = session.encounter.groups[0].id
+        for declaration in (
+            BattleDeclaration(character_id=FIRST_JOINED, action="cast", spell_id="phantasmal_force"),
+            BattleDeclaration(character_id=FIRST_JOINED, action="cast", spell_id="sleep"),
+            BattleDeclaration(character_id=FIRST_JOINED, action="attack", target_group_id=group),
+        ):
+            judged = preview_battle_round(session, [declaration])
+            assert [rejection.code for rejection in judged.rejections[FIRST_JOINED]] == [
+                "party.control.referee_controls"
+            ]
+            assert leaks(judged.model_dump(mode="json")) == []
         fought = fight_abstract(session, run)
         assert any(getattr(event, "attacker_id", None) == FIRST_JOINED for event in fought), "the companion fought"
         # A save and a load show the players the same thing.
@@ -782,14 +884,24 @@ class TestTheSweepOverAPlayedScenario:
         if session.mode is SessionMode.EXPLORING:
             run(session, MoveParty(direction=Direction.WEST))
             run(session, TravelToTown())
+        moonstone = next(
+            gem for gem in session.party.member(FIRST_JOINED).inventory.valuables if gem.name == "Moonstone"
+        )
+        run(session, RemoveItem(character_id=FIRST_JOINED, item_id=moonstone.instance_id))
         # The companion leaves with their own gear, and hands over what they carried for the party. The party
-        # sees the hand-over, so what changes hands is no longer hidden.
+        # sees the hand-over, so what changes hands is no longer hidden: the event of it, and the view after,
+        # state the coins and the things handed over, and nothing else.
         handed_over = ("magic-item-7777", "valuable-7777", "Star sapphire", "ring_of_fire_resistance")
         still_hidden = tuple(needle for needle in HIDDEN_TEXT if needle not in handed_over)
         result = session.execute(LeaveParty(character_ref=HIDDEN_ONE.id))
         assert result.accepted
         for document in players_get(session, result):
-            assert [finding for finding in leaks(document, text=still_hidden) if "purse" not in finding] == []
+            found = leaks(document, text=still_hidden)
+            if document.get("event_type") == "items_given":
+                assert found == [f"purse {PLATINUM}"], found
+            else:
+                # The view shows the coins in the pack of the member who took them.
+                assert set(found) <= {f"purse {PLATINUM}"}, found
 
     def test_every_event_class_that_names_a_member_is_shown_or_withheld_on_purpose(self):
         from osrlib.crawl._companions import _SHEET_EVENTS
@@ -1039,16 +1151,25 @@ def test_fuzzed_commands_never_show_the_players_the_hidden_sheet(seed, commands,
     for command in commands:
         was_hidden = still_hidden(session)
         result = session.execute(command)  # must never raise
-        if not (was_hidden and still_hidden(session)):
-            # A referee gave the companion to a player or made them another kind of member, or they left.
+        if not was_hidden:
             continue
-        member = session.party.member(FIRST_JOINED)
-        view = player_view(session)
-        assert FIRST_JOINED not in [shown.id for shown in view.party]
-        assert [companion.id for companion in view.companions] == [FIRST_JOINED]
-        assert view.companions[0].dead is has_condition(member, Condition.DEAD)
-        for document in players_get(session, result):
-            found = [finding for finding in leaks(document, text=FUZZ_TEXT) if "purse" not in finding]
+        if still_hidden(session):
+            member = session.party.member(FIRST_JOINED)
+            view = player_view(session)
+            assert FIRST_JOINED not in [shown.id for shown in view.party]
+            assert [companion.id for companion in view.companions] == [FIRST_JOINED]
+            assert view.companions[0].dead is has_condition(member, Condition.DEAD)
+            documents = players_get(session, result)
+        else:
+            # A referee gave the companion to a player, made them another kind of member, or took them out. What the
+            # command did before that happened while the sheet was hidden, so its events are checked. The view after
+            # shows the sheet, or the goods a departing companion handed over, in plain sight, and so does the
+            # hand-over's event.
+            documents = [
+                document for document in players_get(session, result)[1:] if document["event_type"] != "items_given"
+            ]
+        for document in documents:
+            found = leaks(document, text=FUZZ_TEXT)
             assert not found, (found, document.get("event_type", "the player view"), command)
     # A save and a load keep the form and the record.
     restored = load_game(json.loads(json.dumps(save_game(session))))

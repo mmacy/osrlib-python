@@ -24,6 +24,7 @@ from osrlib.crawl.commands import (
     LightSource,
     SessionMode,
     SetFlag,
+    SetHiringIllWill,
     SpawnMonsters,
 )
 from osrlib.crawl.session import GameSession
@@ -36,7 +37,7 @@ WITHHELD = ("master_seed", "rng_streams", "player_handle_key", "player_effect_id
 DERIVED = ("feature_handles", "clear_member_condition_rejections")
 """The referee view fields the save doesn't contain, because the session works them out when it builds the view."""
 
-WRITTEN_ONCE_FILLED = ("hiring", "joined_characters")
+WRITTEN_ONCE_FILLED = ("hiring", "joined_characters", "held_commands")
 """The referee view fields that the save, and the view's dump, leave out until they hold something, so a game that
 never uses them saves as it did before they existed. `test_hiring.py` and `test_companions.py` check each group once
 it's filled."""
@@ -93,6 +94,27 @@ class TestTheRefereeViewIsTyped:
         assert view.joined_characters == {"guide": "character-0005"}
         assert {key: value for key, value in dumped.items() if key not in DERIVED} == expected_payload(session)
         assert RefereeView.model_validate(dumped).joined_characters == view.joined_characters
+
+    def test_each_group_is_omitted_while_empty_and_present_once_set_whatever_the_other_holds(self):
+        # One serializer leaves out every empty group, so each group's presence follows its own state only.
+        guide = CharacterSpec(id="guide", name="Brenna", class_id="fighter")
+        adventure = build_adventure(wandering_chance=0).model_copy(update={"characters": (guide,)})
+        session = GameSession.new(build_party(), adventure, seed=11)
+
+        def present() -> set[str]:
+            dumped = build_referee_view(session).model_dump(mode="json")
+            assert {key: value for key, value in dumped.items() if key not in DERIVED} == expected_payload(session)
+            return set(WRITTEN_ONCE_FILLED) & set(dumped)
+
+        assert present() == set()
+        assert session.execute(JoinParty(character_ref="guide")).accepted
+        assert present() == {"joined_characters"}
+        assert session.execute(SetHiringIllWill(ill_will=True)).accepted
+        assert present() == {"joined_characters", "hiring"}
+        fresh = GameSession.new(build_party(), adventure, seed=11)
+        assert fresh.execute(SetHiringIllWill(ill_will=True)).accepted
+        session = fresh
+        assert present() == {"hiring"}
 
     def test_session_view_and_the_builder_agree(self):
         session = played_session()

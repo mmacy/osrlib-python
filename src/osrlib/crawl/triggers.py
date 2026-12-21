@@ -136,7 +136,11 @@ id. The command log records those copies, so a replay doesn't depend on the sele
 member is alive, the command expands to nothing, and the interpreter records no note. When the
 session refuses a copy, like a removal from a member who doesn't have the item, the interpreter
 drops that copy with a note and still runs the others. Use `FIRST_LIVING_SELECTOR` when one
-member should receive the whole reward."""
+member should receive the whole reward.
+
+A grant or a removal of goods with this selector passes by each companion the referee controls, because the players
+don't see that companion's pack and a grant that went there would vanish from their sight. An `AwardXP` counts them,
+as it counts every living member."""
 
 FIRST_LIVING_SELECTOR = "@first"
 """The `character_id` to write in an authored grant, removal, or award that applies to one member.
@@ -149,7 +153,11 @@ first living member in marching order pays a toll written with this selector. Wh
 alive, the interpreter drops the command and records why in a
 [`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent]. Use
 [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] when every living member should
-receive the reward."""
+receive the reward.
+
+A grant or a removal of goods with this selector passes by each companion the referee controls, as
+`PARTY_SELECTOR` does, so it goes to the first living member whose pack the players see. An `AwardXP` goes to the
+first living member, whoever they are."""
 
 CARRIER_SELECTOR = "@carrier"
 """The `character_id` to write in an authored [`RemoveItem`][osrlib.crawl.commands.RemoveItem] that takes the item
