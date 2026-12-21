@@ -2,6 +2,10 @@
 
 osrlib is a Python library implementing the 1981 B/X (Basic/Expert) fantasy adventure game rules for turn-based, grid-based dungeon crawlers. Its rules come from the Old-School Essentials (OSE) System Reference Document (SRD), an Open Game Content restatement of B/X.
 
+## Git worktrees
+
+Create a separate Git worktree for each task that changes this repository. Edit files, run tests, and switch branches in that worktree so other agents can keep using their checkouts.
+
 ## Start here
 
 - **`srd/`:** Read-only OSE SRD source (400+ Markdown files, URL-encoded filenames) and pipeline input. Never edit by hand; put parser corrections in `tools/srd_compile/overrides/`. Quote `srd/` directly for rules questions and review discussions instead of working from memory.
