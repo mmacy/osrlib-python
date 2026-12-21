@@ -2937,8 +2937,9 @@ Locked by `test_retainers.py::TestStartingLoyalty`, `TestAdjustLoyalty`, `TestCh
 - The adventurer has the basic party's equipment for their class at every level. The plate armour belongs to an expert party.
 - The adventurer carries no coins, no treasure, and no magic items. The page's treasure types U and V are "shared among the group", and its magic item rolls are for an expert party. So the function takes no treasure stream and assigns no item instance ids, and [`AddMember`][osrlib.crawl.commands.AddMember] accepts the adventurer as built.
 - The level is from 1 to the class's highest level, and the function doesn't check the class's minimum ability scores, the same as for a party's members.
+- A caller can pass the adventurer's six ability scores, and can turn the kit off with `kit=False`, for a person an adventure describes with scores and gear. Passed scores take the place of the 18 score draws, and no kit takes no draw, so neither changes any other draw. The function doesn't check passed scores against the class's minimums. The hit dice are rolled in every case.
 
-`generate_npc_party` builds its members from the same two functions, and its draws are unchanged. Locked by `test_npc_adventurer.py`, whose `TestThePartyGeneratorIsBuiltFromThesePieces` rebuilds a basic party from the two functions draw for draw, and by the NPC-party golden files.
+`generate_npc_party` builds its members from the same two functions, and its draws are unchanged. Locked by `test_npc_adventurer.py`, whose `TestThePartyGeneratorIsBuiltFromThesePieces` rebuilds a basic party from the two functions draw for draw, and an expert party in everything but each member's inventory, which has an expert party's plate armour and magic items. `TestScoresAndKitOfTheCallers` locks the draw order for each combination of passed alignment and scores. The NPC-party golden files lock the party generator's draws for whole sessions.
 
 ## Documented adaptations
 

@@ -81,6 +81,7 @@ assert check.roll == 7 and check.passed
 from pydantic import ConfigDict, model_validator
 
 from osrlib.core._descriptions import _StrEnum
+from osrlib.core.abilities import MAX_SCORE, MIN_SCORE
 from osrlib.core.events import Event, HiringReactionRolledEvent, LoyaltyCheckedEvent
 from osrlib.core.frozen import _Model
 from osrlib.core.rng import RngStream, StreamName
@@ -108,6 +109,12 @@ HIRING_STREAM = StreamName.HIRING
 Pass `streams.get(HIRING_STREAM)` as the `stream` argument of
 [`roll_hiring_reaction`][osrlib.core.retainers.roll_hiring_reaction]. The stream is separate from
 every other, so hiring in town never changes an encounter's or a battle's rolls.
+
+[`RngStreams.get`][osrlib.core.rng.RngStreams.get] creates the stream the first time you ask for
+it, whether or not anything then draws from it, and a save lists every stream that exists. So ask
+for this stream only once you know the roll will be made. If you call `streams.get(HIRING_STREAM)`
+for a command you then refuse, or in a game that never hires anyone, the game's save gains a
+`"hiring"` entry it wouldn't otherwise have.
 """
 
 LOYALTY_STREAM = StreamName.LOYALTY
@@ -117,6 +124,12 @@ Pass `streams.get(LOYALTY_STREAM)` as the `stream` argument of
 [`check_loyalty`][osrlib.core.retainers.check_loyalty]. The stream is separate from
 [`COMBAT_STREAM`][osrlib.core.combat.COMBAT_STREAM], so a loyalty check in the middle of a battle
 never changes the battle's attack, damage, or morale rolls.
+
+[`RngStreams.get`][osrlib.core.rng.RngStreams.get] creates the stream the first time you ask for
+it, whether or not anything then draws from it, and a save lists every stream that exists. So ask
+for this stream only once you know the check will be rolled. If you call
+`streams.get(LOYALTY_STREAM)` for a command you then refuse, or in a game with no retainers, the
+game's save gains a `"loyalty"` entry it wouldn't otherwise have.
 """
 
 MIN_LOYALTY = 2
@@ -370,6 +383,12 @@ def _require_int(name: str, value: object, low: int | None = None, high: int | N
         raise ValueError(f"{name} must be from {low} to {high}, got {value}")
 
 
+def _require_id(name: str, value: object) -> None:
+    """Raise `ValueError` unless `value` is a string that isn't empty."""
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"{name} must be a string that isn't empty, got {value!r}")
+
+
 def roll_hiring_reaction(
     character_id: str,
     applicant_id: str,
@@ -398,10 +417,10 @@ def roll_hiring_reaction(
     reputation, because the SRD leaves both to the referee.
 
     Args:
-        character_id: The entity id of the character who makes the offer. It appears in the
-            event, so a referee can see whose offer was rolled.
-        applicant_id: An id for the applicant, which can be any string you tell applicants apart
-            by. It appears in the event.
+        character_id: The entity id of the character who makes the offer, a string that isn't
+            empty. It appears in the event, so a referee can see whose offer was rolled.
+        applicant_id: An id for the applicant, which can be any string that isn't empty and that
+            you tell applicants apart by. It appears in the event.
         charisma_modifier: The hiring character's CHA modifier to NPC reactions, from −2 to +2:
             [`Character.npc_reaction_modifier`][osrlib.core.character.Character.npc_reaction_modifier].
         offer_modifier: The modifier for the terms of the offer, from −2 to +2. The SRD specifies +1
@@ -420,8 +439,8 @@ def roll_hiring_reaction(
         the referee only.
 
     Raises:
-        ValueError: If a modifier isn't an integer or is outside its range. The stream doesn't
-            advance.
+        ValueError: If an id isn't a string or is empty, or a modifier isn't an integer or is
+            outside its range. The stream doesn't advance.
 
     Examples:
         ```python
@@ -445,6 +464,8 @@ def roll_hiring_reaction(
     """
     from osrlib.data import load_retainer_tables
 
+    _require_id("character_id", character_id)
+    _require_id("applicant_id", applicant_id)
     _require_int("charisma_modifier", charisma_modifier, -2, 2)
     _require_int("offer_modifier", offer_modifier, -2, 2)
     _require_int("reputation_modifier", reputation_modifier, -2, 0)
@@ -527,7 +548,7 @@ def starting_loyalty(charisma: int, loyalty_modifier: int = 0) -> int:
     plus the modifier, limited to the range from 2 to 12.
 
     Args:
-        charisma: The hiring character's CHA score, from 3 to 18.
+        charisma: The hiring character's CHA score, a whole number from 3 to 18.
         loyalty_modifier: What to add to the table's score. Pass a
             [`HiringReactionResult.loyalty_modifier`][osrlib.core.retainers.HiringReactionResult.loyalty_modifier],
             which is 1 for an offer accepted on a total of 12 or more.
@@ -537,7 +558,8 @@ def starting_loyalty(charisma: int, loyalty_modifier: int = 0) -> int:
         to 11, at a CHA of 18 and a total of 12 or more.
 
     Raises:
-        ValueError: If `charisma` is outside 3 to 18, or `loyalty_modifier` isn't an integer.
+        ValueError: If `charisma` isn't an integer from 3 to 18, or `loyalty_modifier` isn't an
+            integer.
 
     Examples:
         ```python
@@ -550,6 +572,7 @@ def starting_loyalty(charisma: int, loyalty_modifier: int = 0) -> int:
     """
     from osrlib.data import load_ability_tables
 
+    _require_int("charisma", charisma, MIN_SCORE, MAX_SCORE)
     _require_int("loyalty_modifier", loyalty_modifier)
     return adjust_loyalty(load_ability_tables().retainer_loyalty(charisma), loyalty_modifier)
 
@@ -567,8 +590,8 @@ def check_loyalty(retainer_id: str, loyalty: int, *, modifier: int = 0, stream: 
     that has no penalty, and one with a loyalty of 2 passes only on a roll of 2.
 
     Args:
-        retainer_id: The entity id of the retainer. It appears in the event, so a referee can see
-            who checked.
+        retainer_id: The entity id of the retainer, a string that isn't empty. It appears in the
+            event, so a referee can see who checked.
         loyalty: The retainer's loyalty score, from 2 to 12. Get a new retainer's from
             [`starting_loyalty`][osrlib.core.retainers.starting_loyalty].
         modifier: An adjustment to the loyalty score for this check alone. A positive number makes
@@ -582,8 +605,8 @@ def check_loyalty(retainer_id: str, loyalty: int, *, modifier: int = 0, stream: 
         to the referee only, because the referee keeps the score and rolls the check.
 
     Raises:
-        ValueError: If `loyalty` isn't an integer from 2 to 12, or `modifier` isn't an integer. The
-            stream doesn't advance.
+        ValueError: If `retainer_id` isn't a string or is empty, `loyalty` isn't an integer from 2
+            to 12, or `modifier` isn't an integer. The stream doesn't advance.
 
     Examples:
         ```python
@@ -599,6 +622,7 @@ def check_loyalty(retainer_id: str, loyalty: int, *, modifier: int = 0, stream: 
         assert shaken.roll == 7 and not shaken.passed  # 7 is over 7 - 2
         ```
     """
+    _require_id("retainer_id", retainer_id)
     _require_int("loyalty", loyalty, MIN_LOYALTY, MAX_LOYALTY)
     _require_int("modifier", modifier)
     rolled = stream.randbelow(6) + 1 + stream.randbelow(6) + 1

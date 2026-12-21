@@ -63,7 +63,7 @@ The [`HIRING_STREAM`][osrlib.core.retainers.HIRING_STREAM] (key `"hiring"`) cove
 
 The [`LOYALTY_STREAM`][osrlib.core.retainers.LOYALTY_STREAM] (key `"loyalty"`) covers the 2d6 of each retainer's loyalty check, which [`check_loyalty`][osrlib.core.retainers.check_loyalty] rolls. A retainer checks loyalty in place of morale, and the check has a separate stream from combat, so a check made in the middle of a battle never changes the battle's attack, damage, or morale rolls.
 
-osrlib doesn't write a stream to a save until something draws from it, so a game that never hires a retainer saves and replays exactly as it did before these two streams existed.
+osrlib doesn't write a stream to a save until something first asks for it: [`RngStreams.get`][osrlib.core.rng.RngStreams.get] creates the stream, whether or not anything then draws from it, and a save lists every stream that exists. A caller should ask for these two streams only when it makes the roll, and never for a command it refuses or in a game with no retainers. A game that never hires a retainer then saves and replays exactly as it did before these two streams existed.
 
 ## Crawl-session streams
 

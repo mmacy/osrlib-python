@@ -208,9 +208,10 @@ def _hiring(event: HiringReactionRolledEvent) -> str:
 
 
 def _loyalty(event: LoyaltyCheckedEvent, outcome: str) -> str:
+    """The loyalty line: the score, the modifier when there is one, the roll, and how the check went."""
+    modifier = f"{event.modifier:+d}" if event.modifier else ""
     return (
-        f"Loyalty check for {event.retainer_id} (loyalty {event.loyalty}{event.modifier:+d}): "
-        f"rolled {event.roll}, so {outcome}."
+        f"Loyalty check for {event.retainer_id} (loyalty {event.loyalty}{modifier}): rolled {event.roll}, so {outcome}."
     )
 
 

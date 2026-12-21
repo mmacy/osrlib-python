@@ -413,13 +413,22 @@ class TestRollHiringReaction:
             {"offer_modifier": "1"},
             {"reputation_modifier": None},
             {"ill_will_modifier": True},
+            {"character_id": None},
+            {"character_id": 7},
+            {"character_id": ""},
+            {"character_id": ["pc-1"]},
+            {"applicant_id": None},
+            {"applicant_id": 7},
+            {"applicant_id": ""},
+            {"applicant_id": {"id": "applicant-1"}},
         ],
     )
-    def test_a_bad_modifier_raises_and_takes_no_draw(self, arguments):
+    def test_a_bad_argument_raises_and_takes_no_draw(self, arguments):
         stream = hiring_stream(4)
         before = stream.export_state()
+        ids = {"character_id": "pc-1", "applicant_id": "applicant-1"}
         with pytest.raises(ValueError, match=next(iter(arguments))):
-            roll_hiring_reaction("pc-1", "applicant-1", stream=stream, **arguments)
+            roll_hiring_reaction(stream=stream, **{**ids, **arguments})
         assert stream.export_state() == before
 
     def test_the_event_is_for_the_referee_and_has_no_players_copy(self):
@@ -455,10 +464,12 @@ class TestStartingLoyalty:
         assert starting_loyalty(3, -5) == MIN_LOYALTY == 2
         assert starting_loyalty(18, 5) == MAX_LOYALTY == 12
 
-    @pytest.mark.parametrize("charisma", [2, 19, 0, -1])
-    def test_a_charisma_off_the_table_raises(self, charisma):
-        with pytest.raises(ValueError):
+    @pytest.mark.parametrize("charisma", [2, 19, 0, -1, 10.5, 10.0, "10", None, True, [10]])
+    def test_a_charisma_that_is_not_a_score_raises(self, charisma):
+        with pytest.raises(ValueError, match="charisma"):
             starting_loyalty(charisma)
+        with pytest.raises(ValueError, match="charisma"):
+            starting_loyalty(charisma, 1)
 
     @pytest.mark.parametrize("modifier", [0.5, "1", None, True])
     def test_a_modifier_that_is_not_an_integer_raises(self, modifier):
@@ -554,13 +565,17 @@ class TestCheckLoyalty:
             {"loyalty": 7, "modifier": "1"},
             {"loyalty": 7, "modifier": None},
             {"loyalty": 7, "modifier": False},
+            {"loyalty": 7, "retainer_id": None},
+            {"loyalty": 7, "retainer_id": 7},
+            {"loyalty": 7, "retainer_id": ""},
+            {"loyalty": 7, "retainer_id": ["retainer-1"]},
         ],
     )
     def test_a_bad_argument_raises_and_takes_no_draw(self, arguments):
         stream = loyalty_stream(4)
         before = stream.export_state()
-        with pytest.raises(ValueError):
-            check_loyalty("retainer-1", stream=stream, **arguments)
+        with pytest.raises(ValueError, match=list(arguments)[-1]):
+            check_loyalty(stream=stream, **{"retainer_id": "retainer-1", **arguments})
         assert stream.export_state() == before
 
     def test_the_event_is_for_the_referee_and_has_no_players_copy(self):
@@ -603,6 +618,20 @@ class TestStreams:
         check_loyalty("retainer-1", 7, stream=streams.get(LOYALTY_STREAM))
         assert sorted(streams.export_states()) == ["combat", "encounter", "hiring", "loyalty"]
 
+    def test_asking_for_a_stream_creates_it_even_when_the_call_is_refused(self):
+        # A save lists every stream that exists, so a session asks for these two only when it makes the roll.
+        streams = RngStreams(master_seed=11)
+        assert sorted(streams.export_states()) == []
+        with pytest.raises(ValueError):
+            roll_hiring_reaction("pc-1", "applicant-1", offer_modifier=5, stream=streams.get(HIRING_STREAM))
+        assert sorted(streams.export_states()) == ["hiring"]
+        with pytest.raises(ValueError):
+            check_loyalty("retainer-1", 13, stream=streams.get(LOYALTY_STREAM))
+        assert sorted(streams.export_states()) == ["hiring", "loyalty"]
+        untouched = RngStreams(master_seed=11)
+        assert streams.export_states()[HIRING_STREAM] == untouched.get(HIRING_STREAM).export_state()
+        assert streams.export_states()[LOYALTY_STREAM] == untouched.get(LOYALTY_STREAM).export_state()
+
     def test_the_two_streams_differ_from_each_other_and_from_combat(self):
         firsts = {
             name: RngStream.from_seed_material(5, name).next_uint64()
@@ -626,8 +655,13 @@ class TestMessages:
 
     def test_the_loyalty_lines(self):
         passed = check_loyalty("retainer-1", 7, stream=FixedStream(dice(7)))
-        assert format_message(passed.events[0]) == (
-            "Loyalty check for retainer-1 (loyalty 7+0): rolled 7, so they stay loyal."
+        assert (
+            format_message(passed.events[0])
+            == "Loyalty check for retainer-1 (loyalty 7): rolled 7, so they stay loyal."
+        )
+        eased = check_loyalty("retainer-1", 7, modifier=1, stream=FixedStream(dice(8)))
+        assert format_message(eased.events[0]) == (
+            "Loyalty check for retainer-1 (loyalty 7+1): rolled 8, so they stay loyal."
         )
         failed = check_loyalty("retainer-1", 7, modifier=-2, stream=FixedStream(dice(6)))
         assert format_message(failed.events[0]) == (

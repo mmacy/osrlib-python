@@ -24,7 +24,8 @@ row's `count_dice` and pass the total as `count`.
 
 For one adventurer instead of a party, such as a person for hire,
 [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer] builds an adventurer of the
-class and level you pass, with a basic party's gear and no treasure.
+class and level you pass, with a basic party's gear and no treasure. Pass it ability scores, and
+turn its kit off, for a person an adventure describes with scores and gear.
 [`roll_npc_class_and_level`][osrlib.core.npc.roll_npc_class_and_level] rolls a class and level on
 the SRD's NPC Adventurer Class and Level table. Both draw from the one stream you pass.
 
@@ -77,11 +78,12 @@ for member in party.members:
 ```
 """
 
+from collections.abc import Mapping
 from typing import Any, Literal
 
 from pydantic import ConfigDict
 
-from osrlib.core.abilities import AbilityScore
+from osrlib.core.abilities import MAX_SCORE, MIN_SCORE, AbilityScore
 from osrlib.core.alignment import Alignment
 from osrlib.core.character import Character, _armour_as_tested, _item_as_tested, roll_ability_scores
 from osrlib.core.classes import ClassDefinition, level_up
@@ -584,20 +586,24 @@ def _build_adventurer(
     definition: ClassDefinition,
     level: int,
     *,
-    kind: str,
+    kind: str | None,
     id: str | None,
     name: str,
     alignment: Alignment,
+    scores: dict[AbilityScore, int] | None = None,
     stream: RngStream,
 ) -> Character:
     """Build one NPC adventurer of a class and level: scores, hit points, experience, the kit, and spells.
 
-    The draws come from `stream` in a fixed order: the six ability scores, the first-level hit die, one
-    [`level_up`][osrlib.core.classes.level_up] for each level above first, and then a caster's spells.
+    The draws come from `stream` in a fixed order: the six ability scores unless `scores` has them, the
+    first-level hit die, one [`level_up`][osrlib.core.classes.level_up] for each level above first, and then a
+    caster's spells. A `kind` of `None` gives no kit. This function checks no argument, so its callers validate
+    every argument before they call it.
     [`generate_npc_party`][osrlib.core.npc.generate_npc_party] and
     [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer] both build their adventurers here.
     """
-    scores = roll_ability_scores(stream).scores
+    if scores is None:
+        scores = roll_ability_scores(stream).scores
     con_modifier = _hit_point_modifier(scores)
     first_die = stream.randbelow(definition.hit_die) + 1
     member = Character(
@@ -615,9 +621,29 @@ def _build_adventurer(
     for _ in range(level - 1):
         level_up(member, definition, stream)
     member.xp = definition.row(level).xp
-    _grant_kit(member, definition, kind)
+    if kind is not None:
+        _grant_kit(member, definition, kind)
     _roll_spells(member, definition, stream)
     return member
+
+
+def _checked_scores(scores: object) -> dict[AbilityScore, int]:
+    """Return a caller's six ability scores in the SRD's order, or raise `ValueError` for a set that isn't one."""
+    if not isinstance(scores, Mapping):
+        raise ValueError(f"scores must map each of the six abilities to a score, got {scores!r}")
+    checked: dict[AbilityScore, int] = {}
+    for key, score in scores.items():
+        try:
+            ability = AbilityScore(key)
+        except ValueError:
+            raise ValueError(f"scores has a key that isn't an ability: {key!r}") from None
+        if isinstance(score, bool) or not isinstance(score, int) or not MIN_SCORE <= score <= MAX_SCORE:
+            raise ValueError(f"{ability.value} must be an integer from {MIN_SCORE} to {MAX_SCORE}, got {score!r}")
+        checked[ability] = score
+    missing = [ability.value for ability in AbilityScore if ability not in checked]
+    if missing:
+        raise ValueError(f"scores must include all six abilities; missing {missing}")
+    return {ability: checked[ability] for ability in AbilityScore}
 
 
 def generate_npc_adventurer(
@@ -628,6 +654,8 @@ def generate_npc_adventurer(
     alignment: Alignment | None = None,
     id: str | None = None,
     name: str | None = None,
+    scores: Mapping[AbilityScore, int] | Mapping[str, int] | None = None,
+    kit: bool = True,
 ) -> Character:
     """Generate one NPC adventurer of a class and level you choose, with their gear and spells.
 
@@ -636,50 +664,78 @@ def generate_npc_adventurer(
     [`roll_npc_class_and_level`][osrlib.core.npc.roll_npc_class_and_level] first. For a whole
     party with treasure, call [`generate_npc_party`][osrlib.core.npc.generate_npc_party] instead.
 
+    For a person an adventure describes, pass what the adventure states: `alignment`, `scores`, and
+    `kit=False` when they have gear of their own. The function rolls whatever you leave out.
+
     The function builds the adventurer the way `generate_npc_party` builds each member of a basic party:
 
     - Ability scores, 3d6 for each ability in order, with no check against the class's minimum
-      scores.
+      scores. With `scores`, the adventurer has those and the function rolls none.
     - Hit points for the level: the function rolls the first level's hit die and adds the CON
       modifier, for at least 1 hit point, and then adds each later level with
       [`level_up`][osrlib.core.classes.level_up].
     - Experience points equal to the threshold for the level.
     - The class's equipment kit, worn and wielded, with rations, a waterskin, and torches. The
-      armour is a basic party's, so a cleric, dwarf, or fighter wears chainmail.
+      armour is a basic party's, so a cleric, dwarf, or fighter wears chainmail. With `kit=False`,
+      the adventurer has an empty inventory. Add their gear to `inventory.items` yourself, and
+      call [`equip`][osrlib.core.items.equip] for what they wear and wield.
     - If they cast spells, memorized spells rolled at random from their class's list.
 
     The adventurer carries no coins, no treasure, and no magic items, whatever their level, so the
     function needs no treasure stream and assigns no item ids.
 
-    Every draw comes from `stream`, in a fixed order: the alignment d6 when you pass no alignment,
-    then the ability scores, the hit dice, and the spells.
+    Every draw comes from `stream`, in this order. What you pass removes a step's draws and changes
+    no other step's:
+
+    1. The alignment d6, unless you pass `alignment`.
+    2. The six ability scores, 3d6 each, unless you pass `scores`.
+    3. The first level's hit die.
+    4. For each level above first, the hit die that [`level_up`][osrlib.core.classes.level_up]
+       rolls. A level past the class's last hit die adds fixed hit points and rolls nothing.
+    5. For a spell caster, one draw for each memorization slot, from the lowest spell level up.
+
+    The kit takes no draw, so `kit` doesn't change the order. With `alignment` and `scores` both
+    passed, the first draw is the first level's hit die. The hit dice are always rolled, so to
+    give an adventurer stated hit points, set `max_hp` and `current_hp` on the result.
 
     Args:
         class_id: The adventurer's class, such as `"fighter"`: one of the seven classes that
             [`load_classes`][osrlib.data.load_classes] returns.
-        level: The adventurer's level, from 1 to the class's `max_level`.
+        level: The adventurer's level, a whole number from 1 to the class's `max_level`.
         stream: The stream every draw comes from. Name the stream of the procedure the adventurer
             is generated for, so the draws don't change another procedure's rolls.
         alignment: The adventurer's alignment. Leave it out to roll it on the SRD's NPC Adventurer
             Alignment table, a d6 that comes before every other draw.
-        id: The adventurer's id, such as `allocator.allocate("npc")` from an
-            [`IdAllocator`][osrlib.core.monsters.IdAllocator]. Leave it out for a character with
-            no id, which is what [`AddMember`][osrlib.crawl.commands.AddMember] takes.
-        name: The adventurer's name. Leave it out for the class name and the word "adventurer",
-            such as `"Fighter adventurer"`.
+        id: The adventurer's id, a string that isn't empty, such as `allocator.allocate("npc")`
+            from an [`IdAllocator`][osrlib.core.monsters.IdAllocator]. Leave it out for a character
+            with no id, which is what [`AddMember`][osrlib.crawl.commands.AddMember] takes.
+        name: The adventurer's name, a string with at least one character that isn't a space.
+            Leave it out for the class name and the word "adventurer", such as
+            `"Fighter adventurer"`.
+        scores: The adventurer's six ability scores, keyed by
+            [`AbilityScore`][osrlib.core.abilities.AbilityScore] or its string value, each a whole
+            number from 3 to 18. Leave it out to roll them. The function doesn't check them against
+            the class's minimum scores.
+        kit: Whether the adventurer gets the class's basic equipment kit. Pass `False` for an
+            adventurer whose gear you supply.
 
     Returns:
         The adventurer, as a [`Character`][osrlib.core.character.Character] at full hit points.
 
     Raises:
-        ValueError: If no built-in class has `class_id`, `level` is below 1 or above the class's
-            `max_level`, `name` is empty, or `alignment` is a string that isn't an
-            [`Alignment`][osrlib.core.alignment.Alignment] value. The stream doesn't advance.
+        ValueError: If no built-in class has `class_id`, `level` isn't a whole number from 1 to the
+            class's `max_level`, `id` or `name` is empty or isn't a string, `alignment` isn't an
+            [`Alignment`][osrlib.core.alignment.Alignment] value, `scores` isn't the six abilities
+            with a score from 3 to 18 each, or `kit` isn't a bool. The stream doesn't advance.
 
     Examples:
         ```python
+        from osrlib.core.abilities import AbilityScore
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.items import ItemInstance, equip
         from osrlib.core.npc import NPC_PARTY_STREAM, generate_npc_adventurer, roll_npc_class_and_level
         from osrlib.core.rng import RngStreams
+        from osrlib.data import load_classes, load_equipment
 
         stream = RngStreams(master_seed=5).get(NPC_PARTY_STREAM)
 
@@ -692,20 +748,52 @@ def generate_npc_adventurer(
         stranger = generate_npc_adventurer(rolled.class_id, rolled.level, stream=stream)
         print(stranger.name, stranger.level, stranger.alignment.value)
         # Halfling adventurer 1 neutral
+
+        # A person an adventure describes: stated alignment and scores, and gear of their own.
+        stated = {"str": 9, "int": 16, "wis": 12, "dex": 13, "con": 10, "cha": 14}
+        sage = generate_npc_adventurer(
+            "magic_user", 3, stream=stream, alignment=Alignment.LAWFUL, name="Orla", scores=stated, kit=False
+        )
+        print(sage.scores[AbilityScore.INT], sage.max_hp, list(sage.inventory.all_instances()))
+        # 16 8 []
+        dagger = ItemInstance(template=load_equipment().get("dagger"))
+        sage.inventory.items.append(dagger)
+        equip(sage.inventory, load_classes().get("magic_user"), dagger)
+        print([instance.template.id for instance in sage.inventory.wielded])
+        # ['dagger']
         ```
     """
+    if not isinstance(class_id, str):
+        raise ValueError(f"class_id must be a string, got {class_id!r}")
     definition = load_classes().get(class_id)
     if definition.id not in _KITS:
         raise ValueError(f"class {class_id!r} has no NPC adventurer equipment kit")
+    if isinstance(level, bool) or not isinstance(level, int):
+        raise ValueError(f"level must be an integer, got {level!r}")
     if not 1 <= level <= definition.max_level:
         raise ValueError(f"{definition.id} levels are 1-{definition.max_level}, got {level}")
+    if id is not None and (not isinstance(id, str) or not id):
+        raise ValueError(f"id must be a string that isn't empty, or None, got {id!r}")
     if name is None:
         name = f"{definition.name} adventurer"
-    elif not name:
-        raise ValueError("name can't be empty")
+    elif not isinstance(name, str) or not name.strip():
+        raise ValueError(f"name must be a string that isn't blank, got {name!r}")
+    if not isinstance(kit, bool):
+        raise ValueError(f"kit must be True or False, got {kit!r}")
+    given_scores = None if scores is None else _checked_scores(scores)
+    given_alignment = None if alignment is None else Alignment(alignment)
     # Every argument is checked by here, so a refused call has made no draw.
-    chosen = _roll_alignment(stream) if alignment is None else Alignment(alignment)
-    return _build_adventurer(definition, level, kind="basic", id=id, name=name, alignment=chosen, stream=stream)
+    chosen = _roll_alignment(stream) if given_alignment is None else given_alignment
+    return _build_adventurer(
+        definition,
+        level,
+        kind="basic" if kit else None,
+        id=id,
+        name=name,
+        alignment=chosen,
+        scores=given_scores,
+        stream=stream,
+    )
 
 
 def generate_npc_party(

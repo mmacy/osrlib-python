@@ -4,20 +4,28 @@
 builds each member from. The contract these tests lock:
 
 - A basic party's members are exactly what the two public functions build from the same stream, draw
-  for draw, so the party generator's draws didn't move when the pieces were separated. The NPC-party
-  golden files lock the same thing for whole sessions.
+  for draw, so the party generator's draws didn't move when the pieces were separated. An expert
+  party's members are the same but for their inventory, which has plate armour and magic items the
+  single-adventurer function doesn't give. The NPC-party golden files lock the same thing for whole
+  sessions.
 - An adventurer has the class and level asked for, the experience threshold of the level, the basic
   kit of the class, a caster's spells, no coins, and nothing with an instance id, so `AddMember`
   takes one as it is.
 - With no alignment passed, a d6 on the SRD's NPC Adventurer Alignment table comes first. With one
   passed, there's no such draw.
+- With scores passed, the adventurer has them and no score is drawn. With `kit=False`, the inventory
+  is empty. Neither changes any other draw.
 - A call with a bad argument raises `ValueError` and takes no draw.
 """
+
+from pathlib import Path
 
 import pytest
 
 from crawl_fixtures import build_adventure, build_party
+from osrlib.core.abilities import AbilityScore
 from osrlib.core.alignment import Alignment
+from osrlib.core.character import roll_ability_scores
 from osrlib.core.items import MagicItemInstance
 from osrlib.core.monsters import IdAllocator
 from osrlib.core.npc import (
@@ -35,7 +43,11 @@ from osrlib.crawl.commands import AddMember
 from osrlib.crawl.session import GameSession
 from osrlib.data import load_classes, load_encounter_tables
 
+ADVENTURING_PARTIES_PAGE = Path(__file__).resolve().parents[1] / "srd" / "Adventuring_Parties.md"
+
 CLASS_IDS = ("cleric", "dwarf", "elf", "fighter", "halfling", "magic_user", "thief")
+
+SCORES = {"str": 9, "int": 16, "wis": 12, "dex": 13, "con": 10, "cha": 14}
 
 # The SRD's NPC Adventurer Class and Level table: the d8, the class, and the Basic and Expert level dice.
 CLASS_LEVEL_ROWS = {
@@ -99,21 +111,49 @@ class TestThePartyGeneratorIsBuiltFromThesePieces:
         ]
         assert pieces.export_state() == party_stream.export_state()
 
-    @pytest.mark.parametrize("seed", range(10))
-    def test_an_expert_partys_class_and_level_rolls_are_the_public_roll(self, seed):
-        # An expert member rolls nothing between the alignment and the first member's class and level.
+    @pytest.mark.parametrize("seed", range(25))
+    def test_an_expert_party_is_the_pieces_draw_for_draw(self, seed):
+        party_stream = stream(seed, NPC_PARTY_STREAM)
         party = generate_npc_party(
             "expert",
-            count=1,
-            npc_stream=stream(seed, NPC_PARTY_STREAM),
+            count=5,
+            npc_stream=party_stream,
             treasure_stream=stream(seed, TREASURE_STREAM),
             allocator=IdAllocator(),
         )
+
         pieces = stream(seed, NPC_PARTY_STREAM)
-        pieces.randbelow(6)
-        rolled = roll_npc_class_and_level("expert", stream=pieces)
-        (member,) = party.members
-        assert (member.class_id, member.level) == (rolled.class_id, rolled.level)
+        alignment_roll = pieces.randbelow(6) + 1
+        band = next(
+            band for band in load_encounter_tables().npc_alignment if band.roll_min <= alignment_roll <= band.roll_max
+        )
+        allocator = IdAllocator()
+        members = []
+        for index in range(5):
+            rolled = roll_npc_class_and_level("expert", stream=pieces)
+            members.append(
+                generate_npc_adventurer(
+                    rolled.class_id,
+                    rolled.level,
+                    stream=pieces,
+                    alignment=Alignment(band.alignment),
+                    id=allocator.allocate("npc"),
+                    name=f"{load_classes().get(rolled.class_id).name} adventurer {index + 1}",
+                )
+            )
+
+        # An expert member's inventory is the one thing the single-adventurer function doesn't build: the plate
+        # armour is an expert party's, and the magic items come from the treasure stream. Everything rolled on the
+        # NPC stream is the same: class, level, scores, hit points, and spells.
+        def rolled_on_the_npc_stream(member):
+            dumped = member.model_dump(mode="json")
+            del dumped["inventory"]
+            return dumped
+
+        assert [rolled_on_the_npc_stream(member) for member in members] == [
+            rolled_on_the_npc_stream(member) for member in party.members
+        ]
+        assert pieces.export_state() == party_stream.export_state()
 
 
 class TestRollNpcClassAndLevel:
@@ -123,6 +163,17 @@ class TestRollNpcClassAndLevel:
             for row in load_encounter_tables().npc_class_levels
         }
         assert rows == CLASS_LEVEL_ROWS
+
+    def test_the_rows_these_tests_expect_are_printed_in_the_srd(self):
+        page = ADVENTURING_PARTIES_PAGE.read_text(encoding="utf-8")
+        section = page.split("*NPC Adventurer Class and Level*", 1)[1].split("\n## ", 1)[0]
+        assert "| d8 | Class | Basic | Expert |" in section
+        printed = [line for line in section.splitlines() if line.startswith("| ") and line[2].isdigit()]
+        expected = [
+            f"| {roll} | {load_classes().get(class_id).name} | {basic} | {expert} |"
+            for roll, (class_id, basic, expert) in CLASS_LEVEL_ROWS.items()
+        ]
+        assert printed == expected
 
     def test_it_rolls_the_d8_and_then_the_level_dice(self):
         for seed in range(200):
@@ -276,8 +327,43 @@ class TestGenerateNpcAdventurer:
             ({"class_id": "fighter", "level": -1}, "fighter levels are 1-14"),
             ({"class_id": "fighter", "level": 15}, "fighter levels are 1-14"),
             ({"class_id": "halfling", "level": 9}, "halfling levels are 1-8"),
-            ({"class_id": "fighter", "level": 1, "name": ""}, "name can't be empty"),
+            ({"class_id": "fighter", "level": 1, "name": ""}, "name must be"),
+            ({"class_id": "fighter", "level": 1, "name": "   "}, "name must be"),
+            ({"class_id": "fighter", "level": 1, "name": 7}, "name must be"),
+            ({"class_id": "fighter", "level": 1, "name": ["Wulf"]}, "name must be"),
             ({"class_id": "fighter", "level": 1, "alignment": "evil"}, "evil"),
+            ({"class_id": "fighter", "level": 1, "alignment": 3}, "3"),
+            ({"class_id": None, "level": 1}, "class_id must be a string"),
+            ({"class_id": 4, "level": 1}, "class_id must be a string"),
+            ({"class_id": ["fighter"], "level": 1}, "class_id must be a string"),
+            ({"class_id": "fighter", "level": 2.0}, "level must be an integer"),
+            ({"class_id": "fighter", "level": "2"}, "level must be an integer"),
+            ({"class_id": "fighter", "level": None}, "level must be an integer"),
+            ({"class_id": "fighter", "level": True}, "level must be an integer"),
+            ({"class_id": "fighter", "level": 1, "id": ""}, "id must be"),
+            ({"class_id": "fighter", "level": 1, "id": 12}, "id must be"),
+            ({"class_id": "fighter", "level": 1, "id": ["npc-1"]}, "id must be"),
+            ({"class_id": "fighter", "level": 1, "kit": None}, "kit must be"),
+            ({"class_id": "fighter", "level": 1, "kit": 0}, "kit must be"),
+            ({"class_id": "fighter", "level": 1, "kit": "basic"}, "kit must be"),
+            ({"class_id": "fighter", "level": 1, "scores": [9, 16, 12, 13, 10, 14]}, "scores must map"),
+            ({"class_id": "fighter", "level": 1, "scores": "high"}, "scores must map"),
+            ({"class_id": "fighter", "level": 1, "scores": {}}, "missing"),
+            ({"class_id": "fighter", "level": 1, "scores": {**SCORES, "luck": 9}}, "isn't an ability"),
+            ({"class_id": "fighter", "level": 1, "scores": {**SCORES, 3: 9}}, "isn't an ability"),
+            (
+                {"class_id": "fighter", "level": 1, "scores": {k: v for k, v in SCORES.items() if k != "cha"}},
+                "missing \\['cha'\\]",
+            ),
+            (
+                {"class_id": "fighter", "level": 1, "scores": {**SCORES, "str": 2}},
+                "str must be an integer from 3 to 18",
+            ),
+            ({"class_id": "fighter", "level": 1, "scores": {**SCORES, "con": 19}}, "con must be an integer"),
+            ({"class_id": "fighter", "level": 1, "scores": {**SCORES, "dex": 13.0}}, "dex must be an integer"),
+            ({"class_id": "fighter", "level": 1, "scores": {**SCORES, "wis": "12"}}, "wis must be an integer"),
+            ({"class_id": "fighter", "level": 1, "scores": {**SCORES, "int": True}}, "int must be an integer"),
+            ({"class_id": "fighter", "level": 1, "scores": {**SCORES, "cha": None}}, "cha must be an integer"),
         ],
     )
     def test_a_bad_argument_raises_and_takes_no_draw(self, arguments, message):
@@ -286,6 +372,103 @@ class TestGenerateNpcAdventurer:
         with pytest.raises(ValueError, match=message):
             generate_npc_adventurer(stream=rolling, **arguments)
         assert rolling.export_state() == before
+
+
+class TestScoresAndKitOfTheCallers:
+    def test_passed_scores_are_the_adventurers_in_the_srds_order(self):
+        shuffled = {key: SCORES[key] for key in ("cha", "con", "dex", "wis", "int", "str")}
+        adventurer = generate_npc_adventurer("magic_user", 2, stream=stream(4), scores=shuffled)
+        assert list(adventurer.scores) == list(AbilityScore)
+        assert {ability.value: score for ability, score in adventurer.scores.items()} == SCORES
+        by_enum = generate_npc_adventurer(
+            "magic_user", 2, stream=stream(4), scores={AbilityScore(key): score for key, score in SCORES.items()}
+        )
+        assert by_enum.model_dump(mode="json") == adventurer.model_dump(mode="json")
+
+    def test_the_adventurer_has_a_copy_of_the_passed_scores(self):
+        passed = dict(SCORES)
+        adventurer = generate_npc_adventurer("thief", 1, stream=stream(4), scores=passed)
+        passed["str"] = 18
+        assert adventurer.scores[AbilityScore.STR] == 9
+
+    def test_passed_scores_are_not_checked_against_the_class_minimums(self):
+        weak = {**SCORES, "con": 3, "dex": 3, "int": 3}
+        for class_id in ("dwarf", "elf", "halfling"):
+            assert generate_npc_adventurer(class_id, 1, stream=stream(2), scores=weak).class_id == class_id
+
+    @pytest.mark.parametrize("seed", range(20))
+    @pytest.mark.parametrize(("class_id", "level"), [("fighter", 3), ("cleric", 4), ("magic_user", 2), ("thief", 1)])
+    def test_the_draw_order_for_each_combination(self, seed, class_id, level):
+        # Nothing passed: the alignment d6, the six scores, the hit dice, and then the spells.
+        rolling = stream(seed)
+        rolled = generate_npc_adventurer(class_id, level, stream=rolling)
+        everything = rolled.model_dump(mode="json")
+        end = rolling.export_state()
+
+        # The alignment passed: the function starts at the scores.
+        skipped = stream(seed)
+        skipped.randbelow(6)
+        with_alignment = generate_npc_adventurer(class_id, level, stream=skipped, alignment=rolled.alignment)
+        assert with_alignment.model_dump(mode="json") == everything
+        assert skipped.export_state() == end
+
+        # The alignment and the scores passed: the function starts at the first hit die.
+        skipped = stream(seed)
+        skipped.randbelow(6)
+        assert roll_ability_scores(skipped).scores == rolled.scores
+        with_both = generate_npc_adventurer(
+            class_id, level, stream=skipped, alignment=rolled.alignment, scores=rolled.scores
+        )
+        assert with_both.model_dump(mode="json") == everything
+        assert skipped.export_state() == end
+
+        # The scores passed alone: the alignment d6, and then the first hit die.
+        alone = stream(seed)
+        with_scores = generate_npc_adventurer(class_id, level, stream=alone, scores=SCORES)
+        probe = stream(seed)
+        alignment_roll = probe.randbelow(6) + 1
+        band = next(
+            band for band in load_encounter_tables().npc_alignment if band.roll_min <= alignment_roll <= band.roll_max
+        )
+        same = generate_npc_adventurer(
+            class_id, level, stream=probe, alignment=Alignment(band.alignment), scores=SCORES
+        )
+        assert with_scores.model_dump(mode="json") == same.model_dump(mode="json")
+        assert alone.export_state() == probe.export_state()
+
+    def test_with_the_alignment_and_the_scores_passed_the_first_draw_is_the_first_hit_die(self):
+        for seed in range(40):
+            probe = stream(seed)
+            first_die = probe.randbelow(8) + 1
+            rolling = stream(seed)
+            fighter = generate_npc_adventurer(
+                "fighter", 1, stream=rolling, alignment=Alignment.NEUTRAL, scores={**SCORES, "con": 16}
+            )
+            assert fighter.max_hp == first_die + 2
+            assert rolling.export_state() == probe.export_state()
+
+    @pytest.mark.parametrize("class_id", CLASS_IDS)
+    def test_without_the_kit_the_inventory_is_empty_and_no_draw_changes(self, class_id):
+        kitted_stream, bare_stream = stream(9), stream(9)
+        kitted = generate_npc_adventurer(class_id, 3, stream=kitted_stream)
+        bare = generate_npc_adventurer(class_id, 3, stream=bare_stream, kit=False)
+        assert list(bare.inventory.all_instances()) == []
+        assert bare.inventory.worn_armour is None and not bare.inventory.wielded
+        assert bare.inventory.purse.value_cp == 0
+        kitted_dump, bare_dump = kitted.model_dump(mode="json"), bare.model_dump(mode="json")
+        del kitted_dump["inventory"], bare_dump["inventory"]
+        assert bare_dump == kitted_dump
+        assert bare_stream.export_state() == kitted_stream.export_state()
+
+    def test_a_session_takes_an_adventurer_with_scores_and_no_kit(self):
+        session = GameSession.new(build_party(), build_adventure(), seed=4)
+        adventurer = generate_npc_adventurer(
+            "cleric", 2, stream=stream(3), alignment=Alignment.LAWFUL, name="Orla", scores=SCORES, kit=False
+        )
+        result = session.execute(AddMember(character=adventurer))
+        assert result.accepted, result.rejections
+        member = session.party.members[-1]
+        assert (member.name, member.scores[AbilityScore.INT]) == ("Orla", 16)
 
 
 class TestASessionTakesTheAdventurer:
