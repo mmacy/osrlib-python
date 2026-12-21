@@ -18,5 +18,6 @@
   "back_stab_needs_both_skills": true,
   "combat_mode": "abstract",
   "tactical_side_turns": "phases",
-  "readying_takes_action": true
+  "readying_takes_action": true,
+  "retainer_xp_pct": 50
 }

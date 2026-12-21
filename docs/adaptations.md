@@ -2135,6 +2135,58 @@ When the party returns to town, it gets XP for the treasure it brought back: the
 
 For maintainers: there's no separate record of recovered treasure. Schema version 2 removed it, and the migration drops the field from version-1 saves. Locked by `test_award.py` and `test_persistence.py`.
 
+### A retainer and a companion are party members with a record
+
+The SRD's Retainers page says "Retainers are NPCs hired to accompany a character on adventures", and leaves everyone else who travels with a party, such as a freed prisoner or a guide, to the referee. osrlib has three kinds of member: a player character, a retainer whom one player character employs, and a companion who travels with the party and works for nobody.
+
+- All three are ordinary characters in [`Party.members`][osrlib.crawl.party.Party.members], so marching order, light, encumbrance, battle declarations, and saves treat them alike.
+- A retainer has one [`RetainerRecord`][osrlib.crawl.party.RetainerRecord] in [`Party.retainers`][osrlib.crawl.party.Party.retainers], and a companion has one [`CompanionRecord`][osrlib.crawl.party.CompanionRecord] in [`Party.companions`][osrlib.crawl.party.Party.companions]. A member with no record is a player character.
+- A retainer's employer is a player character in the party, and a retainer can't employ anyone. The SRD states its limit on retainers under the heading "Limit per PC".
+- The party refuses records that break these rules, when a save loads and when a command changes them, and a refused change leaves the party as it was.
+- A party with no records serializes without the two lists, so a save from before osrlib had retainers loads as a party of player characters and saves back unchanged.
+- A referee's [`SetRetainer`][osrlib.crawl.commands.SetRetainer] makes any member a retainer and changes any field of the record, and the employer's Charisma limit, which the SRD states for hiring, doesn't apply to it. A new record gets the loyalty the SRD's Charisma table gives the employer, and the SRD's example of a standard rate, "a fee of 1gp per day plus a half share of treasure". [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter] deletes a record.
+- A retainer's loyalty score is the referee's. The SRD says "the referee should roll 2d6 against the retainer’s loyalty", and osrlib hides the score from the players as well as the roll, so no player view and no event the players see states the score. [`LoyaltyChangedEvent`][osrlib.crawl.events.LoyaltyChangedEvent] has referee visibility, and [`RetainerView`][osrlib.crawl.views.RetainerView] has the record's other terms.
+
+Locked by `test_party_records.py`, `test_member_kinds.py`, and `test_retainer_views.py::TestTheLoyaltyScoreIsTheReferees`.
+
+### Each member has a controller, and the server enforces it
+
+The SRD says retainers are "following instructions from PCs", and it has the referee play everyone else. osrlib records who gives each member's orders as a controller: a player character's id, or nothing for the referee.
+
+- A player character's controller is that character.
+- A retainer's controller is their employer or the referee, and never another member.
+- A companion's controller is the referee or any player character in the party.
+- A referee's [`RevokeControl`][osrlib.crawl.commands.RevokeControl] takes a retainer's or a companion's orders, and [`GrantControl`][osrlib.crawl.commands.GrantControl] gives them to a player character. Each reports a [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] the players see.
+- The session can't tell who sent a command, so it carries out an order for any member, as it always has. [`MemberView.controller_id`][osrlib.crawl.views.MemberView.controller_id] states each member's controller, and [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members] returns the members a command gives orders to, so a server that seats players can refuse an order from a player who doesn't control the member.
+- A command orders the member who carries it out. A command the party carries out together, such as a move, orders no one member, and neither does a referee command. A member who is only named, such as the one who receives a gift or the one who takes a withdrawing member's place, is given no order.
+
+Locked by `test_member_control.py::TestTheCommandCensus`, `test_member_control.py::TestTheOtherCommands`, and `test_member_control.py::TestEnforcementBelongsToTheServer`.
+
+### A retainer and a companion keep a percentage of each experience award
+
+The SRD's Awarding XP page says the awards "are totalled and divided evenly between all characters who survived the adventure—this includes retainers", and its Retainers page says "Because retainers are generally not directly involved in decision making, instead following instructions from PCs, XP they receive is penalised by –50%". Neither says where the retainer's lost half goes, or whether the penalty comes before or after the class's adjustment for prime requisites.
+
+- An award divides evenly over the living members whatever their kind, so a retainer or a companion makes every share smaller. [`AdventureXpAwardEvent.share`][osrlib.crawl.events.AdventureXpAwardEvent.share] is that even share.
+- A retainer or a companion then keeps the `xp_share_pct` of their record, rounded down. The rest is lost, and no other member gets it.
+- The class's adjustment for prime requisites applies after the share, to what the member kept.
+- A referee's [`AwardXP`][osrlib.crawl.commands.AwardXP] to a retainer or a companion is reduced the same way.
+- A new retainer's percentage is [`Ruleset.retainer_xp_pct`](#retainer_xp_pct-default-50). The SRD has no rule for a companion, and osrlib's default for a [`CompanionRecord`][osrlib.crawl.party.CompanionRecord] is 50, the same as a retainer's.
+- Each [`XpAwardedEvent`][osrlib.crawl.events.XpAwardedEvent] states the award before the share in `award` and the percentage in `xp_share_pct`. The serialized event leaves the percentage out at 100, so an award to a player character serializes as it did before osrlib had retainers.
+
+Locked by `test_xp_share.py`.
+
+### Retainers leave with their employer, and a leaving member's companions go back to the referee
+
+The SRD has a retainer work for one character, and doesn't say what happens to a retainer whose employer leaves the game. In osrlib a [`RemoveMember`][osrlib.crawl.commands.RemoveMember] of an employer removes their retainers too, the dead ones included, after the employer and in marching order.
+
+- Each retainer leaves as the employer does. The member named in `give_to` takes what the retainer carries. Without `give_to`, it leaves the game, and its coins and valuables come off the treasure snapshot.
+- The session refuses `give_to` when it names one of those retainers, counts who is left standing after the retainers have gone, and checks the retainers for an item the adventure depends on.
+- To keep a retainer, a referee gives them another employer with `SetRetainer`, or makes them a player character, before removing the employer.
+- A companion the leaving member controlled stays in the party, and their controller becomes the referee.
+- A retainer or a companion who dies stays a member with their record, as any dead member stays, until a command removes them.
+
+Locked by `test_member_kinds.py::TestRemovingAnEmployer` and `test_member_kinds.py::TestRemovingARetainerOrACompanion`.
+
 ### Treasure weight covers coins, valuables, and the five priced magic categories
 
 `treasure_weight_coins` counts the weight of a character's treasure, in coins: the purse, valuables, and the magic items that the heading calls priced, which are the kinds the SRD's encumbrance table gives a weight.
@@ -3021,6 +3073,16 @@ Items that survive go to the drop pile, a [`DropPile`][osrlib.crawl.dungeon.Drop
 - Dropping treasure never refunds its XP, so the return to town then awards nothing.
 
 Neither timing pays twice. Locked by `test_award.py::TestImmediateTiming`.
+
+### `retainer_xp_pct` (default 50)
+
+The percentage of each experience award a new retainer keeps. 50 is RAW: the SRD's Retainers page says the XP retainers receive "is penalised by –50%". A table that gives retainers a full share sets 100, and a table that gives them another fraction sets that percentage.
+
+- The flag sets the `xp_share_pct` of a [`RetainerRecord`][osrlib.crawl.party.RetainerRecord] when a command writes a new one and names no percentage, as a [`SetRetainer`][osrlib.crawl.commands.SetRetainer] with `xp_share_pct` unset does.
+- Each record then has its own number, so the flag doesn't change a retainer already in the party, and a referee can give one retainer different terms.
+- It doesn't set a companion's share.
+
+Locked by `test_member_kinds.py::TestMakingARetainer` and `test_xp_share.py::TestEveryOtherAward`.
 
 ## House rules
 

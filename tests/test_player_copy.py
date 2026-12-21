@@ -775,6 +775,15 @@ _allow(
     "CarryingTreasureSetEvent.character_id",
     "MemberRemovedEvent.character_id",
     "MemberRemovedEvent.given_to",
+    "MemberRemovedEvent.removed_with",
+    "MemberAddedEvent.controller_id",
+    "ControlChangedEvent.character_id",
+    "ControlChangedEvent.controller_id",
+    "ControlChangedEvent.previous_controller_id",
+    "MemberKindChangedEvent.character_id",
+    "MemberKindChangedEvent.employer_id",
+    "RetainerSetEvent.character_id",
+    "RetainerSetEvent.employer_id",
 )
 _allow(
     "a combatant's id, which is a party member's id or a monster id the session's allocator mints, or its group's id,"

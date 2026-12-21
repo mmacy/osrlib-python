@@ -60,6 +60,10 @@ REFEREE_COMMANDS = {
     "grant_valuable",
     "set_group_morale",
     "set_battlefield",
+    "grant_control",
+    "revoke_control",
+    "set_retainer",
+    "make_player_character",
 }
 
 # The referee commands that move the party or put monsters in front of it, each legal only
@@ -199,6 +203,10 @@ def sample_command(command_class):
         "WakeMember": dict(character_id="pc-1", target_id="pc-3"),
         "UseFeature": dict(feature_id="lever"),
         "ReadyItem": dict(character_id="pc-1", item_id="short_bow"),
+        "GrantControl": dict(member_id="character-0004", character_id="character-0001"),
+        "RevokeControl": dict(member_id="character-0004"),
+        "SetRetainer": dict(member_id="character-0004", employer_id="character-0001", loyalty=8, wage_cp_per_day=200),
+        "MakePlayerCharacter": dict(member_id="character-0004"),
     }
     return command_class(**samples[command_class.__name__])
 
@@ -300,6 +308,12 @@ class TestConsequenceCensus:
             "set_group_morale",
             # A map of one fight, which only the referee running that fight can draw.
             "set_battlefield",
+            # A member's session id, which no document written before play can know, and a ruling about who
+            # gives that member's orders or what kind of member they are.
+            "grant_control",
+            "revoke_control",
+            "set_retainer",
+            "make_player_character",
         }
 
     def test_the_consequence_classes_are_a_subset_of_the_command_census(self):

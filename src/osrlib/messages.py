@@ -436,9 +436,40 @@ def _change(event: Any) -> str:
 def _xp_awarded(event: Any) -> str:
     """The award line, which says the rest was lost when the one-level limit cut the award."""
     gained = event.modified_award if event.gained is None else event.gained
-    line = f"{event.character_id} gains {gained} XP (base {event.award}), now level {event.level_after}."
+    share = "" if event.xp_share_pct == 100 else f", {event.xp_share_pct}% share"
+    line = f"{event.character_id} gains {gained} XP (base {event.award}{share}), now level {event.level_after}."
     if event.clamped:
         line += " The rest is lost to the one-level limit."
+    return line
+
+
+def _kind_name(kind: Any) -> str:
+    """A member kind as prose, such as `"player character"`."""
+    return str(getattr(kind, "value", kind)).replace("_", " ")
+
+
+def _controller(controller_id: str | None) -> str:
+    """Who gives a member's orders: the controller's id, or the referee for `None`."""
+    return "the referee" if controller_id is None else controller_id
+
+
+def _control_changed(event: Any) -> str:
+    """The control line, which says a member gives their own orders when they became a player character."""
+    if event.controller_id == event.character_id:
+        return f"{event.character_id} now gives their own orders."
+    return f"{_controller(event.controller_id)} now gives {event.character_id}'s orders."
+
+
+def _retainer_set(event: Any) -> str:
+    """The retainer's terms, with what they're owed and whether they're deserting when either applies."""
+    line = (
+        f"{event.character_id} serves {event.employer_id} for {event.wage_cp_per_day} cp a day, "
+        f"{event.treasure_share_pct}% of a share of treasure, and {event.xp_share_pct}% of their XP."
+    )
+    if event.owed_cp:
+        line += f" They are owed {event.owed_cp} cp."
+    if event.deserting:
+        line += " They mean to leave."
     return line
 
 
@@ -1098,13 +1129,25 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "session.adventure.completed": lambda event: f"The adventure is over: {event.name or event.quest_id} is finished.",
     "session.items.removed": lambda event: f"{event.character_id} gives up " + _goods(event) + _change(event) + ".",
     "session.member.added": lambda event: (
-        f"{event.name}, a level {event.level} {event.class_id}, joins the party as {event.character_id}."
+        f"{event.name}, a level {event.level} {event.class_id}, joins the party as {event.character_id}"
+        + ("." if _kind_name(event.kind) == "player character" else f", a {_kind_name(event.kind)}.")
+    ),
+    "session.member.control_changed": _control_changed,
+    "session.member.kind_changed": lambda event: (
+        f"{event.character_id} is now a {_kind_name(event.kind)}"
+        + (f" in {event.employer_id}'s service." if event.employer_id else ".")
+    ),
+    "session.retainer.set": _retainer_set,
+    "session.retainer.loyalty_changed": lambda event: (
+        f"Referee: {event.character_id}'s loyalty is {event.loyalty}"
+        + ("." if event.previous_loyalty is None else f", changed from {event.previous_loyalty}.")
     ),
     "session.encumbrance.carrying_treasure": lambda event: (
         f"{event.character_id} is {'now' if event.carrying else 'no longer'} carrying a significant amount of treasure."
     ),
     "session.member.removed": lambda event: (
         f"{event.name} leaves the party"
+        + (f" with {event.removed_with}" if event.removed_with else "")
         + (f", and {event.given_to} takes their belongings." if event.given_to else ".")
     ),
     "battle.hit_effect.due": lambda event: (
