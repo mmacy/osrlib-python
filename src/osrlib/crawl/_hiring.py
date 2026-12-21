@@ -256,11 +256,11 @@ def _handle_seek_retainers(session, command: SeekRetainers) -> tuple[list[Reject
     # The hiring stream comes into being here, after the last refusal, so a refused search leaves no trace of it.
     stream = session.streams.get(HIRING_STREAM)
     staying = [applicant for applicant in state.applicants if applicant.candidate_id is not None]
-    here = {applicant.candidate_id for applicant in staying}
+    here = {applicant.candidate_id for applicant in staying} | set(state.departed_candidates)
     retainers = session.adventure.town.retainers
     arrived: list[Applicant] = []
     for candidate in () if retainers is None else retainers.candidates:
-        if candidate.id in here or candidate.id in state.departed_candidates:
+        if candidate.id in here:
             continue
         arrived.append(_candidate_applicant(session, candidate, stream))
     count = max(0, roll(_applicants_dice(session), stream).total)
@@ -269,11 +269,9 @@ def _handle_seek_retainers(session, command: SeekRetainers) -> tuple[list[Reject
     taken.update(applicant.character.name for applicant in (*staying, *arrived))
     rolled = [_rolled_applicant(session, cap, taken, stream) for _ in range(count)]
     # The named candidates keep the adventure's order, whenever each one arrived.
-    order = [] if retainers is None else [candidate.id for candidate in retainers.candidates]
-    named = sorted(
-        (*staying, *arrived),
-        key=lambda applicant: order.index(applicant.candidate_id) if applicant.candidate_id in order else len(order),
-    )
+    candidates = () if retainers is None else retainers.candidates
+    order: dict[str | None, int] = {candidate.id: place for place, candidate in enumerate(candidates)}
+    named = sorted((*staying, *arrived), key=lambda applicant: order.get(applicant.candidate_id, len(order)))
     state.applicants = [*named, *rolled]
     events.append(
         ApplicantsFoundEvent(
@@ -306,20 +304,79 @@ def _term_modifier(offered: int, asked: int, generous: int) -> int:
 def _offer_modifier(applicant: Applicant, wage_cp_per_day: int, treasure_share_pct: int) -> int:
     """The modifier the terms of an offer give the hiring roll, from -2 to 2: the sum of the two terms' scores.
 
-    The wage scores -1 below what the applicant asks, 0 at it, and 1 at twice as much. The share of treasure scores
-    -1 below what the applicant asks, 0 at it, and 1 at a full share.
+    The wage scores -1 below what the applicant asks, 0 at it, and 1 at twice as much. Twice nothing is nothing, so
+    for an applicant who asks no wage the generous mark is `_WAGE_CP_PER_LEVEL`, the SRD's example of a standard
+    rate. The share of treasure scores -1 below what the applicant asks, 0 at it, and 1 at a full share.
     """
-    wage = _term_modifier(wage_cp_per_day, applicant.wage_cp_per_day, 2 * applicant.wage_cp_per_day)
+    generous_wage = 2 * applicant.wage_cp_per_day if applicant.wage_cp_per_day else _WAGE_CP_PER_LEVEL
+    wage = _term_modifier(wage_cp_per_day, applicant.wage_cp_per_day, generous_wage)
     share = _term_modifier(treasure_share_pct, applicant.treasure_share_pct, 100)
     return wage + share
+
+
+def _employer_check(session, character_id: str) -> tuple[Character | None, list[Rejection]]:
+    """Return the member who would make an offer, or the reason the session refuses any offer from them.
+
+    The two checks, in order: `_member_able`, for an id that names no member or a member who can't act, and
+    `town.hiring.employer_not_player_character` for a retainer or a companion.
+    """
+    member, rejections = _member_able(session, character_id)
+    if rejections or member is None:
+        return None, rejections
+    kind = session.party.kind_of(character_id)
+    if kind is not MemberKind.PLAYER_CHARACTER:
+        refusal = Rejection(
+            code="town.hiring.employer_not_player_character", params={"character": character_id, "kind": kind.value}
+        )
+        return None, [refusal]
+    return member, []
+
+
+def _limit_refusal(session, character_id: str) -> Rejection | None:
+    """The refusal of an offer from a character with as many living retainers as their Charisma allows, or `None`."""
+    party = session.party
+    limit = party.retainer_limit(character_id)
+    if len(party.living_retainers_of(character_id)) < limit:
+        return None
+    return Rejection(code="town.hiring.retainer_limit_reached", params={"character": character_id, "limit": limit})
+
+
+def _applicant_check(
+    character_id: str, member: Character, applicant: Applicant, limit_refusal: Rejection | None
+) -> list[Rejection]:
+    """Return the reason the session refuses an offer from an employer who can make one to this applicant, or nothing.
+
+    `member` is the member with `character_id`, who has passed `_employer_check`, and `limit_refusal` is their
+    `_limit_refusal`, which the caller works out once for the employer however many applicants it asks about. The
+    checks, in order: the applicant has refused this character, the character is at their limit, and the applicant
+    is of a higher level than the character.
+    """
+    if character_id in applicant.refused:
+        refusal = Rejection(
+            code="town.hiring.offer_already_refused", params={"character": character_id, "applicant": applicant.id}
+        )
+        return [refusal]
+    if limit_refusal is not None:
+        return [limit_refusal]
+    if applicant.character.level > member.level:
+        refusal = Rejection(
+            code="town.hiring.applicant_level_too_high",
+            params={
+                "character": character_id,
+                "applicant": applicant.id,
+                "level": member.level,
+                "applicant_level": applicant.character.level,
+            },
+        )
+        return [refusal]
+    return []
 
 
 def _offer_check(session, character_id: str, applicant_id: str) -> tuple[Character | None, Applicant | None, list]:
     """Return the employer and the applicant an offer names, or the reason the session refuses the offer.
 
-    `OfferRetainer` and the player view's `town_offer_rejections` both ask this, so they can't disagree. The terms
-    of the offer play no part: any wage and any share the command can state is an offer the applicant answers. The
-    checks, in order:
+    The terms of the offer play no part: any wage and any share the command can state is an offer the applicant
+    answers. The checks, in order:
 
     1. `_member_able` for the employer: an id that names no member, or a member who can't act.
     2. `town.hiring.employer_not_player_character` for a retainer or a companion.
@@ -328,44 +385,41 @@ def _offer_check(session, character_id: str, applicant_id: str) -> tuple[Charact
     5. `town.hiring.retainer_limit_reached` for a character with as many living retainers as their Charisma allows.
     6. `town.hiring.applicant_level_too_high` for an applicant of a higher level than the character.
 
-    The check reads state and takes no draw.
+    The check reads state and takes no draw. `_offer_rejections` asks the same checks in the same order for every
+    member and every applicant, so `OfferRetainer` and the player view can't disagree.
     """
-    member, rejections = _member_able(session, character_id)
-    if rejections:
+    member, rejections = _employer_check(session, character_id)
+    if member is None:
         return None, None, rejections
-    party = session.party
-    kind = party.kind_of(character_id)
-    if kind is not MemberKind.PLAYER_CHARACTER:
-        refusal = Rejection(
-            code="town.hiring.employer_not_player_character", params={"character": character_id, "kind": kind.value}
-        )
-        return None, None, [refusal]
     applicant = session.hiring.applicant(applicant_id)
     if applicant is None:
         return None, None, [Rejection(code="town.hiring.unknown_applicant", params={"applicant": applicant_id})]
-    if character_id in applicant.refused:
-        refusal = Rejection(
-            code="town.hiring.offer_already_refused", params={"character": character_id, "applicant": applicant_id}
-        )
-        return None, None, [refusal]
-    limit = party.retainer_limit(character_id)
-    if len(party.living_retainers_of(character_id)) >= limit:
-        refusal = Rejection(
-            code="town.hiring.retainer_limit_reached", params={"character": character_id, "limit": limit}
-        )
-        return None, None, [refusal]
-    if applicant.character.level > member.level:
-        refusal = Rejection(
-            code="town.hiring.applicant_level_too_high",
-            params={
-                "character": character_id,
-                "applicant": applicant_id,
-                "level": member.level,
-                "applicant_level": applicant.character.level,
-            },
-        )
-        return None, None, [refusal]
+    rejections = _applicant_check(character_id, member, applicant, _limit_refusal(session, character_id))
+    if rejections:
+        return None, None, rejections
     return member, applicant, []
+
+
+def _offer_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]]]:
+    """The refusal `_offer_check` gives an offer from each member to each applicant, by member id and applicant id.
+
+    It asks about each member once and about each pair once, with no lookup by id, so the work is the number of
+    members times the number of applicants.
+    """
+    applicants = session.hiring.applicants
+    answers: dict[str, dict[str, tuple[Rejection, ...]]] = {}
+    for member_id in [member.id for member in session.party.members if member.id is not None]:
+        employer, rejections = _employer_check(session, member_id)
+        if employer is None:
+            refused = tuple(rejections)
+            answers[member_id] = {applicant.id: refused for applicant in applicants}
+            continue
+        limit_refusal = _limit_refusal(session, member_id)
+        answers[member_id] = {
+            applicant.id: tuple(_applicant_check(member_id, employer, applicant, limit_refusal))
+            for applicant in applicants
+        }
+    return answers
 
 
 def _leave_town(state: HiringState, applicant: Applicant) -> None:

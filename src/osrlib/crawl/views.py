@@ -182,7 +182,7 @@ from osrlib.crawl._feature_handles import (
 from osrlib.crawl._feature_use import _use_feature_rejections
 from osrlib.crawl._group_fields import _group_fields
 from osrlib.crawl._hidden import _cache_unfound, _transition_unfound
-from osrlib.crawl._hiring import _offer_check, _search_fee_gp, _seek_rejections
+from osrlib.crawl._hiring import _offer_rejections, _search_fee_gp, _seek_rejections
 from osrlib.crawl._items import _take_rejections
 from osrlib.crawl._light import _burn_rounds, _lantern_free, _light_carry_rejection, _light_reveal, _party_open_flame
 from osrlib.crawl._movement import _most_columns, _party_columns_rejections
@@ -422,7 +422,8 @@ class ApplicantView(_Model):
     """The applicant's level. A character can hire an applicant of their own level or lower."""
     wage_cp_per_day: int
     """The daily fee the applicant asks, in copper pieces. `100` is 1 gp a day. An offer below it is less likely to
-    be accepted, and an offer of at least twice as much is more likely."""
+    be accepted, and an offer of at least twice as much is more likely. When it's 0, an offer of 100 or more is
+    more likely."""
     treasure_share_pct: int
     """The share of treasure the applicant asks, as a percentage of a player character's share, from 0 to 100. `50`
     is a half share. An offer below it is less likely to be accepted, and an offer of a full share to an applicant
@@ -4119,19 +4120,13 @@ def _applicant_view(applicant: Applicant) -> ApplicantView:
 
 
 def _town_offer_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]]]:
-    """The view's `town_offer_rejections`, from `_offer_check`, the check `OfferRetainer` makes before it rolls.
+    """The view's `town_offer_rejections`, from the checks `OfferRetainer` makes before it rolls.
 
     Outside the modes that accept `OfferRetainer` the map is empty, and the view does no work for it.
     """
     if session.mode not in OfferRetainer.allowed_modes:
         return {}
-    return {
-        member.id: {
-            applicant.id: tuple(_offer_check(session, member.id, applicant.id)[2])
-            for applicant in session.hiring.applicants
-        }
-        for member in session.party.members
-    }
+    return _offer_rejections(session)
 
 
 def _town_seek_rejections(session) -> tuple[Rejection, ...]:

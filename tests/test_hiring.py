@@ -21,6 +21,7 @@ from functools import cache
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
+from pydantic import ValidationError
 
 from crawl_fixtures import build_party
 from osrlib.core.abilities import AbilityScore
@@ -234,13 +235,22 @@ def pool(session: GameSession) -> list[tuple[str, str, str, int]]:
     ]
 
 
-def expected_first_search(session: GameSession, *, dice: str = "1d4-1", cap: int = 1, named=()) -> list[Character]:
+def expected_first_search(session: GameSession, **search) -> list[Character]:
+    """The applicants a session's first search rolls, from `parallel_first_search`."""
+    return parallel_first_search(session, **search)[0]
+
+
+def parallel_first_search(
+    session: GameSession, *, dice: str = "1d4-1", cap: int = 1, named=()
+) -> tuple[list[Character], dict]:
     """The applicants a session's first search rolls, drawn here in the order the command draws them.
 
     The count comes first. Each applicant is then a class and a level on the SRD's table, a name, and the
-    character. The session's seed gives the same `hiring` stream here as in the session.
+    character. The session's seed gives the same `hiring` stream here as in the session. The second value is the
+    state the draws leave that stream in, as `stream_states` gives a session's.
     """
-    stream = RngStreams(master_seed=session.master_seed).get(HIRING_STREAM)
+    streams = RngStreams(master_seed=session.master_seed)
+    stream = streams.get(HIRING_STREAM)
     for candidate in named:
         generate_npc_adventurer(candidate.class_id, candidate.level, stream=stream, kit=candidate.item_ids is None)
     count = max(0, roll(dice, stream).total)
@@ -252,7 +262,7 @@ def expected_first_search(session: GameSession, *, dice: str = "1d4-1", cap: int
         name = free[stream.randbelow(len(free))]
         taken.add(name)
         characters.append(generate_npc_adventurer(rolled.class_id, min(rolled.level, cap), stream=stream, name=name))
-    return characters
+    return characters, streams.export_states()[HIRING_STREAM].model_dump(mode="json")
 
 
 def seed_finding(count: int, **search) -> int:
@@ -457,6 +467,15 @@ class TestSeekingRetainers:
         assert searched.sleep_count == 0 and searched.member(LEAD).current_hp == 1
         assert searched.clock.rounds == rested.clock.rounds
 
+    def test_a_search_from_partway_through_a_turn_ends_at_the_end_of_a_turn_as_a_rest_does(self):
+        searched, rested = session_of(), session_of()
+        for session in (searched, rested):
+            assert session.execute(AdvanceTime(n=7, unit=TimeUnit.ROUND)).accepted
+        searched.execute(SeekRetainers())
+        rested.execute(Rest(kind="day"))
+        # The turn in progress is the first of the 144, so the day is 7 rounds short of 8,640.
+        assert searched.clock.rounds == rested.clock.rounds == DAY_ROUNDS
+
     def test_every_die_of_the_search_comes_from_the_hiring_stream(self):
         # A twin lets the same day pass with no search. Whatever the day itself draws, the two differ only in the
         # `hiring` stream, which the twin doesn't have.
@@ -472,15 +491,16 @@ class TestSeekingRetainers:
     @pytest.mark.parametrize("seed", range(40, 60))
     def test_the_first_search_rolls_the_applicants_in_a_fixed_order_of_draws(self, seed):
         session = session_of(seed=seed)
-        expected = expected_first_search(session)
+        expected, stream_after = parallel_first_search(session)
         found = seek(session)
         assert [applicant.character for applicant in session.hiring.applicants] == expected
+        # The parallel draw left its stream where the session left the session's, so the search drew nothing more.
+        assert stream_states(session)[HIRING_STREAM] == stream_after
         assert len(expected) <= 3, "1d4-1 finds at most three"
         assert [applicant.id for applicant in session.hiring.applicants] == [
             f"applicant-{number:04d}" for number in range(1, len(expected) + 1)
         ]
         assert found.new_applicant_ids == tuple(applicant.id for applicant in session.hiring.applicants)
-        # The parallel draw left its stream where the session left the session's.
         assert all(
             applicant.candidate_id is None and applicant.refused == () for applicant in session.hiring.applicants
         )
@@ -519,7 +539,8 @@ class TestSeekingRetainers:
             assert any(instance.template.id == "rations_standard" for instance in character.inventory.items)
 
     def test_an_applicant_asks_a_gold_piece_a_day_for_each_level_and_a_half_share(self):
-        # srd/Retainers.md, Wages and Share of Treasure: "a fee of 1gp per day plus a half share of treasure".
+        # srd/Retainers.md, Standard Rate, under Wages and Upkeep: "a fee of 1gp per day plus a half share of
+        # treasure".
         # The level's multiple is osrlib's, from "More experienced retainers will want a higher rate of pay".
         session = session_of(seed=seed_finding(3), party=led_by(veteran(level=3)))
         seek(session)
@@ -717,6 +738,19 @@ class TestNamedCandidates:
             "chainmail": 1,
         }
 
+    def test_a_lot_of_sling_stones_is_one_stone(self):
+        slinger = BRENNA.model_copy(
+            update={"item_ids": ("sling", "sling_stones", "sling_stones", "sling_stones", "silver_tipped_arrow")}
+        )
+        session = session_of(town_with(applicants_dice="1d4-4", candidates=(slinger,)))
+        seek(session)
+        inventory = session.hiring.applicants[0].character.inventory
+        assert {instance.template.id: instance.quantity for instance in inventory.items} == {
+            "sling_stones": 3,
+            "silver_tipped_arrow": 1,
+        }
+        assert [wielded.template.id for wielded in inventory.wielded] == ["sling"]
+
     def test_a_candidate_with_no_listed_gear_has_the_class_kit_and_one_with_an_empty_list_has_nothing(self):
         bare = OLD_TAM.model_copy(update={"id": "bare", "name": "Bare Bet", "item_ids": ()})
         session = session_of(town_with(applicants_dice="1d4-4", candidates=(OLD_TAM, bare)))
@@ -864,6 +898,28 @@ class TestValidatingCandidates:
     def test_a_field_out_of_range_never_makes_a_candidate(self, change):
         with pytest.raises(ValueError):
             RetainerCandidate(**{**BRENNA.model_dump(), **change})
+
+    def test_a_town_names_at_most_a_hundred_candidates(self):
+        crowd = tuple(
+            RetainerCandidate(id=f"hand-{number}", name=f"Hand {number}", class_id="fighter") for number in range(101)
+        )
+        assert len(TownRetainers(candidates=crowd[:100]).candidates) == 100
+        with pytest.raises(ValidationError):
+            TownRetainers(candidates=crowd)
+        # A document with more fails to load, so no session and no save has such a town.
+        document = json.loads(town_with(candidates=crowd[:100]).model_dump_json())
+        assert len(Adventure.model_validate(document).town.retainers.candidates) == 100
+        document["town"]["retainers"]["candidates"].append(crowd[100].model_dump(mode="json"))
+        with pytest.raises(ValidationError):
+            Adventure.model_validate(document)
+        assert TownRetainers.model_json_schema()["properties"]["candidates"]["maxItems"] == 100
+
+    def test_a_candidate_lists_at_most_a_hundred_items(self):
+        assert len(BRENNA.model_copy(update={"item_ids": ("torch",) * 100}).item_ids) == 100
+        with pytest.raises(ValidationError):
+            RetainerCandidate(**{**BRENNA.model_dump(), "item_ids": ("torch",) * 101})
+        item_ids = RetainerCandidate.model_json_schema()["properties"]["item_ids"]
+        assert any(branch.get("maxItems") == 100 for branch in item_ids.get("anyOf", [item_ids]))
 
     def test_a_town_that_says_nothing_of_hiring_serializes_as_it_did_before_the_field(self):
         assert "retainers" not in TownSpec(name="Startingdale").model_dump()
@@ -1017,8 +1073,17 @@ class TestTheHiringRoll:
             # A term has to better what was asked to be generous: a full share to one who asked it is only fair.
             (300, 100, 300, 100, 0),
             (300, 100, 600, 100, 1),
+            # Twice nothing is nothing, so the generous mark for an applicant who asks no wage is 1 gp a day, the
+            # example rate of srd/Retainers.md, Standard Rate: "a fee of 1gp per day".
             (0, 0, 0, 0, 0),
-            (0, 0, 1, 100, 2),
+            (0, 0, 1, 0, 0),
+            (0, 0, 99, 0, 0),
+            (0, 0, 100, 0, 1),
+            (0, 0, 5_000, 0, 1),
+            (0, 0, 1, 100, 1),
+            (0, 0, 100, 100, 2),
+            (0, 50, 100, 49, 0),
+            (0, 50, 99, 50, 0),
         ],
     )
     def test_each_term_scores_against_what_the_applicant_asks(self, asked_wage, asked_share, wage, share, modifier):
@@ -1418,6 +1483,38 @@ class TestTheViews:
             THIEF: [[], ["town.hiring.applicant_level_too_high"], ["town.hiring.offer_already_refused"]],
             CLERIC: [["session.command.member_incapacitated"]] * 3,
             MAGE: [["town.hiring.employer_not_player_character"]] * 3,
+        }
+
+    def test_the_view_of_a_full_town_states_each_pair_s_refusal_from_the_command_s_check(self):
+        # A hundred named candidates, the most a town has, and 19 or 20 rolled applicants, the most dice can roll.
+        crowd = tuple(
+            RetainerCandidate(id=f"hand-{number}", name=f"Hand {number}", class_id="fighter", level=1 + number % 3)
+            for number in range(100)
+        )
+        party = party_with(retainers=[retainer(MAGE, LEAD)])
+        session = session_of(town_with(applicants_dice="1d2+18", candidates=crowd), party=party)
+        die(session, CLERIC)
+        seek(session)
+        pool_ids = [applicant.id for applicant in session.hiring.applicants]
+        assert len(pool_ids) in (119, 120)
+        session.hiring.applicants = [
+            applicant.model_copy(update={"refused": (THIEF,)}) if place % 7 == 0 else applicant
+            for place, applicant in enumerate(session.hiring.applicants)
+        ]
+        rejections = build_player_view(session).town_offer_rejections
+        assert list(rejections) == [LEAD, THIEF, CLERIC, MAGE]
+        for member, by_applicant in rejections.items():
+            assert list(by_applicant) == pool_ids
+            for applicant_id, refusal in by_applicant.items():
+                assert refusal == tuple(_hiring._offer_check(session, member, applicant_id)[2])
+        codes = {
+            refusal[0].code for by_applicant in rejections.values() for refusal in by_applicant.values() if refusal
+        }
+        assert codes == {
+            "session.command.member_incapacitated",
+            "town.hiring.employer_not_player_character",
+            "town.hiring.offer_already_refused",
+            "town.hiring.applicant_level_too_high",
         }
 
     def test_the_view_and_the_command_never_disagree(self):

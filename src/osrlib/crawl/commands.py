@@ -3337,9 +3337,11 @@ class SeekRetainers(Command):
       1 gp a day for each level and a half share of treasure. The rolled applicants the party didn't hire leave
       at the next search, and new ones take their place.
 
-    The day is 144 turns on the clock. Food, water, and every effect with a duration run as they do for any day in
-    town. A day of searching isn't a day of rest: nobody heals, and the party hasn't slept, so a caster prepares
-    no spells from it. [`Rest`][osrlib.crawl.commands.Rest] does those.
+    The day is 144 turns, the length of a [`Rest`][osrlib.crawl.commands.Rest] of a day. When the clock is
+    partway through a turn, the turn in progress is the first of the 144, as it is for a rest, so the search ends
+    at the end of a turn and takes less than 8,640 rounds. Food, water, and every effect with a duration run as
+    they do for any day in town. A day of searching isn't a day of rest: nobody heals, and the party hasn't slept,
+    so a caster prepares no spells from it. A `Rest` does those.
 
     The town's [`search_fee_gp`][osrlib.crawl.adventure.TownRetainers.search_fee_gp] is nothing unless the
     adventure sets one. The party pays it as it pays a temple fee: from the members' purses in marching order,
@@ -3426,9 +3428,11 @@ class OfferRetainer(Command):
       [`MemberView.npc_reaction_modifier`][osrlib.crawl.views.MemberView.npc_reaction_modifier].
     - The offer. The SRD gives "+1 or +2 for generous offers, -1 or -2 for poor offers" and leaves the judging to
       the referee, so osrlib scores each of the two terms and adds the scores. The fee scores -1 below what the
-      applicant asks, 0 from there up, and +1 at twice what they ask or more. The share of treasure scores -1
-      below what the applicant asks, 0 from there up, and +1 at a full share, 100. A term has to be above what the
-      applicant asks to score +1, so a full share offered to an applicant who asked a full share scores 0.
+      applicant asks, 0 from there up, and +1 at twice what they ask or more. For an applicant who asks no fee,
+      the fee scores +1 at 100 or more, which is 1 gp a day, the SRD's example of a standard rate. The share of
+      treasure scores -1 below what the applicant asks, 0 from there up, and +1 at a full share, 100. A term has
+      to be above what the applicant asks to score +1, so a full share offered to an applicant who asked a full
+      share scores 0.
     - The character's reputation as an employer,
       [`MemberView.reputation`][osrlib.crawl.views.MemberView.reputation]: 0, or the -1 or -2 of a bad one.
     - -1 when an applicant in this town has answered an offer with ill will,
@@ -3550,7 +3554,8 @@ class OfferRetainer(Command):
     wage_cp_per_day: int = Field(ge=0, le=100_000_000)
     """The daily fee offered, in copper pieces, from 0 to 100,000,000. 100 is 1 gp a day. Compare it with the
     applicant's [`wage_cp_per_day`][osrlib.crawl.views.ApplicantView.wage_cp_per_day]: an offer below it takes 1
-    from the hiring roll, and an offer of at least twice as much adds 1."""
+    from the hiring roll, and an offer of at least twice as much adds 1. When the applicant asks 0, an offer of 100
+    or more adds 1."""
     treasure_share_pct: int = Field(ge=0, le=100)
     """The share of treasure offered, as a percentage of a player character's share, from 0 to 100. 50 is a half
     share. Compare it with the applicant's

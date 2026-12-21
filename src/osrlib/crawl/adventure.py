@@ -184,8 +184,8 @@ class RetainerCandidate(_Model):
         treasure_share_pct: The share of treasure the candidate asks, or `None` for a half share.
 
     Raises:
-        ValueError: If `id` is empty, `name` is blank, `level` is below 1, `wage_cp_per_day` is negative or more
-            than 100,000,000, or `treasure_share_pct` is outside 0 to 100.
+        ValueError: If `id` is empty, `name` is blank, `level` is below 1, `item_ids` lists more than 100 ids,
+            `wage_cp_per_day` is negative or more than 100,000,000, or `treasure_share_pct` is outside 0 to 100.
 
     Examples:
         ```python
@@ -222,20 +222,25 @@ class RetainerCandidate(_Model):
     """The candidate's level, from 1 to the highest level of their class. `validate_adventure` reports a level
     above that. A character can hire only an applicant of their own level or lower, so a candidate above every
     player character's level waits among the applicants until one of them catches up."""
-    item_ids: tuple[str, ...] | None = None
-    """The gear the candidate comes with, as ids of mundane equipment: the built-in equipment and the items the
-    adventure bundles. `None`, the default, gives them their class's standard kit, which is the weapons, armour,
-    rations, waterskin, and torches that `generate_npc_adventurer` gives an NPC adventurer. An empty tuple gives
-    them nothing.
+    item_ids: tuple[str, ...] | None = Field(default=None, max_length=100)
+    """The gear the candidate comes with, as at most 100 ids of mundane equipment: the built-in equipment and the
+    items the adventure bundles. `None`, the default, gives them their class's standard kit, which is the weapons,
+    armour, rations, waterskin, and torches that `generate_npc_adventurer` gives an NPC adventurer. An empty tuple
+    gives them nothing.
 
     Each id adds one lot of the item, so `"arrows"` adds a quiver of 20 and `"torch"` adds 6 torches, and an id you
-    list twice adds two lots. The candidate then equips the armour, the shield, and the weapons that their class
-    and their hands allow, in the order you list the ids, and carries the rest. You can't list a magic item here:
-    `validate_adventure` reports one, as it reports an id that names no item."""
+    list twice adds two lots. A lot of `"sling_stones"` or of `"silver_tipped_arrow"` is a single one, so list the
+    id once for each stone or arrow the candidate has.
+
+    The candidate then equips the armour, the shield, and the weapons that their class and their hands allow, in
+    the order you list the ids, and carries the rest. You can't list a magic item here: `validate_adventure`
+    reports one, as it reports an id that names no item."""
     wage_cp_per_day: int | None = Field(default=None, ge=0, le=100_000_000)
     """The daily fee the candidate asks, in copper pieces, from 0 to 100,000,000. `None`, the default, asks the
     standard rate of 1 gp a day for each level, which is `100 * level`. An offer below what the candidate asks is
-    less likely to be accepted, and an offer of at least twice as much is more likely."""
+    less likely to be accepted, and an offer of at least twice as much is more likely. Twice nothing
+    is nothing, so for a candidate who asks 0, the offer that is more likely to be accepted is 100 or more, the
+    SRD's example of a standard rate."""
     treasure_share_pct: int | None = Field(default=None, ge=0, le=100)
     """The share of treasure the candidate asks, as a percentage of a player character's share, from 0 to 100.
     `None`, the default, asks 50, the half share of the SRD's standard rate. An offer below what the candidate asks
@@ -267,7 +272,7 @@ class TownRetainers(_Model):
 
     Raises:
         ValueError: If `applicants_dice` doesn't parse or can roll more than 20, `search_fee_gp` is negative or
-            more than 1,000,000, or two candidates have the same id.
+            more than 1,000,000, `candidates` lists more than 100, or two candidates have the same id.
 
     Examples:
         ```python
@@ -296,9 +301,11 @@ class TownRetainers(_Model):
     """What a search costs, in gold pieces, from 0 to 1,000,000: the notices and the rounds of drinks. The default
     is 0. The session takes it from the party's purses in marching order, as it takes a temple fee, and refuses the
     search when the purses can't pay it."""
-    candidates: tuple[RetainerCandidate, ...] = ()
+    candidates: tuple[RetainerCandidate, ...] = Field(default=(), max_length=100)
     """The named people for hire, in the order they're listed among the applicants. Each one answers the party's
-    first search and stays until hired. Two candidates can't share an id."""
+    first search and stays until hired. Two candidates can't share an id. A town names at most 100, the limit a
+    keyed encounter has on its monsters, because every candidate answers the first search and each one is a whole
+    character in every save and in every view from then on."""
 
     @field_validator("applicants_dice")
     @classmethod

@@ -791,8 +791,8 @@ class GameSession:
         Outside a fight, [`ReorderParty`][osrlib.crawl.commands.ReorderParty] sets the order. In a
         battle, a member who withdraws alone trades places with the member named in
         [`BattleDeclaration.replacement_id`][osrlib.crawl.commands.BattleDeclaration.replacement_id].
-        [`AddMember`][osrlib.crawl.commands.AddMember] is the only command that adds a member. It adds
-        the member at the back."""
+        Two commands add a member, both at the back: [`AddMember`][osrlib.crawl.commands.AddMember], and
+        an [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] that an applicant accepts."""
         self.adventure = adventure
         """The adventure being played: its town, dungeons, quests, and any content it bundles. It's
         frozen, and a save contains a copy of it, so a saved game needs no other file to

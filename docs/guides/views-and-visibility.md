@@ -116,7 +116,7 @@ To build the screen where the party hires retainers, read these fields of the pl
 - [`MemberView.retainer_limit`][osrlib.crawl.views.MemberView.retainer_limit] is how many living retainers the member's Charisma lets them keep, and [`MemberView.reputation`][osrlib.crawl.views.MemberView.reputation] is the penalty that a bad reputation as an employer gives the member's hiring rolls, from 0 to -2.
 - [`PlayerView.town_hiring_ill_will`][osrlib.crawl.views.PlayerView.town_hiring_ill_will] is true once an applicant has answered an offer with ill will, which makes every later offer in the town less likely to be accepted.
 
-An offer is answered by a 2d6 roll that the referee makes, so the player view has no roll and no chance of success. The answer arrives as an [`OfferAnsweredEvent`][osrlib.crawl.events.OfferAnsweredEvent] whose code says whether the applicant accepted, refused, or left with ill will. An applicant who accepts is in `PlayerView.party` at once, with a [`MemberView.retainer`][osrlib.crawl.views.MemberView.retainer] that has the agreed terms and never the loyalty score.
+The session answers an offer with a 2d6 roll that only the referee sees, so the player view has no roll and no chance of success. The answer arrives as an [`OfferAnsweredEvent`][osrlib.crawl.events.OfferAnsweredEvent] whose code says whether the applicant accepted, refused, or left with ill will. An applicant who accepts is in `PlayerView.party` at once, with a [`MemberView.retainer`][osrlib.crawl.views.MemberView.retainer] that has the agreed terms and never the loyalty score.
 
 ## Render maps, encounters, and battle positions
 
