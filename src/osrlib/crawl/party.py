@@ -325,10 +325,10 @@ class RetainerRecord(_Model):
 
     When the retainer leaves, for any reason, the snapshot drops by this amount, or by what they carry then if
     that's less, so the coins a retainer brought on the adventure don't count against the party's award, and the
-    treasure they found and took earns nothing. Coins aren't marked, so coin that changes hands in the dungeon can
-    shift that split, as the adaptations register states. A save written before the field existed loads with the
-    session's entry, as [`load_game`][osrlib.persistence.load_game] describes for a save with no entries, and a save
-    whose record and entry differ loads with the entry."""
+    treasure they found and took earns nothing. Coins aren't marked, so when the retainer hands coins or valuables
+    to another member, the value moves from this baseline to the recipient's first, up to this baseline. A save
+    written before the field existed loads with the session's entry, as [`load_game`][osrlib.persistence.load_game]
+    describes for a save with no entries, and a save whose record and entry differ loads with the entry."""
     unsettled: bool = False
     """Whether the retainer came back from an adventure and the party hasn't settled with them yet.
 

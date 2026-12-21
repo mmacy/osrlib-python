@@ -848,10 +848,12 @@ class _SavePayload(_Model):
 
     While a snapshot stands, a member with no entry gets a baseline as the save loads: the `treasure_baseline_cp`
     of their retainer record when it has one, and otherwise what they carry at the load, valued as the return
-    award values treasure. When the members without a record carry more than the part of the snapshot the records
-    don't account for, each of them gets that part's share of what they carry instead, rounded down. A save leaves
-    out each member whose baseline that rule gives back, so it has entries only once treasure has changed hands
-    during the delve. Every save that osrlib 2.34.0 or earlier wrote lacks it."""
+    award values treasure. When the records come to more than the snapshot, each of those retainers gets the
+    snapshot's share of their record instead, rounded down. When the members without a record carry more than the
+    part of the snapshot the records don't account for, each of them gets that part's share of what they carry
+    instead, rounded down. A save leaves out each member whose baseline that rule gives back, so it has entries
+    only once a member carries something other than what they brought. Every save that osrlib 2.34.0 or earlier
+    wrote lacks it."""
     exploration: ExplorationCounters
     """The exploration counters, as the referee view reads them."""
     encounter: EncounterState | None = None
@@ -885,11 +887,14 @@ def _inferred_baselines(party: Party, snapshot_cp: int) -> dict[str, int]:
     """The treasure baseline a load gives each member a save has no entry for, by member id, in marching order.
 
     A retainer whose record has a `treasure_baseline_cp` gets it, because a save that osrlib 2.34.0 wrote meant the
-    same thing by it. Every other member gets what they carry, valued as the return award values treasure, unless
+    same thing by it, unless the records together come to more than the snapshot (or the snapshot is below zero).
+    Then each such retainer gets the snapshot's share of their record, rounded down, and nothing is left for the
+    other members. Every other member gets what they carry, valued as the return award values treasure, unless
     those members together carry more than the part of `snapshot_cp` the records don't account for. Then each gets
-    that part's share of what they carry, rounded down, so the baselines never add up to more than the snapshot,
-    and the departures they govern never take it below zero. The result depends on the party and the snapshot
-    alone, never on a save's entries, so a save can leave out each entry that matches it.
+    that part's share of what they carry, rounded down. So the inferred baselines never add up to more than the
+    snapshot, or to more than 0 when it's below zero, and a departure they govern never takes a snapshot of 0 or
+    more below zero. The result depends on the party and the snapshot alone, never on a save's entries, so a save
+    can leave out each entry that matches it.
     """
     from osrlib.crawl.session import _member_valuation_cp
 
@@ -903,7 +908,11 @@ def _inferred_baselines(party: Party, snapshot_cp: int) -> dict[str, int]:
     carried = {
         member_id: _member_valuation_cp(member) for member_id, member in members.items() if member_id not in known
     }
-    room = max(0, snapshot_cp - sum(known.values()))
+    available = max(0, snapshot_cp)
+    recorded = sum(known.values())
+    if recorded > available:
+        known = {member_id: value * available // recorded for member_id, value in known.items()}
+    room = available - sum(known.values())
     total = sum(carried.values())
     if total > room:
         carried = {member_id: value * room // total for member_id, value in carried.items()}
@@ -1046,10 +1055,12 @@ def load_game(document: Mapping[str, object]) -> GameSession:
     [`treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp], and a save writes only the
     entries the call can't work out as it loads. A member with no entry gets the
     [`RetainerRecord.treasure_baseline_cp`][osrlib.crawl.party.RetainerRecord.treasure_baseline_cp] of their
-    retainer record when it has one, and otherwise what they carry at the load. When the members without a record
-    carry more than the part of the snapshot the records don't account for, which means some of it is treasure found
-    in the dungeon, each of them gets that part's share of what they carry, rounded down, so the baselines never add
-    up to more than the snapshot. A save that osrlib 2.34.0 or earlier wrote during a delve has no entries, so every
+    retainer record when it has one, and otherwise what they carry at the load. When the records come to more than
+    the snapshot, each of those retainers gets the snapshot's share of their record instead, rounded down. When the
+    members without a record carry more than the part of the snapshot the records don't account for, which means
+    some of it is treasure found in the dungeon, each of them gets that part's share of what they carry, rounded
+    down. So the baselines never add up to more than the snapshot, or to more than 0 when a 2.34.0 removal took the
+    snapshot below zero. A save that osrlib 2.34.0 or earlier wrote during a delve has no entries, so every
     member of it gets a baseline this way: coin a member carried at the load counts as brought as far as the snapshot
     covers it, and treasure found after the load that leaves with a member earns nothing. A save written outside a
     delve has no snapshot and loads as before.

@@ -1033,8 +1033,10 @@ class GameSession:
         every member, and a member who joins during the delve gets one for what they carry as they join. An entry
         doesn't grow with treasure the member finds, and it doesn't change when the member becomes a retainer or a
         player character. A wage paid from the member's purse lowers it by the wage, to 0 at the least, because the
-        coin they brought has left with the wage. A referee's grant to or removal from the pack of a companion the
-        referee controls moves the companion's entry by the value, as it moves the snapshot.
+        coin they brought has left with the wage. Coins and valuables the member hands to another member take what
+        they brought with them first: the value given moves from the giver's entry to the recipient's, up to the
+        giver's entry, and the rest is treasure the giver found. A referee's grant to or removal from the pack of a
+        companion the referee controls moves the companion's entry by the value, as it moves the snapshot.
 
         When the member leaves the party, for any reason, the session lowers
         [`treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp] by the smaller of the
@@ -3743,6 +3745,24 @@ def _set_treasure_baseline(session: GameSession, member_id: str, value_cp: int) 
         _put_retainer(session.party, record.model_copy(update={"treasure_baseline_cp": value_cp}))
 
 
+def _move_treasure_baseline(session: GameSession, giver_id: str, recipient_id: str, value_cp: int) -> None:
+    """Move what a member brought along with the coins and valuables they hand to another member.
+
+    A member's brought value goes first, as it does when they leave or pay a wage: of the `value_cp` handed over,
+    the part up to the giver's entry in `treasure_baselines_cp` moves to the recipient's entry, and the rest is
+    treasure the giver found. `_items._apply_give` calls this for every `GiveItems`, `TakeItems`, battle
+    `give_item`, and good-order hand-over, and `_hand_over_everything` for a `RemoveMember` with `give_to`. The
+    entries keep their total, so the snapshot still holds them all. With no delve under way nothing changes.
+    """
+    if session.treasure_snapshot_cp is None or value_cp <= 0:
+        return
+    moved_cp = min(value_cp, _treasure_baseline_cp(session, giver_id))
+    if moved_cp <= 0:
+        return
+    _set_treasure_baseline(session, giver_id, _treasure_baseline_cp(session, giver_id) - moved_cp)
+    _set_treasure_baseline(session, recipient_id, _treasure_baseline_cp(session, recipient_id) + moved_cp)
+
+
 def _end_treasure_snapshot(session: GameSession) -> None:
     """Clear the treasure snapshot, the members' baselines, and the wage total, as the return to town does."""
     session.treasure_snapshot_cp = None
@@ -3783,7 +3803,8 @@ def _remove_one_member(
     Whatever the reason, and with a recipient or without, the treasure snapshot then drops by the smaller of what
     the member still carries and their entry in `treasure_baselines_cp`, which is deleted. The coin a member
     brought changes no award, and treasure found during the delve that leaves with them earns nothing. A hand-over
-    to another member moves no value out of the party, and what was handed over no longer counts as carried.
+    to another member moves no value out of the party: it moves the member's brought value to the recipient first,
+    through `_move_treasure_baseline`, and what was handed over no longer counts as carried.
     """
     member_id = _member_id(member)
     events: list[Event] = []
@@ -3947,6 +3968,8 @@ def _hand_over_everything(session: GameSession, giver: Character, recipient: Cha
     from osrlib.crawl import _magic_items
 
     inventory = giver.inventory
+    # Everything of value changes hands, so everything the member brought goes with it.
+    _move_treasure_baseline(session, _member_id(giver), _member_id(recipient), _member_valuation_cp(giver))
     events: list[Event] = []
     item_ids: list[str] = []
     for instance in inventory.all_instances():

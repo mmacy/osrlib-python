@@ -42,6 +42,12 @@ from test_companion_sheet_leaks import STRONG, companion_session
 from test_desertion import come_home, delving, desert, gold, hire
 from test_party_records import CLERIC, LEAD, MAGE, THIEF
 
+OVER_SNAPSHOT_SAVE = Path(__file__).parent / "saves" / "retainer_over_snapshot_2.34.0.json"
+"""The save osrlib 2.34.0 wrote of the second comment's session on #857, after the removal.
+
+The magic-user, a retainer, brought 5 gp, so their record holds 500 cp. The third member found 3 gp and was removed
+with it, and 2.34.0 took the 3 gp off the snapshot, which is 200 cp: less than the record."""
+
 OLD_DELVE_SAVE = Path(__file__).parent / "saves" / "delve_with_found_treasure_2.34.0.json"
 """A save osrlib 2.34.0 wrote during a delve, with no baselines but the retainer's record.
 
@@ -213,18 +219,65 @@ class TestTheBaselines:
         _peril._lower_treasure_baseline(session, THIEF, 9_999)
         assert session.treasure_baselines_cp[THIEF] == 0
 
-    def test_coin_handed_to_a_member_who_then_leaves_is_treasure_lost(self):
-        # Coins aren't marked: the thief brought nothing, so the 100 gp they leave with is a loss.
+    def test_coin_a_member_brought_and_handed_to_one_who_leaves_with_it_changes_no_award(self):
         session = new_session()
         gold(session, LEAD, 100)
         enter(session)
         assert session.execute(GiveItems(character_id=LEAD, recipient_id=THIEF, coins=Coins(gp=100))).accepted
+        assert session.treasure_baselines_cp == {LEAD: 0, THIEF: 10_000, CLERIC: 0, MAGE: 0}
 
         assert session.execute(RemoveMember(character_id=THIEF)).accepted
 
-        assert session.treasure_snapshot_cp == 10_000
+        assert session.treasure_snapshot_cp == 0
         gold(session, CLERIC, 150)
-        assert come_home(session) == 50
+        assert come_home(session) == 150
+
+    def test_brought_value_moves_first_and_found_treasure_moves_after_it(self):
+        # The fighter brought 100 gp, then found 60 gp and a 30 gp gem. Of the 100 gp and the gem they hand over, the
+        # first 100 gp of value is what they brought. They then leave with the 60 gp they found, which earns nothing,
+        # and the gem is the only treasure the party brings back.
+        session = new_session()
+        gold(session, LEAD, 100)
+        enter(session)
+        gold(session, LEAD, 60)
+        gem = ValuableInstance(instance_id="valuable-9001", kind="gem", value_gp=30)
+        session.member(LEAD).inventory.valuables.append(gem)
+        give = GiveItems(character_id=LEAD, recipient_id=THIEF, item_ids=(gem.instance_id,), coins=Coins(gp=100))
+        assert session.execute(give).accepted
+        assert (session.treasure_baselines_cp[LEAD], session.treasure_baselines_cp[THIEF]) == (0, 10_000)
+        baselines_hold(session)
+
+        assert session.execute(RemoveMember(character_id=LEAD)).accepted
+
+        assert session.treasure_snapshot_cp == 10_000
+        assert come_home(session) == 30
+
+    def test_a_hand_over_on_removal_moves_what_the_member_brought(self):
+        session = delving(brought_gp=20)
+        gold(session, MAGE, 300)
+        assert session.execute(RemoveMember(character_id=MAGE, give_to=THIEF)).accepted
+        assert session.treasure_baselines_cp[THIEF] == 2_000
+
+        assert session.execute(RemoveMember(character_id=THIEF)).accepted
+
+        assert session.treasure_snapshot_cp == 0
+        assert come_home(session) == 0, "the 300 gp the retainer found left the game with the thief"
+
+    def test_a_save_after_transfers_restores_every_entry(self):
+        session = new_session()
+        gold(session, LEAD, 100)
+        gold(session, THIEF, 40)
+        enter(session)
+        assert session.execute(GiveItems(character_id=LEAD, recipient_id=CLERIC, coins=Coins(gp=70))).accepted
+        assert "treasure_baselines_cp" not in save_game(session)["payload"], "nobody has found anything yet"
+        gold(session, MAGE, 25)
+        assert session.execute(GiveItems(character_id=MAGE, recipient_id=LEAD, coins=Coins(gp=25))).accepted
+        assert session.execute(GiveItems(character_id=THIEF, recipient_id=MAGE, coins=Coins(gp=40))).accepted
+
+        loaded = reloaded(session)
+
+        assert loaded.treasure_baselines_cp == session.treasure_baselines_cp
+        assert session_state(loaded) == session_state(session)
 
 
 class TestEveryWayOfLeaving:
@@ -401,3 +454,39 @@ class TestASaveFrom2_34_0:
 
         assert session.treasure_snapshot_cp == 7_000 - 4_487 - 2_000
         assert come_home(session) == (4_000 - (7_000 - 4_487 - 2_000)) // 100
+
+
+class TestARetainerRecordAboveTheSnapshot:
+    def document(self) -> dict:
+        return json.loads(OVER_SNAPSHOT_SAVE.read_text(encoding="utf-8"))
+
+    def test_the_fixture_is_a_2_34_0_save_whose_record_exceeds_the_snapshot(self):
+        document = self.document()
+        assert document["engine_version"] == "2.34.0"
+        payload = document["payload"]
+        assert payload["treasure_snapshot_cp"] == 200
+        assert "treasure_baselines_cp" not in payload
+        assert [record["treasure_baseline_cp"] for record in payload["party"]["retainers"]] == [500]
+
+    def test_the_record_is_capped_at_the_snapshot(self):
+        session = load_game(self.document())
+        assert session.treasure_baselines_cp == {LEAD: 0, THIEF: 0, MAGE: 200}
+        assert session.party.retainer_record(MAGE).treasure_baseline_cp == 200
+        baselines_hold(session)
+
+    def test_a_desertion_after_the_load_pays_what_2_34_0_and_a_straight_run_pay(self):
+        session = load_game(self.document())
+        assert session.execute(SetRetainer(member_id=MAGE, deserting=True)).accepted
+        assert session.treasure_snapshot_cp == 0
+        assert come_home(session) == 0
+
+    def test_with_nobody_leaving_the_award_is_what_2_34_0_pays(self):
+        # The 2.34.0 removal already took the 3 gp found off the snapshot, and the load can't tell, so the 3 XP
+        # that 2.34.0 pays for it stand.
+        assert come_home(load_game(self.document())) == 3
+
+    def test_a_snapshot_below_zero_gives_every_member_nothing(self):
+        document = self.document()
+        document["payload"]["treasure_snapshot_cp"] = -10_000
+        session = load_game(document)
+        assert session.treasure_baselines_cp == {LEAD: 0, THIEF: 0, MAGE: 0}

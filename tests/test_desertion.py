@@ -764,27 +764,28 @@ class TestTreasure:
         assert session.treasure_snapshot_cp == 40_000 == session.party_valuation_cp()
         assert come_home(session) == 0
 
-    def test_coin_that_changes_hands_in_the_dungeon_can_shift_the_split(self):
-        # The limit the adaptations register states. The retainer swaps their own 500 gp for 300 gp the fighter
-        # found, and deserts with it. Coins aren't marked, so the session takes the 300 gp for the retainer's own.
+    def test_coin_a_deserter_brought_goes_with_it_when_they_give_it_away(self):
+        # Brought value moves first: the retainer's 500 gp go to the thief with what the retainer brought, and the
+        # 300 gp the fighter found and handed over are found treasure, which the deserter then takes away.
         session = delving(brought_gp=500)
         gold(session, LEAD, 300)
         assert session.execute(GiveItems(character_id=MAGE, recipient_id=THIEF, coins=Coins(gp=500))).accepted
         assert session.execute(GiveItems(character_id=LEAD, recipient_id=MAGE, coins=Coins(gp=300))).accepted
+        assert session.treasure_baselines_cp == {LEAD: 0, THIEF: 50_000, CLERIC: 0, MAGE: 0}
 
         desert(session)
 
-        assert session.treasure_snapshot_cp == 20_000
-        assert come_home(session) == 300
+        assert session.treasure_snapshot_cp == 50_000
+        assert come_home(session) == 0
 
     def test_the_snapshot_never_goes_below_zero(self):
-        # The retainer hands the 100 gp they brought to the thief, who brought nothing and is removed with it, so
-        # the snapshot keeps the 100 gp as treasure the party lost. The retainer then deserts with 100 gp the party
-        # found, and takes their own 100 gp off the snapshot, which leaves it at zero.
+        # The retainer hands the 100 gp they brought to the thief, and what they brought goes with it, so the
+        # thief's removal with the 100 gp takes it off the snapshot. The retainer then deserts with 100 gp the party
+        # found, having nothing left of what they brought, and the snapshot stays at zero.
         session = delving(brought_gp=100)
         assert session.execute(GiveItems(character_id=MAGE, recipient_id=THIEF, coins=Coins(gp=100))).accepted
         assert session.execute(RemoveMember(character_id=THIEF)).accepted
-        assert session.treasure_snapshot_cp == 10_000
+        assert session.treasure_snapshot_cp == 0
         gold(session, MAGE, 100)
 
         desert(session)
