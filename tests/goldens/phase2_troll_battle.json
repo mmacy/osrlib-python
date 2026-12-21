@@ -4523,7 +4523,7 @@
     "monster-0001 is dead.",
     "monster-0001 is killed.",
     "monster-0001 is at 0/31 hit points.",
-    "Morale check for trolls (ML 8): rolled 7+0, so they fight on.",
+    "Morale check for trolls (ML 8): rolled 7, so they fight on.",
     "Initiative (side): party 6, trolls 4. Order: party, trolls.",
     "Initiative (side): party 6, trolls 1. Order: party, trolls.",
     "Initiative (side): party 1, trolls 3. Order: trolls, party.",
@@ -4752,7 +4752,7 @@
     "monster-0004 is at 0/32 hit points.",
     "Effect effect-0025 (splash_douse) attached to monster-0004.",
     "pc-halfling misses monster-0004 at range with Oil (1 flask): rolled 2+1 = 3, needing 15.",
-    "Morale check for trolls (ML 8): rolled 6+0, so they fight on."
+    "Morale check for trolls (ML 8): rolled 6, so they fight on."
   ],
   "troll_count": 8,
   "troll_max_hp": [

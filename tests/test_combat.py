@@ -735,6 +735,29 @@ class TestMorale:
         result = check_morale("group", 7, modifier=-5, stream=FixedStream([3, 2]))
         assert result.modifier == -2
 
+    def test_a_modifier_adjusts_the_score_not_the_roll(self):
+        """#847: "a -1 morale penalty" and "a +1 bonus" are to morale, the score the roll is compared with."""
+        assert check_morale("group", 7, stream=FixedStream([2, 3])).held  # 3+4 = 7 ≤ 7
+        assert not check_morale("group", 7, modifier=-1, stream=FixedStream([2, 3])).held  # 7 > 7-1
+        assert not check_morale("group", 7, stream=FixedStream([3, 3])).held  # 4+4 = 8 > 7
+        bonus = check_morale("group", 7, modifier=1, stream=FixedStream([3, 3]))  # 8 ≤ 7+1
+        assert bonus.held and bonus.roll == 8 and bonus.modifier == 1
+        assert bonus.events[0].code == "combat.morale.held" and bonus.events[0].modifier == 1
+
+    def test_the_clamped_modifier_sets_the_score_a_roll_needs(self):
+        """A +5 counts as +2 and a -5 as -2, so a 9 holds against 7+2 and a 5 breaks against 7-2."""
+        assert check_morale("group", 7, modifier=5, stream=FixedStream([3, 4])).held  # 4+5 = 9 ≤ 9
+        assert not check_morale("group", 7, modifier=5, stream=FixedStream([4, 4])).held  # 10 > 9
+        assert check_morale("group", 7, modifier=-5, stream=FixedStream([2, 1])).held  # 3+2 = 5 ≤ 5
+        assert not check_morale("group", 7, modifier=-5, stream=FixedStream([2, 2])).held  # 6 > 5
+
+    def test_a_modifier_never_reaches_an_exempt_score(self):
+        """The Morale page: "Adjustments are never applied to monsters with a morale of 2 or 12"."""
+        stream = FixedStream([])
+        assert not check_morale("cowards", 2, modifier=2, stream=stream).held
+        assert check_morale("fearless", 12, modifier=-2, stream=stream).held
+        assert stream.draws == 0
+
     def test_over_means_flee(self):
         result = check_morale("group", 8, stream=FixedStream([5, 4]))  # 6+5 = 11 > 8
         assert not result.held

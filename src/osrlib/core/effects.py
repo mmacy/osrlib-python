@@ -105,6 +105,7 @@ from typing import Annotated, Any, Literal, TypedDict, cast
 
 from pydantic import ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from osrlib.core._arguments import _require_int, _require_optional_int, _require_str
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core._params import (
     _dice_param,
@@ -1701,8 +1702,9 @@ class EffectsLedger(_Model):
             nothing was attached, and on a refresh it's the existing effect with an empty event list.
 
         Raises:
-            ValueError: If the definition has `duration_dice` and you passed no `stream`. The call raises before it
-                allocates an effect id or changes anything.
+            ValueError: If `target_ref` isn't a string, `caster_level` is neither `None` nor an integer,
+                or the definition has `duration_dice` and you passed no `stream`. The call raises before it draws,
+                allocates an effect id, or changes anything.
 
         Examples:
             A *sleep* takes hold on a goblin, and a skeleton, which is immune to sleep, gets `None`:
@@ -1735,6 +1737,8 @@ class EffectsLedger(_Model):
             # (None, [])
             ```
         """
+        _require_str("target_ref", target_ref)
+        _require_optional_int("caster_level", caster_level)
         if definition.duration_dice is not None and stream is None:
             raise ValueError(f"effect kind {definition.kind!r} rolls its duration; pass the effects stream")
         existing = self.active_on(target_ref, definition.kind)
@@ -1890,7 +1894,7 @@ class EffectsLedger(_Model):
             Every event the span produced, in the order it was produced. Add them to your event log.
 
         Raises:
-            ValueError: If `n` is negative, or if you passed no `allocator` and an effect with the
+            ValueError: If `n` isn't an integer or is negative, or if you passed no `allocator` and an effect with the
                 `"weakness_strength_set"` expiry is due to end within the span. The call raises before it moves
                 the clock, makes a draw, or changes an effect or a creature.
 
@@ -1927,6 +1931,7 @@ class EffectsLedger(_Model):
             assert troll.current_hp == troll.max_hp - 4  # six of the ten points back
             ```
         """
+        _require_int("n", n)
         if n < 0:
             raise ValueError(f"cannot advance the clock backwards, got n={n}")
         start = clock.rounds

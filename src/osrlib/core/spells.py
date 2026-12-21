@@ -163,6 +163,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from osrlib.core._arguments import _require_bool, _require_sequence
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core._params import (
     _dice_param,
@@ -2668,6 +2669,12 @@ class _CastState:
             self.affected.append(ref)
 
 
+def _check_cast_arguments(reversed: object, targets: object) -> None:
+    """Refuse the `reversed` and `targets` of a cast that are of the wrong type, before any draw, with `ValueError`."""
+    _require_bool("reversed", reversed)
+    _require_sequence("targets", targets, (str, Creature))
+
+
 def cast_spell(
     caster: Caster,
     spell: SpellTemplate,
@@ -2758,9 +2765,11 @@ def cast_spell(
 
     Raises:
         ValueError: If [`validate_cast`][osrlib.core.spells.validate_cast] would return any
-            rejection for the same arguments. The message lists the rejection codes. The function
-            spends, draws, and changes nothing before it raises. Retrying with the same arguments fails the
-            same way, so call `validate_cast` first and offer only the casts it allows.
+            rejection for the same arguments, `reversed` isn't `True` or `False`, or `targets`
+            isn't a list or tuple of creatures and location strings. The message lists the
+            rejection codes. The function spends, draws, and changes nothing before it raises.
+            Retrying with the same arguments fails the same way, so call `validate_cast` first
+            and offer only the casts it allows.
 
     Examples:
         ```python
@@ -2815,6 +2824,7 @@ def cast_spell(
         assert goblin.max_hp - goblin.current_hp == 3  # 1d6+1 missile damage, stable under this seed
         ```
     """
+    _check_cast_arguments(reversed, targets)
     context = context or CastContext()
     rejections = validate_cast(
         caster, spell, mode, profile=profile, reversed=reversed, targets=targets, context=context, ledger=ledger
@@ -3201,9 +3211,11 @@ def cast_from_scroll(
 
     Raises:
         ValueError: If [`validate_scroll_cast`][osrlib.core.spells.validate_scroll_cast] would
-            return any rejection for the same arguments, or if no built-in class can cast `spell`.
-            The message lists the rejection codes. The function draws and changes nothing before it raises.
-            Call `validate_scroll_cast` first to get the reasons as rejections.
+            return any rejection for the same arguments, if no built-in class can cast `spell`, if
+            `reversed` isn't `True` or `False`, or if `targets` isn't a list or tuple of creatures
+            and location strings. The message lists the rejection codes. The function draws and
+            changes nothing before it raises. Call `validate_scroll_cast` first to get the reasons
+            as rejections.
 
     Examples:
         ```python
@@ -3251,6 +3263,7 @@ def cast_from_scroll(
         assert zelia.memorized_spells == ()  # nothing was spent from memory
         ```
     """
+    _check_cast_arguments(reversed, targets)
     context = context or CastContext()
     caster = _ScrollReader(reader, minimum_caster_level(spell))
     rejections = validate_scroll_cast(
@@ -4644,7 +4657,8 @@ def turn_undead(
     Raises:
         ValueError: If [`validate_turn_undead`][osrlib.core.spells.validate_turn_undead] refuses the
             attempt, because the class can't turn undead, or the cleric is dead, petrified,
-            paralysed, asleep, or weakened. The message lists the rejection code. The function
+            paralysed, asleep, or weakened, or if `candidates` isn't a list or tuple of
+            `MonsterInstance` models. The message lists the rejection code. The function
             rolls and changes nothing before it raises. Call `validate_turn_undead` first to get the reason
             as a rejection.
 
@@ -4690,6 +4704,7 @@ def turn_undead(
         assert all(has_condition(monster, Condition.TURNED) for monster in skeletons)
         ```
     """
+    _require_sequence("candidates", candidates, MonsterInstance)
     rejections = validate_turn_undead(cleric, definition)
     if rejections:
         raise ValueError(f"illegal turning: {[rejection.code for rejection in rejections]}")

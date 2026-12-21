@@ -83,6 +83,7 @@ from typing import Any, Literal
 
 from pydantic import ConfigDict
 
+from osrlib.core._arguments import _require_int
 from osrlib.core.abilities import MAX_SCORE, MIN_SCORE, AbilityScore
 from osrlib.core.alignment import Alignment
 from osrlib.core.character import Character, _armour_as_tested, _item_as_tested, roll_ability_scores
@@ -892,8 +893,9 @@ def generate_npc_party(
         The party: its members, their shared alignment, and their treasure.
 
     Raises:
-        ValueError: If `kind` is neither `"basic"` nor `"expert"`, or `count` is less than 1.
-            Neither stream advances, and the allocator assigns no id.
+        ValueError: If `kind` is neither `"basic"` nor `"expert"`, or `count` isn't an integer
+            (`True` and `False` are refused) or is less than 1. Neither stream advances, and the allocator
+            assigns no id.
 
     Examples:
         ```python
@@ -922,6 +924,7 @@ def generate_npc_party(
     """
     if kind not in ("basic", "expert"):
         raise ValueError(f"kind must be 'basic' or 'expert', got {kind!r}")
+    _require_int("count", count)
     if count < 1:
         raise ValueError(f"count must be positive, got {count}")
     classes = load_classes()

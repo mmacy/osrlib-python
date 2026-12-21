@@ -1,4 +1,4 @@
-"""A kernel function checks its arguments before its first draw (issues #162, #166, and #167).
+"""A kernel function checks its arguments before its first draw (issues #162, #166, #167, and #849).
 
 The rule is in the agent guide: a kernel function raises `ValueError` from the call for a bad
 argument, so a refused call costs no draws, no time, and no state, and never returns a
@@ -11,32 +11,66 @@ from contextlib import contextmanager
 
 import pytest
 
-from osrlib.core.abilities import AbilityAdjustment, AbilityScore, adjustment_limits, validate_adjustment
+from osrlib.core.abilities import (
+    AbilityAdjustment,
+    AbilityScore,
+    ability_check,
+    adjustment_limits,
+    open_doors_check,
+    validate_adjustment,
+)
 from osrlib.core.alignment import Alignment
-from osrlib.core.character import CHARACTER_CREATION_STREAM, choose_starting_spells, create_character
-from osrlib.core.classes import detection_chance, level_title, thief_skill_check
-from osrlib.core.clock import GameClock
+from osrlib.core.character import (
+    CHARACTER_CREATION_STREAM,
+    choose_starting_spells,
+    create_character,
+    roll_hit_points,
+)
+from osrlib.core.classes import (
+    apply_xp,
+    detection_chance,
+    detection_check,
+    drain_levels,
+    level_title,
+    thief_skill_check,
+)
+from osrlib.core.clock import GameClock, TimeUnit
 from osrlib.core.combat import (
     COMBAT_STREAM,
     AttackContext,
     DamageSource,
+    MoraleTracker,
     Participant,
+    SaveCategory,
     TargetingMode,
+    check_morale,
     deal_damage,
     drain_monster_hd,
+    falling_damage,
     resolve_attack,
     resolve_breath,
+    resolve_gaze,
     resolve_splash_attack,
     roll_initiative,
+    roll_reaction,
+    saving_throw,
     select_targets,
 )
-from osrlib.core.effects import EffectsLedger
+from osrlib.core.effects import EffectDefinition, EffectsLedger
 from osrlib.core.monsters import MONSTER_SPAWN_STREAM, IdAllocator, MonsterCatalog, spawn_monster
 from osrlib.core.npc import generate_npc_party, npc_defeat_xp
 from osrlib.core.rng import RngStream, RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import select_encounter_individuals
-from osrlib.core.treasure import TREASURE_STREAM, MagicItemType, generate_magic_item, roll_room_contents
+from osrlib.core.treasure import (
+    TREASURE_STREAM,
+    MagicItemType,
+    generate_magic_item,
+    generate_treasure_entries,
+    generate_unguarded_treasure,
+    instantiate_magic_item,
+    roll_room_contents,
+)
 from osrlib.crawl.dungeon import AreaSpec, LevelSpec
 from osrlib.crawl.stocking import stock_area, stock_level
 from osrlib.data import load_classes, load_encounter_tables, load_equipment, load_monsters, load_spells
@@ -464,3 +498,417 @@ def test_stock_level_refuses_a_contents_table_that_isnt_a_stocking_table(bad, ke
     stream = RngStream.from_seed_material(7, "stocking")
     with refused(stream, match="StockingTable"):
         stock_level(level, catalog=load_monsters(), stream=stream, contents_table=bad)
+
+
+# ------------------------------------------------- arguments of the wrong type (#849)
+#
+# A kernel function that draws refuses an argument of the wrong type before its first draw, so the call raises
+# `ValueError` with the stream where it was, instead of drawing and then failing with another exception or returning a
+# result built on the bad value. A boolean isn't an integer, although Python counts `True` as 1.
+
+NOT_AN_INT = [None, 2.5, "7", True]
+NOT_AN_OPTIONAL_INT = [2.5, "7", True]
+NOT_A_STRING = [None, 7, b"goblins"]
+NOT_A_BOOL = [None, "yes", 1]
+
+
+def a_case(name, stream_keys, call):
+    """A wrong-type case: `call(streams, bad)` makes the call, and `stream_keys` name the streams it may not move."""
+    return pytest.param(stream_keys, call, id=name)
+
+
+def mage():
+    return create_character(
+        name="Ysolde",
+        class_id="magic_user",
+        alignment=Alignment.LAWFUL,
+        ruleset=Ruleset(),
+        stream=stream_for(CHARACTER_CREATION_STREAM, 4),
+        starting_spell_ids=["magic_missile"],
+    ).character
+
+
+def cast_magic_missile(streams, *, reversed=False, targets=..., scroll=False):
+    from osrlib.core.spells import MemorizedSpell, cast_from_scroll, cast_spell, caster_profile
+
+    caster = mage()
+    caster.memorized_spells = (MemorizedSpell(spell_id="magic_missile"),)
+    goblin = monster("goblin")
+    shared = {
+        "reversed": reversed,
+        "targets": [goblin] if targets is ... else targets,
+        "ledger": EffectsLedger(),
+        "clock": GameClock(),
+        "allocator": IdAllocator(),
+        "registry": {caster.id: caster, goblin.id: goblin},
+        "ruleset": Ruleset(),
+        "stream": streams.get("magic"),
+        "effects_stream": streams.get("effects"),
+    }
+    spell = load_spells().get("magic_missile")
+    if scroll:
+        return cast_from_scroll(caster, spell, "missiles", **shared)
+    profile = caster_profile(load_classes().get("magic_user"))
+    return cast_spell(caster, spell, "missiles", profile=profile, **shared)
+
+
+def turn(streams, candidates):
+    from osrlib.core.spells import turn_undead
+
+    cleric = hero("cleric")
+    return turn_undead(
+        cleric,
+        load_classes().get("cleric"),
+        candidates,
+        ledger=EffectsLedger(),
+        clock=GameClock(),
+        allocator=IdAllocator(),
+        registry={},
+        stream=streams.get("magic"),
+    )
+
+
+def int_cases(name, keys, call):
+    return [a_case(f"{name}={bad!r}", keys, lambda streams, bad=bad: call(streams, bad)) for bad in NOT_AN_INT]
+
+
+def str_cases(name, keys, call, bads=NOT_A_STRING):
+    return [a_case(f"{name}={bad!r}", keys, lambda streams, bad=bad: call(streams, bad)) for bad in bads]
+
+
+def bool_cases(name, keys, call):
+    return [a_case(f"{name}={bad!r}", keys, lambda streams, bad=bad: call(streams, bad)) for bad in NOT_A_BOOL]
+
+
+def list_cases(name, keys, call, bads):
+    return [a_case(f"{name}={bad!r}", keys, lambda streams, bad=bad: call(streams, bad)) for bad in bads]
+
+
+C = ("combat",)
+WRONG_TYPES = [
+    # check_morale and MoraleTracker.check: the two arguments #849 reproduced, and the rest.
+    *str_cases("check_morale subject", C, lambda s, bad: check_morale(bad, 7, stream=s.get("combat"))),
+    *int_cases("check_morale score", C, lambda s, bad: check_morale("goblins", bad, stream=s.get("combat"))),
+    *int_cases(
+        "check_morale modifier", C, lambda s, bad: check_morale("goblins", 7, modifier=bad, stream=s.get("combat"))
+    ),
+    *str_cases("MoraleTracker.check subject", C, lambda s, bad: MoraleTracker().check(bad, 7, stream=s.get("combat"))),
+    *list_cases(
+        "MoraleTracker.check subject",
+        C,
+        lambda s, bad: MoraleTracker().check(bad, 7, stream=s.get("combat")),
+        [["goblins"]],
+    ),
+    *int_cases(
+        "MoraleTracker.check modifier",
+        C,
+        lambda s, bad: MoraleTracker().check("goblins", 7, modifier=bad, stream=s.get("combat")),
+    ),
+    # generate_npc_party: #849's other reproduction. Neither stream moves.
+    *int_cases(
+        "generate_npc_party count",
+        ("npc", "treasure"),
+        lambda s, bad: generate_npc_party(
+            "basic", count=bad, npc_stream=s.get("npc"), treasure_stream=s.get("treasure"), allocator=IdAllocator()
+        ),
+    ),
+    # The rest of the audit of osrlib.core's drawing functions.
+    *int_cases("ability_check score", ("x",), lambda s, bad: ability_check(bad, s.get("x"))),
+    *int_cases("ability_check modifier", ("x",), lambda s, bad: ability_check(12, s.get("x"), modifier=bad)),
+    *int_cases("open_doors_check chance", ("x",), lambda s, bad: open_doors_check(bad, s.get("x"))),
+    *int_cases(
+        "roll_hit_points con_modifier",
+        ("x",),
+        lambda s, bad: roll_hit_points(load_classes().get("fighter"), bad, Ruleset(), s.get("x")),
+    ),
+    *str_cases(
+        "create_character name",
+        ("x",),
+        lambda s, bad: create_character(
+            name=bad, class_id="fighter", alignment=Alignment.LAWFUL, ruleset=Ruleset(), stream=s.get("x")
+        ),
+        [7, b"Rurik", ["Rurik"]],
+    ),
+    *str_cases(
+        "create_character alignment",
+        ("x",),
+        lambda s, bad: create_character(
+            name="Rurik", class_id="fighter", alignment=bad, ruleset=Ruleset(), stream=s.get("x")
+        ),
+        [None, 3, "lawful_good"],
+    ),
+    *[
+        case
+        for choice in ("starting_spell_ids", "extra_languages", "equip_ids")
+        for case in list_cases(
+            f"create_character {choice}",
+            ("x",),
+            lambda s, bad, choice=choice: create_character(
+                name="Rurik",
+                class_id="fighter",
+                alignment=Alignment.LAWFUL,
+                ruleset=Ruleset(),
+                stream=s.get("x"),
+                **{choice: bad},
+            ),
+            [None, "dagger", [3]],
+        )
+    ],
+    *list_cases(
+        "create_character purchases",
+        ("x",),
+        lambda s, bad: create_character(
+            name="Rurik",
+            class_id="fighter",
+            alignment=Alignment.LAWFUL,
+            ruleset=Ruleset(),
+            stream=s.get("x"),
+            purchases=bad,
+        ),
+        [None, [("dagger", "1")], [("dagger", True)], [(3, 1)], ["dagger"], [("dagger", 1, 1)]],
+    ),
+    *int_cases(
+        "apply_xp award",
+        ("x",),
+        lambda s, bad: apply_xp(hero(), load_classes().get("fighter"), bad, s.get("x")),
+    ),
+    *int_cases("detection_check chance_in_six", ("x",), lambda s, bad: detection_check(bad, stream=s.get("x"))),
+    *int_cases(
+        "drain_levels levels",
+        ("x",),
+        lambda s, bad: drain_levels(
+            hero(), load_classes().get("fighter"), levels=bad, xp_policy="halfway", stream=s.get("x")
+        ),
+    ),
+    *str_cases(
+        "drain_levels spawn_consequence",
+        ("x",),
+        lambda s, bad: drain_levels(
+            hero(),
+            load_classes().get("fighter"),
+            xp_policy="halfway",
+            stream=s.get("x"),
+            spawn_consequence=bad,
+        ),
+        [7, b"wight", ["wight"]],
+    ),
+    *int_cases(
+        "thief_skill_check modifier_pct",
+        ("x",),
+        lambda s, bad: thief_skill_check(
+            hero("thief"), load_classes().get("thief"), "climb_sheer_surfaces", modifier_pct=bad, stream=s.get("x")
+        ),
+    ),
+    *str_cases(
+        "thief_skill_check skill",
+        ("x",),
+        lambda s, bad: thief_skill_check(hero("thief"), load_classes().get("thief"), bad, stream=s.get("x")),
+        [None, 7, ["hear_noise"]],
+    ),
+    *int_cases("deal_damage amount", ("x",), lambda s, bad: deal_damage(monster("goblin"), bad, source=DamageSource())),
+    *str_cases(
+        "deal_damage attacker_id",
+        ("x",),
+        lambda s, bad: deal_damage(monster("goblin"), 1, source=DamageSource(), attacker_id=bad),
+        [7, b"pc-1"],
+    ),
+    *list_cases(
+        "deal_damage rolls",
+        ("x",),
+        lambda s, bad: deal_damage(monster("goblin"), 1, source=DamageSource(), rolls=bad),
+        [None, (2.5,), ("1",), (True,)],
+    ),
+    *bool_cases(
+        "deal_damage halved_by_save",
+        ("x",),
+        lambda s, bad: deal_damage(monster("goblin"), 1, source=DamageSource(), halved_by_save=bad),
+    ),
+    *int_cases(
+        "drain_monster_hd levels",
+        ("x",),
+        lambda s, bad: drain_monster_hd(monster("ogre"), levels=bad, stream=s.get("x")),
+    ),
+    *int_cases("falling_damage feet", ("x",), lambda s, bad: falling_damage(bad, s.get("x"))),
+    *list_cases(
+        "roll_initiative participants",
+        C,
+        lambda s, bad: roll_initiative(bad, ruleset=Ruleset(), stream=s.get("combat")),
+        [None, ["a"], [Participant(key="a", side="party"), 3]],
+    ),
+    *int_cases("roll_reaction modifier", C, lambda s, bad: roll_reaction(modifier=bad, stream=s.get("combat"))),
+    *str_cases(
+        "saving_throw category",
+        C,
+        lambda s, bad: saving_throw(monster("goblin"), bad, stream=s.get("combat")),
+        [None, 3, "luck"],
+    ),
+    *int_cases(
+        "saving_throw modifier",
+        C,
+        lambda s, bad: saving_throw(monster("goblin"), SaveCategory.SPELLS, modifier=bad, stream=s.get("combat")),
+    ),
+    *bool_cases(
+        "saving_throw magical",
+        C,
+        lambda s, bad: saving_throw(monster("goblin"), SaveCategory.SPELLS, magical=bad, stream=s.get("combat")),
+    ),
+    *str_cases(
+        "saving_throw element",
+        C,
+        lambda s, bad: saving_throw(monster("goblin"), SaveCategory.SPELLS, element=bad, stream=s.get("combat")),
+        [7, b"fire", ["fire"]],
+    ),
+    *list_cases(
+        "select_targets candidates",
+        C,
+        lambda s, bad: select_targets(TargetingMode.UP_TO_N, bad, stream=s.get("combat"), count_dice="1d2"),
+        [None, [3], [monster("goblin"), "monster-0002"]],
+    ),
+    *str_cases(
+        "select_targets count_dice",
+        C,
+        lambda s, bad: select_targets(
+            TargetingMode.UP_TO_N, [monster("goblin")], stream=s.get("combat"), count_dice=bad
+        ),
+        [7, b"1d2", "lots"],
+    ),
+    *[
+        case
+        for option in ("count", "hd_budget")
+        for case in list_cases(
+            f"select_targets {option}",
+            C,
+            lambda s, bad, option=option: select_targets(
+                TargetingMode.UP_TO_N, [monster("goblin")], stream=s.get("combat"), count_dice="1d2", **{option: bad}
+            ),
+            NOT_AN_OPTIONAL_INT,
+        )
+    ],
+    *list_cases(
+        "resolve_breath targets",
+        C,
+        lambda s, bad: resolve_breath(monster("red_dragon"), bad, ruleset=Ruleset(), stream=s.get("combat")),
+        [None, [3], [monster("goblin", "monster-0002"), "monster-0003"]],
+    ),
+    *list_cases(
+        "resolve_gaze engaged",
+        C,
+        lambda s, bad: resolve_gaze(
+            monster("medusa"),
+            bad,
+            stream=s.get("combat"),
+            ledger=EffectsLedger(),
+            clock=GameClock(),
+            allocator=IdAllocator(),
+            registry={},
+        ),
+        [None, [3], [monster("goblin", "monster-0002"), "monster-0003"]],
+    ),
+    *str_cases(
+        "EffectsLedger.attach target_ref",
+        ("effects",),
+        lambda s, bad: EffectsLedger().attach(
+            EffectDefinition(kind="sleep", duration_unit=TimeUnit.TURN, duration_dice="1d4"),
+            bad,
+            clock=GameClock(),
+            allocator=IdAllocator(),
+            stream=s.get("effects"),
+        ),
+    ),
+    *list_cases(
+        "EffectsLedger.attach caster_level",
+        ("effects",),
+        lambda s, bad: EffectsLedger().attach(
+            EffectDefinition(kind="sleep", duration_unit=TimeUnit.TURN, duration_dice="1d4"),
+            "monster-0001",
+            clock=GameClock(),
+            allocator=IdAllocator(),
+            stream=s.get("effects"),
+            caster_level=bad,
+        ),
+        NOT_AN_OPTIONAL_INT,
+    ),
+    *int_cases(
+        "EffectsLedger.advance n",
+        ("effects",),
+        lambda s, bad: EffectsLedger().advance(GameClock(), bad, TimeUnit.ROUND, {}, stream=s.get("effects")),
+    ),
+    *str_cases(
+        "spawn_monster id",
+        ("x",),
+        lambda s, bad: spawn_monster(load_monsters().get("goblin"), id=bad, stream=s.get("x")),
+    ),
+    *list_cases(
+        "spawn_monster hit_points",
+        ("x",),
+        lambda s, bad: spawn_monster(load_monsters().get("goblin"), id="m-1", stream=s.get("x"), hit_points=bad),
+        NOT_AN_OPTIONAL_INT,
+    ),
+    *int_cases(
+        "select_encounter_individuals count",
+        ("x",),
+        lambda s, bad: select_encounter_individuals(
+            load_encounter_tables().for_level(1).rows[0].entry, bad, s.get("x")
+        ),
+    ),
+    *list_cases(
+        "generate_magic_item category",
+        ("x",),
+        lambda s, bad: generate_magic_item(bad, tier="basic", stream=s.get("x"), allocator=IdAllocator()),
+        [3, "spellbook"],
+    ),
+    *list_cases(
+        "generate_magic_item exclude",
+        ("x",),
+        lambda s, bad: generate_magic_item(None, tier="basic", stream=s.get("x"), allocator=IdAllocator(), exclude=bad),
+        [None, 3, ("spellbook",), (3,)],
+    ),
+    *int_cases(
+        "generate_unguarded_treasure dungeon_level",
+        ("x",),
+        lambda s, bad: generate_unguarded_treasure(bad, tier="basic", stream=s.get("x"), allocator=IdAllocator()),
+    ),
+    *list_cases(
+        "instantiate_magic_item params",
+        ("x",),
+        lambda s, bad: instantiate_magic_item(
+            "sword_plus_1", tier="basic", stream=s.get("x"), allocator=IdAllocator(), params=bad
+        ),
+        [3, "x", [("quantity", 1)]],
+    ),
+    *list_cases(
+        "generate_treasure_entries entries",
+        ("x",),
+        lambda s, bad: generate_treasure_entries(bad, tier="basic", stream=s.get("x"), allocator=IdAllocator()),
+        [None, 3, [3]],
+    ),
+    *bool_cases("cast_spell reversed", ("magic", "effects"), lambda s, bad: cast_magic_missile(s, reversed=bad)),
+    *list_cases(
+        "cast_spell targets",
+        ("magic", "effects"),
+        lambda s, bad: cast_magic_missile(s, targets=bad),
+        [None, 3, [3]],
+    ),
+    *bool_cases(
+        "cast_from_scroll reversed",
+        ("magic", "effects"),
+        lambda s, bad: cast_magic_missile(s, reversed=bad, scroll=True),
+    ),
+    *list_cases(
+        "cast_from_scroll targets",
+        ("magic", "effects"),
+        lambda s, bad: cast_magic_missile(s, targets=bad, scroll=True),
+        [None, 3, [3]],
+    ),
+    *list_cases("turn_undead candidates", ("magic",), lambda s, bad: turn(s, bad), [None, 3, [3], ["monster-0001"]]),
+    *list_cases("RngStream.randbelow n", ("x",), lambda s, bad: s.get("x").randbelow(bad), [None, 2.5, "6", True]),
+]
+
+
+@pytest.mark.parametrize(("stream_keys", "call"), WRONG_TYPES)
+def test_a_drawing_kernel_function_refuses_an_argument_of_the_wrong_type_before_it_draws(stream_keys, call):
+    streams = RngStreams(master_seed=11)
+    before = {key: streams.get(key).export_state() for key in stream_keys}
+    with pytest.raises(ValueError):
+        call(streams)
+    assert {key: streams.get(key).export_state() for key in stream_keys} == before, "the refused call drew"

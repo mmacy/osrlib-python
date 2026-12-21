@@ -134,6 +134,16 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 from pydantic import ConfigDict, field_validator
 
+from osrlib.core._arguments import (
+    _require_bool,
+    _require_dice,
+    _require_enum,
+    _require_int,
+    _require_optional_int,
+    _require_optional_str,
+    _require_sequence,
+    _require_str,
+)
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core._params import _optional_whole_number_param, _whole_number_param
 from osrlib.core.classes import SavingThrows
@@ -755,7 +765,10 @@ class MoraleResult(_Model):
     """The 2d6 total, before the modifier, or `None` when the side was exempt."""
 
     modifier: int = 0
-    """The adjustment that was applied, after it was limited to the range −2 to +2."""
+    """The bonus to morale that was applied, or a penalty when it's negative, limited to the range −2 to +2.
+
+    It's added to the morale score, not to the roll, so the side held when `roll` was at or under the score plus this.
+    """
 
     events: tuple[Event, ...] = ()
     """The check's [`MoraleCheckedEvent`][osrlib.core.events.MoraleCheckedEvent], ready to append to your log.
@@ -2163,9 +2176,11 @@ def deal_damage(
         when a destructive source killed a target that carried something.
 
     Raises:
-        ValueError: If `amount` is negative, or if a destructive source kills a target that
-            carries a magic item, the ruleset's `magic_item_death_save` is on, and you passed
-            no `stream`. The target doesn't change.
+        ValueError: If `amount` isn't an integer or is negative, `attacker_id` is neither
+            `None` nor a string, `rolls` isn't a list or tuple of integers, or
+            `halved_by_save` isn't `True` or `False`. Also if a destructive source kills a
+            target that carries a magic item, the ruleset's `magic_item_death_save` is on,
+            and you passed no `stream`. The target doesn't change.
 
     Examples:
         ```python
@@ -2187,8 +2202,12 @@ def deal_damage(
         assert goblin.current_hp == 0  # hit points floor at 0, they never go negative
         ```
     """
+    _require_int("amount", amount)
     if amount < 0:
         raise ValueError(f"damage can't be negative, got {amount}")
+    _require_optional_str("attacker_id", attacker_id)
+    _require_sequence("rolls", rolls, int)
+    _require_bool("halved_by_save", halved_by_save)
     # Element-scoped per-die reduction (*resist cold*, *resist fire*, the
     # fire-resistance ring and potion): "reduced by 1 point per damage die rolled. (Each
     # die inflicts a minimum of 1 damage.)" A die of 1 loses nothing, so the reduction
@@ -2929,8 +2948,9 @@ def roll_initiative(participants: Sequence[Participant], *, ruleset: Ruleset, st
         Every roll, re-rolls included, and the acting order of every participant.
 
     Raises:
-        ValueError: If two participants have the same `key`, under either kind of initiative.
-            The function raises before it draws.
+        ValueError: If `participants` isn't a list or tuple of `Participant` models, or two
+            participants have the same `key`, under either kind of initiative. The function
+            raises before it draws.
 
     Examples:
         ```python
@@ -2962,6 +2982,7 @@ def roll_initiative(participants: Sequence[Participant], *, ruleset: Ruleset, st
         assert [(entry.key, entry.place) for entry in zombies.fixed] == [("zombie-1", "last")]
         ```
     """
+    _require_sequence("participants", participants, Participant)
     seen: set[str] = set()
     for participant in participants:
         if participant.key in seen:
@@ -3051,18 +3072,26 @@ def check_morale(subject: str, score: int, *, modifier: int = 0, stream: RngStre
     [`MoraleTracker.check`][osrlib.core.combat.MoraleTracker.check] instead. A monster's
     morale score, ML on its stat block, is the `morale` field of its template.
 
+    The modifier is a bonus or penalty to morale, as the SRD's Morale page has it: "the side
+    losing a battle might suffer a –1 morale penalty, while the side winning may gain a +1
+    bonus." It's added to the score, so the side holds on a roll at or under the score plus
+    the modifier, and a +1 bonus lets it hold on a roll one higher than before.
+
     The check is for a side, not a creature. A spell like *bless* changes a creature's
     morale, so read that change with [`morale_modifier`][osrlib.core.combat.morale_modifier]
     and add it to the `modifier` you pass. A side with a score of 2 or less never fights,
     and a side with 12 or more never checks. Both are exempt: the function makes no roll,
-    takes no draw, and ignores the modifier.
+    takes no draw, and ignores the modifier, because the SRD's Morale page never applies an
+    adjustment to a morale of 2 or 12.
 
     Args:
-        subject: The side's key. It appears in the event, so you can show which side checked.
+        subject: The side's key, a string. It appears in the event, so you can show which
+            side checked.
         score: The morale score, which is 2 to 12 on a stat block. The function accepts any
             integer. A side with a score of 2 or less never fights, and a side with 12 or
             more always does.
-        modifier: The adjustment to the roll. A value outside −2 to +2 counts as −2 or +2.
+        modifier: The bonus to morale for this check, or a penalty when it's negative. A
+            value outside −2 to +2 counts as −2 or +2.
         stream: The stream the 2d6 comes from, usually
             [`COMBAT_STREAM`][osrlib.core.combat.COMBAT_STREAM]. Two draws for a rolled
             check, and none for an exempt one.
@@ -3071,6 +3100,10 @@ def check_morale(subject: str, score: int, *, modifier: int = 0, stream: RngStre
         The outcome. Its [`MoraleCheckedEvent`][osrlib.core.events.MoraleCheckedEvent] has
         the verdict in `held` for every code, exempt checks included. The event is visible
         to the referee only, because players learn a side's morale from what it does.
+
+    Raises:
+        ValueError: If `subject` isn't a string, or `score` or `modifier` isn't an integer
+            (`True` and `False` are refused). The stream doesn't advance.
 
     Examples:
         ```python
@@ -3088,6 +3121,7 @@ def check_morale(subject: str, score: int, *, modifier: int = 0, stream: RngStre
         assert skeletons.roll is None
         ```
     """
+    _check_morale_arguments(subject, score, modifier)
     if score <= 2:
         event = MoraleCheckedEvent(code="combat.morale.exempt", subject=subject, score=score, held=False)
         return MoraleResult(held=False, exempt=True, events=(event,))
@@ -3096,7 +3130,7 @@ def check_morale(subject: str, score: int, *, modifier: int = 0, stream: RngStre
         return MoraleResult(held=True, exempt=True, events=(event,))
     modifier = max(-2, min(2, modifier))
     rolled = stream.randbelow(6) + 1 + stream.randbelow(6) + 1
-    held = rolled + modifier <= score
+    held = rolled <= score + modifier
     event = MoraleCheckedEvent(
         code="combat.morale.held" if held else "combat.morale.broke",
         subject=subject,
@@ -3106,6 +3140,13 @@ def check_morale(subject: str, score: int, *, modifier: int = 0, stream: RngStre
         held=held,
     )
     return MoraleResult(held=held, roll=rolled, modifier=modifier, events=(event,))
+
+
+def _check_morale_arguments(subject: object, score: object, modifier: object) -> None:
+    """Refuse `check_morale`'s arguments of the wrong type, before its first draw, with `ValueError`."""
+    _require_str("subject", subject)
+    _require_int("score", score)
+    _require_int("modifier", modifier)
 
 
 class ReactionRollResult(_Model):
@@ -3166,6 +3207,9 @@ def roll_reaction(*, modifier: int = 0, stream: RngStream) -> ReactionRollResult
         visible to the referee only, because players learn a monster's mood from what it
         does.
 
+    Raises:
+        ValueError: If `modifier` isn't an integer. The stream doesn't advance.
+
     Examples:
         ```python
         from osrlib.core.combat import roll_reaction
@@ -3185,6 +3229,7 @@ def roll_reaction(*, modifier: int = 0, stream: RngStream) -> ReactionRollResult
     """
     from osrlib.data import load_combat_tables
 
+    _require_int("modifier", modifier)
     rolled = stream.randbelow(6) + 1 + stream.randbelow(6) + 1
     total = rolled + modifier
     result = reaction_result(load_combat_tables().reaction, total)
@@ -3226,8 +3271,8 @@ class MoraleTracker(_Model):
             score: The morale score, which is 2 to 12 on a stat block. The method accepts
                 any integer. A score of 2 or less, or of 12 or more, is exempt, as in
                 `check_morale`.
-            modifier: The adjustment to the roll. A value outside −2 to +2 counts as −2
-                or +2.
+            modifier: The bonus to morale for this check, or a penalty when it's negative,
+                as in `check_morale`. A value outside −2 to +2 counts as −2 or +2.
             stream: The stream the 2d6 comes from, usually
                 [`COMBAT_STREAM`][osrlib.core.combat.COMBAT_STREAM]. The method takes no draw
                 once the side has held twice.
@@ -3235,6 +3280,10 @@ class MoraleTracker(_Model):
         Returns:
             The check's outcome, or `None` when the side has held twice and fights until
             it's killed, with no check made.
+
+        Raises:
+            ValueError: If `subject` isn't a string, or `score` or `modifier` isn't an
+                integer. The stream doesn't advance, and the count doesn't change.
 
         Examples:
             ```python
@@ -3252,6 +3301,7 @@ class MoraleTracker(_Model):
             assert tracker.check("goblins", 10, stream=combat) is None  # they fight on
             ```
         """
+        _check_morale_arguments(subject, score, modifier)
         if self.passed.get(subject, 0) >= 2:
             return None
         result = check_morale(subject, score, modifier=modifier, stream=stream)
@@ -3340,7 +3390,8 @@ def morale_modifier(combatant: Creature) -> int:
     [`check_morale`][osrlib.core.combat.check_morale] takes a side's key and score, not a
     creature, so it applies a spell's morale change only when you pass it. Read the change
     here and add it to the `modifier` you pass to `check_morale`. It then counts like any
-    other adjustment: the total is limited to −2 to +2, and it doesn't apply to an exempt
+    other adjustment: it's added to the morale score, so *bless*'s +1 lets the side hold on
+    a roll one higher, the total is limited to −2 to +2, and it doesn't apply to an exempt
     side, at morale 2 or less or 12 or more.
 
     Args:
@@ -3364,11 +3415,11 @@ def morale_modifier(combatant: Creature) -> int:
         goblin = spawn_monster(load_monsters().get("goblin"), id="goblin-1", stream=spawn)
         assert morale_modifier(goblin) == 0  # nothing has blessed or blighted it
 
-        outnumbered = -1
-        adjustment = outnumbered + morale_modifier(goblin)
+        winning = 1  # the SRD's +1 bonus for the side that's winning
+        adjustment = winning + morale_modifier(goblin)
         checked = check_morale("goblins", 7, modifier=adjustment, stream=streams.get(COMBAT_STREAM))
-        assert checked.modifier == -1
-        assert checked.roll == 8 and checked.held  # 8 - 1 is within the morale score of 7
+        assert checked.modifier == 1
+        assert checked.roll == 8 and checked.held  # 8 is within the morale score of 7 + 1
         ```
     """
     return modifier_total(combatant, "morale_bonus")
@@ -3485,6 +3536,11 @@ def saving_throw(
         [`SavingThrowRolledEvent`][osrlib.core.events.SavingThrowRolledEvent], with the
         code `combat.save.passed`, `combat.save.failed`, or `combat.save.auto`.
 
+    Raises:
+        ValueError: If `category` is neither a `SaveCategory` nor the value of one,
+            `modifier` isn't an integer, `magical` isn't `True` or `False`, or `element` is
+            neither `None` nor a string. The stream doesn't advance.
+
     Examples:
         ```python
         from osrlib.core.combat import COMBAT_STREAM, SaveCategory, saving_throw
@@ -3502,6 +3558,10 @@ def saving_throw(
         assert [event.code for event in result.events] == ["combat.save.passed"]
         ```
     """
+    category = _require_enum("category", category, SaveCategory)
+    _require_int("modifier", modifier)
+    _require_bool("magical", magical)
+    _require_optional_str("element", element)
     target_id = _entity_id(target)
     template = getattr(target, "template", None)
     if template is not None and element is not None and magical and element in Element:
@@ -3725,8 +3785,8 @@ def falling_damage(feet: int, stream: RngStream) -> RollResult | None:
         dice and takes no draw.
 
     Raises:
-        ValueError: If `feet` is more than 9,999, a fall of more than the 999 dice an expression can
-            roll. The call draws nothing.
+        ValueError: If `feet` isn't an integer, or is more than 9,999, a fall of more than the 999
+            dice an expression can roll. The call draws nothing.
 
     Examples:
         ```python
@@ -3742,6 +3802,7 @@ def falling_damage(feet: int, stream: RngStream) -> RollResult | None:
         assert falling_damage(8, combat) is None
         ```
     """
+    _require_int("feet", feet)
     if feet > _MAX_FALL_FEET:
         raise ValueError(f"a fall of {feet} feet is longer than the {_MAX_FALL_FEET} feet falling damage rolls")
     dice = feet // 10
@@ -3792,7 +3853,8 @@ def drain_monster_hd(monster: MonsterInstance, *, levels: int = 1, stream: RngSt
         `HitPointsReportedEvent` that reports 0.
 
     Raises:
-        ValueError: If `levels` is less than 1. Nothing changes and the stream doesn't advance.
+        ValueError: If `levels` isn't an integer or is less than 1. Nothing changes and the
+            stream doesn't advance.
 
     Examples:
         ```python
@@ -3815,6 +3877,7 @@ def drain_monster_hd(monster: MonsterInstance, *, levels: int = 1, stream: RngSt
     """
     from osrlib.core.events import LevelDrainedEvent
 
+    _require_int("levels", levels)
     if levels < 1:
         raise ValueError(f"levels must be positive, got {levels}")
     monster_id = _entity_id(monster)
@@ -4047,8 +4110,10 @@ def select_targets(
     Raises:
         ValueError: If the mode is `up_to_n` and neither `count` nor `count_dice` is set, or
             `count` is less than 1. Also if the mode is `hd_budget` and `hd_budget` is `None`
-            or less than 1, or if `mode` isn't one of the targeting modes. The function raises
-            before it draws.
+            or less than 1, or if `mode` isn't one of the targeting modes. Also if
+            `candidates` isn't a list or tuple of creatures, `count` or `hd_budget` is
+            neither `None` nor an integer, or `count_dice` is neither `None` nor a dice
+            expression. The function raises before it draws.
 
     Examples:
         ```python
@@ -4073,6 +4138,12 @@ def select_targets(
         assert [target.id for target in selected] == ["goblin-1", "goblin-2"]
         ```
     """
+    mode = _require_enum("mode", mode, TargetingMode)
+    _require_sequence("candidates", candidates, Creature)
+    _require_optional_int("count", count)
+    _require_optional_int("hd_budget", hd_budget)
+    if count_dice is not None:
+        _require_dice("count_dice", count_dice)
     selected: list[Creature]
     if mode in (TargetingMode.SELF, TargetingMode.SINGLE):
         selected = list(candidates[:1])
@@ -4165,6 +4236,10 @@ def resolve_gaze(
         [`SavingThrowRolledEvent`][osrlib.core.events.SavingThrowRolledEvent], and on a
         failed save the events of attaching the petrification.
 
+    Raises:
+        ValueError: If `engaged` isn't a list or tuple of combatants. The stream doesn't
+            advance, and nothing changes.
+
     Examples:
         ```python
         from osrlib.core.clock import GameClock
@@ -4193,6 +4268,7 @@ def resolve_gaze(
         assert [has_condition(goblin, Condition.PETRIFIED) for goblin in goblins] == [False, True]
         ```
     """
+    _require_sequence("engaged", engaged, Combatant)
     events: list[Event] = []
     for target in engaged:
         if (
@@ -4337,7 +4413,8 @@ def resolve_breath(
             day. The function draws nothing and changes nothing first. Breathing anyway is a
             mistake in your code, not a move the rules reject, so call `validate_breath` first.
             It also raises `ValueError`, again before any draw or change, when the breath deals
-            damage and its `damage` param is neither `"current_hp"` nor a dice expression.
+            damage and its `damage` param is neither `"current_hp"` nor a dice expression, or
+            when `targets` isn't a list or tuple of combatants.
 
     Examples:
         ```python
@@ -4360,6 +4437,7 @@ def resolve_breath(
         assert dragon.breath_uses_today == 1
         ```
     """
+    _require_sequence("targets", targets, Combatant)
     rejections = validate_breath(monster)
     if rejections:
         raise ValueError(f"illegal breath: {[rejection.code for rejection in rejections]}")

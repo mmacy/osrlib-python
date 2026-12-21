@@ -4828,7 +4828,7 @@
         "monster-0001 is killed.",
         "monster-0001 is at 0/6 hit points.",
         "character-0002 misses monster-0002 with Sword: rolled 11+0 = 11, needing 13.",
-        "Morale check for group-0001 (ML 6): rolled 11+0, so they flee or surrender.",
+        "Morale check for group-0001 (ML 6): rolled 11, so they flee or surrender.",
         "The 2 orcs (group-0001) break and run!",
         "The 2 orcs (group-0001) are now 125' away.",
         "The 2 orcs (group-0001) get away.",

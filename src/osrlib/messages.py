@@ -192,7 +192,9 @@ def _save(event: SavingThrowRolledEvent, outcome: str) -> str:
 
 
 def _morale(event: MoraleCheckedEvent, outcome: str) -> str:
-    return f"Morale check for {event.subject} (ML {event.score}): rolled {event.roll}{event.modifier:+d}, so {outcome}."
+    """The morale line: the score, the bonus or penalty to it when there is one, the roll, and how the check went."""
+    modifier = f"{event.modifier:+d}" if event.modifier else ""
+    return f"Morale check for {event.subject} (ML {event.score}{modifier}): rolled {event.roll}, so {outcome}."
 
 
 def _morale_held(event: MoraleCheckedEvent) -> bool:

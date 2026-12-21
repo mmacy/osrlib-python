@@ -58,6 +58,7 @@ from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
+from osrlib.core._arguments import _require_int
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core._presentations import _attack_bonus_disagreement
 from osrlib.core.classes import SavingThrows
@@ -927,7 +928,7 @@ def select_encounter_individuals(entry: MonsterEncounterEntry, count: int, strea
         exactly `count` ids.
 
     Raises:
-        ValueError: If `count` is negative. The stream doesn't advance.
+        ValueError: If `count` isn't an integer or is negative. The stream doesn't advance.
 
     Examples:
         ```python
@@ -942,6 +943,7 @@ def select_encounter_individuals(entry: MonsterEncounterEntry, count: int, strea
         assert select_encounter_individuals(acolytes, 3, stream) == ["acolyte", "acolyte", "acolyte"]
         ```
     """
+    _require_int("count", count)
     if count < 0:
         raise ValueError(f"count can't be negative, got {count}")
     # A list rather than the model's variadic tuple, so indexing doesn't depend on the type

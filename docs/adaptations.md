@@ -268,6 +268,7 @@ A creature counts as incapacitated when it's dead, paralysed, petrified, or asle
 Other morale rules follow RAW:
 
 - Situational adjustments to a morale check are clamped to ±2.
+- An adjustment is a bonus or penalty to morale, as in the Morale page's "–1 morale penalty" and *bless*'s "+1 bonus to morale", so osrlib adds it to the morale score that the roll is compared with. A side with a +1 bonus holds on a roll one higher than its score.
 - They never apply to a morale score of 2 or less, which means the monster never fights, or 12 or more, which means it never checks.
 - After two passed checks, a monster makes no more checks.
 

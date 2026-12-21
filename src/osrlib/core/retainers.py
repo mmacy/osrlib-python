@@ -80,6 +80,7 @@ assert check.roll == 7 and check.passed
 
 from pydantic import ConfigDict, model_validator
 
+from osrlib.core._arguments import _require_id, _require_int
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core.abilities import MAX_SCORE, MIN_SCORE
 from osrlib.core.events import Event, HiringReactionRolledEvent, LoyaltyCheckedEvent
@@ -373,20 +374,6 @@ class LoyaltyResult(_Model):
 
     It's visible to the referee only, because the referee keeps a retainer's loyalty score and rolls the check.
     """
-
-
-def _require_int(name: str, value: object, low: int | None = None, high: int | None = None) -> None:
-    """Raise `ValueError` unless `value` is an integer, not a bool, within the limits given."""
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError(f"{name} must be an integer, got {value!r}")
-    if (low is not None and value < low) or (high is not None and value > high):
-        raise ValueError(f"{name} must be from {low} to {high}, got {value}")
-
-
-def _require_id(name: str, value: object) -> None:
-    """Raise `ValueError` unless `value` is a string that isn't empty."""
-    if not isinstance(value, str) or not value:
-        raise ValueError(f"{name} must be a string that isn't empty, got {value!r}")
 
 
 def roll_hiring_reaction(

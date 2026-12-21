@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - In a tactical battle, [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] refuses a frightened member's spell, scroll, weapon, or fighting withdrawal with `battle.declaration.member_afraid`, as an abstract battle does. A member who becomes afraid or starts deserting after declaring a spell now drops it, with a [`DeclarationDroppedEvent`][osrlib.crawl.events.DeclarationDroppedEvent], and can run on their turn instead of being stuck, and the spell stays memorized ([#870](https://github.com/mmacy/osrlib-python/pull/870)).
+- A morale bonus now makes a side hold more often, and a penalty makes it break more often, because [`check_morale`][osrlib.core.combat.check_morale] adds the modifier to the morale score as the SRD's Morale page does, not to the roll. A group under *bless* or *blight*, or a check with a referee's modifier, can resolve differently than before, and [`format_message`][osrlib.messages.format_message] now shows the modifier beside the score in the morale line (PR_LINK).
+- [`check_morale`][osrlib.core.combat.check_morale], [`generate_npc_party`][osrlib.core.npc.generate_npc_party], and the other kernel functions that roll dice now refuse an argument of the wrong type, such as `None` for an id or `2.5` or `True` for a count, with `ValueError` before their first draw, instead of drawing and then failing or returning a result built on it (PR_LINK).
 
 ## [2.34.0] - 2026-12-20
 

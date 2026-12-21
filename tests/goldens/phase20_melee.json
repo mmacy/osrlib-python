@@ -1735,7 +1735,7 @@
         "monster-0003 takes 5 damage from character-0001.",
         "monster-0003 is at 1/6 hit points.",
         "character-0001 misses monster-0003 with Sword: rolled 11+0 = 11, needing 13.",
-        "Morale check for group-0001 (ML 8): rolled 11+0, so they flee or surrender.",
+        "Morale check for group-0001 (ML 8): rolled 11, so they flee or surrender.",
         "The 3 hobgoblins (group-0001) break and run!",
         "The 3 hobgoblins (group-0001) are now 115' away.",
         "character-0002 hits the retreating monster-0002 with Two-handed sword: rolled 13+2 = 15, needing 13.",

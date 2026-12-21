@@ -471,9 +471,19 @@ class TestMessages:
         damage = sample_event(DamageDealtEvent, "combat.damage.dealt")
         assert format_message(damage) == "monster-0001 takes 5 damage from pc-1."
         morale = sample_event(MoraleCheckedEvent, "combat.morale.broke")
-        assert format_message(morale) == "Morale check for trolls (ML 10): rolled 8+0, so they flee or surrender."
+        assert format_message(morale) == "Morale check for trolls (ML 10): rolled 8, so they flee or surrender."
         initiative = sample_event(InitiativeRolledEvent, "combat.initiative.rolled")
         assert format_message(initiative) == "Initiative (side): party 4. Order: pc-1."
+
+    def test_a_morale_line_puts_the_modifier_on_the_score(self):
+        """#847: a morale modifier is a bonus or penalty to morale, so the line shows it beside the score."""
+        held = sample_event(MoraleCheckedEvent, "combat.morale.held").model_copy(
+            update={"score": 7, "roll": 8, "modifier": 1, "held": True}
+        )
+        broke = held.model_copy(update={"code": "combat.morale.broke", "roll": 7, "modifier": -1, "held": False})
+
+        assert format_message(held) == "Morale check for trolls (ML 7+1): rolled 8, so they fight on."
+        assert format_message(broke) == "Morale check for trolls (ML 7-1): rolled 7, so they flee or surrender."
 
     def test_an_attack_on_a_retreating_defender_says_so(self):
         """#437: a hit or a miss on a defender who turned to run names it as retreating, a back-stab too."""
