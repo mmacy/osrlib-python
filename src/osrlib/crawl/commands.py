@@ -3409,7 +3409,8 @@ class SeekRetainers(Command):
 
     The town's [`search_fee_gp`][osrlib.crawl.adventure.TownRetainers.search_fee_gp] is nothing unless the
     adventure sets one. The party pays it as it pays a temple fee: from the members' purses in marching order,
-    the dead included, in whole gold pieces. The session refuses the search when the purses can't pay, and
+    the dead included, in whole gold pieces, but never from a companion the referee controls. The session refuses
+    the search when the purses can't pay, and
     [`PlayerView.town_seek_retainers_rejections`][osrlib.crawl.views.PlayerView.town_seek_retainers_rejections] has
     that answer before you send the command. A refused search takes no time and no money.
 

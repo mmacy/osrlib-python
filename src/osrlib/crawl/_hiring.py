@@ -16,7 +16,7 @@ from osrlib.core.retainers import HIRING_STREAM, HiringReaction, roll_hiring_rea
 from osrlib.core.rng import RngStream
 from osrlib.core.validation import Rejection
 from osrlib.crawl._party_members import _grant_mundane, _member_able
-from osrlib.crawl._town import _purse_payable_gp, _temple_funds_gp
+from osrlib.crawl._town import _paying_members, _purse_payable_gp, _temple_funds_gp
 from osrlib.crawl.commands import OfferRetainer, SeekRetainers, SetHiringIllWill, SetReputation
 from osrlib.crawl.events import (
     ApplicantFound,
@@ -126,14 +126,15 @@ def _seek_rejections(session) -> list[Rejection]:
 
 
 def _fee_payers(session, fee_gp: int) -> list[tuple[Character, int]]:
-    """Plan which purses pay a search fee: each member's whole gold pieces in marching order, until it's paid.
+    """Plan which purses pay a search fee: each paying member's whole gold pieces in marching order, until it's paid.
 
-    It's the plan a temple fee gets, without a patient to charge first: the dead pay too, and a purse keeps any
-    value below a gold piece. Call it only once `_temple_funds_gp` covers the fee.
+    It's the plan a temple fee gets, without a patient to charge first: the dead pay too, a purse keeps any value
+    below a gold piece, and a companion the referee controls pays nothing, because the players don't see their purse
+    (see `_paying_members`). Call it only once `_temple_funds_gp` covers the fee.
     """
     plan: list[tuple[Character, int]] = []
     outstanding = fee_gp
-    for member in session.party.members:
+    for member in _paying_members(session):
         if outstanding <= 0:
             break
         share = min(outstanding, _purse_payable_gp(member))

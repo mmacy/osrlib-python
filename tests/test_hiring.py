@@ -40,9 +40,11 @@ from osrlib.crawl.commands import (
     CONSEQUENCE_COMMAND_CLASSES,
     AdvanceTime,
     GrantCoins,
+    GrantControl,
     MakePlayerCharacter,
     OfferRetainer,
     RemoveMember,
+    ReorderParty,
     Rest,
     SeekRetainers,
     SessionMode,
@@ -64,7 +66,7 @@ from osrlib.crawl.events import (
     player_copy,
 )
 from osrlib.crawl.hiring import Applicant, HiringState, _lower_reputation
-from osrlib.crawl.party import CompanionRecord, MemberKind, Party
+from osrlib.crawl.party import CompanionRecord, MemberKind, Party, _put_companion
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.views import ApplicantView, build_player_view, build_referee_view
 from osrlib.data import load_equipment, load_monsters
@@ -658,6 +660,34 @@ class TestTheSearchFee:
         assert build_player_view(session).town_seek_retainers_rejections == ()
         assert seek(session).payers == (MAGE,)
         assert session.member(MAGE).inventory.purse.value_cp == 0
+
+    def test_a_companion_the_referee_controls_pays_no_part_of_the_fee(self):
+        # Issue 865: the plan walked every member, so the players' event named a purse they can't see.
+        session = session_of(town_with(search_fee_gp=5))
+        _put_companion(session.party, CompanionRecord(member_id=THIEF))
+        session.execute(GrantCoins(character_id=LEAD, coins=Coins(gp=50)))
+        session.execute(GrantCoins(character_id=THIEF, coins=Coins(gp=10)))
+        assert session.execute(ReorderParty(order=(THIEF, LEAD, CLERIC, MAGE))).accepted
+        found = seek(session)
+        assert (found.fee_gp, found.payers, found.payments_gp) == (5, (LEAD,), (5,))
+        assert session.member(THIEF).inventory.purse.value_cp == 1_000
+        assert session.member(LEAD).inventory.purse.value_cp == 4_500
+
+    def test_the_check_and_the_view_count_only_the_purses_the_players_see(self):
+        session = session_of(town_with(search_fee_gp=5))
+        _put_companion(session.party, CompanionRecord(member_id=THIEF))
+        session.execute(GrantCoins(character_id=THIEF, coins=Coins(gp=100)))
+        view = build_player_view(session)
+        assert view.town_healing_funds_gp == 0
+        assert [refusal.code for refusal in view.town_seek_retainers_rejections] == [
+            "items.purchase.insufficient_funds"
+        ]
+        assert_refused(session, SeekRetainers(), "items.purchase.insufficient_funds", cost_gp=5)
+        assert session.member(THIEF).inventory.purse.value_cp == 10_000
+        # Once a player controls the companion, their purse pays as any member's does.
+        assert session.execute(GrantControl(member_id=THIEF, character_id=LEAD)).accepted
+        assert build_player_view(session).town_seek_retainers_rejections == ()
+        assert seek(session).payers == (THIEF,)
 
     def test_a_town_with_no_fee_charges_nothing(self):
         session = session_of()
