@@ -127,9 +127,10 @@ class MemberLeaveReason(_StrEnum):
     DESERTED = "deserted"
     """A retainer who failed a loyalty check in great danger fled, with what they carried."""
     QUIT = "quit"
-    """A retainer left an employer's service of their own accord."""
+    """A retainer left an employer's service of their own accord: one who failed the loyalty check that
+    [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] rolls after an adventure."""
     DISMISSED = "dismissed"
-    """An employer sent a retainer away."""
+    """An employer sent a retainer away, with [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer]."""
     LEFT = "left"
     """A companion parted from the party, as the adventure or the referee had them do with a
     [`LeaveParty`][osrlib.crawl.commands.LeaveParty], such as a guide who goes no further than the bridge."""
@@ -156,6 +157,10 @@ class LoyaltyCheckCause(_StrEnum):
     RULING = "ruling"
     """A referee's [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty], or one an adventure's trigger issued,
     called for the check."""
+    AFTER_ADVENTURE = "after_adventure"
+    """The check after an adventure, which [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] rolls while
+    [`Ruleset.retainer_adventure_checks`][osrlib.core.ruleset.Ruleset.retainer_adventure_checks] is on. A retainer
+    who fails it quits, and never deserts, so this value is never on a `ControlChangedEvent`."""
 
 
 def _own_controller(data: Any, id_field: str) -> Any:
@@ -190,21 +195,27 @@ class RetainerRecord(_Model):
     A record is frozen. The session replaces a member's record to change it, so every change is checked against the
     party's rules for records, which [`Party.retainers`][osrlib.crawl.party.Party.retainers] lists.
 
-    The session acts on four of the fields. It gives the retainer `xp_share_pct` of every experience award, and it
-    reports `controller_id` in the views. It rolls loyalty checks against `loyalty`: its own when the retainer is in
-    great danger, while [`Ruleset.retainer_peril_checks`][osrlib.core.ruleset.Ruleset.retainer_peril_checks] is on,
-    and one for each [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty]. A retainer who fails one deserts: the
-    session sets `deserting` and clears `controller_id`. While `deserting` is set, the session accepts only a
-    retreat for the retainer in a battle, and the retainer leaves the party once no encounter is open, as the field
-    describes.
+    The session acts on these fields:
 
-    It also keeps `treasure_baseline_cp` for itself during an adventure, to work out the experience award when a
-    retainer deserts.
+    - It gives the retainer `xp_share_pct` of every experience award, and it reports `controller_id` in the views.
+    - At each day boundary it takes the retainer's `wage_cp_per_day` from the party's purses, and adds what the
+      purses can't pay to `owed_cp`.
+    - When the party travels back to town, it works out the retainer's `treasure_share_pct` share of the treasure
+      the adventure brought home, adds it to `owed_cp`, records it in `adventure_share_cp`, and sets `unsettled`.
+    - [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] pays `owed_cp`, clears `unsettled`, and rolls the
+      loyalty check after the adventure against `loyalty`, which it may raise or lower by 1 first. A retainer who
+      fails it quits. [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer] pays `owed_cp` and lets the
+      retainer go.
+    - It rolls loyalty checks in great danger, while
+      [`Ruleset.retainer_peril_checks`][osrlib.core.ruleset.Ruleset.retainer_peril_checks] is on, and one for each
+      [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty]. A retainer who fails one deserts: the session sets
+      `deserting` and clears `controller_id`. While `deserting` is set, the session accepts only a retreat for the
+      retainer in a battle, and the retainer leaves the party once no encounter is open, as the field describes.
+    - It keeps `treasure_baseline_cp` for itself during an adventure, to work out the experience award when a
+      retainer deserts.
 
-    The session stores the other three fields and doesn't act on them, except that a deserter who leaves with
-    `owed_cp` above 0 costs their employer 1 reputation: it charges no wage, divides no treasure, and adds nothing
-    to `owed_cp`. `OfferRetainer` sets them when it hires, and afterwards they change only when a referee's
-    `SetRetainer` changes them, so a game that uses them applies them itself.
+    A retainer who leaves with `owed_cp` above 0, by deserting, quitting, or being dismissed, costs their employer
+    1 reputation. A referee's `SetRetainer` changes the terms, the loyalty score, what is owed, and `deserting`.
 
     The referee sees the whole record, in [`RefereeView.party`][osrlib.crawl.views.RefereeView.party]. The players
     see [`MemberView.retainer`][osrlib.crawl.views.MemberView.retainer], which has everything here except `loyalty`
@@ -246,8 +257,9 @@ class RetainerRecord(_Model):
     """The retainer's loyalty score, from 2 to 12. The SRD says "Loyalty is determined by the hiring character’s
     CHA", and has a loyalty check roll 2d6 against the score. The session rolls each check with
     [`check_loyalty`][osrlib.core.retainers.check_loyalty], which passes on a roll at or under the score plus the
-    check's modifier. The session never changes the score. It's for the referee alone: no player view and no
-    player-visible event contains it."""
+    check's modifier. The session changes the score only at
+    [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers], by 1 either way. It's for the referee alone: no
+    player view and no player-visible event contains it."""
     wage_cp_per_day: int = Field(ge=0)
     """The retainer's daily fee, in copper pieces, 0 or more. The SRD's example of a standard rate is "a fee of 1gp
     per day", which is 100."""
@@ -260,8 +272,15 @@ class RetainerRecord(_Model):
     [`Ruleset.retainer_xp_pct`][osrlib.core.ruleset.Ruleset.retainer_xp_pct] unless the command that writes it says
     otherwise. [`Party.xp_share_pct`][osrlib.crawl.party.Party.xp_share_pct] reads it for every award."""
     owed_cp: int = Field(default=0, ge=0)
-    """Pay that has come due and hasn't been paid, in copper pieces. 0 when the retainer is paid up. The referee
-    sets it with [`SetRetainer`][osrlib.crawl.commands.SetRetainer]."""
+    """Pay that has come due and hasn't been paid, in copper pieces. 0 when the retainer is paid up.
+
+    Two things add to it: the part of a day's wage the party's purses couldn't pay at a day boundary, and the
+    retainer's share of the treasure when the party travels back to town.
+    [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] and
+    [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer] pay it from the party's purses, as far as the coin
+    goes. A retainer still owed pay when the loyalty check after an adventure comes loses 1 loyalty first, and an
+    employer whose retainer leaves still owed pay gets a worse reputation. The referee sets it with
+    [`SetRetainer`][osrlib.crawl.commands.SetRetainer]."""
     deserting: bool = False
     """Whether the retainer is deserting, as the SRD says a retainer who fails a loyalty check in peril "will likely
     flee". The session sets it when the retainer fails a loyalty check, and a referee sets and clears it with
@@ -297,10 +316,28 @@ class RetainerRecord(_Model):
 
     The session reads it when the retainer deserts: the snapshot drops by this amount, or by what the deserter
     carries then if that's less, and never below zero, so the coins a retainer brought on the adventure don't count
-    against the party's award, and the treasure a deserter found and took earns nothing. Coins aren't marked, so
-    coin that changes hands in the dungeon can shift that split, as the adaptations register states. A save
-    written before the field existed loads with `None`, and the session then sets it at the end of the next
-    command."""
+    against the party's award, and the treasure a deserter found and took earns nothing. A snapshot that wages
+    paid out of found treasure have taken below zero stays where it is. Coins aren't marked, so coin that changes
+    hands in the dungeon can shift that split, as the adaptations register states. A wage paid from the retainer's
+    purse lowers it by the same amount. A save written before the field existed loads with `None`, and the
+    session then sets it at the end of the next command."""
+    unsettled: bool = False
+    """Whether the retainer came back from an adventure and the party hasn't settled with them yet.
+
+    The session sets it for each living retainer who isn't deserting when the party travels back to town with
+    [`TravelToTown`][osrlib.crawl.commands.TravelToTown], and
+    [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] clears it once it has paid what it can and rolled
+    the retainer's loyalty check for the adventure. While a living retainer has it set, the session refuses
+    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] with `town.retainers.unsettled`. A record from a save
+    written before osrlib had the field loads with it `False`."""
+    adventure_share_cp: int = Field(default=0, ge=0)
+    """The retainer's share of the treasure from the last adventure, in copper pieces: what the session added to
+    `owed_cp` when the party last travelled back to town with the retainer. 0 after an adventure that brought home
+    no treasure, and for a retainer who hasn't been on one.
+
+    A bonus in [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] of at least this much, and of more than
+    nothing, raises the retainer's loyalty by 1 before the check, as the OSE SRD's "granting generous treasure
+    rewards may increase loyalty" allows."""
 
 
 class CompanionRecord(_Model):

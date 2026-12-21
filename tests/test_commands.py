@@ -235,6 +235,9 @@ def sample_command(command_class):
         "LeaveParty": dict(character_ref="guide"),
         "TakeControl": dict(character_id="pc-1", member_id="character-0004"),
         "HoldUntilEncounterEnds": dict(command=LeaveParty(character_ref="guide", source="trigger:the-bridge")),
+        "SettleRetainers": dict(bonuses=(dict(member_id="character-0004", bonus_cp=500),)),
+        "DismissRetainer": dict(member_id="character-0004"),
+        "PromoteRetainer": dict(member_id="character-0004"),
     }
     return command_class(**samples[command_class.__name__])
 

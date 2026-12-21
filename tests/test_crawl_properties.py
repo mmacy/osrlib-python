@@ -43,6 +43,7 @@ from osrlib.crawl.commands import (
     LightSource,
     MoveCombatant,
     MoveParty,
+    RetainerBonus,
     SessionMode,
     SetBattlefield,
     SetDoorState,
@@ -284,6 +285,19 @@ def command_strategy(*, include_pending: bool = False):
                 st.builds(LeaveParty, character_ref=ref, source=stamp),
             )
             samples.append(st.builds(command_class, command=held))
+            continue
+        if name in ("DismissRetainer", "PromoteRetainer"):
+            samples.append(st.builds(command_class, member_id=st.sampled_from(CHARACTER_IDS)))
+            continue
+        if name == "SettleRetainers":
+            # The bonuses reach a retainer, a player character, an id no party holds, and the same retainer twice,
+            # and run from a copper piece to more than a party carries, so the fuzz reaches every refusal.
+            bonus = st.builds(
+                RetainerBonus,
+                member_id=st.sampled_from(CHARACTER_IDS),
+                bonus_cp=st.sampled_from([1, 100, 5_000, 10_000_000]),
+            )
+            samples.append(st.builds(command_class, bonuses=st.lists(bonus, max_size=3).map(tuple)))
             continue
         if name == "SetRetainer":
             samples.append(
@@ -905,6 +919,11 @@ PLAYER_VIEW_KEYS = {
     "town_seek_retainers_rejections",
     "town_retainer_search_fee_gp",
     "town_hiring_ill_will",
+    "town_settle_rejections",
+    "town_settle_funds_cp",
+    "town_dismiss_rejections",
+    "promote_rejections",
+    "town_enter_dungeon_rejections",
     "party",
     "companions",
     "location",

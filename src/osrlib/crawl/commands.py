@@ -91,6 +91,7 @@ The commands, grouped by what the party is doing:
   [`UseFeature`][osrlib.crawl.commands.UseFeature].
 - Party, gear, and light (`town` and `exploring`):
   [`ReorderParty`][osrlib.crawl.commands.ReorderParty],
+  [`PromoteRetainer`][osrlib.crawl.commands.PromoteRetainer],
   [`GiveItems`][osrlib.crawl.commands.GiveItems],
   [`EquipItem`][osrlib.crawl.commands.EquipItem],
   [`UnequipItem`][osrlib.crawl.commands.UnequipItem],
@@ -108,8 +109,10 @@ The commands, grouped by what the party is doing:
   [`SellTreasure`][osrlib.crawl.commands.SellTreasure],
   [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing],
   [`ExchangeCoins`][osrlib.crawl.commands.ExchangeCoins],
-  [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers], and
-  [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer].
+  [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers],
+  [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer],
+  [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers], and
+  [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer].
 - Meeting monsters (`encounter`): [`Parley`][osrlib.crawl.commands.Parley],
   [`Evade`][osrlib.crawl.commands.Evade], [`Wait`][osrlib.crawl.commands.Wait],
   [`TurnUndead`][osrlib.crawl.commands.TurnUndead],
@@ -279,6 +282,7 @@ __all__ = [
     "ConsequenceCommand",
     "DamageMember",
     "DeclareTacticalRound",
+    "DismissRetainer",
     "DropItems",
     "EndEncounter",
     "EndTacticalTurn",
@@ -315,6 +319,7 @@ __all__ = [
     "PickLock",
     "PlaceParty",
     "PrepareSpells",
+    "PromoteRetainer",
     "PurchaseEquipment",
     "PurchaseHealing",
     "ReadyItem",
@@ -327,12 +332,14 @@ __all__ = [
     "ReorderParty",
     "ResolveBattleRound",
     "Rest",
+    "RetainerBonus",
     "RevealObjective",
     "RevokeControl",
     "RollDice",
     "Search",
     "SeekRetainers",
     "SessionMode",
+    "SettleRetainers",
     "SetBattlefield",
     "SetCarryingTreasure",
     "SetDoorState",
@@ -729,7 +736,8 @@ class MoveParty(Command):
         [`EffectExpiredEvent`][osrlib.core.events.EffectExpiredEvent] with a
         [`LightEvent`][osrlib.crawl.events.LightEvent] for a light burning out,
         [`FatigueEvent`][osrlib.crawl.events.FatigueEvent] when the fatigue penalty starts or ends,
-        [`ProvisionsEvent`][osrlib.crawl.events.ProvisionsEvent] on a day boundary,
+        [`ProvisionsEvent`][osrlib.crawl.events.ProvisionsEvent] and
+        [`WagePaidEvent`][osrlib.crawl.events.WagePaidEvent] on a day boundary,
         and [`WanderingCheckEvent`][osrlib.crawl.events.WanderingCheckEvent] when a
         wandering-monster check is due.
     """
@@ -2307,7 +2315,7 @@ class Rest(Command):
         The events of the time that passes come first: light burning down, a
         [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] for each dawn and dusk, a
         [`TimeElapsedEvent`][osrlib.crawl.events.TimeElapsedEvent] for each mark of the adventure's
-        [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern]s, provisions, and
+        [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern]s, provisions, retainers' wages, and
         wandering-monster checks. Then comes a [`RestedEvent`][osrlib.crawl.events.RestedEvent]
         with code `exploration.rest.rested`. An interrupted rest ends with the encounter's
         opening events and a `RestedEvent` with code `exploration.rest.interrupted`
@@ -2913,8 +2921,15 @@ class EnterDungeon(Command):
           `"no_living_member"`, it is overloaded, a living member who isn't petrified can't move, such
           as one who is paralysed or caught in a *web*, every living member is petrified, or every living member who
           isn't petrified is confused, with the `reason` param `"confused"`.
+        - `town.retainers.unsettled` - a living retainer came back from the last adventure and the party hasn't
+          settled with them. Send [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] first. The rejection
+          names each such retainer, in marching order, as `retainers`.
         - `session.command.unknown_location` - `dungeon_id` matches no dungeon, or
           the dungeon has no level with an entrance.
+
+        The session checks in this order and reports the first that fails.
+        [`PlayerView.town_enter_dungeon_rejections`][osrlib.crawl.views.PlayerView.town_enter_dungeon_rejections]
+        has the first two answers before you send the command.
 
     Events:
         First, the events of the travel time passing:
@@ -2923,7 +2938,8 @@ class EnterDungeon(Command):
         [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] for each dawn and dusk, a
         [`TimeElapsedEvent`][osrlib.crawl.events.TimeElapsedEvent] for each mark of the adventure's
         [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern]s, and
-        [`ProvisionsEvent`][osrlib.crawl.events.ProvisionsEvent] on a day boundary.
+        [`ProvisionsEvent`][osrlib.crawl.events.ProvisionsEvent] on a day boundary, each followed by a
+        [`WagePaidEvent`][osrlib.crawl.events.WagePaidEvent] for each retainer's wage.
         The engine makes no wandering-monster checks during travel, and travel doesn't count toward the party's rest,
         so no [`WanderingCheckEvent`][osrlib.crawl.events.WanderingCheckEvent] or
         [`FatigueEvent`][osrlib.crawl.events.FatigueEvent] appears during travel.
@@ -2962,6 +2978,12 @@ class TravelToTown(Command):
     doors the party opened on the level swing shut behind it. Under the on-return XP
     timing, the session awards the party's XP for the trip when it arrives in town.
 
+    The return ends an adventure for the party's retainers. After the experience award, each living retainer is
+    owed their share of the treasure the party brought home, and is unsettled: the session refuses the next
+    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] until a
+    [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] has paid them and rolled their loyalty. The share
+    is worked out once, under either XP timing, from the gain the return award counts.
+
     Modes:
         `exploring`
 
@@ -2985,7 +3007,9 @@ class TravelToTown(Command):
         [`AdventureXpAwardEvent`][osrlib.crawl.events.AdventureXpAwardEvent] and an
         [`XpAwardedEvent`][osrlib.crawl.events.XpAwardedEvent] for each living member follow,
         with a [`CharacterLeveledUpEvent`][osrlib.crawl.events.CharacterLeveledUpEvent] for
-        each member who gains a level.
+        each member who gains a level. Last, a
+        [`TreasureShareDueEvent`][osrlib.crawl.events.TreasureShareDueEvent] for each living retainer whose share
+        of the treasure is more than nothing.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
@@ -3399,7 +3423,8 @@ class SeekRetainers(Command):
     Events:
         The events of the day that passes, such as a [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] for
         dusk and for dawn, a [`ProvisionsEvent`][osrlib.crawl.events.ProvisionsEvent] for each member's food and
-        water, and the end of each effect that runs out, then an
+        water, a [`WagePaidEvent`][osrlib.crawl.events.WagePaidEvent] for each retainer's wage, and the end of
+        each effect that runs out, then an
         [`ApplicantsFoundEvent`][osrlib.crawl.events.ApplicantsFoundEvent] that lists everyone for hire now, says
         which of them are new, and says which purses paid the fee.
 
@@ -3596,6 +3621,223 @@ class OfferRetainer(Command):
     share. Compare it with the applicant's
     [`treasure_share_pct`][osrlib.crawl.views.ApplicantView.treasure_share_pct]: an offer below it takes 1 from
     the hiring roll, and an offer of 100 to an applicant who asked less adds 1."""
+
+
+class RetainerBonus(_Model):
+    """A bonus the party pays one retainer in a [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers].
+
+    Construct one for each retainer you reward and pass them in
+    [`SettleRetainers.bonuses`][osrlib.crawl.commands.SettleRetainers.bonuses]. A bonus is coin on top of what the
+    retainer is owed, and it leaves the party. A bonus of at least the retainer's share of the treasure from the
+    adventure, [`RetainerView.adventure_share_cp`][osrlib.crawl.views.RetainerView.adventure_share_cp], raises the
+    loyalty of a retainer the settlement checks by 1 before the check.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import RetainerBonus
+
+        reward = RetainerBonus(member_id="character-0005", bonus_cp=25_000)
+        print(reward.member_id, reward.bonus_cp)
+        # character-0005 25000
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    member_id: str
+    """The retainer who gets the bonus, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
+    bonus_cp: int = Field(ge=1, le=100_000_000)
+    """The bonus, in copper pieces, from 1 to 100,000,000. 100 is 1 gp."""
+
+
+class SettleRetainers(Command):
+    """Settle with the party's retainers in town: pay what they're owed, pay any bonuses, and roll their loyalty.
+
+    The party must be in town. When the party travels back to town from an adventure, each living retainer is owed
+    their share of the treasure the adventure brought home, and is unsettled until this command settles with them.
+    The session refuses [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] while a living retainer is unsettled,
+    so send this command between adventures. Sell gems and jewellery with
+    [`SellTreasure`][osrlib.crawl.commands.SellTreasure] first, because the settlement pays in coin. The command
+    takes no game time.
+
+    The command does three things, in this order:
+
+    1. It pays each living retainer what they're owed,
+       [`RetainerView.owed_cp`][osrlib.crawl.views.RetainerView.owed_cp], in marching order: unpaid wages and the
+       share of treasure. Each payment comes from the employer's purse first, then from the other members' purses
+       in marching order, the dead and the retainers included, down to the last copper piece. When the party's coin
+       runs out, the rest stays owed, and the command is still accepted.
+    2. It pays each bonus in `bonuses`, in the same way. A bonus needs coin enough for every payment, so a bonus the
+       party can't pay with what's left once it has paid what it owes is refused.
+    3. It rolls the loyalty check after the adventure for each retainer who is unsettled, in marching order, with
+       [`check_loyalty`][osrlib.core.retainers.check_loyalty] on the `loyalty` stream. The OSE SRD's Retainers page
+       has a retainer check loyalty "After an adventure", and says "If the roll fails, the retainer will not work
+       for the PC again". Before the roll, a retainer who is still owed pay loses 1 loyalty, and one paid a bonus of
+       at least [`adventure_share_cp`][osrlib.crawl.views.RetainerView.adventure_share_cp] gains 1, to at most 12.
+       [`Ruleset.retainer_adventure_checks`][osrlib.core.ruleset.Ruleset.retainer_adventure_checks] set to `False`
+       turns the roll off, and the loyalty changes still apply.
+
+    A retainer who fails the check quits. They leave the party in town with their mundane gear, and the coins,
+    gems, jewellery, and magic items they carry pass to their employer, as does an item the adventure depends on.
+    The employer gets a worse reputation when the retainer leaves still owed pay. Every unsettled retainer is
+    settled afterwards, whether or not the check ran.
+
+    The players see the payments and who quit, and never the roll, the loyalty score, or a change to it. To learn
+    before you send the command whether it would be refused, read
+    [`PlayerView.town_settle_rejections`][osrlib.crawl.views.PlayerView.town_settle_rejections]. A refused
+    command rolls nothing and changes nothing.
+
+    Modes:
+        `town`
+
+    Rejections:
+        - `session.command.wrong_mode` - the party is not in town.
+        - `town.retainers.nothing_to_settle` - no retainer is unsettled, no living retainer is owed anything, and
+          `bonuses` is empty.
+        - `session.command.unknown_member` - a bonus names an id that matches no party member.
+        - `town.retainers.not_retainer` - a bonus names a member who isn't a retainer. The rejection has the
+          member's `kind`.
+        - `town.retainers.retainer_dead` - a bonus names a dead retainer, who takes no pay.
+        - `town.retainers.duplicate_bonus` - two bonuses name the same retainer.
+        - `town.retainers.bonus_unaffordable` - the party's coin can't pay every bonus once it has paid what the
+          living retainers are owed. The rejection has the total to pay as `cost_cp` and the coin as `funds_cp`.
+
+        The session checks in this order and reports the first that fails, taking the bonuses in the order given.
+
+    Events:
+        A [`RetainerPaidEvent`][osrlib.crawl.events.RetainerPaidEvent] for each living retainer who was owed
+        anything or got a bonus, in marching order. Then, for each unsettled retainer, the referee-visible
+        [`LoyaltyChangedEvent`][osrlib.crawl.events.LoyaltyChangedEvent] of a change to their loyalty and the
+        referee-visible [`LoyaltyCheckedEvent`][osrlib.core.events.LoyaltyCheckedEvent] of the check. For a
+        retainer who fails, a [`ReputationChangedEvent`][osrlib.crawl.events.ReputationChangedEvent] when the
+        employer's reputation falls, an [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] for what passes
+        to the employer, and a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with the reason
+        `quit`. Last, a [`RetainersSettledEvent`][osrlib.crawl.events.RetainersSettledEvent] that names the
+        retainers who were settled and stay.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import RetainerBonus, SettleRetainers
+
+        settle = SettleRetainers(bonuses=(RetainerBonus(member_id="character-0005", bonus_cp=25_000),))
+        print(settle.command_type, [bonus.member_id for bonus in settle.bonuses])
+        # settle_retainers ['character-0005']
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN})
+
+    command_type: Literal["settle_retainers"] = "settle_retainers"
+    bonuses: tuple[RetainerBonus, ...] = Field(default=(), max_length=100)
+    """The bonuses to pay, at most one for each retainer, as [`RetainerBonus`][osrlib.crawl.commands.RetainerBonus]
+    values. Empty by default, which pays what is owed and nothing more."""
+
+
+class DismissRetainer(Command):
+    """Let a retainer go in town: pay what they're owed and take them out of the party.
+
+    The party must be in town. The session pays the retainer what they're owed,
+    [`RetainerView.owed_cp`][osrlib.crawl.views.RetainerView.owed_cp], from the employer's purse first and then
+    from the other members' purses in marching order, the dead and the retainer included, down to the last copper
+    piece. The retainer then leaves with their mundane gear, and the coins, gems, jewellery, and magic items they
+    carry pass to their employer, as does an item the adventure depends on. The command takes no game time and
+    draws nothing.
+
+    The command is accepted when the party's coin can't pay all that is owed. The retainer leaves unpaid, and the
+    employer's reputation falls by 1, to -2 at worst, which makes their later hiring rolls harder. Compare
+    `owed_cp` with the party's coin before you send it.
+
+    A dismissed retainer isn't checked for loyalty, and a retainer who is unsettled can be dismissed. To learn
+    before you send the command whether it would be refused, read
+    [`PlayerView.town_dismiss_rejections`][osrlib.crawl.views.PlayerView.town_dismiss_rejections]. A refused
+    command changes nothing.
+
+    Modes:
+        `town`
+
+    Rejections:
+        - `session.command.wrong_mode` - the party is not in town.
+        - `session.command.unknown_member` - `member_id` matches no party member.
+        - `town.retainers.not_retainer` - the member isn't a retainer. The rejection has the member's `kind`.
+        - `town.retainers.retainer_dead` - the retainer is dead. A dead retainer stays a member, as any dead member
+          does.
+        - `party.remove.last_standing` - nobody else in the party is neither dead nor turned to stone.
+
+        The session checks in this order and reports the first that fails.
+
+    Events:
+        A [`RetainerPaidEvent`][osrlib.crawl.events.RetainerPaidEvent] when the retainer was owed anything, a
+        [`ReputationChangedEvent`][osrlib.crawl.events.ReputationChangedEvent] when the employer's reputation
+        falls, an [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] for what passes to the employer, and a
+        [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with the reason `dismissed`.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import DismissRetainer
+
+        dismissal = DismissRetainer(member_id="character-0005")
+        print(dismissal.command_type, dismissal.member_id)
+        # dismiss_retainer character-0005
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN})
+
+    command_type: Literal["dismiss_retainer"] = "dismiss_retainer"
+    member_id: str
+    """The retainer to dismiss, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
+
+
+class PromoteRetainer(Command):
+    """Make the retainer of a dead employer a player character, so a player can take them over.
+
+    Use it when a player's character has died and the player wants to play one of that character's retainers. The
+    session deletes the retainer's record, and from then on the member is a player character: their player gives
+    their orders, and they take a full share of treasure and of every experience award. They keep their place in
+    the marching order, their sheet, and everything they carry.
+
+    What the retainer was owed goes with the record, and the session pays nothing and changes no reputation for it:
+    everything a player character carries is the party's, so there's nobody left to pay. A promoted retainer who was
+    unsettled after an adventure makes no loyalty check.
+
+    The employer must be dead. A referee who wants a player to take over any retainer or companion uses
+    [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter] instead. The command is legal in town and
+    while exploring, between fights. It draws nothing and takes no time. To learn before you send it whether it
+    would be refused, read [`PlayerView.promote_rejections`][osrlib.crawl.views.PlayerView.promote_rejections].
+
+    Modes:
+        `town`, `exploring`
+
+    Rejections:
+        - `session.command.wrong_mode` - the party isn't in town or exploring.
+        - `session.command.unknown_member` - `member_id` matches no party member.
+        - `party.promote.not_retainer` - the member isn't a retainer. The rejection has the member's `kind`.
+        - `party.promote.employer_living` - the retainer's employer isn't dead. The rejection has the employer's id
+          as `employer`.
+        - `party.promote.deserting` - the retainer is deserting, and has left the players' control.
+
+        The session checks in this order and reports the first that fails.
+
+    Events:
+        A [`MemberKindChangedEvent`][osrlib.crawl.events.MemberKindChangedEvent] from `retainer` to
+        `player_character`, then a [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] that gives the
+        member's orders to the member's player.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import PromoteRetainer
+
+        takeover = PromoteRetainer(member_id="character-0005")
+        print(takeover.command_type, takeover.member_id)
+        # promote_retainer character-0005
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+
+    command_type: Literal["promote_retainer"] = "promote_retainer"
+    member_id: str
+    """The retainer who becomes a player character, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
 
 
 class Parley(Command):
@@ -7189,10 +7431,11 @@ class SetReputation(Command):
     [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] the character makes: 0, -1, or -2. The OSE SRD's
     Retainers page says "A penalty of -1 or -2 may be applied, if the hiring PC has a bad reputation", and leaves
     what earns one to the referee. osrlib's rule is 1 for each retainer who leaves the character with pay still
-    owed, to -2 at worst. The session applies that rule when a retainer deserts with
-    [`RetainerRecord.owed_cp`][osrlib.crawl.party.RetainerRecord.owed_cp] above 0. Use this command for every other
-    ruling: to give a bad name to a character who left a retainer to die, or to clear one that the character has
-    made amends for.
+    owed, to -2 at worst. The session applies that rule itself when a retainer leaves with
+    [`RetainerRecord.owed_cp`][osrlib.crawl.party.RetainerRecord.owed_cp] above 0: one who deserts, quits after
+    [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers], or is let go with a
+    [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer]. Use this command for every other ruling: to give a
+    bad name to a character who left a retainer to die, or to clear one that the character has made amends for.
 
     The players see the reputation as
     [`MemberView.reputation`][osrlib.crawl.views.MemberView.reputation]. The command draws nothing and takes no
@@ -8444,7 +8687,8 @@ class AdvanceTime(Command):
         [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] for each dawn and dusk, a
         [`TimeElapsedEvent`][osrlib.crawl.events.TimeElapsedEvent] for each mark of the adventure's
         [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern]s, and
-        [`ProvisionsEvent`][osrlib.crawl.events.ProvisionsEvent]s. Then a
+        [`ProvisionsEvent`][osrlib.crawl.events.ProvisionsEvent]s, each day's followed by a
+        [`WagePaidEvent`][osrlib.crawl.events.WagePaidEvent] for each retainer's wage. Then a
         [`TimeAdvancedEvent`][osrlib.crawl.events.TimeAdvancedEvent] with the span and the clock's new
         total.
 
@@ -9144,6 +9388,9 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     LeaveParty,
     TakeControl,
     HoldUntilEncounterEnds,
+    SettleRetainers,
+    DismissRetainer,
+    PromoteRetainer,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.

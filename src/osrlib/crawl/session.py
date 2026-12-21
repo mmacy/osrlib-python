@@ -157,6 +157,7 @@ from osrlib.crawl import (
     _hidden,
     _party_location,
     _party_members,
+    _pay,
     _peril,
     _search,
     _treasure,
@@ -1471,6 +1472,7 @@ class GameSession:
                 **_REFEREE_HANDLERS,
                 **_hiring._HANDLERS,
                 **_companions._HANDLERS,
+                **_pay._HANDLERS,
                 **exploration._HANDLERS,
                 **encounter._HANDLERS,
                 **battle._HANDLERS,
@@ -2308,8 +2310,8 @@ class GameSession:
         this method, and the command log records the command.
 
         As time passes, effects tick and expire, a light burning out leaves the party in the dark,
-        and each new day uses up food and water. The ledger reports an expiring effect as an event
-        only the referee sees, so for an expiring light the session adds a
+        and each new day uses up food and water and pays each retainer's wage. The ledger reports an
+        expiring effect as an event only the referee sees, so for an expiring light the session adds a
         [`LightEvent`][osrlib.crawl.events.LightEvent], which the players see and whose `source` is
         the light that went out.
 
@@ -2329,7 +2331,8 @@ class GameSession:
                 sky, a referee [`TimeElapsedEvent`][osrlib.crawl.events.TimeElapsedEvent] for each mark of the
                 adventure's [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern]s the advance passes,
                 among the dawns and dusks in the order of their rounds, and then the food and water events for each
-                new day.
+                new day, each day's followed by a [`WagePaidEvent`][osrlib.crawl.events.WagePaidEvent] for each
+                retainer who earns a wage.
 
         Raises:
             ValueError: If `n` is negative. The clock never runs backwards.
@@ -2379,6 +2382,7 @@ class GameSession:
 
             self._provisions_day += 1
             out.extend(exploration.consume_provisions(self))
+            out.extend(_pay._pay_wages(self))
         return out
 
     def _dawn_and_dusk(self, start: int, end: int, *, sky: bool) -> list[tuple[int, list[Event]]]:
@@ -3694,9 +3698,11 @@ def _remove_one_member(
             if reason is MemberLeaveReason.DESERTED:
                 # What the deserter had when the snapshot was taken was never treasure the party found, so it
                 # comes off the baseline and changes no award. The rest is treasure the party lost, like treasure
-                # it dropped. The baseline never goes below zero, whatever coin changed hands in the dungeon.
+                # it dropped. The baseline never goes below zero, whatever coin changed hands in the dungeon, and a
+                # snapshot that wages paid out of found treasure have taken below zero isn't raised.
                 leaving_cp = min(leaving_cp, treasure_baseline_cp or 0)
-                session.treasure_snapshot_cp = max(0, session.treasure_snapshot_cp - leaving_cp)
+                snapshot = session.treasure_snapshot_cp
+                session.treasure_snapshot_cp = max(min(0, snapshot), snapshot - leaving_cp)
             else:
                 # The coins and valuables leave the party's total, so the baseline the return award
                 # measures against drops by the same amount, and the award doesn't change.

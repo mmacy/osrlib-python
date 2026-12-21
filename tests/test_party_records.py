@@ -68,6 +68,7 @@ def party_with(retainers=(), companions=()) -> Party:
 
 class TestTheRecords:
     def test_a_retainer_record_has_exactly_the_plan_s_fields(self):
+        # The plan's fields, then the two the pay PR adds for the settlement after an adventure.
         assert list(RetainerRecord.model_fields) == [
             "member_id",
             "employer_id",
@@ -80,6 +81,8 @@ class TestTheRecords:
             "deserting",
             # The session's own bookkeeping for a deserter's treasure, which no command sets.
             "treasure_baseline_cp",
+            "unsettled",
+            "adventure_share_cp",
         ]
 
     def test_a_companion_record_has_exactly_the_plan_s_fields(self):

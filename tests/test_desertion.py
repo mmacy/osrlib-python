@@ -53,6 +53,7 @@ from osrlib.crawl.commands import (
     SessionMode,
     SetMemberCondition,
     SetRetainer,
+    SettleRetainers,
     TacticalAction,
     TacticalDeclaration,
     TakeTacticalAction,
@@ -826,10 +827,13 @@ class TestTheTreasureBaseline:
     def test_coming_home_clears_it_and_the_next_delve_starts_again(self):
         session = delving(brought_gp=25)
         gold(session, MAGE, 300)
+        # No share and a loyalty no check fails, so the settlement before the next delve moves no coin.
+        assert session.execute(SetRetainer(member_id=MAGE, loyalty=12, treasure_share_pct=0)).accepted
 
         come_home(session)
 
         assert session.treasure_snapshot_cp is None and self.baseline(session) is None
+        assert session.execute(SettleRetainers()).accepted
         enter(session)
         assert self.baseline(session) == 32_500
 

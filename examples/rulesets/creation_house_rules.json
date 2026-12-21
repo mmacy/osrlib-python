@@ -21,5 +21,6 @@
   "readying_takes_action": true,
   "retainer_xp_pct": 50,
   "retainer_peril_checks": true,
-  "companion_control": "referee"
+  "companion_control": "referee",
+  "retainer_adventure_checks": true
 }

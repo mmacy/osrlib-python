@@ -1089,6 +1089,19 @@ _allow(
     "ReputationChangedEvent.character_id",
 )
 _allow(
+    "a party member's id, never authored: the retainer paid or settled with, their employer, and the members whose"
+    " purses paid",
+    "WagePaidEvent.character_id",
+    "WagePaidEvent.employer_id",
+    "WagePaidEvent.payers",
+    "TreasureShareDueEvent.character_id",
+    "TreasureShareDueEvent.employer_id",
+    "RetainerPaidEvent.character_id",
+    "RetainerPaidEvent.employer_id",
+    "RetainerPaidEvent.payers",
+    "RetainersSettledEvent.character_ids",
+)
+_allow(
     "the class of a person for hire, which the player view's list of applicants shows",
     "ApplicantsFoundEvent.applicants.class_id",
 )
