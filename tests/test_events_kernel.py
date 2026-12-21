@@ -263,6 +263,7 @@ def sample_event(event_class, code):
         "BattleStartedEvent": dict(),
         "BattleRoundEvent": dict(round=2),
         "SpellDeclaredEvent": dict(caster_id="pc-1", spell_id="sleep"),
+        "DeclarationDroppedEvent": dict(character_id="pc-1", cause="afraid", spell_id="sleep"),
         "GroupMovedEvent": dict(group_id="group-1", distance_feet=30),
         "MemberMovedEvent": dict(
             character_id="pc-1", move="close", advance_feet=25, group_id="group-1", distance_feet=5

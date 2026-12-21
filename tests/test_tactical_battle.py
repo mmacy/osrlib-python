@@ -1693,7 +1693,8 @@ class TestEveryDeclarationRejectionNamesTheMember:
             "magic.cast.caster_incapacitated": (CLERIC, [{"spell_id": "bless"}]),
             "combat.attack.attacker_incapacitated": (CLERIC, [{"weapon_id": "torch"}]),
             "tactical.actor.cannot_act": (CLERIC, [{"gaze_defense": "avert_eyes"}]),
-            # The test makes the magic-user a deserting retainer for this case alone.
+            # The test frightens the magic-user, or makes them a deserting retainer, for these two cases alone.
+            "battle.declaration.member_afraid": (MAGE, [spell]),
             "battle.declaration.member_deserting": (MAGE, [spell]),
             "battle.declaration.weapon_not_wielded": (MAGE, [{"weapon_id": "sword"}]),
             "battle.declaration.no_mirror": (MAGE, [{"gaze_defense": "mirror"}]),
@@ -1722,6 +1723,7 @@ class TestEveryDeclarationRejectionNamesTheMember:
             "magic.cast.caster_incapacitated",
             "combat.attack.attacker_incapacitated",
             "tactical.actor.cannot_act",
+            "battle.declaration.member_afraid",
             "battle.declaration.member_deserting",
             "battle.declaration.weapon_not_wielded",
             "battle.declaration.no_mirror",
@@ -1743,6 +1745,8 @@ class TestEveryDeclarationRejectionNamesTheMember:
         afflict(session.member(CLERIC), Condition.ASLEEP)
         afflict(session.member(THIEF), Condition.PARALYSED)
         member_id, fields = self.cases()[code]
+        if code == "battle.declaration.member_afraid":
+            assert session.execute(SetMemberCondition(character_id=member_id, condition="afraid")).accepted
         if code == "battle.declaration.member_deserting":
             ruling = SetRetainer(member_id=member_id, employer_id=FIGHTER, deserting=True)
             assert session.execute(ruling).accepted

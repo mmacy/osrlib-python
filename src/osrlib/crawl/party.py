@@ -291,7 +291,9 @@ class RetainerRecord(_Model):
 
     - In a battle, the only declaration it accepts from the retainer is a retreat, or a hold when the retainer
       can't move, and it refuses anything else with `battle.declaration.member_deserting`. On the grid of a
-      tactical battle the retainer may move and takes no action.
+      tactical battle the retainer may move and takes no action, and a spell or a scroll read they declared before
+      they began to desert is dropped, with a
+      [`DeclarationDroppedEvent`][osrlib.crawl.events.DeclarationDroppedEvent], so they can run.
     - In an encounter outside a battle, it refuses every command the retainer would carry out with
       `session.command.member_deserting`.
     - At the end of the first command that leaves the session in `town` or `exploring`, where no encounter is

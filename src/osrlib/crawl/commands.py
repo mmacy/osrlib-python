@@ -5587,12 +5587,14 @@ class TacticalDeclaration(_Model):
     non-invisible able enemy, where moving requires a declared disengagement `move`). Frozen (`extra="ignore"`).
 
     Declaring `spell_id` (memorized spell) or `item_id` (magic scroll) locks out movement and non-cast actions for the
-    round, though the member can end their turn without casting to retain a memorized spell. Targets and `aim` are
-    supplied later on [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction] after combatants move. Memorized
-    spell declarations emit [`SpellDeclaredEvent`][osrlib.crawl.events.SpellDeclaredEvent], and taking a hit or failing
-    a saving throw before casting disrupts the spell, as the OSE SRD's Combat page states: "If a spell caster loses
-    initiative and is successfully attacked or fails a saving throw before their turn, the spell being cast is
-    disrupted and fails."
+    round, though the member can end their turn without casting to retain a memorized spell. A member who becomes
+    afraid or starts deserting before their turn drops the cast, keeping the spell memorized, and moves as a member
+    who declared nothing (see [`DeclarationDroppedEvent`][osrlib.crawl.events.DeclarationDroppedEvent]). Targets
+    and `aim` are supplied later on [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction] after
+    combatants move. Memorized spell declarations emit
+    [`SpellDeclaredEvent`][osrlib.crawl.events.SpellDeclaredEvent], and taking a hit or failing a saving throw before
+    casting disrupts the spell, as the OSE SRD's Combat page states: "If a spell caster loses initiative and is
+    successfully attacked or fails a saving throw before their turn, the spell being cast is disrupted and fails."
 
     Examples:
         ```python
@@ -5676,8 +5678,11 @@ class DeclareTacticalRound(Command):
         - `magic.cast.caster_incapacitated` - spell or scroll declared for an incapacitated member (`condition` param).
         - `combat.attack.attacker_incapacitated` - `weapon_id` declared for an incapacitated member (`condition` param).
         - `tactical.actor.cannot_act` - `gaze_defense` declared for an incapacitated member.
-        - `battle.declaration.member_deserting` - a spell, a scroll, a weapon, or a `fighting_withdrawal` declared
-          for a retainer who is deserting. A deserter flees, so the only `move` they declare is a `retreat`.
+        - `battle.declaration.member_afraid` - a spell, a scroll, a weapon, or a `fighting_withdrawal` declared for
+          a member who is afraid, or a `retreat` for one who is afraid and can't move. A frightened member flees, so
+          the only `move` they declare is a `retreat`.
+        - `battle.declaration.member_deserting` - the same declarations for a retainer who is deserting and isn't
+          afraid. A deserter flees as a frightened member does.
         - `battle.declaration.weapon_not_wielded` - `weapon_id` is not wielded by the member (`item` param).
         - `battle.declaration.no_mirror` - `gaze_defense="mirror"` declared without a carried mirror.
         - `tactical.declaration.not_in_melee` - `move` declared when no non-invisible able enemy is adjacent.

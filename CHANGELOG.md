@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- In a tactical battle, [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] refuses a frightened member's spell, scroll, weapon, or fighting withdrawal with `battle.declaration.member_afraid`, as an abstract battle does. A member who becomes afraid or starts deserting after declaring a spell now drops it, with a [`DeclarationDroppedEvent`][osrlib.crawl.events.DeclarationDroppedEvent], and can run on their turn instead of being stuck, and the spell stays memorized ([#870](https://github.com/mmacy/osrlib-python/pull/870)).
+
 ## [2.34.0] - 2026-12-20
 
 ### Added
