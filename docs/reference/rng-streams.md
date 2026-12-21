@@ -15,7 +15,7 @@ The table below lists every key, the constant for it, and what it governs.
 | `"combat"` | [`COMBAT_STREAM`][osrlib.core.combat.COMBAT_STREAM] | Battle resolution: attack rolls, damage rolls, saving throws, morale checks, initiative, reaction rolls, and a thief's hide in shadows and move silently rolls in a battle. |
 | `"effects"` | [`EFFECTS_STREAM`][osrlib.core.effects.EFFECTS_STREAM] | Draws inside the effects engine: onset and duration dice, revival delays. |
 | `"monster_spawn"` | [`MONSTER_SPAWN_STREAM`][osrlib.core.monsters.MONSTER_SPAWN_STREAM] | Monster spawning: hit point rolls when a monster instance is created. |
-| `"npc_party"` | [`NPC_PARTY_STREAM`][osrlib.core.npc.NPC_PARTY_STREAM] | NPC adventuring-party generation: composition, class and level, ability scores, hit points, spell picks. |
+| `"npc_party"` | [`NPC_PARTY_STREAM`][osrlib.core.npc.NPC_PARTY_STREAM] | NPC adventuring-party generation: composition, class and level, ability scores, hit points, spell picks. Also the alignment, ability scores, hit points, and spell picks of a companion who joins through `JoinParty`. |
 | `"magic"` | [`MAGIC_STREAM`][osrlib.core.spells.MAGIC_STREAM] | Spell resolution: targeting, damage, cast-time forced saves, dispel survival rolls, turning undead. |
 | `"treasure"` | [`TREASURE_STREAM`][osrlib.core.treasure.TREASURE_STREAM] | Treasure generation: presence rolls, quantity dice, per-item resolution, magic item rolls. |
 | `"hiring"` | [`HIRING_STREAM`][osrlib.core.retainers.HIRING_STREAM] | Hiring retainers: an applicant's reaction to an offer, with every roll a "Roll again" result calls for. |
@@ -47,7 +47,7 @@ The [`EFFECTS_STREAM`][osrlib.core.effects.EFFECTS_STREAM] (key `"effects"`) is 
 
 The [`MONSTER_SPAWN_STREAM`][osrlib.core.monsters.MONSTER_SPAWN_STREAM] (key `"monster_spawn"`) covers hit point rolls at the moment a monster instance is spawned from its template.
 
-The [`NPC_PARTY_STREAM`][osrlib.core.npc.NPC_PARTY_STREAM] (key `"npc_party"`) covers generating an NPC adventuring party through the same character-creation kernel player characters use: party composition, each member's class and level, ability scores, hit points, and spell picks. An NPC party's treasure and any Expert-class magic items are generated on the treasure stream instead, since they are treasure procedures.
+The [`NPC_PARTY_STREAM`][osrlib.core.npc.NPC_PARTY_STREAM] (key `"npc_party"`) covers generating an NPC adventuring party through the same character-creation kernel player characters use: party composition, each member's class and level, ability scores, hit points, and spell picks. An NPC party's treasure and any Expert-class magic items are generated on the treasure stream instead, since they are treasure procedures. A [`JoinParty`][osrlib.crawl.commands.JoinParty] draws from this stream too, for whatever the adventure's [`CharacterSpec`][osrlib.crawl.adventure.CharacterSpec] leaves unstated: a d6 for the alignment, 3d6 for each ability score, the hit dice, which are rolled even when the hit points are stated, and a spell caster's spell picks. A game in which no character joins and no NPC party appears never creates the stream.
 
 ## Magic stream
 

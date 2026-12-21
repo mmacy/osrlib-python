@@ -150,7 +150,17 @@ from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import SpellCatalog
 from osrlib.core.treasure import TREASURE_STREAM, _generate_valuable, _instantiate_magic_item
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _control, _doors, _hidden, _party_location, _party_members, _peril, _search, _treasure
+from osrlib.crawl import (
+    _companions,
+    _control,
+    _doors,
+    _hidden,
+    _party_location,
+    _party_members,
+    _peril,
+    _search,
+    _treasure,
+)
 from osrlib.crawl._authored_scrolls import _authored_scroll_state
 from osrlib.crawl._feature_handles import _parse_cell_location
 from osrlib.crawl._light import _CELL_FEET
@@ -928,6 +938,14 @@ class GameSession:
         """The ids of the triggers that have fired, in the order they first fired. Read it to find
         out whether a trigger has fired before. Each firing, including a repeat, is in the event
         log as a [`TriggerFiredEvent`][osrlib.crawl.events.TriggerFiredEvent]."""
+        self.joined_characters: dict[str, str] = {}
+        """The member each of the adventure's characters became when they joined, keyed by the character's
+        [`id`][osrlib.crawl.adventure.CharacterSpec.id] in
+        [`Adventure.characters`][osrlib.crawl.adventure.Adventure.characters], with the member id the session gave
+        them. A [`JoinParty`][osrlib.crawl.commands.JoinParty] adds the entry, and nothing removes it: it stays
+        after the member leaves or dies, which is how the session knows a character has joined once already, and how
+        a member pattern still names them. Read it to find the companion an authored id refers to. It's for the
+        referee: a player view never includes it. Empty in a game no character has joined."""
         self.journal: list[JournalEntry] = []
         """The journal entries, in the order they were written. A player view contains the same
         list, and that's where you should read it from."""
@@ -1441,6 +1459,7 @@ class GameSession:
             self._handlers = {
                 **_REFEREE_HANDLERS,
                 **_hiring._HANDLERS,
+                **_companions._HANDLERS,
                 **exploration._HANDLERS,
                 **encounter._HANDLERS,
                 **battle._HANDLERS,
@@ -1619,6 +1638,7 @@ class GameSession:
             events.extend(self._end_on_party_wipe())
         events = battle_module._withhold_unseen(self, events, unseen_before)
         events = _show_stated_hit_points(self, events)
+        events = _companions._withhold_hidden_sheets(self, events)
         events = _stamp_player_effect_ids(self, events)
         self.event_log.extend(events)
         # The two lists do different things. `accumulated` is what the listeners are dispatched
@@ -3593,6 +3613,7 @@ def _remove_one_member(
     removed_with: str | None,
     reason: MemberLeaveReason = MemberLeaveReason.REMOVED,
     treasure_baseline_cp: int | None = None,
+    keeps_own_gear: bool = False,
 ) -> list[Event]:
     """Take one member out of the party, hand over or drop what they carry, and return the events.
 
@@ -3609,11 +3630,21 @@ def _remove_one_member(
     - The value of what leaves comes off the treasure snapshot, so the return award doesn't change. For a
       deserter, only the part they carried when the snapshot was taken comes off, which the caller passes in
       `treasure_baseline_cp` from the record it deleted, so treasure a deserter found and took earns nothing.
+
+    With `keeps_own_gear`, the member leaves with their mundane gear, and `recipient` takes only what they carried
+    for the party, as `_companions._hand_over_party_goods` counts it.
     """
     member_id = _member_id(member)
     events: list[Event] = []
     if recipient is not None:
-        events.extend(_hand_over_everything(session, member, recipient))
+        if keeps_own_gear:
+            handed = _companions._hand_over_party_goods(session, member, recipient)
+            if not any(isinstance(event, ItemsGivenEvent) for event in handed):
+                # The event names a recipient only when something changed hands.
+                recipient = None
+            events.extend(handed)
+        else:
+            events.extend(_hand_over_everything(session, member, recipient))
         from osrlib.crawl._magic_items import _carry_sword_flames
 
         # A burning sword's light goes to the recipient with the sword, before the member's effects leave.

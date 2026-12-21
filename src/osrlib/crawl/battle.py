@@ -506,6 +506,7 @@ from osrlib.core.validation import Rejection
 from osrlib.crawl import _light, _party_location, _party_members, _peril, _readying, _spells, _waking
 from osrlib.crawl._arrival import _walkers
 from osrlib.crawl._group_fields import _group_fields, _living_count
+from osrlib.crawl._stated_hit_points import _referee_companion_ids
 from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound, SessionMode
 from osrlib.crawl.dungeon import Direction, EdgeKind, Position
 from osrlib.crawl.events import (
@@ -3600,7 +3601,11 @@ class BattleRoundPreview(_Model):
 
 
 def preview_battle_round(
-    session, declarations: Iterable[BattleDeclaration], candidates: Iterable[BattleCandidate] = ()
+    session,
+    declarations: Iterable[BattleDeclaration],
+    candidates: Iterable[BattleCandidate] = (),
+    *,
+    visibility: Visibility = Visibility.PLAYER,
 ) -> BattleRoundPreview:
     """Judge the declarations planned so far for this battle round, and show where they'd leave the party.
 
@@ -3640,6 +3645,13 @@ def preview_battle_round(
     `can_hide`, and a thief behind the front rank leaves it once another member's planned fighting
     withdrawal would put them in the front rank. Offer the choice to the members in the list, and
     call this function again once the player picks it.
+
+    The two lists leave out a companion the referee controls, because a place in either one says the companion is
+    a thief, and the players don't see that companion's sheet. Pass `visibility=Visibility.REFEREE` for the
+    referee's own screen, which gives that companion's orders, to list every declarer. The answers about a
+    declaration or a candidate you pass are the session's own, whoever the member is, so a server that shows a
+    player the result checks first that the player gives that member's orders, as it does before it executes a
+    command (see [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members]).
 
     To learn which targets each action on a member's menu reaches before the player picks one, pass
     the actions in `candidates`, one [`BattleCandidate`][osrlib.crawl.battle.BattleCandidate] for
@@ -3690,6 +3702,9 @@ def preview_battle_round(
             answers. Each one names a member in `EncounterView.declarers`. The default, no
             candidates, gives a result with `candidates` empty and everything else unchanged. Any
             iterable works, as for `declarations`.
+        visibility: Who the result is for. The default, `Visibility.PLAYER`, leaves each companion the referee
+            controls out of `can_hide` and `can_back_stab`. `Visibility.REFEREE` lists every declarer. The two
+            agree in a party with no such companion.
 
     Returns:
         A [`BattleRoundPreview`][osrlib.crawl.battle.BattleRoundPreview] with each declaration's
@@ -3728,6 +3743,9 @@ def preview_battle_round(
         rejections[str(rejection.params["character"])].append(rejection)
     projected = judgement.projected
     replacements = _Replacements(session, declarers, declarations)
+    # The players' result offers no hide or back-stab for a companion the referee controls, whose class it would say.
+    hidden = _referee_companion_ids(session) if visibility is Visibility.PLAYER else frozenset()
+    offered = [member for member in declarers if member.id not in hidden]
     return BattleRoundPreview(
         rejections={member_id: tuple(found) for member_id, found in rejections.items()},
         advance_feet={member.id: projected.advance_feet.get(member.id, 0) for member in session.party.living_members()},
@@ -3737,8 +3755,8 @@ def preview_battle_round(
             if not group.fled
         },
         ranks=tuple(tuple(row) for row in _ranks_toward_nearest(session, projected)),
-        can_hide=tuple(member.id for member in declarers if _could_hide(session, replacements, member)),
-        can_back_stab=_back_stabbers(session, declarers),
+        can_hide=tuple(member.id for member in offered if _could_hide(session, replacements, member)),
+        can_back_stab=tuple(member_id for member_id in _back_stabbers(session, declarers) if member_id not in hidden),
         candidates=_judge_candidates(session, replacements, candidates),
     )
 

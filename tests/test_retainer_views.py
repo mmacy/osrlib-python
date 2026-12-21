@@ -108,10 +108,15 @@ class TestTheMemberSheet:
         session = records_session(
             companions=[CompanionRecord(member_id=MAGE), CompanionRecord(member_id=CLERIC, controller_id=THIEF)]
         )
-        referee_run, player_run = sheet(session, MAGE), sheet(session, CLERIC)
-        assert referee_run.kind is MemberKind.COMPANION and player_run.kind is MemberKind.COMPANION
-        assert (referee_run.controller_id, player_run.controller_id) == (None, THIEF)
-        assert referee_run.retainer is None and player_run.retainer is None
+        player_run = sheet(session, CLERIC)
+        assert player_run.kind is MemberKind.COMPANION
+        assert player_run.controller_id == THIEF
+        assert player_run.retainer is None
+        # A companion the referee runs has no sheet. The players get the reduced form, which
+        # tests/test_companion_views.py covers.
+        view = session.view(Visibility.PLAYER)
+        assert [member.id for member in view.party] == [LEAD, THIEF, CLERIC]
+        assert [companion.id for companion in view.companions] == [MAGE]
 
     def test_the_sheet_follows_each_command(self):
         session = new_session()
@@ -179,7 +184,8 @@ class TestTheMemberSheet:
             assert MemberView.model_validate({**fields, "controller_id": controller}).controller_id == controller
 
     def test_a_sheet_that_says_the_referee_runs_the_member_keeps_saying_so(self):
-        session = records_session(companions=[CompanionRecord(member_id=MAGE)])
+        # A retainer, because the players see no sheet for a companion the referee runs.
+        session = records_session(retainers=[retainer(MAGE, LEAD, controller_id=None)])
         dumped = sheet(session, MAGE).model_dump(mode="json")
         assert dumped["controller_id"] is None
         assert MemberView.model_validate(dumped).controller_id is None

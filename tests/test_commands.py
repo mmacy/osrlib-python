@@ -67,6 +67,8 @@ REFEREE_COMMANDS = {
     "set_reputation",
     "set_hiring_ill_will",
     "check_loyalty",
+    "join_party",
+    "leave_party",
 }
 
 # The referee commands that move the party or put monsters in front of it, each legal only
@@ -99,6 +101,8 @@ ENCOUNTER_BOUND_CARVE_OUTS = {
 ROSTER_CARVE_OUTS = {
     "add_member": frozenset(SessionMode) - frozenset({SessionMode.TOWN, SessionMode.EXPLORING}),
     "remove_member": frozenset(SessionMode) - frozenset({SessionMode.TOWN, SessionMode.EXPLORING}),
+    "join_party": frozenset(SessionMode) - frozenset({SessionMode.TOWN, SessionMode.EXPLORING}),
+    "leave_party": frozenset(SessionMode) - frozenset({SessionMode.TOWN, SessionMode.EXPLORING}),
 }
 
 # The referee command that rolls a retainer's loyalty check in peril. A retainer who fails
@@ -224,6 +228,9 @@ def sample_command(command_class):
         "SetReputation": dict(character_id="character-0001", reputation=-1),
         "SetHiringIllWill": dict(ill_will=True),
         "CheckLoyalty": dict(member_id="character-0004", modifier=-1),
+        "JoinParty": dict(character_ref="guide"),
+        "LeaveParty": dict(character_ref="guide"),
+        "TakeControl": dict(character_id="pc-1", member_id="character-0004"),
     }
     return command_class(**samples[command_class.__name__])
 

@@ -37,7 +37,8 @@ an item or spawning monsters.
 Game logic issues referee commands, not the players. The issuer can be a
 [`Listener`][osrlib.crawl.session.Listener] you write, the interpreter that runs an
 adventure's triggers, or an LLM referee. Referee commands grant and take away items and coins, award
-XP, deal damage, heal, set conditions, add and remove party members, make a member a retainer or a player
+XP, deal damage, heal, set conditions, add and remove party members, bring one of the adventure's characters
+into the party and take them out, make a member a retainer or a player
 character, say who gives a retainer's or a companion's orders, set flags, spawn monsters, end
 encounters, move the clock, record whether a member is carrying treasure, and record quest progress.
 Each one's summary starts with "Referee:". The session logs and replays them like any other command.
@@ -57,8 +58,10 @@ Most referee commands are legal in every mode. These are the exceptions:
   `battle`, and `tactical`, because it rules on a group of the open encounter.
 - [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] is legal only in `encounter` and
   `tactical`, because it gives the open encounter's fight its map.
-- [`AddMember`][osrlib.crawl.commands.AddMember] and
-  [`RemoveMember`][osrlib.crawl.commands.RemoveMember] are legal only in `town` and `exploring`.
+- [`AddMember`][osrlib.crawl.commands.AddMember],
+  [`RemoveMember`][osrlib.crawl.commands.RemoveMember],
+  [`JoinParty`][osrlib.crawl.commands.JoinParty], and
+  [`LeaveParty`][osrlib.crawl.commands.LeaveParty] are legal only in `town` and `exploring`.
 
 Each command class's docstring states its contract in three sections. `Modes:` lists the session
 modes that accept it, `Rejections:` lists the codes it can be refused with, and `Events:`
@@ -112,13 +115,15 @@ The commands, grouped by what the party is doing:
   [`EngageBattle`][osrlib.crawl.commands.EngageBattle].
 - Fighting (`battle`): [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound],
   with one [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] per member. It's
-  the only play command in `battle`. Most referee commands, including
+  the only play command that gives the party an order in `battle`. Most referee commands, including
   [`EndEncounter`][osrlib.crawl.commands.EndEncounter], work in `battle` too.
 - Fighting on a grid (`tactical`): [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound],
   [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant], and
   [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn], when the ruleset's
   [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`. The referee command
   [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] supplies the map.
+- Companions (every mode of play): [`TakeControl`][osrlib.crawl.commands.TakeControl], which moves a
+  companion a player controls to another player's character.
 - Referee commands: [`GrantItem`][osrlib.crawl.commands.GrantItem],
   [`GrantCoins`][osrlib.crawl.commands.GrantCoins],
   [`GrantValuable`][osrlib.crawl.commands.GrantValuable],
@@ -131,6 +136,8 @@ The commands, grouped by what the party is doing:
   [`ClearMemberCondition`][osrlib.crawl.commands.ClearMemberCondition],
   [`AddMember`][osrlib.crawl.commands.AddMember],
   [`RemoveMember`][osrlib.crawl.commands.RemoveMember],
+  [`JoinParty`][osrlib.crawl.commands.JoinParty],
+  [`LeaveParty`][osrlib.crawl.commands.LeaveParty],
   [`SetRetainer`][osrlib.crawl.commands.SetRetainer],
   [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter],
   [`GrantControl`][osrlib.crawl.commands.GrantControl],
@@ -289,7 +296,9 @@ __all__ = [
     "IdentifyItem",
     "IncrementFlag",
     "InspectTreasure",
+    "JoinParty",
     "LearnSpell",
+    "LeaveParty",
     "LightSource",
     "ListenAtDoor",
     "MakePlayerCharacter",
@@ -337,6 +346,7 @@ __all__ = [
     "SpawnNpcParty",
     "TacticalAction",
     "TacticalDeclaration",
+    "TakeControl",
     "TakeItems",
     "TakeTacticalAction",
     "TakeTreasure",
@@ -408,7 +418,9 @@ class SessionMode(_StrEnum):
     BATTLE = "battle"
     """A fight is underway.
     [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] is the only play command
-    the session accepts. Send one per round until the session leaves this mode."""
+    the session accepts that gives the party an order. Send one per round until the session leaves this mode.
+    [`TakeControl`][osrlib.crawl.commands.TakeControl], which only changes who gives a companion's orders, is
+    accepted too."""
     GAME_OVER = "game_over"
     """No party member is left standing, each one dead or turned to stone, and the session has
     ended. The session refuses play commands, and referee commands still work.
@@ -540,8 +552,10 @@ class Command(_Model):
     [`PlaceParty`][osrlib.crawl.commands.PlaceParty],
     [`EndEncounter`][osrlib.crawl.commands.EndEncounter],
     [`SetGroupMorale`][osrlib.crawl.commands.SetGroupMorale],
-    [`AddMember`][osrlib.crawl.commands.AddMember], and
-    [`RemoveMember`][osrlib.crawl.commands.RemoveMember]. Each command's `Modes:` section lists
+    [`AddMember`][osrlib.crawl.commands.AddMember],
+    [`RemoveMember`][osrlib.crawl.commands.RemoveMember],
+    [`JoinParty`][osrlib.crawl.commands.JoinParty], and
+    [`LeaveParty`][osrlib.crawl.commands.LeaveParty]. Each command's `Modes:` section lists
     its modes.
 
     A command's `allowed_modes` are the modes the session accepts it in under every ruleset. One
@@ -1464,7 +1478,8 @@ class TakeTreasure(Command):
     dropped on the party's cell.
 
     By default the goods spread across the members who stand, which leaves out a dead member and a
-    petrified one, because the party carries a statue as it carries a body:
+    petrified one, because the party carries a statue as it carries a body. It also leaves out a companion the
+    referee controls, whose pack the players don't see, so no treasure goes where the players can't follow it:
 
     - Each item goes to a member whose class can use it, so the fighter takes the plate mail
       and the magic-user takes the arcane scroll.
@@ -1478,14 +1493,15 @@ class TakeTreasure(Command):
     one member slows everyone.
 
     Name `recipient_id` to have one member take all the goods instead, up to their maximum
-    load. Whatever the carriers can't carry stays in the pile on the cell. The party can
+    load. That member can be a companion the referee controls, and naming them is the only way such a companion
+    takes any. Whatever the carriers can't carry stays in the pile on the cell. The party can
     lighten its load and come back for it. To change who carries what afterwards, use
     [`GiveItems`][osrlib.crawl.commands.GiveItems].
 
     Under the immediate XP timing, the treasure's XP divides evenly among the living
     members, however the goods end up split, as the OSE SRD's rule for treasure XP says.
 
-    The named recipient, or the first member in marching order who stands when nobody is named,
+    The named recipient, or the first of the members the goods would spread across when nobody is named,
     reaches into the cache. A cache whose trap hasn't been removed gets its chance to spring
     on that member first.
 
@@ -1499,6 +1515,8 @@ class TakeTreasure(Command):
         - `session.command.unknown_member` - `recipient_id` matches no party member.
         - `session.command.member_incapacitated` - the recipient can't act.
         - `session.command.member_confused` - the recipient is confused and can't be told to act.
+        - `exploration.treasure.no_carrier` - the command names no recipient, and the only members who stand are
+          companions the referee controls. Name one of them in `recipient_id`.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, or
           ambiguous, no available cache by that id is on this cell, or there's no
           pile on it.
@@ -3230,7 +3248,9 @@ class PurchaseHealing(Command):
     gp, and the session refuses a 25 gp service.
 
     Because the party pays, a dead member can be raised even when that member's purse is
-    empty, and the party doesn't have to move coins between purses first.
+    empty, and the party doesn't have to move coins between purses first. A companion the referee controls is
+    the exception: the players don't see that companion's purse, so the temple takes nothing from it, even for
+    the companion's own treatment.
 
     To learn before you send the command which services the temple can perform for each
     member, read
@@ -7351,6 +7371,222 @@ class CheckLoyalty(Command):
     itself doesn't change. The default is 0."""
 
 
+class JoinParty(Command):
+    """Referee: bring one of the adventure's characters into the party as a companion.
+
+    A companion is a person the story puts in the party: a guide, a rescued prisoner, or someone the party
+    escorts. The adventure lists the people who can join in
+    [`Adventure.characters`][osrlib.crawl.adventure.Adventure.characters], and this command names one by their
+    [`id`][osrlib.crawl.adventure.CharacterSpec.id]. An author writes it as one of a trigger's consequences or as a
+    quest's reward, and a referee sends it directly. To free a prisoner the adventure keys in a room as a monster,
+    a trigger sends an [`EndEncounter`][osrlib.crawl.commands.EndEncounter] and then this command.
+
+    The session builds the character, gives them a member id, and puts them at the back of the marching order, so
+    the front rank doesn't change. They join as a companion, with a
+    [`CompanionRecord`][osrlib.crawl.party.CompanionRecord] that has the character's
+    [`xp_share_pct`][osrlib.crawl.adventure.CharacterSpec.xp_share_pct].
+    [`Ruleset.companion_control`][osrlib.core.ruleset.Ruleset.companion_control] decides who gives their orders:
+    the referee, by default, or the first living player character in marching order. Read the new id and the
+    controller from the event. A companion takes no pay and no share of treasure, and counts against no
+    character's limit of retainers.
+
+    The session builds the character with [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer]
+    from what the adventure states and rolls the rest on the `npc_party` stream, in this order: the alignment d6,
+    unless the adventure states the alignment; the six ability scores, 3d6 each, unless it states them; the hit
+    die of each level, which it rolls even when the adventure states the hit points; and, for a spell caster, one
+    draw for each memorization slot. They join at full hit points, with the experience points of their level's
+    threshold, no coins, and the gear the adventure lists or their class's standard kit. Joining takes no time.
+
+    Each character joins once in a session. The session remembers which member each character became, in
+    [`GameSession.joined_characters`][osrlib.crawl.session.GameSession.joined_characters], and refuses a second
+    `JoinParty` for the same character, whether they're still in the party, have left it, or have died. A
+    companion who dies stays in the party as a body, as any dead member does.
+
+    The session refuses the command during an encounter or a battle, as it refuses
+    [`AddMember`][osrlib.crawl.commands.AddMember], because the fight is already set up for the party it started
+    with. A trigger that would bring someone in during a fight waits for the fight's end with an
+    [`EncounterEndedPattern`][osrlib.crawl.triggers.EncounterEndedPattern], or ends the encounter first. A refused
+    command draws nothing, takes no time, and changes nothing.
+
+    Modes:
+        `town`, `exploring`
+
+    Rejections:
+        - `session.command.wrong_mode` - an encounter or a battle is open, or the session has ended.
+        - `party.join.unknown_character` - `character_ref` is the id of none of the adventure's characters. The
+          rejection has the id as `character_ref`.
+        - `party.join.already_joined` - the character has joined in this session already. The rejection has the
+          id as `character_ref` and the member they became as `character`.
+
+        The session checks in this order and reports the first that fails.
+
+    Events:
+        A [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent] with the new member's id, name, class, and
+        level, the kind `companion`, and the controller. When the referee controls the companion, the event also
+        has the class the players see, and the players' copy has that class and no level.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import JoinParty
+
+        freed = JoinParty(character_ref="the-prisoner", source="trigger:cell-door")
+        print(freed.command_type, freed.character_ref)
+        # join_party the-prisoner
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+
+    command_type: Literal["join_party"] = "join_party"
+    character_ref: str = Field(min_length=1)
+    """The [`id`][osrlib.crawl.adventure.CharacterSpec.id] of the character who joins, one of the adventure's
+    [`characters`][osrlib.crawl.adventure.Adventure.characters]. It's the id the author wrote, not a member id:
+    the session gives the companion a member id when they join. In an adventure document,
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports an id that names no character."""
+
+
+class LeaveParty(Command):
+    """Referee: take a companion who joined from the adventure's characters out of the party.
+
+    Use it when the story takes a companion away: a guide who goes no further than the bridge, or an envoy the
+    party has brought home. An author writes it as one of a trigger's consequences or as a quest's reward, with the
+    same [`id`][osrlib.crawl.adventure.CharacterSpec.id] the [`JoinParty`][osrlib.crawl.commands.JoinParty] named,
+    and a referee sends it directly. The companion can be alive, dead, asleep, or turned to stone. They don't come
+    back: the session refuses a second `JoinParty` for the same character.
+
+    The companion leaves with their own gear, which is the mundane equipment they carry, worn and in hand
+    included. What they carry for the party stays in it: every coin, gem, piece of jewellery, and magic item, and
+    any item the adventure depends on, as [`RemoveMember`][osrlib.crawl.commands.RemoveMember] counts them. Those
+    pass to the first other member in marching order who can act, or, when nobody else can act, to the first who is
+    neither dead nor turned to stone. They arrive unequipped in that member's pack, as they do after a
+    `RemoveMember` with `give_to`, so nothing the party found, and nothing it needs to finish the adventure, leaves
+    the game. A lantern or a torch burning in the companion's hand leaves with them.
+
+    The companion leaves through the path every departure takes. The session deletes their record, ends the
+    effects on them, drops what it tracks about them, and retires their id, exactly as `RemoveMember` describes.
+    The [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] has the
+    [`reason`][osrlib.crawl.events.MemberRemovedEvent.reason] `left`. Leaving makes no draws and takes no time.
+
+    The command applies only to a member who is still a companion. A referee who has made the companion a retainer
+    or a player character has taken them out of the adventure's hands, so the session refuses the command for them,
+    and a referee removes them with `RemoveMember`.
+
+    The session refuses the command during an encounter or a battle, as it refuses `RemoveMember`, because the fight
+    is set up for the party it started with. A trigger that takes someone away during a fight waits for the fight's
+    end with an [`EncounterEndedPattern`][osrlib.crawl.triggers.EncounterEndedPattern]. The session also never
+    takes out the last member who stands, because a party with nobody standing has lost the game.
+
+    Modes:
+        `town`, `exploring`
+
+    Rejections:
+        - `session.command.wrong_mode` - an encounter or a battle is open, or the session has ended.
+        - `party.leave.unknown_character` - `character_ref` is the id of none of the adventure's characters. The
+          rejection has the id as `character_ref`.
+        - `party.leave.not_in_party` - the character isn't in the party: they never joined, or they have left
+          already. The rejection has the id as `character_ref`.
+        - `party.leave.not_companion` - the member the character became is a retainer or a player character now.
+          The rejection has the member's id as `character` and their `kind`.
+        - `party.remove.last_standing` - no other member is standing, which means neither dead nor turned to
+          stone. The rejection has the member's id as `character`.
+
+        The session checks in this order and reports the first that fails.
+
+    Events:
+        An [`EffectReleasedEvent`][osrlib.core.events.EffectReleasedEvent] for each effect of an equipped magic
+        item that stays, then an [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] with what stayed in the
+        party, when anything did. Then a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with the
+        member's id and name, the reason `left`, and in `given_to` the member who took what stayed. Last, a
+        [`LightEvent`][osrlib.crawl.events.LightEvent] for each light that left with the companion.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import LeaveParty
+
+        parted = LeaveParty(character_ref="marsh-guide", source="trigger:the-bridge")
+        print(parted.command_type, parted.character_ref)
+        # leave_party marsh-guide
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+
+    command_type: Literal["leave_party"] = "leave_party"
+    character_ref: str = Field(min_length=1)
+    """The [`id`][osrlib.crawl.adventure.CharacterSpec.id] of the character who leaves, one of the adventure's
+    [`characters`][osrlib.crawl.adventure.Adventure.characters]: the id a `JoinParty` named, not the member id
+    the session gave them. In an adventure document,
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports an id that names no character."""
+
+
+class TakeControl(Command):
+    """Give the orders of a companion that a player controls to another player's character.
+
+    Use it to let the players settle among themselves who runs a companion. A companion always joins with a
+    controller, because a command resolves at once and the session can't wait for the players to answer "who
+    takes them?". Under [`Ruleset.companion_control`][osrlib.core.ruleset.Ruleset.companion_control] `"player"`
+    that controller is the first living player character in marching order. A client with several players asks
+    them, and sends this command for the one who volunteers. It needs no consent from the player who has the
+    companion now, since the players are deciding it together at the table.
+
+    The session accepts the command only for a companion a player already controls. A companion the referee
+    controls stays the referee's: a referee hands one over with
+    [`GrantControl`][osrlib.crawl.commands.GrantControl] and takes one back with
+    [`RevokeControl`][osrlib.crawl.commands.RevokeControl]. It doesn't apply to a retainer, whose controller is
+    their employer, or to a player character, who gives their own orders. The new controller is a player
+    character, who can be dead, since the player of a dead character is still at the table.
+
+    The companion's sheet stays in [`PlayerView.party`][osrlib.crawl.views.PlayerView.party], with the new
+    controller in [`MemberView.controller_id`][osrlib.crawl.views.MemberView.controller_id]. The session doesn't
+    enforce control, as `GrantControl` describes: a server reads the controller from the view and
+    [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members] to refuse an order from
+    the wrong player. For this command `ordered_members` returns `character_id`, the character who takes the
+    companion, so a server accepts it only from that character's player. It draws nothing and takes no time.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `tactical`
+
+    Rejections:
+        - `session.command.wrong_mode` - the session has ended.
+        - `session.command.unknown_member` - `member_id` or `character_id` matches no party member. The rejection
+          has the id as `character`.
+        - `party.control.player_character` - `member_id` names a player character, whose control doesn't change.
+        - `party.control.retainer` - `member_id` names a retainer, whose controller is their employer. The
+          rejection has the employer's id as `employer`.
+        - `party.control.referee_controls` - `member_id` names a companion the referee controls.
+        - `party.control.controller_not_player_character` - `character_id` names a retainer or a companion, and
+          only a player character can control another member. The rejection has that member's `kind`.
+        - `party.control.unchanged` - `character_id` already controls the companion.
+
+        The session checks in this order and reports the first that fails.
+
+    Events:
+        A [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] with the companion, the new
+        controller, and the one before.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import TakeControl
+
+        volunteer = TakeControl(character_id="character-0002", member_id="character-0005")
+        print(volunteer.character_id, volunteer.member_id)
+        # character-0002 character-0005
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TOWN, SessionMode.EXPLORING, SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL}
+    )
+
+    command_type: Literal["take_control"] = "take_control"
+    character_id: str
+    """The player character whose player gives the companion's orders from now on, by
+    [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
+    member_id: str
+    """The companion whose orders change hands, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. A player
+    has to control them already."""
+
+
 class AwardXP(Command):
     """Referee: give one character experience points, apart from the XP the session awards.
 
@@ -8840,6 +9076,9 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     SetReputation,
     SetHiringIllWill,
     CheckLoyalty,
+    JoinParty,
+    LeaveParty,
+    TakeControl,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.
@@ -8897,6 +9136,8 @@ CONSEQUENCE_COMMAND_CLASSES: tuple[type[Command], ...] = (
     HealMember,
     GrantValuable,
     CheckLoyalty,
+    JoinParty,
+    LeaveParty,
 )
 """The referee commands an adventure document may contain as authored consequences, in a
 fixed order.
@@ -8926,11 +9167,13 @@ The other referee commands are left out for these reasons:
   [`KeyedEncounter.in_lair`][osrlib.crawl.dungeon.KeyedEncounter.in_lair] instead.
 - An adventure document can't use the result of [`RollDice`][osrlib.crawl.commands.RollDice],
   so an authored roll would only use up draws from the adjudication stream.
-- [`AddMember`][osrlib.crawl.commands.AddMember] takes a whole character, and an adventure
-  document doesn't contain characters.
+- [`AddMember`][osrlib.crawl.commands.AddMember] takes a whole character, which the session can't build from
+  a document. An adventure puts a person in the party with [`JoinParty`][osrlib.crawl.commands.JoinParty], which
+  names one of its [`characters`][osrlib.crawl.adventure.Adventure.characters].
 - [`RemoveMember`][osrlib.crawl.commands.RemoveMember] takes a player's character out of the
   game, which is a decision for your game, not for an adventure. It can also name a member to
-  take the leaving member's goods, and no selector can name that member.
+  take the leaving member's goods, and no selector can name that member. An adventure takes away a companion it
+  brought in with [`LeaveParty`][osrlib.crawl.commands.LeaveParty].
 - [`SetCarryingTreasure`][osrlib.crawl.commands.SetCarryingTreasure] records a referee's judgment of what one
   member carries at the moment, which an adventure written before play can't make.
 - [`SetMemberCondition`][osrlib.crawl.commands.SetMemberCondition] and
@@ -8950,7 +9193,9 @@ In an authored consequence, the `character_id` of a grant, a removal, an award, 
 `HealMember` is a selector, never a member id, because the session assigns member ids when it starts. The
 selectors are `"@party"` and `"@first"`, and a [`RemoveItem`][osrlib.crawl.commands.RemoveItem]
 can also use `"@carrier"`. The `member_id` of a [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty] is the
-selector `"@retainers"`. See [`osrlib.crawl.triggers`][osrlib.crawl.triggers] for the selectors."""
+selector `"@retainers"`. See [`osrlib.crawl.triggers`][osrlib.crawl.triggers] for the selectors. A
+`JoinParty` or a `LeaveParty` names its character by the id the adventure gave them, which is the same in every
+session."""
 
 ConsequenceCommand = Annotated[
     GrantItem
@@ -8972,7 +9217,9 @@ ConsequenceCommand = Annotated[
     | DamageMember
     | HealMember
     | GrantValuable
-    | CheckLoyalty,
+    | CheckLoyalty
+    | JoinParty
+    | LeaveParty,
     Field(discriminator="command_type"),
 ]
 """The type of an authored consequence: a union of the classes in

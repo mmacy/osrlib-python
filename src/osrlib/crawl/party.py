@@ -114,7 +114,8 @@ class MemberLeaveReason(_StrEnum):
 
     Read it from [`MemberRemovedEvent.reason`][osrlib.crawl.events.MemberRemovedEvent.reason] to tell the players
     why someone is gone. Every departure reports the same event, whatever caused it, and this value says which
-    cause it was.
+    cause it was. Whatever the reason, the member is gone from the party and the views, and the session
+    never gives their id to another member.
 
     The values are lowercase strings, and saves and events contain them, so a value never changes within one
     `schema_version`.
@@ -130,7 +131,8 @@ class MemberLeaveReason(_StrEnum):
     DISMISSED = "dismissed"
     """An employer sent a retainer away."""
     LEFT = "left"
-    """A companion parted from the party, as the adventure or the referee had them do."""
+    """A companion parted from the party, as the adventure or the referee had them do with a
+    [`LeaveParty`][osrlib.crawl.commands.LeaveParty], such as a guide who goes no further than the bridge."""
 
 
 class LoyaltyCheckCause(_StrEnum):

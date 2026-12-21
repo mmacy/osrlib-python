@@ -444,8 +444,10 @@ MEMBER_COMMANDS = {
     "TurnUndead",
     "MoveCombatant",
     "OfferRetainer",
+    "TakeControl",
 }
-"""The play commands whose `character_id` is the one member who carries the command out."""
+"""The play commands whose `character_id` is the one member who carries the command out. For `TakeControl` that's
+the player character who takes a companion's orders."""
 
 OTHER_COMMANDS = {
     "TakeTreasure",

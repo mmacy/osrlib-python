@@ -736,6 +736,15 @@ def _area_of(session, grid: TacticalBattle, member, magic) -> tuple[tuple[Square
 # ---------------------------------------------------------------------- the previews
 
 
+def _referee_controls(session, character_id: object) -> Rejection | None:
+    """The rejection a players' preview gives for a companion the referee controls, or `None` for anyone else."""
+    from osrlib.crawl._stated_hit_points import _referee_companion_ids
+
+    if isinstance(character_id, str) and character_id in _referee_companion_ids(session):
+        return Rejection(code="party.control.referee_controls", params={"character": character_id})
+    return None
+
+
 def _preview_turn(session, character_id: str) -> TacticalTurnPreview:
     with _memoized():
         return _preview_turn_now(session, character_id)

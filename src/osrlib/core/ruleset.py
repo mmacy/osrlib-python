@@ -444,3 +444,27 @@ class Ruleset(_Model):
     A game with no retainers makes no loyalty draw under either setting. See
     [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/).
     """
+
+    companion_control: Literal["referee", "player"] = "referee"
+    """Select who gives a companion's orders when the companion joins the party. An adaptation, `"referee"` by
+    default.
+
+    A companion is a person the story puts in the party, such as a guide or a rescued prisoner, who joins with
+    [`JoinParty`][osrlib.crawl.commands.JoinParty]. The SRD has no rule for one, so osrlib supplies the choice:
+
+    - `"referee"` (default): the companion joins with no controller, which means the referee gives their orders.
+      The players see only what the party can observe of them, in
+      [`PlayerView.companions`][osrlib.crawl.views.PlayerView.companions].
+    - `"player"`: the companion joins under the first living player character in marching order, and that
+      character's player gives their orders and sees their whole sheet. When no player character is alive, the
+      companion joins under the first player character in marching order, because the player of a dead character
+      is still at the table. When the party has no player character at all, the companion joins under the referee.
+
+    The session doesn't play a companion itself, so a game with no referee sets `"player"`. With the default, such
+    a game has nobody to give a companion's orders in a battle. The flag is read only when a companion joins, so it
+    doesn't change a companion already in the party, and it changes no draw. Afterwards a player's
+    [`TakeControl`][osrlib.crawl.commands.TakeControl] moves a companion the players control to another player
+    character, and a referee's [`GrantControl`][osrlib.crawl.commands.GrantControl] and
+    [`RevokeControl`][osrlib.crawl.commands.RevokeControl] move any companion. See
+    [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/).
+    """

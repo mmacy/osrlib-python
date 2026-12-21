@@ -145,7 +145,8 @@ class StreamName(_StrEnum):
     [`MONSTER_SPAWN_STREAM`][osrlib.core.monsters.MONSTER_SPAWN_STREAM]."""
 
     NPC_PARTY = "npc_party"
-    """NPC adventuring parties: composition, class and level, scores, hit points, spells. Its constant is
+    """NPC adventuring parties: composition, class and level, scores, hit points, spells. A session also rolls a
+    companion who joins the party on this stream. Its constant is
     [`NPC_PARTY_STREAM`][osrlib.core.npc.NPC_PARTY_STREAM]."""
 
     MAGIC = "magic"

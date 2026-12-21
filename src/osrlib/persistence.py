@@ -108,7 +108,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import cast
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, ValidationError
 
 from osrlib.core.character import Character
 from osrlib.core.clock import GameClock
@@ -127,7 +127,7 @@ from osrlib.crawl.dungeon import DungeonState
 from osrlib.crawl.encounter import EncounterState, _restore_chase_distances
 from osrlib.crawl.events import parse_any_event
 from osrlib.crawl.hiring import HiringState
-from osrlib.crawl.party import Party
+from osrlib.crawl.party import CompanionRecord, Party, RetainerRecord
 from osrlib.crawl.session import (
     DeathRecord,
     DefeatedMonsterRecord,
@@ -412,6 +412,9 @@ def session_state(session: GameSession, *, include_event_log: bool = True) -> di
         payload["hiring"] = session.hiring.model_dump(mode="json")
     if session._player_handle_key is not None:
         payload["player_handle_key"] = session._player_handle_key.hex()
+    if session.joined_characters:
+        # A game no character has joined writes its state as it did before the block existed.
+        payload["joined_characters"] = dict(session.joined_characters)
     if include_event_log:
         payload["event_log"] = [
             copy.deepcopy(entry) if isinstance(entry, dict) else entry.model_dump(mode="json")
@@ -800,6 +803,9 @@ class _SavePayload(_Model):
     """The ids of the triggers that have fired. A save that osrlib 1.4.0 or earlier wrote lacks it."""
     journal: list[JournalEntry] = []
     """The journal entries. A save that osrlib 1.4.0 or earlier wrote lacks it."""
+    joined_characters: dict[str, str] = {}
+    """The member each of the adventure's characters became when they joined, by the character's id. A save of a
+    game no character has joined lacks it, and so does every save that osrlib 2.33.0 or earlier wrote."""
     quests: dict[str, QuestState] = {}
     """Quest progress, by quest id. A save that osrlib 1.4.0 or earlier wrote lacks it."""
     listener_state: dict[str, dict]
@@ -841,6 +847,27 @@ def _flag_round_problems(flag_rounds: dict[str, int], flags: dict[str, str | int
             problems.append(f"flag_rounds names {key!r}, a flag the save doesn't hold")
         elif not 0 <= at <= clock:
             problems.append(f"flag_rounds puts {key!r} at round {at}, outside rounds 0 to {clock}")
+    return problems
+
+
+def _joined_character_problems(joined: dict[str, str], adventure: Adventure) -> list[str]:
+    """What's wrong with a save's joined characters: a character the adventure lacks, or a member named twice.
+
+    The session records the member a character became as the character joins, so each key is the id of one of the
+    adventure's characters and each member is recorded once. A member who has left the party is still recorded, so
+    an id that names no member now is no problem.
+    """
+    defined = {character.id for character in adventure.characters}
+    problems = [
+        f"joined_characters names {character_ref!r}, a character the adventure doesn't define"
+        for character_ref in joined
+        if character_ref not in defined
+    ]
+    seen: set[str] = set()
+    for character_ref, member_id in joined.items():
+        if member_id in seen:
+            problems.append(f"joined_characters gives {character_ref!r} the member {member_id!r}, who is another's")
+        seen.add(member_id)
     return problems
 
 
@@ -1043,6 +1070,10 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             raise ContentValidationError("save flag_rounds failed validation:\n" + "\n".join(problems))
         session.flag_rounds = saved.flag_rounds
         session.fired_triggers = saved.fired_triggers
+        problems = _joined_character_problems(saved.joined_characters, adventure)
+        if problems:
+            raise ContentValidationError("save joined_characters failed validation:\n" + "\n".join(problems))
+        session.joined_characters = dict(saved.joined_characters)
         session.journal = saved.journal
         if "quests" in saved.model_fields_set:
             # For a payload without the block, the session keeps the block the constructor seeded from
@@ -1120,6 +1151,8 @@ def replay_game(
     *,
     player_handle_key: bytes | None = None,
     recorded_engine_version: str | None = None,
+    retainers: Sequence[RetainerRecord] = (),
+    companions: Sequence[CompanionRecord] = (),
 ) -> GameSession:
     """Rebuild a session by running its recorded commands again from the seed.
 
@@ -1147,6 +1180,12 @@ def replay_game(
     party order, the same way both times. Make that document with
     [`party_to_document`][osrlib.core.character.party_to_document] when you create the party,
     and keep it beside your saves.
+
+    A party document holds the characters and nothing else. If the game started from a
+    [`Party`][osrlib.crawl.party.Party] built with retainer or companion records, keep those records as they were
+    before play too, and pass them in `retainers` and `companions`. Play changes the records, so the ones in a
+    save aren't the starting ones. A game whose retainers and companions all joined during play needs neither
+    argument, because the commands that made them are in the log.
 
     A replay runs with no listeners registered. The original session accepted and logged each
     command a listener executed, like an [`Interpreter`][osrlib.crawl.interpreter.Interpreter]
@@ -1178,6 +1217,12 @@ def replay_game(
         recorded_engine_version: The `engine_version` from the save the log came from. Pass
             it to make `replay_game` raise an error under a different osrlib version. Leave it
             out and the replay runs without that check.
+        retainers: The retainer records the starting party was built with, as
+            [`Party.retainers`][osrlib.crawl.party.Party.retainers] had them before play. Leave it out for a
+            party that started with none.
+        companions: The companion records the starting party was built with, as
+            [`Party.companions`][osrlib.crawl.party.Party.companions] had them before play. Leave it out for a
+            party that started with none.
 
     Returns:
         The replayed session, in the state the original reached, with no listeners registered.
@@ -1187,7 +1232,8 @@ def replay_game(
             installed [`engine_version`][osrlib.versioning.engine_version]. The call raises
             before it runs any command. Load the save instead, which works across engine
             versions.
-        ContentValidationError: If `party_document` isn't a valid party document, if
+        ContentValidationError: If `party_document` isn't a valid party document, if `retainers` or `companions`
+            has a record the party refuses, such as one that names no member, if
             `adventure` fails the checks [`GameSession.new`][osrlib.crawl.session.GameSession.new]
             runs, if `commands` is a string, a mapping, or a value that can't be iterated, if a logged
             command isn't a mapping, is of a type this
@@ -1253,7 +1299,11 @@ def replay_game(
         raise ContentValidationError(f"replay commands must be a list, not {type(commands).__name__}")
     from osrlib.core.character import party_from_document
 
-    party = Party(members=party_from_document(party_document))
+    members = party_from_document(party_document)
+    try:
+        party = Party(members=members, retainers=list(retainers), companions=list(companions))
+    except ValidationError as error:
+        raise ContentValidationError(f"the replay's starting party failed validation: {error}") from error
     session = GameSession.new(
         party,
         adventure,

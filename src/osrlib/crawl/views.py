@@ -25,6 +25,8 @@ The player view has a fixed list of fields, each one safe to show a player. It i
 
 - each party member's character sheet, with every number on a B/X character sheet, and the
   party's location and facing
+- for a companion the referee controls, only what the party can observe: the name, the class, the weapon
+  in hand, the armour and shield worn, the conditions, and whether they are dead
 - the mapped cells and their edges: the cells the party walked, the cells its light has
   shown it, and what its light shows right now, with an undiscovered secret door shown
   as wall
@@ -44,6 +46,8 @@ It never includes:
 
 - geometry the party hasn't explored, or undiscovered traps and secret doors
 - monster hit points or stat internals
+- the sheet of a companion the referee controls: the ability scores, alignment, level, experience, spells,
+  pack, and hit points
 - the outcomes of referee-visibility rolls
 - session flags, trigger fired-marks, or referee notes
 - the logic of a quest (its activation clauses, patterns, conditions, and rewards), its
@@ -192,7 +196,11 @@ from osrlib.crawl._readings import _Readings
 from osrlib.crawl._readying import _ready_item_rejections, _ready_rejections, _readyable_ids
 from osrlib.crawl._search import _inspect_rejections, _remove_trap_rejections, _search_rejections
 from osrlib.crawl._spells import _cast_context
-from osrlib.crawl._stated_hit_points import _creatures_with_stated_hit_points
+from osrlib.crawl._stated_hit_points import (
+    _creatures_with_stated_hit_points,
+    _reduced_companions,
+    _referee_companion_ids,
+)
 from osrlib.crawl._town import _temple_funds_gp, _temple_modes, _temple_offer, _temple_spell
 from osrlib.crawl._waking import _wake_rejections
 from osrlib.crawl.adventure import Adventure
@@ -261,6 +269,7 @@ from osrlib.crawl.session import (
     QuestState,
     _clear_member_condition_check,
 )
+from osrlib.data import load_classes
 
 __all__ = [
     "TacticalBodyView",
@@ -270,6 +279,7 @@ __all__ = [
     "TacticalNpcCastView",
     "TacticalView",
     "ApplicantView",
+    "CompanionView",
     "DoorTargetView",
     "DungeonNameView",
     "EdgeView",
@@ -469,11 +479,72 @@ class RetainerView(_Model):
     with [`SetRetainer`][osrlib.crawl.commands.SetRetainer]."""
 
 
+class CompanionView(_Model):
+    """What the party can observe of a companion the referee controls.
+
+    You get these from [`PlayerView.companions`][osrlib.crawl.views.PlayerView.companions], in marching order.
+    A companion is a person the story put in the party, and while the referee gives their orders the players don't
+    see their sheet, so nothing on it reveals a companion who means to turn on the party. This view has what
+    anyone walking beside them can see: who they are, what they appear to be, what they hold and wear, and the
+    state they are in. It has no ability scores, alignment, level, experience, spells, pack contents, or hit
+    points, and the session shows the players no event that states one of those for the companion.
+
+    Draw the companion with the party, in the place
+    [`PlayerView.marching_order`][osrlib.crawl.views.PlayerView.marching_order] gives their `id`, and offer no
+    orders for them, because the referee gives those. A companion a player controls isn't here: their whole sheet
+    is a [`MemberView`][osrlib.crawl.views.MemberView] in
+    [`PlayerView.party`][osrlib.crawl.views.PlayerView.party]. A companion moves from one list to the other as soon
+    as a command changes who controls them.
+
+    Examples:
+        ```python
+        from osrlib.crawl.views import CompanionView
+
+        guide = CompanionView(id="character-0003", name="Brenna", class_id="fighter", class_name="Fighter")
+        print(guide.name, guide.class_name, guide.dead)
+        # Brenna Fighter False
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    """The companion's member id, like `"character-0003"`: the id the events about them have, and the one in
+    [`PlayerView.marching_order`][osrlib.crawl.views.PlayerView.marching_order] and in an encounter's ranks."""
+    name: str
+    """The companion's name."""
+    class_id: str
+    """The class the companion appears to be, as a class id like `"fighter"`. It's the class the adventure's
+    author wrote for the players to see, in
+    [`CharacterSpec.appears_as`][osrlib.crawl.adventure.CharacterSpec.appears_as], or the companion's own class
+    when the author wrote none. The view doesn't say which, so a thief who poses as a fighter reads as a
+    fighter."""
+    class_name: str = ""
+    """The name of that class, like `"Fighter"`, to show the players."""
+    wielded: tuple[dict, ...] = ()
+    """What the companion has in hand, each as [`MemberView.inventory`][osrlib.crawl.views.MemberView.inventory]
+    shows a wielded item: a mundane weapon as it serializes, and a magic one masked until the party has identified
+    it. Empty when their hands are empty."""
+    worn_armour: dict | None = None
+    """The suit of armour the companion wears, in the same form, or `None` for none."""
+    shield: dict | None = None
+    """The shield the companion carries ready, in the same form, or `None` for none."""
+    conditions: tuple[str, ...] = ()
+    """The conditions on the companion right now, as [`Condition`][osrlib.core.effects.Condition] serialized
+    values like `"asleep"` or `"paralysed"`, each once, in the order the companion first gained them, as
+    [`MemberView.conditions`][osrlib.crawl.views.MemberView.conditions] lists a member's."""
+    dead: bool = False
+    """Whether the companion is dead. A dead companion stays in the party as a body, as any dead member does,
+    until a command takes them out."""
+
+
 class MemberView(_Model):
     """One party member's character sheet, as the players see it.
 
     You get these from [`PlayerView.party`][osrlib.crawl.views.PlayerView.party], in marching
-    order, and every party member has one, living or dead. The players know everything about
+    order, and every party member has one, living or dead, except a companion the referee controls, whom
+    [`PlayerView.companions`][osrlib.crawl.views.PlayerView.companions] lists as a
+    [`CompanionView`][osrlib.crawl.views.CompanionView]. The players know everything about
     their characters, so the view has every number on a B/X character sheet, and a client can draw
     the sheet from it alone. What the view keeps back is what the party hasn't learned about a magic
     item yet: an unidentified item's name, its bonus, and its curse.
@@ -1840,6 +1911,10 @@ class EncounterView(_Model):
     The id tuples `declarers`, `immobile`, `reloading`, `can_hide`, `hiding`, and `can_back_stab`
     describe the battle round as the players see it at the table: who is able to act, who is held
     fast, who is still reloading a crossbow, who can hide, who is hiding, and who can back-stab.
+    A companion the referee controls, whom [`PlayerView.companions`][osrlib.crawl.views.PlayerView.companions]
+    lists, is a declarer like any member and stands in the ranks, but is never in `can_hide`, `hiding`, or
+    `can_back_stab` and has no entry in `turn_undead_rejections` or `ready_items`: the referee gives their orders,
+    and each of those would state the class or the pack on a sheet the players don't see.
     Each group's [`front_rank`][osrlib.crawl.views.EncounterGroupView.front_rank] says who can attack
     that group in melee this round. Each of these matches a rejection that would refuse the whole
     round, so if you read them, you offer only the declarations the session accepts. A shot from a
@@ -2423,7 +2498,8 @@ class TacticalView(_Model):
     """Party member IDs eligible to act right now in round order (`()` between rounds or during monster turns)."""
     movement_left: dict[str, int] = {}
     """Remaining movement points this round keyed by party member ID (or full round budget between rounds; cardinal
-    steps cost `2`, diagonal steps cost `3`)."""
+    steps cost `2`, diagonal steps cost `3`). A companion the referee controls has no entry, because the players
+    don't move them."""
     phase: str | None = None
     """Active party phase (`"movement"`, `"missiles"`, `"spells"`, or `"melee"`) under side initiative with
     [`Ruleset.tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns] `== "phases"`, or `None` between
@@ -2939,7 +3015,8 @@ class PlayerView(_Model):
     every coin type, and any value below a gold piece stays in the purse, so this is the sum over the party, dead
     members included, of each purse's value rounded down to a gold piece. For example, two members who each have 12
     gp and 5 sp give 24, not 25. Whoever is treated, the total is the same, because the patient's purse only pays
-    first.
+    first. The purse of a companion the referee controls isn't counted and never pays, because the players don't
+    see it.
 
     The session fills it in every mode, like `town_healing_prices`. A `PlayerView` that osrlib 2.10.0 built has no
     `town_healing_funds_gp`, and it validates with `None`, which means the view doesn't state the funds, not that
@@ -2973,7 +3050,8 @@ class PlayerView(_Model):
       [`retainer_limit`][osrlib.crawl.views.MemberView.retainer_limit].
     - `town.hiring.applicant_level_too_high`: the applicant's level is above the member's.
 
-    The map has an entry for every party member, the dead included, and under each an entry for every applicant in
+    The map has an entry for every member in [`party`][osrlib.crawl.views.PlayerView.party], the dead included, and
+    none for a companion the referee controls, and under each an entry for every applicant in
     [`town_applicants`][osrlib.crawl.views.PlayerView.town_applicants], while the session is in the `"town"` mode.
     In any other mode the map is empty, because the session refuses every `OfferRetainer` there with
     `session.command.wrong_mode`. A `PlayerView` that osrlib 2.33.0 or before built validates with it empty."""
@@ -2997,16 +3075,30 @@ class PlayerView(_Model):
     in the town is at -1. A referee clears it with
     [`SetHiringIllWill`][osrlib.crawl.commands.SetHiringIllWill]. The session fills it in every mode."""
     party: tuple[MemberView, ...]
-    """The party's character sheets, in marching order, the dead included. Each sheet says which kind of member it
-    is in [`kind`][osrlib.crawl.views.MemberView.kind], who gives the member's orders in
+    """The character sheets of the members whose sheets the players see, in marching order, the dead included:
+    every player character, every retainer, and each companion a player controls. Each sheet says which kind of
+    member it is in [`kind`][osrlib.crawl.views.MemberView.kind], who gives the member's orders in
     [`controller_id`][osrlib.crawl.views.MemberView.controller_id], and a retainer's terms in
-    [`retainer`][osrlib.crawl.views.MemberView.retainer]."""
+    [`retainer`][osrlib.crawl.views.MemberView.retainer]. A companion the referee controls isn't here. They are in
+    `companions`, so read the whole party's order from `marching_order`."""
+    companions: tuple[CompanionView, ...] = ()
+    """The companions the referee controls, in marching order, the dead included, each as a
+    [`CompanionView`][osrlib.crawl.views.CompanionView]: what the party can observe of them, with no ability
+    scores, alignment, level, experience, spells, pack contents, or hit points.
+
+    A companion is in exactly one of `party` and `companions`, by who controls them now. A referee's
+    [`GrantControl`][osrlib.crawl.commands.GrantControl] moves one to `party`, with their whole sheet, and a
+    [`RevokeControl`][osrlib.crawl.commands.RevokeControl] moves one here, in the view built after the command.
+    The view's maps of what each member could do, such as `search_rejections` and an encounter's `ready_items`,
+    have no entry for a companion listed here, because the players don't give their orders, and the map of what
+    the temple would do for each member has none either. Empty in a game with no such companion. A `PlayerView`
+    that osrlib 2.33.0 or before built has no `companions`, and it validates with an empty tuple."""
     marching_order: tuple[str, ...] = ()
     """Every party member's id, in marching order, the dead included. It's the order of
     [`Party.members`][osrlib.crawl.party.Party.members], and the ids a
-    [`ReorderParty`][osrlib.crawl.commands.ReorderParty] takes. Read the order from here and not from `party`, so a
-    client keeps working when a later version lists a member the players can't see a sheet for somewhere other than
-    `party`. A `PlayerView` that osrlib 2.33.0 or before built has no `marching_order`, and it validates with an
+    [`ReorderParty`][osrlib.crawl.commands.ReorderParty] takes. Read the order from here and not from `party`,
+    because a companion the referee controls is in `companions` and not in `party`. A `PlayerView` that
+    osrlib 2.33.0 or before built has no `marching_order`, and it validates with an
     empty tuple, which means the view doesn't state the order: read it from `party`."""
     party_columns: int | None = None
     """How many members the party chose to stand side by side at most, or `None` when it stands as many abreast as
@@ -3144,7 +3236,9 @@ class PlayerView(_Model):
     `features` under its [`MapFeatureView.id`][osrlib.crawl.views.MapFeatureView.id], the value that
     command targets take."""
     effects: tuple[MemberEffectView, ...]
-    """The active effects on party members, in ledger order."""
+    """The active effects on party members, in ledger order. For a companion the referee controls, who is in
+    `companions`, the tuple has only a `light` effect, because the party sees by the light they carry. Their other
+    effects stay with the referee, as a monster's do."""
     spell_names: dict[str, str] = {}
     """The name of each spell whose id the view shows, keyed by spell id, like
     `{"magic_missile": "Magic Missile"}`. Show these names, not the ids.
@@ -3564,6 +3658,14 @@ class RefereeView(_Model):
     """The journal, as [`JournalEntry`][osrlib.crawl.session.JournalEntry] values in the order they were
     written. The players see the same list, and you read it for them from
     [`PlayerView.journal`][osrlib.crawl.views.PlayerView.journal]."""
+    joined_characters: dict[str, str] = {}
+    """The member each of the adventure's [`characters`][osrlib.crawl.adventure.Adventure.characters] became when
+    they joined, keyed by the character's id, as
+    [`GameSession.joined_characters`][osrlib.crawl.session.GameSession.joined_characters] records it. An entry
+    stays after the member leaves or dies. Read it to find the companion an authored id refers to. No player view
+    contains it, because the ids are the author's. Empty in a game no character has joined, and then the view's JSON
+    dump leaves the key out, as the save does. A view built by osrlib 2.33.0 or earlier, which lacks the field,
+    parses with it empty."""
     quests: dict[str, QuestState]
     """The state of every quest in the adventure, as [`QuestState`][osrlib.crawl.session.QuestState]
     values keyed by quest id, in the order the adventure lists them. It includes the inactive and
@@ -3660,12 +3762,16 @@ class RefereeView(_Model):
     empty."""
 
     @model_serializer(mode="wrap")
-    def _omit_empty_hiring(self, handler: SerializerFunctionWrapHandler):
-        # The save leaves the hiring group out until it has something in it, so the view's dump does too, and the two
-        # stay key for key alike. The method has no return annotation on purpose, as `Party`'s serializer explains.
+    def _omit_empty_groups(self, handler: SerializerFunctionWrapHandler):
+        # The save leaves the hiring group out until it has something in it and writes `joined_characters` only once a
+        # character has joined, so the view's dump does the same, and the two stay key for key alike. Pydantic keeps
+        # only the last model serializer a class defines, so every omitted group belongs in this one method. It has no
+        # return annotation on purpose, as `Party`'s serializer explains.
         dumped = handler(self)
         if self.hiring.is_empty:
             dumped.pop("hiring", None)
+        if not self.joined_characters:
+            dumped.pop("joined_characters", None)
         return dumped
 
 
@@ -3866,7 +3972,12 @@ def build_player_view(session) -> PlayerView:
     # The one list of the creatures whose hit points this view states, which also decides the hit points events that
     # `GameSession.execute` shows the players.
     members = tuple(_member_view(session, member) for member in _creatures_with_stated_hit_points(session))
+    # The companions the referee controls, whose sheets the players don't see, in the reduced form.
+    companions = tuple(_companion_view(session, member) for member in _reduced_companions(session))
     member_ids = {member.id for member in session.party.members}
+    # A companion the referee controls shows only the light they carry, which the party sees by. Any other effect on
+    # them is part of what the players aren't told, as a monster's effects are.
+    hidden = _referee_companion_ids(session)
     effects = tuple(
         MemberEffectView(
             character_id=effect.target_ref,
@@ -3875,7 +3986,7 @@ def build_player_view(session) -> PlayerView:
             **_light_fields(effect),
         )
         for effect in session.ledger.effects
-        if effect.target_ref in member_ids
+        if effect.target_ref in member_ids and (effect.target_ref not in hidden or effect.definition.kind == "light")
     )
     attempts = _attempt_rejections(session)
     explored = tuple(_explored_levels(session, attempts))
@@ -3914,6 +4025,7 @@ def build_player_view(session) -> PlayerView:
         town_retainer_search_fee_gp=_search_fee_gp(session),
         town_hiring_ill_will=session.hiring.ill_will,
         party=members,
+        companions=companions,
         marching_order=tuple(member.id for member in session.party.members),
         party_columns=session.party.columns,
         party_columns_rejections=_party_columns_offers(session),
@@ -3958,15 +4070,26 @@ def build_player_view(session) -> PlayerView:
     )
 
 
+def _sheet_members(session) -> list[Any]:
+    """The members whose sheets the players see, who are also the members the players give orders to.
+
+    It's `_creatures_with_stated_hit_points`, the one list that decides whose sheet `PlayerView.party` has, so each
+    map of what a member could do covers the same members as the sheets beside it.
+    """
+    return _creatures_with_stated_hit_points(session)
+
+
 def _take_items_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]]]:
     """The view's `take_items_rejections`, from `_take_rejections`, the check `TakeItems` makes of its members."""
     if session.mode not in TakeItems.allowed_modes:
         return {}
     members = session.party.members
+    # The players give no orders to a companion the referee controls, so none of them is a taker here.
+    takers = _sheet_members(session)
     return {
         source.id: {
             taker.id: tuple(_take_rejections(session, taker.id, source.id)[2])
-            for taker in members
+            for taker in takers
             if taker is not source
         }
         for source in members
@@ -3978,10 +4101,12 @@ def _wake_member_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...
     if session.mode not in WakeMember.allowed_modes:
         return {}
     members = session.party.members
+    # The players give no orders to a companion the referee controls, so none of them is a waker here.
+    wakers = _sheet_members(session)
     return {
         sleeper.id: {
             waker.id: tuple(_wake_rejections(session, waker.id, sleeper.id)[2])
-            for waker in members
+            for waker in wakers
             if waker is not sleeper
         }
         for sleeper in members
@@ -4037,7 +4162,9 @@ def _attempt_rejections(session) -> _AttemptRejections:
     position = location.position
     if session.mode is not SessionMode.EXPLORING or position is None:
         return _NO_ATTEMPTS
-    readings = _Readings(session, [member.id for member in session.party.members])
+    # Each answer is for a member the players give orders to, so a companion the referee controls gets none, and
+    # no answer states what such a companion can do.
+    readings = _Readings(session, [member.id for member in _sheet_members(session)])
     searches = {
         member_id: {kind: rejections for kind, (_, rejections) in by_kind.items()}
         for member_id, by_kind in _search_rejections(readings, _SEARCH_KINDS).items()
@@ -4096,7 +4223,9 @@ def _town_healing_offers(
     rejections: dict[str, dict[str, tuple[Rejection, ...]]] = {}
     levels: dict[str, dict[str, int]] = {}
     by_mode: dict[str, dict[str, dict[str, tuple[Rejection, ...]]]] = {}
-    for member in session.party.members:
+    # An answer says whether a member is hurt, diseased, or cursed, which the view doesn't state for a companion
+    # the referee controls, so the maps cover the members whose sheets the players see.
+    for member in _sheet_members(session):
         context = _cast_context(session, [member], in_combat=False)
         rejections[member.id] = {}
         levels[member.id] = {}
@@ -4132,11 +4261,13 @@ def _applicant_view(applicant: Applicant) -> ApplicantView:
 def _town_offer_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]]]:
     """The view's `town_offer_rejections`, from the checks `OfferRetainer` makes before it rolls.
 
-    Outside the modes that accept `OfferRetainer` the map is empty, and the view does no work for it.
+    Outside the modes that accept `OfferRetainer` the map is empty, and the view does no work for it. It has an
+    entry only for each of `_sheet_members`, as every member-keyed map does.
     """
     if session.mode not in OfferRetainer.allowed_modes:
         return {}
-    return _offer_rejections(session)
+    shown = {member.id for member in _sheet_members(session)}
+    return {member_id: answers for member_id, answers in _offer_rejections(session).items() if member_id in shown}
 
 
 def _town_seek_rejections(session) -> tuple[Rejection, ...]:
@@ -4485,13 +4616,24 @@ def _item_names(
         if instance.identified and carried:
             add(instance.template_id, *names_of_item)
 
+    hidden = _referee_companion_ids(session)
     for member in session.party.members:
-        for instance in member.inventory.all_instances():
+        inventory = member.inventory
+        if member.id in hidden:
+            # The view shows only what a companion the referee controls holds and wears, so it names only that.
+            shown = [*inventory.wielded, inventory.worn_armour, inventory.shield]
+            for instance in shown:
+                if isinstance(instance, MagicItemInstance):
+                    add_magic_item(instance, carried=True)
+                elif instance is not None:
+                    add(instance.template.id, *_player_item_names(instance))
+            continue
+        for instance in inventory.all_instances():
             if isinstance(instance, MagicItemInstance):
                 add_magic_item(instance, carried=True)
             else:
                 add(instance.template.id, *_player_item_names(instance))
-        for valuable in member.inventory.valuables:
+        for valuable in inventory.valuables:
             add_valuable(valuable)
     for pile in piles:
         for item in _pile_goods(session.effective_equipment, pile):
@@ -4980,6 +5122,36 @@ def _member_view(session, member) -> MemberView:
     )
 
 
+def _companion_view(session, member) -> CompanionView:
+    """What the party can observe of a companion the referee controls, read from the live character.
+
+    The class is the one the adventure's author wrote for the players to see, when the companion joined from the
+    adventure's characters and the author wrote one, and the companion's own otherwise.
+    """
+    shown_class_id = member.class_id
+    class_name = member.definition.name
+    for character_ref, member_id in session.joined_characters.items():
+        if member_id != member.id:
+            continue
+        appears_as = next((spec.appears_as for spec in session.adventure.characters if spec.id == character_ref), None)
+        if appears_as is not None:
+            shown_class_id = appears_as
+            class_name = load_classes().get(appears_as).name
+        break
+    inventory = member.inventory
+    return CompanionView(
+        id=member.id,
+        name=member.name,
+        class_id=shown_class_id,
+        class_name=class_name,
+        wielded=tuple(_masked_instance(instance) for instance in inventory.wielded),
+        worn_armour=_masked_instance(inventory.worn_armour) if inventory.worn_armour is not None else None,
+        shield=_masked_instance(inventory.shield) if inventory.shield is not None else None,
+        conditions=tuple(dict.fromkeys(active.condition.value for active in member.conditions)),
+        dead=has_condition(member, Condition.DEAD),
+    )
+
+
 def _retainer_view(record: RetainerRecord | None) -> RetainerView | None:
     """A retainer's terms as the players see them: the record without the loyalty score and the controller."""
     if record is None:
@@ -5197,6 +5369,16 @@ def _encounter_view(session) -> EncounterView | None:
             )
             for member in declarers
         }
+    # The players give no orders to a companion the referee controls, so the lists and maps of what a member could
+    # declare leave such a companion out. Each would also state part of the hidden sheet: who can hide or back-stab
+    # and who turns undead say the class, and the items to ready are the pack.
+    hidden = _referee_companion_ids(session)
+    if hidden:
+        can_hide = tuple(member_id for member_id in can_hide if member_id not in hidden)
+        hiding = tuple(member_id for member_id in hiding if member_id not in hidden)
+        can_back_stab = tuple(member_id for member_id in can_back_stab if member_id not in hidden)
+        turnings = {member_id: answer for member_id, answer in turnings.items() if member_id not in hidden}
+        readyings = {member_id: options for member_id, options in readyings.items() if member_id not in hidden}
     return EncounterView(
         groups=tuple(groups),
         stance=state.stance,
@@ -5339,7 +5521,12 @@ def _tactical_view(session) -> TacticalView | None:
             TacticalBodyView(id=body_id, group_id=group_of[body_id], square=square)
             for body_id, square in _tactical_monsters._bodies(session, grid).items()
         ),
-        movement_left={member_id: _movement_left(session, grid, member_id) for member_id in members},
+        # The players move no companion the referee controls, and the number comes from the load on a hidden sheet.
+        movement_left={
+            member_id: _movement_left(session, grid, member_id)
+            for member_id in members
+            if member_id not in _referee_companion_ids(session)
+        },
         round=session.battle.round,
         order=tuple(combatant_id for combatant_id in round_.order if combatant_id in listed)
         if round_ is not None and individual
@@ -5494,6 +5681,7 @@ def build_referee_view(session) -> RefereeView:
         flag_rounds=dict(session.flag_rounds),
         fired_triggers=tuple(session.fired_triggers),
         journal=tuple(session.journal),
+        joined_characters=dict(session.joined_characters),
         quests={quest_id: state.model_copy(deep=True) for quest_id, state in session.quests.items()},
         listener_state={key: deepcopy(value) for key, value in session.listener_state.items()},
         death_records=dict(session.death_records),

@@ -453,6 +453,25 @@ def _controller(controller_id: str | None) -> str:
     return "the referee" if controller_id is None else controller_id
 
 
+def _member_added(event: Any) -> str:
+    """The joining line, without the level in the players' copy of a companion the referee controls."""
+    # That copy has the class the players see and a level of 0, which stands for a level they aren't told.
+    described = f"a level {event.level} {event.class_id}" if event.level else f"a {event.class_id}"
+    line = f"{event.name}, {described}, joins the party as {event.character_id}"
+    return line + ("." if _kind_name(event.kind) == "player character" else f", a {_kind_name(event.kind)}.")
+
+
+def _member_removed(event: Any) -> str:
+    """The leaving line, which says what the member who is named in `given_to` took."""
+    line = f"{event.name} leaves the party" + (f" with {event.removed_with}" if event.removed_with else "")
+    if not event.given_to:
+        return line + "."
+    if getattr(event, "reason", "removed") == "left":
+        # A companion who leaves keeps their own gear, and what they carried for the party stays in it.
+        return line + f", and {event.given_to} takes what they carried for the party."
+    return line + f", and {event.given_to} takes their belongings."
+
+
 def _control_changed(event: Any) -> str:
     """The control line, which says a member gives their own orders when they became a player character."""
     if event.controller_id == event.character_id:
@@ -1191,10 +1210,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "session.quest.completed": lambda event: f"Quest complete: {event.name}.",
     "session.adventure.completed": lambda event: f"The adventure is over: {event.name or event.quest_id} is finished.",
     "session.items.removed": lambda event: f"{event.character_id} gives up " + _goods(event) + _change(event) + ".",
-    "session.member.added": lambda event: (
-        f"{event.name}, a level {event.level} {event.class_id}, joins the party as {event.character_id}"
-        + ("." if _kind_name(event.kind) == "player character" else f", a {_kind_name(event.kind)}.")
-    ),
+    "session.member.added": _member_added,
     "session.member.control_changed": _control_changed,
     "session.retainer.deserting": _deserting,
     "session.member.kind_changed": lambda event: (
