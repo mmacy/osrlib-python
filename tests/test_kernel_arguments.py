@@ -340,8 +340,8 @@ def test_deal_damage_refuses_a_negative_amount():
     assert goblin.current_hp == before
 
 
-@pytest.mark.parametrize("level", [0, -4])
-def test_npc_defeat_xp_refuses_a_level_below_one(level):
+@pytest.mark.parametrize("level", [-1, -4])
+def test_npc_defeat_xp_refuses_a_negative_level(level):
     with refused(match="level"):
         npc_defeat_xp(level)
 

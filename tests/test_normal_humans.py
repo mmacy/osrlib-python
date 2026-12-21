@@ -36,12 +36,12 @@ from osrlib.core.character import (
     party_to_document,
     validate_chosen_class,
 )
-from osrlib.core.classes import SavingThrows, drain_levels, level_title
+from osrlib.core.classes import ClassDefinition, SavingThrows, drain_levels, level_title
 from osrlib.core.combat import SaveCategory, effective_hd, saving_throw
 from osrlib.core.effects import Condition
 from osrlib.core.events import AttackRolledEvent, Visibility
 from osrlib.core.items import MagicItemInstance, equip, purchase, validate_equip
-from osrlib.core.npc import generate_npc_adventurer
+from osrlib.core.npc import generate_npc_adventurer, npc_defeat_xp
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import ReactionResult
@@ -63,6 +63,7 @@ from osrlib.crawl.commands import (
     IdentifyItem,
     OfferRetainer,
     ResolveBattleRound,
+    RevokeControl,
     SeekRetainers,
     SetBattlefield,
     SetRetainer,
@@ -140,6 +141,10 @@ def assert_refused(session: GameSession, command, code: str | list[str], **param
     """The command is refused with `code` alone, at no cost: no draws, no new stream, no time, no change."""
     state = frozen(session)
     streams = stream_states(session)
+    if isinstance(command, ChooseClass):
+        # Every refusal test starts without the stream the choice draws on, so the comparison below also proves
+        # that the refusal never creates it.
+        assert ADVANCEMENT_STREAM not in streams
     rounds = session.clock.rounds
     logged = len(session.command_log)
     recorded = len(session.event_log)
@@ -294,6 +299,134 @@ class TestLevelZero:
     def test_a_classed_npc_of_level_0_is_refused(self, class_id):
         with pytest.raises(ValueError):
             generate_npc_adventurer(class_id, 0, stream=RngStreams(master_seed=3).get("hiring"))
+
+
+def level_zero_copy(class_id: str, **changes) -> dict:
+    """A built-in class's document cut down to one level-0 row, as an author might write a level-0 caster."""
+    document = load_classes().get(class_id).model_dump(mode="json")
+    row = {**document["progression"][0], "level": 0, "xp": 0}
+    document.update(
+        id=f"zero_{class_id}",
+        max_level=0,
+        progression=[row],
+        prime_requisites=[],
+        xp_tiers=[],
+        level_titles=[],
+        thief_skills=[],
+        overrides_applied=[],
+    )
+    document.update(changes)
+    return document
+
+
+LEVELLED_CLASSES = {
+    "a divine caster that turns undead": level_zero_copy("cleric"),
+    "a cleric's turning alone": level_zero_copy(
+        "normal_human",
+        abilities=[
+            ability
+            for ability in load_classes().get("cleric").model_dump(mode="json")["abilities"]
+            if ability["tag"] == "turn_undead"
+        ],
+    ),
+    "an arcane caster": level_zero_copy("magic_user"),
+    "a thief's scroll reading": level_zero_copy(
+        "normal_human",
+        abilities=[
+            ability
+            for ability in load_classes().get("thief").model_dump(mode="json")["abilities"]
+            if ability["tag"] == "scroll_use"
+        ],
+    ),
+    "spell slots alone": level_zero_copy(
+        "normal_human",
+        progression=[{**level_zero_copy("normal_human")["progression"][0], "spell_slots": [1]}],
+    ),
+    "thief skills": level_zero_copy(
+        "normal_human",
+        thief_skills=[load_classes().get("thief").model_dump(mode="json")["thief_skills"][0]],
+    ),
+}
+"""Level-0 classes whose rules would read the character's level, which `ClassDefinition` refuses."""
+
+
+def scout_class(abilities=None) -> dict:
+    """A level-0 class with every built-in class ability that doesn't read the level: infravision, the detection
+    skills, hiding, back-stab, the halfling's bonuses, reading languages, and the rest."""
+    if abilities is None:
+        abilities = [
+            ability
+            for class_id in ("dwarf", "halfling", "thief", "elf")
+            for ability in load_classes().get(class_id).model_dump(mode="json")["abilities"]
+            if ability["tag"] not in ("scroll_use", "arcane_magic")
+        ]
+    return level_zero_copy("normal_human", id="scout", abilities=abilities)
+
+
+def custom_member(document: dict) -> dict:
+    """A character document of a level-0 member of the custom class `document`, with 10 XP."""
+    member = normal_human(xp=10).model_dump(mode="json")
+    member.update(class_id=document["id"], custom_class=document)
+    return member
+
+
+class TestCustomLevelZeroClasses:
+    @pytest.mark.parametrize("document", LEVELLED_CLASSES.values(), ids=LEVELLED_CLASSES.keys())
+    def test_a_level_0_class_whose_rules_read_the_level_is_refused(self, document):
+        with pytest.raises(ValidationError, match="level-0 class|thief skill rows"):
+            ClassDefinition.model_validate(document)
+
+    @pytest.mark.parametrize("document", LEVELLED_CLASSES.values(), ids=LEVELLED_CLASSES.keys())
+    def test_a_party_document_with_one_is_refused(self, document):
+        party = party_to_document([normal_human()])
+        party["payload"]["characters"][0] = custom_member(document)
+        with pytest.raises(ContentValidationError):
+            party_from_document(json.loads(json.dumps(party)))
+
+    @pytest.mark.parametrize("document", LEVELLED_CLASSES.values(), ids=LEVELLED_CLASSES.keys())
+    def test_a_save_with_one_is_refused(self, document):
+        save = json.loads(json.dumps(save_game(nh_session())))
+        save["payload"]["party"]["members"][4] = {**custom_member(document), "id": PIP}
+        with pytest.raises(ContentValidationError):
+            load_game(save)
+
+    def test_the_turning_repro_is_refused_before_play(self):
+        """The reported crash: a level-0 cleric turning skeletons. The class never loads, so the command never runs."""
+        with pytest.raises(ValidationError):
+            Character.model_validate(
+                custom_member(
+                    level_zero_copy(
+                        "cleric", progression=[{**level_zero_copy("cleric")["progression"][0], "spell_slots": [1]}]
+                    )
+                )
+            )
+
+    def test_a_level_0_class_with_level_free_abilities_plays(self):
+        abilities = [
+            ability
+            for class_id in ("dwarf", "halfling", "thief")
+            for ability in load_classes().get(class_id).model_dump(mode="json")["abilities"]
+            if ability["tag"] != "scroll_use"
+        ]
+        scout = Character.model_validate(custom_member(scout_class(abilities)))
+        assert scout.level == 0
+        party = Party(members=[*build_party().members, scout])
+        session = GameSession.new(party, guard_adventure(), seed=SEED)
+        enter(session, "crypt")
+        into_guardroom(session)
+        engage(session)
+        build_player_view(session)
+        restored = load_game(json.loads(json.dumps(save_game(session))))
+        assert session_state(restored) == session_state(session)
+        choose_session = GameSession.new(Party(members=[*build_party().members, scout]), quiet_adventure(), seed=SEED)
+        choose(choose_session, "thief")
+        assert choose_session.member(PIP).custom_class is None
+
+    def test_a_defeated_npc_normal_human_is_worth_less_than_1_hit_die(self):
+        assert npc_defeat_xp(0) == 5
+        assert npc_defeat_xp(1) == 10
+        with pytest.raises(ValueError):
+            npc_defeat_xp(-1)
 
 
 # ---------------------------------------------------------------------- fighting
@@ -585,6 +718,10 @@ class TestTheCommand:
     def test_the_referee_makes_the_choice_for_a_member_the_referee_runs(self):
         session = nh_session(xp=10)
         assert session.execute(SetRetainer(member_id=PIP, employer_id=LEAD)).accepted
+        assert session.execute(RevokeControl(member_id=PIP)).accepted
+        assert session.party.controller_of(PIP) is None
+        # The command orders the member, so a server gives it to the referee, who runs them now.
+        assert session.ordered_members(ChooseClass(character_id=PIP, class_id="cleric")) == (PIP,)
         choose(session, "cleric")
         assert session.member(PIP).class_id == "cleric"
 
@@ -676,13 +813,6 @@ class TestRefusals:
             "session.command.wrong_mode",
         )
         assert build_player_view(session).class_choice_rejections == {}
-
-    def test_no_refusal_creates_the_advancement_stream(self):
-        session = nh_session()
-        assert ADVANCEMENT_STREAM not in session.streams.export_states()
-        for class_id in ("fighter", "elf", "normal_human", "paladin"):
-            session.execute(ChooseClass(character_id=PIP, class_id=class_id))
-        assert ADVANCEMENT_STREAM not in session.streams.export_states()
 
 
 # ---------------------------------------------------------------------- the player view
@@ -845,6 +975,22 @@ class TestMembersSavesAndReplays:
 def test_fuzzed_sequences_with_a_normal_human_never_raise_and_round_trip(seed, xp, commands):
     """Schema-valid commands, `ChooseClass` among them, reject and never throw, with a normal human in the party."""
     session = GameSession.new(nh_party(xp=xp), build_adventure(), seed=seed)
+    for command in commands:
+        session.execute(command)  # must never raise
+        build_player_view(session)
+    restored = load_game(json.loads(json.dumps(save_game(session))))
+    assert session_state(restored) == session_state(session)
+
+
+@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(
+    seed=st.integers(min_value=0, max_value=2**32),
+    commands=st.lists(command_strategy(), min_size=1, max_size=25),
+)
+def test_fuzzed_sequences_with_a_custom_level_0_member_never_raise_and_round_trip(seed, commands):
+    """A level-0 custom class with every class ability that doesn't read the level plays without a crash."""
+    scout = Character.model_validate(custom_member(scout_class()))
+    session = GameSession.new(Party(members=[*build_party().members, scout]), build_adventure(), seed=seed)
     for command in commands:
         session.execute(command)  # must never raise
         build_player_view(session)

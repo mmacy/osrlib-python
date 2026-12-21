@@ -236,28 +236,31 @@ def npc_defeat_xp(level: int) -> int:
     counts an NPC adventurer as a monster with as many Hit Dice as the NPC has levels, and no
     special abilities. [The adaptations register](https://mmacy.github.io/osrlib-python/adaptations/),
     the site page that lists every place osrlib commits to one reading of the rules, records this
-    reading.
+    reading. A normal human, at level 0, counts as a monster of less than 1 Hit Die, as the normal human's own
+    stat block on the SRD's Normal Human page gives them half a Hit Die.
 
     Args:
-        level: The NPC's level, 1 or higher.
+        level: The NPC's level, 0 for a normal human or 1 or higher for a classed NPC.
 
     Returns:
         The experience points for defeating the NPC.
 
     Raises:
-        ValueError: If `level` is less than 1.
+        ValueError: If `level` is negative.
 
     Examples:
         ```python
         from osrlib.core.npc import npc_defeat_xp
 
-        print(npc_defeat_xp(1), npc_defeat_xp(3), npc_defeat_xp(5))
-        # 10 35 175
+        print(npc_defeat_xp(0), npc_defeat_xp(1), npc_defeat_xp(3), npc_defeat_xp(5))
+        # 5 10 35 175
         ```
     """
-    if level < 1:
-        raise ValueError(f"an NPC's level must be positive, got {level}")
-    label = xp_band_label(MonsterHitDice(count=level, die=8))
+    if level < 0:
+        raise ValueError(f"an NPC's level can't be negative, got {level}")
+    # Half a Hit Die is a d4 in the monster data, which puts a level-0 NPC in the "Less than 1" row.
+    hit_dice = MonsterHitDice(count=1, die=4) if level == 0 else MonsterHitDice(count=level, die=8)
+    label = xp_band_label(hit_dice)
     return load_combat_tables().xp_row(label).base
 
 

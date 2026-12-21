@@ -120,6 +120,11 @@ __all__ = [
 
 _CASTING_TAGS = ("arcane_magic", "divine_magic")
 
+_LEVELLED_TAGS = ("arcane_magic", "divine_magic", "scroll_use", "turn_undead")
+"""The class abilities whose rules read the character's level: spellcasting and turning undead by the caster's
+level, and a thief's scroll reading from a minimum level. A level-0 class can't have them, because no rule of these
+abilities has a row for level 0."""
+
 # The pattern of `SpellTemplate.spell_list`, which a class's spell list has to match for the class to cast a spell.
 _SPELL_LIST_PATTERN = re.compile(r"[a-z][a-z0-9_]*")
 
@@ -552,7 +557,10 @@ class ClassDefinition(_Model):
     the SRD's Normal Human page. A normal human gains experience and no levels, and takes an adventuring class with
     [`choose_class`][osrlib.core.character.choose_class] once they have experience. To list the classes a player can
     start a character in, keep the definitions whose `min_level` is 1. A class you write can have a level-0 row
-    only in the same way: a `max_level` of 0 and one progression row, for level 0.
+    only in the same way: a `max_level` of 0 and one progression row, for level 0. Such a class can't cast spells,
+    turn undead, or read scrolls, because the rules for those read the character's level from 1, so
+    `model_validate` refuses one with a `divine_magic`, `arcane_magic`, `turn_undead`, or `scroll_use` ability, a
+    spell slot, or thief skills.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -664,6 +672,12 @@ class ClassDefinition(_Model):
         pcts = [tier.modifier_pct for tier in self.xp_tiers]
         if pcts != sorted(pcts, reverse=True):
             raise ValueError("XP tiers must be ordered best-first")
+        if first == 0:
+            levelled = [ability.tag for ability in self.abilities if ability.tag in _LEVELLED_TAGS]
+            if levelled:
+                raise ValueError(f"a level-0 class can't have an ability that reads the level, got {levelled}")
+            if any(any(row.spell_slots) for row in self.progression):
+                raise ValueError("a level-0 class can't have spell slots")
         if self.thief_skills:
             skill_levels = [row.level for row in self.thief_skills]
             if skill_levels != list(range(1, self.max_level + 1)):
