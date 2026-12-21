@@ -157,7 +157,14 @@ def _handle_take_items(session, command: TakeItems) -> tuple[list[Rejection], li
 
 
 def _apply_give(
-    session, giver, recipient, item_ids: tuple[str, ...], coins: Coins, *, taken: bool = False
+    session,
+    giver,
+    recipient,
+    item_ids: tuple[str, ...],
+    coins: Coins,
+    *,
+    taken: bool = False,
+    keeps_rest: bool = False,
 ) -> list[Event]:
     """Move the named goods and coins from giver to recipient, and take no time.
 
@@ -181,7 +188,9 @@ def _apply_give(
     and lantern that arrived burning.
 
     During a delve, what the coins and valuables are worth moves from the giver's treasure baseline to the
-    recipient's, up to the giver's baseline, through `session._move_treasure_baseline`.
+    recipient's, up to the giver's baseline, through `session._move_treasure_baseline`. With `keeps_rest`, for a
+    leaving member who hands over only what the adventure depends on and takes the rest away, what the giver still
+    carries afterwards counts against their baseline first, and only the part it can't cover moves.
     """
     events: list[Event] = []
     given: list = []
@@ -227,7 +236,8 @@ def _apply_give(
     from osrlib.crawl import session as session_module
 
     given_cp = coins.value_cp + sum(item.value_gp * 100 for item in given if isinstance(item, ValuableInstance))
-    session_module._move_treasure_baseline(session, giver.id, recipient.id, given_cp)
+    kept_cp = session_module._member_valuation_cp(giver) if keeps_rest else None
+    session_module._move_treasure_baseline(session, giver.id, recipient.id, given_cp, kept_cp=kept_cp)
     lanterns_left = lanterns_before - _lanterns_carried(giver)
     lit.extend(["lantern"] * _carry_lantern_lights(session, giver, recipient, lanterns_left, burning_first=taken))
     names = _goods_name_fields(given)

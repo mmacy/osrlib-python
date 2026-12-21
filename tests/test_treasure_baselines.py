@@ -22,6 +22,7 @@ from osrlib.crawl import _peril
 from osrlib.crawl.adventure import CharacterSpec
 from osrlib.crawl.commands import (
     AddMember,
+    CheckLoyalty,
     EnterDungeon,
     GiveItems,
     GrantControl,
@@ -490,3 +491,73 @@ class TestARetainerRecordAboveTheSnapshot:
         document["payload"]["treasure_snapshot_cp"] = -10_000
         session = load_game(document)
         assert session.treasure_baselines_cp == {LEAD: 0, THIEF: 0, MAGE: 0}
+
+
+class TestADeserterWhoHandsOverWhatTheAdventureDependsOn:
+    """A deserter hands over only an item the adventure depends on and leaves with the rest (issue #876).
+
+    What the deserter keeps counts as what they brought first, and only the part of their baseline that it can't
+    cover moves to the recipient with the item.
+    """
+
+    @pytest.fixture(autouse=True)
+    def idol_is_needed(self, monkeypatch):
+        from osrlib.crawl import session as session_module
+
+        monkeypatch.setattr(session_module, "_quest_item_ids", lambda session: {"idol"})
+
+    def idol(self, value_gp: int = 100) -> ValuableInstance:
+        return ValuableInstance(instance_id="valuable-9001", kind="jewellery", value_gp=value_gp, authored_id="idol")
+
+    def deserts(self, session: GameSession) -> GameSession:
+        """Desert the magic-user through a failed check, and return a copy saved and loaded across the hand-over."""
+        before = reloaded(session)
+        for copy in (session, before):
+            assert copy.execute(CheckLoyalty(member_id=MAGE, modifier=-12)).accepted
+            assert MAGE not in [member.id for member in copy.party.members]
+            assert [piece.authored_id for piece in copy.member(LEAD).inventory.valuables] == ["idol"]
+        after = reloaded(session)
+        for copy in (before, after):
+            assert copy.treasure_baselines_cp == session.treasure_baselines_cp
+            assert session_state(copy) == session_state(session)
+        baselines_hold(session)
+        return before
+
+    def test_the_coin_a_deserter_brought_changes_no_award(self):
+        session = delving(brought_gp=5)
+        session.member(MAGE).inventory.valuables.append(self.idol())
+
+        loaded = self.deserts(session)
+
+        assert session.treasure_baselines_cp[LEAD] == 0, "the deserter's 5 gp cover all they brought"
+        assert session.treasure_snapshot_cp == 0
+        assert come_home(session) == come_home(loaded) == 100
+
+    def test_an_idol_the_deserter_brought_moves_what_they_brought_with_it(self):
+        session = new_session()
+        hire(session)
+        gold(session, MAGE, 5)
+        session.member(MAGE).inventory.valuables.append(self.idol())
+        enter(session)
+        assert session.treasure_baselines_cp[MAGE] == 10_500
+
+        loaded = self.deserts(session)
+
+        assert session.treasure_baselines_cp[LEAD] == 10_000
+        assert session.treasure_snapshot_cp == 10_000
+        assert come_home(session) == come_home(loaded) == 0
+
+    def test_found_coin_the_deserter_keeps_counts_as_brought_before_the_idol(self):
+        # The deserter brought the idol and 5 gp and found 20 gp. They keep 25 gp, which counts against what they
+        # brought first, so 80 gp of the idol's 100 gp moves as brought and 20 gp of it counts as found.
+        session = new_session()
+        hire(session)
+        gold(session, MAGE, 5)
+        session.member(MAGE).inventory.valuables.append(self.idol())
+        enter(session)
+        gold(session, MAGE, 20)
+
+        loaded = self.deserts(session)
+
+        assert session.treasure_baselines_cp[LEAD] == 8_000
+        assert come_home(session) == come_home(loaded) == 20
