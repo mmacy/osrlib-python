@@ -44,6 +44,7 @@ from osrlib.crawl.commands import (
 )
 from osrlib.crawl.events import (
     CharacterLeveledUpEvent,
+    ClassChosenEvent,
     CombatantMovedEvent,
     CommandHeldEvent,
     ItemAcquiredEvent,
@@ -326,12 +327,15 @@ _SHEET_EVENTS: dict[type[Event], str] = {
     SpellBookUpdatedEvent: "caster_id",
     SpellForgottenEvent: "caster_id",
     ItemsRemovedEvent: "character_id",
+    ClassChosenEvent: "character_id",
 }
 """The player events that state what is on a member's sheet, with the field that names the member.
 
 An experience award states the award after the class's adjustment, which the prime requisites set, and the level it
 leaves. A new level and an energy drain state the level and the hit points gained or lost. The three spell events
-state what is in a caster's memory or book. A referee's removal states what was in the pack. A grant is here too, by
+state what is in a caster's memory or book. A referee's removal states what was in the pack. A normal human's choice
+of a class states the class, the experience, and the hit points; the party sees the new class in the companion's
+`CompanionView`, under the class the author wrote for the players to see when there is one. A grant is here too, by
 its origin: see `_states_a_hidden_sheet`.
 
 What a companion does in front of the party isn't on the list, because the party watches it happen, as it watches a

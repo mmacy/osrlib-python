@@ -24,6 +24,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
+from companion_fixtures import PLAYER_RUN, people_session
 from crawl_fixtures import _member, build_adventure, build_party
 from osrlib.core.abilities import AbilityScore
 from osrlib.core.alignment import Alignment
@@ -47,7 +48,7 @@ from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import ReactionResult
 from osrlib.core.tactical import Battlefield
 from osrlib.crawl import encounter as encounter_module
-from osrlib.crawl.adventure import RetainerCandidate, TownRetainers, validate_adventure
+from osrlib.crawl.adventure import CharacterSpec, RetainerCandidate, TownRetainers, validate_adventure
 from osrlib.crawl.commands import (
     AddMember,
     AwardXP,
@@ -59,8 +60,10 @@ from osrlib.crawl.commands import (
     EnterDungeon,
     EquipItem,
     GrantCoins,
+    GrantControl,
     GrantItem,
     IdentifyItem,
+    JoinParty,
     OfferRetainer,
     ResolveBattleRound,
     RevokeControl,
@@ -71,7 +74,14 @@ from osrlib.crawl.commands import (
     TakeTacticalAction,
     parse_command,
 )
-from osrlib.crawl.events import ClassChosenEvent, RetainerHiredEvent, XpAwardedEvent, parse_any_event, player_copy
+from osrlib.crawl.events import (
+    ClassChosenEvent,
+    MemberAddedEvent,
+    RetainerHiredEvent,
+    XpAwardedEvent,
+    parse_any_event,
+    player_copy,
+)
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.views import build_player_view
@@ -996,3 +1006,94 @@ def test_fuzzed_sequences_with_a_custom_level_0_member_never_raise_and_round_tri
         build_player_view(session)
     restored = load_game(json.loads(json.dumps(save_game(session))))
     assert session_state(restored) == session_state(session)
+
+
+# ---------------------------------------------------------------------- companions
+
+
+ESCORT = CharacterSpec(id="escort", name="Wenna", class_id="normal_human", level=0, item_ids=("dagger",))
+"""A normal human the adventure writes for the party to escort, with her own class shown."""
+
+POSING_ESCORT = CharacterSpec(
+    id="escort", name="Wenna", class_id="normal_human", level=0, item_ids=("dagger",), appears_as="fighter"
+)
+"""The same normal human, whom the author shows the players as a fighter."""
+
+
+def escort_session(spec: CharacterSpec = ESCORT, ruleset: Ruleset | None = None) -> GameSession:
+    """A session in town with the stock party and the escort joined as `character-0005`, with 30 XP."""
+    session = people_session(spec, ruleset=ruleset)
+    result = session.execute(JoinParty(character_ref=spec.id))
+    assert result.accepted, result.rejections
+    assert session.execute(AwardXP(character_id=PIP, amount=60)).accepted
+    member = session.member(PIP)
+    assert (member.class_id, member.level, member.xp) == ("normal_human", 0, 30)
+    return session
+
+
+class TestCompanions:
+    def test_an_adventure_writes_a_normal_human_companion_at_level_0(self):
+        validate_adventure(people_session(ESCORT).adventure, load_monsters(), load_equipment())
+        assert CharacterSpec(id="x", name="X", class_id="normal_human", level=0).level == 0
+        with pytest.raises(ValidationError):
+            CharacterSpec(id="x", name="X", class_id="normal_human", level=-1)
+
+    @pytest.mark.parametrize("ruleset", [None, PLAYER_RUN], ids=["referee-run", "player-run"])
+    def test_the_joining_event_reads_correctly_for_a_level_0_member(self, ruleset):
+        session = people_session(ESCORT, ruleset=ruleset)
+        (event,) = session.execute(JoinParty(character_ref="escort")).events
+        assert isinstance(event, MemberAddedEvent)
+        copy = player_copy(event)
+        assert (copy.class_id, copy.level) == ("normal_human", 0)
+        assert copy.shown_class_id == (None if ruleset is PLAYER_RUN else "normal_human")
+        assert format_message(copy) == f"Wenna, a normal_human, joins the party as {PIP}, a companion."
+
+    def test_a_referee_run_companion_is_left_out_of_the_choice_map(self):
+        session = escort_session()
+        assert session.party.controller_of(PIP) is None
+        assert PIP not in build_player_view(session).class_choice_rejections
+        # The referee still makes the choice for her.
+        choose(session, "fighter")
+
+    def test_a_player_run_companion_is_in_the_choice_map(self):
+        session = escort_session(ruleset=PLAYER_RUN)
+        choices = build_player_view(session).class_choice_rejections[PIP]
+        assert {class_id for class_id, refused in choices.items() if not refused} == set(OPEN_CLASSES)
+
+    @pytest.mark.parametrize("spec", [ESCORT, POSING_ESCORT], ids=["own class", "appears as a fighter"])
+    def test_a_referee_run_companion_s_choice_reaches_only_the_referee(self, spec):
+        session = escort_session(spec)
+        shown_before = [companion.class_id for companion in build_player_view(session).companions]
+        assert shown_before == [spec.appears_as or "normal_human"]
+        result = session.execute(ChooseClass(character_id=PIP, class_id="fighter"))
+        assert result.accepted, result.rejections
+        (event,) = [event for event in result.events if isinstance(event, ClassChosenEvent)]
+        assert event.visibility is Visibility.REFEREE
+        assert [event for event in result.events if event.visibility is Visibility.PLAYER] == []
+        assert session.member(PIP).class_id == "fighter"
+        # The players see the class the author wrote for them while the referee runs her, else her own new class,
+        # and here both are the fighter.
+        (shown,) = build_player_view(session).companions
+        assert (shown.class_id, shown.class_name) == ("fighter", "Fighter")
+
+    def test_a_disguise_stays_after_the_choice_until_a_player_runs_her(self):
+        session = escort_session(POSING_ESCORT)
+        assert session.execute(ChooseClass(character_id=PIP, class_id="thief")).accepted
+        assert [companion.class_id for companion in build_player_view(session).companions] == ["fighter"]
+        assert session.execute(GrantControl(member_id=PIP, character_id=LEAD)).accepted
+        (member,) = [member for member in build_player_view(session).party if member.id == PIP]
+        assert (member.class_id, member.level) == ("thief", 1)
+
+    def test_a_player_run_companion_s_choice_reaches_the_players(self):
+        session = escort_session(ruleset=PLAYER_RUN)
+        event = choose(session, "cleric")
+        assert event.visibility is Visibility.PLAYER
+        assert player_copy(event) == event
+
+    def test_a_referee_run_companion_s_choice_saves_and_replays(self):
+        session = escort_session(POSING_ESCORT)
+        choose_result = session.execute(ChooseClass(character_id=PIP, class_id="thief"))
+        assert choose_result.accepted
+        restored = load_game(json.loads(json.dumps(save_game(session))))
+        assert session_state(restored) == session_state(session)
+        assert build_player_view(restored) == build_player_view(session)

@@ -460,12 +460,14 @@ def _controller(controller_id: str | None) -> str:
 
 
 def _member_added(event: Any) -> str:
-    """The joining line, without the level for a companion who joins under the referee's control.
+    """The joining line, without the level for a companion who joins under the referee's control or a normal human.
 
-    `shown_class_id` marks that event: the players' copy has the class they see and no level, and the referee's line
-    leaves the level out too, so the two lines differ only in the class.
+    `shown_class_id` marks the first: the players' copy has the class they see and no level, and the referee's line
+    leaves the level out too, so the two lines differ only in the class. A normal human's level is a real 0, but a
+    line that names it says nothing the class doesn't, so it's left out too.
     """
-    described = f"a level {event.level} {event.class_id}" if event.shown_class_id is None else f"a {event.class_id}"
+    shows_level = event.shown_class_id is None and event.level > 0
+    described = f"a level {event.level} {event.class_id}" if shows_level else f"a {event.class_id}"
     line = f"{event.name}, {described}, joins the party as {event.character_id}"
     return line + ("." if _kind_name(event.kind) == "player character" else f", a {_kind_name(event.kind)}.")
 

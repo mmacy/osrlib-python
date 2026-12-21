@@ -3124,12 +3124,13 @@ class PlayerView(_Model):
     - `items.curse.stuck`: the member wears or wields an item the class can't use, and can't take it off because
       its curse is revealed.
 
-    The map has an entry for every party member whose class is the normal human, the dead included, and under each
-    an entry for every built-in class whose lowest level is 1, in the order of
+    The map has an entry for every party member in `party` whose class is the normal human, the dead included, and
+    under each an entry for every built-in class whose lowest level is 1, in the order of
     [`load_classes`][osrlib.data.load_classes]. A member with an adventuring class has no entry, so the map is
-    empty in a game with no normal human. It's empty too outside the `"town"` and `"exploring"` modes, because the
-    session refuses every `ChooseClass` there with `session.command.wrong_mode`. A `PlayerView` that osrlib 2.33.0
-    or before built validates with it empty."""
+    empty in a game with no normal human. A companion the referee controls has no entry either, because the players
+    don't see their sheet, and the referee chooses their class. It's empty too outside the `"town"` and
+    `"exploring"` modes, because the session refuses every `ChooseClass` there with `session.command.wrong_mode`.
+    A `PlayerView` that osrlib 2.33.0 or before built validates with it empty."""
     town_hiring_ill_will: bool = False
     """Whether an applicant in this town has answered an offer with ill will. While it's true, every hiring roll
     in the town is at -1. A referee clears it with
@@ -4171,7 +4172,7 @@ def build_player_view(session) -> PlayerView:
         town_dismiss_rejections=_pay._town_dismiss_rejections(session),
         promote_rejections=_pay._promote_rejections_by_member(session),
         town_enter_dungeon_rejections=_pay._town_enter_dungeon_rejections(session),
-        class_choice_rejections=_class_choice_rejections(session),
+        class_choice_rejections=_class_choice_rejections(session, _sheet_members(session)),
         party=members,
         companions=companions,
         marching_order=tuple(member.id for member in session.party.members),

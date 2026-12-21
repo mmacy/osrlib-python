@@ -4437,6 +4437,8 @@ class CommandHeldEvent(Event):
     """The held command's type: `join_party` or `leave_party`."""
     character_ref: str
     """The id of the adventure's character the held command names."""
+
+
 class ClassChosenEvent(Event):
     """A normal human took an adventuring class, and is now level 1 in it.
 
@@ -4444,6 +4446,9 @@ class ClassChosenEvent(Event):
     class, level, experience, and hit points. The event says what changed, so a client can tell the player: the
     class taken, the experience kept, the hit points gained, and the items the new class can't use, which went into
     the member's pack.
+
+    For a companion the referee controls, the event has referee visibility, because it states their sheet. The
+    players see the change in the companion's [`CompanionView`][osrlib.crawl.views.CompanionView] instead.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.member.class_chosen"})

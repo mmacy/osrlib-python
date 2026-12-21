@@ -47,18 +47,19 @@ def _choice_check(session, character_id: str, class_id: str) -> tuple[Character 
     return member, definition, []
 
 
-def _class_choice_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]]]:
+def _class_choice_rejections(session, members) -> dict[str, dict[str, tuple[Rejection, ...]]]:
     """The player view's `class_choice_rejections`: for each normal human, the refusal each adventuring class gets.
 
-    Only a member whose class's lowest level is 0 has an entry, and only while the session is in a mode that accepts
-    `ChooseClass`, so the map is empty in a game with no normal human.
+    `members` is the view's `_sheet_members`, the members whose sheets the players see, so a companion the referee
+    runs has no entry. Only a member whose class's lowest level is 0 has an entry, and only while the session is in
+    a mode that accepts `ChooseClass`, so the map is empty in a game with no normal human.
     """
     if session.mode not in ChooseClass.allowed_modes:
         return {}
     classes = _adventuring_classes()
     return {
         member.id: {definition.id: tuple(_choice_check(session, member.id, definition.id)[2]) for definition in classes}
-        for member in session.party.members
+        for member in members
         if member.id is not None and member.definition.min_level == 0
     }
 

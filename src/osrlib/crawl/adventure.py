@@ -647,8 +647,8 @@ class CharacterSpec(_Model):
         appears_as: The class the players see while the referee controls the companion, or `None` for the true one.
 
     Raises:
-        ValueError: If `id` is empty, `name` is blank, `level` or `hit_points` is below 1, `scores` isn't the six
-            abilities with a score from 3 to 18 each, or `xp_share_pct` is outside 0 to 100.
+        ValueError: If `id` is empty, `name` is blank, `level` is below 0, `hit_points` is below 1, `scores` isn't
+            the six abilities with a score from 3 to 18 each, or `xp_share_pct` is outside 0 to 100.
 
     Examples:
         ```python
@@ -681,13 +681,17 @@ class CharacterSpec(_Model):
     """The character's name, like `"Brenna"`, which the players read once the character has joined. It can't be
     blank."""
     class_id: str
-    """The character's class, as the id of one of the seven built-in classes, like `"fighter"`.
+    """The character's class, as the id of a built-in class, like `"fighter"`, or `"normal_human"` for a person with
+    no adventuring class, such as a guide or someone the party escorts.
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports any other id, because the session
     builds the character with [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer], which builds
-    those seven."""
-    level: StrictInt = Field(default=1, ge=1)
-    """The character's level, from 1 to the highest level of their class. `validate_adventure` reports a level
-    above that. The character joins with the experience points of the level's threshold."""
+    the built-in classes."""
+    level: StrictInt = Field(default=1, ge=0)
+    """The character's level, from 1 to the highest level of their class, or 0 for a normal human, who has to be
+    written with level 0. `validate_adventure` reports a level outside that range. The character joins with the
+    experience points of the level's threshold, which is 0 at level 0. A normal human companion who gains experience
+    takes an adventuring class with [`ChooseClass`][osrlib.crawl.commands.ChooseClass], which whoever controls them
+    sends."""
     scores: Annotated[Mapping[AbilityScore, StrictInt], FrozenMap] | None = None
     """The character's six ability scores, keyed by [`AbilityScore`][osrlib.core.abilities.AbilityScore], each a
     whole number from 3 to 18, or `None`, the default, to roll them 3d6 in order when the character joins. State
@@ -1944,10 +1948,11 @@ def _validate_characters(adventure: Adventure, equipment: EquipmentCatalog, erro
         if character.class_id not in _KITS:
             errors.append(f"{subject} has unknown class {character.class_id!r}")
         else:
-            max_level = classes.get(character.class_id).max_level
-            if character.level > max_level:
+            definition = classes.get(character.class_id)
+            if not definition.min_level <= character.level <= definition.max_level:
                 errors.append(
-                    f"{subject} has level {character.level}, and {character.class_id} levels are 1-{max_level}"
+                    f"{subject} has level {character.level}, and {character.class_id} levels are "
+                    f"{definition.min_level}-{definition.max_level}"
                 )
         if character.appears_as is not None:
             try:
