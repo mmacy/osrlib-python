@@ -112,9 +112,9 @@ def _pay(session, employer_id: str, amount_cp: int) -> list[tuple[Character, int
 
     The coin leaves the party. While the party is away from town, the payment is added to the session's
     `adventure_wages_cp`, which the return award and the shares add back to the treasure gain, so a payment isn't
-    treasure lost. A retainer's purse that pays lowers that retainer's treasure baseline by its payment too, through
-    `_peril._lower_treasure_baseline`, because the coin they brought has left with the payment, and a retainer who
-    deserts later takes only what remains of it off the snapshot.
+    treasure lost. Each purse that pays lowers its member's treasure baseline by its payment too, through
+    `_peril._lower_treasure_baseline`, because the coin they brought has left with the payment, and a member who
+    leaves later takes only what remains of it off the snapshot.
     """
     from osrlib.crawl import _peril
 

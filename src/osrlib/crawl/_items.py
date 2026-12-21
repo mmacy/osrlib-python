@@ -13,6 +13,7 @@ from osrlib.core.items import (
     Coins,
     ItemInstance,
     MagicItemInstance,
+    ValuableInstance,
     _goods_name_fields,
     _is_body_armour_instance,
     _is_shield_instance,
@@ -178,6 +179,9 @@ def _apply_give(
 
     A light that leaves moves to the recipient with the time it has left. The event's `lit_item_ids` lists each torch
     and lantern that arrived burning.
+
+    During a delve, what the coins and valuables are worth moves from the giver's treasure baseline to the
+    recipient's, up to the giver's baseline, through `session._move_treasure_baseline`.
     """
     events: list[Event] = []
     given: list = []
@@ -219,6 +223,11 @@ def _apply_give(
         moved = getattr(coins, denomination)
         setattr(giver_purse, denomination, getattr(giver_purse, denomination) - moved)
         setattr(recipient_purse, denomination, getattr(recipient_purse, denomination) + moved)
+    # What the giver brought on the delve moves with the treasure, before anything they found.
+    from osrlib.crawl import session as session_module
+
+    given_cp = coins.value_cp + sum(item.value_gp * 100 for item in given if isinstance(item, ValuableInstance))
+    session_module._move_treasure_baseline(session, giver.id, recipient.id, given_cp)
     lanterns_left = lanterns_before - _lanterns_carried(giver)
     lit.extend(["lantern"] * _carry_lantern_lights(session, giver, recipient, lanterns_left, burning_first=taken))
     names = _goods_name_fields(given)

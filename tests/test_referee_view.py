@@ -34,8 +34,10 @@ from osrlib.persistence import session_state
 WITHHELD = ("master_seed", "rng_streams", "player_handle_key", "player_effect_ids")
 """The save keys a referee view never contains."""
 
-DERIVED = ("feature_handles", "clear_member_condition_rejections")
-"""The referee view fields the save doesn't contain, because the session works them out when it builds the view."""
+DERIVED = ("feature_handles", "clear_member_condition_rejections", "treasure_baselines_cp")
+"""The referee view fields the save doesn't contain as the view has them, because the session works them out when it
+builds the view. The save writes only the treasure baselines a load can't work out, and the view has every member's,
+so the comparisons leave that key out of both."""
 
 WRITTEN_ONCE_FILLED = ("hiring", "joined_characters", "held_commands", "adventure_wages_cp")
 """The referee view fields that the save, and the view's dump, leave out until they hold something, so a game that
@@ -67,7 +69,7 @@ def played_session(player_handle_key: bytes | None = None) -> GameSession:
 
 
 def expected_payload(session: GameSession) -> dict:
-    return {key: value for key, value in session_state(session).items() if key not in WITHHELD}
+    return {key: value for key, value in session_state(session).items() if key not in WITHHELD and key not in DERIVED}
 
 
 class TestTheRefereeViewIsTyped:

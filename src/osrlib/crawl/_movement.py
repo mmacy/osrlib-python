@@ -302,6 +302,7 @@ def _handle_travel_to_town(session, command: TravelToTown) -> tuple[list[Rejecti
         LocationEnteredEvent(location_kind="town", location_id="town", display_name=session.adventure.town.name.strip())
     )
     from osrlib.core.ruleset import XpAwardTiming
+    from osrlib.crawl import session as session_module
 
     # The retainers' shares divide the gain the return award counts, read before the award clears the snapshot, so
     # each share is worked out once, whichever award timing is in force.
@@ -311,7 +312,6 @@ def _handle_travel_to_town(session, command: TravelToTown) -> tuple[list[Rejecti
     else:
         # Immediate mode: town arrival awards nothing, and the snapshot still resets.
         session.defeated_monsters = []
-        session.treasure_snapshot_cp = None
-        session.adventure_wages_cp = 0
+        session_module._end_treasure_snapshot(session)
     events.extend(_pay._shares_come_due(session, gain_cp))
     return [], events

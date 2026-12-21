@@ -118,7 +118,7 @@ from osrlib.core.frozen import _Model
 from osrlib.core.monsters import IdAllocator, MonsterInstance
 from osrlib.core.rng import RngStreams, RngStreamState
 from osrlib.core.ruleset import Ruleset
-from osrlib.crawl import _companions
+from osrlib.crawl import _companions, _peril
 from osrlib.crawl._feature_handles import _dungeon_state_reference_problems
 from osrlib.crawl._light import _mark_lights_without_lanterns
 from osrlib.crawl._player_effect_ids import _map_live_effects_to_themselves
@@ -415,6 +415,11 @@ def session_state(session: GameSession, *, include_event_log: bool = True) -> di
     if session.adventure_wages_cp:
         # So does a game that pays no wages during an adventure.
         payload["adventure_wages_cp"] = session.adventure_wages_cp
+    baselines = _baselines_to_save(session)
+    if baselines:
+        # Only the baselines a load couldn't work out, so a save in town, and a save during a delve in which nobody's
+        # treasure has changed, have the shape they had before the block existed.
+        payload["treasure_baselines_cp"] = baselines
     if session._player_handle_key is not None:
         payload["player_handle_key"] = session._player_handle_key.hex()
     if session.joined_characters:
@@ -836,6 +841,19 @@ class _SavePayload(_Model):
     """The retainers' wages paid since the party left town, in copper pieces. A save leaves it out while it's 0, as
     every save that osrlib 2.33.0 or earlier wrote does, and a save with it above 0 and no `treasure_snapshot_cp`
     doesn't load."""
+    treasure_baselines_cp: dict[str, Annotated[int, Field(ge=0)]] = {}
+    """What members brought on the delve under way, in copper pieces, by member id, for each member whose baseline
+    the load couldn't work out otherwise. A save leaves it out while it would be empty. One with an entry and no
+    `treasure_snapshot_cp` doesn't load, nor does one with an entry for an id that is no member's.
+
+    While a snapshot stands, a member with no entry gets a baseline as the save loads: the `treasure_baseline_cp`
+    of their retainer record when it has one, and otherwise what they carry at the load, valued as the return
+    award values treasure. When the records come to more than the snapshot, each of those retainers gets the
+    snapshot's share of their record instead, rounded down. When the members without a record carry more than the
+    part of the snapshot the records don't account for, each of them gets that part's share of what they carry
+    instead, rounded down. A save leaves out each member whose baseline that rule gives back, so it has entries
+    only once a member carries something other than what they brought. Every save that osrlib 2.34.0 or earlier
+    wrote lacks it."""
     exploration: ExplorationCounters
     """The exploration counters, as the referee view reads them."""
     encounter: EncounterState | None = None
@@ -863,6 +881,79 @@ def _flag_round_problems(flag_rounds: dict[str, int], flags: dict[str, str | int
         elif not 0 <= at <= clock:
             problems.append(f"flag_rounds puts {key!r} at round {at}, outside rounds 0 to {clock}")
     return problems
+
+
+def _inferred_baselines(party: Party, snapshot_cp: int) -> dict[str, int]:
+    """The treasure baseline a load gives each member a save has no entry for, by member id, in marching order.
+
+    A retainer whose record has a `treasure_baseline_cp` gets it, because a save that osrlib 2.34.0 wrote meant the
+    same thing by it, unless the records together come to more than the snapshot (or the snapshot is below zero).
+    Then each such retainer gets the snapshot's share of their record, rounded down, and nothing is left for the
+    other members. Every other member gets what they carry, valued as the return award values treasure, unless
+    those members together carry more than the part of `snapshot_cp` the records don't account for. Then each gets
+    that part's share of what they carry, rounded down. So the inferred baselines never add up to more than the
+    snapshot, or to more than 0 when it's below zero, and a departure they govern never takes a snapshot of 0 or
+    more below zero. The result depends on the party and the snapshot alone, never on a save's entries, so a save
+    can leave out each entry that matches it.
+    """
+    from osrlib.crawl.session import _member_valuation_cp
+
+    members = {member.id: member for member in party.members if member.id is not None}
+    known: dict[str, int] = {}
+    if party.retainers:
+        for member_id in members:
+            record = party.retainer_record(member_id)
+            if record is not None and record.treasure_baseline_cp is not None:
+                known[member_id] = record.treasure_baseline_cp
+    carried = {
+        member_id: _member_valuation_cp(member) for member_id, member in members.items() if member_id not in known
+    }
+    available = max(0, snapshot_cp)
+    recorded = sum(known.values())
+    if recorded > available:
+        known = {member_id: value * available // recorded for member_id, value in known.items()}
+    room = available - sum(known.values())
+    total = sum(carried.values())
+    if total > room:
+        carried = {member_id: value * room // total for member_id, value in carried.items()}
+    return {member_id: known[member_id] if member_id in known else carried[member_id] for member_id in members}
+
+
+def _baselines_to_save(session: GameSession) -> dict[str, int]:
+    """The members' treasure baselines a save writes: each one that `_inferred_baselines` wouldn't give back."""
+    snapshot_cp = session.treasure_snapshot_cp
+    if snapshot_cp is None:
+        return {}
+    inferred = _inferred_baselines(session.party, snapshot_cp)
+    return {
+        member_id: baseline_cp
+        for member_id, baseline_cp in session.treasure_baselines_cp.items()
+        if inferred.get(member_id) != baseline_cp
+    }
+
+
+def _treasure_baselines(saved: _SavePayload) -> dict[str, int]:
+    """Each member's treasure baseline from a save, in marching order, or an empty dict with no snapshot.
+
+    A member the save gives no baseline gets the one `_inferred_baselines` works out, as every member of a save that
+    osrlib 2.34.0 or earlier wrote during a delve does.
+
+    Raises:
+        ContentValidationError: The save has baselines and no snapshot, or a baseline for an id that is no member's.
+    """
+    recorded = saved.treasure_baselines_cp
+    if saved.treasure_snapshot_cp is None:
+        if recorded:
+            # The session records baselines only while a snapshot stands, so the pair can't come from a game.
+            raise ContentValidationError("save treasure_baselines_cp is set with no treasure_snapshot_cp")
+        return {}
+    party = saved.party
+    member_ids = [member.id for member in party.members if member.id is not None]
+    strangers = sorted(set(recorded) - set(member_ids))
+    if strangers:
+        raise ContentValidationError(f"save treasure_baselines_cp names {strangers!r}, who are no party members")
+    inferred = _inferred_baselines(party, saved.treasure_snapshot_cp)
+    return {member_id: recorded.get(member_id, inferred_cp) for member_id, inferred_cp in inferred.items()}
 
 
 def _joined_character_problems(
@@ -960,6 +1051,20 @@ def load_game(document: Mapping[str, object]) -> GameSession:
     [`EncounterGroup.morale_checks_held`][osrlib.crawl.encounter.EncounterGroup.morale_checks_held] as it loads, so a
     group that held two checks keeps fighting after the battle ends and in a later battle of the same encounter.
 
+    During a delve, the session keeps what each member brought on it in
+    [`treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp], and a save writes only the
+    entries the call can't work out as it loads. A member with no entry gets the
+    [`RetainerRecord.treasure_baseline_cp`][osrlib.crawl.party.RetainerRecord.treasure_baseline_cp] of their
+    retainer record when it has one, and otherwise what they carry at the load. When the records come to more than
+    the snapshot, each of those retainers gets the snapshot's share of their record instead, rounded down. When the
+    members without a record carry more than the part of the snapshot the records don't account for, which means
+    some of it is treasure found in the dungeon, each of them gets that part's share of what they carry, rounded
+    down. So the baselines never add up to more than the snapshot, or to more than 0 when a 2.34.0 removal took the
+    snapshot below zero. A save that osrlib 2.34.0 or earlier wrote during a delve has no entries, so every
+    member of it gets a baseline this way: coin a member carried at the load counts as brought as far as the snapshot
+    covers it, and treasure found after the load that leaves with a member earns nothing. A save written outside a
+    delve has no snapshot and loads as before.
+
     A newer osrlib can add event types and message codes within the same schema version. The
     call keeps an event as a dict when this osrlib doesn't define its type, or defines the type
     but not its code. The next save writes the dict back out unchanged, so the log loses no
@@ -1015,7 +1120,8 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             session stores as plain dicts and lists are checked against the types that
             [`RefereeView`][osrlib.crawl.views.RefereeView] reads, so a value that passes the load
             doesn't make a view raise later. A field that an older release didn't write still loads with
-            its default.
+            its default. It's raised for a save with `treasure_baselines_cp` and no `treasure_snapshot_cp`, or with a
+            `treasure_baselines_cp` entry for an id that is no member's.
         osrlib.errors.SaveVersionError: If the document's schema version is newer than this osrlib
             reads. Tell the player to upgrade osrlib. The file itself is fine.
 
@@ -1126,6 +1232,9 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             # The session counts wages only while a snapshot stands, so the pair can't come from a game.
             raise ContentValidationError("save adventure_wages_cp is above 0 with no treasure_snapshot_cp")
         session.adventure_wages_cp = saved.adventure_wages_cp
+        session.treasure_baselines_cp = _treasure_baselines(saved)
+        # A retainer's record contains a copy of their baseline, so the two agree as the save loads.
+        _peril._sync_treasure_baselines(session)
         exploration = saved.exploration
         session.odometer_thirds = exploration.odometer_thirds
         session.turns_since_rest = exploration.turns_since_rest

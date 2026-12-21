@@ -211,8 +211,7 @@ class RetainerRecord(_Model):
       [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty]. A retainer who fails one deserts: the session sets
       `deserting` and clears `controller_id`. While `deserting` is set, the session accepts only a retreat for the
       retainer in a battle, and the retainer leaves the party once no encounter is open, as the field describes.
-    - It keeps `treasure_baseline_cp` for itself during an adventure, to work out the experience award when a
-      retainer deserts.
+    - During an adventure, `treasure_baseline_cp` contains a copy of what the retainer brought on it, for the referee.
 
     A retainer who leaves with `owed_cp` above 0, by deserting, quitting, or being dismissed, costs their employer
     1 reputation. A referee's `SetRetainer` changes the terms, the loyalty score, what is owed, and `deserting`.
@@ -307,25 +306,29 @@ class RetainerRecord(_Model):
     To keep a deserter, clear the field before the encounter ends, and give the orders back to the employer with
     [`GrantControl`][osrlib.crawl.commands.GrantControl]."""
     treasure_baseline_cp: int | None = Field(default=None, ge=0)
-    """What the retainer's coins and valuables were worth when the session took the treasure snapshot for the
-    adventure under way, in copper pieces, or `None` when no adventure is under way.
+    """What the retainer brought on the adventure under way, in copper pieces, or `None` when no adventure is under
+    way.
 
-    The session writes it, and no command sets it. It's set when the party enters a dungeon, at the moment
-    [`treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp] is, and for a member who
-    becomes a retainer during the adventure, at the end of the command that makes them one. It's cleared when the
-    snapshot is. It's valued as the return award values treasure: coins and valuables at their exact value, and
-    gear at zero.
+    It's a copy of the retainer's entry in
+    [`GameSession.treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp], which is where
+    the session keeps what every member brought and which it reads when a member leaves. The session writes it, and
+    no command sets it. It's set when the party enters a dungeon, at the moment
+    [`treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp] is, and for a member who becomes
+    a retainer during the adventure, at the end of the command that makes them one. A member who becomes a retainer
+    then keeps what they brought, so treasure they found before doesn't count. It's cleared when the snapshot is.
+    It's valued as the return award values treasure: coins and valuables at their exact value, and gear at zero.
 
-    A wage paid from the retainer's own purse lowers it by the same amount, because the coin they brought has left
-    with the wage. A wage doesn't change the snapshot: the session counts wages separately, in
+    A wage paid from the retainer's own purse lowers it by the same amount, to 0 at the least, because the coin they
+    brought has left with the wage. A wage doesn't change the snapshot: the session counts wages separately, in
     [`GameSession.adventure_wages_cp`][osrlib.crawl.session.GameSession.adventure_wages_cp], and the award adds
     them back to the gain.
 
-    The session reads it when the retainer deserts: the snapshot drops by this amount, or by what the deserter
-    carries then if that's less, and never below zero, so the coins a retainer brought on the adventure don't count
-    against the party's award, and the treasure a deserter found and took earns nothing. Coins aren't marked, so
-    coin that changes hands in the dungeon can shift that split, as the adaptations register states. A save written
-    before the field existed loads with `None`, and the session then sets it at the end of the next command."""
+    When the retainer leaves, for any reason, the snapshot drops by this amount, or by what they carry then if
+    that's less, so the coins a retainer brought on the adventure don't count against the party's award, and the
+    treasure they found and took earns nothing. Coins aren't marked, so when the retainer hands coins or valuables
+    to another member, the value moves from this baseline to the recipient's first, up to this baseline. A save
+    written before the field existed loads with the session's entry, as [`load_game`][osrlib.persistence.load_game]
+    describes for a save with no entries, and a save whose record and entry differ loads with the entry."""
     unsettled: bool = False
     """Whether the retainer came back from an adventure and the party hasn't settled with them yet.
 

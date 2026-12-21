@@ -764,22 +764,24 @@ class TestTreasure:
         assert session.treasure_snapshot_cp == 40_000 == session.party_valuation_cp()
         assert come_home(session) == 0
 
-    def test_coin_that_changes_hands_in_the_dungeon_can_shift_the_split(self):
-        # The limit the adaptations register states. The retainer swaps their own 500 gp for 300 gp the fighter
-        # found, and deserts with it. Coins aren't marked, so the session takes the 300 gp for the retainer's own.
+    def test_coin_a_deserter_brought_goes_with_it_when_they_give_it_away(self):
+        # Brought value moves first: the retainer's 500 gp go to the thief with what the retainer brought, and the
+        # 300 gp the fighter found and handed over are found treasure, which the deserter then takes away.
         session = delving(brought_gp=500)
         gold(session, LEAD, 300)
         assert session.execute(GiveItems(character_id=MAGE, recipient_id=THIEF, coins=Coins(gp=500))).accepted
         assert session.execute(GiveItems(character_id=LEAD, recipient_id=MAGE, coins=Coins(gp=300))).accepted
+        assert session.treasure_baselines_cp == {LEAD: 0, THIEF: 50_000, CLERIC: 0, MAGE: 0}
 
         desert(session)
 
-        assert session.treasure_snapshot_cp == 20_000
-        assert come_home(session) == 300
+        assert session.treasure_snapshot_cp == 50_000
+        assert come_home(session) == 0
 
-    def test_the_baseline_never_goes_below_zero(self):
-        # The retainer's 100 gp leaves the snapshot once with a removed member, and the retainer then deserts
-        # with 100 gp the party found. Taking it off a second time would make the baseline negative.
+    def test_the_snapshot_never_goes_below_zero(self):
+        # The retainer hands the 100 gp they brought to the thief, and what they brought goes with it, so the
+        # thief's removal with the 100 gp takes it off the snapshot. The retainer then deserts with 100 gp the party
+        # found, having nothing left of what they brought, and the snapshot stays at zero.
         session = delving(brought_gp=100)
         assert session.execute(GiveItems(character_id=MAGE, recipient_id=THIEF, coins=Coins(gp=100))).accepted
         assert session.execute(RemoveMember(character_id=THIEF)).accepted
@@ -837,7 +839,8 @@ class TestTheTreasureBaseline:
         enter(session)
         assert self.baseline(session) == 32_500
 
-    def test_a_member_made_a_retainer_in_the_dungeon_gets_one_with_that_command(self):
+    def test_a_member_made_a_retainer_in_the_dungeon_keeps_what_they_brought(self):
+        # Issue #862: the 300 gp they found before becoming a retainer is treasure the party found.
         session = new_session()
         gold(session, MAGE, 25)
         enter(session)
@@ -845,7 +848,7 @@ class TestTheTreasureBaseline:
 
         hire(session)
 
-        assert self.baseline(session) == 32_500, "what they carry when they become a retainer"
+        assert self.baseline(session) == 2_500 == session.treasure_baselines_cp[MAGE]
 
     def test_a_member_who_joins_in_the_dungeon_and_is_hired_brings_their_coin_and_takes_it(self):
         # `AddMember` in a dungeon raises the snapshot by the newcomer's coins. Hiring them records the same
@@ -871,16 +874,14 @@ class TestTheTreasureBaseline:
         assert record(loaded).treasure_baseline_cp == 2_500
         assert session_state(loaded) == session_state(session)
 
-    def test_a_save_from_before_the_field_existed_gets_one_at_the_next_command(self):
+    def test_a_save_from_before_the_field_existed_gets_one_as_it_loads(self):
         session = delving(brought_gp=25)
         document = json.loads(json.dumps(save_game(session)))
         del document["payload"]["party"]["retainers"][0]["treasure_baseline_cp"]
 
         loaded = load_game(document)
 
-        assert record(loaded).treasure_baseline_cp is None
-        gold(loaded, LEAD, 5)
-        assert record(loaded).treasure_baseline_cp == 2_500
+        assert record(loaded).treasure_baseline_cp == 2_500 == loaded.treasure_baselines_cp[MAGE]
 
     def test_a_party_with_no_retainers_saves_as_before(self):
         session = new_session()
