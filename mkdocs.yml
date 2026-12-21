@@ -82,6 +82,7 @@ nav:
       - Using the rules without a session: guides/rules-without-a-session.md
       - Listeners and flags: guides/listeners-and-flags.md
       - Gates, triggers, and quests: guides/gates-triggers-quests.md
+      - Retainers and companions: guides/retainers-and-companions.md
       - Generating dungeons: guides/dungeon-generation.md
       - Putting a module's text in an adventure: guides/module-text.md
       - Authoring custom classes, spells, monsters, and items: guides/authoring-custom-content.md

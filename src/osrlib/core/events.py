@@ -484,7 +484,8 @@ class DamageDealtEvent(Event):
     the referee sees monster hit points. The hit points left are in the
     [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent] that follows it. Only the referee sees
     that event, except that a [`GameSession`][osrlib.crawl.session.GameSession] shows the players the ones about
-    party members, whose hit points the player's view states.
+    party members whose hit points the player's view states, which is every member but a companion the referee
+    controls.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"combat.damage.dealt"})
@@ -981,7 +982,7 @@ class HealingAppliedEvent(Event):
     """Player visibility: everyone sees a wound close. The hit points the creature now has are in the
     [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent] that follows. Only the referee sees
     that event, except that a [`GameSession`][osrlib.crawl.session.GameSession] shows the players the ones about
-    party members."""
+    party members other than a companion the referee controls."""
 
     target_id: str
     """The entity id of the creature that was healed."""
@@ -1246,13 +1247,14 @@ class HitPointsReportedEvent(Event):
 
     A [`GameSession`][osrlib.crawl.session.GameSession] makes that choice for you. In the events of an accepted
     command, this event has player visibility when its `target_id` is a creature whose hit points the player's view
-    states, and referee visibility otherwise. The player's view states the hit points of the party's members and of
-    no other creature: each member in [`PlayerView.party`][osrlib.crawl.views.PlayerView.party] has a `current_hp`
-    and a `max_hp`, and no state of a member hides them, so a member who is dead, turned to stone, asleep, or
-    invisible counts as any other does. The event stays with the referee for every monster, a charmed one included,
-    and for every NPC adventurer. A session holds no other kind of creature. osrlib has no rules for retainers,
-    mounts, or allies, so a hireling that a game adds with [`AddMember`][osrlib.crawl.commands.AddMember] is a party
-    member and counts, and an animal or an ally that a game spawns as a monster is a monster and doesn't.
+    states, and referee visibility otherwise. The player's view states the hit points of each member in
+    [`PlayerView.party`][osrlib.crawl.views.PlayerView.party], which has a `current_hp` and a `max_hp` for every
+    player character, every retainer, and each companion a player controls. No state of a member hides them, so a
+    member who is dead, turned to stone, asleep, or invisible counts as any other does. The event stays with the
+    referee for a companion the referee controls, whom
+    [`PlayerView.companions`][osrlib.crawl.views.PlayerView.companions] lists without hit points, for every monster,
+    a charmed one included, and for every NPC adventurer. A session holds no other kind of creature, so an animal or
+    an ally that a game spawns as a monster is a monster and doesn't count.
 
     The session decides it by the party as the command left it, so a character that the command took out of the
     party counts as no member. An event that a [`Listener`][osrlib.crawl.session.Listener] returns keeps the
@@ -1272,7 +1274,8 @@ class HitPointsReportedEvent(Event):
     visibility: Visibility = Visibility.REFEREE
     """Referee visibility from every rules function: in B/X, the players don't see monster hit points. In the
     events of a [`GameSession`][osrlib.crawl.session.GameSession] command, it's player visibility when `target_id`
-    is a party member, because the player's view states each member's hit points."""
+    is a party member other than a companion the referee controls, because the player's view states those members'
+    hit points."""
 
     target_id: str
     """The entity id of the creature reported on."""

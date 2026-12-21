@@ -1,0 +1,355 @@
+# Retainers and companions
+
+A party can include people who aren't player characters. A **retainer** is someone a player character hires in town, pays, and can lose when the danger or the pay is worse than they agreed to. A **companion** is someone the adventure puts in the party for the story, such as a guide, a freed prisoner, or a person the party escorts. A B/X retainer covers what other editions call a henchman. osrlib doesn't use the words "hireling" or "henchman". The SRD's Hirelings page counts retainers among its hirelings, and its other two kinds, mercenaries and specialists, don't go on adventures, so osrlib leaves them out.
+
+Every rule for retainers works in a game with no referee, through play commands and rules the session applies itself. A game with a referee, such as a virtual tabletop, gets the same rules, and the referee can overrule each one with a referee command. The [adaptations register](../adaptations.md#a-retainer-and-a-companion-are-party-members-with-a-record) lists every ruling osrlib makes where the SRD leaves the matter to the referee.
+
+## The three kinds of member
+
+Every member of [`Party.members`][osrlib.crawl.party.Party.members] is an ordinary [`Character`][osrlib.core.character.Character], so marching order, light, encumbrance, battle declarations, and saves treat all three kinds alike. Only the rules that treat a retainer or a companion differently read their records, [`Party.retainers`][osrlib.crawl.party.Party.retainers] and [`Party.companions`][osrlib.crawl.party.Party.companions]. A member with neither record is a player character.
+
+| Kind | How they join | Who gives their orders | Employer, pay, and the Charisma limit | Loyalty |
+| --- | --- | --- | --- | --- |
+| Player character | Character creation or [`AddMember`][osrlib.crawl.commands.AddMember] | Their player | No | No |
+| Retainer | A player character hires them with [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] | The employer's player | Yes | Yes |
+| Companion | The adventure or the referee adds them with [`JoinParty`][osrlib.crawl.commands.JoinParty] | The referee, who can give them to a player | No | No |
+
+A player character who joins late, such as a replacement for one who died, is a player character that you add with `AddMember`.
+
+Each member has a **controller**, the player character whose player gives the member's orders, or nobody, which means the referee gives them. osrlib has no model of players, so control goes to a character, and a client that seats players seats the member with that character's player. A player character controls themselves, a retainer's controller is their employer, and a companion's controller is the referee or any player character. Read the kind and the controller from [`MemberView.kind`][osrlib.crawl.views.MemberView.kind] and [`MemberView.controller_id`][osrlib.crawl.views.MemberView.controller_id], or on the server from [`Party.kind_of`][osrlib.crawl.party.Party.kind_of] and [`Party.controller_of`][osrlib.crawl.party.Party.controller_of].
+
+A few terms recur below:
+
+- A **retainer in service** is one who is neither dead, turned to stone, nor deserting. Only a retainer in service earns a wage, takes a share of treasure, and is paid at the settlement.
+- A **deserting** retainer failed a loyalty check in great danger. The referee controls them, and they leave the party once no encounter is open.
+- A **companion the referee controls** is one whose controller is nobody. The players see only a reduced form of them, as [What the players see of a companion](#what-the-players-see-of-a-companion) describes.
+
+## Hire retainers in town
+
+Hiring takes two play commands in town: a search, and an offer to one applicant.
+
+[`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] spends a day, costs the town's search fee, and fills the list of applicants. By default a search rolls 1d4-1 applicants, so it can find nobody. Each is a classed character with a class and level from the SRD's NPC Adventurer Class and Level table, at most the level of the party's highest-level living player character, and each asks 1 gp a day for each level and a half share of treasure. The applicants nobody hired leave at the next search.
+
+An adventure sets up its town's hiring in [`TownSpec.retainers`][osrlib.crawl.adventure.TownSpec.retainers], a [`TownRetainers`][osrlib.crawl.adventure.TownRetainers] with these fields:
+
+- **`applicants_dice`:** The dice for the number of applicants a search rolls, `"1d4-1"` by default.
+- **`search_fee_gp`:** What a search costs, nothing by default. The party pays it from its purses as it pays a temple fee.
+- **`candidates`:** Named people for hire, each a [`RetainerCandidate`][osrlib.crawl.adventure.RetainerCandidate] with its own class, level, gear, and asking terms. A candidate answers the party's first search and stays until the party hires them or they leave with ill will.
+
+[`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] has a player character offer an applicant a daily wage, in copper pieces, and a share of treasure, as a percentage of a player character's share. The session rolls the applicant's answer on the SRD's Retainer Hiring Reactions table, with these modifiers:
+
+- The character's Charisma modifier to NPC reactions.
+- The offer: each term scores -1 below what the applicant asks, 0 at it, and +1 at twice the wage or at a full share, and the two scores add up.
+- The character's reputation as an employer, 0, -1, or -2.
+- -1 once any applicant in the town has answered with ill will.
+
+The answer is one of three. An applicant who **accepts** joins at the back of the marching order as the character's retainer, with the gear they came with. One who **refuses** accepts no further offer from that character, though another character can try. One who answers with **ill will** leaves for good, and every later offer in the town is at -1.
+
+The session refuses an offer, at no cost, from a member who isn't a player character, can't act, or already has as many living retainers as their Charisma allows, and an offer to an applicant of a higher level than the character. It never refuses an offer for its terms.
+
+To build the hiring screen, read these fields of the player view:
+
+- [`PlayerView.town_applicants`][osrlib.crawl.views.PlayerView.town_applicants]: each applicant's id, name, class, level, and asking terms, as [`ApplicantView`][osrlib.crawl.views.ApplicantView] entries.
+- [`PlayerView.town_seek_retainers_rejections`][osrlib.crawl.views.PlayerView.town_seek_retainers_rejections] and [`PlayerView.town_retainer_search_fee_gp`][osrlib.crawl.views.PlayerView.town_retainer_search_fee_gp]: whether the session would accept a search now, and what it costs.
+- [`PlayerView.town_offer_rejections`][osrlib.crawl.views.PlayerView.town_offer_rejections]: for each member and each applicant, the rejection an offer would get, or an empty tuple when the session accepts it.
+- [`MemberView.retainer_limit`][osrlib.crawl.views.MemberView.retainer_limit], [`MemberView.reputation`][osrlib.crawl.views.MemberView.reputation], and [`PlayerView.town_hiring_ill_will`][osrlib.crawl.views.PlayerView.town_hiring_ill_will]: the numbers behind the offer's chances that the players know.
+
+The hiring roll, its modifiers, and the new retainer's loyalty score have referee visibility. The players see the answer as an [`OfferAnsweredEvent`][osrlib.crawl.events.OfferAnsweredEvent] whose code is `town.hiring.offer_accepted`, `town.hiring.offer_refused`, or `town.hiring.offer_ill_will`, and after an acceptance a [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent] with the kind `retainer` and a [`RetainerHiredEvent`][osrlib.crawl.events.RetainerHiredEvent] with the terms:
+
+```{.python .no-run}
+applicant = view.town_applicants[0]
+offer = OfferRetainer(
+    character_id="character-0001",
+    applicant_id=applicant.id,
+    wage_cp_per_day=applicant.wage_cp_per_day,
+    treasure_share_pct=applicant.treasure_share_pct,
+)
+result = session.execute(offer)
+print([copy.code for copy in map(player_copy, result.events) if copy is not None])
+# ['town.hiring.offer_accepted', 'session.member.added', 'town.hiring.hired']
+```
+
+A character's reputation falls by 1, to -2 at worst, each time one of their retainers leaves with pay still owed. A referee sets it with [`SetReputation`][osrlib.crawl.commands.SetReputation], and sets or clears the town's ill will with [`SetHiringIllWill`][osrlib.crawl.commands.SetHiringIllWill]. To make a retainer of any member without a roll, such as a companion who wants pay, a referee sends [`SetRetainer`][osrlib.crawl.commands.SetRetainer] with the employer, and the employer's Charisma limit doesn't apply to it.
+
+## Pay retainers
+
+osrlib doesn't model a retainer's own money. Everything a retainer carries is the party's, and a wage or a share leaves the party when the party pays it. Read what a retainer is owed from [`MemberView.retainer`][osrlib.crawl.views.MemberView.retainer], a [`RetainerView`][osrlib.crawl.views.RetainerView] with the terms and the pay and never the loyalty score.
+
+- **Wages:** At each day boundary, in town or in a dungeon, the session pays each retainer in service their daily wage from the employer's purse, then from the other members' purses in marching order. A [`WagePaidEvent`][osrlib.crawl.events.WagePaidEvent] reports the payment, with the code `session.retainer.wage_owed` when the purses couldn't pay it all, and the rest goes into [`RetainerView.owed_cp`][osrlib.crawl.views.RetainerView.owed_cp]. Wages don't reduce the experience the party earns for treasure.
+- **Shares:** When the party travels back to town, after the experience award, each retainer in service is owed their share of the treasure the adventure brought home. Each living player character holds 100 shares and each retainer their `treasure_share_pct`. A [`TreasureShareDueEvent`][osrlib.crawl.events.TreasureShareDueEvent] states the share, and [`RetainerView.adventure_share_cp`][osrlib.crawl.views.RetainerView.adventure_share_cp] keeps it.
+- **The settlement:** Every retainer in service comes back from an adventure unsettled, and the session refuses [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] with `town.retainers.unsettled` until the players send [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers]. Sell gems and jewellery with [`SellTreasure`][osrlib.crawl.commands.SellTreasure] first, because the settlement pays in coin. It pays what each retainer is owed, then each [`RetainerBonus`][osrlib.crawl.commands.RetainerBonus] you pass, and then rolls each unsettled retainer's loyalty check, as [Loyalty](#loyalty) describes.
+- **Dismissal:** [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer], in town, pays what the retainer is owed and lets them go. A retainer who leaves still owed pay costs the employer 1 reputation.
+- **Promotion:** When a player's character dies, [`PromoteRetainer`][osrlib.crawl.commands.PromoteRetainer] makes one of that character's retainers a player character, so the player can take them over. A referee does the same for any retainer or companion with [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter].
+
+To build the settlement screen, read [`PlayerView.town_settle_rejections`][osrlib.crawl.views.PlayerView.town_settle_rejections] and [`PlayerView.town_settle_funds_cp`][osrlib.crawl.views.PlayerView.town_settle_funds_cp], and offer bonuses up to the funds minus the total owed. [`PlayerView.town_dismiss_rejections`][osrlib.crawl.views.PlayerView.town_dismiss_rejections] and [`PlayerView.promote_rejections`][osrlib.crawl.views.PlayerView.promote_rejections] answer for the other two commands, member by member. [Views and visibility](views-and-visibility.md#read-character-sheets-and-masked-magic-items) describes each field.
+
+A retainer also takes a smaller share of experience. Every award divides evenly over the living members, and a retainer then keeps their `xp_share_pct` of their share, 50 by default, before their class's adjustment. The rest is lost. A companion keeps the percentage the adventure gives them, 50 unless it says otherwise. Each [`XpAwardedEvent`][osrlib.crawl.events.XpAwardedEvent] states the percentage in `xp_share_pct`.
+
+## Loyalty
+
+Each retainer has a loyalty score from 2 to 12, set from the employer's Charisma when they're hired. A loyalty check rolls 2d6 on the `"loyalty"` stream and passes at or under the score. The players never see the score or a check: [`LoyaltyCheckedEvent`][osrlib.core.events.LoyaltyCheckedEvent] and [`LoyaltyChangedEvent`][osrlib.crawl.events.LoyaltyChangedEvent] have referee visibility, and the players learn how a check went from what the retainer does. A retainer never makes a morale check. A companion has no loyalty score, because the referee decides what a companion does.
+
+The session rolls the checks the SRD calls for in great danger itself, at the end of the command that brings the danger about:
+
+- **The employer falls:** The retainer's employer is killed or turned to stone, in a battle or out of one.
+- **Half the party falls:** In a battle, half or more of the members who began it are dead, paralysed, turned to stone, or asleep. Every retainer checks.
+
+A retainer who fails deserts. The session sets their record's `deserting`, gives their orders to the referee, and reports a [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] with the code `session.retainer.deserting`. In a battle, the only order the session accepts for a deserter is a retreat, whoever sends it, and the deserter leaves the party with everything they carry at the end of the first command after which no encounter is open, with a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] whose `reason` is `deserted`. An item the adventure depends on stays with the party. A referee who rules that the retainer stays clears `deserting` with [`SetRetainer`][osrlib.crawl.commands.SetRetainer] before the encounter ends and gives the orders back with [`GrantControl`][osrlib.crawl.commands.GrantControl].
+
+For any other danger, a referee sends [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty] with a modifier of their choosing, and an adventure sends it from a trigger with `member_id="@retainers"`, which checks every retainer who is alive and isn't deserting. A retainer who fails deserts in the same way. [Gates, triggers, and quests](gates-triggers-quests.md#scripting-the-dungeon-with-triggers) shows the selector.
+
+After an adventure, [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] rolls each unsettled retainer's check. A retainer still owed pay loses 1 loyalty first, and one paid a bonus of at least the larger of their share for the adventure and one day's wage gains 1. A retainer who fails quits: they leave in town with their mundane gear, their coins, gems, jewellery, and magic items pass to the employer, and the players see a `MemberRemovedEvent` whose `reason` is `quit`.
+
+## The complete program for a retainer
+
+Hild, a 2nd-level fighter, hires a retainer, takes them into a dungeon where the referee calls for a loyalty check, comes home with 300 gp, and settles with them. A [`GrantCoins`][osrlib.crawl.commands.GrantCoins] stands in for the treasure the party finds:
+
+```python
+from osrlib.core.abilities import AbilityScore
+from osrlib.core.alignment import Alignment
+from osrlib.core.character import Character
+from osrlib.core.events import Visibility
+from osrlib.core.items import CoinPurse, Inventory
+from osrlib.crawl.adventure import Adventure, TownSpec
+from osrlib.crawl.commands import (
+    CheckLoyalty,
+    EnterDungeon,
+    GrantCoins,
+    OfferRetainer,
+    RetainerBonus,
+    SeekRetainers,
+    SettleRetainers,
+    TravelToTown,
+)
+from osrlib.crawl.dungeon import DungeonSpec, LevelSpec, WanderingSpec
+from osrlib.crawl.events import player_copy
+from osrlib.crawl.party import Party
+from osrlib.crawl.session import GameSession
+
+hild = Character(
+    name="Hild",
+    class_id="fighter",
+    race="human",
+    level=2,
+    xp=2000,
+    scores={ability: 13 for ability in AbilityScore},
+    alignment=Alignment.LAWFUL,
+    max_hp=12,
+    current_hp=12,
+    inventory=Inventory(purse=CoinPurse(gp=50)),
+)
+level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), wandering=WanderingSpec(chance_in_six=0))
+crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+town = TownSpec(name="Startingdale", travel_turns={"crypt": 1})
+adventure = Adventure(name="A First Delve", town=town, dungeons=(crypt,))
+session = GameSession.new(Party(members=[hild]), adventure, seed=1)
+
+# A day's search fills the list of applicants, and Hild could make an offer to each of them.
+session.execute(SeekRetainers())
+view = session.view(Visibility.PLAYER)
+print([(found.name, found.class_id, found.level, found.wage_cp_per_day) for found in view.town_applicants])
+# [('Jessamy', 'fighter', 1, 100), ('Oswin', 'dwarf', 2, 200), ('Quill', 'cleric', 1, 100)]
+print(view.town_offer_rejections["character-0001"])
+# {'applicant-0001': (), 'applicant-0002': (), 'applicant-0003': ()}
+print(view.party[0].retainer_limit, view.party[0].reputation)
+# 5 0
+
+# Hild offers the first applicant the terms they ask. Only the referee sees the roll.
+applicant = view.town_applicants[0]
+offer = OfferRetainer(
+    character_id="character-0001",
+    applicant_id=applicant.id,
+    wage_cp_per_day=applicant.wage_cp_per_day,
+    treasure_share_pct=applicant.treasure_share_pct,
+)
+result = session.execute(offer)
+print([copy.code for copy in map(player_copy, result.events) if copy is not None])
+# ['town.hiring.offer_accepted', 'session.member.added', 'town.hiring.hired']
+retainer = session.view(Visibility.PLAYER).party[1]
+print(retainer.name, retainer.kind.value, retainer.controller_id, retainer.retainer.wage_cp_per_day)
+# Jessamy retainer character-0001 100
+
+# In the dungeon the referee calls for a loyalty check. A pass shows the players nothing.
+session.execute(EnterDungeon(dungeon_id="crypt"))
+check = session.execute(CheckLoyalty(member_id=retainer.id))
+print([event.visibility.value for event in check.events], check.events[0].passed)
+# ['referee'] True
+
+# The party comes home with 300 gp. Jessamy's half share is 50 of the 150 shares: 100 gp, in copper pieces.
+session.execute(GrantCoins(character_id="character-0001", coins={"gp": 300}))
+session.execute(TravelToTown())
+view = session.view(Visibility.PLAYER)
+owed = view.party[1].retainer
+print(owed.owed_cp, owed.adventure_share_cp, owed.unsettled)
+# 10000 10000 True
+print([rejection.code for rejection in view.town_enter_dungeon_rejections])
+# ['town.retainers.unsettled']
+
+# The settlement pays the share and a bonus as large, then rolls the check after the adventure.
+bonus = RetainerBonus(member_id=retainer.id, bonus_cp=owed.adventure_share_cp)
+result = session.execute(SettleRetainers(bonuses=(bonus,)))
+print([event.code for event in result.events])
+# ['town.retainers.paid', 'session.retainer.loyalty_changed', 'retainer.loyalty.passed', 'town.retainers.settled']
+print([event.visibility.value for event in result.events])
+# ['player', 'referee', 'referee', 'player']
+print(session.view(Visibility.PLAYER).town_enter_dungeon_rejections)
+# ()
+```
+
+## Companions in an adventure
+
+An adventure lists the people who can join the party in [`Adventure.characters`][osrlib.crawl.adventure.Adventure.characters], each a [`CharacterSpec`][osrlib.crawl.adventure.CharacterSpec] with an `id`, a `name`, a `class_id`, and a `level`, and optionally ability scores, hit points, alignment, gear, an experience share, and a class for the players to see (`appears_as`). The session rolls whatever the author leaves out when the character joins.
+
+- [`JoinParty`][osrlib.crawl.commands.JoinParty] adds the character at the back of the marching order as a companion, and [`LeaveParty`][osrlib.crawl.commands.LeaveParty] takes them out. Both name the character by the spec's `id` in `character_ref`, so an author writes them as a trigger's consequences or a quest's rewards, and a referee sends them directly. A character joins once in a game, and [`GameSession.joined_characters`][osrlib.crawl.session.GameSession.joined_characters] maps each spec's `id` to the member id the character joined as.
+- Both commands run only in town and while exploring. One that a trigger or a quest sends during an encounter or a battle waits in a [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds] and runs as the encounter closes. The referee sees the held commands in [`RefereeView.held_commands`][osrlib.crawl.views.RefereeView.held_commands], and the players learn nothing until a held command runs.
+- A companion who leaves keeps their own gear and hands over the coins, gems, jewellery, and magic items they carry, and any item the adventure depends on. The `MemberRemovedEvent` has the `reason` `left`.
+- Three trigger patterns match what happens to a member: [`MemberJoinedPattern`][osrlib.crawl.triggers.MemberJoinedPattern], [`MemberLeftPattern`][osrlib.crawl.triggers.MemberLeftPattern], and [`MemberDiedPattern`][osrlib.crawl.triggers.MemberDiedPattern]. Each can name a character from `characters`, so an escort quest can fail when the person escorted dies.
+- A companion takes no pay and no share of treasure, and counts against nobody's limit of retainers. A companion who wants pay becomes a retainer when a referee sends `SetRetainer`.
+
+[People who join the party](gates-triggers-quests.md#people-who-join-the-party) shows an adventure in which a guide joins and leaves through triggers.
+
+### Who controls a companion
+
+[`Ruleset.companion_control`][osrlib.core.ruleset.Ruleset.companion_control] sets a companion's controller when they join. The default, `"referee"`, gives them to the referee. A game with no referee sets `"player"`, which gives each companion to the first living player character in marching order. The session doesn't play a companion itself, so in a game with no referee that keeps the default, nobody gives a companion's orders in a battle.
+
+A command resolves at once, so the session can't wait for the players to answer "who runs this companion?". A companion always joins with a controller, and the `MemberAddedEvent` that reports the join states it. Change it afterwards with these commands:
+
+- [`GrantControl`][osrlib.crawl.commands.GrantControl] and [`RevokeControl`][osrlib.crawl.commands.RevokeControl] are referee commands that give a retainer's or a companion's orders to a player character and take them back. A retainer can go only to their employer.
+- [`TakeControl`][osrlib.crawl.commands.TakeControl] is a play command that gives a companion a player already controls to another player's character, so the players can settle among themselves who runs one. A client with several players asks them and sends `TakeControl` for the one who volunteers. At a table with a referee, the client passes the volunteer to the referee, who sends `GrantControl`. The session refuses `TakeControl` for a companion the referee controls and for a retainer.
+
+Each change reports a [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] the players see.
+
+### What the players see of a companion
+
+The players see the whole sheet of every player character, every retainer, and every companion a player controls, in [`PlayerView.party`][osrlib.crawl.views.PlayerView.party]. A companion the referee controls isn't there. [`PlayerView.companions`][osrlib.crawl.views.PlayerView.companions] lists them as a [`CompanionView`][osrlib.crawl.views.CompanionView] with what the party can observe: the name, the class or the class the author wrote in `appears_as`, the weapons in hand, the armour and shield worn, the conditions, and whether they're dead. Nothing the players get states their ability scores, alignment, level, experience, spells, pack contents, or hit points, so nothing on the sheet gives away a companion who means to turn on the party.
+
+To draw the party in marching order, read [`PlayerView.marching_order`][osrlib.crawl.views.PlayerView.marching_order] and look each id up in `party` and then in `companions`. A change of control changes the form in the next view. The battle previews take a `visibility` argument and offer the players no orders for a companion the referee controls, and a referee's client passes `Visibility.REFEREE` to plan that companion's turn. [Views and visibility](views-and-visibility.md#companions-the-referee-controls) has the details.
+
+## Normal humans
+
+The SRD's Retainers page says retainers "can be of any class (including normal humans—effectively of level 0)", such as a porter or a torchbearer. osrlib's `"normal_human"` class is the one class whose level is 0, and an adventure offers one for hire as a [`RetainerCandidate`][osrlib.crawl.adventure.RetainerCandidate] with that class at level 0. A search never rolls a normal human.
+
+The SRD says "When a normal human (i.e. a retainer of level 0 with no character class) gains XP, they must choose an adventuring character class." A normal human keeps the experience they're awarded, and from their first point the session accepts [`ChooseClass`][osrlib.crawl.commands.ChooseClass], a play command in town or while exploring, which makes them a 1st-level cleric, fighter, magic-user, or thief. They keep their kind, so a retainer stays a retainer on the same terms. The session doesn't force the choice, so read [`PlayerView.class_choice_rejections`][osrlib.crawl.views.PlayerView.class_choice_rejections] to offer it, with the reason the session would refuse each class.
+
+## Ruleset options
+
+Four [`Ruleset`][osrlib.core.ruleset.Ruleset] fields change these rules. [Ruleset options](ruleset-options.md#documented-adaptations) describes each one, and each has an entry in the adaptations register.
+
+| Field | Default | Effect |
+| --- | --- | --- |
+| [`companion_control`](../adaptations.md#companion_control-default-referee) | `"referee"` | Who controls a companion when they join. A game with no referee sets `"player"`. |
+| [`retainer_xp_pct`](../adaptations.md#retainer_xp_pct-default-50) | `50` | The percentage of each experience award a new retainer keeps. A table that gives retainers full experience sets `100`. |
+| [`retainer_peril_checks`](../adaptations.md#retainer_peril_checks-default-true) | `True` | Whether the session rolls the checks in great danger itself. A table whose referee calls every check sets `False` and sends `CheckLoyalty`. |
+| [`retainer_adventure_checks`](../adaptations.md#retainer_adventure_checks-default-true) | `True` | Whether `SettleRetainers` rolls the check after an adventure. At an average Charisma the check fails 15 times in 36, and some tables don't use it. |
+
+## Enforce control on a server
+
+The session can't tell who sent a command, so it carries out an order for any member, as it carries out every command. Enforcement belongs to the server, which knows who is at the table:
+
+1. Accept only play commands from a player, as [The FastAPI pattern](../front-ends/fastapi-pattern.md) describes. Referee commands, such as `GrantControl` and `SetRetainer`, come only from the referee.
+2. Pass the command to [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members], which returns the members the command gives orders to without carrying it out: the member who forces a door, casts a spell, hands over items, or declares an action in a battle round. A command the party carries out together, such as `MoveParty`, orders nobody, and so does a referee command.
+3. Compare each member's controller, from [`Party.controller_of`][osrlib.crawl.party.Party.controller_of] or [`MemberView.controller_id`][osrlib.crawl.views.MemberView.controller_id], with the characters the sender plays, and refuse the command before you call `execute` when one doesn't match.
+
+How the server knows who plays which character depends on the client:
+
+- **A game with no referee:** One player plays every player character. Set `companion_control` to `"player"`, and refuse only an order to a member whose controller is nobody.
+- **A virtual tabletop:** The server seats each player with their characters, and seats each retainer and companion with their controller's player. A player's order to a member whom another player's character controls is refused too.
+
+Let one order through whoever sends it: an abstract battle's [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] needs a declaration for every member in [`EncounterView.declarers`][osrlib.crawl.views.EncounterView.declarers], a deserting retainer among them, and the session accepts only a retreat for a deserter. Either let a deserter's declaration through, as the example below does, or have the server add their retreat to the round, or a game with no referee can't resolve the round. For `TakeControl`, `ordered_members` returns the character who takes the companion, so the server accepts it only from that character's player.
+
+The example below runs two sessions: one at a table with a referee, where a companion joins under the referee's control, and one with no referee:
+
+```python
+from osrlib.core.alignment import Alignment
+from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+from osrlib.core.events import Visibility
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import Adventure, CharacterSpec, TownSpec
+from osrlib.crawl.commands import Command, GiveItems, GrantControl, JoinParty, TakeControl
+from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+from osrlib.crawl.events import player_copy
+from osrlib.crawl.party import Party
+from osrlib.crawl.session import GameSession
+
+
+def new_game(rules: Ruleset) -> GameSession:
+    creation = RngStreams(master_seed=5).get(CHARACTER_CREATION_STREAM)
+    hild, osric = (
+        create_character(name=name, class_id="fighter", alignment=Alignment.LAWFUL, ruleset=rules, stream=creation)
+        for name in ("Hild", "Osric")
+    )
+    # Brenna is a thief who tells the party she's a fighter.
+    brenna = CharacterSpec(id="guide", name="Brenna", class_id="thief", level=2, appears_as="fighter")
+    level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+    crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+    town = TownSpec(name="Startingdale")
+    adventure = Adventure(name="A First Delve", town=town, dungeons=(crypt,), characters=(brenna,))
+    return GameSession.new(Party(members=[hild.character, osric.character]), adventure, ruleset=rules, seed=5)
+
+
+def may_order(session: GameSession, command: Command, seat: set[str]) -> bool:
+    """Return whether a player who plays the characters in `seat` may send `command`."""
+    for member_id in session.ordered_members(command):
+        record = session.party.retainer_record(member_id)
+        if record is not None and record.deserting:
+            continue  # The session accepts only a retreat for a deserter, whoever sends it.
+        if session.party.controller_of(member_id) not in seat:
+            return False
+    return True
+
+
+# At a table with a referee, the companion joins under the referee's control.
+session = new_game(Ruleset())
+joined = session.execute(JoinParty(character_ref="guide"))
+copy = player_copy(joined.events[0])
+print(copy.name, copy.kind.value, copy.controller_id, copy.class_id, copy.level)
+# Brenna companion None fighter 0
+brenna_id = session.joined_characters["guide"]
+view = session.view(Visibility.PLAYER)
+print(view.marching_order, [member.name for member in view.party], [companion.name for companion in view.companions])
+# ('character-0001', 'character-0002', 'character-0003') ['Hild', 'Osric'] ['Brenna']
+
+# The players can't give her orders, and can't take her for themselves.
+give = GiveItems(character_id=brenna_id, recipient_id="character-0001", coins={"gp": 1})
+print(may_order(session, give, seat={"character-0001"}))
+# False
+refused = session.execute(TakeControl(character_id="character-0001", member_id=brenna_id))
+print([rejection.code for rejection in refused.rejections])
+# ['party.control.referee_controls']
+
+# The referee gives her to Hild's player, and her whole sheet joins the party's.
+session.execute(GrantControl(member_id=brenna_id, character_id="character-0001"))
+view = session.view(Visibility.PLAYER)
+print([(member.name, member.class_id) for member in view.party], view.companions)
+# [('Hild', 'fighter'), ('Osric', 'fighter'), ('Brenna', 'thief')] ()
+print(view.party[2].controller_id)
+# character-0001
+print(may_order(session, give, seat={"character-0001"}), may_order(session, give, seat={"character-0002"}))
+# True False
+
+# Osric's player volunteers to run her. TakeControl orders the character who takes her.
+volunteer = TakeControl(character_id="character-0002", member_id=brenna_id)
+print(session.ordered_members(volunteer), may_order(session, volunteer, seat={"character-0002"}))
+# ('character-0002',) True
+session.execute(volunteer)
+print(session.party.controller_of(brenna_id))
+# character-0002
+
+# A game with no referee gives each companion to the first player character in marching order.
+solo = new_game(Ruleset(companion_control="player"))
+joined = solo.execute(JoinParty(character_ref="guide"))
+print(joined.events[0].controller_id, [member.name for member in solo.view(Visibility.PLAYER).party])
+# character-0001 ['Hild', 'Osric', 'Brenna']
+```
+
+## Saves and replay
+
+A save contains both records and everything the session tracks for hiring and pay, so [`load_game`][osrlib.persistence.load_game] restores a game with retainers and companions as it does any other. A party that starts play with records, such as a retainer from an earlier adventure, needs them passed to [`replay_game`][osrlib.persistence.replay_game] in its `retainers` and `companions` arguments, as [Determinism, saves, and replay](determinism-saves-replay.md) describes. A game in which nobody hires a retainer and no companion joins makes no new draw and saves exactly as it did before osrlib had retainers.
+
+## Where next
+
+- [Views and visibility](views-and-visibility.md) - every field of the hiring and settlement screens, and the reduced view of a companion.
+- [Gates, triggers, and quests](gates-triggers-quests.md#people-who-join-the-party) - writing companions into an adventure, and the patterns that match a member.
+- [Ruleset options](ruleset-options.md#documented-adaptations) - the four options for retainers and companions.
+- [The adaptations register](../adaptations.md#a-retainer-and-a-companion-are-party-members-with-a-record) - every ruling osrlib makes for retainers and companions, and the test that enforces it.

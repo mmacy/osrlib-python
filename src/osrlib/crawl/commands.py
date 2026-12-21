@@ -7037,8 +7037,11 @@ class AddMember(Command):
 class RemoveMember(Command):
     """Referee: take a member out of the party for good.
 
-    Use it when a character leaves play: one who died too long ago for *raise dead*, a hireling
-    who quits, or a character the player retires. To bring in a replacement, send
+    Use it when a character leaves play: one who died too long ago for *raise dead*, or a
+    character the player retires. A retainer who quits or is dismissed, and a companion the
+    story takes away, leave by their own commands: [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers],
+    [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer], and
+    [`LeaveParty`][osrlib.crawl.commands.LeaveParty]. To bring in a replacement, send
     [`AddMember`][osrlib.crawl.commands.AddMember] as well. The member can be in any state:
     alive, dead, turned to stone, or asleep. The other members keep their marching order.
 
