@@ -656,6 +656,60 @@ def _casting_rejection(grid: TacticalBattle, member_id: str, action: TacticalAct
     return Rejection(code="tactical.action.casting", params={"character": member_id})
 
 
+def _fleeing(session, member_id: str) -> bool:
+    """Whether the member flees: afraid, or a retainer who is deserting (see `battle._flight_refusal`)."""
+    from osrlib.crawl.battle import _flight_refusal
+
+    member = _members_by_id(session).get(member_id)
+    return member is not None and _flight_refusal(session, member) is not None
+
+
+def _drop_fleeing(session) -> list[Event]:
+    """Drop the declared spell or scroll read of each member who began to flee before their turn, and report each.
+
+    A member who flees takes no action, and a member who declared a cast can't move, so a member who became afraid
+    or began to desert after the round opened would be stuck. `GameSession.execute` calls this at the end of every
+    accepted command, after the retainers' loyalty checks, so it catches a fear or a desertion from any source. For
+    each such member whose turn isn't over, in the order of the declarations, it removes the cast from the
+    declaration, keeping only the declaration's `gaze_defense`, or removes the whole declaration when it has none. It
+    also takes the member out of `disrupted`, because no declared spell is left to have been disrupted. The call
+    returns a [`DeclarationDroppedEvent`][osrlib.crawl.events.DeclarationDroppedEvent] for each member. Nobody casts
+    anything, so a spell still memorized stays memorized. The call takes no draw.
+    """
+    from osrlib.crawl import _party_members
+    from osrlib.crawl.events import DeclarationDroppedEvent
+
+    state = session.battle
+    grid = state.grid if state is not None else None
+    if grid is None or grid.round is None or not grid.round.declarations:
+        return []
+    round_ = grid.round
+    events: list[Event] = []
+    for member_id, declaration in list(round_.declarations.items()):
+        if member_id in round_.finished or _declared(grid, member_id) is None or not _fleeing(session, member_id):
+            continue
+        kept = declaration.model_copy(update={"spell_id": None, "item_id": None, "reversed": False})
+        declarations = dict(round_.declarations)
+        if kept == TacticalDeclaration(character_id=member_id):
+            del declarations[member_id]
+        else:
+            declarations[member_id] = kept
+        round_.declarations = declarations
+        round_.disrupted = [caster_id for caster_id in round_.disrupted if caster_id != member_id]
+        afraid = _party_members._afraid(_members_by_id(session)[member_id])
+        scroll = declaration.item_id is not None
+        events.append(
+            DeclarationDroppedEvent(
+                character_id=member_id,
+                cause="afraid" if afraid else "deserting",
+                spell_id=None if scroll else declaration.spell_id,
+                reversed=False if scroll else declaration.reversed,
+                scroll=scroll,
+            )
+        )
+    return events
+
+
 # ---------------------------------------------------------------------- disruption
 
 
@@ -673,10 +727,12 @@ def _watch(session, grid: TacticalBattle, events: list[Event], *, acted: tuple[s
     round_ = grid.round
     if round_ is None or session.battle is None:
         return []
+    # A member who began to flee in this command has given the cast up, so a hit can't take the spell. The command's
+    # end drops the declaration (see `_drop_fleeing`).
     pending: dict[str, tuple[str, bool]] = {
         member_id: (str(declaration.spell_id), declaration.reversed)
         for member_id, declaration in round_.declarations.items()
-        if _casts_from_memory(declaration)
+        if _casts_from_memory(declaration) and not _fleeing(session, member_id)
     }
     pending.update({npc_id: (cast.spell_id, False) for npc_id, cast in round_.npc_casts.items()})
     if not pending:

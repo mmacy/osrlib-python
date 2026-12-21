@@ -1653,6 +1653,12 @@ class GameSession:
         # The retainers' loyalty checks in peril and the deserters' departures come before the steps below, so a
         # light that leaves with a deserter and a member who is the last one standing are settled as for any command.
         events.extend(_peril._after_command(self, events))
+        if self.battle is not None and self.battle.grid is not None:
+            # A member whom the command frightened or set deserting, the checks just above included, gives up a
+            # declared cast, so they can run on their turn.
+            from osrlib.crawl import _tactical_magic
+
+            events.extend(_tactical_magic._drop_fleeing(self))
         self._pile_saved_items(events)
         events.extend(self._settle_lantern_lights())
         events.extend(self._identify_filled_bags())

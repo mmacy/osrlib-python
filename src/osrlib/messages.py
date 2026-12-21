@@ -496,6 +496,16 @@ def _deserting(event: Any) -> str:
     )
 
 
+def _declaration_dropped(event: Any) -> str:
+    """The line for a dropped cast: who gave up which spell, or a scroll, and why they run."""
+    if event.scroll:
+        given_up = "reading a scroll"
+    else:
+        given_up = f"casting {event.spell_id}" + (" (reversed)" if event.reversed else "")
+    flight = "flees, deserting the party" if event.cause == "deserting" else "flees in fear"
+    return f"{event.character_id} gives up {given_up} and {flight}."
+
+
 _LEAVE_VERBS = {
     "deserted": "deserts the party",
     "quit": "quits the party",
@@ -1073,6 +1083,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "tactical.turn.started": lambda event: f"{_capital(_combatant(event))} may act.",
     "tactical.turn.ended": lambda event: f"{_capital(_combatant(event))} is done for the round.",
     "tactical.turn.delayed": lambda event: f"{_capital(_combatant(event))} waits until the end of the round.",
+    "tactical.declaration.dropped": _declaration_dropped,
     "tactical.combatant.moved": _combatant_moved,
     "tactical.combatant.placed": lambda event: (
         f"{_capital(_combatant(event))} stands at {_square(event.square)}, facing {event.facing}."

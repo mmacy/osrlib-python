@@ -366,9 +366,9 @@ def _declaration_rejections(session, grid: TacticalBattle, command: DeclareTacti
         if unable is not None:
             rejections.append(unable)
             continue
-        deserting = _deserter_rejection(session, declaration)
-        if deserting is not None:
-            rejections.append(deserting)
+        fleeing = _fleeing_rejection(session, members[member_id], declaration)
+        if fleeing is not None:
+            rejections.append(fleeing)
             continue
         weapon_id = declaration.weapon_id
         if weapon_id is not None and _find_wielded(session, members[member_id], weapon_id) is None:
@@ -395,22 +395,25 @@ def _declaration_rejections(session, grid: TacticalBattle, command: DeclareTacti
     return rejections
 
 
-def _deserter_rejection(session, declaration) -> Rejection | None:
-    """The refusal of a declaration that would have a deserting retainer do anything but flee, or `None`.
+def _fleeing_rejection(session, member, declaration) -> Rejection | None:
+    """The refusal of a declaration that would have a member who flees do anything but flee, or `None`.
 
-    A retainer who is deserting (see `_peril._deserting`) flees, so the only move the session takes from them is a
-    `retreat`, and it takes no spell, scroll, or weapon, each of which states an action the deserter won't take.
-    The refusal is `battle.declaration.member_deserting`, the abstract battle's, with the member's id as
-    `character`. A `gaze_defense` is accepted, because it guards the deserter and does nothing to the enemy.
+    It's the abstract battle's check (see `battle._fleeing_rejection`) on the grid. A member who is afraid flees, and
+    so does a retainer who is deserting (see `_peril._deserting`), so the only `move` the session takes from either
+    is a `retreat`, and none from one who can't move. It takes no spell, scroll, or weapon from them, because each is
+    an action they won't take. The refusal is the abstract battle's, `battle.declaration.member_afraid` or
+    `battle.declaration.member_deserting` (see `battle._flight_refusal`), with the member's id as `character`. A
+    `gaze_defense` passes, because it guards the member and does nothing to the enemy. So does a declaration with
+    nothing else in it, which leaves the member free to run on their turn.
     """
-    from osrlib.crawl import _peril
+    from osrlib.crawl.battle import _flight_refusal
 
-    if not _peril._deserting(session, declaration.character_id):
+    refusal = _flight_refusal(session, member)
+    if refusal is None:
         return None
     acts = declaration.spell_id is not None or declaration.item_id is not None or declaration.weapon_id is not None
-    if acts or declaration.move == "fighting_withdrawal":
-        return Rejection(code="battle.declaration.member_deserting", params={"character": declaration.character_id})
-    return None
+    runs = declaration.move is None or (declaration.move == "retreat" and not cannot_move(member))
+    return refusal if acts or not runs else None
 
 
 def _unable_rejection(member, declaration) -> Rejection | None:

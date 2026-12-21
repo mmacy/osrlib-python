@@ -139,6 +139,7 @@ __all__ = [
     "ControlChangedEvent",
     "CurseRevealedEvent",
     "DawnDuskEvent",
+    "DeclarationDroppedEvent",
     "DetectionRolledEvent",
     "DiceRolledEvent",
     "DoorEvent",
@@ -5142,6 +5143,59 @@ class TacticalTurnEvent(Event):
     [`EncounterGroupView.label`][osrlib.crawl.views.EncounterGroupView.label], or `""` for a party member."""
 
 
+class DeclarationDroppedEvent(Event):
+    """A party member who declared a spell or a scroll read for a tactical round began to flee before their turn.
+
+    A member who is afraid flees, and so does a retainer who is deserting
+    ([`RetainerView.deserting`][osrlib.crawl.views.RetainerView.deserting]). A member who declared a cast in
+    [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] can't move, so a member who began to flee
+    after the round opened would be stuck, unable to cast or run. The session drops the declaration instead, at the
+    end of the command that frightened the member or set them deserting, and reports it with this event. The member
+    then moves on their turn as a member who declared nothing and never casts the spell, so a spell they declared
+    from memory stays memorized. The session doesn't restore a spell that a disruption already took this round. A
+    `gaze_defense` the member declared with the cast still holds for the round. When you receive this event, call
+    [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn] again for the member, whose moves and
+    exits now show, and drop them from any casting marker you drew from
+    [`TacticalView.casting`][osrlib.crawl.views.TacticalView.casting].
+
+    The party saw the member begin the cast, so the players see it dropped. The event includes the spell only when
+    the declaration was a spell from memory, which a
+    [`SpellDeclaredEvent`][osrlib.crawl.events.SpellDeclaredEvent] already announced to the table. For a scroll read
+    it includes neither the scroll nor its spell, so it reveals nothing from a pack the players don't see.
+
+    Examples:
+        ```python
+        from osrlib.crawl.events import DeclarationDroppedEvent
+        from osrlib.messages import format_message
+
+        dropped = DeclarationDroppedEvent(character_id="character-0004", cause="afraid", spell_id="sleep")
+        print(format_message(dropped))
+        # character-0004 gives up casting sleep and flees in fear.
+        ```
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"tactical.declaration.dropped"})
+    """The only message code this event uses."""
+
+    event_type: Literal["declaration_dropped"] = "declaration_dropped"
+    """The event type, `declaration_dropped`, which identifies this class in serialized form."""
+    code: str = "tactical.declaration.dropped"
+    """The message code, always `tactical.declaration.dropped`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party watches its member stop casting and run."""
+    character_id: str
+    """Session ID of the party member who dropped the declaration."""
+    cause: Literal["afraid", "deserting"]
+    """Why the member flees: `afraid` for a member with the `afraid` condition, or `deserting` for a retainer who is
+    deserting. A deserter who is also afraid has `afraid`, as the refusals of their orders do."""
+    spell_id: str | None = None
+    """Catalog ID of the spell the member declared from memory, or `None` when the declaration was a scroll read."""
+    reversed: bool = False
+    """`True` when the member declared the reversed form of `spell_id`."""
+    scroll: bool = False
+    """`True` when the declaration was a scroll read, and `False` when it was a spell from memory."""
+
+
 class CombatantMovedEvent(Event):
     """Multi-square grid movement by a party member or monster in a tactical battle.
 
@@ -5579,6 +5633,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     RetainerPaidEvent,
     RetainersSettledEvent,
     ClassChosenEvent,
+    DeclarationDroppedEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 
