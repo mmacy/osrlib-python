@@ -458,8 +458,15 @@ class RetainerView(_Model):
     """What the employer owes the retainer in unpaid fees and shares, in copper pieces. `0` when the retainer is
     paid up."""
     deserting: bool
-    """Whether the retainer has decided to leave the employer's service. A referee clears it with
-    [`SetRetainer`][osrlib.crawl.commands.SetRetainer]."""
+    """Whether the retainer is deserting: they failed a loyalty check in great danger, or a referee ruled that
+    they mean to leave. Show it, because a deserter doesn't do what the players say. In a battle, the only
+    declaration the session accepts from them is a retreat, and it refuses any other with
+    `battle.declaration.member_deserting`. In an encounter outside a battle, it refuses every command they
+    would carry out with `session.command.member_deserting`. When the encounter ends they leave the party, with
+    what they carry, and a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with the reason
+    `deserted` reports it. So outside an encounter the flag is set only on a retainer who can't leave yet: one
+    who is dead, asleep, paralysed, or turned to stone, or the only member still standing. A referee clears it
+    with [`SetRetainer`][osrlib.crawl.commands.SetRetainer]."""
 
 
 class MemberView(_Model):
@@ -927,7 +934,8 @@ class MemberView(_Model):
     reputation: int = 0
     """The member's reputation as an employer: 0 for none, or -1 or -2 for a bad one. It's the modifier to the
     hiring roll of each [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] the member makes. A referee sets it
-    with [`SetReputation`][osrlib.crawl.commands.SetReputation]. A `MemberView` that osrlib 2.33.0 or before built
+    with [`SetReputation`][osrlib.crawl.commands.SetReputation], and it drops by 1 when a retainer deserts the
+    member with pay still owed. A `MemberView` that osrlib 2.33.0 or before built
     validates with 0."""
 
     @model_validator(mode="before")
@@ -1898,7 +1906,7 @@ class EncounterView(_Model):
     off, so you can combine this list with the weapon's qualities and never read the flag."""
     can_hide: tuple[str, ...] = ()
     """The declarers who can declare `hide` this round, in marching order: those whose class has
-    thief skills, as the thief's does, who aren't afraid, and who don't stand in the party's front
+    thief skills, as the thief's does, who aren't afraid or deserting, and who don't stand in the party's front
     rank, the first row of the ranks toward any group that hasn't fled and has a living member. Empty
     outside a battle, and in a tactical battle, while `tactical` is set. It comes from the checks the round runs on a
     `hide`.
@@ -1907,7 +1915,7 @@ class EncounterView(_Model):
     `hide` where the members will stand once the round's declared moves are made, so a member in
     this list who would end up in the front rank because of another member's move is refused with
     `battle.declaration.hide_in_front_rank`. A member outside it gets
-    `battle.declaration.member_afraid`, `battle.declaration.hide_not_a_thief`,
+    `battle.declaration.member_afraid`, `battle.declaration.member_deserting`, `battle.declaration.hide_not_a_thief`,
     `session.command.member_weakened`, or `battle.declaration.hide_in_front_rank`. To learn who
     can hide beside the declarations planned so far, read
     [`BattleRoundPreview.can_hide`][osrlib.crawl.battle.BattleRoundPreview.can_hide]."""
@@ -1930,11 +1938,12 @@ class EncounterView(_Model):
     """The declarers who can declare an `attack` with
     [`BattleDeclaration.back_stab`][osrlib.crawl.commands.BattleDeclaration.back_stab] this round, in
     marching order: those whose class has the `back_stab` ability, as the thief's does, who aren't
-    afraid, in the party's free round (see `party_free_round`) or while they're in `hiding`. Empty
+    afraid or deserting, in the party's free round (see `party_free_round`) or while they're in `hiding`. Empty
     outside a battle, and in a tactical battle, while `tactical` is set.
 
     The session refuses a back-stab by any other declarer with `battle.declaration.member_afraid`,
-    `battle.declaration.back_stab_no_ability`, or `battle.declaration.back_stab_target_aware`, and
+    `battle.declaration.member_deserting`, `battle.declaration.back_stab_no_ability`, or
+    `battle.declaration.back_stab_target_aware`, and
     never refuses one by a member here with any of those codes. A member who can't act isn't a
     declarer, so they aren't here, even while they're in `hiding`. Like `hiding`, the list holds
     every member who has hidden, whatever the secret hide in shadows roll was, so it never tells the
@@ -2138,10 +2147,11 @@ class EncounterView(_Model):
 
     The codes you'll meet are these:
 
-    - `session.command.member_incapacitated`, `session.command.member_confused`, and `session.command.member_afraid`,
-      in the `encounter` mode, for a member who can't be told to act.
+    - `session.command.member_incapacitated`, `session.command.member_confused`, `session.command.member_afraid`,
+      and `session.command.member_deserting`, in the `encounter` mode, for a member who can't be told to act.
     - `session.command.member_confused`, in a battle while `readying_takes_action` is `False`, for a confused member.
     - `battle.declaration.member_afraid`, in a battle, for a member who is afraid and fleeing.
+    - `battle.declaration.member_deserting`, in a battle, for a retainer who is deserting and fleeing.
     - `items.equip.not_equippable` and `items.ready.not_weapon_or_shield`, never for an item listed here, which is
       always a weapon, gear with a combat use, or a shield.
     - `items.equip.shield_forbidden`, `items.equip.weapon_not_allowed`, and `items.equip.weapon_forbidden`, for an

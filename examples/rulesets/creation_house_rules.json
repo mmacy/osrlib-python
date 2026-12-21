@@ -19,5 +19,6 @@
   "combat_mode": "abstract",
   "tactical_side_turns": "phases",
   "readying_takes_action": true,
-  "retainer_xp_pct": 50
+  "retainer_xp_pct": 50,
+  "retainer_peril_checks": true
 }

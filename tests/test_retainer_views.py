@@ -93,6 +93,8 @@ class TestTheMemberSheet:
             "member_id",
             "controller_id",
             "loyalty",
+            # The session's bookkeeping for a deserter's treasure, which a player has no use for.
+            "treasure_baseline_cp",
         }
         assert set(RetainerView.model_fields) <= set(RetainerRecord.model_fields)
 
@@ -238,8 +240,10 @@ def retainer_story():
         SetRetainer(member_id=CLERIC, employer_id=THIEF, loyalty=SECRET_LOYALTY),
         SetRetainer(member_id=MAGE, loyalty=12, wage_cp_per_day=300),
         RevokeControl(member_id=MAGE),
-        SetRetainer(member_id=MAGE, deserting=True),
-        SetRetainer(member_id=MAGE, deserting=False, loyalty=SECRET_LOYALTY),
+        # A retainer set deserting outside an encounter leaves with the command, so the story changes what the
+        # retainer is owed instead, and test_desertion.py covers what the players see of a desertion.
+        SetRetainer(member_id=MAGE, owed_cp=40),
+        SetRetainer(member_id=MAGE, owed_cp=0, loyalty=SECRET_LOYALTY),
         GrantControl(member_id=MAGE, character_id=LEAD),
         AwardXP(character_id=MAGE, amount=40),
         MakePlayerCharacter(member_id=CLERIC),

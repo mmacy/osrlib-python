@@ -106,18 +106,19 @@ def _sync_field(session) -> None:
 def _door_rejections(session, grid: TacticalBattle, member, action) -> tuple[list[Rejection], _DoorPlan | None]:
     """Judge a member's `open_door` or `close_door`, after the actor and turn checks, and return the plan.
 
-    The checks come in this order: a member who is afraid, a member who declared a retreat, a battlefield a referee
-    supplied, an action with no `door_side`, the phase under `"phases"`, the door on that side of the member's
-    square, and then the checks `OpenDoor` or `CloseDoor` makes, at the cell under the member's square. The call
-    reads state and takes no draw.
+    The checks come in this order: a member who flees, afraid or deserting, a member who declared a retreat, a
+    battlefield a referee supplied, an action with no `door_side`, the phase under `"phases"`, the door on that
+    side of the member's square, and then the checks `OpenDoor` or `CloseDoor` makes, at the cell under the
+    member's square. The call reads state and takes no draw.
     """
-    from osrlib.crawl import _party_members
     from osrlib.crawl._tactical_actions import _phase_rejection
     from osrlib.crawl._tactical_battle import _declared_move
+    from osrlib.crawl.battle import _flight_refusal
 
     params: dict[str, int | str | tuple[int | str, ...]] = {"character": member.id}
-    if _party_members._afraid(member):
-        return [Rejection(code="battle.declaration.member_afraid", params=params)], None
+    fleeing = _flight_refusal(session, member)
+    if fleeing is not None:
+        return [fleeing], None
     if _declared_move(grid, member.id) == "retreat":
         return [Rejection(code="tactical.action.retreating", params=params)], None
     field = grid.field

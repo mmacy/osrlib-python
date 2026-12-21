@@ -427,3 +427,20 @@ class Ruleset(_Model):
     companion's share is on the companion's record, which doesn't read this flag. See
     [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/).
     """
+
+    retainer_peril_checks: bool = True
+    """Have the session roll a retainer's loyalty check itself when the retainer is in great danger. An adaptation,
+    on by default.
+
+    The SRD's Retainers page has a loyalty check made "In situations of unexpectedly great danger", and leaves the
+    situations to the referee. With the flag on, the session counts two: a retainer's employer is killed or turned
+    to stone, in a battle or out of one, and half of the members who began a battle are dead, paralysed, turned to
+    stone, or asleep. It rolls each check with [`check_loyalty`][osrlib.core.retainers.check_loyalty], on the
+    `"loyalty"` stream, once for each retainer in a battle for each of the two, and a retainer who fails deserts.
+
+    Set `False` at a table whose referee calls every loyalty check. The session then rolls none of its own, and a
+    referee's [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty] or an adventure's trigger rolls each one. The
+    flag changes nothing else: a retainer who fails a check that a command called for deserts under either setting.
+    A game with no retainers makes no loyalty draw under either setting. See
+    [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/).
+    """

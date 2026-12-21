@@ -1891,6 +1891,11 @@ class LoyaltyCheckedEvent(Event):
     passed: bool
     """Whether the retainer stays loyal: the roll was at or under `loyalty` plus `modifier`."""
 
+    cause: str | None = None
+    """Why the check was made, as the short code the caller passed, or `None` when the caller passed none. A
+    session passes the value of a [`LoyaltyCheckCause`][osrlib.crawl.party.LoyaltyCheckCause]: `employer_fell`,
+    `half_fallen`, or `ruling`. An event from a log written before the field existed has `None`."""
+
 
 KERNEL_EVENT_CLASSES: tuple[type[Event], ...] = (
     InitiativeRolledEvent,

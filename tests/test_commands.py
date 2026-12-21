@@ -66,6 +66,7 @@ REFEREE_COMMANDS = {
     "make_player_character",
     "set_reputation",
     "set_hiring_ill_will",
+    "check_loyalty",
 }
 
 # The referee commands that move the party or put monsters in front of it, each legal only
@@ -100,9 +101,16 @@ ROSTER_CARVE_OUTS = {
     "remove_member": frozenset(SessionMode) - frozenset({SessionMode.TOWN, SessionMode.EXPLORING}),
 }
 
+# The referee command that rolls a retainer's loyalty check in peril. A retainer who fails
+# deserts and leaves the party, and an ended session has no danger to check for and takes no
+# change to who is in the party, so the two terminal modes withhold it.
+LOYALTY_CARVE_OUTS = {
+    "check_loyalty": frozenset({SessionMode.GAME_OVER, SessionMode.VICTORY}),
+}
+
 # Every referee command's withheld modes, keyed by command type. A referee command
 # missing from this map is legal in every mode.
-REFEREE_CARVE_OUTS = SPAWN_AND_PLACE_CARVE_OUTS | ENCOUNTER_BOUND_CARVE_OUTS | ROSTER_CARVE_OUTS
+REFEREE_CARVE_OUTS = SPAWN_AND_PLACE_CARVE_OUTS | ENCOUNTER_BOUND_CARVE_OUTS | ROSTER_CARVE_OUTS | LOYALTY_CARVE_OUTS
 
 
 def _recruit() -> Character:
@@ -215,6 +223,7 @@ def sample_command(command_class):
         ),
         "SetReputation": dict(character_id="character-0001", reputation=-1),
         "SetHiringIllWill": dict(ill_will=True),
+        "CheckLoyalty": dict(member_id="character-0004", modifier=-1),
     }
     return command_class(**samples[command_class.__name__])
 

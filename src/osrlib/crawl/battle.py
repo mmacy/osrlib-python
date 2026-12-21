@@ -378,7 +378,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from fractions import Fraction
 from typing import Any, Literal, NamedTuple, Protocol, cast
 
-from pydantic import ConfigDict
+from pydantic import ConfigDict, SerializerFunctionWrapHandler, model_serializer
 
 from osrlib.core._params import _flag_param, _names_param, _optional_whole_number_param, _whole_number_param
 from osrlib.core.character import ADVANCEMENT_STREAM
@@ -503,7 +503,7 @@ from osrlib.core.spells import (
     validate_turn_undead,
 )
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _light, _party_location, _party_members, _readying, _spells, _waking
+from osrlib.crawl import _light, _party_location, _party_members, _peril, _readying, _spells, _waking
 from osrlib.crawl._arrival import _walkers
 from osrlib.crawl._group_fields import _group_fields, _living_count
 from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound, SessionMode
@@ -536,6 +536,7 @@ __all__ = [
     "ActionPolicy",
     "BattleCandidate",
     "BattleCandidateJudgement",
+    "BattlePeril",
     "BattleRoundPreview",
     "BattleState",
     "FIGHTER_FRONTAGE_FEET",
@@ -597,6 +598,38 @@ such a group, the session marks it fled and emits its `MonsterEscapedEvent` righ
 it would have after a move of its own took it out: its members are routed, they count for the
 experience award, and they keep their treasure.
 """
+
+
+class BattlePeril(_Model):
+    """What a battle records for its retainers' loyalty checks: who began it, and which checks have been rolled.
+
+    You get this from [`BattleState.peril`][osrlib.crawl.battle.BattleState.peril], which is `None` in a battle
+    of a party with no retainers. The session rolls a retainer's loyalty check once in a battle for each of two
+    causes, which [`LoyaltyCheckCause`][osrlib.crawl.party.LoyaltyCheckCause] names, and this model is how it knows
+    what it has rolled. It's saved with the battle, so a game saved and loaded between two commands of a battle
+    rolls each check once. Read it to show a referee which checks are behind a retainer. The session writes every
+    field, so don't write to it yourself.
+    """
+
+    model_config = ConfigDict(validate_assignment=True)
+
+    began: list[str] = []
+    """The ids of the members who began the battle, in marching order: every member who was able to act when it
+    opened, so not dead, paralysed, turned to stone, or asleep. The `half_fallen` check counts how many of them are
+    any of those four now, so members who were down before the battle never make its opening a cause. A member who
+    joined later isn't here, and a member who has left the party since no longer counts. In a battle that opened
+    before the party had a retainer, the list is the members who could act when the first member became one."""
+    employers_fallen: list[str] = []
+    """The ids of the members with a retainer who have been killed or turned to stone during the battle, in the
+    order they fell. Each living retainer of one of them checks for `employer_fell`, while the employer is still
+    down."""
+    checked: dict[str, list[str]] = {}
+    """The causes each retainer has checked for in this battle, as
+    [`LoyaltyCheckCause`][osrlib.crawl.party.LoyaltyCheckCause] values keyed by the retainer's member id. A retainer
+    checks once for each cause, so one who is here for a cause doesn't check for it again, whether they passed or
+    failed. A retainer who was deserting when a cause arose is here for it with no roll, so a referee who then keeps
+    them isn't overruled by that check. A retainer who couldn't act when a cause arose isn't here for it, and checks
+    once they can act."""
 
 
 class BattleState(_Model):
@@ -737,6 +770,26 @@ class BattleState(_Model):
     combatants, and active [`TacticalRound`][osrlib.crawl.tactical.TacticalRound]), while shared combat state such as
     `morale` and `hiding` remains on `BattleState` (`advance_feet` and `arrived_round` stay empty). Saves written
     before tactical combat existed load with `grid=None`."""
+    peril: BattlePeril | None = None
+    """What the battle records for its retainers' loyalty checks, as a
+    [`BattlePeril`][osrlib.crawl.battle.BattlePeril], or `None` when it records nothing.
+
+    It's set when the battle opens, or when the first member becomes a retainer during it, while the party has a
+    retainer and [`Ruleset.retainer_peril_checks`][osrlib.core.ruleset.Ruleset.retainer_peril_checks] is on. A
+    battle of a party with no retainers leaves it `None`, and its serialized form then has no `peril` key, so that
+    battle saves as it did before osrlib had retainers. A save from before the field existed loads with `None`."""
+
+    @model_serializer(mode="wrap")
+    def _omit_no_peril(self, handler: SerializerFunctionWrapHandler):
+        # A battle of a party with no retainers serializes as it did before the field existed, so the saves and
+        # the golden files of such a game don't change.
+        # The method has no return annotation on purpose. Pydantic builds the serialization JSON schema of a model
+        # with a wrap serializer from that annotation, so `-> dict[str, Any]` would replace the schema's properties
+        # with a bare object, and with none it keeps the schema the fields give.
+        dumped = handler(self)
+        if self.peril is None:
+            dumped.pop("peril", None)
+        return dumped
 
 
 class MonsterAction(_Model):
@@ -3870,10 +3923,11 @@ def _could_hide(session, replacements: _Replacements, member) -> bool:
 def _back_stabbers(session, declarers) -> tuple[str, ...]:
     """The declarers whose back-stab the round wouldn't refuse for the member, in the order of `declarers`.
 
-    Each declarer is judged by `_afraid_rejection` and `_back_stab_rejection` on a bare-handed `attack` that
+    Each declarer is judged by `_fleeing_rejection` and `_back_stab_rejection` on a bare-handed `attack` that
     sets `back_stab`, the first checks `_check_declaration` runs, so the list is who passes
-    `battle.declaration.member_afraid`, `battle.declaration.back_stab_no_ability`, and
-    `battle.declaration.back_stab_target_aware`, the checks that read the member and not the declaration.
+    `battle.declaration.member_afraid`, `battle.declaration.member_deserting`,
+    `battle.declaration.back_stab_no_ability`, and `battle.declaration.back_stab_target_aware`, the checks that
+    read the member and not the declaration.
     None of them reads where the members stand, so the round's planned moves don't change the list.
     [`EncounterView.can_back_stab`][osrlib.crawl.views.EncounterView.can_back_stab] and
     [`BattleRoundPreview.can_back_stab`][osrlib.crawl.battle.BattleRoundPreview.can_back_stab] both come
@@ -3885,7 +3939,7 @@ def _back_stabbers(session, declarers) -> tuple[str, ...]:
     return tuple(
         member.id
         for member, stab in stabs
-        if (_afraid_rejection(stab, member) or _back_stab_rejection(session, stab, member)) is None
+        if (_fleeing_rejection(session, stab, member) or _back_stab_rejection(session, stab, member)) is None
     )
 
 
@@ -3993,6 +4047,8 @@ def start_battle(session, *, party_free_round: bool = False, monsters_free_round
 
     state = BattleState(started_round=session.clock.rounds, monsters_hold_rounds=1 if party_free_round else 0)
     session.battle = state
+    # The members who begin the battle are counted before anyone falls in it, for the retainers' loyalty checks.
+    _peril._open_battle(session)
     tactical = _tactical_battle._fights_on_grid(session)
     session.mode = SessionMode.TACTICAL if tactical else SessionMode.BATTLE
     living = session.party.living_members()
@@ -4723,35 +4779,49 @@ def _declaration_rejection(
 ) -> Rejection | None:
     """The first of the checks every declaration takes before its action's own checks, or `None` when it passes them.
 
-    They're `_afraid_rejection`, `_back_stab_rejection`, `_ammunition_action_rejection`, and `_combination_rejection`,
+    They're `_fleeing_rejection`, `_back_stab_rejection`, `_ammunition_action_rejection`, and `_combination_rejection`,
     in that order. `unaware` passes to `_back_stab_rejection`. The call reads state and takes no draw.
     """
     return (
-        _afraid_rejection(declaration, member)
+        _fleeing_rejection(session, declaration, member)
         or _back_stab_rejection(session, declaration, member, unaware=unaware)
         or _ammunition_action_rejection(declaration, member)
         or _combination_rejection(declaration)
     )
 
 
-def _afraid_rejection(declaration: BattleDeclaration, member) -> Rejection | None:
-    """Return why a frightened member can't make this declaration, or None when they can.
+def _fleeing_rejection(session, declaration: BattleDeclaration, member) -> Rejection | None:
+    """Return why a member who flees can't make this declaration, or None when they can or aren't fleeing.
 
     A member who is afraid (see `_afraid`) flees: the OSE SRD's *cause fear* makes its target "flee for the duration",
-    and a wand of fear's creatures "flee from the wielder of the wand at maximum speed". So the only declaration the
-    session accepts from them is a `move` with `move="retreat"`, the run at full rate, or a `hold` with no move when
-    they can't move, as a member caught in a *web* can't. Anything else gets `battle.declaration.member_afraid`, with
-    the member's id as `character`, before every other check. The call reads state and takes no draw.
+    and a wand of fear's creatures "flee from the wielder of the wand at maximum speed". So does a retainer who is
+    deserting (see `_peril._deserting`): the SRD says a retainer who fails a loyalty check in peril "will likely
+    flee". So the only declaration the session accepts from either is a `move` with `move="retreat"`, the run at
+    full rate, or a `hold` with no move when they can't move, as a member caught in a *web* can't. Anything else
+    gets `battle.declaration.member_afraid`, or `battle.declaration.member_deserting` for a deserter who isn't
+    afraid, with the member's id as `character`, before every other check. The call reads state and takes no draw.
     """
-    if not _party_members._afraid(member):
+    refusal = _flight_refusal(session, member)
+    if refusal is None:
         return None
     if cannot_move(member):
         allowed = declaration.action == "hold" and declaration.move is None
     else:
         allowed = declaration.action == "move" and declaration.move == "retreat"
-    if allowed:
-        return None
-    return Rejection(code="battle.declaration.member_afraid", params={"character": member.id})
+    return None if allowed else refusal
+
+
+def _flight_refusal(session, member) -> Rejection | None:
+    """The refusal a battle gives an action of a member who flees, or `None` for a member who isn't fleeing.
+
+    Fear comes first, because it's the older rule, so a frightened deserter is refused as any frightened member is.
+    The abstract round and the grid's door actions both refuse with it. The call reads state and takes no draw.
+    """
+    if _party_members._afraid(member):
+        return Rejection(code="battle.declaration.member_afraid", params={"character": member.id})
+    if _peril._deserting(session, member.id):
+        return Rejection(code="battle.declaration.member_deserting", params={"character": member.id})
+    return None
 
 
 def _check_attack(
@@ -7366,7 +7436,7 @@ def _party_attacks(
         staff = _strike_staff(session, member, declaration)
         if declaration.action != "attack" and staff is None and not (declaration.action == "use_item" and missile):
             continue
-        # A member frightened earlier in the round flees instead (see `_afraid_rejection`).
+        # A member frightened earlier in the round flees instead (see `_fleeing_rejection`).
         if incapacitated(member) or _by_table(session, member) or _party_members._afraid(member):
             continue
         if staff is not None and not staff.identified:
@@ -8456,7 +8526,7 @@ def _member_magic(session, member, declaration, placement: _Geometry, disrupted,
     events: list[Event] = []
     # A member an earlier member's *confusion* caught in this step hasn't acted yet, so they save now.
     events.extend(_late_confusion_saves(session, [member]))
-    # A member frightened earlier in the round flees instead (see `_afraid_rejection`).
+    # A member frightened earlier in the round flees instead (see `_fleeing_rejection`).
     if incapacitated(member) or _by_table(session, member) or _party_members._afraid(member):
         return events
     if declaration.action == "give_item":
@@ -9799,7 +9869,7 @@ def _leave_helpless_behind(session, group) -> list[Event]:
 def _shaken(combatant) -> bool:
     """Whether a monster or NPC adventurer is turned or afraid, so it runs from the party and harms no one.
 
-    Fear is `_afraid`, the one test the party's side reads too (see `_afraid_rejection`). The two sides differ on
+    Fear is `_afraid`, the one test the party's side reads too (see `_fleeing_rejection`). The two sides differ on
     purpose in what the fear makes them do: a monster's group splits and the frightened members run out of the
     fight, while a party member, whom a player controls, has to declare a retreat each round and stays in it.
     """

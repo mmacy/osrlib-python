@@ -366,6 +366,10 @@ def _declaration_rejections(session, grid: TacticalBattle, command: DeclareTacti
         if unable is not None:
             rejections.append(unable)
             continue
+        deserting = _deserter_rejection(session, declaration)
+        if deserting is not None:
+            rejections.append(deserting)
+            continue
         weapon_id = declaration.weapon_id
         if weapon_id is not None and _find_wielded(session, members[member_id], weapon_id) is None:
             rejections.append(
@@ -389,6 +393,24 @@ def _declaration_rejections(session, grid: TacticalBattle, command: DeclareTacti
         elif not _engaged_with(session, grid, member_id, present):
             rejections.append(Rejection(code="tactical.declaration.not_in_melee", params={"character": member_id}))
     return rejections
+
+
+def _deserter_rejection(session, declaration) -> Rejection | None:
+    """The refusal of a declaration that would have a deserting retainer do anything but flee, or `None`.
+
+    A retainer who is deserting (see `_peril._deserting`) flees, so the only move the session takes from them is a
+    `retreat`, and it takes no spell, scroll, or weapon, each of which states an action the deserter won't take.
+    The refusal is `battle.declaration.member_deserting`, the abstract battle's, with the member's id as
+    `character`. A `gaze_defense` is accepted, because it guards the deserter and does nothing to the enemy.
+    """
+    from osrlib.crawl import _peril
+
+    if not _peril._deserting(session, declaration.character_id):
+        return None
+    acts = declaration.spell_id is not None or declaration.item_id is not None or declaration.weapon_id is not None
+    if acts or declaration.move == "fighting_withdrawal":
+        return Rejection(code="battle.declaration.member_deserting", params={"character": declaration.character_id})
+    return None
 
 
 def _unable_rejection(member, declaration) -> Rejection | None:

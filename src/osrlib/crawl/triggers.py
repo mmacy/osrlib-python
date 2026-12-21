@@ -86,6 +86,7 @@ __all__ = [
     "CARRIER_SELECTOR",
     "FIRST_LIVING_SELECTOR",
     "PARTY_SELECTOR",
+    "RETAINERS_SELECTOR",
     "AreaEnteredPattern",
     "DawnDuskPattern",
     "DungeonEnteredPattern",
@@ -157,6 +158,21 @@ only on a `RemoveItem`. A grant or an award doesn't depend on what a member carr
 [`RemoveCoins`][osrlib.crawl.commands.RemoveCoins] uses
 [`FIRST_LIVING_SELECTOR`][osrlib.crawl.triggers.FIRST_LIVING_SELECTOR] or
 [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR]."""
+
+RETAINERS_SELECTOR = "@retainers"
+"""The `member_id` to write in an authored [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty], which has every
+retainer in the party check loyalty.
+
+Use it for a danger the adventure knows about and the session doesn't: the party enters the dragon's lair, the
+bridge starts to give way, or the idol speaks. An adventure document can't contain real member ids, and it can't
+know which members a party will have hired, so [`validate_adventure`][osrlib.crawl.adventure.validate_adventure]
+rejects any other `member_id` in an authored `CheckLoyalty`.
+
+Before the [`Interpreter`][osrlib.crawl.interpreter.Interpreter] runs the command, it replaces the command with one
+copy for each retainer who is alive and isn't deserting already, in marching order, each with that retainer's id.
+The command log records those copies, so a replay doesn't depend on the selector. A party with no such retainer
+checks nothing: the command expands to nothing, the interpreter records no note, and no die is rolled. Each copy
+rolls its own check, with the command's `modifier`, and a retainer who fails deserts."""
 
 
 class AreaEnteredPattern(_Model):

@@ -460,6 +460,43 @@ def _control_changed(event: Any) -> str:
     return f"{_controller(event.controller_id)} now gives {event.character_id}'s orders."
 
 
+_DESERTION_CAUSES = {
+    "employer_fell": "their employer has fallen",
+    "half_fallen": "half the party has fallen",
+    "ruling": "the danger is too great",
+}
+"""What a deserting retainer's line says of each cause of the loyalty check they failed."""
+
+
+def _deserting(event: Any) -> str:
+    """The desertion line: who deserts, why when the event says, and who gives their orders from now on."""
+    cause = _DESERTION_CAUSES.get(str(getattr(event.cause, "value", event.cause)))
+    reason = f": {cause}" if cause else ""
+    return (
+        f"{event.character_id} deserts{reason}. {_controller(event.controller_id).capitalize()} now gives their orders."
+    )
+
+
+_LEAVE_VERBS = {
+    "deserted": "deserts the party",
+    "quit": "quits the party",
+    "dismissed": "is dismissed from the party",
+    "left": "parts from the party",
+}
+"""How the line for a member who left words each reason but `removed`, which reads "leaves the party"."""
+
+
+def _member_removed(event: Any) -> str:
+    """The departure line: who left and why, whose removal took them, and who has their belongings."""
+    reason = getattr(event, "reason", "removed")
+    verb = _LEAVE_VERBS.get(str(getattr(reason, "value", reason)), "leaves the party")
+    return (
+        f"{event.name} {verb}"
+        + (f" with {event.removed_with}" if event.removed_with else "")
+        + (f", and {event.given_to} takes their belongings." if event.given_to else ".")
+    )
+
+
 def _retainer_set(event: Any) -> str:
     """The retainer's terms, with what they're owed and whether they're deserting when either applies."""
     line = (
@@ -1159,6 +1196,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         + ("." if _kind_name(event.kind) == "player character" else f", a {_kind_name(event.kind)}.")
     ),
     "session.member.control_changed": _control_changed,
+    "session.retainer.deserting": _deserting,
     "session.member.kind_changed": lambda event: (
         f"{event.character_id} is now a {_kind_name(event.kind)}"
         + (f" in {event.employer_id}'s service." if event.employer_id else ".")
@@ -1190,11 +1228,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "session.encumbrance.carrying_treasure": lambda event: (
         f"{event.character_id} is {'now' if event.carrying else 'no longer'} carrying a significant amount of treasure."
     ),
-    "session.member.removed": lambda event: (
-        f"{event.name} leaves the party"
-        + (f" with {event.removed_with}" if event.removed_with else "")
-        + (f", and {event.given_to} takes their belongings." if event.given_to else ".")
-    ),
+    "session.member.removed": _member_removed,
     "battle.hit_effect.due": lambda event: (
         f"Referee: {event.target_id} failed to save against {event.monster_id}'s curse, "
         "which the session leaves to you."

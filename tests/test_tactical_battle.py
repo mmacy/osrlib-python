@@ -38,6 +38,7 @@ from osrlib.crawl.commands import (
     SessionMode,
     SetBattlefield,
     SetMemberCondition,
+    SetRetainer,
     SpawnMonsters,
     TacticalDeclaration,
     TurnParty,
@@ -1692,6 +1693,8 @@ class TestEveryDeclarationRejectionNamesTheMember:
             "magic.cast.caster_incapacitated": (CLERIC, [{"spell_id": "bless"}]),
             "combat.attack.attacker_incapacitated": (CLERIC, [{"weapon_id": "torch"}]),
             "tactical.actor.cannot_act": (CLERIC, [{"gaze_defense": "avert_eyes"}]),
+            # The test makes the magic-user a deserting retainer for this case alone.
+            "battle.declaration.member_deserting": (MAGE, [spell]),
             "battle.declaration.weapon_not_wielded": (MAGE, [{"weapon_id": "sword"}]),
             "battle.declaration.no_mirror": (MAGE, [{"gaze_defense": "mirror"}]),
             "tactical.declaration.not_in_melee": (MAGE, [{"move": "retreat"}]),
@@ -1719,6 +1722,7 @@ class TestEveryDeclarationRejectionNamesTheMember:
             "magic.cast.caster_incapacitated",
             "combat.attack.attacker_incapacitated",
             "tactical.actor.cannot_act",
+            "battle.declaration.member_deserting",
             "battle.declaration.weapon_not_wielded",
             "battle.declaration.no_mirror",
             "tactical.declaration.not_in_melee",
@@ -1739,6 +1743,9 @@ class TestEveryDeclarationRejectionNamesTheMember:
         afflict(session.member(CLERIC), Condition.ASLEEP)
         afflict(session.member(THIEF), Condition.PARALYSED)
         member_id, fields = self.cases()[code]
+        if code == "battle.declaration.member_deserting":
+            ruling = SetRetainer(member_id=member_id, employer_id=FIGHTER, deserting=True)
+            assert session.execute(ruling).accepted
         declarations = tuple(TacticalDeclaration(character_id=member_id, **each) for each in fields)
         # A second member's good declaration comes first, so the refusal has to say whose declaration it was.
         result = session.execute(
