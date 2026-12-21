@@ -83,7 +83,15 @@ from collections.abc import Mapping
 from functools import cache
 from typing import Annotated, Any, ClassVar, Literal, Union, overload
 
-from pydantic import ConfigDict, Field, ValidationInfo, field_validator, model_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    ValidationInfo,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from osrlib.core.events import (
     KERNEL_EVENT_CLASSES,
@@ -102,6 +110,7 @@ from osrlib.core.frozen import FrozenMap, _Model
 from osrlib.core.items import Coins
 from osrlib.core.monsters import _regular_plural
 from osrlib.core.tactical import Square
+from osrlib.crawl.party import MemberKind, _own_controller
 
 __all__ = [
     "ALL_EVENT_CLASSES",
@@ -121,6 +130,7 @@ __all__ = [
     "CombatantBlockedEvent",
     "CombatantFacedEvent",
     "CombatantPlacedEvent",
+    "ControlChangedEvent",
     "CurseRevealedEvent",
     "DawnDuskEvent",
     "DetectionRolledEvent",
@@ -159,8 +169,10 @@ __all__ = [
     "ListenedEvent",
     "LocationEnteredEvent",
     "LootDroppedEvent",
+    "LoyaltyChangedEvent",
     "MemberAddedEvent",
     "MemberMovedEvent",
+    "MemberKindChangedEvent",
     "MemberRemovedEvent",
     "MemberWithdrewEvent",
     "MonsterDefeatedEvent",
@@ -184,6 +196,7 @@ __all__ = [
     "QuestActivatedEvent",
     "QuestCompletedEvent",
     "RestedEvent",
+    "RetainerSetEvent",
     "SearchCompletedEvent",
     "SearchFind",
     "SleeperWokenEvent",
@@ -3177,10 +3190,13 @@ class AdventureXpAwardEvent(Event):
     since the party left town, and never less than zero."""
     share: int
     """What each survivor receives: the total divided by the number of survivors, rounded down.
-    When it rounds down to zero, no `XpAwardedEvent` follows."""
+    When it rounds down to zero, no `XpAwardedEvent` follows. A retainer and a companion count as
+    survivors, as any living member does, so this number is the same for every survivor. A retainer
+    or a companion then keeps only the `xp_share_pct` of it that their
+    [`XpAwardedEvent`][osrlib.crawl.events.XpAwardedEvent] states."""
     survivors: tuple[str, ...]
-    """The members who made it back, in marching order. The dead count toward the treasure that
-    came home but take no share."""
+    """The members who made it back, in marching order, retainers and companions included. The dead
+    count toward the treasure that came home but take no share."""
 
 
 class TreasureSoldEvent(Event):
@@ -3350,6 +3366,10 @@ class XpAwardedEvent(Event):
     coins, gems, or jewellery. When the award crosses a threshold, a
     [`CharacterLeveledUpEvent`][osrlib.crawl.events.CharacterLeveledUpEvent] for the same
     member follows it at once.
+
+    A retainer or a companion keeps only part of an award, and `xp_share_pct` says how much. The
+    session takes that percentage of `award`, rounded down, and then applies the class's
+    adjustment, so `modified_award` is what's left after both.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.xp.awarded"})
@@ -3364,9 +3384,12 @@ class XpAwardedEvent(Event):
     character_id: str
     """The member who received it."""
     award: int
-    """The award as the session handed it over, before the character's adjustment."""
+    """The award as the session handed it over, before the member's share and the character's
+    adjustment. For an award the party divides, it's the member's even share, the same for a
+    retainer as for a player character."""
     modified_award: int
-    """The award after the class's prime-requisite adjustment, rounded down. The character gains
+    """The award after the member's `xp_share_pct` and then the class's prime-requisite adjustment,
+    each rounded down. The character gains
     this much, except when it would raise them two levels: one award raises a character at most one
     level, so their total stops one point short of the level after next and the rest is lost. Then
     `clamped` is true and `gained` says how much the character got."""
@@ -3378,6 +3401,26 @@ class XpAwardedEvent(Event):
     clamped: bool = False
     """Whether the one-level limit cut the award, so the character gained less than
     `modified_award` and the rest was lost."""
+    xp_share_pct: int = Field(default=100, ge=0, le=100)
+    """How much of `award` the member kept before the class's adjustment, as a percentage: 100 for a
+    player character, and the `xp_share_pct` of their record for a retainer or a companion, such as
+    the 50 the SRD gives a retainer. The rest of the award is lost, and no other member gets it.
+
+    The serialized event has the key only when the percentage is below 100, so an award to a player
+    character serializes as it did before osrlib had retainers, and an event without the key reads
+    back as 100."""
+
+    @model_serializer(mode="wrap")
+    def _omit_a_full_share(self, handler: SerializerFunctionWrapHandler):
+        # An award to a player character serializes as it did before the field existed, so the event logs and the
+        # golden files of games with no retainers and no companions don't change.
+        # The method has no return annotation on purpose. Pydantic builds the serialization JSON schema of a model
+        # with a wrap serializer from that annotation, so `-> dict[str, Any]` would replace the schema's properties
+        # with a bare object, and with none it keeps the schema the fields give.
+        dumped = handler(self)
+        if self.xp_share_pct == 100:
+            dumped.pop("xp_share_pct", None)
+        return dumped
 
 
 class CharacterLeveledUpEvent(Event):
@@ -3886,6 +3929,10 @@ class MemberAddedEvent(Event):
     sheet is in the views, under `character_id`. The event doesn't say why they joined. The
     command does: read the `source` of the `AddMember`, either the one you executed or its
     entry in [`GameSession.command_log`][osrlib.crawl.session.GameSession.command_log].
+
+    `kind` and `controller_id` say what the newcomer is and who gives their orders, so a client
+    that seats players can seat the member with the right one. A member that `AddMember` adds is
+    a player character whose own player plays them.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.member.added"})
@@ -3906,6 +3953,23 @@ class MemberAddedEvent(Event):
     """The new member's class id, like `"fighter"`."""
     level: int
     """The new member's experience level when they joined."""
+    kind: MemberKind = MemberKind.PLAYER_CHARACTER
+    """What the new member is, as a [`MemberKind`][osrlib.crawl.party.MemberKind]: `player_character` for a
+    member that [`AddMember`][osrlib.crawl.commands.AddMember] adds, and on an event from a log written before
+    the field existed."""
+    controller_id: str | None = None
+    """Who gives the new member's orders: the id of a player character, whose player gives them, or
+    `None` for the referee. A player character's is their id, the same as `character_id`, and an
+    event with the kind `player_character` and no `controller_id` validates with that id. So does
+    an event from a log written before either field existed, because every member was a player
+    character then. A retainer's or a companion's event with no `controller_id` validates as
+    `None`: neither gives their own orders, and the referee has them until a player character is
+    given them."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _controller_defaults_to_the_member(cls, data: Any) -> Any:
+        return _own_controller(data, "character_id")
 
 
 class MemberRemovedEvent(Event):
@@ -3917,6 +3981,10 @@ class MemberRemovedEvent(Event):
     lists what that member took. The event doesn't say why the member left. The command does:
     read the `source` of the `RemoveMember`, either the one you executed or its entry in
     [`GameSession.command_log`][osrlib.crawl.session.GameSession.command_log].
+
+    A `RemoveMember` that names an employer takes the employer's retainers out too. The event for
+    the member the command named comes first, and one follows for each retainer, in marching
+    order, with the employer's id in `removed_with`.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.member.removed"})
@@ -3936,6 +4004,143 @@ class MemberRemovedEvent(Event):
     given_to: str | None = None
     """The id of the member who took everything the leaving member carried, or `None` when it
     all left the game with them."""
+    removed_with: str | None = None
+    """The id of the member whose removal took this one out of the party too: the employer of a
+    retainer who left because the employer did. `None` for the member the command named, and on
+    an event from a log written before the field existed."""
+
+
+class ControlChangedEvent(Event):
+    """The orders of a retainer or a companion passed to another player, or to or from the referee.
+
+    Emitted by the referee's [`GrantControl`][osrlib.crawl.commands.GrantControl] and
+    [`RevokeControl`][osrlib.crawl.commands.RevokeControl]. A command that changes a member's kind emits it too,
+    after its [`MemberKindChangedEvent`][osrlib.crawl.events.MemberKindChangedEvent], when the change moves the
+    member's orders: [`SetRetainer`][osrlib.crawl.commands.SetRetainer] gives a new retainer's orders to the
+    employer, and [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter] gives the member their own.
+    A companion returns to the referee, with this event, when the player character who controlled them leaves
+    with [`RemoveMember`][osrlib.crawl.commands.RemoveMember] or becomes a retainer.
+
+    osrlib has no model of players, so a controller is a player character, and that character's player gives the
+    orders. A client that seats players moves the member to the seat of `controller_id`, or to the referee's when
+    it's `None`. The member's [`MemberView.controller_id`][osrlib.crawl.views.MemberView.controller_id] already
+    has the new value.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.member.control_changed"})
+    """The only message code this event uses."""
+
+    event_type: Literal["control_changed"] = "control_changed"
+    """The event type, `control_changed`, which identifies this class in serialized form."""
+    code: str = "session.member.control_changed"
+    """The message code, always `session.member.control_changed`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the players see who runs each member of their party."""
+    character_id: str
+    """The member whose orders changed hands."""
+    controller_id: str | None
+    """Who gives the member's orders now: the id of a player character, whose player gives them, or `None` for
+    the referee. It's the member's id when the member became a player character."""
+    previous_controller_id: str | None
+    """Who gave the member's orders before, in the same form. It always differs from `controller_id`."""
+
+
+class MemberKindChangedEvent(Event):
+    """A party member became a player character, a retainer, or a companion, having been another of the three.
+
+    Emitted by the referee's [`SetRetainer`][osrlib.crawl.commands.SetRetainer] when it takes a player character
+    or a companion into a character's service, and by
+    [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter] when it makes a retainer or a companion a
+    player character. The member stays in the party, in the same place in the marching order, with the same
+    sheet. What changes is who gives their orders, whether they're paid, and how much of an experience award they
+    keep. A `SetRetainer` follows this event with a
+    [`RetainerSetEvent`][osrlib.crawl.events.RetainerSetEvent] that states the terms, and either command follows
+    it with a [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] when the member's orders changed
+    hands. The member's [`MemberView.kind`][osrlib.crawl.views.MemberView.kind] already has the new value.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.member.kind_changed"})
+    """The only message code this event uses."""
+
+    event_type: Literal["member_kind_changed"] = "member_kind_changed"
+    """The event type, `member_kind_changed`, which identifies this class in serialized form."""
+    code: str = "session.member.kind_changed"
+    """The message code, always `session.member.kind_changed`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the players see what each member of their party is."""
+    character_id: str
+    """The member whose kind changed."""
+    kind: MemberKind
+    """What the member is now, as a [`MemberKind`][osrlib.crawl.party.MemberKind]."""
+    previous_kind: MemberKind
+    """What the member was before. It always differs from `kind`."""
+    employer_id: str | None = None
+    """The player character the member now works for, when `kind` is `retainer`. `None` otherwise."""
+
+
+class RetainerSetEvent(Event):
+    """A retainer's record was written: the employer, the terms of the hire, and what the retainer is owed.
+
+    Emitted by the referee's [`SetRetainer`][osrlib.crawl.commands.SetRetainer] when it makes a member a retainer,
+    after the [`MemberKindChangedEvent`][osrlib.crawl.events.MemberKindChangedEvent], and when it changes any of
+    the fields here on a member who already is one. The fields are the record as it stands after the command, the
+    ones that didn't change included, and they're the fields of
+    [`MemberView.retainer`][osrlib.crawl.views.MemberView.retainer]. The retainer's loyalty score isn't among
+    them, because it's the referee's alone: a change to it gets a referee-visible
+    [`LoyaltyChangedEvent`][osrlib.crawl.events.LoyaltyChangedEvent].
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.retainer.set"})
+    """The only message code this event uses."""
+
+    event_type: Literal["retainer_set"] = "retainer_set"
+    """The event type, `retainer_set`, which identifies this class in serialized form."""
+    code: str = "session.retainer.set"
+    """The message code, always `session.retainer.set`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the players see who works for whom, and on what terms."""
+    character_id: str
+    """The retainer."""
+    employer_id: str
+    """The player character the retainer works for."""
+    wage_cp_per_day: int
+    """The retainer's daily fee, in copper pieces."""
+    treasure_share_pct: int
+    """The retainer's share of treasure, as a percentage of a player character's share: 50 for a half share."""
+    xp_share_pct: int
+    """How much of each experience award the retainer keeps, as a percentage."""
+    owed_cp: int
+    """Pay that has come due and hasn't been paid, in copper pieces."""
+    deserting: bool
+    """Whether the retainer is abandoning the party."""
+
+
+class LoyaltyChangedEvent(Event):
+    """A retainer's loyalty score was set or changed. Only the referee sees it.
+
+    Emitted by the referee's [`SetRetainer`][osrlib.crawl.commands.SetRetainer] when it makes a member a retainer,
+    with the score the retainer starts at, and when it changes a retainer's score. The OSE SRD has the referee
+    roll each loyalty check, and osrlib hides the score from the players as well as the roll. So the event has
+    referee visibility: [`player_copy`][osrlib.crawl.events.player_copy]
+    returns `None` for it, and no player view contains the score. Read the current score from
+    [`RetainerRecord.loyalty`][osrlib.crawl.party.RetainerRecord.loyalty] in the referee view's party.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.retainer.loyalty_changed"})
+    """The only message code this event uses."""
+
+    event_type: Literal["loyalty_changed"] = "loyalty_changed"
+    """The event type, `loyalty_changed`, which identifies this class in serialized form."""
+    code: str = "session.retainer.loyalty_changed"
+    """The message code, always `session.retainer.loyalty_changed`."""
+    visibility: Visibility = Visibility.REFEREE
+    """Referee visibility: the players never learn a loyalty score."""
+    character_id: str
+    """The retainer."""
+    loyalty: int
+    """The loyalty score now, from 2 to 12."""
+    previous_loyalty: int | None = None
+    """The score before, or `None` when this command made the member a retainer, who had no score before."""
 
 
 class CoinsExchangedEvent(Event):
@@ -4822,6 +5027,10 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     CombatantLeftEvent,
     BattlefieldSetEvent,
     ParleyAnsweredEvent,
+    ControlChangedEvent,
+    MemberKindChangedEvent,
+    RetainerSetEvent,
+    LoyaltyChangedEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

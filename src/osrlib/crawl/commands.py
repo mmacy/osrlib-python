@@ -37,7 +37,8 @@ an item or spawning monsters.
 Game logic issues referee commands, not the players. The issuer can be a
 [`Listener`][osrlib.crawl.session.Listener] you write, the interpreter that runs an
 adventure's triggers, or an LLM referee. Referee commands grant and take away items and coins, award
-XP, deal damage, heal, set conditions, add and remove party members, set flags, spawn monsters, end
+XP, deal damage, heal, set conditions, add and remove party members, make a member a retainer or a player
+character, say who gives a retainer's or a companion's orders, set flags, spawn monsters, end
 encounters, move the clock, record whether a member is carrying treasure, and record quest progress.
 Each one's summary starts with "Referee:". The session logs and replays them like any other command.
 Most referee commands are legal in every mode. These are the exceptions:
@@ -128,6 +129,10 @@ The commands, grouped by what the party is doing:
   [`ClearMemberCondition`][osrlib.crawl.commands.ClearMemberCondition],
   [`AddMember`][osrlib.crawl.commands.AddMember],
   [`RemoveMember`][osrlib.crawl.commands.RemoveMember],
+  [`SetRetainer`][osrlib.crawl.commands.SetRetainer],
+  [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter],
+  [`GrantControl`][osrlib.crawl.commands.GrantControl],
+  [`RevokeControl`][osrlib.crawl.commands.RevokeControl],
   [`AwardXP`][osrlib.crawl.commands.AwardXP],
   [`IdentifyItem`][osrlib.crawl.commands.IdentifyItem],
   [`SetFlag`][osrlib.crawl.commands.SetFlag],
@@ -270,6 +275,7 @@ __all__ = [
     "ForceDoor",
     "GiveItems",
     "GrantCoins",
+    "GrantControl",
     "GrantItem",
     "GrantValuable",
     "HealMember",
@@ -280,6 +286,7 @@ __all__ = [
     "LearnSpell",
     "LightSource",
     "ListenAtDoor",
+    "MakePlayerCharacter",
     "MarkTriggerFired",
     "MoveCombatant",
     "MoveParty",
@@ -301,6 +308,7 @@ __all__ = [
     "ResolveBattleRound",
     "Rest",
     "RevealObjective",
+    "RevokeControl",
     "RollDice",
     "Search",
     "SessionMode",
@@ -313,6 +321,7 @@ __all__ = [
     "SetHiddenState",
     "SetMemberCondition",
     "SetPartyColumns",
+    "SetRetainer",
     "SetTrapState",
     "SpawnMonsters",
     "SpawnNpcParty",
@@ -6500,6 +6509,15 @@ class RemoveMember(Command):
     departure doesn't change the experience the party earns for treasure when it comes back to
     town. With `give_to`, nothing leaves the party, and the snapshot stays as it was.
 
+    A retainer works for one employer, so removing a member removes their retainers too, living and dead. Each
+    retainer leaves as the named member does, after them and in marching order: `give_to` takes what the retainer
+    carries, or it leaves the game, and the session drops what it tracks about them and retires their id. To keep a
+    retainer in the party, give them another employer with [`SetRetainer`][osrlib.crawl.commands.SetRetainer], or
+    make them a player character with [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter], before
+    you remove the employer. A companion the leaving member controlled stays in the party, and the referee gives
+    their orders from then on. The record of a retainer or a companion who leaves is deleted with them. A retainer
+    or a companion who dies stays a member, with their record, until you remove them.
+
     Removing a member makes no draws and takes no time. The command is legal only in `town` and
     `exploring`, like `AddMember`. The session never removes the last member who stands, which
     means one who is neither dead nor turned to stone, because a party with nobody standing has
@@ -6515,14 +6533,17 @@ class RemoveMember(Command):
         - `session.command.unknown_member` - `character_id` or `give_to` matches no party
           member.
         - `party.remove.same_member` - `give_to` names the member who leaves.
+        - `party.remove.recipient_leaves` - `give_to` names a retainer of the member who leaves, who leaves with
+          them. The rejection includes the retainer's id as `character` and the leaving member's as `employer`.
         - `session.command.member_incapacitated` - the `give_to` member can't act, because
           they're dead, asleep, paralysed, or turned to stone.
-        - `party.remove.last_standing` - no member would be left standing. That includes
-          removing the only member.
-        - `party.remove.carries_quest_item` - `give_to` is `None`, and the member carries an
-          item the adventure depends on, or a gem or piece of jewellery whose authored id the adventure names. The
-          rejection includes the member's id as `character` and the item's catalog id, or the piece's authored id, as
-          `item`. When the member carries more than one such thing, it names the first item in the order that
+        - `party.remove.last_standing` - no member would be left standing once the member and their retainers
+          have gone. That includes removing the only member.
+        - `party.remove.carries_quest_item` - `give_to` is `None`, and the member or one of their retainers carries
+          an item the adventure depends on, or a gem or piece of jewellery whose authored id the adventure names. The
+          rejection includes the carrier's id as `character` and the item's catalog id, or the piece's authored id,
+          as `item`. The session checks the named member first and then their retainers in marching order. When a
+          carrier has more than one such thing, it names the first item in the order that
           [`Inventory.all_instances`][osrlib.core.items.Inventory.all_instances] lists them, and then the first such
           piece in `valuables`.
 
@@ -6533,7 +6554,12 @@ class RemoveMember(Command):
         for each effect of an equipped magic item, then an
         [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] with what moved, when
         anything did. Then a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent]
-        with the member's id and name.
+        with the member's id and name, and a [`LightEvent`][osrlib.crawl.events.LightEvent] for each light that
+        left with them. The same events follow for each retainer who leaves with the member, in marching order,
+        with the employer's id in
+        [`MemberRemovedEvent.removed_with`][osrlib.crawl.events.MemberRemovedEvent.removed_with]. Last, a
+        [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] for each companion the member controlled,
+        whose controller is now `None`.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
@@ -6549,6 +6575,284 @@ class RemoveMember(Command):
     adventure depends on. The member named here has to be able to act."""
 
 
+class GrantControl(Command):
+    """Referee: give a player the orders of a retainer or a companion.
+
+    Every retainer and companion has a controller: a player character, whose player gives the member's orders, or
+    nobody, which means the referee gives them. osrlib has no model of players, so you name a character, and a
+    client that seats players seats the member with that character's player. Use this command to hand a companion
+    to the player who volunteers to run them, and to give a retainer back to their employer after a
+    [`RevokeControl`][osrlib.crawl.commands.RevokeControl] took them.
+
+    A companion can go to any player character. A retainer can go only to their employer, because a retainer
+    follows the character who hired them. A player character's control doesn't change, because that character's
+    player plays them. The controller can be dead, since the player of a dead character is still at the table.
+
+    The session doesn't enforce control, because it can't tell who sent a command, so it goes on accepting an
+    order for any member. It reports each member's controller in
+    [`MemberView.controller_id`][osrlib.crawl.views.MemberView.controller_id], and
+    [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members] names the members a command
+    gives orders to. A server uses the two to refuse a player's order to a member the referee runs. The command
+    draws nothing and takes no time.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
+
+    Rejections:
+        - `session.command.unknown_member` - `member_id` or `character_id` matches no party member. The rejection
+          has the id as `character`.
+        - `party.control.player_character` - `member_id` names a player character, whose control doesn't change.
+        - `party.control.controller_not_player_character` - `character_id` names a retainer or a companion, and
+          only a player character can control another member. The rejection has that member's `kind`.
+        - `party.control.not_employer` - `member_id` names a retainer, and `character_id` isn't their employer.
+          The rejection has the employer's id as `employer`.
+        - `party.control.unchanged` - `character_id` already controls the member.
+
+        The session checks in this order and reports the first that fails.
+
+    Events:
+        A [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] with the member, the new controller,
+        and the one before.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import GrantControl
+
+        hand_over = GrantControl(member_id="character-0005", character_id="character-0002")
+        print(hand_over.member_id, hand_over.character_id)
+        # character-0005 character-0002
+        ```
+    """
+
+    command_type: Literal["grant_control"] = "grant_control"
+    member_id: str
+    """The retainer or companion whose orders change hands, by
+    [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
+    character_id: str
+    """The player character whose player gives the member's orders from now on, by
+    [`MemberView.id`][osrlib.crawl.views.MemberView.id]. For a retainer, it must be the retainer's employer."""
+
+
+class RevokeControl(Command):
+    """Referee: take the orders of a retainer or a companion back from a player.
+
+    The member's controller becomes nobody, which means the referee gives the member's orders. Use it when a
+    companion stops doing what the players say, such as a guide who won't go past the bridge, and to run a
+    retainer yourself for a while. [`GrantControl`][osrlib.crawl.commands.GrantControl] gives the orders back. A
+    player character's control doesn't change.
+
+    The session doesn't play the member itself, and it goes on accepting an order for any member, as
+    `GrantControl` describes. So after this command the member still needs a declaration in each battle round, and
+    a server that can tell a player from the referee takes that declaration from the referee. The command draws
+    nothing and takes no time.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
+
+    Rejections:
+        - `session.command.unknown_member` - `member_id` matches no party member.
+        - `party.control.player_character` - `member_id` names a player character, whose control doesn't change.
+        - `party.control.unchanged` - the referee already gives the member's orders.
+
+        The session checks in this order and reports the first that fails.
+
+    Events:
+        A [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] with the member, `None` as the new
+        controller, and the controller before.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import RevokeControl
+
+        take_back = RevokeControl(member_id="character-0005")
+        print(take_back.command_type, take_back.member_id)
+        # revoke_control character-0005
+        ```
+
+        [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members] has an example that
+        executes one.
+    """
+
+    command_type: Literal["revoke_control"] = "revoke_control"
+    member_id: str
+    """The retainer or companion whose orders the referee takes, by
+    [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
+
+
+class SetRetainer(Command):
+    """Referee: make a party member a retainer, or change a retainer's record.
+
+    A retainer is a member with a [`RetainerRecord`][osrlib.crawl.party.RetainerRecord]: an employer, a loyalty
+    score, a wage, and shares of treasure and experience. Use this command to take any member into a character's
+    service, which is how a companion who wants pay becomes a retainer, and to rule on a retainer already in the
+    party: raise their loyalty after the party saved them, change their wage, clear what they're owed, or set
+    and clear `deserting` when you rule that a retainer means to leave or stays after all. Every field except
+    `member_id` is optional, and a field you leave `None` keeps its value.
+
+    To make a retainer of a member who isn't one, name the employer. The fields you leave `None` then start at
+    these values:
+
+    - `loyalty`: the score the Charisma table gives the employer, from
+      [`AbilityTables.retainer_loyalty`][osrlib.core.abilities.AbilityTables.retainer_loyalty]. The OSE SRD says
+      "Loyalty is determined by the hiring character’s CHA".
+    - `wage_cp_per_day` and `treasure_share_pct`: 100 and 50, the SRD's example of a standard rate, "a fee of 1gp
+      per day plus a half share of treasure".
+    - `xp_share_pct`: the ruleset's [`retainer_xp_pct`][osrlib.core.ruleset.Ruleset.retainer_xp_pct], 50 by
+      default.
+    - `owed_cp`: 0, and `deserting`: false.
+
+    The new retainer's controller is the employer, so the employer's player gives their orders. A companion who
+    becomes a retainer loses the companion record, and its experience share with it. A player character who
+    becomes a retainer gives up every companion they controlled, and each goes back to the referee.
+
+    The employer has to be a player character, because the SRD sets its limit on retainers "per PC", so a retainer
+    or a companion employs nobody, and a member who employs retainers can't become one. Nothing else is checked:
+    this is a ruling, so it isn't bound by the employer's
+    [`retainer_limit`][osrlib.crawl.party.Party.retainer_limit] or to the rule that a retainer is of the
+    employer's level or lower, and the employer can be dead.
+
+    Naming a new employer for a member who already is a retainer moves them to that character's service. Their
+    controller follows when it was the old employer, and stays the referee when the referee had it. The command
+    draws nothing and takes no time. A command that would change nothing in a retainer's record is refused, as
+    [`GrantControl`][osrlib.crawl.commands.GrantControl] and
+    [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter] refuse theirs.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
+
+    Rejections:
+        - `session.command.unknown_member` - `member_id` or `employer_id` matches no party member. The rejection
+          has the id as `character`.
+        - `party.retainer.own_employer` - `employer_id` names the member themself.
+        - `party.retainer.employer_not_player_character` - `employer_id` names a retainer or a companion. The
+          rejection has that member's `kind`.
+        - `party.retainer.unchanged` - the member is a retainer already, and every field the command sets has the
+          value in their record, or the command sets none.
+        - `party.retainer.no_employer` - the member isn't a retainer yet, and `employer_id` is `None`.
+        - `party.retainer.employs_retainers` - the member isn't a retainer yet and employs retainers.
+          Make those retainers player characters, or move them to another employer, first.
+
+        The session checks in this order and reports the first that fails.
+
+    Events:
+        A [`MemberKindChangedEvent`][osrlib.crawl.events.MemberKindChangedEvent] when the member wasn't a
+        retainer. A [`RetainerSetEvent`][osrlib.crawl.events.RetainerSetEvent] with the record's
+        player-visible fields when the member wasn't a retainer or any of those fields changed. A
+        [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] when the member's controller changed. A
+        referee-visible [`LoyaltyChangedEvent`][osrlib.crawl.events.LoyaltyChangedEvent] when the member wasn't a
+        retainer or the loyalty score changed. Then a `ControlChangedEvent` for each companion the member
+        controlled, in the order of the party's companion records.
+
+    Examples:
+        ```python
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import SetRetainer
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+
+        rules = Ruleset()
+        stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        fighter = dict(class_id="fighter", alignment=Alignment.LAWFUL, ruleset=rules, stream=stream)
+        hild, osric = (create_character(name=name, **fighter).character for name in ("Hild", "Osric"))
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
+        session = GameSession.new(Party(members=[hild, osric]), adventure, seed=7)
+
+        # Osric enters Hild's service for 2 gp a day. The players see three of the four events.
+        hire = SetRetainer(member_id="character-0002", employer_id="character-0001", wage_cp_per_day=200)
+        result = session.execute(hire)
+        print([event.event_type for event in result.events])
+        # ['member_kind_changed', 'retainer_set', 'control_changed', 'loyalty_changed']
+        print([event.visibility.value for event in result.events])
+        # ['player', 'player', 'player', 'referee']
+        record = session.party.retainer_record("character-0002")
+        print(record.wage_cp_per_day, record.treasure_share_pct, record.xp_share_pct)
+        # 200 50 50
+
+        # A later ruling changes one field and leaves the rest.
+        session.execute(SetRetainer(member_id="character-0002", owed_cp=400))
+        print(session.party.retainer_record("character-0002").owed_cp)
+        # 400
+        ```
+    """
+
+    command_type: Literal["set_retainer"] = "set_retainer"
+    member_id: str
+    """The member who becomes a retainer, or the retainer whose record changes, by
+    [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
+    employer_id: str | None = None
+    """The player character the retainer works for, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. It's
+    required for a member who isn't a retainer yet. `None`, the default, keeps a retainer's employer."""
+    loyalty: int | None = Field(default=None, ge=2, le=12)
+    """The retainer's loyalty score, from 2 to 12. `None`, the default, keeps a retainer's score, and gives a new
+    retainer the score for the employer's Charisma."""
+    wage_cp_per_day: int | None = Field(default=None, ge=0, le=100_000_000)
+    """The retainer's daily fee, in copper pieces, from 0 to 100,000,000. `None`, the default, keeps a retainer's
+    wage, and gives a new retainer 100, which is 1 gp a day."""
+    treasure_share_pct: int | None = Field(default=None, ge=0, le=100)
+    """The retainer's share of treasure, as a percentage of a player character's share, from 0 to 100. `None`, the
+    default, keeps a retainer's share, and gives a new retainer 50, a half share."""
+    xp_share_pct: int | None = Field(default=None, ge=0, le=100)
+    """How much of each experience award the retainer keeps, as a percentage from 0 to 100. `None`, the default,
+    keeps a retainer's percentage, and gives a new retainer the ruleset's
+    [`retainer_xp_pct`][osrlib.core.ruleset.Ruleset.retainer_xp_pct]."""
+    owed_cp: int | None = Field(default=None, ge=0, le=100_000_000)
+    """Pay that has come due and hasn't been paid, in copper pieces, from 0 to 100,000,000. `None`, the default,
+    keeps what a retainer is owed, and a new retainer is owed 0."""
+    deserting: bool | None = None
+    """Whether the retainer has decided to leave the employer's service. Send `True` to rule that they mean to
+    leave, and `False` to rule that they stay. `None`, the default, keeps a retainer's state, and a new retainer
+    isn't deserting."""
+
+
+class MakePlayerCharacter(Command):
+    """Referee: make a retainer or a companion a player character.
+
+    The session deletes the member's retainer or companion record, and from then on the member is a player
+    character: a player gives their orders, they take a full share of every experience award, and they
+    have no employer, wage, or loyalty score. Use it to give a player whose character died a retainer or a
+    companion to play. The member keeps their place in the marching order, their sheet, and everything they
+    carry.
+
+    The session deletes what a retainer was owed with the record, so pay it first when it matters. The command is a
+    ruling, so no rule about who may take over a retainer applies to it. It draws nothing and takes no time.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
+
+    Rejections:
+        - `session.command.unknown_member` - `member_id` matches no party member.
+        - `party.kind.unchanged` - the member is already a player character.
+
+        The session checks in this order and reports the first that fails.
+
+    Events:
+        A [`MemberKindChangedEvent`][osrlib.crawl.events.MemberKindChangedEvent] with the kind the member was,
+        then a [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] that gives the member's orders to
+        the member's player.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import MakePlayerCharacter
+
+        promote = MakePlayerCharacter(member_id="character-0005")
+        print(promote.command_type, promote.member_id)
+        # make_player_character character-0005
+        ```
+    """
+
+    command_type: Literal["make_player_character"] = "make_player_character"
+    member_id: str
+    """The retainer or companion who becomes a player character, by
+    [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
+
+
 class AwardXP(Command):
     """Referee: give one character experience points, apart from the XP the session awards.
 
@@ -6557,6 +6861,11 @@ class AwardXP(Command):
     session has ended. The class's prime-requisite bonus or penalty applies to the award,
     and the award can raise the character a level.
 
+    A retainer or a companion keeps only part of an award, as they do of the experience the session awards: the
+    percentage [`Party.xp_share_pct`][osrlib.crawl.party.Party.xp_share_pct] returns for them, rounded down, before
+    the class's adjustment. The rest is lost. To give one of them an exact amount, send a larger award, or change
+    the percentage of a retainer with [`SetRetainer`][osrlib.crawl.commands.SetRetainer] first.
+
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
@@ -6564,8 +6873,8 @@ class AwardXP(Command):
         - `session.command.unknown_member` - `character_id` matches no party member.
 
     Events:
-        [`XpAwardedEvent`][osrlib.crawl.events.XpAwardedEvent] with the award, the
-        adjusted award, and the level after. When the award reaches the next level, a
+        [`XpAwardedEvent`][osrlib.crawl.events.XpAwardedEvent] with the award, the percentage
+        the member kept, the adjusted award, and the level after. When the award reaches the next level, a
         [`CharacterLeveledUpEvent`][osrlib.crawl.events.CharacterLeveledUpEvent]
         follows with the levels, the hit points gained, and the new title.
     """
@@ -6580,7 +6889,7 @@ class AwardXP(Command):
     session assigns member ids when it starts. The trigger and quest interpreter replaces the selector
     with member ids before it issues the command."""
     amount: int = Field(ge=0)
-    """The award before the class's prime-requisite adjustment. B/X grants at most one level
+    """The award before the member's share and the class's prime-requisite adjustment. B/X grants at most one level
     per award. XP that would raise the character two levels stops one point short of the
     second level, and the rest is lost. Send another award to raise the character further."""
 
@@ -8024,6 +8333,10 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     TakeTacticalAction,
     UseFeature,
     ReadyItem,
+    GrantControl,
+    RevokeControl,
+    SetRetainer,
+    MakePlayerCharacter,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.
@@ -8119,6 +8432,12 @@ The other referee commands are left out for these reasons:
 - [`SetMemberCondition`][osrlib.crawl.commands.SetMemberCondition] and
   [`ClearMemberCondition`][osrlib.crawl.commands.ClearMemberCondition] set and clear a referee's ruling on one
   member, which an adventure written before play can't make.
+- [`SetRetainer`][osrlib.crawl.commands.SetRetainer],
+  [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter],
+  [`GrantControl`][osrlib.crawl.commands.GrantControl], and
+  [`RevokeControl`][osrlib.crawl.commands.RevokeControl] each name one member and, for an employer or a
+  controller, a second, and no selector can name either. An adventure also can't know which character would
+  employ a retainer.
 
 In an authored consequence, the `character_id` of a grant, a removal, an award, a `DamageMember`, or a
 `HealMember` is a selector, never a member id, because the session assigns member ids when it starts. The

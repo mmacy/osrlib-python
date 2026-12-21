@@ -112,8 +112,7 @@ from pydantic import ConfigDict, Field
 
 from osrlib.core._params import _flag_param
 from osrlib.core.alignment import Alignment
-from osrlib.core.character import ADVANCEMENT_STREAM, Character
-from osrlib.core.classes import XpAwardResult, apply_xp, level_title
+from osrlib.core.character import Character
 from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN, GameClock, TimeUnit
 from osrlib.core.combat import incapacitated
 from osrlib.core.effects import (
@@ -151,7 +150,7 @@ from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import SpellCatalog
 from osrlib.core.treasure import TREASURE_STREAM, _generate_valuable, _instantiate_magic_item
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _doors, _hidden, _party_location, _party_members, _search, _treasure
+from osrlib.crawl import _control, _doors, _hidden, _party_location, _party_members, _search, _treasure
 from osrlib.crawl._authored_scrolls import _authored_scroll_state
 from osrlib.crawl._feature_handles import _parse_cell_location
 from osrlib.crawl._light import _CELL_FEET
@@ -225,7 +224,6 @@ from osrlib.crawl.events import (
     AreaResolvedEvent,
     BattleEndedEvent,
     CarryingTreasureSetEvent,
-    CharacterLeveledUpEvent,
     DawnDuskEvent,
     DiceRolledEvent,
     DoorEvent,
@@ -253,11 +251,10 @@ from osrlib.crawl.events import (
     TimeElapsedEvent,
     TrapStateSetEvent,
     TriggerFiredEvent,
-    XpAwardedEvent,
 )
 from osrlib.crawl.gates import _FLAG_COUNT_LIMIT, ConditionSpec, HasItemCondition, _carried_valuable, condition_holds
 from osrlib.crawl.narrative import _speaker
-from osrlib.crawl.party import Party, _anyone_standing, _stands
+from osrlib.crawl.party import MemberKind, Party, _anyone_standing, _stands
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec
 from osrlib.crawl.triggers import (
     CARRIER_SELECTOR,
@@ -583,37 +580,6 @@ def _member_id(member: Character) -> str:
     if member.id is None:
         raise ValueError(f"{member.name} has no session-assigned id")
     return member.id
-
-
-def _xp_award_events(member: Character, result: XpAwardResult) -> list[Event]:
-    """Build the award event and, when the award crossed a threshold, the level event.
-
-    Every `apply_xp` call site reports through here, so the level event always comes right after the
-    same member's award event, and no call site has to repeat that ordering.
-    """
-    events: list[Event] = [
-        XpAwardedEvent(
-            character_id=_member_id(member),
-            award=result.award,
-            modified_award=result.modified_award,
-            level_after=result.level_after,
-            gained=result.xp_after - result.xp_before,
-            clamped=result.clamped,
-        )
-    ]
-    if result.level_up is not None:
-        events.append(
-            CharacterLeveledUpEvent(
-                character_id=_member_id(member),
-                level_before=result.level_before,
-                level_after=result.level_after,
-                hp_gained=result.level_up.hp_gained,
-                hp_roll=result.level_up.hp_roll,
-                con_applied=result.level_up.con_applied,
-                title=level_title(member.definition, result.level_after),
-            )
-        )
-    return events
 
 
 class Listener(Protocol):
@@ -1736,6 +1702,77 @@ class GameSession:
         copy = load_game(save_game(self, include_event_log=False))
         return tuple(copy.execute(command).rejections)
 
+    def ordered_members(self, command: Command) -> tuple[str, ...]:
+        """Return the party members a command gives orders to, without carrying the command out.
+
+        Use it in a server to decide whether the sender of a command may give those orders. The session can't tell
+        who sent a command, so `execute` accepts an order for any member. A server that seats players compares each
+        id this method returns with [`Party.controller_of`][osrlib.crawl.party.Party.controller_of], or with
+        [`MemberView.controller_id`][osrlib.crawl.views.MemberView.controller_id] in the player view, and refuses a
+        player's order to a member the referee runs before it calls `execute`.
+
+        A command gives a member an order when that member carries it out: the member who forces a door, casts a
+        spell, hands over items, or declares an action in a battle round. A command the party carries out together,
+        such as [`MoveParty`][osrlib.crawl.commands.MoveParty] or [`Rest`][osrlib.crawl.commands.Rest], orders no one
+        member, and neither does a referee command, which is a ruling and not an order. A member a command only
+        names orders nobody: the member who receives a gift, the target of a spell, the patient of
+        [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing], and the member who takes a withdrawing member's
+        place in the front rank. [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] with no `character_id`
+        orders each member whose turn it would end: every member who may act now, and, when the ruleset's
+        [`tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns] is `"combatants"` and one member's
+        turn has started, the rest of the party's run who can act as well. The answer is the list the command ends
+        turns from, so it can name more members than
+        [`TacticalView.acting`][osrlib.crawl.views.TacticalView.acting] does.
+
+        The method reads the command and the session and changes nothing. It takes no draw and no clock time, and it
+        doesn't validate the command: an id the command names that isn't a party member is left out of the answer,
+        and `execute` refuses the command for it.
+
+        Args:
+            command: The command to read. It can be one the session would refuse.
+
+        Returns:
+            The session ids of the members, in the order the command names them, each once. An empty tuple when the
+                command orders no one member.
+
+        Raises:
+            ValueError: If `command` isn't a command with a handler, as `execute` raises.
+
+        Examples:
+            ```python
+            from osrlib.core.alignment import Alignment
+            from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+            from osrlib.core.rng import RngStreams
+            from osrlib.core.ruleset import Ruleset
+            from osrlib.crawl.adventure import Adventure, TownSpec
+            from osrlib.crawl.commands import GiveItems, MoveParty, RevokeControl, SetRetainer
+            from osrlib.crawl.dungeon import Direction, DungeonSpec, LevelSpec
+            from osrlib.crawl.party import Party
+            from osrlib.crawl.session import GameSession
+
+            rules = Ruleset()
+            stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+            fighter = dict(class_id="fighter", alignment=Alignment.LAWFUL, ruleset=rules, stream=stream)
+            hild, osric = (create_character(name=name, **fighter).character for name in ("Hild", "Osric"))
+            level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+            crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+            adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
+            session = GameSession.new(Party(members=[hild, osric]), adventure, seed=7)
+
+            # Osric becomes Hild's retainer, and then the referee takes his orders.
+            session.execute(SetRetainer(member_id="character-0002", employer_id="character-0001"))
+            session.execute(RevokeControl(member_id="character-0002"))
+
+            give = GiveItems(character_id="character-0002", recipient_id="character-0001", coins={"gp": 1})
+            ordered = session.ordered_members(give)
+            print(ordered, [session.party.controller_of(member_id) for member_id in ordered])
+            # ('character-0002',) [None]
+            print(session.ordered_members(MoveParty(direction=Direction.NORTH)))
+            # ()
+            ```
+        """
+        return _control._ordered_members(self, command)
+
     def _between_rounds(self, events: Sequence[Event], ranks_before: dict) -> list[Event]:
         """Carry out what a battle needs after a command sent between its rounds, and return the events.
 
@@ -2686,6 +2723,13 @@ class GameSession:
         one share. The dead count toward the treasure that came home and take no share, and a
         party that lost everyone is awarded nothing.
 
+        Retainers and companions count as survivors, so they make each share smaller. A player character keeps the
+        whole share. A retainer or a companion keeps the percentage in their record, which
+        [`Party.xp_share_pct`][osrlib.crawl.party.Party.xp_share_pct] returns, rounded down, and the rest is lost: it
+        doesn't go to the other members. The class's experience adjustment for prime requisites then applies to
+        what the member kept. Each [`XpAwardedEvent`][osrlib.crawl.events.XpAwardedEvent] states the whole share in
+        `award` and the percentage in `xp_share_pct`.
+
         Whatever happens, the method clears
         [`defeated_monsters`][osrlib.crawl.session.GameSession.defeated_monsters] and resets
         [`treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp], so the next
@@ -2723,8 +2767,7 @@ class GameSession:
         )
         if share > 0:
             for member in survivors:
-                result = apply_xp(member, member.definition, share, self.streams.get(ADVANCEMENT_STREAM))
-                events.extend(_xp_award_events(member, result))
+                events.extend(_control._award_member_xp(self, member, share))
         return events
 
     def award_immediate_xp(self, amount: int) -> list[Event]:
@@ -2733,7 +2776,9 @@ class GameSession:
         Under a ruleset that awards experience immediately, the session calls this at the end of
         each encounter and each time the party takes treasure, so you don't call it. It
         divides the pool the way the return award does: evenly among the living, rounded down, with
-        the remainder dropped. To award one character an amount, execute
+        the remainder dropped, and a retainer or a companion keeps only the percentage in their record, as
+        [`award_adventure_xp`][osrlib.crawl.session.GameSession.award_adventure_xp] describes. To award one
+        character an amount, execute
         [`AwardXP`][osrlib.crawl.commands.AwardXP] instead, which the command log records and a replay
         repeats.
 
@@ -2757,8 +2802,7 @@ class GameSession:
             return []
         events: list[Event] = []
         for member in survivors:
-            result = apply_xp(member, member.definition, share, self.streams.get(ADVANCEMENT_STREAM))
-            events.extend(_xp_award_events(member, result))
+            events.extend(_control._award_member_xp(self, member, share))
         return events
 
     # ------------------------------------------------------------------ death records
@@ -3414,7 +3458,14 @@ def _handle_add_member(session: GameSession, command: AddMember) -> tuple[list[R
         # Coins carried in from outside the dungeon aren't treasure the party found.
         session.treasure_snapshot_cp += member.inventory.purse.value_cp
     return [], [
-        MemberAddedEvent(character_id=member.id, name=member.name, class_id=member.class_id, level=member.level)
+        MemberAddedEvent(
+            character_id=member.id,
+            name=member.name,
+            class_id=member.class_id,
+            level=member.level,
+            kind=MemberKind.PLAYER_CHARACTER,
+            controller_id=member.id,
+        )
     ]
 
 
@@ -3423,6 +3474,10 @@ def _handle_remove_member(session: GameSession, command: RemoveMember) -> tuple[
         member = session.member(command.character_id)
     except ValueError:
         return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
+    member_id = _member_id(member)
+    # A retainer works for one employer, so the retainers of a member who leaves go too, in marching order.
+    retainers = session.party.retainers_of(member_id)
+    leaving = [member, *retainers]
     recipient: Character | None = None
     if command.give_to is not None:
         try:
@@ -3431,32 +3486,68 @@ def _handle_remove_member(session: GameSession, command: RemoveMember) -> tuple[
             return [Rejection(code="session.command.unknown_member", params={"character": command.give_to})], []
         if recipient is member:
             return [Rejection(code="party.remove.same_member", params={"character": command.give_to})], []
+        if any(recipient is retainer for retainer in retainers):
+            return [
+                Rejection(
+                    code="party.remove.recipient_leaves",
+                    params={"character": command.give_to, "employer": command.character_id},
+                )
+            ], []
         if incapacitated(recipient):
             return [Rejection(code="session.command.member_incapacitated", params={"character": command.give_to})], []
-    if not any(_stands(other) for other in session.party.members if other is not member):
+    staying = [other for other in session.party.members if not any(other is gone for gone in leaving)]
+    if not any(_stands(other) for other in staying):
         return [Rejection(code="party.remove.last_standing", params={"character": command.character_id})], []
     if recipient is None:
         needed = _quest_item_ids(session)
-        for instance in member.inventory.all_instances():
-            if instance.quantity < 1:
-                continue
-            item_id = instance.template_id if isinstance(instance, MagicItemInstance) else instance.template.id
-            # An authored valuable id names the valuable alone, so an item with that id protects nothing.
-            if item_id in needed and item_id not in session.valuable_ids:
+        for carrier in leaving:
+            item_id = _quest_item_carried(session, carrier, needed)
+            if item_id is not None:
                 return [
                     Rejection(
                         code="party.remove.carries_quest_item",
-                        params={"character": command.character_id, "item": item_id},
+                        params={"character": _member_id(carrier), "item": item_id},
                     )
                 ], []
-        for valuable in member.inventory.valuables:
-            if valuable.authored_id and valuable.authored_id in needed:
-                return [
-                    Rejection(
-                        code="party.remove.carries_quest_item",
-                        params={"character": command.character_id, "item": valuable.authored_id},
-                    )
-                ], []
+    # A companion's controller is a player character in the party, so the leaving member's companions go back to
+    # the referee, and the records of everyone who leaves go before the members do, so the party stays valid.
+    returned = _control._return_companions_to_referee(session.party, member_id)
+    for gone in leaving:
+        _control._drop_record(session.party, _member_id(gone))
+    events: list[Event] = []
+    for gone in leaving:
+        events.extend(_remove_one_member(session, gone, recipient, removed_with=None if gone is member else member_id))
+    events.extend(returned)
+    return [], events
+
+
+def _quest_item_carried(session: GameSession, member: Character, needed: set[str]) -> str | None:
+    """Return the id of the first thing `member` carries that the adventure depends on, or `None` for nothing.
+
+    `needed` is what `_quest_item_ids` returns. Items come before valuables,
+    each in inventory order.
+    """
+    for instance in member.inventory.all_instances():
+        if instance.quantity < 1:
+            continue
+        item_id = instance.template_id if isinstance(instance, MagicItemInstance) else instance.template.id
+        # An authored valuable id names the valuable alone, so an item with that id protects nothing.
+        if item_id in needed and item_id not in session.valuable_ids:
+            return item_id
+    for valuable in member.inventory.valuables:
+        if valuable.authored_id and valuable.authored_id in needed:
+            return valuable.authored_id
+    return None
+
+
+def _remove_one_member(
+    session: GameSession, member: Character, recipient: Character | None, *, removed_with: str | None
+) -> list[Event]:
+    """Take one member out of the party, hand over or drop what they carry, and return the events.
+
+    The caller has validated the removal and deleted the member's record. `removed_with` is the employer whose
+    removal takes this retainer out, or `None` for the member the command names.
+    """
     member_id = _member_id(member)
     events: list[Event] = []
     if recipient is not None:
@@ -3485,12 +3576,19 @@ def _handle_remove_member(session: GameSession, command: RemoveMember) -> tuple[
     session.last_prepared_sleep.pop(member_id, None)
     session.party.members = [other for other in session.party.members if other is not member]
     _retire_member_id(session, member_id)
-    events.append(MemberRemovedEvent(character_id=member_id, name=member.name, given_to=command.give_to))
+    events.append(
+        MemberRemovedEvent(
+            character_id=member_id,
+            name=member.name,
+            given_to=None if recipient is None else _member_id(recipient),
+            removed_with=removed_with,
+        )
+    )
     events.extend(
         LightEvent(code="exploration.light.left_party", character_id=member_id, source=source)
         for source in departing_lights
     )
-    return [], events
+    return events
 
 
 def _quest_item_ids(session: GameSession) -> set[str]:
@@ -3634,8 +3732,7 @@ def _handle_award_xp(session: GameSession, command: AwardXP) -> tuple[list[Rejec
         member = session.member(command.character_id)
     except ValueError:
         return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
-    result = apply_xp(member, member.definition, command.amount, session.streams.get(ADVANCEMENT_STREAM))
-    return [], _xp_award_events(member, result)
+    return [], _control._award_member_xp(session, member, command.amount)
 
 
 def _handle_set_flag(session: GameSession, command: SetFlag) -> tuple[list[Rejection], list[Event]]:
@@ -4619,6 +4716,7 @@ _REFEREE_HANDLERS = {
     ClearMemberCondition: _handle_clear_member_condition,
     GrantValuable: _handle_grant_valuable,
     SetGroupMorale: _handle_set_group_morale,
+    **_control._HANDLERS,
 }
 
 

@@ -202,6 +202,7 @@ class TestTheContract:
             "session.command.wrong_mode",
             "session.command.unknown_member",
             "party.remove.same_member",
+            "party.remove.recipient_leaves",
             "session.command.member_incapacitated",
             "party.remove.last_standing",
         ]

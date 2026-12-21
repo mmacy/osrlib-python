@@ -32,20 +32,215 @@ Three things change the list:
 Dead members stay in the list, with their gear still on them, until a `RemoveMember` takes them
 out. The rules that count party members skip the dead: movement rate, combat ranks, traps, and food and
 water all use [`living_members`][osrlib.crawl.party.Party.living_members].
+
+Not every member is a player's character. A member is one of three kinds, which
+[`MemberKind`][osrlib.crawl.party.MemberKind] names: a player character, a retainer that a player
+character hired, or a companion who travels with the party for a reason of the story. A retainer and a
+companion are ordinary members, so the marching order, light, encumbrance, and battles treat them as
+they treat anyone. What sets them apart is one record each, a
+[`RetainerRecord`][osrlib.crawl.party.RetainerRecord] in
+[`Party.retainers`][osrlib.crawl.party.Party.retainers] or a
+[`CompanionRecord`][osrlib.crawl.party.CompanionRecord] in
+[`Party.companions`][osrlib.crawl.party.Party.companions], and a member with neither is a player
+character. A B/X retainer covers what other editions call a henchman.
+
+Each record names the member's controller: the player character whose player gives the member's
+orders, or `None` when the referee gives them. Ask
+[`kind_of`][osrlib.crawl.party.Party.kind_of] and
+[`controller_of`][osrlib.crawl.party.Party.controller_of] about any member.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
-from pydantic import ConfigDict, Field
+from pydantic import (
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    ValidationError,
+    model_serializer,
+    model_validator,
+)
 
+from osrlib.core._descriptions import _StrEnum
+from osrlib.core.abilities import AbilityScore
 from osrlib.core.character import Character
 from osrlib.core.effects import Condition, has_condition
 from osrlib.core.frozen import _Model
 from osrlib.core.ruleset import Ruleset
+from osrlib.data import load_ability_tables
 
 __all__ = [
+    "CompanionRecord",
+    "MemberKind",
     "Party",
+    "RetainerRecord",
 ]
+
+
+class MemberKind(_StrEnum):
+    """What a party member is to the party: a player's character, a hired retainer, or a companion.
+
+    Read a member's kind from [`Party.kind_of`][osrlib.crawl.party.Party.kind_of], from
+    [`MemberView.kind`][osrlib.crawl.views.MemberView.kind] in the player view, or from the events that report a
+    member joining or changing kind. The kind decides who gives the member's orders by default, whether the member
+    is paid, and how much of an experience share the member keeps. Every other rule treats the three kinds alike.
+
+    The values are lowercase strings, and saves and events contain them, so a value never changes within one
+    `schema_version`.
+    """
+
+    PLAYER_CHARACTER = "player_character"
+    """A player's character: a member with no record in [`Party.retainers`][osrlib.crawl.party.Party.retainers] or
+    [`Party.companions`][osrlib.crawl.party.Party.companions]. The starting party's members are player characters,
+    and so is a member that [`AddMember`][osrlib.crawl.commands.AddMember] adds, such as a replacement for a
+    character who died. A player gives their orders, and they take a full share of experience."""
+    RETAINER = "retainer"
+    """An NPC a player character hired to come on adventures, with a
+    [`RetainerRecord`][osrlib.crawl.party.RetainerRecord]. The OSE SRD's Retainers page says "Retainers are NPCs
+    hired to accompany a character on adventures". The employer's player gives a retainer's orders, and a retainer
+    has a loyalty score, a wage, and shares of treasure and experience."""
+    COMPANION = "companion"
+    """An NPC who travels with the party because of the story and not for pay, with a
+    [`CompanionRecord`][osrlib.crawl.party.CompanionRecord]: a freed prisoner, a guide, or a person the party
+    escorts. The SRD has no rule for one, so the kind is osrlib's. The referee gives a companion's orders unless a
+    player has been given them, and a companion has no employer, no pay, and no loyalty score."""
+
+
+def _own_controller(data: Any, id_field: str) -> Any:
+    """Give a player character's record with no `controller_id` the id in its `id_field`.
+
+    The event and the view that state a member's controller use `None` for the referee, so one written before
+    they had the field can't default to `None`: every member was a player character then, whose own player gives
+    their orders. A record with no `kind`, or with the kind `player_character`, gets the member's id. A retainer's or
+    a companion's record keeps the missing key, which validates as `None`, because neither controls themself and
+    the referee has the orders of a member nobody was given. The record is returned unchanged when it has the key,
+    when it has no id to take, and when it isn't a mapping.
+    """
+    if not isinstance(data, Mapping) or "controller_id" in data or data.get(id_field) is None:
+        return data
+    if data.get("kind", MemberKind.PLAYER_CHARACTER) != MemberKind.PLAYER_CHARACTER:
+        return data
+    return {**data, "controller_id": data[id_field]}
+
+
+class RetainerRecord(_Model):
+    """What makes a party member a retainer: who hired them, who gives their orders, and the terms of the hire.
+
+    A party has one of these in [`Party.retainers`][osrlib.crawl.party.Party.retainers] for each retainer, and
+    [`Party.retainer_record`][osrlib.crawl.party.Party.retainer_record] finds a member's. The retainer is an
+    ordinary [`Character`][osrlib.core.character.Character] in
+    [`Party.members`][osrlib.crawl.party.Party.members], and the record adds only what the retainer rules need. The
+    referee's [`SetRetainer`][osrlib.crawl.commands.SetRetainer] writes a record, and
+    [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter] deletes one. Don't write to the party's list
+    yourself, because the command log wouldn't record the change.
+
+    A record is frozen. The session replaces a member's record to change it, so every change is checked against the
+    party's rules for records, which [`Party.retainers`][osrlib.crawl.party.Party.retainers] lists.
+
+    The session acts on two of the fields. It gives the retainer `xp_share_pct` of every experience award, and it
+    reports `controller_id` in the views. It stores the rest and doesn't act on them: it charges no wage, divides
+    no treasure, adds nothing to `owed_cp`, and rolls no loyalty check. Those fields change only when a referee's
+    `SetRetainer` changes them, so a game that uses them applies them itself.
+
+    The referee sees the whole record, in [`RefereeView.party`][osrlib.crawl.views.RefereeView.party]. The players
+    see [`MemberView.retainer`][osrlib.crawl.views.MemberView.retainer], which has everything here except `loyalty`.
+
+    Examples:
+        ```python
+        from osrlib.crawl.party import RetainerRecord
+
+        record = RetainerRecord(
+            member_id="character-0003",
+            employer_id="character-0001",
+            controller_id="character-0001",
+            loyalty=7,
+            wage_cp_per_day=100,
+            treasure_share_pct=50,
+            xp_share_pct=50,
+        )
+        print(record.owed_cp, record.deserting)
+        # 0 False
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    member_id: str
+    """The retainer, by the id of a member of the party."""
+    employer_id: str
+    """The player character who hired the retainer, by member id. The employer is another member, and a player
+    character: a retainer or a companion can't employ anyone, because the SRD sets the limit on retainers "per
+    PC". The employer can be dead, and the record stays until a command changes it."""
+    controller_id: str | None
+    """Who gives the retainer's orders: the employer's id, which means the employer's player, or `None`, which means
+    the referee. A retainer's controller is their employer until the referee takes control with
+    [`RevokeControl`][osrlib.crawl.commands.RevokeControl], and
+    [`GrantControl`][osrlib.crawl.commands.GrantControl] gives it back. No other member can control a retainer."""
+    loyalty: int = Field(ge=2, le=12)
+    """The retainer's loyalty score, from 2 to 12. The SRD says "Loyalty is determined by the hiring character’s
+    CHA", and has a loyalty check roll 2d6 against the score. It's for the referee alone: no player view and no
+    player-visible event contains it."""
+    wage_cp_per_day: int = Field(ge=0)
+    """The retainer's daily fee, in copper pieces, 0 or more. The SRD's example of a standard rate is "a fee of 1gp
+    per day", which is 100."""
+    treasure_share_pct: int = Field(ge=0, le=100)
+    """The retainer's share of the treasure an adventure brings home, as a percentage of a player character's share,
+    from 0 to 100. 50 is the half share of the SRD's standard rate, 100 is a full share, and 0 is none."""
+    xp_share_pct: int = Field(ge=0, le=100)
+    """How much of each experience award the retainer keeps, as a percentage from 0 to 100. The SRD says the XP a
+    retainer receives "is penalised by –50%", which is 50, and a new record gets
+    [`Ruleset.retainer_xp_pct`][osrlib.core.ruleset.Ruleset.retainer_xp_pct] unless the command that writes it says
+    otherwise. [`Party.xp_share_pct`][osrlib.crawl.party.Party.xp_share_pct] reads it for every award."""
+    owed_cp: int = Field(default=0, ge=0)
+    """Pay that has come due and hasn't been paid, in copper pieces. 0 when the retainer is paid up. The referee
+    sets it with [`SetRetainer`][osrlib.crawl.commands.SetRetainer]."""
+    deserting: bool = False
+    """Whether the retainer has decided to leave the employer's service, as the SRD says a retainer who fails a
+    loyalty check in peril "will likely flee". The referee sets and clears it with
+    [`SetRetainer`][osrlib.crawl.commands.SetRetainer]. The players see it in
+    [`RetainerView.deserting`][osrlib.crawl.views.RetainerView.deserting]."""
+
+
+class CompanionRecord(_Model):
+    """What makes a party member a companion: who gives their orders, and their share of experience.
+
+    A party has one of these in [`Party.companions`][osrlib.crawl.party.Party.companions] for each companion, and
+    [`Party.companion_record`][osrlib.crawl.party.Party.companion_record] finds a member's. The companion is an
+    ordinary [`Character`][osrlib.core.character.Character] in
+    [`Party.members`][osrlib.crawl.party.Party.members]. A companion has no employer, no pay, no share of treasure,
+    and no loyalty score. A companion who wants pay becomes a retainer, with the referee's
+    [`SetRetainer`][osrlib.crawl.commands.SetRetainer], and
+    [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter] makes one a player character.
+
+    A record is frozen. The session replaces a member's record to change it, so every change is checked against the
+    party's rules for records, which [`Party.companions`][osrlib.crawl.party.Party.companions] lists.
+
+    Examples:
+        ```python
+        from osrlib.crawl.party import CompanionRecord
+
+        guide = CompanionRecord(member_id="character-0005")
+        print(guide.controller_id, guide.xp_share_pct)
+        # None 50
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    member_id: str
+    """The companion, by the id of a member of the party."""
+    controller_id: str | None = None
+    """Who gives the companion's orders: the id of a player character, which means that character's player, or
+    `None`, the default, which means the referee. The referee's
+    [`GrantControl`][osrlib.crawl.commands.GrantControl] and
+    [`RevokeControl`][osrlib.crawl.commands.RevokeControl] change it. The controller is always a player character,
+    never a retainer or another companion."""
+    xp_share_pct: int = Field(default=50, ge=0, le=100)
+    """How much of each experience award the companion keeps, as a percentage from 0 to 100. The default, 50, is
+    osrlib's, the same half that the SRD gives a retainer. A person the party escorts, who takes no part in its
+    decisions or its fights, has 0. [`Party.xp_share_pct`][osrlib.crawl.party.Party.xp_share_pct] reads it for every
+    award."""
 
 
 class Party(_Model):
@@ -64,6 +259,8 @@ class Party(_Model):
     Attributes:
         members: The characters, front of the line first.
         columns: How many members stand side by side at most, or `None` for as many as the space allows.
+        retainers: The record of each member who is a retainer. Empty by default.
+        companions: The record of each member who is a companion. Empty by default.
 
     Examples:
         ```python
@@ -127,6 +324,85 @@ class Party(_Model):
     [`PlayerView.party_columns`][osrlib.crawl.views.PlayerView.party_columns] shows it, and in an encounter
     [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width] shows the width it gives where the party
     stands."""
+    retainers: list[RetainerRecord] = Field(default_factory=list)
+    """One [`RetainerRecord`][osrlib.crawl.party.RetainerRecord] for each member who is a retainer, in the order the
+    members became retainers. Empty for a party with no retainers.
+
+    Don't change this list directly. The referee's [`SetRetainer`][osrlib.crawl.commands.SetRetainer] makes a member
+    a retainer or changes a record, and [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter] deletes
+    one. [`RemoveMember`][osrlib.crawl.commands.RemoveMember] deletes the record of the member it removes, and
+    removes an employer's retainers with the employer.
+
+    The party checks the records in this list and in `companions` together, when it's built, when a save loads, and
+    each time either list or `members` is assigned:
+
+    - Each record's `member_id` names a member, and a member has at most one record, so no member is both a
+      retainer and a companion.
+    - A retainer's `employer_id` names another member who is a player character, so a retainer or a companion
+      employs nobody.
+    - A retainer's `controller_id` is the employer's id or `None`.
+    - A companion's `controller_id` is the id of a player character or `None`.
+
+    A party that breaks one of these fails validation, and an assignment that would break one raises and leaves the
+    party as it was. The members of a party with records need ids, so build such a party from members a session
+    has already given ids, or let the commands write the records.
+
+    The party's serialized form has no `retainers` key while the list is empty, so a party with no retainers and
+    no companions serializes as it did before osrlib had either, and a save written before then loads with both
+    lists empty."""
+    companions: list[CompanionRecord] = Field(default_factory=list)
+    """One [`CompanionRecord`][osrlib.crawl.party.CompanionRecord] for each member who is a companion, in the order
+    the members became companions. Empty for a party with no companions.
+
+    Don't change this list directly. [`SetRetainer`][osrlib.crawl.commands.SetRetainer] takes a companion into a
+    character's service, which deletes the record here and writes one in `retainers`,
+    [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter] deletes a record, and
+    [`RemoveMember`][osrlib.crawl.commands.RemoveMember] deletes the record of the member it removes.
+    [`retainers`][osrlib.crawl.party.Party.retainers] lists the rules both lists keep. The party's serialized form
+    has no `companions` key while the list is empty."""
+
+    @model_validator(mode="after")
+    def _records_name_members(self) -> Party:
+        if not self.retainers and not self.companions:
+            return self
+        problems = _record_problems(self.members, self.retainers, self.companions)
+        if problems:
+            raise ValueError("the party's retainer and companion records are inconsistent: " + "; ".join(problems))
+        return self
+
+    @model_serializer(mode="wrap")
+    def _omit_empty_records(self, handler: SerializerFunctionWrapHandler):
+        # A party of player characters serializes as it did before the records existed, so a save and a referee
+        # view of such a party are byte for byte what an earlier version wrote.
+        # The method has no return annotation on purpose. Pydantic builds the serialization JSON schema of a model
+        # with a wrap serializer from that annotation, so `-> dict[str, Any]` would replace the schema's properties
+        # with a bare object, and with none it keeps the schema the fields give.
+        dumped = handler(self)
+        for name in ("retainers", "companions"):
+            if not getattr(self, name):
+                dumped.pop(name, None)
+        return dumped
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        """Assign a field, and leave the party as it was when the new value fails validation.
+
+        Pydantic checks the rules that span several fields after it stores the new value, so without this a refused
+        assignment to `members`, `retainers`, or `companions` would leave the party holding the value that broke
+        the rule.
+        """
+        if name not in type(self).model_fields:
+            super().__setattr__(name, value)
+            return
+        before = getattr(self, name)
+        fields_set = set(self.__pydantic_fields_set__)
+        try:
+            super().__setattr__(name, value)
+        except ValidationError:
+            # The failed assignment can leave the model with a new `__dict__`, so read it again here.
+            stored: dict[str, Any] = vars(self)
+            stored[name] = before
+            object.__setattr__(self, "__pydantic_fields_set__", fields_set)
+            raise
 
     def living_members(self) -> list[Character]:
         """Return the living members, in marching order.
@@ -203,6 +479,208 @@ class Party(_Model):
             if member.id == character_id:
                 return member
         raise ValueError(f"no party member with id {character_id!r}")
+
+    def retainer_record(self, character_id: str) -> RetainerRecord | None:
+        """Return the retainer record of the member with `character_id`, or `None` when the member isn't a retainer.
+
+        Use it to read a retainer's employer, loyalty, and terms. It answers `None` for a player character, for a
+        companion, and for an id that names no member, so it also tests whether a member is a retainer.
+        [`kind_of`][osrlib.crawl.party.Party.kind_of] returns the member's kind instead.
+
+        Args:
+            character_id: The member's id, such as `"character-0003"`.
+
+        Returns:
+            The member's [`RetainerRecord`][osrlib.crawl.party.RetainerRecord], which is frozen, or `None`.
+        """
+        return next((record for record in self.retainers if record.member_id == character_id), None)
+
+    def companion_record(self, character_id: str) -> CompanionRecord | None:
+        """Return the companion record of the member with `character_id`, or `None` when the member isn't a companion.
+
+        Use it to read a companion's controller and experience share. It answers `None` for a player character, for
+        a retainer, and for an id that names no member.
+
+        Args:
+            character_id: The member's id, such as `"character-0005"`.
+
+        Returns:
+            The member's [`CompanionRecord`][osrlib.crawl.party.CompanionRecord], which is frozen, or `None`.
+        """
+        return next((record for record in self.companions if record.member_id == character_id), None)
+
+    def kind_of(self, character_id: str) -> MemberKind:
+        """Return what the member with `character_id` is: a player character, a retainer, or a companion.
+
+        A member with a record in [`retainers`][osrlib.crawl.party.Party.retainers] is a retainer, one with a record
+        in [`companions`][osrlib.crawl.party.Party.companions] is a companion, and every other member is a player
+        character. A dead member keeps their kind.
+
+        Args:
+            character_id: The member's id, such as `"character-0001"`.
+
+        Returns:
+            The member's [`MemberKind`][osrlib.crawl.party.MemberKind].
+
+        Raises:
+            ValueError: If no member has that id.
+
+        Examples:
+            ```python
+            from osrlib.core.abilities import AbilityScore
+            from osrlib.core.alignment import Alignment
+            from osrlib.core.character import Character
+            from osrlib.crawl.party import CompanionRecord, Party, RetainerRecord
+
+            rolled = {
+                "class_id": "fighter",
+                "race": "human",
+                "level": 1,
+                "xp": 0,
+                "scores": {ability: 12 for ability in AbilityScore},
+                "alignment": Alignment.LAWFUL,
+                "max_hp": 8,
+                "current_hp": 8,
+            }
+            names = ("Hild", "Osric", "Wulf")
+            members = [Character(id=f"character-000{n}", name=name, **rolled) for n, name in enumerate(names, 1)]
+            # Osric is Hild's retainer on the standard rate, and Wulf is a guide the referee runs.
+            osric = RetainerRecord(
+                member_id="character-0002",
+                employer_id="character-0001",
+                controller_id="character-0001",
+                loyalty=7,
+                wage_cp_per_day=100,
+                treasure_share_pct=50,
+                xp_share_pct=50,
+            )
+            wulf = CompanionRecord(member_id="character-0003", xp_share_pct=0)
+            party = Party(members=members, retainers=[osric], companions=[wulf])
+
+            print([party.kind_of(member.id).value for member in party.members])
+            # ['player_character', 'retainer', 'companion']
+            print([party.controller_of(member.id) for member in party.members])
+            # ['character-0001', 'character-0001', None]
+            print([party.xp_share_pct(member.id) for member in party.members])
+            # [100, 50, 0]
+            hild = "character-0001"
+            print([member.name for member in party.retainers_of(hild)], party.retainer_limit(hild))
+            # ['Osric'] 4
+            ```
+        """
+        self.member(character_id)
+        if self.retainer_record(character_id) is not None:
+            return MemberKind.RETAINER
+        if self.companion_record(character_id) is not None:
+            return MemberKind.COMPANION
+        return MemberKind.PLAYER_CHARACTER
+
+    def controller_of(self, character_id: str) -> str | None:
+        """Return who gives the orders of the member with `character_id`: a player character's id, or `None`.
+
+        osrlib has no model of players, so control goes to a character, and that character's player gives the
+        orders. A player character's controller is that character's id, because the character's player plays them. A
+        retainer's or a companion's is the `controller_id` of their record: a player character's id, or `None` when
+        the referee gives the member's orders.
+
+        The session doesn't enforce control, because it can't tell who sent a command. A server that can tell compares
+        this with the members a command gives orders to, from
+        [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members], and refuses a player's
+        order to a member the referee runs. The example in [`kind_of`][osrlib.crawl.party.Party.kind_of] asks each
+        member of a party with a retainer and a companion for their controller.
+
+        Args:
+            character_id: The member's id, such as `"character-0001"`.
+
+        Returns:
+            The id of the player character whose player gives the member's orders, or `None` for the referee.
+
+        Raises:
+            ValueError: If no member has that id.
+        """
+        self.member(character_id)
+        retainer = self.retainer_record(character_id)
+        if retainer is not None:
+            return retainer.controller_id
+        companion = self.companion_record(character_id)
+        if companion is not None:
+            return companion.controller_id
+        return character_id
+
+    def retainers_of(self, employer_id: str) -> list[Character]:
+        """Return every retainer the member with `employer_id` employs, living or dead, in marching order.
+
+        Use [`living_retainers_of`][osrlib.crawl.party.Party.living_retainers_of] for the retainers that count
+        against the employer's limit.
+
+        Args:
+            employer_id: The employer's member id.
+
+        Returns:
+            The members whose retainer record names `employer_id` as their employer. Empty for a member who employs
+                nobody and for an id that names no member.
+        """
+        hired = {record.member_id for record in self.retainers if record.employer_id == employer_id}
+        return [member for member in self.members if member.id in hired]
+
+    def living_retainers_of(self, employer_id: str) -> list[Character]:
+        """Return the living retainers the member with `employer_id` employs, in marching order.
+
+        These are the retainers that count against the employer's
+        [`retainer_limit`][osrlib.crawl.party.Party.retainer_limit]. A dead retainer keeps their record and stays a
+        member, but takes up none of the limit.
+
+        Args:
+            employer_id: The employer's member id.
+
+        Returns:
+            The retainers of `employer_id` without the `dead` condition. Empty for a member who employs nobody and
+                for an id that names no member.
+        """
+        return [member for member in self.retainers_of(employer_id) if not has_condition(member, Condition.DEAD)]
+
+    def retainer_limit(self, character_id: str) -> int:
+        """Return how many living retainers the member with `character_id` can keep at once, from their Charisma.
+
+        The OSE SRD's Retainers page says "A character’s Charisma score defines the maximum number of retainers that
+        will work for them at any one time". The number is the Charisma table's, from
+        [`AbilityTables.max_retainers`][osrlib.core.abilities.AbilityTables.max_retainers]: 1 at a score of 3, 4 at
+        9 to 12, and 7 at 18. Compare it with the length of
+        [`living_retainers_of`][osrlib.crawl.party.Party.living_retainers_of] to know whether the character can hire
+        another. A companion counts against nobody's limit. A referee's
+        [`SetRetainer`][osrlib.crawl.commands.SetRetainer] isn't bound by the limit.
+
+        Args:
+            character_id: The member's id, such as `"character-0001"`.
+
+        Returns:
+            The limit for the member's Charisma score, from 1 to 7.
+
+        Raises:
+            ValueError: If no member has that id.
+        """
+        return load_ability_tables().max_retainers(self.member(character_id).scores[AbilityScore.CHA])
+
+    def xp_share_pct(self, character_id: str) -> int:
+        """Return how much of an experience award the member with `character_id` keeps, as a percentage.
+
+        A player character keeps all of it, so the answer is 100. A retainer or a companion keeps the
+        `xp_share_pct` of their record. The session divides an award evenly over the living members first, and then
+        gives each retainer and companion this percentage of their share, rounded down, before the class's
+        experience modifier applies. The rest of the share is lost.
+
+        Args:
+            character_id: The member's id, such as `"character-0001"`.
+
+        Returns:
+            The percentage, from 0 to 100.
+
+        Raises:
+            ValueError: If no member has that id.
+        """
+        self.member(character_id)
+        record = self.retainer_record(character_id) or self.companion_record(character_id)
+        return 100 if record is None else record.xp_share_pct
 
     def movement_rate(self, ruleset: Ruleset) -> int:
         """Return the party's exploration rate, which is the slowest living member's rate.
@@ -357,3 +835,84 @@ def _anyone_standing(party: Party) -> bool:
     for every other rule, so a party turned wholly to stone has living members but nobody standing.
     """
     return any(_stands(member) for member in party.members)
+
+
+def _record_problems(
+    members: Sequence[Character], retainers: Sequence[RetainerRecord], companions: Sequence[CompanionRecord]
+) -> list[str]:
+    """What's wrong with a party's retainer and companion records, one line for each broken rule, or an empty list.
+
+    These are the rules [`Party.retainers`][osrlib.crawl.party.Party.retainers] lists. The party's own validator
+    calls this, so a party that a save or a caller builds is checked as one that the commands changed. The lines come
+    in the order of the records, retainers first, so the same party always reports the same lines.
+    """
+    member_ids = {member.id for member in members if member.id is not None}
+    recorded = [record.member_id for record in (*retainers, *companions)]
+    has_record = set(recorded)
+    problems = [
+        f"member {member_id!r} has more than one record"
+        for member_id in dict.fromkeys(recorded)
+        if recorded.count(member_id) > 1
+    ]
+    for retainer in retainers:
+        subject = f"retainer {retainer.member_id!r}"
+        if retainer.member_id not in member_ids:
+            problems.append(f"{subject} is no member of the party")
+        if retainer.employer_id == retainer.member_id:
+            problems.append(f"{subject} is their own employer")
+        elif retainer.employer_id not in member_ids:
+            problems.append(f"{subject} has the employer {retainer.employer_id!r}, who is no member of the party")
+        elif retainer.employer_id in has_record:
+            problems.append(f"{subject} has the employer {retainer.employer_id!r}, who is not a player character")
+        if retainer.controller_id not in (None, retainer.employer_id):
+            problems.append(f"{subject} has the controller {retainer.controller_id!r}, who is not their employer")
+    for companion in companions:
+        subject = f"companion {companion.member_id!r}"
+        if companion.member_id not in member_ids:
+            problems.append(f"{subject} is no member of the party")
+        if companion.controller_id is None:
+            continue
+        if companion.controller_id not in member_ids:
+            problems.append(f"{subject} has the controller {companion.controller_id!r}, who is no member of the party")
+        elif companion.controller_id in has_record:
+            problems.append(f"{subject} has the controller {companion.controller_id!r}, who is not a player character")
+    return problems
+
+
+def _put_retainer(party: Party, record: RetainerRecord) -> None:
+    """Write a member's retainer record: replace the one the member has, or add one at the end of the list.
+
+    A member who was a companion stops being one first, so the member never has two records. The party validates
+    the new list, so a record that breaks one of its rules raises `pydantic.ValidationError` and changes nothing
+    beyond the companion record already deleted. A handler checks its command against the same rules first, so a
+    command the session accepts never raises here.
+    """
+    if party.companion_record(record.member_id) is not None:
+        party.companions = [other for other in party.companions if other.member_id != record.member_id]
+    if party.retainer_record(record.member_id) is None:
+        party.retainers = [*party.retainers, record]
+    else:
+        party.retainers = [record if other.member_id == record.member_id else other for other in party.retainers]
+
+
+def _put_companion(party: Party, record: CompanionRecord) -> None:
+    """Write a member's companion record: replace the one the member has, or add one at the end of the list.
+
+    The member mustn't be a retainer, and the party validates the new list as `_put_retainer` describes.
+    """
+    if party.companion_record(record.member_id) is None:
+        party.companions = [*party.companions, record]
+    else:
+        party.companions = [record if other.member_id == record.member_id else other for other in party.companions]
+
+
+def _drop_record(party: Party, member_id: str) -> None:
+    """Delete the retainer or companion record of a member, which makes the member a player character.
+
+    A member with no record is left as they are. The lists are assigned only when they change, and the party
+    validates each as it's assigned.
+    """
+    if party.retainer_record(member_id) is not None:
+        party.retainers = [other for other in party.retainers if other.member_id != member_id]
+    if party.companion_record(member_id) is not None:
+        party.companions = [other for other in party.companions if other.member_id != member_id]

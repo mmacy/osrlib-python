@@ -23,10 +23,9 @@ def _creatures_with_stated_hit_points(session) -> list[Character]:
     hit points. No other creature counts. The view gives no hit points for a monster, whatever its conditions, a
     charmed one included, or for an NPC adventurer of a party the session fielded.
 
-    A session holds no other kind of creature. osrlib has no rules for retainers, mounts, or allies, so a hireling
-    that a game adds with `AddMember` is a member and counts, and an animal or an ally that a game spawns as a monster
-    is a monster and doesn't. A character taken out of the party with `RemoveMember` stops counting when the command
-    applies.
+    A session holds no other kind of creature. A retainer and a companion are party members, so each counts, whoever
+    gives their orders, and an animal or an ally that a game spawns as a monster is a monster and doesn't. A character
+    taken out of the party with `RemoveMember` stops counting when the command applies.
     """
     return session.party.members
 

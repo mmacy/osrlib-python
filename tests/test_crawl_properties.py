@@ -202,6 +202,29 @@ def command_strategy(*, include_pending: bool = False):
                 )
             )
             continue
+        if name in ("GrantControl", "RevokeControl", "MakePlayerCharacter"):
+            # The ids reach a member, the four the fixture seats, and one no party holds, so the fuzz drives every
+            # kind of member and controller through each command.
+            fields = {"member_id": st.sampled_from(CHARACTER_IDS)}
+            if name == "GrantControl":
+                fields["character_id"] = st.sampled_from(CHARACTER_IDS)
+            samples.append(st.builds(command_class, **fields))
+            continue
+        if name == "SetRetainer":
+            samples.append(
+                st.builds(
+                    command_class,
+                    member_id=st.sampled_from(CHARACTER_IDS),
+                    employer_id=st.sampled_from([None, *CHARACTER_IDS]),
+                    loyalty=st.sampled_from([None, 2, 7, 12]),
+                    wage_cp_per_day=st.sampled_from([None, 0, 100, 1_000]),
+                    treasure_share_pct=st.sampled_from([None, 0, 50, 100]),
+                    xp_share_pct=st.sampled_from([None, 0, 50, 100]),
+                    owed_cp=st.sampled_from([None, 0, 250]),
+                    deserting=st.sampled_from([None, False, True]),
+                )
+            )
+            continue
         if name in ("PlaceParty",):
             samples.append(
                 st.builds(
@@ -830,6 +853,7 @@ PLAYER_VIEW_KEYS = {
     "hour",
     "daytime",
     "wake_member_rejections",
+    "marching_order",
 }
 """Every top-level key of the player view. A new key is a decision about what the players see."""
 
@@ -888,6 +912,8 @@ def test_the_player_view_never_leaks(seed, commands, ruleset):
     # Session flags are referee-only: the view carries no flag store at all.
     parsed_view = json.loads(blob)
     assert "flags" not in parsed_view
+    # A retainer's loyalty score is the referee's, whatever the fuzz made of the party's records.
+    assert "loyalty" not in blob
     # Unexplored geometry, trap specs, and secret doors stay hidden: every
     # projected cell is either walked (`explored`) or persisted map memory
     # (`seen`: the live light reveal is folded into it after every accepted

@@ -48,7 +48,7 @@ assert house_rules.variable_weapon_damage is True
 
 from typing import Literal
 
-from pydantic import ConfigDict
+from pydantic import ConfigDict, Field
 
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core.frozen import _Model
@@ -407,5 +407,23 @@ class Ruleset(_Model):
     [`EncounterView.readying_takes_action`][osrlib.crawl.views.EncounterView.readying_takes_action], and
     [`EncounterView.ready_items`][osrlib.crawl.views.EncounterView.ready_items] lists each member's choices for the
     way a readying is sent now. See
+    [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/).
+    """
+
+    retainer_xp_pct: int = Field(default=50, ge=0, le=100)
+    """Set how much of each experience award a newly hired retainer keeps, as a percentage from 0 to 100. An
+    adaptation, 50 by default.
+
+    The default is the SRD's rule. Its Retainers page says "Because retainers are generally not directly involved in
+    decision making, instead following instructions from PCs, XP they receive is penalised by –50%". A table that
+    gives retainers a full share of experience sets 100.
+
+    The number is the [`xp_share_pct`][osrlib.crawl.party.RetainerRecord.xp_share_pct] a new
+    [`RetainerRecord`][osrlib.crawl.party.RetainerRecord] gets when the command that writes it names no other, as a
+    referee's [`SetRetainer`][osrlib.crawl.commands.SetRetainer] with `xp_share_pct` unset does. Each retainer's
+    record then has its own number, so the flag doesn't change a retainer already in the party. The session
+    divides an award evenly over the living members and gives a retainer this percentage of their share, rounded
+    down, before the class's experience modifier applies. It draws nothing, so the flag changes no draw. A
+    companion's share is on the companion's record, which doesn't read this flag. See
     [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/).
     """

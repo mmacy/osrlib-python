@@ -116,7 +116,7 @@ from collections.abc import Iterable
 from copy import deepcopy
 from typing import Any, Literal, NamedTuple, get_args
 
-from pydantic import ConfigDict, Field, SerializeAsAny, ValidationInfo, field_validator
+from pydantic import ConfigDict, Field, SerializeAsAny, ValidationInfo, field_validator, model_validator
 
 from osrlib.core.abilities import AbilityScore
 from osrlib.core.character import Character, _armour_as_tested
@@ -238,7 +238,7 @@ from osrlib.crawl.exploration import (
     _provisioned_members,
 )
 from osrlib.crawl.narrative import _speaker
-from osrlib.crawl.party import Party
+from osrlib.crawl.party import MemberKind, Party, RetainerRecord, _own_controller
 from osrlib.crawl.session import (
     LIGHT_EFFECT_KINDS,
     DeathRecord,
@@ -277,6 +277,7 @@ __all__ = [
     "QuestView",
     "ReadyItemOption",
     "RefereeView",
+    "RetainerView",
     "SpellModeView",
     "SuppliesView",
     "TransitionView",
@@ -377,6 +378,38 @@ class EncumbranceView(_Model):
     have without it. A warning built on it can then report an overload that doesn't happen, because the same
     command makes the bag take the treasure and identifies it, but it never misses one. A view from 2.16.0 or
     before has `None` here."""
+
+
+class RetainerView(_Model):
+    """The terms a retainer works on, as the players see them.
+
+    You get one from [`MemberView.retainer`][osrlib.crawl.views.MemberView.retainer] for each party member who is a
+    retainer. Use it to show who employs the retainer, what they're paid, and what they're owed. It's the
+    [`RetainerRecord`][osrlib.crawl.party.RetainerRecord] the party keeps, without two of its fields. The loyalty
+    score isn't here. The OSE SRD has the referee roll each loyalty check, and osrlib hides the score from the
+    players as well as the roll, so no player view and no event the players see contains it. The controller is in
+    [`MemberView.controller_id`][osrlib.crawl.views.MemberView.controller_id], where every member has one. The
+    referee reads the whole record in [`RefereeView.party`][osrlib.crawl.views.RefereeView.party].
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    employer_id: str
+    """The player character the retainer works for, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
+    wage_cp_per_day: int
+    """The retainer's daily fee, in copper pieces. `100` is 1 gp a day."""
+    treasure_share_pct: int
+    """The share of treasure the retainer was promised, as a percentage of a full share, from 0 to 100. `50` is the
+    half share of the SRD's example of a standard rate."""
+    xp_share_pct: int
+    """The percentage of each experience award the retainer keeps, from 0 to 100. It's the `xp_share_pct` of the
+    retainer's [`XpAwardedEvent`][osrlib.crawl.events.XpAwardedEvent]."""
+    owed_cp: int
+    """What the employer owes the retainer in unpaid fees and shares, in copper pieces. `0` when the retainer is
+    paid up."""
+    deserting: bool
+    """Whether the retainer has decided to leave the employer's service. A referee clears it with
+    [`SetRetainer`][osrlib.crawl.commands.SetRetainer]."""
 
 
 class MemberView(_Model):
@@ -809,6 +842,33 @@ class MemberView(_Model):
     [`ThiefSkillRow`][osrlib.core.classes.ThiefSkillRow], like `"open_locks"` and `"move_silently"`.
     `"hear_noise"` is a chance in 6, and every other skill is a percentage. Empty for a class that has no
     thief skills."""
+    kind: MemberKind = MemberKind.PLAYER_CHARACTER
+    """Which of the three kinds of member this is: a player character, a retainer a player character employs, or a
+    companion who travels with the party. It's [`Party.kind_of`][osrlib.crawl.party.Party.kind_of] for the member.
+    A `MemberView` that osrlib 2.33.0 or before built has no `kind`, and it validates as a player character, the
+    only kind those versions had."""
+    controller_id: str | None = None
+    """Who gives the member's orders: a player character's [`id`][osrlib.crawl.views.MemberView.id], or `None` for
+    the referee. A player character's controller is that character's id. A retainer's is their employer, and a
+    companion's is the player character the referee gave them to, until the referee takes the orders back. It's
+    [`Party.controller_of`][osrlib.crawl.party.Party.controller_of] for the member.
+
+    The session doesn't enforce it, because it can't tell who sent a command. A server compares it with the members
+    [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members] returns for a command, and
+    refuses a player's order to a member whose controller is `None`. A `MemberView` that osrlib 2.33.0 or before
+    built has no `controller_id`, and it validates with the member's id, because every member then was a player
+    character. So does any view of a player character that leaves the field out. A view of a retainer or a companion
+    that leaves it out validates as `None`, because neither gives their own orders."""
+    retainer: RetainerView | None = None
+    """The terms the member works on when `kind` is `retainer`, and `None` for a player character and a companion.
+    It has no loyalty score, which the players never see."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _controller_defaults_to_the_member(cls, data: Any) -> Any:
+        # A view from before the field existed is of a party of player characters, who give their own orders. A
+        # retainer or a companion never gives their own, so theirs stays `None`, the referee.
+        return _own_controller(data, "id")
 
 
 class MemberEffectView(_Model):
@@ -2808,7 +2868,17 @@ class PlayerView(_Model):
     `town_healing_funds_gp`, and it validates with `None`, which means the view doesn't state the funds, not that
     the party has none."""
     party: tuple[MemberView, ...]
-    """The party's character sheets, in marching order, the dead included."""
+    """The party's character sheets, in marching order, the dead included. Each sheet says which kind of member it
+    is in [`kind`][osrlib.crawl.views.MemberView.kind], who gives the member's orders in
+    [`controller_id`][osrlib.crawl.views.MemberView.controller_id], and a retainer's terms in
+    [`retainer`][osrlib.crawl.views.MemberView.retainer]."""
+    marching_order: tuple[str, ...] = ()
+    """Every party member's id, in marching order, the dead included. It's the order of
+    [`Party.members`][osrlib.crawl.party.Party.members], and the ids a
+    [`ReorderParty`][osrlib.crawl.commands.ReorderParty] takes. Read the order from here and not from `party`, so a
+    client keeps working when a later version lists a member the players can't see a sheet for somewhere other than
+    `party`. A `PlayerView` that osrlib 2.33.0 or before built has no `marching_order`, and it validates with an
+    empty tuple, which means the view doesn't state the order: read it from `party`."""
     party_columns: int | None = None
     """How many members the party chose to stand side by side at most, or `None` when it stands as many abreast as
     the space allows. It's [`Party.columns`][osrlib.crawl.party.Party.columns], which
@@ -3312,7 +3382,9 @@ class RefereeView(_Model):
     [`Character`][osrlib.core.character.Character] sheets in marching order, the dead included. Every
     number is here, the spell book and the true names of magic items among them, so render a player's
     sheet from [`PlayerView.party`][osrlib.crawl.views.PlayerView.party] instead, which masks what
-    the party has not identified."""
+    the party has not identified. The party's [`retainers`][osrlib.crawl.party.Party.retainers] and
+    [`companions`][osrlib.crawl.party.Party.companions] records are here whole, each retainer's loyalty score
+    included, which no player view contains."""
     adventure: Adventure
     """The whole adventure document, as an [`Adventure`][osrlib.crawl.adventure.Adventure]: the town, the
     dungeons with their complete geometry and keyed areas, the triggers, and the quests. It is the map
@@ -3693,6 +3765,7 @@ def build_player_view(session) -> PlayerView:
         town_healing_mode_names=_town_healing_mode_names(session),
         town_healing_funds_gp=_temple_funds_gp(session),
         party=members,
+        marching_order=tuple(member.id for member in session.party.members),
         party_columns=session.party.columns,
         party_columns_rejections=_party_columns_offers(session),
         # Outside an encounter the space's width would describe cells the party may not have seen.
@@ -4719,6 +4792,23 @@ def _member_view(session, member) -> MemberView:
         can_prepare_now=can_prepare_now,
         needs_sleep_to_prepare=needs_sleep_to_prepare,
         thief_skills=thief_skills,
+        kind=session.party.kind_of(member.id),
+        controller_id=session.party.controller_of(member.id),
+        retainer=_retainer_view(session.party.retainer_record(member.id)),
+    )
+
+
+def _retainer_view(record: RetainerRecord | None) -> RetainerView | None:
+    """A retainer's terms as the players see them: the record without the loyalty score and the controller."""
+    if record is None:
+        return None
+    return RetainerView(
+        employer_id=record.employer_id,
+        wage_cp_per_day=record.wage_cp_per_day,
+        treasure_share_pct=record.treasure_share_pct,
+        xp_share_pct=record.xp_share_pct,
+        owed_cp=record.owed_cp,
+        deserting=record.deserting,
     )
 
 
