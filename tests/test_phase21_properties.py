@@ -12,8 +12,8 @@ The contract, after every command:
 - `GameSession.execute` never raises.
 - A refused command costs nothing: the whole session state, the random number streams and the clock among it, is
   what it was before the command.
-- The player view and the players' copy of every event carry no loyalty score and no hiring or loyalty roll, and
-  while the referee runs Corwin, nothing of his sheet.
+- The player view and the players' copy of every event contain no loyalty score and no hiring or loyalty roll, and
+  while the referee runs Corwin, no part of his sheet.
 
 At the end of each sequence, a save loads back to the same state.
 """
@@ -89,10 +89,10 @@ CHARACTERS = [OSRIC, OSRIC, WREN, HILD, DAG]
 
 MEMBERS = [PELL, PELL, PELL, CORWIN_ID, CORWIN_ID, CORWIN_ID, *CHARACTERS, "character-0007", "character-0099"]
 """Members for the commands that act on a retainer or a companion, weighted toward Pell and Corwin, with the id a
-later hire or join gets, and nobody."""
+later hire or join gets, and an id that matches no member."""
 
 APPLICANTS = [f"applicant-{number:04d}" for number in range(1, 7)] + ["applicant-0099"]
-"""The applicants the game's searches find, and nobody."""
+"""The applicants the game's searches find, and an id that matches no applicant."""
 
 REFS = [CORWIN.id, CORWIN.id, "nobody"]
 """Corwin's author id, twice so a join or a leave is likely, and an id no character has."""

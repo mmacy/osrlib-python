@@ -4,7 +4,7 @@ One golden file, `phase21_retainers.json`, records one game played through `Game
 seed, with no listener registered, so the command log alone replays it:
 
 1. In town, Hild has coin to hire with. A day's `SeekRetainers` rolls the applicants on the `hiring` stream: the
-   two candidates the town names, Pell and Old Tam, and the applicants the town's dice find.
+   two candidates the town lists, Pell and Old Tam, and the applicants the town's dice find.
 2. Hild's offer to Old Tam, a third-level cleric, is refused at no cost because he is above her level. Her offer to
    Pell rolls on the Retainer Hiring Reactions table, again on the `hiring` stream, and Pell joins as her retainer.
 3. The party enters the crypt, and the referee's `JoinParty` brings in Corwin, a companion the adventure writes in
@@ -72,8 +72,8 @@ GOLDEN_PATH = Path(__file__).parent / "goldens" / "phase21_retainers.json"
 SEED = 8
 """The master seed: the first that reaches every beat. Pell accepts Hild's offer with a hiring roll of 13, which gives
 him a loyalty of 9. Hild dies in the battle, and Pell's check in peril rolls 7. Dag dies too, and the party wins. Pell's
-check after the adventure rolls 4. Under seeds 0 to 7, Pell refuses the offer, or nobody's employer falls and half
-the party doesn't, or Pell quits at the settlement.
+check after the adventure rolls 4. Under seeds 0 to 7, Pell refuses the offer, or neither Pell's employer nor half
+the party falls, or Pell quits at the settlement.
 """
 
 EMPLOYER = "Hild"
@@ -96,8 +96,8 @@ CORWIN = CharacterSpec(
     item_ids=("chainmail", "sword", "garlic"),
     appears_as="fighter",
 )
-"""The companion: an elf who poses as a fighter. The roster is lawful, and nobody else is an elf or carries garlic,
-so those values name his sheet."""
+"""The companion: an elf who poses as a fighter. The roster is lawful, and Corwin is the only elf and the only one
+with garlic, so those values identify his sheet."""
 
 ROSTER = (
     Member(

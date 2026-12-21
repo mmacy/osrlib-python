@@ -12,9 +12,9 @@ each step. These tests hold the golden to the plan's "Verification" list:
 - A command the script expected the session to refuse is refused again at the same point and costs no draw, no
   clock time, and no state.
 - Nothing the players get at any point of the game, the player view after each command or the players' copy of any
-  event, carries a loyalty score, a hiring or loyalty roll, or anything of Corwin's sheet while the referee runs him.
+  event, contains a loyalty score, a hiring or loyalty roll, or anything of Corwin's sheet while the referee runs him.
 
-The party document carries the `engine_version` stamp of the engine that wrote it, which changes with every release,
+The party document contains the `engine_version` stamp of the engine that wrote it, which changes with every release,
 so the comparison leaves the stamp out.
 
 Regenerate with `uv run python tests/generate_phase21_goldens.py` and explain why in the commit message.
@@ -73,7 +73,8 @@ EXPECTED_STREAMS = {
 HIDDEN_TEXT = ("chaotic", CORWIN.id, '"elf"', "Elf", "garlic", '"esp"')
 """The strings on Corwin's sheet and nowhere else the players look: his alignment (the roster is lawful), his author's
 id, his true class (quoted, because `"self"` targeting is all over the view), the garlic in his pack, and *ESP*, the
-second-level spell the seed's `npc_party` draws put in his spell book, which nobody else in the party can cast."""
+second-level spell the seed's `npc_party` draws put in his spell book, which the other casters in the party can't
+cast."""
 
 ROLL_KEYS = frozenset({"roll", "rolls", "total", "modifier", "loyalty", "previous_loyalty", "loyalty_modifier"})
 """The keys of a hiring roll or a loyalty check. A players' copy of a retainer's or a hiring event has none of them."""
