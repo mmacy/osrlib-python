@@ -105,7 +105,7 @@ from typing import Annotated, Any, Literal, TypedDict, cast
 
 from pydantic import ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from osrlib.core._arguments import _require_int, _require_optional_int, _require_str
+from osrlib.core._arguments import _require_collaborators, _require_int, _require_optional_int, _require_str
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core._params import (
     _dice_param,
@@ -1705,6 +1705,8 @@ class EffectsLedger(_Model):
             ValueError: If `target_ref` isn't a string, `caster_level` is neither `None` nor an integer,
                 or the definition has `duration_dice` and you passed no `stream`. The call raises before it draws,
                 allocates an effect id, or changes anything.
+                Also if `clock` isn't a `GameClock`, `allocator` isn't an `IdAllocator`, `registry` is neither
+                `None` nor a mapping, or `stream` is neither `None` nor an `RngStream`.
 
         Examples:
             A *sleep* takes hold on a goblin, and a skeleton, which is immune to sleep, gets `None`:
@@ -1737,6 +1739,9 @@ class EffectsLedger(_Model):
             # (None, [])
             ```
         """
+        _require_collaborators(
+            optional=("registry", "stream"), clock=clock, allocator=allocator, registry=registry, stream=stream
+        )
         _require_str("target_ref", target_ref)
         _require_optional_int("caster_level", caster_level)
         if definition.duration_dice is not None and stream is None:
@@ -1897,6 +1902,8 @@ class EffectsLedger(_Model):
             ValueError: If `n` isn't an integer or is negative, or if you passed no `allocator` and an effect with the
                 `"weakness_strength_set"` expiry is due to end within the span. The call raises before it moves
                 the clock, makes a draw, or changes an effect or a creature.
+                Also if `clock` isn't a `GameClock`, `registry` isn't a mapping, `stream` isn't an `RngStream`, or
+                `allocator` is neither `None` nor an `IdAllocator`.
 
         Examples:
             A troll that took ten points of damage regenerates three of them a round:
@@ -1931,6 +1938,9 @@ class EffectsLedger(_Model):
             assert troll.current_hp == troll.max_hp - 4  # six of the ten points back
             ```
         """
+        _require_collaborators(
+            optional=("allocator",), clock=clock, registry=registry, stream=stream, allocator=allocator
+        )
         _require_int("n", n)
         if n < 0:
             raise ValueError(f"cannot advance the clock backwards, got n={n}")

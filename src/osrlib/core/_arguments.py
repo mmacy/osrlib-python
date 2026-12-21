@@ -9,8 +9,9 @@ raises `ValueError` with a message that names the argument.
 A boolean isn't an integer here, although Python counts `True` as 1, because no caller means `True` as a number.
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from enum import Enum
+from functools import cache
 
 
 def _require_int(name: str, value: object, low: int | None = None, high: int | None = None) -> None:
@@ -96,14 +97,56 @@ def _require_dice(name: str, value: object) -> None:
 
 
 def _require_sequence(name: str, value: object, item: type | tuple[type, ...]) -> None:
-    """Raise `ValueError` unless `value` is a list or tuple whose every entry is an instance of `item`.
+    """Raise `ValueError` unless `value` is a sequence, not a string, whose every entry is an instance of `item`.
 
     A string is a sequence of strings to Python, but a caller who passes one meant a single entry, not its letters,
     so a string is refused.
     """
     if isinstance(value, str | bytes) or not isinstance(value, Sequence):
-        raise ValueError(f"{name} must be a list or a tuple, got {value!r}")
+        raise ValueError(f"{name} must be a sequence, such as a list or a tuple, and not a string, got {value!r}")
     allowed = item if isinstance(item, tuple) else (item,)
     for entry in value:
         if not isinstance(entry, item) or (isinstance(entry, bool) and bool not in allowed):
             raise ValueError(f"{name} has an entry of the wrong type: {entry!r}")
+
+
+def _require_collaborators(optional: Collection[str] = (), **values: object) -> None:
+    """Raise `ValueError` unless each collaborator argument is of the kind its name says, before the caller draws.
+
+    A collaborator is an object a kernel function works through rather than a value it reads: a stream, the id
+    allocator, the effects ledger, the clock, the creature registry, the ruleset, or the spell catalog. A name that
+    ends in `stream` needs a `randbelow` method, so a test's scripted stream passes, and `allocator` needs an
+    `allocate` method. The others need their class, and `registry` needs a mapping. A name in `optional` may be
+    `None`.
+
+    Raises:
+        ValueError: If a value isn't of its kind. The message names the argument.
+    """
+    for name, value in values.items():
+        if value is None and name in optional:
+            continue
+        if name == "stream" or name.endswith("_stream"):
+            ok, kind = callable(getattr(value, "randbelow", None)), "an RngStream"
+        elif name == "allocator":
+            ok, kind = callable(getattr(value, "allocate", None)), "an IdAllocator"
+        elif name == "registry":
+            ok, kind = isinstance(value, Mapping), "a mapping of entity ids to creatures"
+        else:
+            expected = _collaborator_classes()[name]
+            ok, kind = isinstance(value, expected), f"a {expected.__name__}"
+        if not ok:
+            raise ValueError(f"{name} must be {kind}, got {value!r}")
+
+
+@cache
+def _collaborator_classes() -> dict[str, type]:
+    """The classes of the collaborators that `_require_collaborators` checks by class, imported when first needed.
+
+    The modules that define them import this one, so importing them at module scope would create a cycle.
+    """
+    from osrlib.core.clock import GameClock
+    from osrlib.core.effects import EffectsLedger
+    from osrlib.core.ruleset import Ruleset
+    from osrlib.core.spells import SpellCatalog
+
+    return {"clock": GameClock, "ledger": EffectsLedger, "ruleset": Ruleset, "spell_catalog": SpellCatalog}

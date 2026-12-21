@@ -97,6 +97,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 from pydantic import ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 import osrlib.core
+from osrlib.core._arguments import _require_collaborators
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core._params import _whole_number_param
 from osrlib.core._presentations import _armour_class_disagreement
@@ -2990,6 +2991,7 @@ def sword_control_check(
 
     Raises:
         ValueError: If the sword isn't sentient.
+            Also if `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -3017,6 +3019,7 @@ def sword_control_check(
         # 25 23 True
         ```
     """
+    _require_collaborators(stream=stream)
     from osrlib.core.abilities import AbilityScore
 
     if sword.sentience is None:

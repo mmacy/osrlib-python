@@ -912,3 +912,448 @@ def test_a_drawing_kernel_function_refuses_an_argument_of_the_wrong_type_before_
     with pytest.raises(ValueError):
         call(streams)
     assert {key: streams.get(key).export_state() for key in stream_keys} == before, "the refused call drew"
+
+
+# ------------------------------------------------- collaborator arguments of the wrong type (#873)
+#
+# A stream, allocator, ledger, clock, registry, ruleset, or spell catalog of the wrong kind is refused with `ValueError`
+# before the first draw, in every drawing function that takes one, instead of failing partway through.
+
+
+def calls():
+    """Each drawing kernel function with valid arguments: `name -> build(streams) -> (function, kwargs)`."""
+    from osrlib.core.character import choose_class, roll_ability_scores, roll_starting_gold
+    from osrlib.core.classes import level_up
+    from osrlib.core.combat import (
+        attack_roll,
+        damage_roll,
+        destroy_equipment,
+        natural_healing,
+        resolve_energy_drain,
+    )
+    from osrlib.core.dice import roll
+    from osrlib.core.items import MagicItemInstance, SwordSentience, sword_control_check
+    from osrlib.core.npc import generate_npc_adventurer, roll_npc_class_and_level
+    from osrlib.core.retainers import check_loyalty, roll_hiring_reaction
+    from osrlib.core.spells import MemorizedSpell, cast_from_scroll, cast_spell, caster_profile, turn_undead
+    from osrlib.core.tables import roll_encounter_row
+    from osrlib.core.treasure import generate_treasure
+    from osrlib.data import load_spells, load_treasure_tables
+
+    def goblin_attack():
+        goblin = monster("goblin")
+        return goblin, monster("goblin", "monster-0002"), goblin.template.attacks[0].attacks[0]
+
+    def scene():
+        return {"ledger": EffectsLedger(), "clock": GameClock(), "allocator": IdAllocator(), "registry": {}}
+
+    def missile_cast(s, *, scroll):
+        caster = mage()
+        caster.memorized_spells = (MemorizedSpell(spell_id="magic_missile"),)
+        goblin = monster("goblin")
+        kwargs = {
+            "targets": [goblin],
+            **scene(),
+            "registry": {caster.id: caster, goblin.id: goblin},
+            "ruleset": Ruleset(),
+            "stream": s.get("magic"),
+            "effects_stream": s.get("effects"),
+            "mode": "missiles",
+            "spell": load_spells().get("magic_missile"),
+        }
+        if scroll:
+            return cast_from_scroll, {"reader": caster, **kwargs}
+        return cast_spell, {"caster": caster, "profile": caster_profile(load_classes().get("magic_user")), **kwargs}
+
+    def porter():
+        from osrlib.core.character import Character
+
+        return Character(
+            name="Odo",
+            class_id="normal_human",
+            race="human",
+            level=0,
+            xp=1500,
+            scores=dict.fromkeys(AbilityScore, 13),
+            alignment=Alignment.LAWFUL,
+            max_hp=3,
+            current_hp=2,
+        )
+
+    def sword():
+        sentience = SwordSentience(intelligence=12, ego=12, communication="speech", reading=True, alignment="chaotic")
+        return MagicItemInstance(
+            instance_id="magic-item-0001", template_id="sword_plus_1", base_item_id="sword", sentience=sentience
+        )
+
+    def fighter_at(xp):
+        character = hero()
+        character.xp = xp
+        return character
+
+    sleep = EffectDefinition(kind="sleep", duration_unit=TimeUnit.TURN, duration_dice="1d4")
+    return {
+        "ability_check": lambda s: (ability_check, {"score": 12, "stream": s.get("x")}),
+        "open_doors_check": lambda s: (open_doors_check, {"chance": 2, "stream": s.get("x")}),
+        "choose_class": lambda s: (
+            choose_class,
+            {
+                "character": porter(),
+                "definition": load_classes().get("fighter"),
+                "ruleset": Ruleset(),
+                "stream": s.get("x"),
+            },
+        ),
+        "create_character": lambda s: (
+            create_character,
+            {
+                "name": "Rurik",
+                "class_id": "fighter",
+                "alignment": Alignment.LAWFUL,
+                "ruleset": Ruleset(),
+                "stream": s.get("x"),
+            },
+        ),
+        "roll_ability_scores": lambda s: (roll_ability_scores, {"stream": s.get("x")}),
+        "roll_hit_points": lambda s: (
+            roll_hit_points,
+            {
+                "definition": load_classes().get("fighter"),
+                "con_modifier": 0,
+                "ruleset": Ruleset(),
+                "stream": s.get("x"),
+            },
+        ),
+        "roll_starting_gold": lambda s: (roll_starting_gold, {"stream": s.get("x")}),
+        "apply_xp": lambda s: (
+            apply_xp,
+            {"character": hero(), "definition": load_classes().get("fighter"), "award": 5000, "stream": s.get("x")},
+        ),
+        "detection_check": lambda s: (detection_check, {"chance_in_six": 2, "stream": s.get("x")}),
+        "drain_levels": lambda s: (
+            drain_levels,
+            {
+                "character": fighter_at(4000),
+                "definition": load_classes().get("fighter"),
+                "xp_policy": "halfway",
+                "stream": s.get("x"),
+            },
+        ),
+        "level_up": lambda s: (
+            level_up,
+            {"character": fighter_at(2000), "definition": load_classes().get("fighter"), "stream": s.get("x")},
+        ),
+        "thief_skill_check": lambda s: (
+            thief_skill_check,
+            {
+                "character": hero("thief"),
+                "definition": load_classes().get("thief"),
+                "skill": "climb_sheer_surfaces",
+                "stream": s.get("x"),
+            },
+        ),
+        "MoraleTracker.check": lambda s: (
+            MoraleTracker().check,
+            {"subject": "goblins", "score": 7, "stream": s.get("x")},
+        ),
+        "attack_roll": lambda s: (
+            attack_roll,
+            dict(
+                zip(("attacker", "defender", "attack"), goblin_attack(), strict=True),
+                context=AttackContext(),
+                ruleset=Ruleset(),
+                stream=s.get("x"),
+            ),
+        ),
+        "check_morale": lambda s: (check_morale, {"subject": "goblins", "score": 7, "stream": s.get("x")}),
+        "damage_roll": lambda s: (
+            damage_roll,
+            dict(
+                zip(("attacker", "attack"), goblin_attack()[::2], strict=True),
+                context=AttackContext(),
+                ruleset=Ruleset(),
+                stream=s.get("x"),
+            ),
+        ),
+        "deal_damage": lambda s: (
+            deal_damage,
+            {
+                "target": monster("goblin"),
+                "amount": 1,
+                "source": DamageSource(),
+                "clock": GameClock(),
+                "ruleset": Ruleset(),
+                "stream": s.get("x"),
+            },
+        ),
+        "destroy_equipment": lambda s: (
+            destroy_equipment,
+            {"target": monster("goblin"), "ruleset": Ruleset(), "stream": s.get("x")},
+        ),
+        "drain_monster_hd": lambda s: (drain_monster_hd, {"monster": monster("ogre"), "stream": s.get("x")}),
+        "falling_damage": lambda s: (falling_damage, {"feet": 30, "stream": s.get("x")}),
+        "natural_healing": lambda s: (
+            natural_healing,
+            {"target": monster("goblin"), "stream": s.get("x"), "ledger": EffectsLedger()},
+        ),
+        "resolve_attack": lambda s: (
+            resolve_attack,
+            dict(
+                zip(("attacker", "defender", "attack"), goblin_attack(), strict=True),
+                context=AttackContext(),
+                ruleset=Ruleset(),
+                stream=s.get("x"),
+                clock=GameClock(),
+            ),
+        ),
+        "resolve_breath": lambda s: (
+            resolve_breath,
+            {
+                "monster": monster("red_dragon"),
+                "targets": [monster("goblin", "monster-0002")],
+                "ruleset": Ruleset(),
+                "stream": s.get("x"),
+                "clock": GameClock(),
+            },
+        ),
+        "resolve_energy_drain": lambda s: (
+            resolve_energy_drain,
+            {
+                "attacker": monster("wight"),
+                "target": monster("ogre", "monster-0002"),
+                "stream": s.get("x"),
+                "spell_catalog": load_spells(),
+            },
+        ),
+        "resolve_gaze": lambda s: (
+            resolve_gaze,
+            {
+                "gazer": monster("medusa"),
+                "engaged": [monster("goblin", "monster-0002")],
+                "stream": s.get("x"),
+                **scene(),
+            },
+        ),
+        "resolve_splash_attack": lambda s: (
+            resolve_splash_attack,
+            {
+                "attacker": monster("goblin"),
+                "defender": monster("ogre", "monster-0002"),
+                "attack": load_equipment().get("oil_flask"),
+                "context": AttackContext(),
+                "ruleset": Ruleset(),
+                "stream": s.get("x"),
+                **scene(),
+            },
+        ),
+        "roll_initiative": lambda s: (
+            roll_initiative,
+            {"participants": [Participant(key="a", side="party")], "ruleset": Ruleset(), "stream": s.get("x")},
+        ),
+        "roll_reaction": lambda s: (roll_reaction, {"stream": s.get("x")}),
+        "saving_throw": lambda s: (
+            saving_throw,
+            {"target": monster("goblin"), "category": SaveCategory.SPELLS, "stream": s.get("x")},
+        ),
+        "select_targets": lambda s: (
+            select_targets,
+            {
+                "mode": TargetingMode.UP_TO_N,
+                "candidates": [monster("goblin")],
+                "stream": s.get("x"),
+                "count_dice": "1d2",
+            },
+        ),
+        "roll": lambda s: (roll, {"expression": "1d6", "stream": s.get("x")}),
+        "EffectsLedger.attach": lambda s: (
+            EffectsLedger().attach,
+            {
+                "definition": sleep,
+                "target_ref": "monster-0001",
+                "clock": GameClock(),
+                "allocator": IdAllocator(),
+                "registry": {},
+                "stream": s.get("x"),
+            },
+        ),
+        "EffectsLedger.advance": lambda s: (
+            EffectsLedger().advance,
+            {
+                "clock": GameClock(),
+                "n": 1,
+                "unit": TimeUnit.ROUND,
+                "registry": {},
+                "stream": s.get("x"),
+                "allocator": IdAllocator(),
+            },
+        ),
+        "sword_control_check": lambda s: (
+            sword_control_check,
+            {"character": hero(), "sword": sword(), "stream": s.get("x")},
+        ),
+        "spawn_monster": lambda s: (
+            spawn_monster,
+            {"template": load_monsters().get("goblin"), "id": "m-1", "stream": s.get("x")},
+        ),
+        "generate_npc_adventurer": lambda s: (
+            generate_npc_adventurer,
+            {"class_id": "fighter", "level": 2, "stream": s.get("x")},
+        ),
+        "generate_npc_party": lambda s: (
+            generate_npc_party,
+            {
+                "kind": "basic",
+                "count": 2,
+                "npc_stream": s.get("x"),
+                "treasure_stream": s.get("y"),
+                "allocator": IdAllocator(),
+            },
+        ),
+        "roll_npc_class_and_level": lambda s: (roll_npc_class_and_level, {"kind": "basic", "stream": s.get("x")}),
+        "check_loyalty": lambda s: (check_loyalty, {"retainer_id": "r", "loyalty": 7, "stream": s.get("x")}),
+        "roll_hiring_reaction": lambda s: (
+            roll_hiring_reaction,
+            {"character_id": "c", "applicant_id": "a", "stream": s.get("x")},
+        ),
+        "cast_from_scroll": lambda s: missile_cast(s, scroll=True),
+        "cast_spell": lambda s: missile_cast(s, scroll=False),
+        "turn_undead": lambda s: (
+            turn_undead,
+            {
+                "cleric": hero("cleric"),
+                "definition": load_classes().get("cleric"),
+                "candidates": [monster("skeleton")],
+                "stream": s.get("x"),
+                **scene(),
+            },
+        ),
+        "roll_encounter_row": lambda s: (
+            roll_encounter_row,
+            {"table": load_encounter_tables().for_level(1), "stream": s.get("x")},
+        ),
+        "select_encounter_individuals": lambda s: (
+            select_encounter_individuals,
+            {"entry": load_encounter_tables().for_level(1).rows[0].entry, "count": 2, "stream": s.get("x")},
+        ),
+        "generate_magic_item": lambda s: (
+            generate_magic_item,
+            {"category": None, "tier": "basic", "stream": s.get("x"), "allocator": IdAllocator()},
+        ),
+        "generate_treasure": lambda s: (
+            generate_treasure,
+            {"treasure_type": "A", "tier": "basic", "stream": s.get("x"), "allocator": IdAllocator()},
+        ),
+        "generate_treasure_entries": lambda s: (
+            generate_treasure_entries,
+            {
+                "entries": load_treasure_tables().treasure_types[0].entries,
+                "tier": "basic",
+                "stream": s.get("x"),
+                "allocator": IdAllocator(),
+            },
+        ),
+        "generate_unguarded_treasure": lambda s: (
+            generate_unguarded_treasure,
+            {"dungeon_level": 1, "tier": "basic", "stream": s.get("x"), "allocator": IdAllocator()},
+        ),
+        "instantiate_magic_item": lambda s: (
+            instantiate_magic_item,
+            {"item_id": "sword_plus_1", "tier": "basic", "stream": s.get("x"), "allocator": IdAllocator()},
+        ),
+        "roll_room_contents": lambda s: (roll_room_contents, {"stream": s.get("x")}),
+    }
+
+
+CALLS = calls()
+COLLABORATORS = (
+    "stream",
+    "npc_stream",
+    "treasure_stream",
+    "effects_stream",
+    "allocator",
+    "ledger",
+    "clock",
+    "registry",
+    "ruleset",
+    "spell_catalog",
+)
+WRONG_COLLABORATOR = {
+    "allocator": "monster",
+    "ledger": {},
+    "clock": 0,
+    "registry": [],
+    "ruleset": "basic",
+    "spell_catalog": [],
+}
+
+
+def default_of(function, argument):
+    """The argument's default, or `"required"` when it has none."""
+    import inspect
+
+    parameter = inspect.signature(function).parameters[argument]
+    return parameter.default if parameter.default is not inspect.Parameter.empty else "required"
+
+
+def collaborator_cases():
+    cases = []
+    for name, build in CALLS.items():
+        function, kwargs = build(RngStreams(master_seed=11))
+        for argument in kwargs:
+            if argument in COLLABORATORS:
+                wrong = WRONG_COLLABORATOR.get(argument, "combat")
+                for bad in (wrong,) if default_of(function, argument) is None else (None, wrong):
+                    cases.append(pytest.param(name, argument, bad, id=f"{name} {argument}={bad!r}"))
+    return cases
+
+
+def test_the_collaborator_cases_cover_every_drawing_kernel_function():
+    import importlib
+    import inspect
+
+    drawing = set()
+    for module in ("abilities", "character", "classes", "combat", "dice", "effects", "items", "monsters", "npc"):
+        drawing |= _drawing_members(importlib.import_module(f"osrlib.core.{module}"), inspect)
+    for module in ("retainers", "spells", "tables", "treasure"):
+        drawing |= _drawing_members(importlib.import_module(f"osrlib.core.{module}"), inspect)
+    assert drawing == set(CALLS)
+
+
+def _drawing_members(module, inspect):
+    """The public functions and methods of `module` that take a stream they draw from."""
+    found = set()
+    for name in module.__all__:
+        member = getattr(module, name)
+        candidates = []
+        if inspect.isfunction(member) and member.__module__ == module.__name__:
+            candidates.append((name, member))
+        elif inspect.isclass(member) and member.__module__ == module.__name__:
+            candidates += [
+                (f"{name}.{attribute}", value)
+                for attribute, value in vars(member).items()
+                if not attribute.startswith("_") and inspect.isfunction(value)
+            ]
+        for qualified, function in candidates:
+            if {"stream", "npc_stream"} & set(inspect.signature(function).parameters):
+                found.add(qualified)
+    return found
+
+
+@pytest.mark.parametrize("name", list(CALLS))
+def test_the_collaborator_cases_are_valid_calls(name):
+    function, kwargs = CALLS[name](RngStreams(master_seed=11))
+    function(**kwargs)
+
+
+@pytest.mark.parametrize(("name", "argument", "bad"), collaborator_cases())
+def test_a_drawing_kernel_function_refuses_a_collaborator_of_the_wrong_kind_before_it_draws(name, argument, bad):
+    streams = RngStreams(master_seed=11)
+    function, kwargs = CALLS[name](streams)
+    allocator = kwargs.get("allocator")
+    before = streams.export_states()
+    kwargs[argument] = bad
+    with pytest.raises(ValueError, match=argument):
+        function(**kwargs)
+    assert streams.export_states() == before, "the refused call drew"
+    if isinstance(allocator, IdAllocator):
+        assert allocator.allocate("monster") == IdAllocator().allocate("monster"), "the refused call used up an id"

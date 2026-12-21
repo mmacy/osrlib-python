@@ -97,7 +97,7 @@ from typing import Final, Literal
 
 from pydantic import ConfigDict, Field, computed_field, field_validator, model_validator
 
-from osrlib.core._arguments import _require_enum, _require_int, _require_sequence
+from osrlib.core._arguments import _require_collaborators, _require_enum, _require_int, _require_sequence
 from osrlib.core.abilities import (
     AbilityAdjustment,
     AbilityScore,
@@ -1207,6 +1207,7 @@ def roll_ability_scores(stream: RngStream, *, method: Literal["3d6", "4d6_drop_l
     Raises:
         ValueError: If `method` is neither `"3d6"` nor `"4d6_drop_lowest"`. The function checks it
             before the first draw, so the stream doesn't advance.
+            Also if `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -1219,6 +1220,7 @@ def roll_ability_scores(stream: RngStream, *, method: Literal["3d6", "4d6_drop_l
         # {'str': 14, 'int': 6, 'wis': 9, 'dex': 10, 'con': 11, 'cha': 11}
         ```
     """
+    _require_collaborators(stream=stream)
     if method not in ("3d6", "4d6_drop_lowest"):
         raise ValueError(f"unknown ability score method {method!r}: use '3d6' or '4d6_drop_lowest'")
     scores: dict[AbilityScore, int] = {}
@@ -1387,6 +1389,7 @@ def roll_hit_points(
 
     Raises:
         ValueError: If `con_modifier` isn't an integer. The stream doesn't advance.
+            Also if `ruleset` isn't a `Ruleset` or `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -1406,6 +1409,7 @@ def roll_hit_points(
         # rolls=(2, 8) hit_points=8 maximized=False
         ```
     """
+    _require_collaborators(ruleset=ruleset, stream=stream)
     _require_int("con_modifier", con_modifier)
     die = definition.row(definition.min_level).hit_dice.die
     rolls = [stream.randbelow(die) + 1]
@@ -1661,6 +1665,9 @@ def roll_starting_gold(stream: RngStream) -> RollResult:
     Returns:
         The roll. Its `total` is the starting money in gold pieces, from 30 to 180.
 
+    Raises:
+        ValueError: If `stream` isn't an `RngStream`. The call draws nothing.
+
     Examples:
         ```python
         from osrlib.core.character import CHARACTER_CREATION_STREAM, roll_starting_gold
@@ -1672,6 +1679,7 @@ def roll_starting_gold(stream: RngStream) -> RollResult:
         # (3, 1, 3) 70
         ```
     """
+    _require_collaborators(stream=stream)
     return roll("3d6×10", stream)
 
 
@@ -1776,7 +1784,7 @@ def create_character(
         ValueError: On the first illegal choice. Illegal choices are a name that isn't a string
             or is empty, an alignment that isn't an `Alignment` or the value of one, a
             `starting_spell_ids`, `extra_languages`, `purchases`, or `equip_ids` that isn't a
-            list or tuple of the entries described under Args, an unknown
+            sequence of the entries described under Args, an unknown
             class, spell, language, or item id, a `custom_class` whose id isn't `class_id` or is
             the id of a built-in class, scores that miss the class's requirements, an
             adjustment the rules forbid, and a spell book of the wrong size. So are more
@@ -1785,6 +1793,8 @@ def create_character(
             class can't equip. The message includes the choice that failed. A choice that doesn't
             depend on a rolled score raises before the first draw, so the stream doesn't advance.
             To find out every choice that fails and why, call the step-by-step functions instead.
+            Also if `ruleset` isn't a `Ruleset`, `stream` isn't an `RngStream`, or
+            `spell_catalog` is neither `None` nor a `SpellCatalog`.
 
     Examples:
         ```python
@@ -1818,6 +1828,7 @@ def create_character(
         # 90
         ```
     """
+    _require_collaborators(optional=("spell_catalog",), ruleset=ruleset, stream=stream, spell_catalog=spell_catalog)
     if not isinstance(name, str):
         raise ValueError(f"a character's name must be a string, got {name!r}")
     if not name:
@@ -1888,7 +1899,7 @@ def create_character(
 
 
 def _require_purchases(purchases: Sequence[tuple[str, int]]) -> None:
-    """Raise `ValueError` unless `purchases` is a list or tuple of `(item_id, lots)` pairs, a string and an integer."""
+    """Raise `ValueError` unless `purchases` is a sequence of `(item_id, lots)` pairs, a string and an integer."""
     _require_sequence("purchases", purchases, (tuple, list))
     for entry in purchases:
         item_id, lots = entry if len(entry) == 2 else (None, None)
@@ -2146,6 +2157,8 @@ def choose_class(
             `definition` has the id of a built-in class and isn't that class, or `spell_ids` isn't a list or
             tuple of strings. The message includes the rejection codes. Nothing changes and the stream doesn't
             advance.
+            Also if `ruleset` isn't a `Ruleset`, `stream` isn't an `RngStream`, or `spell_catalog` is neither
+            `None` nor a `SpellCatalog`.
 
     Examples:
         ```python
@@ -2175,6 +2188,7 @@ def choose_class(
         # fighter 1 1500 5 4 19
         ```
     """
+    _require_collaborators(optional=("spell_catalog",), ruleset=ruleset, stream=stream, spell_catalog=spell_catalog)
     _require_sequence("spell_ids", spell_ids, str)
     rejections = validate_chosen_class(character, definition)
     if rejections:

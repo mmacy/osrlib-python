@@ -80,7 +80,7 @@ assert check.roll == 7 and check.passed
 
 from pydantic import ConfigDict, model_validator
 
-from osrlib.core._arguments import _require_id, _require_int
+from osrlib.core._arguments import _require_collaborators, _require_id, _require_int
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core.abilities import MAX_SCORE, MIN_SCORE
 from osrlib.core.events import Event, HiringReactionRolledEvent, LoyaltyCheckedEvent
@@ -428,6 +428,7 @@ def roll_hiring_reaction(
     Raises:
         ValueError: If an id isn't a string or is empty, or a modifier isn't an integer or is
             outside its range. The stream doesn't advance.
+            Also if `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -449,6 +450,7 @@ def roll_hiring_reaction(
         assert generous.loyalty_modifier == 1  # 12 or more
         ```
     """
+    _require_collaborators(stream=stream)
     from osrlib.data import load_retainer_tables
 
     _require_id("character_id", character_id)
@@ -601,6 +603,7 @@ def check_loyalty(
         ValueError: If `retainer_id` isn't a string or is empty, `loyalty` isn't an integer from 2
             to 12, `modifier` isn't an integer, or `cause` is neither `None` nor a string that isn't
             empty. The stream doesn't advance.
+            Also if `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -616,6 +619,7 @@ def check_loyalty(
         assert shaken.roll == 7 and not shaken.passed  # 7 is over 7 - 2
         ```
     """
+    _require_collaborators(stream=stream)
     _require_id("retainer_id", retainer_id)
     _require_int("loyalty", loyalty, MIN_LOYALTY, MAX_LOYALTY)
     _require_int("modifier", modifier)

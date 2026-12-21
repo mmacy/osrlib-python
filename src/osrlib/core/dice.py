@@ -45,6 +45,7 @@ import re
 
 from pydantic import ConfigDict, Field, field_validator
 
+from osrlib.core._arguments import _require_collaborators
 from osrlib.core.frozen import _Model
 from osrlib.core.rng import RngStream
 from osrlib.errors import ContentValidationError
@@ -286,6 +287,7 @@ def roll(expression: str | DiceExpression, stream: RngStream) -> RollResult:
     Raises:
         ContentValidationError: If a string expression doesn't match the grammar.
         TypeError: If `expression` is neither a string nor a `DiceExpression`.
+        ValueError: If `stream` isn't an `RngStream`. The call draws nothing.
 
     Examples:
         ```python
@@ -308,6 +310,7 @@ def roll(expression: str | DiceExpression, stream: RngStream) -> RollResult:
         assert again.rolls == scores.rolls
         ```
     """
+    _require_collaborators(stream=stream)
     if isinstance(expression, str):
         expression = parse(expression)
     elif not isinstance(expression, DiceExpression):

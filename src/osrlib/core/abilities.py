@@ -71,7 +71,7 @@ assert (check.roll, check.success) == (18, False)
 
 from pydantic import ConfigDict, Field, model_validator
 
-from osrlib.core._arguments import _require_int
+from osrlib.core._arguments import _require_collaborators, _require_int
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core.frozen import _Model
 from osrlib.core.rng import RngStream
@@ -851,6 +851,7 @@ def ability_check(score: int, stream: RngStream, modifier: int = 0) -> AbilityCh
     Raises:
         ValueError: If `score` or `modifier` isn't an integer, or `score` is outside 3 to 18.
             The stream doesn't advance.
+            Also if `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -868,6 +869,7 @@ def ability_check(score: int, stream: RngStream, modifier: int = 0) -> AbilityCh
         assert (harder.roll, harder.success) == (5, True)
         ```
     """
+    _require_collaborators(stream=stream)
     _require_int("score", score)
     _require_int("modifier", modifier)
     if not MIN_SCORE <= score <= MAX_SCORE:
@@ -906,6 +908,7 @@ def open_doors_check(chance: int, stream: RngStream) -> OpenDoorsResult:
     Raises:
         ValueError: If `chance` isn't an integer or is outside 0 to 6. The stream doesn't
             advance.
+            Also if `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -920,6 +923,7 @@ def open_doors_check(chance: int, stream: RngStream) -> OpenDoorsResult:
         assert (result.roll, result.success) == (5, False)
         ```
     """
+    _require_collaborators(stream=stream)
     _require_int("chance", chance)
     if not 0 <= chance <= 6:
         raise ValueError(f"open-doors chance must be in 0-6, got {chance}")

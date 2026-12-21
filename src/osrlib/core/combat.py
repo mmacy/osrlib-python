@@ -136,6 +136,7 @@ from pydantic import ConfigDict, field_validator
 
 from osrlib.core._arguments import (
     _require_bool,
+    _require_collaborators,
     _require_dice,
     _require_enum,
     _require_int,
@@ -1640,6 +1641,7 @@ def attack_roll(
             a combatant, or if the attack can't fire the context's `ammunition`, for a reason
             [`validate_attack`][osrlib.core.combat.validate_attack] gives. The function makes
             no random roll first.
+            Also if `ruleset` isn't a `Ruleset` or `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -1669,6 +1671,7 @@ def attack_roll(
         assert rolled.natural is None  # no natural 1 or 20 overrode the arithmetic
         ```
     """
+    _require_collaborators(ruleset=ruleset, stream=stream)
     _check_ammunition(attacker, attack, context)
     attacker_id, defender_id = _entity_id(attacker), _entity_id(defender)
     name = _attack_name(attack)
@@ -1966,6 +1969,7 @@ def damage_roll(
             a lantern, or a magic item with no base weapon, like Armour +1. Also if the
             context's `fixed_damage_option` isn't an index into a monster attack's
             `fixed_damage_options`, counting from 0. The function raises before it draws.
+            Also if `ruleset` isn't a `Ruleset` or `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -1990,6 +1994,7 @@ def damage_roll(
         assert rolled.total == 5  # a goblin adds no strength modifier
         ```
     """
+    _require_collaborators(ruleset=ruleset, stream=stream)
     _check_damage_stats(attack, context)
     _check_ammunition(attacker, attack, context)
     rolls: tuple[int, ...] = ()
@@ -2177,10 +2182,12 @@ def deal_damage(
 
     Raises:
         ValueError: If `amount` isn't an integer or is negative, `attacker_id` is neither
-            `None` nor a string, `rolls` isn't a list or tuple of integers, or
+            `None` nor a string, `rolls` isn't a sequence of integers, or
             `halved_by_save` isn't `True` or `False`. Also if a destructive source kills a
             target that carries a magic item, the ruleset's `magic_item_death_save` is on,
             and you passed no `stream`. The target doesn't change.
+            Also if `clock` is neither `None` nor a `GameClock`, `ruleset` is neither
+            `None` nor a `Ruleset`, or `stream` is neither `None` nor an `RngStream`.
 
     Examples:
         ```python
@@ -2202,6 +2209,7 @@ def deal_damage(
         assert goblin.current_hp == 0  # hit points floor at 0, they never go negative
         ```
     """
+    _require_collaborators(optional=("clock", "ruleset", "stream"), clock=clock, ruleset=ruleset, stream=stream)
     _require_int("amount", amount)
     if amount < 0:
         raise ValueError(f"damage can't be negative, got {amount}")
@@ -2378,6 +2386,8 @@ def destroy_equipment(
     Raises:
         ValueError: If the saves are on, the victim carries a magic item, and you passed no
             `stream`. The function changes nothing first.
+            Also if `ruleset` is neither `None` nor a `Ruleset` or `stream` is neither
+            `None` nor an `RngStream`.
 
     Examples:
         ```python
@@ -2407,6 +2417,7 @@ def destroy_equipment(
         assert [item.instance_id for item in hild.inventory.items] == ["item-1"]
         ```
     """
+    _require_collaborators(optional=("ruleset", "stream"), ruleset=ruleset, stream=stream)
     inventory = getattr(target, "inventory", None)
     if inventory is None:
         return []
@@ -2548,6 +2559,8 @@ def resolve_attack(
             `ammunition`, for a reason [`validate_attack`][osrlib.core.combat.validate_attack]
             gives. The function raises before the attack roll, so the stream doesn't advance and
             the defender doesn't change.
+            Also if `ruleset` isn't a `Ruleset`, `stream` isn't an `RngStream`, or `clock` is
+            neither `None` nor a `GameClock`.
 
     Examples:
         A 1st-level fighter swings a sword at a goblin. Every draw comes from a
@@ -2584,6 +2597,7 @@ def resolve_attack(
         assert "combat.death.died" in [event.code for event in result.events]
         ```
     """
+    _require_collaborators(optional=("clock",), ruleset=ruleset, stream=stream, clock=clock)
     _check_damage_stats(attack, context)
     _check_ammunition(attacker, attack, context)
     rolled = attack_roll(attacker, defender, attack, context=context, ruleset=ruleset, stream=stream)
@@ -2783,6 +2797,9 @@ def resolve_splash_attack(
         ValueError: If `attack` isn't a splash weapon, like a torch or a sword. Resolve those with
             `resolve_attack`. The function raises before the attack roll, so the stream, the
             defender, and the ledger don't change.
+            Also if `ruleset` isn't a `Ruleset`, `stream` isn't an `RngStream`, `ledger` isn't an
+            `EffectsLedger`, `clock` isn't a `GameClock`, `allocator` isn't an `IdAllocator`, or
+            `registry` isn't a mapping.
 
     Examples:
         ```python
@@ -2818,6 +2835,9 @@ def resolve_splash_attack(
         assert result.events[-1].code == "effects.effect.attached"  # the douse, due two rounds on
         ```
     """
+    _require_collaborators(
+        ruleset=ruleset, stream=stream, ledger=ledger, clock=clock, allocator=allocator, registry=registry
+    )
     if WeaponQuality.SPLASH not in _qualities(attack):
         raise ValueError(f"{_attack_name(attack)} isn't a splash weapon")
     result = resolve_attack(attacker, defender, attack, context=context, ruleset=ruleset, stream=stream, clock=clock)
@@ -2948,9 +2968,10 @@ def roll_initiative(participants: Sequence[Participant], *, ruleset: Ruleset, st
         Every roll, re-rolls included, and the acting order of every participant.
 
     Raises:
-        ValueError: If `participants` isn't a list or tuple of `Participant` models, or two
+        ValueError: If `participants` isn't a sequence of `Participant` models, or two
             participants have the same `key`, under either kind of initiative. The function
             raises before it draws.
+            Also if `ruleset` isn't a `Ruleset` or `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -2982,6 +3003,7 @@ def roll_initiative(participants: Sequence[Participant], *, ruleset: Ruleset, st
         assert [(entry.key, entry.place) for entry in zombies.fixed] == [("zombie-1", "last")]
         ```
     """
+    _require_collaborators(ruleset=ruleset, stream=stream)
     _require_sequence("participants", participants, Participant)
     seen: set[str] = set()
     for participant in participants:
@@ -3104,6 +3126,7 @@ def check_morale(subject: str, score: int, *, modifier: int = 0, stream: RngStre
     Raises:
         ValueError: If `subject` isn't a string, or `score` or `modifier` isn't an integer
             (`True` and `False` are refused). The stream doesn't advance.
+            Also if `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -3121,6 +3144,7 @@ def check_morale(subject: str, score: int, *, modifier: int = 0, stream: RngStre
         assert skeletons.roll is None
         ```
     """
+    _require_collaborators(stream=stream)
     _check_morale_arguments(subject, score, modifier)
     if score <= 2:
         event = MoraleCheckedEvent(code="combat.morale.exempt", subject=subject, score=score, held=False)
@@ -3209,6 +3233,7 @@ def roll_reaction(*, modifier: int = 0, stream: RngStream) -> ReactionRollResult
 
     Raises:
         ValueError: If `modifier` isn't an integer. The stream doesn't advance.
+            Also if `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -3227,6 +3252,7 @@ def roll_reaction(*, modifier: int = 0, stream: RngStream) -> ReactionRollResult
         assert spoken_to.result == "hostile"  # a 5 is still a bad start
         ```
     """
+    _require_collaborators(stream=stream)
     from osrlib.data import load_combat_tables
 
     _require_int("modifier", modifier)
@@ -3284,6 +3310,7 @@ class MoraleTracker(_Model):
         Raises:
             ValueError: If `subject` isn't a string, or `score` or `modifier` isn't an
                 integer. The stream doesn't advance, and the count doesn't change.
+                Also if `stream` isn't an `RngStream`.
 
         Examples:
             ```python
@@ -3301,6 +3328,7 @@ class MoraleTracker(_Model):
             assert tracker.check("goblins", 10, stream=combat) is None  # they fight on
             ```
         """
+        _require_collaborators(stream=stream)
         _check_morale_arguments(subject, score, modifier)
         if self.passed.get(subject, 0) >= 2:
             return None
@@ -3540,6 +3568,7 @@ def saving_throw(
         ValueError: If `category` is neither a `SaveCategory` nor the value of one,
             `modifier` isn't an integer, `magical` isn't `True` or `False`, or `element` is
             neither `None` nor a string. The stream doesn't advance.
+            Also if `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -3558,6 +3587,7 @@ def saving_throw(
         assert [event.code for event in result.events] == ["combat.save.passed"]
         ```
     """
+    _require_collaborators(stream=stream)
     category = _require_enum("category", category, SaveCategory)
     _require_int("modifier", modifier)
     _require_bool("magical", magical)
@@ -3723,6 +3753,10 @@ def natural_healing(target: Creature, stream: RngStream, *, ledger: EffectsLedge
         The events of [`apply_healing`][osrlib.core.combat.apply_healing] for the 1d3. An
         empty list on a day an effect skips, and for a dead target.
 
+    Raises:
+        ValueError: If `stream` isn't an `RngStream` or `ledger` is neither `None` nor an
+            `EffectsLedger`. The call draws nothing.
+
     Examples:
         ```python
         from osrlib.core.combat import DamageSource, deal_damage, natural_healing
@@ -3742,6 +3776,7 @@ def natural_healing(target: Creature, stream: RngStream, *, ledger: EffectsLedge
         assert goblin.current_hp == 2
         ```
     """
+    _require_collaborators(optional=("ledger",), stream=stream, ledger=ledger)
     if has_condition(target, Condition.DEAD):
         return []
     if has_condition(target, Condition.DISEASED) and ledger is None:
@@ -3787,6 +3822,7 @@ def falling_damage(feet: int, stream: RngStream) -> RollResult | None:
     Raises:
         ValueError: If `feet` isn't an integer, or is more than 9,999, a fall of more than the 999
             dice an expression can roll. The call draws nothing.
+            Also if `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -3802,6 +3838,7 @@ def falling_damage(feet: int, stream: RngStream) -> RollResult | None:
         assert falling_damage(8, combat) is None
         ```
     """
+    _require_collaborators(stream=stream)
     _require_int("feet", feet)
     if feet > _MAX_FALL_FEET:
         raise ValueError(f"a fall of {feet} feet is longer than the {_MAX_FALL_FEET} feet falling damage rolls")
@@ -3855,6 +3892,7 @@ def drain_monster_hd(monster: MonsterInstance, *, levels: int = 1, stream: RngSt
     Raises:
         ValueError: If `levels` isn't an integer or is less than 1. Nothing changes and the
             stream doesn't advance.
+            Also if `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -3875,6 +3913,7 @@ def drain_monster_hd(monster: MonsterInstance, *, levels: int = 1, stream: RngSt
         assert (ogre.hit_dice_count, ogre.max_hp, ogre.thac0) == (3, 21, 16)
         ```
     """
+    _require_collaborators(stream=stream)
     from osrlib.core.events import LevelDrainedEvent
 
     _require_int("levels", levels)
@@ -3970,6 +4009,7 @@ def resolve_energy_drain(
             the `touch` vector or no vector, so it doesn't drain, or a character target has a memorized spell that
             isn't in `spell_catalog`. The message for
             a spell includes its id. The function changes nothing first.
+            Also if `stream` isn't an `RngStream` or `spell_catalog` is neither `None` nor a `SpellCatalog`.
 
     Examples:
         ```python
@@ -3990,6 +4030,7 @@ def resolve_energy_drain(
         assert ogre.hit_dice_count == 3  # the wight's touch takes one Hit Die
         ```
     """
+    _require_collaborators(optional=("spell_catalog",), stream=stream, spell_catalog=spell_catalog)
     from osrlib.core.classes import drain_levels
 
     template = getattr(attacker, "template", None)
@@ -4111,9 +4152,10 @@ def select_targets(
         ValueError: If the mode is `up_to_n` and neither `count` nor `count_dice` is set, or
             `count` is less than 1. Also if the mode is `hd_budget` and `hd_budget` is `None`
             or less than 1, or if `mode` isn't one of the targeting modes. Also if
-            `candidates` isn't a list or tuple of creatures, `count` or `hd_budget` is
+            `candidates` isn't a sequence of creatures, `count` or `hd_budget` is
             neither `None` nor an integer, or `count_dice` is neither `None` nor a dice
             expression. The function raises before it draws.
+            Also if `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -4138,6 +4180,7 @@ def select_targets(
         assert [target.id for target in selected] == ["goblin-1", "goblin-2"]
         ```
     """
+    _require_collaborators(stream=stream)
     mode = _require_enum("mode", mode, TargetingMode)
     _require_sequence("candidates", candidates, Creature)
     _require_optional_int("count", count)
@@ -4237,8 +4280,11 @@ def resolve_gaze(
         failed save the events of attaching the petrification.
 
     Raises:
-        ValueError: If `engaged` isn't a list or tuple of combatants. The stream doesn't
+        ValueError: If `engaged` isn't a sequence of combatants. The stream doesn't
             advance, and nothing changes.
+            Also if `stream` isn't an `RngStream`, `ledger` isn't an `EffectsLedger`,
+            `clock` isn't a `GameClock`, `allocator` isn't an `IdAllocator`, or
+            `registry` isn't a mapping.
 
     Examples:
         ```python
@@ -4268,6 +4314,7 @@ def resolve_gaze(
         assert [has_condition(goblin, Condition.PETRIFIED) for goblin in goblins] == [False, True]
         ```
     """
+    _require_collaborators(stream=stream, ledger=ledger, clock=clock, allocator=allocator, registry=registry)
     _require_sequence("engaged", engaged, Combatant)
     events: list[Event] = []
     for target in engaged:
@@ -4414,7 +4461,9 @@ def resolve_breath(
             mistake in your code, not a move the rules reject, so call `validate_breath` first.
             It also raises `ValueError`, again before any draw or change, when the breath deals
             damage and its `damage` param is neither `"current_hp"` nor a dice expression, or
-            when `targets` isn't a list or tuple of combatants.
+            when `targets` isn't a sequence of combatants.
+            Also if `ruleset` isn't a `Ruleset`, `stream` isn't an `RngStream`, or `clock` is
+            neither `None` nor a `GameClock`.
 
     Examples:
         ```python
@@ -4437,6 +4486,7 @@ def resolve_breath(
         assert dragon.breath_uses_today == 1
         ```
     """
+    _require_collaborators(optional=("clock",), ruleset=ruleset, stream=stream, clock=clock)
     _require_sequence("targets", targets, Combatant)
     rejections = validate_breath(monster)
     if rejections:

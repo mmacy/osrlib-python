@@ -67,7 +67,7 @@ from typing import Any, Literal
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
-from osrlib.core._arguments import _require_enum, _require_int, _require_sequence
+from osrlib.core._arguments import _require_collaborators, _require_enum, _require_int, _require_sequence
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core.dice import parse, roll
 from osrlib.core.frozen import _Model
@@ -882,6 +882,7 @@ def roll_room_contents(stream: RngStream, *, table: StockingTable | None = None)
     Raises:
         ValueError: If `table` is neither `None` nor a [`StockingTable`][osrlib.core.treasure.StockingTable]. The
             function raises before its first draw, so the stream doesn't advance.
+            Also if `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -905,6 +906,7 @@ def roll_room_contents(stream: RngStream, *, table: StockingTable | None = None)
         # 6 monster
         ```
     """
+    _require_collaborators(stream=stream)
     _check_stocking_table(table)
     if table is None:
         from osrlib.data import load_treasure_tables
@@ -1142,6 +1144,7 @@ def instantiate_magic_item(
         ValueError: If `tier` is neither `"basic"` nor `"expert"`, the catalog has no item
             with that id, or `params` is neither `None` nor a mapping. The stream doesn't
             advance.
+            Also if `stream` isn't an `RngStream` or `allocator` isn't an `IdAllocator`.
 
     Examples:
         ```python
@@ -1156,6 +1159,7 @@ def instantiate_magic_item(
         # magic-item-0001 18 False
         ```
     """
+    _require_collaborators(stream=stream, allocator=allocator)
     if params is not None and not isinstance(params, Mapping):
         raise ValueError(f"params must be a mapping or None, got {params!r}")
     return _instantiate_magic_item(item_id, tier=tier, stream=stream, allocator=allocator, params=params)
@@ -1254,10 +1258,11 @@ def generate_magic_item(
 
     Raises:
         ValueError: If `tier` is neither `"basic"` nor `"expert"`, `category` is neither `None`
-            nor a `MagicItemType` or the value of one, `exclude` isn't a list or tuple of
+            nor a `MagicItemType` or the value of one, `exclude` isn't a sequence of
             them, `category` is one of the kinds you excluded, or `category` is `None` and
             `exclude` covers every kind the tier's column can roll. The function raises before
             it draws.
+            Also if `stream` isn't an `RngStream` or `allocator` isn't an `IdAllocator`.
 
     Examples:
         ```python
@@ -1272,6 +1277,7 @@ def generate_magic_item(
         # [('magic-item-0001', 'rope_of_climbing')]
         ```
     """
+    _require_collaborators(stream=stream, allocator=allocator)
     from osrlib.data import load_magic_items, load_treasure_tables
 
     _require_tier(tier)
@@ -1346,6 +1352,7 @@ def generate_treasure_entries(
             tuple of `TreasureEntry` models. Both are checked before the first draw, so a
             refused call costs no draws and leaves the stream where it was, whether or not the
             entries would have reached a magic item.
+            Also if `stream` isn't an `RngStream` or `allocator` isn't an `IdAllocator`.
 
     Examples:
         ```python
@@ -1362,6 +1369,7 @@ def generate_treasure_entries(
         # ['mace_plus_1']
         ```
     """
+    _require_collaborators(stream=stream, allocator=allocator)
     _require_tier(tier)
     _require_sequence("entries", entries, TreasureEntry)
     coin_totals: dict[str, int] = {}
@@ -1447,6 +1455,7 @@ def generate_treasure(
         ValueError: If no treasure type has that letter, or if `tier` is neither `"basic"`
             nor `"expert"`. Both are checked before the first draw, so a refused call costs no
             draws and leaves the stream where it was.
+            Also if `stream` isn't an `RngStream` or `allocator` isn't an `IdAllocator`.
 
     Examples:
         ```python
@@ -1465,6 +1474,7 @@ def generate_treasure(
         }
         ```
     """
+    _require_collaborators(stream=stream, allocator=allocator)
     from osrlib.data import load_treasure_tables
 
     table = load_treasure_tables().treasure_type(treasure_type)
@@ -1505,6 +1515,7 @@ def generate_unguarded_treasure(
         ValueError: If `dungeon_level` isn't an integer or is below 1, or if `tier` is neither `"basic"` nor
             `"expert"`. Both are checked before the first draw, so a refused call costs no
             draws and leaves the stream where it was.
+            Also if `stream` isn't an `RngStream` or `allocator` isn't an `IdAllocator`.
 
     Examples:
         ```python
@@ -1519,6 +1530,7 @@ def generate_unguarded_treasure(
         # 300 30 0
         ```
     """
+    _require_collaborators(stream=stream, allocator=allocator)
     from osrlib.data import load_treasure_tables
 
     _require_int("dungeon_level", dungeon_level)

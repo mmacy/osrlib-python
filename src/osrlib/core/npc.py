@@ -83,7 +83,7 @@ from typing import Any, Literal
 
 from pydantic import ConfigDict
 
-from osrlib.core._arguments import _require_int
+from osrlib.core._arguments import _require_collaborators, _require_int
 from osrlib.core.abilities import MAX_SCORE, MIN_SCORE, AbilityScore
 from osrlib.core.alignment import Alignment
 from osrlib.core.character import Character, _armour_as_tested, _item_as_tested, roll_ability_scores
@@ -560,6 +560,7 @@ def roll_npc_class_and_level(kind: Literal["basic", "expert"], *, stream: RngStr
 
     Raises:
         ValueError: If `kind` is neither `"basic"` nor `"expert"`. The stream doesn't advance.
+            Also if `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -572,6 +573,7 @@ def roll_npc_class_and_level(kind: Literal["basic", "expert"], *, stream: RngStr
         # 7 magic_user 2
         ```
     """
+    _require_collaborators(stream=stream)
     if kind not in ("basic", "expert"):
         raise ValueError(f"kind must be 'basic' or 'expert', got {kind!r}")
     class_roll = stream.randbelow(8) + 1
@@ -750,6 +752,7 @@ def generate_npc_adventurer(
             class's `min_level` to its `max_level`, `id` or `name` is empty or isn't a string, `alignment` isn't an
             [`Alignment`][osrlib.core.alignment.Alignment] value, `scores` isn't the six abilities
             with a score from 3 to 18 each, or `kit` isn't a bool. The stream doesn't advance.
+            Also if `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -794,6 +797,7 @@ def generate_npc_adventurer(
         # 12 12
         ```
     """
+    _require_collaborators(stream=stream)
     if not isinstance(class_id, str):
         raise ValueError(f"class_id must be a string, got {class_id!r}")
     definition = load_classes().get(class_id)
@@ -896,6 +900,8 @@ def generate_npc_party(
         ValueError: If `kind` is neither `"basic"` nor `"expert"`, or `count` isn't an integer
             (`True` and `False` are refused) or is less than 1. Neither stream advances, and the allocator
             assigns no id.
+            Also if `npc_stream` isn't an `RngStream`, `treasure_stream` isn't an `RngStream`, or
+            `allocator` isn't an `IdAllocator`.
 
     Examples:
         ```python
@@ -922,6 +928,7 @@ def generate_npc_party(
         # 55
         ```
     """
+    _require_collaborators(npc_stream=npc_stream, treasure_stream=treasure_stream, allocator=allocator)
     if kind not in ("basic", "expert"):
         raise ValueError(f"kind must be 'basic' or 'expert', got {kind!r}")
     _require_int("count", count)

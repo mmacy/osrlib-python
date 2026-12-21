@@ -58,7 +58,7 @@ from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
-from osrlib.core._arguments import _require_int
+from osrlib.core._arguments import _require_collaborators, _require_int
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core._presentations import _attack_bonus_disagreement
 from osrlib.core.classes import SavingThrows
@@ -882,6 +882,7 @@ def roll_encounter_row(table: EncounterTable, stream: RngStream) -> EncounterTab
     Raises:
         ValueError: If `table` isn't an [`EncounterTable`][osrlib.core.tables.EncounterTable]. The stream
             doesn't advance.
+            Also if `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -895,6 +896,7 @@ def roll_encounter_row(table: EncounterTable, stream: RngStream) -> EncounterTab
         # 7 Green Slime
         ```
     """
+    _require_collaborators(stream=stream)
     if not isinstance(table, EncounterTable):
         raise ValueError(f"table must be an EncounterTable, not {type(table).__name__}")
     return table.row_for_roll(roll(table.dice, stream).total)
@@ -929,6 +931,7 @@ def select_encounter_individuals(entry: MonsterEncounterEntry, count: int, strea
 
     Raises:
         ValueError: If `count` isn't an integer or is negative. The stream doesn't advance.
+            Also if `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -943,6 +946,7 @@ def select_encounter_individuals(entry: MonsterEncounterEntry, count: int, strea
         assert select_encounter_individuals(acolytes, 3, stream) == ["acolyte", "acolyte", "acolyte"]
         ```
     """
+    _require_collaborators(stream=stream)
     _require_int("count", count)
     if count < 0:
         raise ValueError(f"count can't be negative, got {count}")
