@@ -21,6 +21,8 @@ STREAM_KEYS = {
     "npc_party",
     "magic",
     "treasure",
+    "hiring",
+    "loyalty",
     "wandering",
     "encounter",
     "exploration",
@@ -68,7 +70,7 @@ def _stream_key_literals(source: str) -> list[str]:
 def test_the_enum_names_every_stream_and_the_constants_take_their_values_from_it():
     from enum import StrEnum
 
-    from osrlib.core import character, combat, effects, monsters, npc, spells, treasure
+    from osrlib.core import character, combat, effects, monsters, npc, retainers, spells, treasure
     from osrlib.core.rng import StreamName
     from osrlib.crawl import session
 
@@ -83,6 +85,8 @@ def test_the_enum_names_every_stream_and_the_constants_take_their_values_from_it
         npc.NPC_PARTY_STREAM: "npc_party",
         spells.MAGIC_STREAM: "magic",
         treasure.TREASURE_STREAM: "treasure",
+        retainers.HIRING_STREAM: "hiring",
+        retainers.LOYALTY_STREAM: "loyalty",
         session.WANDERING_STREAM: "wandering",
         session.ENCOUNTER_STREAM: "encounter",
         session.EXPLORATION_STREAM: "exploration",

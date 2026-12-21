@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The kernel now makes the two rolls of the SRD's Retainers page and builds a person to hire: [`roll_hiring_reaction`][osrlib.core.retainers.roll_hiring_reaction] answers an offer on the compiled Retainer Hiring Reactions table, [`check_loyalty`][osrlib.core.retainers.check_loyalty] rolls a retainer's loyalty check, and [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer] builds one NPC adventurer of a class and level you choose. The rolls draw from the new `hiring` and `loyalty` streams, and a game that never uses them saves and replays as it did before ([#848](https://github.com/mmacy/osrlib-python/pull/848)).
+
 ### Fixed
 
 - A door that a pursuer opens in an [`Evade`][osrlib.crawl.commands.Evade] chase, or that a referee's [`SetDoorState`][osrlib.crawl.commands.SetDoorState] opens, now stays open behind the party even when the party had opened it earlier, as a door a monster opens in a tactical battle already did ([#832](https://github.com/mmacy/osrlib-python/pull/832)).

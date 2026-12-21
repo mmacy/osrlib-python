@@ -49,7 +49,10 @@ The kernel has these modules, in the order you usually need them:
   your choices, a ruleset, and a stream. To create one step at a time, use the functions that
   check each choice. They return a `Rejection` for each problem.
 - [`osrlib.core.npc`][osrlib.core.npc]: generate a party of non-player characters (NPCs) from a
-  kind, `"basic"` or `"expert"`, a count, and two streams.
+  kind, `"basic"` or `"expert"`, a count, and two streams, or one adventurer from a class and a
+  level.
+- [`osrlib.core.retainers`][osrlib.core.retainers]: roll an applicant's answer to an offer of
+  hire, and a retainer's loyalty check.
 - [`osrlib.core.creature`][osrlib.core.creature]: the protocols that a character and a monster both
   satisfy. The combat, spell, and effect functions take their creature arguments as these
   protocols, so you can pass either.

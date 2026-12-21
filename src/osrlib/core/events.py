@@ -2,9 +2,10 @@
 
 osrlib's rules functions report what happened as events, and never print anything. An event is a frozen record of one
 thing the rules did, like an attack roll or a creature's death. This module defines the base class every event shares,
-and the events of the core rules: combat, effects, and magic. You get events from the rules functions, and you rarely
-construct one yourself. [`resolve_attack`][osrlib.core.combat.resolve_attack], for example, returns its events in the
-`events` field of its result, and [`EffectsLedger.advance`][osrlib.core.effects.EffectsLedger.advance] returns a list.
+and the events of the core rules: combat, effects, magic, and retainers. You get events from the rules functions, and
+you rarely construct one yourself. [`resolve_attack`][osrlib.core.combat.resolve_attack], for example, returns its
+events in the `events` field of its result, and
+[`EffectsLedger.advance`][osrlib.core.effects.EffectsLedger.advance] returns a list.
 You decide what to do with them. [`osrlib.crawl.events`][osrlib.crawl.events] defines the events of a crawl on the
 same base class.
 
@@ -88,12 +89,14 @@ __all__ = [
     "Event",
     "FixedInitiative",
     "HealingAppliedEvent",
+    "HiringReactionRolledEvent",
     "HitPointsReportedEvent",
     "InitiativeRoll",
     "InitiativeRolledEvent",
     "KERNEL_EVENT_CLASSES",
     "KernelEvent",
     "LevelDrainedEvent",
+    "LoyaltyCheckedEvent",
     "MagicDispelledEvent",
     "MirrorImageDestroyedEvent",
     "MonsterRevivedEvent",
@@ -146,8 +149,8 @@ class Visibility(_StrEnum):
 
     REFEREE = "referee"
     """Only the referee may see it. These events have the numbers that only the referee sees in B/X, like
-    monster hit points and morale, reaction, surprise, and detection rolls. An effects ledger's records of
-    its effects are referee events too."""
+    monster hit points and morale, reaction, surprise, and detection rolls, and a retainer's hiring and loyalty
+    rolls. An effects ledger's records of its effects are referee events too."""
 
 
 class Event(_Model):
@@ -1796,6 +1799,99 @@ class MagicDispelledEvent(Event):
     `released_player_effect_ids` describes."""
 
 
+class HiringReactionRolledEvent(Event):
+    """How an applicant answered a character's offer to hire them as a retainer, with every roll made.
+
+    [`roll_hiring_reaction`][osrlib.core.retainers.roll_hiring_reaction] returns one of these for each offer. The
+    SRD's Retainer Hiring Reactions table has a "Roll again" result, and the function rolls again at once with the
+    same modifiers, so one event can have several rolls. `rolls` lists them all, and `result` is the answer from the
+    last one.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"retainer.hiring.rolled"})
+    """The only code this event uses."""
+
+    event_type: Literal["hiring_reaction_rolled"] = "hiring_reaction_rolled"
+    """The fixed string that identifies this event class in a serialized event."""
+
+    code: str = "retainer.hiring.rolled"
+    """Fixed at `retainer.hiring.rolled`."""
+
+    visibility: Visibility = Visibility.REFEREE
+    """Referee visibility: the referee rolls an applicant's reaction, and the players learn only the answer."""
+
+    character_id: str
+    """The entity id of the character who made the offer, as you passed it."""
+
+    applicant_id: str
+    """The id of the applicant who answered, as you passed it."""
+
+    rolls: tuple[int, ...]
+    """Every 2d6 total rolled, before the modifier, in the order rolled. The last one decided the answer. Each
+    earlier one, with the modifier added, came up "Roll again"."""
+
+    charisma_modifier: int = 0
+    """The hiring character's CHA modifier to NPC reactions, from −2 to +2."""
+
+    offer_modifier: int = 0
+    """The modifier for the terms of the offer, from −2 for a poor offer to +2 for a generous one."""
+
+    reputation_modifier: int = 0
+    """The penalty for the hiring character's bad reputation: −2, −1, or 0 when they have none."""
+
+    ill_will_modifier: int = 0
+    """The penalty for an earlier applicant's ill will in the same settlement: −1, or 0 when there is none."""
+
+    modifier: int = 0
+    """The sum of the four modifiers, which was added to every roll."""
+
+    total: int
+    """The last roll plus `modifier`, which is the number osrlib looked up on the table. A total below 2 or above
+    12 is in the table's lowest or highest band."""
+
+    result: str
+    """The applicant's answer, as a [`HiringReaction`][osrlib.core.retainers.HiringReaction] value: `ill_will`,
+    `refused`, or `accepted`. It's never `roll_again`, because the function rolls until another result comes up."""
+
+    loyalty_modifier: int = 0
+    """What the answer adds to the loyalty the new retainer starts with: 1 on a total of 12 or more, and 0
+    otherwise."""
+
+
+class LoyaltyCheckedEvent(Event):
+    """A retainer's loyalty check, and whether it passed.
+
+    [`check_loyalty`][osrlib.core.retainers.check_loyalty] returns one of these each time a retainer checks loyalty.
+    A retainer who fails will likely flee when the check was made in peril, and won't work for the character again
+    when it was made after an adventure. Making either happen is up to you.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"retainer.loyalty.passed", "retainer.loyalty.failed"})
+    """The two outcomes: `retainer.loyalty.passed` and `retainer.loyalty.failed`."""
+
+    event_type: Literal["loyalty_checked"] = "loyalty_checked"
+    """The fixed string that identifies this event class in a serialized event."""
+
+    visibility: Visibility = Visibility.REFEREE
+    """Referee visibility: the referee keeps a retainer's loyalty score and rolls the check, and the players learn
+    how it went from what the retainer does."""
+
+    retainer_id: str
+    """The entity id of the retainer who checked, as you passed it."""
+
+    loyalty: int
+    """The retainer's loyalty score, from 2 to 12, before the modifier."""
+
+    roll: int
+    """The 2d6 total."""
+
+    modifier: int = 0
+    """The adjustment to the loyalty score for this check. A positive one makes the check easier to pass."""
+
+    passed: bool
+    """Whether the retainer stays loyal: the roll was at or under `loyalty` plus `modifier`."""
+
+
 KERNEL_EVENT_CLASSES: tuple[type[Event], ...] = (
     InitiativeRolledEvent,
     AttackRolledEvent,
@@ -1826,6 +1922,8 @@ KERNEL_EVENT_CLASSES: tuple[type[Event], ...] = (
     UndeadTurnedEvent,
     MagicDispelledEvent,
     MirrorImageDestroyedEvent,
+    HiringReactionRolledEvent,
+    LoyaltyCheckedEvent,
 )
 """Every event class of the core rules, as a tuple, in the order this module defines them.
 
@@ -1874,7 +1972,9 @@ KernelEvent = Annotated[
     | SpellBookUpdatedEvent
     | UndeadTurnedEvent
     | MagicDispelledEvent
-    | MirrorImageDestroyedEvent,
+    | MirrorImageDestroyedEvent
+    | HiringReactionRolledEvent
+    | LoyaltyCheckedEvent,
     Field(discriminator="event_type"),
 ]
 """The union of every event class of the core rules, told apart by `event_type`.

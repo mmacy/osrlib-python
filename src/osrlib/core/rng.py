@@ -156,6 +156,14 @@ class StreamName(_StrEnum):
     """Treasure generation, from the presence roll to each coin, gem, and magic item. Its constant is
     [`TREASURE_STREAM`][osrlib.core.treasure.TREASURE_STREAM]."""
 
+    HIRING = "hiring"
+    """Hiring retainers: an applicant's reaction to an offer, with every roll a "Roll again" requires. Its constant is
+    [`HIRING_STREAM`][osrlib.core.retainers.HIRING_STREAM]."""
+
+    LOYALTY = "loyalty"
+    """A retainer's loyalty checks, in peril and after an adventure. Its constant is
+    [`LOYALTY_STREAM`][osrlib.core.retainers.LOYALTY_STREAM]."""
+
     WANDERING = "wandering"
     """Wandering monsters: the check die, the table roll, group counts, variant picks. Its constant is
     [`WANDERING_STREAM`][osrlib.crawl.session.WANDERING_STREAM]."""

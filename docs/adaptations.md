@@ -2901,6 +2901,46 @@ The Invisibility page says "If the subject attacks or casts a spell, the invisib
 
 A group that runs neither breathes, gazes, curses, nor declares a spell, because a running group only runs, as in an abstract battle. A breath, a curse, or a cast already resolved stands. Swallowing whole is a manual ability in both modes, so what happens to a member inside a monster that runs is the referee's to rule. Locked by `test_tactical_monsters.py::TestMoraleAndSpecials`.
 
+### Retainers: the hiring roll
+
+The SRD's Retainers page says "Once an offer is made, the referee determines the potential retainer’s reaction by rolling 2d6 on the table below", and it specifies three modifiers to the roll and a penalty for ill will. [`roll_hiring_reaction`][osrlib.core.retainers.roll_hiring_reaction] makes the roll, on the `"hiring"` stream, and reads it on the Retainer Hiring Reactions table, which compiles into `retainers.json`. osrlib's readings:
+
+- "Roll again" is the table's result for 6 to 8, and the page doesn't say when the new roll is made or what modifies it. osrlib rolls the 2d6 again at once, with the same modifiers, and repeats until another result comes up, so every offer gets an answer. The roll's event lists every roll.
+- The result for 12 or more, "Offer accepted, +1 loyalty", compiles to an accepted answer with a `loyalty_modifier` of 1, not to a fifth kind of answer.
+- "Ill will" is an answer of its own, and it isn't an acceptance. The page states one effect for it, the penalty to later rolls, and osrlib reads an applicant who bears a character ill will as one who turns the offer down.
+- The table's ends are printed open, as "2 or less" and "12 or more", so a total below 2 is in the lowest band and a total above 12 is in the highest.
+- Each modifier is a number in the range the page states for it: the CHA modifier from -2 to +2, the generosity modifier from -2 to +2 ("+1 or +2 for generous offers, -1 or -2 for poor offers"), and the reputation modifier from -2 to 0 ("A penalty of -1 or -2 may be applied, if the hiring PC has a bad reputation"). A number outside its range raises `ValueError` and takes no draw. The function doesn't clamp the number to the range, because the page has no rule for a larger modifier, so one is the caller's mistake.
+- The ill-will modifier is -1 or 0. The page says "The applicant’s ill will incurs a –1 penalty to further hiring reaction rolls made in the same settlement or area", and osrlib reads that as one penalty, however many applicants answered with ill will.
+- The roll's event is visible only to the referee, the same as a monster reaction roll's event, because the page has the referee roll it.
+- Hiring has a stream to itself, so an offer made in town never changes how the next monsters react.
+
+Locked by `test_retainers.py::TestHiringReactionTableFidelity`, `TestHiringReactionTableModel`, and `TestRollHiringReaction`.
+
+### Retainers: loyalty scores and loyalty checks
+
+The Retainers page says "Loyalty is determined by the hiring character’s CHA", and "To make a loyalty check, the referee should roll 2d6 against the retainer’s loyalty. If the roll is lower than or equal to the retainer’s loyalty, the check succeeds." [`starting_loyalty`][osrlib.core.retainers.starting_loyalty] gives the score and [`check_loyalty`][osrlib.core.retainers.check_loyalty] rolls the check, on the `"loyalty"` stream. osrlib's readings:
+
+- A new retainer's loyalty is the Loyalty column of the CHA table for the hiring character's score, plus 1 when the hiring roll came to 12 or more.
+- A loyalty score stays in the range from 2 to 12, the totals a 2d6 can make. The page states no range for loyalty, only that it "may be adjusted". [`adjust_loyalty`][osrlib.core.retainers.adjust_loyalty] applies a bonus or a penalty and limits the score to that range.
+- A loyalty check always rolls. The Morale page's rule that a score of 2 or 12 never checks is about a monster's morale score, and the same page says "Retainers do not make morale checks in combat". So a retainer with a loyalty of 12 passes every check that has no penalty, one with a loyalty of 2 passes only on a roll of 2, and every check takes two draws.
+- The page specifies no modifier to a single check. `check_loyalty` accepts one so that a caller can apply a ruling, and adds it to the loyalty score for that check, so a positive modifier makes the check easier to pass. The modifier isn't limited to the Morale page's -2 to +2, which is a morale rule.
+- The check's event is visible only to the referee, who keeps a retainer's loyalty score. The players learn how a check went from what the retainer does.
+- Loyalty has a stream to itself, apart from `"combat"`, so a check made in the middle of a battle never changes the battle's attack, damage, or morale rolls.
+
+Locked by `test_retainers.py::TestStartingLoyalty`, `TestAdjustLoyalty`, `TestCheckLoyalty`, and `TestStreams`.
+
+### One NPC adventurer at a time
+
+[`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer] builds a single adventurer of a class and level the caller chooses, the way [NPC adventuring parties: generation](#npc-adventuring-parties-generation) builds each member of a basic party: ability scores, hit points, and spells, in that order. [`roll_npc_class_and_level`][osrlib.core.npc.roll_npc_class_and_level] is that procedure's roll on the NPC Adventurer Class and Level table. Both draw from the one stream the caller passes, so a procedure that isn't a wandering party can generate adventurers without advancing the `"npc_party"` stream. osrlib's readings:
+
+- The Adventuring Parties page says "Either roll the alignment of each NPC or roll once for the party." A party rolls once. A single adventurer rolls a d6 of their own on the NPC Adventurer Alignment table, before any other draw, unless the caller passes an alignment.
+- The adventurer has the basic party's equipment for their class at every level. The plate armour belongs to an expert party.
+- The adventurer carries no coins, no treasure, and no magic items. The page's treasure types U and V are "shared among the group", and its magic item rolls are for an expert party. So the function takes no treasure stream and assigns no item instance ids, and [`AddMember`][osrlib.crawl.commands.AddMember] accepts the adventurer as built.
+- The level is from 1 to the class's highest level, and the function doesn't check the class's minimum ability scores, the same as for a party's members.
+- A caller can pass the adventurer's six ability scores, and can turn the kit off with `kit=False`, for a person an adventure describes with scores and gear. Passed scores take the place of the 18 score draws, and no kit takes no draw, so neither changes any other draw. The function doesn't check passed scores against the class's minimums. The hit dice are rolled in every case.
+
+`generate_npc_party` builds its members from the same two functions, and its draws are unchanged. Locked by `test_npc_adventurer.py`, whose `TestThePartyGeneratorIsBuiltFromThesePieces` rebuilds a basic party from the two functions draw for draw, and an expert party in everything but each member's inventory, which has an expert party's plate armour and magic items. `TestScoresAndKitOfTheCallers` locks the draw order for each combination of passed alignment and scores. The NPC-party golden files lock the party generator's draws for whole sessions.
+
 ## Documented adaptations
 
 `Ruleset`-flagged deviations from rules-as-written. The flags `hp_reroll_at_first_level`, `encumbrance`, `variable_weapon_damage`, `individual_initiative`, `thac0_arithmetic`, `weapon_reload`, and `hd5_counts_as_magical` are SRD optional rules rather than adaptations, so this section doesn't list them. The flags `ability_score_method` and `max_hp_at_first_level` are house rules, which [House rules](#house-rules) lists.

@@ -23,6 +23,7 @@ DATA_FILES = (
     "languages.json",
     "magic_items.json",
     "monsters.json",
+    "retainers.json",
     "spells.json",
     "treasure.json",
 )
