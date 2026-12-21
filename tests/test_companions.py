@@ -22,6 +22,7 @@ import json
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
+import test_save_types as save_types
 from companion_fixtures import (
     CLERIC,
     FIRST_JOINED,
@@ -1038,6 +1039,69 @@ class TestTheAuthorsScenario:
         document = json.loads(json.dumps(save_game(hold_session())))
         assert "joined_characters" not in document["payload"]
         assert load_game(document).joined_characters == {}
+
+
+# ---------------------------------------------------------------------- a corrupted save
+
+CORRUPTIONS: dict[str, object] = {
+    **save_types.WRONG,
+    "negative": -1,
+    "huge": 10**9,
+    "fraction": 1.5,
+    "empty string": "",
+    "a member who isn't there": "character-9999",
+    "another member": "character-0001",
+}
+"""One value of each JSON type, and the values a number or an id in these blocks could be wrongly given."""
+
+COMPANION_BLOCKS = (("joined_characters",), ("party", "companions"), ("adventure", "characters"))
+"""The parts of a save that exist for companions: who joined as whom, the records, and the people to join."""
+
+
+def _use_the_companions(game: GameSession) -> None:
+    """Build both views and send each companion command, the way a client would after a load."""
+    game.view(Visibility.PLAYER)
+    game.view(Visibility.REFEREE)
+    for ref in ("guide", "prisoner", "ward", "nobody"):
+        game.execute(JoinParty(character_ref=ref))
+    for member in list(game.party.members):
+        game.execute(TakeControl(character_id=LEAD, member_id=member.id))
+        game.execute(DamageMember(character_id=member.id, amount=1))
+    for _ in range(2):
+        game.execute(MoveParty(direction=Direction.EAST))
+    game.view(Visibility.PLAYER)
+    for ref in ("guide", "prisoner", "ward", "nobody"):
+        game.execute(LeaveParty(character_ref=ref))
+    game.view(Visibility.PLAYER)
+    game.view(Visibility.REFEREE)
+    load_game(json.loads(json.dumps(save_game(game))))
+
+
+def test_a_save_with_a_corrupted_companion_block_is_refused_or_plays():
+    # A load that isn't refused has to give a session that builds its views and takes commands without raising.
+    session = hold_session()
+    assert session.execute(EnterDungeon(dungeon_id="hold")).accepted
+    assert session.execute(MoveParty(direction=Direction.EAST)).accepted
+    document = json.loads(json.dumps(save_game(session)))
+    assert set(document["payload"]["joined_characters"]) == {"guide", "ward", "prisoner"}
+    outcomes = {"refused": 0, "played": 0}
+    for path, _value in save_types._nodes(document["payload"]):
+        if not any(path[: len(block)] == block for block in COMPANION_BLOCKS):
+            continue
+        for label, new in CORRUPTIONS.items():
+            corrupted = save_types._changed(document, path, new)
+            try:
+                try:
+                    game = load_game(corrupted)
+                except ContentValidationError:
+                    outcomes["refused"] += 1
+                    continue
+                _use_the_companions(game)
+                outcomes["played"] += 1
+            except Exception as error:
+                where = "/".join(map(str, path))
+                raise AssertionError(f"{where} = {label} raised {error!r}") from error
+    assert outcomes["refused"] > 100 and outcomes["played"] > 10
 
 
 # ---------------------------------------------------------------------- replaying a party with records
