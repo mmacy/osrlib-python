@@ -1523,8 +1523,8 @@ class GameSession:
         The session then settles who may see each event. A
         [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent] about a party member comes back with
         player visibility, because the player's view states each member's hit points, so a player's client can follow
-        them through the command. One about any other creature, a monster or an NPC adventurer, keeps the referee
-        visibility that the rules gave it.
+        them through the command. One about any other creature, a monster, an NPC adventurer, or a companion the
+        referee controls, whose sheet the players don't see, keeps the referee visibility that the rules gave it.
 
         If the command's events killed a monster outside a battle and left no monster of the open encounter alive,
         the encounter ends with the outcome `"victory"` before any of those steps, as a won battle ends it, with the

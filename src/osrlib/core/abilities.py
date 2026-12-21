@@ -314,10 +314,12 @@ class CharismaRow(ScoreBand):
     """What to add to the reaction roll that sets how monsters or NPCs respond when they meet the party."""
 
     max_retainers: int = Field(ge=0)
-    """How many retainers, hired followers, the character may have at once. osrlib's rules don't use it."""
+    """How many living retainers the character may keep at once. A session refuses an offer from a character who
+    already has this many, and [`Party.retainer_limit`][osrlib.crawl.party.Party.retainer_limit] returns it."""
 
     retainer_loyalty: int = Field(ge=0)
-    """The loyalty score a retainer of this character starts with. osrlib's rules don't use it."""
+    """The loyalty score a retainer of this character starts with, before the 1 that a hiring roll of 12 or more
+    adds. [`starting_loyalty`][osrlib.core.retainers.starting_loyalty] reads it."""
 
 
 class PrimeRequisiteRow(ScoreBand):
@@ -687,9 +689,13 @@ class AbilityTables(_Model):
         return self._row(self.charisma, score).npc_reactions
 
     def max_retainers(self, score: int) -> int:
-        """Return how many hired followers a charisma score lets a character keep at once.
+        """Return how many living retainers a charisma score lets a character keep at once.
 
-        osrlib has no rules for retainers, so applying this number is up to you.
+        The OSE SRD's Retainers page says "A character’s Charisma score defines the maximum number of retainers
+        that will work for them at any one time". A session applies the limit for you:
+        [`Party.retainer_limit`][osrlib.crawl.party.Party.retainer_limit] returns this number for a member, and
+        [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] refuses an offer from a character who already has
+        this many living retainers. Call this method yourself when you apply the rules without a session.
 
         Args:
             score: A charisma score from 3 to 18.
@@ -714,9 +720,11 @@ class AbilityTables(_Model):
     def retainer_loyalty(self, score: int) -> int:
         """Return the loyalty a retainer of a character with this charisma score starts with.
 
-        In the SRD, the referee rolls a loyalty check against this score when a retainer is
-        asked to do something risky. osrlib has no rules for retainers, so applying the
-        number is up to you.
+        A retainer's loyalty checks roll 2d6 against their loyalty score, in great danger and
+        after each adventure. [`starting_loyalty`][osrlib.core.retainers.starting_loyalty] adds
+        the 1 that a hiring roll of 12 or more gives to this number, and a session gives each
+        retainer it hires that score. Call this method yourself when you apply the rules
+        without a session.
 
         Args:
             score: A charisma score from 3 to 18.

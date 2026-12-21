@@ -32,6 +32,7 @@ pip install osrlib
 - [Generating dungeons](guides/dungeon-generation.md): Generate a stocked, playable dungeon from a seed, read what the dice put in each room, and use the layout and the stocking on their own.
 - [Tactical combat](guides/tactical-combat.md): Fight battles on a grid of 5-foot squares, and build a front end's turn loop from the previews.
 - [Gates, triggers, and quests](guides/gates-triggers-quests.md): Gate doors and transitions behind conditions, react to play events with triggers, and define quests that end in `victory`.
+- [Retainers and companions](guides/retainers-and-companions.md): Hire, pay, and lose retainers, add companions from an adventure, and enforce who gives each member's orders on a server.
 - [Guides](guides/sessions-commands-events.md): Work with the command and event loop, player and referee visibility, deterministic saves and replay, standalone `osrlib.core` functions, custom listeners and flags, custom content catalogs, and ruleset options.
 - [Front-end walk-throughs](front-ends/tui-crawler.md) and [LLM referees](front-ends/llm-referees.md): Inspect the TUI, tactical battle, and FastAPI example applications, or connect an LLM agent to commands and events.
 - [Reference](reference/api/index.md): Look up every public symbol, command, event, rejection code, message code, RNG stream, and content ID.
@@ -52,6 +53,8 @@ osrlib uses specific API names for common RPG and game-engine concepts:
 | A random dungeon made for each new game | a generated adventure | [Generating dungeons](guides/dungeon-generation.md) |
 | Seedable random rolls | named streams and draws | [Determinism, saves, and replay](guides/determinism-saves-replay.md) |
 | A save file | a stamped save document | [Determinism, saves, and replay](guides/determinism-saves-replay.md#saves) |
+| A hired follower who adventures with the party | a retainer | [Retainers and companions](guides/retainers-and-companions.md) |
+| A character who travels with the party for the story | a companion | [Retainers and companions](guides/retainers-and-companions.md#companions-in-an-adventure) |
 | A win condition | a concluding quest and `victory` | [Gates, triggers, and quests](guides/gates-triggers-quests.md#the-completion-rule-and-the-ending) |
 
 ## Licensing
