@@ -260,6 +260,18 @@ def command_strategy(*, include_pending: bool = False):
                 )
             )
             continue
+        if name == "ChooseClass":
+            # Every adventuring class, the normal human's own class, a demihuman class, and an id that names none, with
+            # no spell book, a magic-user's book, and a book of the wrong size, so the fuzz reaches every refusal.
+            samples.append(
+                st.builds(
+                    command_class,
+                    character_id=st.sampled_from(CHARACTER_IDS),
+                    class_id=st.sampled_from(["cleric", "fighter", "magic_user", "thief", "normal_human", "elf", "x"]),
+                    spell_ids=st.sampled_from([(), ("sleep",), ("sleep", "light")]),
+                )
+            )
+            continue
         if name == "SetHiringIllWill":
             samples.append(st.builds(command_class, ill_will=st.booleans()))
             continue
@@ -924,6 +936,7 @@ PLAYER_VIEW_KEYS = {
     "town_dismiss_rejections",
     "promote_rejections",
     "town_enter_dungeon_rejections",
+    "class_choice_rejections",
     "party",
     "companions",
     "location",

@@ -144,7 +144,7 @@ class TestLoaders:
         assert load_languages().languages
 
     def test_entry_counts(self):
-        assert len(load_classes().classes) == 7
+        assert len(load_classes().classes) == 8  # the seven classes and the normal human
         equipment = load_equipment()
         assert len(equipment.weapons) == 19
         assert len(equipment.armour) == 4

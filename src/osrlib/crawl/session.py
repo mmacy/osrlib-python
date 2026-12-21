@@ -1471,13 +1471,22 @@ class GameSession:
         another.
         """
         if self._handlers is None:
-            from osrlib.crawl import _hiring, _tactical_actions, _tactical_turns, battle, encounter, exploration
+            from osrlib.crawl import (
+                _class_choice,
+                _hiring,
+                _tactical_actions,
+                _tactical_turns,
+                battle,
+                encounter,
+                exploration,
+            )
 
             self._handlers = {
                 **_REFEREE_HANDLERS,
                 **_hiring._HANDLERS,
                 **_companions._HANDLERS,
                 **_pay._HANDLERS,
+                **_class_choice._HANDLERS,
                 **exploration._HANDLERS,
                 **encounter._HANDLERS,
                 **battle._HANDLERS,

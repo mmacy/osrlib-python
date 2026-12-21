@@ -564,6 +564,19 @@ def _offer(event: Any) -> str:
     )
 
 
+def _class_chosen(event: Any) -> str:
+    """The class line: the class a normal human took, and what it gave and took away."""
+    line = f"{event.character_id} takes up the {event.class_id} class at level {event.level}"
+    if event.hp_gained:
+        line += f", gaining {event.hp_gained} hit points"
+    if event.xp_after < event.xp_before:
+        line += f", and keeps {event.xp_after} of their {event.xp_before} XP"
+    line += "."
+    if event.unequipped_item_ids:
+        line += " Put away, as the class can't use them: " + ", ".join(event.unequipped_item_ids) + "."
+    return line
+
+
 def _trap(event: Any) -> str:
     """The trap's reference in parentheses, with a leading space, or nothing when a player's copy blanked it."""
     return f" ({event.trap_ref})" if event.trap_ref else ""
@@ -1244,6 +1257,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"{event.character_id} enters {event.employer_id}'s service for {event.wage_cp_per_day} cp a day, "
         f"{event.treasure_share_pct}% of a share of treasure, and {event.xp_share_pct}% of their XP."
     ),
+    "session.member.class_chosen": _class_chosen,
     "town.hiring.ill_will_changed": lambda event: (
         "Word of an insulted applicant makes hiring in town harder."
         if event.ill_will

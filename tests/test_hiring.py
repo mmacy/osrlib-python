@@ -888,7 +888,7 @@ class TestValidatingCandidates:
         [
             {"id": ""},
             {"name": "  "},
-            {"level": 0},
+            {"level": -1},
             {"wage_cp_per_day": -1},
             {"wage_cp_per_day": 100_000_001},
             {"treasure_share_pct": -1},

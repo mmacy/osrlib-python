@@ -19,5 +19,15 @@
         { "modifier_pct": 5, "minimums": { "str": 13 } }
       ]
     }
+  },
+  {
+    "id": "normal_human",
+    "reason": "The OSE SRD's Normal Human page states no armour, weapons, or languages, so these are osrlib's ruling. Armour and weapons: the page's one attack is '1 × weapon (1d6 or by weapon)', and the Specialists page has normal humans fight in armour, sailors 'typically being equipped with a sword, shield, and leather armour', so a normal human may use any armour, shield, and weapon. Languages: the Languages page says a character's native languages 'typically include the common tongue and an alignment language', so a normal human speaks Common, and, like every character, their alignment tongue. Hit points: the Game Statistics page rolls ½ HD as 1d4, and the Ability Scores page gives the CON modifier to a character's hit point rolls, so osrlib applies the CON modifier to a normal human's d4 as well.",
+    "set": {
+      "armour": { "kind": "any", "shields_allowed": true },
+      "weapons": { "kind": "any", "weapon_ids": [], "manual_notes": [] },
+      "languages": ["common"],
+      "progression.0.hit_dice.con_applies": true
+    }
   }
 ]

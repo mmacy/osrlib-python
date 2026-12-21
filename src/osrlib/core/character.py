@@ -37,9 +37,9 @@ in the order the SRD gives for creating a character:
 7. [`roll_starting_gold`][osrlib.core.character.roll_starting_gold] rolls the starting money.
 
 Then construct the [`Character`][osrlib.core.character.Character] from the results. Pass the
-scores as `scores`, the hit points as both `max_hp` and `current_hp`, `level=1`, `xp=0`, the class
-definition's `race`, and the name, class id, alignment, and extra languages. For a class you
-wrote, pass its definition as `custom_class` too. To use scores a player
+scores as `scores`, the hit points as both `max_hp` and `current_hp`, `level=1` (`level=0` for a
+normal human), `xp=0`, the class definition's `race`, and the name, class id, alignment, and
+extra languages. For a class you wrote, pass its definition as `custom_class` too. To use scores a player
 chose instead of rolled ones, skip step 1 and pass those scores. Write the spell
 book with [`choose_starting_spells`][osrlib.core.character.choose_starting_spells], and buy and
 equip gear with [`validate_purchase`][osrlib.core.items.validate_purchase],
@@ -51,7 +51,10 @@ every choice is known in advance, and raises `ValueError` on the first illegal c
 creation function emits events, because creation happens before a session starts.
 
 Advancement is in [`osrlib.core.classes`][osrlib.core.classes]: experience awards, leveling up, and
-energy drain, which takes levels away. To store a character on its own, call
+energy drain, which takes levels away. A normal human, the class `"normal_human"` at level 0, gains no level by
+experience. Instead, [`validate_chosen_class`][osrlib.core.character.validate_chosen_class] and
+[`choose_class`][osrlib.core.character.choose_class] make one who has gained experience a 1st-level member of an
+adventuring class. To store a character on its own, call
 [`to_document`][osrlib.core.character.Character.to_document]. To store a group of characters, call
 [`party_to_document`][osrlib.core.character.party_to_document]. To store a whole game in progress,
 characters included, call [`save_game`][osrlib.persistence.save_game].
@@ -121,7 +124,10 @@ from osrlib.core.items import (
     magic_item_template,
     movement_rate_feet,
     purchase,
+    unequip,
+    validate_equip,
     validate_purchase,
+    validate_unequip,
 )
 from osrlib.core.rng import RngStream, StreamName
 from osrlib.core.ruleset import Ruleset
@@ -138,7 +144,9 @@ __all__ = [
     "AbilityScoreRolls",
     "Character",
     "CharacterCreationResult",
+    "ClassChoiceResult",
     "HitPointRoll",
+    "choose_class",
     "choose_starting_spells",
     "create_character",
     "party_from_document",
@@ -147,6 +155,7 @@ __all__ = [
     "roll_hit_points",
     "roll_starting_gold",
     "scores_are_sub_par",
+    "validate_chosen_class",
     "validate_class_choice",
     "validate_extra_languages",
     "validate_starting_spells",
@@ -317,8 +326,13 @@ class Character(_Model):
     [`abilities`][osrlib.core.classes.ClassDefinition.abilities].
     """
 
-    level: int = Field(ge=1)
-    """The experience level, 1 through the class's maximum."""
+    level: int = Field(ge=0)
+    """The experience level, 1 through the class's maximum, or 0 for a normal human.
+
+    Only a class whose one level is level 0, which is the normal human among the built-in classes, has characters at
+    level 0. The model refuses level 0 for any other class, and refuses a level above 0 for a normal human. See
+    [`ClassDefinition.min_level`][osrlib.core.classes.ClassDefinition.min_level].
+    """
 
     xp: int = Field(ge=0)
     """The character's total experience points.
@@ -420,6 +434,10 @@ class Character(_Model):
         definition = _class_definition(self.class_id, self.custom_class)
         if self.level > definition.max_level:
             raise ValueError(f"{self.class_id} is capped at level {definition.max_level}, got {self.level}")
+        if self.level < definition.min_level:
+            raise ValueError(
+                f"{self.class_id} levels are {definition.min_level}-{definition.max_level}, got {self.level}"
+            )
         if self.current_hp > self.max_hp:
             raise ValueError(f"current hp {self.current_hp} exceeds max hp {self.max_hp}")
         return self
@@ -1332,16 +1350,19 @@ def validate_class_choice(scores: dict[AbilityScore, int], definition: ClassDefi
 def roll_hit_points(
     definition: ClassDefinition, con_modifier: int, ruleset: Ruleset, stream: RngStream
 ) -> HitPointRoll:
-    """Roll a first-level character's hit points: the class's hit die plus the CON modifier, and at least 1.
+    """Roll a new character's hit points: the class's hit die plus the CON modifier, and at least 1.
 
     Call it after the class is chosen and the scores are adjusted, so the CON modifier you pass is
     the final one. Get the modifier from
     [`load_ability_tables`][osrlib.data.load_ability_tables]`().hit_point_modifier(score)`. Use the
     result's `hit_points` as the new character's `max_hp` and `current_hp`.
 
-    This function is for first level only, and it's the only one that applies the
+    This function is for a character's first level only, and it's the only one that applies the
     `hp_reroll_at_first_level` option. For the hit points a character gains at later levels, use
-    [`level_up`][osrlib.core.classes.level_up].
+    [`level_up`][osrlib.core.classes.level_up]. The first level is level 1 for every adventuring class,
+    and level 0 for the normal human, whose hit die is the d4 the SRD rolls for ½ Hit Die.
+    [`choose_class`][osrlib.core.character.choose_class] calls it too, for the level 1 that a normal
+    human takes in their new class.
 
     With `hp_reroll_at_first_level` on in the ruleset, this function throws a die that shows 1 or 2
     again until it shows 3 or more. The test is on the die before the CON modifier, and the result
@@ -1353,7 +1374,7 @@ def roll_hit_points(
     same place, and `hp_reroll_at_first_level` changes only what `rolls` lists, never the hit points.
 
     Args:
-        definition: The character's class. Its first-level progression row gives the hit die.
+        definition: The character's class. The progression row of its lowest level gives the hit die.
         con_modifier: The CON hit point modifier for the final scores. It may be negative, and the
             hit points are at least 1 either way.
         ruleset: The ruleset in play, read for the `hp_reroll_at_first_level` and
@@ -1381,7 +1402,7 @@ def roll_hit_points(
         # rolls=(2, 8) hit_points=8 maximized=False
         ```
     """
-    die = definition.row(1).hit_dice.die
+    die = definition.row(definition.min_level).hit_dice.die
     rolls = [stream.randbelow(die) + 1]
     if ruleset.hp_reroll_at_first_level:
         while rolls[-1] <= 2:
@@ -1664,7 +1685,7 @@ def create_character(
     purchases: Sequence[tuple[str, int]] = (),
     equip_ids: Sequence[str] = (),
 ) -> CharacterCreationResult:
-    """Create a first-level character in one call, with every choice passed in.
+    """Create a first-level character in one call, with every choice passed in, or a normal human at level 0.
 
     Start here to make characters. Pass a name, a class id, an alignment, a ruleset, and a seeded
     stream, and it rolls the whole character: ability scores, hit points, and starting gold. It
@@ -1677,6 +1698,11 @@ def create_character(
     for the creation stream: `RngStreams(master_seed=2).get(CHARACTER_CREATION_STREAM)`. The same
     seed and the same arguments always create the same character. To roll a whole party from one
     seed, pass the same stream to each call, and each call continues where the last one stopped.
+
+    With the class id `"normal_human"`, the character is a normal human at level 0, a person with no
+    adventuring class, such as a porter. They have no prime requisite, so an `adjustment` can raise
+    nothing and is refused. They take an adventuring class with
+    [`choose_class`][osrlib.core.character.choose_class] once they have experience.
 
     You make every choice before the call, which suits a script or a ready-made character. When a
     player chooses as they go, call the step-by-step functions in this module instead. Those return
@@ -1828,7 +1854,7 @@ def create_character(
         class_id=definition.id,
         custom_class=custom_class,
         race=definition.race,
-        level=1,
+        level=definition.min_level,
         xp=0,
         scores=scores,
         alignment=alignment,
@@ -1874,3 +1900,300 @@ def _outfit(
         if instance is None:
             raise ValueError(f"cannot equip {item_id!r}: no such item in the inventory")
         equip(inventory, definition, instance)
+
+
+class ClassChoiceResult(_Model):
+    """What a normal human gained by taking an adventuring class.
+
+    [`choose_class`][osrlib.core.character.choose_class] returns one. Show it to tell a player what the new class
+    gave the character. Frozen.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    previous_class_id: str
+    """The class the character had before, `"normal_human"` for the built-in normal human."""
+
+    class_id: str
+    """The class the character took, like `"fighter"`. `Character.class_id` now has this value."""
+
+    level: int
+    """The level the character has in the new class, which is 1."""
+
+    xp_before: int
+    """The experience points the character had as a normal human."""
+
+    xp_after: int
+    """The experience points the character keeps in the new class.
+
+    It's `xp_before`, or one point short of the new class's second level when `xp_before` reaches that level. The
+    experience that made the character choose a class is the award that took them to level 1, and an award never
+    raises a character more than one level, as [`apply_xp`][osrlib.core.classes.apply_xp] rules.
+    """
+
+    hit_point_roll: HitPointRoll
+    """The roll of the new class's first-level hit die, with the CON modifier, as
+    [`roll_hit_points`][osrlib.core.character.roll_hit_points] makes it for a new character."""
+
+    hp_gained: int = Field(ge=0)
+    """The hit points added to both maximum and current hit points: how far the roll beats the character's maximum
+    as a normal human, or 0 when it doesn't. A character never loses hit points by taking a class."""
+
+    unequipped_item_ids: tuple[str, ...] = ()
+    """The items the character stopped wearing or wielding because the new class can't use them, in the order of
+    [`Inventory.equipped_instances`][osrlib.core.items.Inventory.equipped_instances]. Each is a mundane item's
+    catalog id or a magic item's instance id, the id an [`EquipItem`][osrlib.crawl.commands.EquipItem] takes. The
+    items stay in the character's pack."""
+
+
+def _unusable_equipped(character: Character, definition: ClassDefinition) -> list[ItemInstance | MagicItemInstance]:
+    """The items the character wears or wields that a character of `definition` can't use, in equipped order.
+
+    The check reads the class's armour and weapon rules alone, as an NPC's rolled item is checked, so a two-handed
+    weapon worn beside a shield stays where it is.
+    """
+    return [
+        instance for instance in character.inventory.equipped_instances() if validate_equip(definition, instance, None)
+    ]
+
+
+def _item_id(instance: ItemInstance | MagicItemInstance) -> str:
+    """The id an `EquipItem` names an item by: a magic item's instance id, or a mundane item's catalog id."""
+    return instance.instance_id if isinstance(instance, MagicItemInstance) else instance.template.id
+
+
+def validate_chosen_class(character: Character, definition: ClassDefinition) -> list[Rejection]:
+    """Check whether a normal human can take an adventuring class now.
+
+    The OSE SRD's Retainers page says "When a normal human (i.e. a retainer of level 0 with no character class)
+    gains XP, they must choose an adventuring character class." Call this to build the list of classes to offer a
+    normal human, as [`validate_class_choice`][osrlib.core.character.validate_class_choice] builds it at creation,
+    and to show why a class is closed to them. [`choose_class`][osrlib.core.character.choose_class] makes the same
+    checks and raises on the first. In a session,
+    [`PlayerView.class_choice_rejections`][osrlib.crawl.views.PlayerView.class_choice_rejections] has the answer for
+    each member and each class.
+
+    The checks, in order, and the first that fails is the answer:
+
+    1. `creation.class.not_level_zero`: the character isn't a normal human. Their class's
+       [`min_level`][osrlib.core.classes.ClassDefinition.min_level] isn't 0, so they have an adventuring class
+       already.
+    2. `creation.class.no_experience`: the character has no experience points yet. The choice comes with the
+       first experience a normal human gains.
+    3. `creation.class.level_zero_class`: `definition` is the normal human, or another class whose one level is 0,
+       which isn't an adventuring class.
+    4. `creation.class.race_mismatch`: the class's [`race`][osrlib.core.classes.ClassDefinition.race] isn't the
+       character's. A normal human is human, and in B/X the dwarf, the elf, and the halfling are classes of their
+       own races, so a normal human can be a cleric, a fighter, a magic-user, or a thief.
+    5. `creation.class.requirements_not_met`: a score is below the class's minimum, one rejection for each, as
+       [`validate_class_choice`][osrlib.core.character.validate_class_choice] reports. No built-in human class
+       has a minimum. A prime requisite sets no minimum either: a low one only lowers the experience the
+       character earns later, by the class's [`xp_tiers`][osrlib.core.classes.ClassDefinition.xp_tiers].
+    6. `items.curse.stuck`: the character wears or wields an item the class can't use, and it can't come off,
+       because its curse is revealed. The rejection has the item's instance id as `item`.
+
+    The check reads the character and the class, and changes nothing.
+
+    Args:
+        character: The character who would choose, usually a normal human who has gained experience.
+        definition: The class they would take, such as
+            [`load_classes`][osrlib.data.load_classes]`().get("fighter")`.
+
+    Returns:
+        The [`Rejection`][osrlib.core.validation.Rejection] records of the first check that fails, or an empty list
+        when the character can take the class. Each has the `params` the checks above describe: `character` (the
+        character's id, or their name when they have none) and `class`, and `race` and `class_race` for a race
+        that doesn't match.
+
+    Examples:
+        ```python
+        from osrlib.core.abilities import AbilityScore
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import Character, validate_chosen_class
+        from osrlib.data import load_classes
+
+        porter = Character(
+            name="Odo",
+            class_id="normal_human",
+            race="human",
+            level=0,
+            xp=0,
+            scores=dict.fromkeys(AbilityScore, 10),
+            alignment=Alignment.LAWFUL,
+            max_hp=3,
+            current_hp=3,
+        )
+        classes = load_classes()
+        print([rejection.code for rejection in validate_chosen_class(porter, classes.get("fighter"))])
+        # ['creation.class.no_experience']
+        porter.xp = 120
+        print(validate_chosen_class(porter, classes.get("fighter")))
+        # []
+        print([rejection.code for rejection in validate_chosen_class(porter, classes.get("dwarf"))])
+        # ['creation.class.race_mismatch']
+        ```
+    """
+    who = character.id or character.name
+    if character.definition.min_level != 0:
+        return [Rejection(code="creation.class.not_level_zero", params={"character": who, "class": character.class_id})]
+    if character.xp <= 0:
+        return [Rejection(code="creation.class.no_experience", params={"character": who, "class": definition.id})]
+    if definition.min_level == 0:
+        return [Rejection(code="creation.class.level_zero_class", params={"character": who, "class": definition.id})]
+    if definition.race != character.race:
+        return [
+            Rejection(
+                code="creation.class.race_mismatch",
+                params={
+                    "character": who,
+                    "class": definition.id,
+                    "race": character.race,
+                    "class_race": definition.race,
+                },
+            )
+        ]
+    requirements = validate_class_choice(character.scores, definition)
+    if requirements:
+        return requirements
+    for instance in _unusable_equipped(character, definition):
+        stuck = validate_unequip(character.inventory, instance)
+        if stuck:
+            return stuck
+    return []
+
+
+def choose_class(
+    character: Character,
+    definition: ClassDefinition,
+    *,
+    ruleset: Ruleset,
+    stream: RngStream,
+    spell_ids: Sequence[str] = (),
+    spell_catalog: SpellCatalog | None = None,
+) -> ClassChoiceResult:
+    """Give a normal human who has gained experience an adventuring class, at level 1.
+
+    The OSE SRD's Retainers page says "When a normal human (i.e. a retainer of level 0 with no character class)
+    gains XP, they must choose an adventuring character class", and its Normal Human page says they "Must select a
+    character class after gaining XP on an adventure." Call this when the player picks the class. In a session,
+    send a [`ChooseClass`][osrlib.crawl.commands.ChooseClass] command instead, which calls this for you.
+
+    The character keeps their name, id, ability scores, alignment, languages, conditions, and everything they
+    carry. The SRD says nothing more about the change, so the rest is osrlib's ruling:
+
+    - **Level and experience.** The character is level 1 in the new class. They keep their experience points, up
+      to one point short of the class's second level, because an award never raises a character more than one
+      level and the award that brought the choice raised them from level 0 to level 1. The class's experience
+      modifier applies to awards from now on, not to the experience already earned.
+    - **Hit points.** The function rolls the new class's first-level hit die with the CON modifier, as
+      [`roll_hit_points`][osrlib.core.character.roll_hit_points] rolls it for a new character, with the
+      ruleset's `hp_reroll_at_first_level` and `max_hp_at_first_level` options. When the roll beats the
+      character's maximum hit points, both the maximum and the current hit points rise by the difference, so a
+      wounded character stays wounded by the same amount. Otherwise the hit points stay as they are, so the
+      character never ends up weaker.
+    - **Gear.** An item the character wears or wields that the new class can't use, such as armour on a
+      magic-user, goes into their pack, where they still carry it. The check reads the class's armour and weapon
+      rules, as [`validate_equip`][osrlib.core.items.validate_equip] does with no inventory.
+    - **Spells.** A magic-user starts with a spell book of one first-level spell, which `spell_ids` names, as at
+      creation. A cleric receives no spells until second level. The character has nothing memorized.
+
+    Args:
+        character: The normal human. Changed in place: the class, level, experience, hit points, equipped items,
+            and spell book.
+        definition: The adventuring class to take, such as
+            [`load_classes`][osrlib.data.load_classes]`().get("fighter")`. A class you wrote is stored on the
+            character as [`custom_class`][osrlib.core.character.Character.custom_class].
+        ruleset: The ruleset in play, read for its two first-level hit point options.
+        stream: The stream for the hit die, usually
+            `streams.get(`[`ADVANCEMENT_STREAM`][osrlib.core.character.ADVANCEMENT_STREAM]`)`, the stream a level
+            gained draws from. It advances once, or more under `hp_reroll_at_first_level`.
+        spell_ids: The spells of an arcane caster's starting spell book, as
+            [`validate_starting_spells`][osrlib.core.character.validate_starting_spells] checks them. Leave it
+            empty for every other class.
+        spell_catalog: The spells `spell_ids` comes from, or `None` for the built-in catalog from
+            [`load_spells`][osrlib.data.load_spells].
+
+    Returns:
+        The class taken, the experience kept, the hit point roll and gain, and the items put away.
+
+    Raises:
+        ValueError: If [`validate_chosen_class`][osrlib.core.character.validate_chosen_class] refuses the class,
+            [`validate_starting_spells`][osrlib.core.character.validate_starting_spells] refuses the spell book,
+            or `definition` has the id of a built-in class and isn't that class. The message includes the
+            rejection codes. Nothing changes and the stream doesn't advance.
+
+    Examples:
+        ```python
+        from osrlib.core.abilities import AbilityScore
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import ADVANCEMENT_STREAM, Character, choose_class
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.data import load_classes
+
+        porter = Character(
+            name="Odo",
+            class_id="normal_human",
+            race="human",
+            level=0,
+            xp=1500,
+            scores=dict.fromkeys(AbilityScore, 13),
+            alignment=Alignment.LAWFUL,
+            max_hp=3,
+            current_hp=2,
+        )
+        stream = RngStreams(master_seed=3).get(ADVANCEMENT_STREAM)
+        result = choose_class(porter, load_classes().get("fighter"), ruleset=Ruleset(), stream=stream)
+        print(result.class_id, result.level, result.hit_point_roll.hit_points, result.hp_gained)
+        # fighter 1 5 2
+        print(porter.class_id, porter.level, porter.xp, porter.max_hp, porter.current_hp, porter.thac0)
+        # fighter 1 1500 5 4 19
+        ```
+    """
+    rejections = validate_chosen_class(character, definition)
+    if rejections:
+        raise ValueError(f"illegal class choice: {[rejection.code for rejection in rejections]}")
+    catalog = load_spells() if spell_catalog is None else spell_catalog
+    spell_rejections = validate_starting_spells(definition, catalog, spell_ids)
+    if spell_rejections:
+        raise ValueError(f"illegal starting spells: {[rejection.code for rejection in spell_rejections]}")
+    built_in = next((known for known in load_classes().classes if known.id == definition.id), None)
+    if built_in is not None and built_in != definition:
+        raise ValueError(f"class {definition.id!r} has the id of a built-in class and isn't that class")
+    # Every check is behind us, so the hit die is the first draw and nothing below raises.
+    hit_point_roll = roll_hit_points(definition, character.hit_point_modifier, ruleset, stream)
+    previous_class_id = character.class_id
+    xp_before = character.xp
+    xp_after = xp_before if definition.max_level < 2 else min(xp_before, definition.row(2).xp - 1)
+    unequipped = _unusable_equipped(character, definition)
+    for instance in unequipped:
+        unequip(character.inventory, instance)
+    _change_class(character, definition, None if built_in is not None else definition)
+    character.xp = xp_after
+    gained = max(0, hit_point_roll.hit_points - character.max_hp)
+    character.max_hp += gained
+    character.current_hp += gained
+    character.spell_book = tuple(spell_ids)
+    character.memorized_spells = ()
+    return ClassChoiceResult(
+        previous_class_id=previous_class_id,
+        class_id=definition.id,
+        level=character.level,
+        xp_before=xp_before,
+        xp_after=xp_after,
+        hit_point_roll=hit_point_roll,
+        hp_gained=gained,
+        unequipped_item_ids=tuple(_item_id(instance) for instance in unequipped),
+    )
+
+
+def _change_class(character: Character, definition: ClassDefinition, custom_class: ClassDefinition | None) -> None:
+    """Give the character the class `definition` at its lowest level, writing the three fields that agree only together.
+
+    The class id, the custom class, and the level are each valid only beside the other two, so assigning them one
+    at a time would fail validation part way. The new values are checked once, on a copy, and then written together.
+    """
+    updates = {"class_id": definition.id, "custom_class": custom_class, "level": definition.min_level}
+    Character.model_validate({**character.model_dump(), **updates})
+    object.__setattr__(character, "__dict__", {**character.__dict__, **updates})
+    character.__pydantic_fields_set__.update(updates)

@@ -138,7 +138,8 @@ class Applicant(_Model):
     character has no id until they join the party. Read the name, the class, and the level from here."""
     wage_cp_per_day: int = Field(ge=0, le=100_000_000)
     """The daily fee the applicant asks, in copper pieces. A rolled applicant asks 100 for each level, which is 1 gp
-    a day at 1st level, the SRD's example of a standard rate."""
+    a day at 1st level, the SRD's example of a standard rate. A named normal human, at level 0, asks 50 unless the
+    adventure sets their fee."""
     treasure_share_pct: int = Field(ge=0, le=100)
     """The share of treasure the applicant asks, as a percentage of a player character's share. A rolled applicant
     asks 50, the half share of the SRD's standard rate."""

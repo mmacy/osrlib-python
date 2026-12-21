@@ -95,8 +95,9 @@ The commands, grouped by what the party is doing:
   [`GiveItems`][osrlib.crawl.commands.GiveItems],
   [`EquipItem`][osrlib.crawl.commands.EquipItem],
   [`UnequipItem`][osrlib.crawl.commands.UnequipItem],
-  [`LightSource`][osrlib.crawl.commands.LightSource], and
-  [`ExtinguishSource`][osrlib.crawl.commands.ExtinguishSource].
+  [`LightSource`][osrlib.crawl.commands.LightSource],
+  [`ExtinguishSource`][osrlib.crawl.commands.ExtinguishSource], and
+  [`ChooseClass`][osrlib.crawl.commands.ChooseClass] for a normal human who has gained experience.
 - Items in a dungeon or an encounter (`exploring` and `encounter`):
   [`DropItems`][osrlib.crawl.commands.DropItems] and
   [`UseItem`][osrlib.crawl.commands.UseItem].
@@ -272,6 +273,7 @@ __all__ = [
     "BattleDeclaration",
     "CastSpell",
     "CheckLoyalty",
+    "ChooseClass",
     "ClearMemberCondition",
     "CloseDoor",
     "CoinExchangeTarget",
@@ -3392,8 +3394,10 @@ class SeekRetainers(Command):
       unless the adventure says otherwise, so a search can find nobody. Each one's class and level come from the
       SRD's NPC Adventurer Class and Level table, by its d8 for the class and the Basic column's 1d3 for the level.
       The level is at most the highest level among the party's living player characters, so that somebody can hire
-      each one. The applicant is then a whole character, with the ability scores, hit points, spells, and gear
-      that [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer] gives an NPC adventurer. They ask
+      each one. It's at least 1, because a search never rolls a normal human, so a party of normal humans can hire
+      only a normal human the adventure names. The applicant is then a whole character, with the ability scores,
+      hit points, spells, and gear that [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer] gives
+      an NPC adventurer. They ask
       1 gp a day for each level and a half share of treasure. The rolled applicants the party didn't hire leave
       at the next search, and new ones take their place.
 
@@ -7918,13 +7922,130 @@ class HoldUntilEncounterEnds(Command):
     interpreter gives it the trigger's or quest's, as on every command it sends."""
 
 
+class ChooseClass(Command):
+    """Have a normal human who has gained experience take an adventuring class, at level 1.
+
+    A normal human is a member of the class `"normal_human"` at level 0: a person with no adventuring class, such
+    as a porter hired as a retainer. The OSE SRD's Retainers page says "When a normal human (i.e. a retainer of
+    level 0 with no character class) gains XP, they must choose an adventuring character class." A normal human
+    keeps the experience they're awarded, and from their first point the session accepts this command for them.
+    Send it in `town` or while exploring, when the player has picked the class.
+
+    Until then the normal human plays on at level 0, with the normal human's saving throws and attack rolls, and
+    their experience keeps adding up. The session blocks nothing while the choice waits, because osrlib can't
+    choose for the player, and waiting gains the normal human nothing: experience they have past one point short
+    of the class's second level is lost when they choose.
+
+    [`PlayerView.class_choice_rejections`][osrlib.crawl.views.PlayerView.class_choice_rejections] lists each
+    normal human in the party with the rejection the session gives each class now, so a client can build the
+    screen from the view. A normal human is human, so the classes open to them are the cleric, the fighter, the
+    magic-user, and the thief: the dwarf, the elf, and the halfling are classes of their own races.
+
+    The member keeps their name, id, ability scores, alignment, conditions, and everything they carry, and they
+    keep their kind, so a retainer stays a retainer with the same terms. The session calls
+    [`choose_class`][osrlib.core.character.choose_class], which has osrlib's rulings on the rest:
+
+    - The member is level 1 in the class, and keeps their experience up to one point short of the class's second
+      level.
+    - The session rolls the class's first-level hit die with the CON modifier on the `advancement` stream, as it
+      rolls the hit die of a level gained. When the roll beats the member's maximum hit points, both their maximum
+      and their current hit points rise by the difference. Otherwise their hit points stay as they are.
+    - An item the member wears or wields that the class can't use goes into their pack. A magic item's worn
+      effects end as they would with [`UnequipItem`][osrlib.crawl.commands.UnequipItem].
+    - A magic-user starts with a spell book of one first-level spell, named in `spell_ids`.
+
+    The command takes no game time. A refused command rolls nothing and changes nothing.
+
+    The session accepts this command for any member, as it accepts every order. A referee chooses the class of a
+    normal human the referee runs by sending the same command. A server that seats players refuses a player's
+    `ChooseClass` for a member the player doesn't control, with
+    [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members].
+
+    Modes:
+        `town`, `exploring`
+
+    Rejections:
+        - `session.command.wrong_mode` - the party is in an encounter or a battle, or the session has ended.
+        - `session.command.unknown_member` - `character_id` matches no party member.
+        - `session.command.member_incapacitated` - the member is dead, paralysed, petrified, or asleep.
+        - `session.command.member_confused` - the member is confused, and can't be told to do anything.
+        - `creation.class.unknown` - `class_id` names no built-in class. The rejection has the id as `class`.
+        - `creation.class.not_level_zero` - the member isn't a normal human: they have an adventuring class
+          already.
+        - `creation.class.no_experience` - the member has no experience points yet.
+        - `creation.class.level_zero_class` - `class_id` is `"normal_human"`, which isn't an adventuring class.
+        - `creation.class.race_mismatch` - the class is of another race, like the dwarf.
+        - `creation.class.requirements_not_met` - a score is below the class's minimum, once for each.
+        - `items.curse.stuck` - the member wears or wields an item the class can't use, and its curse is revealed,
+          so it can't come off.
+        - `magic.book.not_arcane`, `magic.book.unknown_spell`, `magic.book.wrong_list`, `magic.book.duplicate`,
+          and `magic.book.capacity_mismatch` - `spell_ids` isn't a starting spell book for the class: one
+          first-level spell for a magic-user, and none for every other class.
+
+        The session checks in this order and reports the first that fails, except that it reports every unmet
+        requirement, and every fault in the spell book, together.
+
+    Events:
+        A [`ClassChosenEvent`][osrlib.crawl.events.ClassChosenEvent] with the class, the experience kept, the hit
+        points gained, and the items put away.
+
+    Examples:
+        ```python
+        from osrlib.core.abilities import AbilityScore
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import Character
+        from osrlib.core.events import Visibility
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import ChooseClass
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+
+        sheet = {"race": "human", "scores": {ability: 12 for ability in AbilityScore}, "alignment": Alignment.LAWFUL}
+        hild = Character(name="Hild", class_id="fighter", level=2, xp=2000, max_hp=12, current_hp=12, **sheet)
+        odo = Character(name="Odo", class_id="normal_human", level=0, xp=250, max_hp=3, current_hp=3, **sheet)
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
+        party = Party(members=[hild, odo])
+        session = GameSession.new(party, adventure, seed=17)
+
+        choices = session.view(Visibility.PLAYER).class_choice_rejections["character-0002"]
+        print([class_id for class_id, rejections in choices.items() if not rejections])
+        # ['cleric', 'fighter', 'magic_user', 'thief']
+
+        result = session.execute(ChooseClass(character_id="character-0002", class_id="thief"))
+        print([event.code for event in result.events])
+        # ['session.member.class_chosen']
+        odo = session.member("character-0002")
+        print(odo.class_id, odo.level, odo.xp, odo.max_hp)
+        # thief 1 250 3
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+
+    command_type: Literal["choose_class"] = "choose_class"
+    character_id: str
+    """The normal human who takes the class, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
+    class_id: str
+    """The class they take, as a built-in class id: `"cleric"`, `"fighter"`, `"magic_user"`, or `"thief"` for a
+    normal human. [`PlayerView.class_choice_rejections`][osrlib.crawl.views.PlayerView.class_choice_rejections]
+    lists every class with the reason the session would refuse it."""
+    spell_ids: tuple[str, ...] = Field(default=(), max_length=100)
+    """The spells of a magic-user's starting spell book, by spell id: exactly one first-level magic-user spell,
+    as at character creation, such as `("sleep",)`. Leave it empty for every other class. It takes at most 100
+    ids."""
+
+
 class AwardXP(Command):
     """Referee: give one character experience points, apart from the XP the session awards.
 
     Use it for a quest reward or for any other XP you grant. This command is legal in
     every mode, `game_over` and `victory` included, so you can grant an adventure's rewards after the
     session has ended. The class's prime-requisite bonus or penalty applies to the award,
-    and the award can raise the character a level.
+    and the award can raise the character a level. A normal human, at level 0, gains no level: they keep the
+    experience and take a class with [`ChooseClass`][osrlib.crawl.commands.ChooseClass].
 
     A retainer or a companion keeps only part of an award, as they do of the experience the session awards: the
     percentage [`Party.xp_share_pct`][osrlib.crawl.party.Party.xp_share_pct] returns for them, rounded down, before
@@ -9415,6 +9536,7 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     SettleRetainers,
     DismissRetainer,
     PromoteRetainer,
+    ChooseClass,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.

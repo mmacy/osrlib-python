@@ -448,6 +448,7 @@ MEMBER_COMMANDS = {
     "MoveCombatant",
     "OfferRetainer",
     "TakeControl",
+    "ChooseClass",
 }
 """The play commands whose `character_id` is the one member who carries the command out. For `TakeControl` that's
 the player character who takes a companion's orders."""

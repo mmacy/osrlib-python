@@ -156,6 +156,9 @@ _KITS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "halfling": (("sword", "sling", "sling_stones", "leather", "shield"), ("sword", "sling", "leather", "shield")),
     "magic_user": (("dagger",), ("dagger",)),
     "thief": (("sword", "leather", "thieves_tools"), ("sword", "leather")),
+    # The SRD's Normal Human stat block has AC 9 and attacks with a weapon, so a normal human wears no armour and
+    # carries a dagger, which is osrlib's choice of weapon. No SRD table rolls a normal human, so no party draws one.
+    "normal_human": (("dagger",), ("dagger",)),
 }
 
 # How many units a kit grants of an item whose lot isn't a fair supply. The SRD prices sling stones as "Free" with no
@@ -595,10 +598,11 @@ def _build_adventurer(
 ) -> Character:
     """Build one NPC adventurer of a class and level: scores, hit points, experience, the kit, and spells.
 
-    The draws come from `stream` in a fixed order: the six ability scores unless `scores` has them, the
-    first-level hit die, one [`level_up`][osrlib.core.classes.level_up] for each level above first, and then a
-    caster's spells. A `kind` of `None` gives no kit. This function checks no argument, so its callers validate
-    every argument before they call it.
+    The draws come from `stream` in a fixed order: the six ability scores unless `scores` has them, the hit die of
+    the class's lowest level, one [`level_up`][osrlib.core.classes.level_up] for each level above it, and then a
+    caster's spells. The lowest level is 1, or 0 for the normal human, who rolls a d4 and nothing more. A `kind` of
+    `None` gives no kit. This function checks no argument, so its callers validate every argument before they call
+    it.
     [`generate_npc_party`][osrlib.core.npc.generate_npc_party] and
     [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer] both build their adventurers here.
     """
@@ -611,14 +615,14 @@ def _build_adventurer(
         name=name,
         class_id=definition.id,
         race=definition.race,
-        level=1,
+        level=definition.min_level,
         xp=0,
         scores=scores,
         alignment=alignment,
         max_hp=max(1, first_die + con_modifier),
         current_hp=max(1, first_die + con_modifier),
     )
-    for _ in range(level - 1):
+    for _ in range(level - definition.min_level):
         level_up(member, definition, stream)
     member.xp = definition.row(level).xp
     if kind is not None:
@@ -667,12 +671,16 @@ def generate_npc_adventurer(
     For a person an adventure describes, pass what the adventure states: `alignment`, `scores`, and
     `kit=False` when they have gear of their own. The function rolls whatever you leave out.
 
+    It builds a normal human too, with the class id `"normal_human"` and level 0: a person with no
+    adventuring class, such as a porter or a torchbearer for hire. A normal human rolls 1d4 for hit
+    points, the SRD's roll for ½ Hit Die, and their kit is a dagger, no armour, and the supplies below.
+
     The function builds the adventurer the way `generate_npc_party` builds each member of a basic party:
 
     - Ability scores, 3d6 for each ability in order, with no check against the class's minimum
       scores. With `scores`, the adventurer has those and the function rolls none.
-    - Hit points for the level: the function rolls the first level's hit die and adds the CON
-      modifier, for at least 1 hit point, and then adds each later level with
+    - Hit points for the level: the function rolls the hit die of the class's lowest level and adds
+      the CON modifier, for at least 1 hit point, and then adds each later level with
       [`level_up`][osrlib.core.classes.level_up].
     - Experience points equal to the threshold for the level.
     - The class's equipment kit, worn and wielded, with rations, a waterskin, and torches. The
@@ -689,8 +697,8 @@ def generate_npc_adventurer(
 
     1. The alignment d6, unless you pass `alignment`.
     2. The six ability scores, 3d6 each, unless you pass `scores`.
-    3. The first level's hit die.
-    4. For each level above first, the hit die that [`level_up`][osrlib.core.classes.level_up]
+    3. The hit die of the class's lowest level: level 1, or level 0 for a normal human.
+    4. For each level above that, the hit die that [`level_up`][osrlib.core.classes.level_up]
        rolls. A level past the class's last hit die adds fixed hit points and rolls nothing.
     5. For a spell caster, one draw for each memorization slot, from the lowest spell level up.
 
@@ -708,9 +716,11 @@ def generate_npc_adventurer(
     The steps work whether the stated hit points are below or above the rolled ones.
 
     Args:
-        class_id: The adventurer's class, such as `"fighter"`: one of the seven classes that
-            [`load_classes`][osrlib.data.load_classes] returns.
-        level: The adventurer's level, a whole number from 1 to the class's `max_level`.
+        class_id: The adventurer's class, such as `"fighter"`: one of the classes that
+            [`load_classes`][osrlib.data.load_classes] returns, the normal human included.
+        level: The adventurer's level, a whole number from the class's
+            [`min_level`][osrlib.core.classes.ClassDefinition.min_level] to its `max_level`: from 1 for
+            an adventuring class, and 0 for the normal human.
         stream: The stream every draw comes from. Name the stream of the procedure the adventurer
             is generated for, so the draws don't change another procedure's rolls.
         alignment: The adventurer's alignment. Leave it out to roll it on the SRD's NPC Adventurer
@@ -720,7 +730,7 @@ def generate_npc_adventurer(
             with no id, which is what [`AddMember`][osrlib.crawl.commands.AddMember] takes.
         name: The adventurer's name, a string with at least one character that isn't a space.
             Leave it out for the class name and the word "adventurer", such as
-            `"Fighter adventurer"`.
+            `"Fighter adventurer"`, or for a normal human the class name alone, `"Normal Human"`.
         scores: The adventurer's six ability scores, keyed by
             [`AbilityScore`][osrlib.core.abilities.AbilityScore] or its string value, each a whole
             number from 3 to 18. Leave it out to roll them. The function doesn't check them against
@@ -732,8 +742,8 @@ def generate_npc_adventurer(
         The adventurer, as a [`Character`][osrlib.core.character.Character] at full hit points.
 
     Raises:
-        ValueError: If no built-in class has `class_id`, `level` isn't a whole number from 1 to the
-            class's `max_level`, `id` or `name` is empty or isn't a string, `alignment` isn't an
+        ValueError: If no built-in class has `class_id`, `level` isn't a whole number from the
+            class's `min_level` to its `max_level`, `id` or `name` is empty or isn't a string, `alignment` isn't an
             [`Alignment`][osrlib.core.alignment.Alignment] value, `scores` isn't the six abilities
             with a score from 3 to 18 each, or `kit` isn't a bool. The stream doesn't advance.
 
@@ -787,12 +797,12 @@ def generate_npc_adventurer(
         raise ValueError(f"class {class_id!r} has no NPC adventurer equipment kit")
     if isinstance(level, bool) or not isinstance(level, int):
         raise ValueError(f"level must be an integer, got {level!r}")
-    if not 1 <= level <= definition.max_level:
-        raise ValueError(f"{definition.id} levels are 1-{definition.max_level}, got {level}")
+    if not definition.min_level <= level <= definition.max_level:
+        raise ValueError(f"{definition.id} levels are {definition.min_level}-{definition.max_level}, got {level}")
     if id is not None and (not isinstance(id, str) or not id):
         raise ValueError(f"id must be a string that isn't empty, or None, got {id!r}")
     if name is None:
-        name = f"{definition.name} adventurer"
+        name = definition.name if definition.min_level == 0 else f"{definition.name} adventurer"
     elif not isinstance(name, str) or not name.strip():
         raise ValueError(f"name must be a string that isn't blank, got {name!r}")
     if not isinstance(kit, bool):
