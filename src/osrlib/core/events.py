@@ -650,7 +650,8 @@ class MoraleCheckedEvent(Event):
     """The 2d6 total, before the modifier. `None` when the side didn't roll."""
 
     modifier: int = 0
-    """The adjustment applied, after it was limited to the range −2 to +2."""
+    """The bonus to morale applied, or a penalty when it's negative, after it was limited to the range −2 to +2. It's
+    added to `score`, not to `roll`: the side holds on a roll at or under the score plus the modifier."""
 
     held: bool | None = None
     """Whether the side keeps fighting.

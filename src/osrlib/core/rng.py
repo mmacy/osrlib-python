@@ -494,8 +494,8 @@ class RngStream:
             A number from 0 up to but not including `n`.
 
         Raises:
-            ValueError: If `n` is zero or negative, or more than 2**64. The stream doesn't
-                advance.
+            ValueError: If `n` isn't an integer, is zero or negative, or is more than 2**64. The
+                stream doesn't advance.
 
         Examples:
             ```python
@@ -507,6 +507,8 @@ class RngStream:
             assert stream.randbelow(20) + 1 == 14
             ```
         """
+        if isinstance(n, bool) or not isinstance(n, int):
+            raise ValueError(f"n must be an integer, got {n!r}")
         if n <= 0:
             raise ValueError(f"n must be positive, got {n}")
         if n > _MASK64 + 1:

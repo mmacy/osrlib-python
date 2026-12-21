@@ -95,6 +95,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import ConfigDict, Field, ValidationError, ValidationInfo, field_validator, model_validator
 
+from osrlib.core._arguments import _require_collaborators, _require_optional_int, _require_str
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core._params import _flag_param, _optional_whole_number_param, _whole_number_param
 from osrlib.core._presentations import _armour_class_disagreement, _attack_bonus_disagreement
@@ -2051,8 +2052,10 @@ def spawn_monster(
         The creature, at full hit points, with no conditions and no wounds.
 
     Raises:
-        ValueError: If `alignment` is not one of the template's options, or `hit_points` is less than 1.
-            Nothing is rolled before the error. Pass one of `template.alignment.options`, or `None`.
+        ValueError: If `id` isn't a string, `alignment` is not one of the template's options, or
+            `hit_points` isn't an integer or is less than 1. Nothing is rolled before the error. Pass one of
+            `template.alignment.options`, or `None`.
+            Also if `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -2073,8 +2076,11 @@ def spawn_monster(
         # 32 22
         ```
     """
+    _require_collaborators(stream=stream)
+    _require_str("id", id)
     if alignment is not None and alignment not in template.alignment.options:
         raise ValueError(f"{template.id} alignment options are {template.alignment.options}, got {alignment}")
+    _require_optional_int("hit_points", hit_points)
     if hit_points is not None and hit_points < 1:
         raise ValueError(f"a creature has at least 1 hit point, got hit_points={hit_points}")
     resolved = alignment or template.alignment.usual

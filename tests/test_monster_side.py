@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from crawl_fixtures import build_party
 from osrlib.core.effects import kill
 from osrlib.core.tables import ReactionResult
@@ -605,3 +607,53 @@ class TestAShotCountsAsAnAttack:
         assert session.battle.attack_rounds == {giants.id: 1}
         # A shot isn't a melee attack, so it doesn't engage a group for an "in melee" morale score.
         assert session.battle.fought_in_melee == []
+
+
+class TestASpellsMoraleModifierInABattle:
+    """#847: a spell's morale modifier reaches the group's morale check through the battle and adds to its score.
+
+    *Bless* gives "a +1 bonus to morale" and *blight* "a -1 penalty to morale checks". The battle reads the change from
+    the group's first monster with `morale_modifier` and passes it to the check, so a blessed group of goblins (ML 7)
+    holds on a roll of 8, and a blighted one breaks on a roll of 7.
+    """
+
+    @staticmethod
+    def _goblins_about_to_roll(total: int, *, bonus: int | None):
+        """A battle with four goblins, one dead, whose next morale roll on the combat stream is `total`."""
+        from osrlib.core.effects import EffectDefinition, ModifierSpec
+        from osrlib.core.rng import RngStream
+
+        for seed in range(1, 400):
+            session = _battle([("goblin", 4)], seed=seed)
+            (goblins,) = session.encounter.groups
+            stream = session.streams.get("combat")
+            peek = RngStream.restore(stream.export_state())
+            if peek.randbelow(6) + 1 + peek.randbelow(6) + 1 != total:
+                continue
+            kill(session.combatant(goblins.monster_ids[-1]))
+            if bonus is not None:
+                session.ledger.attach(
+                    EffectDefinition(kind="bless", modifiers=(ModifierSpec(kind="morale_bonus", value=bonus),)),
+                    goblins.monster_ids[0],
+                    clock=session.clock,
+                    allocator=session.allocator,
+                    registry=session.registry(),
+                )
+            return session, goblins
+        raise AssertionError(f"no seed under 400 puts a morale roll of {total} next")
+
+    @pytest.mark.parametrize(("bonus", "total"), [(1, 8), (-1, 7)], ids=["blessed holds on 8", "blighted breaks on 7"])
+    def test_the_modifier_turns_the_outcome(self, bonus, total):
+        from osrlib.crawl.battle import _group_morale
+
+        outcomes = {}
+        for modifier in (None, bonus):
+            session, goblins = self._goblins_about_to_roll(total, bonus=modifier)
+            events = _group_morale(session, goblins, set())
+            (check,) = [event for event in events if event.code.startswith("combat.morale.")]
+            assert (check.score, check.roll, check.modifier) == (7, total, modifier or 0)
+            assert goblins.fleeing is not check.held
+            outcomes[modifier] = check.held
+
+        # Without the spell the roll goes the other way: 8 breaks against 7, and 7 holds.
+        assert outcomes == {None: bonus < 0, bonus: bonus > 0}

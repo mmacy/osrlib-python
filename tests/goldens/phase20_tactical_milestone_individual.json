@@ -12877,7 +12877,7 @@
         "character-0003 begins casting cure_light_wounds.",
         "Initiative (individual): character-0001 1, character-0003 3, character-0002 3, character-0004 5, monster-0002 6. Order: monster-0002, character-0004, character-0003, character-0002, character-0001.",
         "The goblin monster-0002 may act.",
-        "Morale check for group-0001 (ML 7): rolled 10+0, so they flee or surrender.",
+        "Morale check for group-0001 (ML 7): rolled 10, so they flee or surrender.",
         "The goblin (group-0001) breaks and runs!",
         "The goblin monster-0002 moves to (14, 3), facing southeast.",
         "The goblin monster-0002 is done for the round.",

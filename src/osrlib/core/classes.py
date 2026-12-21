@@ -72,6 +72,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 from pydantic import ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 import osrlib.core
+from osrlib.core._arguments import _require_collaborators, _require_int, _require_optional_str
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core._params import _whole_number_param
 from osrlib.core._presentations import _attack_bonus_disagreement
@@ -1014,6 +1015,7 @@ def level_up(
     Raises:
         ValueError: If `definition` isn't the character's class, or the character is already at
             the class's maximum level. Nothing changes and the stream doesn't advance.
+            Also if `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -1044,6 +1046,7 @@ def level_up(
         # 2 10 19
         ```
     """
+    _require_collaborators(stream=stream)
     _check_definition(character, definition)
     if character.level >= definition.max_level:
         raise ValueError(f"{character.class_id} is capped at level {definition.max_level}")
@@ -1159,8 +1162,10 @@ def thief_skill_check(
 
     Raises:
         ValueError: If `definition` isn't the character's class, the class has no thief skills,
-            or `skill` isn't one of the names above. The check takes no draw. Deciding who may
+            `skill` isn't one of the names above, or `modifier_pct` isn't an integer. The check
+            takes no draw. Deciding who may
             try a skill is up to you, before you call.
+            Also if `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -1189,10 +1194,12 @@ def thief_skill_check(
         # 100 20 False True
         ```
     """
+    _require_collaborators(stream=stream)
     _check_definition(character, definition)
+    _require_int("modifier_pct", modifier_pct)
     if not definition.thief_skills:
         raise ValueError(f"{definition.id} has no thief skill table")
-    if skill != "hear_noise" and skill not in PERCENTILE_THIEF_SKILLS:
+    if not isinstance(skill, str) or (skill != "hear_noise" and skill not in PERCENTILE_THIEF_SKILLS):
         raise ValueError(f"unknown thief skill {skill!r}")
     row = definition.thief_skills[character.level - 1]
     if skill == "hear_noise":
@@ -1232,6 +1239,10 @@ def detection_check(chance_in_six: int, *, stream: RngStream) -> DetectionResult
     Returns:
         The roll and whether it succeeded. `roll` is `None` when no die was thrown.
 
+    Raises:
+        ValueError: If `chance_in_six` isn't an integer. The stream doesn't advance.
+            Also if `stream` isn't an `RngStream`.
+
     Examples:
         ```python
         from osrlib.core.classes import detection_check
@@ -1246,6 +1257,8 @@ def detection_check(chance_in_six: int, *, stream: RngStream) -> DetectionResult
         # None False
         ```
     """
+    _require_collaborators(stream=stream)
+    _require_int("chance_in_six", chance_in_six)
     if chance_in_six <= 0:
         return DetectionResult(chance=chance_in_six, passed=False)
     roll = stream.randbelow(6) + 1
@@ -1458,10 +1471,13 @@ def drain_levels(
         What the character lost, and the events that describe it.
 
     Raises:
-        ValueError: If `definition` isn't the character's class, `levels` is less than 1,
-            `xp_policy` isn't one of the two values above, or the character has a memorized spell
+        ValueError: If `definition` isn't the character's class, `levels` isn't an integer or is
+            less than 1, `xp_policy` isn't one of the two values above, `spawn_consequence` is
+            neither `None` nor a string, or the character has a memorized spell
             that isn't in `spell_catalog`. The message for a spell includes its id. Nothing changes
             and the stream doesn't advance.
+            Also if `stream` isn't an `RngStream` or `spell_catalog` is neither `None` nor a
+            `SpellCatalog`.
 
     Examples:
         ```python
@@ -1500,9 +1516,12 @@ def drain_levels(
         # 1 1000 1
         ```
     """
+    _require_collaborators(optional=("spell_catalog",), stream=stream, spell_catalog=spell_catalog)
     _check_definition(character, definition)
+    _require_int("levels", levels)
     if levels < 1:
         raise ValueError(f"levels must be positive, got {levels}")
+    _require_optional_str("spawn_consequence", spawn_consequence)
     if xp_policy not in ("halfway", "level_minimum"):
         raise ValueError(f"unknown xp policy {xp_policy!r}")
     # The imports are here rather than at the top because spells imports combat, which imports
@@ -1639,8 +1658,9 @@ def apply_xp(
         xp_before` to show the player what a cut took.
 
     Raises:
-        ValueError: If `definition` isn't the character's class, or `award` is negative. Nothing
-            changes and the stream doesn't advance.
+        ValueError: If `definition` isn't the character's class, or `award` isn't an integer or
+            is negative. Nothing changes and the stream doesn't advance.
+            Also if `stream` isn't an `RngStream`.
 
     Examples:
         ```python
@@ -1669,7 +1689,9 @@ def apply_xp(
         # 10000 3999 2 True
         ```
     """
+    _require_collaborators(stream=stream)
     _check_definition(character, definition)
+    _require_int("award", award)
     if award < 0:
         raise ValueError(f"XP award must be non-negative, got {award}")
     pct = xp_modifier_pct(definition, character.scores)
