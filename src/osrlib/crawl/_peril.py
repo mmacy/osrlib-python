@@ -8,8 +8,8 @@ sentences:
 - `_after_command` runs at the end of every accepted command. It rolls the checks the session calls for itself,
   while [`Ruleset.retainer_peril_checks`][osrlib.core.ruleset.Ruleset.retainer_peril_checks] is on, and then has
   each deserter who can leave do so.
-- `_sync_treasure_baselines` records what each retainer carries when the treasure snapshot is taken, so a
-  deserter's leaving takes off the snapshot only what they brought on the adventure.
+- `_sync_treasure_baselines` copies each retainer's entry in `GameSession.treasure_baselines_cp`, what they
+  brought on the adventure, into their record's `treasure_baseline_cp`, where the referee reads it.
 - `_handle_check_loyalty` is the referee's [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty], which rolls one
   check whenever the referee or an adventure's trigger calls for it.
 - `_deserting` is what the battle and the encounter read to refuse a deserter's orders.
@@ -100,10 +100,13 @@ def _after_command(session, events: Sequence[Event]) -> list[Event]:
     settle the party's light and check for a wipe. `events` is what the command has reported so far, which is where
     an employer's fall is read from. The call draws from the `"loyalty"` stream only when a retainer checks.
     """
-    if not session.party.retainers or session.mode in (SessionMode.GAME_OVER, SessionMode.VICTORY):
+    if not session.party.retainers:
         return []
-    # A member this command made a retainer gets their baseline before a departure could read it.
+    # A member this command made a retainer gets their baseline in their record, even in a game that has ended, so
+    # the record and the session agree in every save.
     _sync_treasure_baselines(session)
+    if session.mode in (SessionMode.GAME_OVER, SessionMode.VICTORY):
+        return []
     reported: list[Event] = []
     if session.ruleset.retainer_peril_checks:
         reported.extend(_checks_in_peril(session, events))
@@ -286,8 +289,8 @@ def _leave(session, deserter) -> list[Event]:
     """Take one deserter out of the party through the session's one removal path, and return the events.
 
     The removal path gives what the adventure depends on to the first member still standing, and everything else
-    the deserter carries leaves with them. Their record is deleted first, as the path expects, so the treasure
-    baseline in it is read here and passed along.
+    the deserter carries leaves with them. Their record is deleted first, as the path expects. The path takes off
+    the treasure snapshot only what the deserter brought on the adventure, from `GameSession.treasure_baselines_cp`.
 
     A deserter who is still owed pay has left their employer unpaid, which costs the employer 1 reputation, to -2
     at worst, while the employer is a member of the party. That event follows the removal's.
@@ -304,7 +307,6 @@ def _leave(session, deserter) -> list[Event]:
         None,
         removed_with=None,
         reason=MemberLeaveReason.DESERTED,
-        treasure_baseline_cp=record.treasure_baseline_cp,
     )
     if record.owed_cp > 0 and any(member.id == record.employer_id for member in party.members):
         reported.extend(hiring._lower_reputation(session, record.employer_id))
@@ -314,46 +316,40 @@ def _leave(session, deserter) -> list[Event]:
 # ---------------------------------------------------------------------------- the treasure baseline
 
 
-def _sync_treasure_baselines(session, *, restart: bool = False) -> None:
-    """Make each retainer's `treasure_baseline_cp` agree with the session's treasure snapshot.
+def _sync_treasure_baselines(session) -> None:
+    """Copy each retainer's entry in `GameSession.treasure_baselines_cp` into their record's `treasure_baseline_cp`.
 
-    With a snapshot taken, a retainer with no baseline gets one: what their coins and valuables are worth now. That
-    is every retainer when `GameSession.snapshot_treasure` calls this with `restart`, which replaces any baseline
-    from an earlier adventure, and afterwards a member who became a retainer during the adventure, by any command.
-    With no snapshot, which is the state in town once the return award is paid, every baseline is cleared.
+    The session's entries are the one source of what each member brought on the adventure under way, and a
+    retainer's record contains a copy of theirs for the referee. With no snapshot taken, which is the state in
+    town, every record's baseline is `None`. A member who became a retainer during the adventure keeps the entry
+    they already had, so their record gets what they brought, and nothing they found since.
 
     `_after_command` calls this at the end of each accepted command of a game with retainers, so a command that
     writes a record doesn't have to. It takes no draw, and it writes a record only when the baseline changes.
     """
-    from osrlib.crawl import session as session_module
-
     party = session.party
+    if not party.retainers:
+        return
     tracking = session.treasure_snapshot_cp is not None
     for record in list(party.retainers):
-        if not tracking:
-            baseline_cp = None
-        elif restart or record.treasure_baseline_cp is None:
-            baseline_cp = session_module._member_valuation_cp(party.member(record.member_id))
-        else:
-            continue
+        baseline_cp = session.treasure_baselines_cp.get(record.member_id) if tracking else None
         if baseline_cp != record.treasure_baseline_cp:
             _put_retainer(party, record.model_copy(update={"treasure_baseline_cp": baseline_cp}))
 
 
 def _lower_treasure_baseline(session, member_id: str, amount_cp: int) -> None:
-    """Lower a retainer's treasure baseline by coin that left their purse for a reason other than lost treasure.
+    """Lower a member's treasure baseline by coin that left their purse for a reason other than lost treasure.
 
-    The baseline is the part of the treasure snapshot that a retainer carries. A caller that lowers the snapshot
-    because coin left the game from this retainer's purse calls this with the same amount, so the two stay in step.
+    The baseline, the member's entry in `GameSession.treasure_baselines_cp`, is what they brought on the adventure.
     The wage that the pay rules take at a day boundary is the case this exists for: when a wage comes out of a
-    retainer's purse, the snapshot drops by the wage, and so does that retainer's baseline. Without the call, a
-    retainer who later deserts would take the wage off the snapshot a second time.
+    member's purse, the coin they brought has left with it, and the award counts the wage apart, in
+    `GameSession.adventure_wages_cp`. Without the call, a member who later leaves would take the wage off the
+    snapshot a second time.
 
-    The baseline stops at zero. A member who isn't a retainer, or a retainer with no baseline because no adventure
-    is under way, is left as they are.
+    The baseline stops at zero. With no adventure under way, or for a member with no baseline, nothing changes.
     """
-    record = session.party.retainer_record(member_id)
-    if record is None or record.treasure_baseline_cp is None or amount_cp <= 0:
+    from osrlib.crawl import session as session_module
+
+    if amount_cp <= 0 or member_id not in session.treasure_baselines_cp:
         return
-    lowered = max(0, record.treasure_baseline_cp - amount_cp)
-    _put_retainer(session.party, record.model_copy(update={"treasure_baseline_cp": lowered}))
+    session_module._set_treasure_baseline(session, member_id, session.treasure_baselines_cp[member_id] - amount_cp)

@@ -297,6 +297,7 @@ def test_a_save_without_the_blocks_newer_than_schema_version_1_still_loads():
         "journal",
         "quests",
         "treasure_snapshot_cp",
+        "treasure_baselines_cp",
         "player_handle_key",
         "player_effect_ids",
         "event_log",

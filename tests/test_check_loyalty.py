@@ -48,6 +48,7 @@ from test_crawl_properties import command_strategy
 from test_member_control import STRANGER, assert_refused, records_session
 from test_party_records import CLERIC, LEAD, MAGE, THIEF, party_with, retainer
 from test_tactical_battle import ALL_RULESETS, RULESET_IDS, tactical_session
+from test_treasure_baselines import baselines_hold
 
 PLAYED_MODES = ("town", "exploring", "encounter", "battle")
 """The modes of the abstract game that accept the command. A tactical battle has its own test."""
@@ -447,6 +448,8 @@ def test_fuzzed_sequences_with_retainers_never_raise_and_round_trip(seed, mode, 
         if not result.accepted:
             continue
         no_deserter_lingers(session)
+        # Removals, desertions, joinings, and wages never take the treasure snapshot below zero.
+        baselines_hold(session)
         if not had_retainers and before is None and not isinstance(command, SetRetainer):
             assert loyalty_state(session) is None, "a party with no retainers rolls no loyalty check"
         document = json.loads(json.dumps(save_game(session)))
@@ -472,5 +475,6 @@ def test_fuzzed_tactical_battles_with_retainers_never_raise_and_round_trip(rules
         if not result.accepted:
             continue
         no_deserter_lingers(session)
+        baselines_hold(session)
         loaded = load_game(json.loads(json.dumps(save_game(session))))
         assert session_state(loaded) == session_state(session)

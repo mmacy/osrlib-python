@@ -883,10 +883,12 @@ class TestTreasure:
         award, _, _ = delve_award(None)
         assert award.treasure_xp == 400
 
-    def test_a_removal_without_give_to_leaves_the_treasure_experience_as_it_was(self):
+    def test_a_removal_without_give_to_takes_off_only_what_the_member_brought(self):
+        # Sable brought 500 gp and the gem, so they come off the snapshot. The 300 gp Sable found leaves the game
+        # with them and earns nothing, so only Brakk's 100 gp counts (issue #857).
         award, before, after = delve_award(RemoveMember(character_id=THIEF))
-        assert after == before - (500 + 300 + 50) * 100
-        assert award.treasure_xp == 400
+        assert after == before - (500 + 50) * 100
+        assert award.treasure_xp == 100
         assert THIEF not in award.survivors
 
     def test_a_removal_with_give_to_leaves_the_snapshot_alone(self):
@@ -894,10 +896,10 @@ class TestTreasure:
         assert after == before
         assert award.treasure_xp == 400
 
-    @pytest.mark.parametrize("give_to", [None, CLERIC])
-    def test_a_dead_member_s_removal_leaves_the_treasure_experience_as_it_was(self, give_to):
+    @pytest.mark.parametrize(("give_to", "treasure_xp"), [(None, 100), (CLERIC, 400)])
+    def test_a_dead_member_s_removal_counts_what_stays_with_the_party(self, give_to, treasure_xp):
         award, _, _ = delve_award(RemoveMember(character_id=THIEF, give_to=give_to), sable_dies=True)
-        assert award.treasure_xp == 400
+        assert award.treasure_xp == treasure_xp
 
     def test_a_removal_in_town_leaves_no_snapshot(self):
         session = new_session()

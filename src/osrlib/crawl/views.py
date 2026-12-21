@@ -3839,6 +3839,13 @@ class RefereeView(_Model):
     """The retainers' wages the party has paid since it left town, in copper pieces, which the return award and
     the retainers' shares add back to the treasure gain. The view's dump leaves it out while it's 0, as a save
     does."""
+    treasure_baselines_cp: dict[str, int] = {}
+    """What each member brought on the delve under way, in copper pieces, by member id, as
+    [`GameSession.treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp] describes. A
+    member who leaves takes no more than this off `treasure_snapshot_cp`. It's empty in town, and the view's dump
+    leaves it out while it's empty. The view has every member's entry, and a save writes only the entries a load
+    can't work out from what the members carry, as [`load_game`][osrlib.persistence.load_game] describes, so this
+    field is the one the view's dump doesn't share with the save."""
     exploration: ExplorationCounters
     """The exploration counters, as [`ExplorationCounters`][osrlib.crawl.views.ExplorationCounters]:
     distance walked, turns since a rest, turns since a wandering check, noise, sleep, and food."""
@@ -3918,6 +3925,8 @@ class RefereeView(_Model):
             dumped.pop("held_commands", None)
         if not self.adventure_wages_cp:
             dumped.pop("adventure_wages_cp", None)
+        if not self.treasure_baselines_cp:
+            dumped.pop("treasure_baselines_cp", None)
         return dumped
 
 
@@ -5867,6 +5876,7 @@ def build_referee_view(session) -> RefereeView:
         hiring=session.hiring.model_copy(deep=True),
         treasure_snapshot_cp=session.treasure_snapshot_cp,
         adventure_wages_cp=session.adventure_wages_cp,
+        treasure_baselines_cp=dict(session.treasure_baselines_cp),
         exploration=ExplorationCounters(
             odometer_thirds=session.odometer_thirds,
             turns_since_rest=session.turns_since_rest,

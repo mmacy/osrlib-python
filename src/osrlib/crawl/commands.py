@@ -6991,7 +6991,9 @@ class AddMember(Command):
       ids.
 
     The coins the new member brings earn no experience, because the party didn't find them as
-    treasure. Adding a member makes no draws and takes no time.
+    treasure, and the member's leaving with them later changes no award either, as
+    [`treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp] describes. Adding a member
+    makes no draws and takes no time.
 
     The session refuses the command during an encounter or a battle, because the fight is
     already set up for the party it started with. It also refuses the command once the session
@@ -7105,10 +7107,13 @@ class RemoveMember(Command):
     gets a new id. The session refuses the old id in later commands with
     `session.command.unknown_member`.
 
-    In a dungeon, the coins and valuables that leave with the member come off
-    [`treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp], so the
-    departure doesn't change the experience the party earns for treasure when it comes back to
-    town. With `give_to`, nothing leaves the party, and the snapshot stays as it was.
+    The party earns experience for the treasure it brings back, so in a dungeon the removal takes off
+    [`treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp] only what the member brought on
+    the delve: the smaller of what they carry as they leave and their entry in
+    [`treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp]. Coin the member brought
+    from town changes nobody's award, and treasure found in the dungeon that leaves the game with them earns no
+    experience. With `give_to`, nothing leaves the party, so the snapshot stays as it was and everything handed over
+    counts as it did before.
 
     A retainer works for one employer, so removing a member removes their retainers too, living and dead. Each
     retainer leaves as the named member does, after them and in marching order: `give_to` takes what the retainer
