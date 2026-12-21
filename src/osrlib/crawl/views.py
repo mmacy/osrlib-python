@@ -238,7 +238,7 @@ from osrlib.crawl.exploration import (
     _provisioned_members,
 )
 from osrlib.crawl.narrative import _speaker
-from osrlib.crawl.party import MemberKind, Party, RetainerRecord
+from osrlib.crawl.party import MemberKind, Party, RetainerRecord, _own_controller
 from osrlib.crawl.session import (
     LIGHT_EFFECT_KINDS,
     DeathRecord,
@@ -857,7 +857,8 @@ class MemberView(_Model):
     [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members] returns for a command, and
     refuses a player's order to a member whose controller is `None`. A `MemberView` that osrlib 2.33.0 or before
     built has no `controller_id`, and it validates with the member's id, because every member then was a player
-    character."""
+    character. So does any view of a player character that leaves the field out. A view of a retainer or a companion
+    that leaves it out validates as `None`, because neither gives their own orders."""
     retainer: RetainerView | None = None
     """The terms the member works on when `kind` is `retainer`, and `None` for a player character and a companion.
     It has no loyalty score, which the players never see."""
@@ -865,10 +866,9 @@ class MemberView(_Model):
     @model_validator(mode="before")
     @classmethod
     def _controller_defaults_to_the_member(cls, data: Any) -> Any:
-        # A view from before the field existed is of a party of player characters, who give their own orders.
-        if isinstance(data, dict) and "controller_id" not in data and "id" in data:
-            return {**data, "controller_id": data["id"]}
-        return data
+        # A view from before the field existed is of a party of player characters, who give their own orders. A
+        # retainer or a companion never gives their own, so theirs stays `None`, the referee.
+        return _own_controller(data, "id")
 
 
 class MemberEffectView(_Model):

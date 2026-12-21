@@ -12,6 +12,7 @@ The contract these tests state:
 
 import json
 
+import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
@@ -133,6 +134,47 @@ class TestTheMemberSheet:
         assert member.kind is MemberKind.PLAYER_CHARACTER
         assert member.controller_id == THIEF
         assert member.retainer is None
+
+    @pytest.mark.parametrize(
+        ("kind", "controller"),
+        [
+            (None, THIEF),
+            (MemberKind.PLAYER_CHARACTER, THIEF),
+            ("player_character", THIEF),
+            (MemberKind.RETAINER, None),
+            ("retainer", None),
+            (MemberKind.COMPANION, None),
+            ("companion", None),
+        ],
+        ids=[
+            "no kind",
+            "player character",
+            "player_character",
+            "retainer",
+            "retainer str",
+            "companion",
+            "companion str",
+        ],
+    )
+    def test_a_sheet_with_no_controller_gives_the_member_their_own_orders_only_as_a_player_character(
+        self, kind, controller
+    ):
+        # A retainer or a companion never gives their own orders, and `None` is the referee, so a missing key
+        # isn't filled with the member's id for either.
+        fields = sheet(new_session(), THIEF).model_dump(mode="json")
+        del fields["controller_id"]
+        del fields["kind"]
+        if kind is not None:
+            fields["kind"] = kind
+
+        assert MemberView.model_validate(fields).controller_id == controller
+        assert MemberView(**fields).controller_id == controller
+
+    @pytest.mark.parametrize("kind", list(MemberKind))
+    def test_a_sheet_that_states_the_controller_keeps_it_for_every_kind(self, kind):
+        fields = {**sheet(new_session(), THIEF).model_dump(mode="json"), "kind": kind}
+        for controller in (None, LEAD):
+            assert MemberView.model_validate({**fields, "controller_id": controller}).controller_id == controller
 
     def test_a_sheet_that_says_the_referee_runs_the_member_keeps_saying_so(self):
         session = records_session(companions=[CompanionRecord(member_id=MAGE)])

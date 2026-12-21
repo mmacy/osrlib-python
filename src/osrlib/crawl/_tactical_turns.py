@@ -146,6 +146,32 @@ def _acting_members(session, grid: TacticalBattle) -> tuple[str, ...]:
     return tuple(block)
 
 
+def _turn_enders(session, grid: TacticalBattle, member_id: str | None) -> tuple[str, ...]:
+    """The members whose turns an `EndTacticalTurn` for `member_id` ends, in the order of the round.
+
+    A command that names a member ends or delays that member's turn. A command that names nobody ends the turn of
+    every party member who may act now. Under side initiative by combatants, where one member acts at a time, that
+    is the whole of the party's run: the member whose turn has started and every member of the run who can act and
+    whose turn hasn't. The run is empty when no round is open or when no member may act, which is when the handler
+    refuses the command.
+
+    The handler ends exactly these turns, and `GameSession.ordered_members` answers with them, so the two can't
+    disagree about whom the command gives an order to.
+    """
+    if member_id is not None:
+        return (member_id,)
+    round_ = grid.round
+    if round_ is None:
+        return ()
+    acting = _acting_members(session, grid)
+    if not acting or not _by_combatants(session):
+        return acting
+    # The members who may act now are the one whose turn has started, but the whole party's run passes.
+    return tuple(
+        other for other in _block(session, round_) if _is_member(session, other) and _can_act(session, grid, other)
+    )
+
+
 def _turn_event(session, grid: TacticalBattle, code: str, combatant_id: str) -> TacticalTurnEvent:
     return TacticalTurnEvent(
         code=code,
@@ -897,15 +923,7 @@ def _handle_end_turn(session, command: EndTacticalTurn) -> tuple[list[Rejection]
         round_.started = [other for other in round_.started if other != member_id]
         events.append(_turn_event(session, grid, "tactical.turn.delayed", member_id))
     else:
-        ending = [member_id] if member_id is not None else list(_acting_members(session, grid))
-        if member_id is None and _by_combatants(session):
-            # With no actor, the whole party's run passes, including members whose turns haven't started.
-            ending = [
-                other
-                for other in _block(session, round_)
-                if _is_member(session, other) and _can_act(session, grid, other)
-            ]
-        for other in ending:
+        for other in _turn_enders(session, grid, member_id):
             events.extend(_finish(session, grid, other, announce=True))
     events.extend(_advance(session))
     return [], events

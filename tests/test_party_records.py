@@ -337,6 +337,31 @@ class TestSavingAndLoading:
 # ---------------------------------------------------------------------- a save from before the records
 
 
+class TestTheSchema:
+    """The serializer that drops the empty lists mustn't cost the party its JSON schema."""
+
+    @pytest.mark.parametrize("mode", ["validation", "serialization"])
+    def test_the_schema_still_describes_both_lists(self, mode):
+        schema = Party.model_json_schema(mode=mode)
+
+        assert schema["type"] == "object"
+        assert list(schema["properties"]) == ["members", "columns", "retainers", "companions"]
+        assert schema["properties"]["retainers"]["type"] == "array"
+        assert schema["properties"]["retainers"]["items"] == {"$ref": "#/$defs/RetainerRecord"}
+        assert schema["properties"]["companions"]["type"] == "array"
+        assert schema["properties"]["companions"]["items"] == {"$ref": "#/$defs/CompanionRecord"}
+        assert schema["required"] == ["members"], "a party document with neither list still validates"
+        assert set(schema["$defs"]["RetainerRecord"]["properties"]) == set(RetainerRecord.model_fields)
+        assert set(schema["$defs"]["CompanionRecord"]["properties"]) == set(CompanionRecord.model_fields)
+
+    def test_the_two_modes_describe_the_same_properties(self):
+        validation = Party.model_json_schema(mode="validation")
+        serialization = Party.model_json_schema(mode="serialization")
+        assert validation["properties"].keys() == serialization["properties"].keys()
+        assert validation["properties"]["retainers"] == serialization["properties"]["retainers"]
+        assert validation["properties"]["companions"] == serialization["properties"]["companions"]
+
+
 class TestASaveFromBeforeTheRecords:
     """`hired_hand_2.33.0.json` holds a party of five with no records, as every save before this version does."""
 

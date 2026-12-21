@@ -50,7 +50,7 @@ orders, or `None` when the referee gives them. Ask
 [`controller_of`][osrlib.crawl.party.Party.controller_of] about any member.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from pydantic import (
@@ -105,6 +105,23 @@ class MemberKind(_StrEnum):
     [`CompanionRecord`][osrlib.crawl.party.CompanionRecord]: a freed prisoner, a guide, or a person the party
     escorts. The SRD has no rule for one, so the kind is osrlib's. The referee gives a companion's orders unless a
     player has been given them, and a companion has no employer, no pay, and no loyalty score."""
+
+
+def _own_controller(data: Any, id_field: str) -> Any:
+    """Give a player character's record with no `controller_id` the id in its `id_field`.
+
+    The event and the view that state a member's controller use `None` for the referee, so one written before
+    they had the field can't default to `None`: every member was a player character then, whose own player gives
+    their orders. A record with no `kind`, or with the kind `player_character`, gets the member's id. A retainer's or
+    a companion's record keeps the missing key, which validates as `None`, because neither controls themself and
+    the referee has the orders of a member nobody was given. The record is returned unchanged when it has the key,
+    when it has no id to take, and when it isn't a mapping.
+    """
+    if not isinstance(data, Mapping) or "controller_id" in data or data.get(id_field) is None:
+        return data
+    if data.get("kind", MemberKind.PLAYER_CHARACTER) != MemberKind.PLAYER_CHARACTER:
+        return data
+    return {**data, "controller_id": data[id_field]}
 
 
 class RetainerRecord(_Model):
@@ -357,6 +374,9 @@ class Party(_Model):
     def _omit_empty_records(self, handler: SerializerFunctionWrapHandler):
         # A party of player characters serializes as it did before the records existed, so a save and a referee
         # view of such a party are byte for byte what an earlier version wrote.
+        # The method has no return annotation on purpose. Pydantic builds the serialization JSON schema of a model
+        # with a wrap serializer from that annotation, so `-> dict[str, Any]` would replace the schema's properties
+        # with a bare object, and with none it keeps the schema the fields give.
         dumped = handler(self)
         for name in ("retainers", "companions"):
             if not getattr(self, name):

@@ -1718,7 +1718,11 @@ class GameSession:
         names orders nobody: the member who receives a gift, the target of a spell, the patient of
         [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing], and the member who takes a withdrawing member's
         place in the front rank. [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] with no `character_id`
-        ends the turn of every member still to act, so it orders each of them.
+        orders each member whose turn it would end: every member who may act now, and, when the ruleset's
+        [`tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns] is `"combatants"` and one member's
+        turn has started, the rest of the party's run who can act as well. The answer is the list the command ends
+        turns from, so it can name more members than
+        [`TacticalView.acting`][osrlib.crawl.views.TacticalView.acting] does.
 
         The method reads the command and the session and changes nothing. It takes no draw and no clock time, and it
         doesn't validate the command: an id the command names that isn't a party member is left out of the answer,

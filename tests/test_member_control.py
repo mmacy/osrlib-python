@@ -37,6 +37,7 @@ from osrlib.crawl.commands import (
     GrantCoins,
     GrantControl,
     MakePlayerCharacter,
+    MoveCombatant,
     RemoveMember,
     ResolveBattleRound,
     RevokeControl,
@@ -50,7 +51,7 @@ from osrlib.crawl.commands import (
     WakeMember,
     parse_command,
 )
-from osrlib.crawl.events import ControlChangedEvent, parse_any_event, player_copy
+from osrlib.crawl.events import ControlChangedEvent, TacticalTurnEvent, parse_any_event, player_copy
 from osrlib.crawl.party import CompanionRecord, MemberKind
 from osrlib.crawl.session import GameSession
 from osrlib.messages import format_message
@@ -59,7 +60,15 @@ from test_add_member import SEED, frozen_state, new_session, quiet_adventure, se
 from test_commands import REFEREE_COMMANDS, sample_command
 from test_crawl_properties import command_strategy
 from test_party_records import CLERIC, LEAD, MAGE, THIEF, party_with, retainer
-from test_tactical_battle import acting, tactical_session
+from test_tactical_battle import (
+    ALL_RULESETS,
+    COMBATANTS,
+    RULESET_IDS,
+    acting,
+    paralyse,
+    tactical_session,
+    where,
+)
 
 STRANGER = "character-0099"
 """An id no party holds."""
@@ -571,14 +580,6 @@ class TestTheOtherCommands:
     def test_ending_one_member_s_turn_orders_that_member(self):
         assert new_session().ordered_members(EndTacticalTurn(character_id=THIEF)) == (THIEF,)
 
-    def test_ending_every_turn_orders_each_member_still_to_act(self):
-        session = tactical_session()
-        assert session.execute(DeclareTacticalRound(declarations=())).accepted
-        still_to_act = acting(session)
-        assert still_to_act, "precondition: the party has members to act"
-
-        assert session.ordered_members(EndTacticalTurn()) == still_to_act
-
     def test_ending_every_turn_outside_a_tactical_battle_orders_nobody(self):
         assert new_session().ordered_members(EndTacticalTurn()) == ()
         assert session_in("battle").ordered_members(EndTacticalTurn()) == ()
@@ -622,6 +623,147 @@ class TestTheOtherCommands:
         )
         assert session.ordered_members(round_) == (LEAD, THIEF, CLERIC, MAGE)
         assert session.ordered_members(MakePlayerCharacter(member_id=MAGE)) == ()
+
+
+# ---------------------------------------------------------------------- ending every turn
+
+
+def turns_ended(session: GameSession, result) -> tuple[str, ...]:
+    """The members whose turns the command's events say it ended, in the order of the events."""
+    members = {member.id for member in session.party.members}
+    return tuple(
+        event.combatant_id
+        for event in result.events
+        if isinstance(event, TacticalTurnEvent)
+        and event.code == "tactical.turn.ended"
+        and event.combatant_id in members
+    )
+
+
+def step(session: GameSession, member_id: str) -> bool:
+    """Move a member one square, whichever way is open, so their turn has started and isn't over.
+
+    Returns whether the member moved. One who stands next to a monster, or is hemmed in, can't.
+    """
+    x, y = where(session, member_id)
+    for dx, dy in ((1, 0), (0, 1), (0, -1), (-1, 0)):
+        if session.execute(MoveCombatant(character_id=member_id, path=((x, y), (x + dx, y + dy)))).accepted:
+            return True
+    return False
+
+
+def end_every_turn(session: GameSession) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Ask whom `EndTacticalTurn()` orders, execute it, and return the answer and the members whose turns ended."""
+    ordered = session.ordered_members(EndTacticalTurn())
+    result = session.execute(EndTacticalTurn())
+    assert result.accepted, result.rejections
+    return ordered, turns_ended(session, result)
+
+
+def round_is_open(session: GameSession) -> bool:
+    return session.battle is not None and session.battle.grid is not None and session.battle.grid.round is not None
+
+
+class TestEndingEveryTurnOrdersTheMembersWhoseTurnsEnd:
+    """`ordered_members(EndTacticalTurn())` is compared with what the handler does, not with what a view lists.
+
+    The answer is the one entry of the table that reads the session. A server refuses a player's command when it
+    orders a member that player doesn't control, so an answer that left out a member whose turn the command ends
+    would let a player end the turn of a companion the referee runs.
+    """
+
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_before_any_member_has_started(self, ruleset):
+        session = tactical_session(ruleset)
+        assert session.execute(DeclareTacticalRound(declarations=())).accepted
+
+        ordered, ended = end_every_turn(session)
+
+        assert ordered, "precondition: the party has a member to act"
+        assert ordered == ended
+
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_after_a_member_has_started(self, ruleset):
+        session = tactical_session(ruleset)
+        assert session.execute(DeclareTacticalRound(declarations=())).accepted
+        mover = acting(session)[0]
+        assert step(session, mover), "precondition: the member has a square to step to"
+
+        ordered, ended = end_every_turn(session)
+
+        assert mover in ordered
+        assert ordered == ended
+
+    def test_by_combatants_the_whole_run_passes_once_one_member_has_started(self):
+        # The view lists the one member whose turn it is, and the command ends the turn of each member of the run.
+        session = tactical_session(COMBATANTS)
+        assert session.execute(DeclareTacticalRound(declarations=())).accepted
+        assert acting(session) == (LEAD, THIEF, CLERIC, MAGE), "precondition: the party's run is the whole party"
+        assert step(session, LEAD), "precondition: the member has a square to step to"
+        assert acting(session) == (LEAD,), "precondition: one member acts at a time"
+
+        ordered, ended = end_every_turn(session)
+
+        assert ordered == (LEAD, THIEF, CLERIC, MAGE)
+        assert ended == (LEAD, THIEF, CLERIC, MAGE)
+
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_a_member_who_can_t_act_is_given_no_order_and_gets_no_event(self, ruleset):
+        session = tactical_session(ruleset)
+        paralyse(session.member(THIEF))
+        assert session.execute(DeclareTacticalRound(declarations=())).accepted
+        seen: list[str] = []
+        for _ in range(8):
+            if not round_is_open(session):
+                break
+            ordered, ended = end_every_turn(session)
+            assert ordered == ended
+            seen.extend(ordered)
+
+        assert seen, "precondition: a member acted"
+        assert THIEF not in seen
+
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_through_three_rounds_with_a_step_before_every_other_command(self, ruleset):
+        session = tactical_session(ruleset)
+        compared = stepped = 0
+        for _ in range(3):
+            if session.mode is not SessionMode.TACTICAL:
+                break
+            assert session.execute(DeclareTacticalRound(declarations=())).accepted
+            for _ in range(12):
+                if not round_is_open(session):
+                    break
+                if compared % 2 and acting(session):
+                    stepped += step(session, acting(session)[-1])
+                ordered, ended = end_every_turn(session)
+                assert ordered, "an accepted command ends a turn"
+                assert ordered == ended
+                compared += 1
+
+        assert compared >= 3, "precondition: the battle ran long enough to compare"
+        assert stepped, "precondition: a member had started a turn before one of the commands"
+
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_a_command_the_session_would_refuse_orders_nobody(self, ruleset):
+        session = tactical_session(ruleset)
+        assert not round_is_open(session), "precondition: no round is open before the declarations"
+
+        assert session.ordered_members(EndTacticalTurn()) == ()
+        assert_refused(session, EndTacticalTurn(), "tactical.round.not_open")
+
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_a_named_member_is_the_one_whose_turn_ends(self, ruleset):
+        session = tactical_session(ruleset)
+        assert session.execute(DeclareTacticalRound(declarations=())).accepted
+        member_id = acting(session)[0]
+        command = EndTacticalTurn(character_id=member_id)
+
+        ordered = session.ordered_members(command)
+        result = session.execute(command)
+
+        assert result.accepted, result.rejections
+        assert ordered == turns_ended(session, result) == (member_id,)
 
 
 @settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])

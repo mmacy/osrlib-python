@@ -302,15 +302,55 @@ class TestChangingARecord:
         assert [player_copy(event) for event in events] == [None]
         assert session.party.retainer_record(MAGE).loyalty == 9
 
-    def test_a_command_that_changes_nothing_is_accepted_and_silent(self):
+    @pytest.mark.parametrize(
+        "fields",
+        [
+            {},
+            {"employer_id": LEAD},
+            {"loyalty": 7},
+            {"employer_id": LEAD, "loyalty": 7, "deserting": False},
+            {"employer_id": LEAD, "loyalty": 7, **STANDARD},
+        ],
+        ids=["no field", "the employer", "the loyalty", "three fields", "every field"],
+    )
+    def test_a_command_that_changes_nothing_is_refused_at_no_cost(self, fields):
+        # GrantControl, RevokeControl, and MakePlayerCharacter refuse a command that changes nothing, and so does
+        # this one, so a referee's client learns that its ruling was already in force.
         session = new_session()
         hire(session)
         before = session.party.retainer_record(MAGE)
+        assert (before.employer_id, before.loyalty) == (LEAD, 7), "precondition: the fields name the record's values"
 
-        assert assert_free(session, SetRetainer(member_id=MAGE)) == []
-        assert assert_free(session, SetRetainer(member_id=MAGE, employer_id=LEAD, loyalty=7, deserting=False)) == []
+        assert_refused(session, SetRetainer(member_id=MAGE, **fields), "party.retainer.unchanged", character=MAGE)
 
         assert session.party.retainer_record(MAGE) == before
+
+    @pytest.mark.parametrize("mode", ALL_MODES)
+    def test_a_command_that_changes_nothing_is_refused_in_every_mode(self, mode):
+        session = session_in(mode)
+        hire(session)
+        assert_refused(session, SetRetainer(member_id=MAGE), "party.retainer.unchanged", character=MAGE)
+
+    def test_a_command_with_one_field_that_changes_is_accepted(self):
+        session = new_session()
+        hire(session)
+
+        events = assert_free(session, SetRetainer(member_id=MAGE, employer_id=LEAD, loyalty=7, owed_cp=1))
+
+        assert events == [RetainerSetEvent(character_id=MAGE, employer_id=LEAD, **{**STANDARD, "owed_cp": 1})]
+
+    def test_a_retainer_who_names_a_bad_employer_is_told_that_before_being_told_nothing_changes(self):
+        session = new_session()
+        hire(session)
+        assert_refused(
+            session, SetRetainer(member_id=MAGE, employer_id=MAGE), "party.retainer.own_employer", character=MAGE
+        )
+        assert_refused(
+            session,
+            SetRetainer(member_id=MAGE, employer_id=STRANGER),
+            "session.command.unknown_member",
+            character=STRANGER,
+        )
 
     def test_the_referee_clears_deserting_and_then_gives_control_back(self):
         deserter = retainer(MAGE, LEAD, controller_id=None, deserting=True)
@@ -398,6 +438,7 @@ class TestSetRetainerRefusals:
             "session.command.unknown_member",
             "party.retainer.own_employer",
             "party.retainer.employer_not_player_character",
+            "party.retainer.unchanged",
             "party.retainer.no_employer",
             "party.retainer.employs_retainers",
         ]
@@ -767,6 +808,51 @@ class TestAddingAMember:
         event = parse_any_event(recorded)
         assert isinstance(event, MemberAddedEvent)
         assert (event.kind, event.controller_id) == (MemberKind.PLAYER_CHARACTER, NEW)
+
+    @pytest.mark.parametrize(
+        ("kind", "controller"),
+        [
+            (None, NEW),
+            (MemberKind.PLAYER_CHARACTER, NEW),
+            ("player_character", NEW),
+            (MemberKind.RETAINER, None),
+            ("retainer", None),
+            (MemberKind.COMPANION, None),
+            ("companion", None),
+        ],
+        ids=[
+            "no kind",
+            "player character",
+            "player_character",
+            "retainer",
+            "retainer str",
+            "companion",
+            "companion str",
+        ],
+    )
+    def test_an_event_with_no_controller_gives_the_member_their_own_orders_only_as_a_player_character(
+        self, kind, controller
+    ):
+        # A retainer or a companion never gives their own orders, and `None` is the referee, so a missing key
+        # can't be filled with the member's id for either: the party's rules forbid that controller.
+        fields = {"character_id": NEW, "name": "Ylva", "class_id": "fighter", "level": 1}
+        if kind is not None:
+            fields["kind"] = kind
+
+        built = MemberAddedEvent(**fields)
+        parsed = parse_any_event({"event_type": "member_added", **json.loads(json.dumps(fields))})
+
+        assert built.controller_id == controller
+        assert isinstance(parsed, MemberAddedEvent)
+        assert parsed.controller_id == controller
+
+    @pytest.mark.parametrize("kind", list(MemberKind))
+    def test_an_event_that_states_the_controller_keeps_it_for_every_kind(self, kind):
+        fields = dict(character_id=NEW, name="Ylva", class_id="fighter", level=1, kind=kind)
+        for controller in (None, LEAD):
+            event = MemberAddedEvent(**fields, controller_id=controller)
+            assert event.controller_id == controller
+            assert parse_any_event(event.model_dump(mode="json")) == event
 
     def test_the_event_can_say_a_companion_joined_under_the_referee(self):
         # The command that adds a companion comes later. Its event is this one, with these fields.

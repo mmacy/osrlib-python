@@ -2159,8 +2159,9 @@ The SRD says retainers are "following instructions from PCs", and it has the ref
 - A referee's [`RevokeControl`][osrlib.crawl.commands.RevokeControl] takes a retainer's or a companion's orders, and [`GrantControl`][osrlib.crawl.commands.GrantControl] gives them to a player character. Each reports a [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] the players see.
 - The session can't tell who sent a command, so it carries out an order for any member, as it always has. [`MemberView.controller_id`][osrlib.crawl.views.MemberView.controller_id] states each member's controller, and [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members] returns the members a command gives orders to, so a server that seats players can refuse an order from a player who doesn't control the member.
 - A command orders the member who carries it out. A command the party carries out together, such as a move, orders no one member, and neither does a referee command. A member who is only named, such as the one who receives a gift or the one who takes a withdrawing member's place, is given no order.
+- `EndTacticalTurn` with no member orders each member whose turn it ends. With `tactical_side_turns` set to `"combatants"`, once one member's turn has started that's the rest of the party's run too, though the view's `acting` lists the one member.
 
-Locked by `test_member_control.py::TestTheCommandCensus`, `test_member_control.py::TestTheOtherCommands`, and `test_member_control.py::TestEnforcementBelongsToTheServer`.
+Locked by `test_member_control.py::TestTheCommandCensus`, `test_member_control.py::TestTheOtherCommands`, `test_member_control.py::TestEndingEveryTurnOrdersTheMembersWhoseTurnsEnd`, and `test_member_control.py::TestEnforcementBelongsToTheServer`.
 
 ### A retainer and a companion keep a percentage of each experience award
 

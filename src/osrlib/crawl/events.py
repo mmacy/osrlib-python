@@ -110,7 +110,7 @@ from osrlib.core.frozen import FrozenMap, _Model
 from osrlib.core.items import Coins
 from osrlib.core.monsters import _regular_plural
 from osrlib.core.tactical import Square
-from osrlib.crawl.party import MemberKind
+from osrlib.crawl.party import MemberKind, _own_controller
 
 __all__ = [
     "ALL_EVENT_CLASSES",
@@ -3414,6 +3414,9 @@ class XpAwardedEvent(Event):
     def _omit_a_full_share(self, handler: SerializerFunctionWrapHandler):
         # An award to a player character serializes as it did before the field existed, so the event logs and the
         # golden files of games with no retainers and no companions don't change.
+        # The method has no return annotation on purpose. Pydantic builds the serialization JSON schema of a model
+        # with a wrap serializer from that annotation, so `-> dict[str, Any]` would replace the schema's properties
+        # with a bare object, and with none it keeps the schema the fields give.
         dumped = handler(self)
         if self.xp_share_pct == 100:
             dumped.pop("xp_share_pct", None)
@@ -3918,18 +3921,6 @@ class ItemsRemovedEvent(Event):
     keys."""
 
 
-def _own_controller(data: Any, id_field: str) -> Any:
-    """Give a record with no `controller_id` the id in its `id_field`, the controller of a player character.
-
-    The models that state a member's controller use `None` for the referee, so a record written before they had
-    the field can't default to `None`: every member was a player character then, whose own player plays them. The
-    record is returned unchanged when it has the key, when it has no id to take, and when it isn't a mapping.
-    """
-    if isinstance(data, Mapping) and "controller_id" not in data and data.get(id_field) is not None:
-        return {**data, "controller_id": data[id_field]}
-    return data
-
-
 class MemberAddedEvent(Event):
     """A new member joined the party during play.
 
@@ -3968,9 +3959,12 @@ class MemberAddedEvent(Event):
     the field existed."""
     controller_id: str | None = None
     """Who gives the new member's orders: the id of a player character, whose player gives them, or
-    `None` for the referee. A player character's is their id, the same as `character_id`. An
-    event from a log written before the field existed reads back with the member's id, because
-    every member was a player character then."""
+    `None` for the referee. A player character's is their id, the same as `character_id`, and an
+    event with the kind `player_character` and no `controller_id` validates with that id. So does
+    an event from a log written before either field existed, because every member was a player
+    character then. A retainer's or a companion's event with no `controller_id` validates as
+    `None`: neither gives their own orders, and the referee has them until a player character is
+    given them."""
 
     @model_validator(mode="before")
     @classmethod

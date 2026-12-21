@@ -277,7 +277,7 @@ def _handle_set_retainer(session, command: SetRetainer) -> tuple[list[Rejection]
     if before is not None:
         record = _changed_retainer_record(command, before)
         if record == before:
-            return [], []
+            return [Rejection(code="party.retainer.unchanged", params={"character": member_id})], []
         _put_retainer(party, record)
         events: list[Event] = []
         if _retainer_set_event(record) != _retainer_set_event(before):
@@ -378,13 +378,14 @@ def _tactical_actor(session, command: TakeTacticalAction) -> tuple[str, ...]:
 
 
 def _turn_enders(session, command: EndTacticalTurn) -> tuple[str, ...]:
+    """The members whose turns the command ends, read from the function its handler ends them with."""
     if command.character_id is not None:
         return (command.character_id,)
     if session.battle is None or session.battle.grid is None:
         return ()
-    from osrlib.crawl._tactical_turns import _acting_members
+    from osrlib.crawl import _tactical_turns
 
-    return _acting_members(session, session.battle.grid)
+    return _tactical_turns._turn_enders(session, session.battle.grid, None)
 
 
 _Orders = Callable[..., tuple[str, ...]]
@@ -481,6 +482,9 @@ _REFEREE_COMMANDS: tuple[str, ...] = (
 )
 """The referee commands. Each is a ruling about a member or the game, not an order to a member."""
 
+# tests/test_member_control.py::TestTheCommandCensus fails until every command class has an entry, and
+# TestEndingEveryTurnOrdersTheMembersWhoseTurnsEnd in the same file compares the one entry that reads the session
+# with the turns its handler ends. An entry that comes to read the session needs a test like the second.
 _ORDERS: dict[type[Command], _Orders] = {
     **{getattr(_commands, name): _nobody for name in (*_PARTY_COMMANDS, *_REFEREE_COMMANDS)},
     **{getattr(_commands, name): _the_character for name in _MEMBER_COMMANDS},
@@ -493,8 +497,12 @@ _ORDERS: dict[type[Command], _Orders] = {
 }
 """How to read the members each command gives orders to, for every class in `ALL_COMMAND_CLASSES`.
 
-A new command needs an entry here, in one of the three lists above or by name. `test_ordered_members.py` fails
-until it has one, so no command can be left out without a decision about whom it orders."""
+A new command needs an entry here, in one of the three lists above or by name, so no command can be left out without
+a decision about whom it orders.
+
+Every entry but one reads the command alone. `EndTacticalTurn` with no `character_id` reads the session, and it calls
+the function its handler ends the turns with. An entry that comes to depend on the session's state has to read what
+the handler reads, not what a view lists."""
 
 
 def _ordered_members(session, command: Command) -> tuple[str, ...]:

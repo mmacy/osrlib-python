@@ -6713,7 +6713,9 @@ class SetRetainer(Command):
 
     Naming a new employer for a member who already is a retainer moves them to that character's service. Their
     controller follows when it was the old employer, and stays the referee when the referee had it. The command
-    draws nothing and takes no time. A command that changes nothing is accepted with no events.
+    draws nothing and takes no time. A command that would change nothing in a retainer's record is refused, as
+    [`GrantControl`][osrlib.crawl.commands.GrantControl] and
+    [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter] refuse theirs.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
@@ -6724,6 +6726,8 @@ class SetRetainer(Command):
         - `party.retainer.own_employer` - `employer_id` names the member themself.
         - `party.retainer.employer_not_player_character` - `employer_id` names a retainer or a companion. The
           rejection has that member's `kind`.
+        - `party.retainer.unchanged` - the member is a retainer already, and every field the command sets has the
+          value in their record, or the command sets none.
         - `party.retainer.no_employer` - the member isn't a retainer yet, and `employer_id` is `None`.
         - `party.retainer.employs_retainers` - the member isn't a retainer yet and employs retainers.
           Make those retainers player characters, or move them to another employer, first.
