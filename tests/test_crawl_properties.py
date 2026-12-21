@@ -738,12 +738,21 @@ has characters to join."""
     ruleset=st.sampled_from(COMPANION_FUZZ_RULESETS),
 )
 def test_fuzzed_command_sequences_never_raise_and_hold_the_invariants(seed, commands, ruleset):
-    """The spec's fuzz contract: schema-valid commands reject, never throw, in an abstract battle and on the grid."""
+    """The spec's fuzz contract: schema-valid commands reject, never throw, in an abstract battle and on the grid.
+
+    A refused command costs nothing: the whole session state, the random number streams and the clock among it, is
+    what it was before the command.
+    """
+    from osrlib.persistence import session_state
+
     session = GameSession.new(build_party(), with_characters(build_adventure()), seed=seed, ruleset=ruleset)
     plant_magic_items(session)
     last_rounds = session.clock.rounds
     for command in commands:
-        session.execute(command)  # must never raise
+        before = session_state(session)
+        result = session.execute(command)  # must never raise
+        if not result.accepted:
+            assert session_state(session) == before, (command.command_type, result.rejections)
         # The clock never decreases.
         assert session.clock.rounds >= last_rounds
         last_rounds = session.clock.rounds
