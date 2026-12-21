@@ -92,6 +92,7 @@ from pydantic import ConfigDict, Field, model_validator
 
 import osrlib.crawl
 from osrlib.core import tactical as _kernel
+from osrlib.core.events import Visibility
 from osrlib.core.frozen import _Model
 from osrlib.core.tactical import Battlefield, Facing, Square
 from osrlib.core.validation import Rejection
@@ -2283,7 +2284,9 @@ class TacticalDeclarationPreview(_Model):
     on the battlefield, in marching order."""
 
 
-def preview_tactical_turn(session: osrlib.crawl.session.GameSession, character_id: str) -> TacticalTurnPreview:
+def preview_tactical_turn(
+    session: osrlib.crawl.session.GameSession, character_id: str, *, visibility: Visibility = Visibility.PLAYER
+) -> TacticalTurnPreview:
     """Return legal moves, exits, attacks, door actions, and magic options for `character_id` right now.
 
     Call this for each member in [`TacticalView.acting`][osrlib.crawl.views.TacticalView.acting] (and again after every
@@ -2297,9 +2300,16 @@ def preview_tactical_turn(session: osrlib.crawl.session.GameSession, character_i
     the preview never leaks unseen terrain or invisible monsters. To validate a hand-drawn path outside `preview.moves`,
     pass a `MoveCombatant` to [`GameSession.preview`][osrlib.crawl.session.GameSession.preview].
 
+    The players give no orders to a companion the referee controls, and that companion's choices would state the
+    weapons, spells, and items on a sheet the players don't see. So for such a companion the default result has only
+    a `party.control.referee_controls` rejection. Pass `visibility=Visibility.REFEREE` for the referee's own screen
+    to get the companion's choices.
+
     Args:
         session: Active session in `tactical` mode.
         character_id: Party member ID to inspect.
+        visibility: Who the result is for. The default, `Visibility.PLAYER`, refuses a companion the referee
+            controls. `Visibility.REFEREE` answers for every member. The two agree for every other member.
 
     Returns:
         Player-filtered [`TacticalTurnPreview`][osrlib.crawl.tactical.TacticalTurnPreview].
@@ -2352,12 +2362,19 @@ def preview_tactical_turn(session: osrlib.crawl.session.GameSession, character_i
         # ((0, 0), (1, 0), (2, 0), (3, 0))
         ```
     """
-    from osrlib.crawl._tactical_preview import _preview_turn
+    from osrlib.crawl._tactical_preview import _preview_turn, _referee_controls
 
+    if visibility is Visibility.PLAYER:
+        refused = _referee_controls(session, character_id)
+        if refused is not None:
+            _preview_turn(session, character_id)  # for the errors it raises, so both audiences get the same ones
+            return TacticalTurnPreview(character_id=character_id, rejection=refused)
     return _preview_turn(session, character_id)
 
 
-def preview_tactical_area(session: osrlib.crawl.session.GameSession, action: TacticalAction) -> TacticalAreaPreview:
+def preview_tactical_area(
+    session: osrlib.crawl.session.GameSession, action: TacticalAction, *, visibility: Visibility = Visibility.PLAYER
+) -> TacticalAreaPreview:
     """Preview covered squares and affected combatants for a candidate magic `action`.
 
     Call this as the player aims an option from
@@ -2373,6 +2390,10 @@ def preview_tactical_area(session: osrlib.crawl.session.GameSession, action: Tac
     Args:
         session: Active session in `tactical` mode.
         action: Candidate `TacticalAction` populated with `aim` (and `toward` for lines) or `targets`.
+        visibility: Who the result is for. The default, `Visibility.PLAYER`, answers an action of a companion the
+            referee controls with only a `party.control.referee_controls` rejection, because the players give that
+            companion no orders and don't see the sheet the answer would describe. `Visibility.REFEREE` answers
+            for every member. The two agree for every other member.
 
     Returns:
         Player-filtered [`TacticalAreaPreview`][osrlib.crawl.tactical.TacticalAreaPreview].
@@ -2434,20 +2455,33 @@ def preview_tactical_area(session: osrlib.crawl.session.GameSession, action: Tac
         # () 23 ('monster-0001',)
         ```
     """
-    from osrlib.crawl._tactical_preview import _preview_area
+    from osrlib.crawl._tactical_preview import _preview_area, _referee_controls
 
+    if visibility is Visibility.PLAYER and isinstance(action, TacticalAction):
+        refused = _referee_controls(session, action.character_id)
+        if refused is not None:
+            _preview_area(session, action)  # for the errors it raises, so both audiences get the same ones
+            return TacticalAreaPreview(rejections=(refused,))
     return _preview_area(session, action)
 
 
-def preview_tactical_declaration(session: osrlib.crawl.session.GameSession) -> TacticalDeclarationPreview:
+def preview_tactical_declaration(
+    session: osrlib.crawl.session.GameSession, *, visibility: Visibility = Visibility.PLAYER
+) -> TacticalDeclarationPreview:
     """Return legal pre-initiative declarations for every able party member before a round opens.
 
     Call this when [`TacticalView.round_open`][osrlib.crawl.views.TacticalView.round_open] is `False` to build the
     [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] payload without mutating `session` or drawing
     random numbers.
 
+    The default result has no entry for a companion the referee controls, because the players give that companion
+    no orders, and an entry would list the weapons, spells, and scrolls on a sheet the players don't see. Pass
+    `visibility=Visibility.REFEREE` for the referee's own screen to get an entry for every able member.
+
     Args:
         session: Active session in `tactical` mode.
+        visibility: Who the result is for. The default, `Visibility.PLAYER`, leaves out each companion the referee
+            controls. `Visibility.REFEREE` has every able member. The two agree in a party with no such companion.
 
     Returns:
         [`TacticalDeclarationPreview`][osrlib.crawl.tactical.TacticalDeclarationPreview] with one entry per able party
@@ -2501,6 +2535,12 @@ def preview_tactical_declaration(session: osrlib.crawl.session.GameSession) -> T
         # True
         ```
     """
+    from osrlib.crawl._stated_hit_points import _referee_companion_ids
     from osrlib.crawl._tactical_preview import _preview_declaration
 
-    return _preview_declaration(session)
+    preview = _preview_declaration(session)
+    hidden = _referee_companion_ids(session) if visibility is Visibility.PLAYER else frozenset()
+    if not hidden or not preview.members:
+        return preview
+    shown = tuple(option for option in preview.members if option.character_id not in hidden)
+    return preview.model_copy(update={"members": shown})

@@ -95,12 +95,14 @@ from pydantic import (
 
 from osrlib.core.events import (
     KERNEL_EVENT_CLASSES,
+    AttackRolledEvent,
     ConditionGainedEvent,
     ConditionRemovedEvent,
     Event,
     InitiativeRolledEvent,
     LevelDrainedEvent,
     MagicDispelledEvent,
+    SavingThrowRolledEvent,
     UndeadTurnedEvent,
     Visibility,
     _classes_by_type,
@@ -132,6 +134,7 @@ __all__ = [
     "CombatantBlockedEvent",
     "CombatantFacedEvent",
     "CombatantPlacedEvent",
+    "CommandHeldEvent",
     "ControlChangedEvent",
     "CurseRevealedEvent",
     "DawnDuskEvent",
@@ -3930,19 +3933,27 @@ class ItemsRemovedEvent(Event):
 class MemberAddedEvent(Event):
     """A new member joined the party during play.
 
-    Emitted by [`AddMember`][osrlib.crawl.commands.AddMember], and by an
-    [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] that an applicant accepts. The member is
-    already in the party, at the back of the marching order, so add them to the party on screen.
-    Their full sheet is in the views, under `character_id`. The event doesn't say why they joined.
-    The command does: read the `source` of the `AddMember`, either the one you executed or its
-    entry in [`GameSession.command_log`][osrlib.crawl.session.GameSession.command_log]. For a hire,
-    the [`RetainerHiredEvent`][osrlib.crawl.events.RetainerHiredEvent] that follows this event has
-    the terms.
+    Emitted by [`AddMember`][osrlib.crawl.commands.AddMember], by an
+    [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] that an applicant accepts, and by
+    [`JoinParty`][osrlib.crawl.commands.JoinParty]. The member is already in the party, at the back
+    of the marching order, so add them to the party on screen. Their full sheet is in the views,
+    under `character_id`. The event doesn't say why they joined. The command does: read the `source`
+    of the `AddMember` or the `JoinParty`, either the one you executed or its entry in
+    [`GameSession.command_log`][osrlib.crawl.session.GameSession.command_log]. For a hire, the
+    [`RetainerHiredEvent`][osrlib.crawl.events.RetainerHiredEvent] that follows this event has the
+    terms.
 
     `kind` and `controller_id` say what the newcomer is and who gives their orders, so a client
     that seats players can seat the member with the right one. A member that `AddMember` adds is
     a player character whose own player plays them. A member that `OfferRetainer` adds is a
-    retainer, and their controller is the character who hired them.
+    retainer, and their controller is the character who hired them. A member that `JoinParty` adds
+    is a companion, and [`Ruleset.companion_control`][osrlib.core.ruleset.Ruleset.companion_control]
+    decides who controls them.
+
+    The players don't see the sheet of a companion the referee controls, so the event of one who joins that way
+    has `shown_class_id`, and [`player_copy`][osrlib.crawl.events.player_copy] gives the players that class and
+    no level. Their reduced entry is in
+    [`PlayerView.companions`][osrlib.crawl.views.PlayerView.companions], under `character_id`.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.member.added"})
@@ -3962,7 +3973,8 @@ class MemberAddedEvent(Event):
     class_id: str
     """The new member's class id, like `"fighter"`."""
     level: int
-    """The new member's experience level when they joined."""
+    """The new member's experience level when they joined. When `shown_class_id` is set, read it only in the
+    referee's event: the players' copy has `0` here, which means nothing, because the level is withheld from them."""
     kind: MemberKind = MemberKind.PLAYER_CHARACTER
     """What the new member is, as a [`MemberKind`][osrlib.crawl.party.MemberKind]: `player_character` for a
     member that [`AddMember`][osrlib.crawl.commands.AddMember] adds, and on an event from a log written before
@@ -3975,6 +3987,14 @@ class MemberAddedEvent(Event):
     character then. A retainer's or a companion's event with no `controller_id` validates as
     `None`: neither gives their own orders, and the referee has them until a player character is
     given them."""
+    shown_class_id: str | None = None
+    """The class the players see, set only on the event of a companion who joins under the referee's control: the
+    class the adventure's author wrote for the players to see, or the companion's own when the author wrote none.
+    `None` on every other event, whose `class_id` and `level` the players see as they are.
+
+    The players' copy keeps it, as the mark that the class in `class_id` is the one shown to the players and that
+    `level` is withheld: the copy has this class in `class_id` too, and `0` in `level`, which a client doesn't
+    show. Test this field, not the level, because a level of 0 can be a real level."""
 
     @model_validator(mode="before")
     @classmethod
@@ -3985,11 +4005,12 @@ class MemberAddedEvent(Event):
 class MemberRemovedEvent(Event):
     """A member left the party during play.
 
-    Emitted by [`RemoveMember`][osrlib.crawl.commands.RemoveMember], and by the session when a retainer who is
-    deserting leaves. The member is already gone from the party and from the views, so take them off the party on
-    screen. `reason` says why the member left. When `given_to` is set, the
-    [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] just before this event lists what that member took.
-    For a `RemoveMember`, the command says more: read its `source`, on the one you executed or on its entry in
+    Emitted by [`RemoveMember`][osrlib.crawl.commands.RemoveMember], by
+    [`LeaveParty`][osrlib.crawl.commands.LeaveParty], and by the session when a retainer who is deserting leaves.
+    The member is already gone from the party and from the views, so take them off the party on screen. `reason`
+    says why the member left. When `given_to` is set, the [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent]
+    just before this event lists what that member took. For a `RemoveMember` or a `LeaveParty`, the command says
+    more: read its `source`, on the one you executed or on its entry in
     [`GameSession.command_log`][osrlib.crawl.session.GameSession.command_log].
 
     A `RemoveMember` that names an employer takes the employer's retainers out too. The event for
@@ -4017,16 +4038,22 @@ class MemberRemovedEvent(Event):
     name: str
     """The member's name, so you can show the event without the member at hand."""
     given_to: str | None = None
-    """The id of the member who took everything the leaving member carried, or `None` when it
-    all left the game with them."""
+    """The id of the member who took what the leaving member handed over, or `None` when it all left the game with
+    them. After a `RemoveMember` with `give_to`, whose `reason` is `removed`, that member took everything. A member
+    who leaves in good order, with the reason `left`, `quit`, or `dismissed`, keeps their own gear, and this member
+    took their coins, gems, jewellery, and magic items, and anything the adventure depends on. The
+    [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] just before this event lists them, and there's none
+    when the leaving member carried none of those. A deserter takes everything except what the adventure depends
+    on, and this stays `None` even when that passed to another member."""
     removed_with: str | None = None
     """The id of the member whose removal took this one out of the party too: the employer of a
     retainer who left because the employer did. `None` for the member the command named, and on
     an event from a log written before the field existed."""
     reason: MemberLeaveReason = MemberLeaveReason.REMOVED
     """Why the member left, as a [`MemberLeaveReason`][osrlib.crawl.party.MemberLeaveReason]: `removed` for a
-    `RemoveMember`, the retainers it takes out included, and `deserted` for a retainer who fled after a failed
-    loyalty check. An event from a log written before the field existed has `removed`."""
+    `RemoveMember`, the retainers it takes out included, `deserted` for a retainer who fled after a failed loyalty
+    check, and `left` for a companion a `LeaveParty` took out. An event from a log written before the field existed
+    has `removed`."""
 
 
 class ControlChangedEvent(Event):
@@ -4370,6 +4397,32 @@ class IllWillChangedEvent(Event):
     """Player visibility: the party hears how the town talks about it."""
     ill_will: bool
     """Whether hiring rolls in the town have the penalty of 1 now."""
+
+
+class CommandHeldEvent(Event):
+    """The session is holding a `JoinParty` or a `LeaveParty` until the open encounter closes.
+
+    Emitted by [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds], which the
+    [`Interpreter`][osrlib.crawl.interpreter.Interpreter] sends when a trigger or a quest's reward brings a
+    companion in or takes one away during a fight. The held command is in
+    [`RefereeView.held_commands`][osrlib.crawl.views.RefereeView.held_commands] until it runs, and its own events,
+    such as a [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent], come in the result of the command that
+    closes the encounter.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.command.held"})
+    """The only message code this event uses."""
+
+    event_type: Literal["command_held"] = "command_held"
+    """The event type, `command_held`, which identifies this class in serialized form."""
+    code: str = "session.command.held"
+    """The message code, always `session.command.held`."""
+    visibility: Visibility = Visibility.REFEREE
+    """Referee visibility: the players learn who joins or leaves when it happens."""
+    command_type: str
+    """The held command's type: `join_party` or `leave_party`."""
+    character_ref: str
+    """The id of the adventure's character the held command names."""
 
 
 class CoinsExchangedEvent(Event):
@@ -4913,11 +4966,31 @@ class CombatantMovedEvent(Event):
     """Final orientation as a lowercase [`Facing`][osrlib.core.tactical.Facing] value (such as `"east"`), or `None` in a
     legacy `player_copy` that ended out of sight."""
     cost: int
-    """Movement points spent (`2` per cardinal step, `3` per diagonal step, plus `2` when crossing an exit)."""
+    """Movement points spent (`2` per cardinal step, `3` per diagonal step, plus `2` when crossing an exit). `0` in
+    the players' copy of a move with `sheet_hidden`."""
     movement_left: int | None = None
-    """Remaining movement points this round for a party member, or `None` for a monster."""
+    """Remaining movement points this round for a party member, or `None` for a monster, and in the players' copy of
+    a move with `sheet_hidden`."""
     move: str | None = None
     """`"fighting_withdrawal"` or `"retreat"` when moving under a declared disengagement, or `None` otherwise."""
+    sheet_hidden: bool = False
+    """True when the member who moved is a companion the referee controls, whose sheet the players don't see.
+
+    The movement a member has left depends on the load they carry, so a
+    [`GameSession`][osrlib.crawl.session.GameSession] sets this as it reports the move, and
+    [`player_copy`][osrlib.crawl.events.player_copy] gives the players `None` in `movement_left` and `0` in `cost`,
+    as [`TacticalView.movement_left`][osrlib.crawl.views.TacticalView.movement_left] has no entry for such a
+    companion. The copy keeps the flag and the path. The serialized event has the key only when it's true, so every
+    other move serializes as it did before the field existed."""
+
+    @model_serializer(mode="wrap")
+    def _omit_an_open_sheet(self, handler: SerializerFunctionWrapHandler):
+        # A move with no companion of the referee's serializes as it did before the flag, so event logs and golden
+        # files don't change. No return annotation, as `XpAwardedEvent`'s serializer explains.
+        dumped = handler(self)
+        if not self.sheet_hidden:
+            dumped.pop("sheet_hidden", None)
+        return dumped
 
 
 class CombatantPlacedEvent(Event):
@@ -5265,6 +5338,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     RetainerHiredEvent,
     ReputationChangedEvent,
     IllWillChangedEvent,
+    CommandHeldEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 
@@ -5414,16 +5488,51 @@ def _hide_field_size(data: dict) -> None:
         data["height"] = None
 
 
+def _show_the_class_the_players_see(data: dict) -> None:
+    # `shown_class_id` stays, as the mark that the level is withheld.
+    if data.get("shown_class_id") is not None:
+        data["class_id"] = data["shown_class_id"]
+        data["level"] = 0
+
+
+def _trim_move(data: dict) -> None:
+    _trim_path(data)
+    if data.get("sheet_hidden"):
+        data["cost"] = 0
+        data["movement_left"] = None
+
+
+def _hide_attack_numbers(data: dict) -> None:
+    if data.get("attacker_sheet_hidden"):
+        data["modifier"] = None
+        data["total"] = None
+        data["required"] = None
+    if data.get("defender_sheet_hidden"):
+        data["defender_ac"] = None
+        data["required"] = None
+
+
+def _hide_save_numbers(data: dict) -> None:
+    if data.get("target_sheet_hidden"):
+        data["modifier"] = None
+        data["required"] = None
+
+
 _PLAYER_REWRITES: dict[type[Event], Any] = {
     TacticalInitiativeRolledEvent: _trim_initiative,
-    CombatantMovedEvent: _trim_path,
+    CombatantMovedEvent: _trim_move,
     BattlefieldSetEvent: _hide_field_size,
+    MemberAddedEvent: _show_the_class_the_players_see,
+    AttackRolledEvent: _hide_attack_numbers,
+    SavingThrowRolledEvent: _hide_save_numbers,
 }
-"""The functions that `player_copy` runs on the fields of a player event of a tactical battle, by event class.
+"""The functions that `player_copy` runs on the fields of a player event, by event class.
 
 Each one leaves out what the party couldn't see when the event happened: an unseen monster's place in the initiative
-roll, the squares of a monster's path the party didn't see, and the size of a battlefield built from the map. The
-event itself records what to leave out, so the copy reads no session."""
+roll, the squares of a monster's path the party didn't see, the size of a battlefield built from the map, and, for a
+companion under the referee's control, the true class and the level they joined at, the movement they have left, and
+the numbers of their attacks and saves that state their sheet. The event itself records what to leave
+out, so the copy reads no session."""
 
 _RECORD_FIELDS = ("event_type", "code", "visibility")
 """The fields that `player_copy` keeps in a player-visibility record that osrlib has no class for."""
@@ -5516,6 +5625,19 @@ def player_copy(event: Event | Mapping[str, object]) -> Event | dict | None:
       doesn't end where the monster stopped.
     - [`BattlefieldSetEvent`][osrlib.crawl.events.BattlefieldSetEvent] with `tactical.field.derived` has `width` and
       `height` of `None`.
+
+    The players don't see the sheet of a companion the referee controls, so the copy of the event that reports one
+    joining leaves the sheet out too:
+
+    - [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent] with a `shown_class_id` has that class in
+      `class_id` and `0` in `level`, and keeps `shown_class_id` as the mark that the level is withheld.
+    - [`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent] with `sheet_hidden` has `0` in `cost` and
+      `None` in `movement_left`, which depend on the load the companion carries.
+    - [`AttackRolledEvent`][osrlib.core.events.AttackRolledEvent] with `attacker_sheet_hidden` has `None` in
+      `modifier`, `total`, and `required`, and with `defender_sheet_hidden` has `None` in `defender_ac` and
+      `required`. The roll, the outcome, and the damage after it stay.
+    - [`SavingThrowRolledEvent`][osrlib.core.events.SavingThrowRolledEvent] with `target_sheet_hidden` has `None` in
+      `modifier` and `required`.
 
     The copy is the same class as the event, with the same `code` and `visibility`, and it validates against that
     class and against [`AnyEvent`][osrlib.crawl.events.AnyEvent]. Pass it to

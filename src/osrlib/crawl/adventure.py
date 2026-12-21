@@ -16,8 +16,10 @@ The members, in the order you use them:
   referee, such as the background or the notes on running the adventure. osrlib doesn't read it.
 - [`RosterEntry`][osrlib.crawl.adventure.RosterEntry]: one NPC or faction the referee reads about.
   osrlib doesn't read it.
+- [`CharacterSpec`][osrlib.crawl.adventure.CharacterSpec]: one person who can join the party as a
+  companion, such as a guide or a rescued prisoner.
 - [`Adventure`][osrlib.crawl.adventure.Adventure]: the town, the dungeons, and the monsters, items,
-  spells, triggers, and quests the adventure adds.
+  spells, triggers, quests, and characters the adventure adds.
 - [`validate_adventure`][osrlib.crawl.adventure.validate_adventure]: takes an adventure and the
   built-in catalogs, and raises [`ContentValidationError`][osrlib.errors.ContentValidationError]
   with a list of every problem it finds.
@@ -42,7 +44,9 @@ Besides its dungeons, an adventure can add content and behavior. `monsters`, `it
 bundle templates that join the built-in catalogs in the sessions that play this adventure. `triggers`
 ([`TriggerSpec`][osrlib.crawl.triggers.TriggerSpec]) define what happens when something happens
 in play, and `quests` ([`QuestSpec`][osrlib.crawl.quests.QuestSpec]) define what the party is trying
-to do. Gates ([`GateSpec`][osrlib.crawl.gates.GateSpec]) go on the doors and transitions of the levels.
+to do. `characters` ([`CharacterSpec`][osrlib.crawl.adventure.CharacterSpec]) are the people a trigger can
+put in the party as companions. Gates ([`GateSpec`][osrlib.crawl.gates.GateSpec]) go on the doors and
+transitions of the levels.
 
 `validate_adventure` checks that the document is consistent before anyone plays it. It follows the
 ids in the tree to what they refer to, and raises one error that lists every problem it finds.
@@ -69,6 +73,8 @@ from pydantic import (
     model_validator,
 )
 
+from osrlib.core.abilities import AbilityScore
+from osrlib.core.alignment import Alignment
 from osrlib.core.clock import _ADVANCE_TURNS_LIMIT
 from osrlib.core.dice import _highest_total, parse
 from osrlib.core.frozen import FrozenMap, _Model
@@ -96,6 +102,8 @@ from osrlib.crawl.commands import (
     GrantValuable,
     HealingService,
     HealMember,
+    JoinParty,
+    LeaveParty,
     PlaceParty,
     RemoveCoins,
     RemoveItem,
@@ -135,6 +143,9 @@ from osrlib.crawl.triggers import (
     FeatureUsedPattern,
     ItemAcquiredPattern,
     LevelEnteredPattern,
+    MemberDiedPattern,
+    MemberJoinedPattern,
+    MemberLeftPattern,
     MonsterDefeatedPattern,
     ParleyAnsweredPattern,
     StanceChangedPattern,
@@ -146,6 +157,7 @@ from osrlib.errors import ContentValidationError
 
 __all__ = [
     "Adventure",
+    "CharacterSpec",
     "PartySpec",
     "RefereeSection",
     "RetainerCandidate",
@@ -597,6 +609,138 @@ class RosterEntry(_Model):
     wrote none. Like every `referee_notes` field, it never reaches a player."""
 
 
+class CharacterSpec(_Model):
+    """A person the adventure can put in the party as a companion: a guide, a rescued prisoner, someone to escort.
+
+    List each one in [`Adventure.characters`][osrlib.crawl.adventure.Adventure.characters]. Nothing happens to a
+    character until a [`JoinParty`][osrlib.crawl.commands.JoinParty] names their `id`, as one of a trigger's
+    consequences, as a quest's reward, or from the referee. The session then builds them, adds them at the back of
+    the marching order as a companion, and reports the join. A
+    [`LeaveParty`][osrlib.crawl.commands.LeaveParty] with the same id takes them out again, and the member
+    patterns in [`osrlib.crawl.triggers`][osrlib.crawl.triggers] match their joining, leaving, and death.
+
+    You state the class and the level, and as much more as the adventure says. The session builds the rest when the
+    character joins, with [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer] on the `npc_party`
+    stream: it rolls the alignment and the ability scores you leave out, the hit dice, and a caster's memorized
+    spells. A character you never join costs no draw.
+
+    The players don't see this model. The player view never lists an adventure's characters, and it shows a
+    companion only once they have joined. While the referee controls the companion, the players see what the
+    party can observe, with `appears_as` in place of the class when you set it.
+
+    Attributes:
+        id: The character's id, unique among the adventure's characters.
+        name: The character's name, which the players read.
+        class_id: The character's class.
+        level: The character's level.
+        scores: The six ability scores, or `None` to roll them.
+        hit_points: The hit points, or `None` for the ones the hit dice roll.
+        alignment: The alignment, or `None` to roll it.
+        item_ids: The gear, or `None` for the class's standard kit.
+        xp_share_pct: The percentage of each experience award the companion keeps.
+        appears_as: The class the players see while the referee controls the companion, or `None` for the true one.
+
+    Raises:
+        ValueError: If `id` is empty, `name` is blank, `level` or `hit_points` is below 1, `scores` isn't the six
+            abilities with a score from 3 to 18 each, or `xp_share_pct` is outside 0 to 100.
+
+    Examples:
+        ```python
+        from osrlib.core.alignment import Alignment
+        from osrlib.crawl.adventure import CharacterSpec
+
+        guide = CharacterSpec(
+            id="marsh-guide",
+            name="Brenna",
+            class_id="thief",
+            level=2,
+            alignment=Alignment.CHAOTIC,
+            item_ids=("leather", "dagger", "rope", "lantern", "oil_flask"),
+            xp_share_pct=0,
+            appears_as="fighter",
+        )
+        print(guide.name, guide.class_id, guide.level, guide.appears_as)
+        # Brenna thief 2 fighter
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str = Field(min_length=1)
+    """The character's id, like `"marsh-guide"`. It can't be empty, and it has to be unique among the adventure's
+    characters. [`JoinParty`][osrlib.crawl.commands.JoinParty], [`LeaveParty`][osrlib.crawl.commands.LeaveParty],
+    and the member patterns name the character by it. The players never see it: they know the companion by the
+    `character-NNNN` id the session gives them when they join."""
+    name: str
+    """The character's name, like `"Brenna"`, which the players read once the character has joined. It can't be
+    blank."""
+    class_id: str
+    """The character's class, as the id of one of the seven built-in classes, like `"fighter"`.
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports any other id, because the session
+    builds the character with [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer], which builds
+    those seven."""
+    level: StrictInt = Field(default=1, ge=1)
+    """The character's level, from 1 to the highest level of their class. `validate_adventure` reports a level
+    above that. The character joins with the experience points of the level's threshold."""
+    scores: Annotated[Mapping[AbilityScore, StrictInt], FrozenMap] | None = None
+    """The character's six ability scores, keyed by [`AbilityScore`][osrlib.core.abilities.AbilityScore], each a
+    whole number from 3 to 18, or `None`, the default, to roll them 3d6 in order when the character joins. State
+    all six or none. The session doesn't check them against the class's minimum scores, as it doesn't for any NPC
+    adventurer."""
+    hit_points: StrictInt | None = Field(default=None, ge=1)
+    """The character's hit points when they join, both current and maximum, or `None`, the default, for the ones
+    their hit dice roll. The session rolls the hit dice either way, so stating hit points changes no other draw."""
+    alignment: Alignment | None = None
+    """The character's alignment, or `None`, the default, to roll it on the SRD's NPC Adventurer Alignment table
+    when the character joins."""
+    item_ids: tuple[str, ...] | None = None
+    """The gear the character joins with, as ids of mundane equipment: the built-in equipment and the items the
+    adventure bundles. `None`, the default, gives them their class's standard kit, which is the weapons, armour,
+    rations, waterskin, and torches that `generate_npc_adventurer` gives an NPC adventurer. An empty tuple gives
+    them nothing.
+
+    Each id adds one lot of the item, so `"arrows"` adds a quiver of 20 and `"torch"` adds 6 torches, and an id
+    you list twice adds two lots. Then, in the order you list them, the character wears the first suit of armour and
+    the first shield their class allows, and takes in hand each weapon their class allows while their two hands
+    have room: a two-handed weapon takes both hands, any other weapon one, and a shield one. They carry the rest, so
+    a shield listed after a two-handed weapon goes in the pack, and so does a second suit of armour. A
+    magic item can't be listed here, and `validate_adventure` reports one, as it reports an id that names no
+    item. To give a companion a magic item, grant it after they join."""
+    xp_share_pct: StrictInt = Field(default=50, ge=0, le=100)
+    """The percentage of each experience award the companion keeps, from 0 to 100, which becomes the
+    [`xp_share_pct`][osrlib.crawl.party.CompanionRecord.xp_share_pct] of their record. The default is 50, a
+    retainer's share by the SRD. Write 0 for a person the party escorts, who then takes no experience. The
+    session still divides each award evenly over the living members, the companion included, so what the
+    companion doesn't keep is lost."""
+    appears_as: str | None = None
+    """The class the players see while the referee controls the companion, as a class id from
+    [`load_classes`][osrlib.data.load_classes]`()`, like `"fighter"` for a thief who poses as one. `None`, the
+    default, shows the character's own class. The players see the true class once a player controls the
+    companion, because that player sees the whole sheet. `validate_adventure` reports an id that names no
+    class."""
+
+    @field_validator("name")
+    @classmethod
+    def _name_is_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("a character's name can't be blank")
+        return value
+
+    @field_validator("scores")
+    @classmethod
+    def _all_six_scores_in_range(cls, value: Mapping[AbilityScore, int] | None) -> Mapping[AbilityScore, int] | None:
+        if value is None:
+            return None
+        missing = [ability.value for ability in AbilityScore if ability not in value]
+        if missing:
+            raise ValueError(f"scores must state all six abilities; missing {', '.join(missing)}")
+        for ability in AbilityScore:
+            score = value[ability]
+            if isinstance(score, bool) or not 3 <= score <= 18:
+                raise ValueError(f"the {ability.value} score must be from 3 to 18, got {score!r}")
+        return value
+
+
 class Adventure(_Model):
     """An adventure: one or more dungeons, the base town, and everything they need.
 
@@ -628,6 +772,7 @@ class Adventure(_Model):
         spells: Spell templates the adventure adds.
         triggers: What happens when something happens in play.
         quests: What the party is trying to do.
+        characters: The people who can join the party as companions.
         start_hour: The hour of the day play starts at.
         dawn_hour: The hour day begins.
         dusk_hour: The hour night begins.
@@ -754,6 +899,19 @@ class Adventure(_Model):
 
     The session keeps quest state apart from trigger state, so quest ids and trigger ids don't
     clash, and a quest can have the same id as a trigger."""
+    characters: tuple[CharacterSpec, ...] = ()
+    """The people who can join the party as companions, each with an id that is unique in this tuple. See
+    [`CharacterSpec`][osrlib.crawl.adventure.CharacterSpec].
+
+    A character does nothing until a [`JoinParty`][osrlib.crawl.commands.JoinParty] names them: one of a
+    trigger's consequences, a quest's reward, or a referee's command. To put a prisoner in a room, key a monster
+    there, and have the trigger that frees them send an
+    [`EndEncounter`][osrlib.crawl.commands.EndEncounter] and then the `JoinParty`.
+
+    The players never see this list. The player view includes a character only once they have joined, and the
+    referee finds the list in the adventure document, or in the referee view's
+    [`RefereeView.adventure`][osrlib.crawl.views.RefereeView.adventure]. A serialized adventure leaves the key out
+    when the tuple is empty, so an adventure with no characters serializes as it did before the field existed."""
     start_hour: StrictInt = Field(default=8, ge=0, le=23)
     """The hour of the day play starts at, a whole number from 0 (midnight) to 23. The default, 8, starts play at eight
     in the morning, for a party that sets out after breakfast. Set 6 for a party that sets out at dawn. The players see
@@ -777,6 +935,17 @@ class Adventure(_Model):
     [`PlayerView.daytime`][osrlib.crawl.views.PlayerView.daytime], not this number. With `dawn_hour` 0 and this hour
     24, the day has neither dawn nor dusk, so a trigger or quest clause with a
     [`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern] fails validation."""
+
+    @model_serializer(mode="wrap")
+    def _omit_empty_characters(self, handler: SerializerFunctionWrapHandler):
+        # An adventure with no characters serializes as it did before the field existed, so a save of a game with
+        # no companions doesn't change. The method has no return annotation on purpose: pydantic builds the
+        # serialization JSON schema of a model with a wrap serializer from that annotation, so `-> dict[str, Any]`
+        # would replace the schema's properties with a bare object, and with none it keeps the schema the fields give.
+        dumped = handler(self)
+        if not self.characters:
+            dumped.pop("characters", None)
+        return dumped
 
     @model_validator(mode="after")
     def _dungeon_ids_unique(self) -> Adventure:
@@ -850,6 +1019,29 @@ class Adventure(_Model):
             if dungeon.id == dungeon_id:
                 return dungeon
         raise ValueError(f"unknown dungeon id {dungeon_id!r}")
+
+    def character(self, character_ref: str) -> CharacterSpec:
+        """Return the character with the id `character_ref`.
+
+        Use it to look up the person a [`JoinParty`][osrlib.crawl.commands.JoinParty], a
+        [`LeaveParty`][osrlib.crawl.commands.LeaveParty], or a member pattern names. The two commands look
+        characters up with this method, so the session refuses one whose id this method can't find.
+
+        Args:
+            character_ref: The character's [`id`][osrlib.crawl.adventure.CharacterSpec.id] in
+                [`characters`][osrlib.crawl.adventure.Adventure.characters].
+
+        Returns:
+            The character. When two share the id, which
+            [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports, it's the first.
+
+        Raises:
+            ValueError: If no character has that id. The message includes the id.
+        """
+        for character in self.characters:
+            if character.id == character_ref:
+                return character
+        raise ValueError(f"unknown character id {character_ref!r}")
 
     def quest(self, quest_id: str) -> QuestSpec:
         """Return the quest with `quest_id`.
@@ -1404,6 +1596,9 @@ def _validate_clause(
     ):
         if pattern.template_id is not None and not _creature_id_resolves(pattern.template_id, monsters):
             errors.append(f"{owner}: pattern references unknown monster {pattern.template_id!r}")
+    elif isinstance(pattern, MemberJoinedPattern | MemberLeftPattern | MemberDiedPattern):
+        if pattern.character_ref is not None and not _character_defined(adventure, pattern.character_ref):
+            errors.append(f"{owner}: pattern references unknown character {pattern.character_ref!r}")
     for condition in conditions:
         dangling = _dangling_condition_item(condition, equipment, magic, _valuable_ids(adventure))
         if dangling is not None:
@@ -1536,6 +1731,9 @@ def _validate_consequence(
             errors.append(f"{site} references unknown {location.dungeon_id!r} level {location.level_number}")
         elif location.position is not None and not level.in_bounds(location.position):
             errors.append(f"{site} places the party out of bounds at {location.position}")
+    elif isinstance(consequence, JoinParty | LeaveParty):
+        if not _character_defined(adventure, consequence.character_ref):
+            errors.append(f"{site} references unknown character {consequence.character_ref!r}")
 
 
 def _grant_scroll_problems(
@@ -1719,6 +1917,43 @@ def _validate_town_retainers(town: TownSpec, equipment: EquipmentCatalog, errors
                 errors.append(f"{subject} carries unknown item {item_id!r}")
 
 
+def _character_defined(adventure: Adventure, character_ref: str) -> bool:
+    """Whether the adventure's `characters` has one with this id."""
+    return any(character.id == character_ref for character in adventure.characters)
+
+
+def _validate_characters(adventure: Adventure, equipment: EquipmentCatalog, errors: list[str]) -> None:
+    """Report each of the adventure's characters whom the session couldn't build: a class, a level, or gear it lacks.
+
+    A character's class has to be one that [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer]
+    builds, their level one the class reaches, each item of their gear a mundane item of `equipment`, the session's
+    effective catalog, and the class the players see a class the session has. A
+    [`JoinParty`][osrlib.crawl.commands.JoinParty] builds the character, and the player view names the class the
+    players see, so a character who fails here would make the command or the view raise.
+    """
+    classes = load_classes()
+    for character in adventure.characters:
+        subject = f"character {character.id!r}"
+        if character.class_id not in _KITS:
+            errors.append(f"{subject} has unknown class {character.class_id!r}")
+        else:
+            max_level = classes.get(character.class_id).max_level
+            if character.level > max_level:
+                errors.append(
+                    f"{subject} has level {character.level}, and {character.class_id} levels are 1-{max_level}"
+                )
+        if character.appears_as is not None:
+            try:
+                classes.get(character.appears_as)
+            except ValueError:
+                errors.append(f"{subject} appears as unknown class {character.appears_as!r}")
+        for item_id in dict.fromkeys(character.item_ids or ()):
+            try:
+                equipment.get(item_id)
+            except ValueError:
+                errors.append(f"{subject} carries unknown item {item_id!r}")
+
+
 def _play_reference_problems(
     adventure: Adventure,
     monsters: MonsterCatalog,
@@ -1732,9 +1967,10 @@ def _play_reference_problems(
     command raise, through the same functions and with the same lines: the treasure type letters of the bundled
     monsters and the areas, each level's entrance, each keyed encounter's monsters and alignment, each wandering
     table's monsters, each feature's item and magic item ids and the spells it states for a scroll, where each
-    transition and each trap's transition lead, and each hidden stairs, trapdoor, or chute that shares its cell with
-    another, which play can't tell apart, and the class, level, and gear of each named candidate for hire in the town.
-    A [`GameSession`][osrlib.crawl.session.GameSession] runs them when it's
+    transition and each trap's transition lead, each hidden stairs, trapdoor, or chute that shares its cell with
+    another, which play can't tell apart, the class, level, and gear of each named candidate for hire in the town,
+    and the class, level, gear, and shown class of each of the adventure's characters. A
+    [`GameSession`][osrlib.crawl.session.GameSession] runs them when it's
     built, so [`load_game`][osrlib.persistence.load_game] refuses a save whose adventure fails one. The other checks of
     `validate_adventure` are authoring rules that play tolerates, such as an area with no cell of its own. `monsters`,
     `equipment`, and `spells` are the session's effective catalogs.
@@ -1743,6 +1979,7 @@ def _play_reference_problems(
     _validate_bundled_treasure(adventure, errors)
     _validate_disguises(monsters, errors)
     _validate_town_retainers(adventure.town, equipment, errors)
+    _validate_characters(adventure, equipment, errors)
     for dungeon in adventure.dungeons:
         for level in dungeon.levels:
             owner = f"{dungeon.id} level {level.number}"
@@ -1867,6 +2104,10 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
       seven built-in classes, a level that class reaches, and gear whose every id is a mundane item in `equipment`
       or among the bundled items.
     - Each dungeon has at least one level whose `entrance` is set.
+    - Each of the adventure's [`characters`][osrlib.crawl.adventure.Adventure.characters] has a unique id, a
+      `class_id` that is one of the seven built-in classes, a `level` the class reaches, gear whose every id is a
+      mundane item of the equipment catalog, and, when it has an `appears_as`, a class in
+      [`load_classes`][osrlib.data.load_classes]`()`.
 
     For each level, it checks the parts you lay out on the level's grid:
 
@@ -1933,8 +2174,8 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
       holds, every spell is in the spell catalog (the built-in spells and the adventure's bundled ones), and the
       spells are all on the magic-user list or all on the cleric list.
 
-    For each trigger, it checks that the id is unique, and that the area, level, dungeon, feature, item, or
-    monster its pattern refers to exists. The feature a
+    For each trigger, it checks that the id is unique, and that the area, level, dungeon, feature, item,
+    monster, or character its pattern refers to exists. The feature a
     [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern] names also has to have a
     [`use`][osrlib.crawl.dungeon.FeatureSpec.use], because the party can't use any other. The `template_id`
     of an encounter pattern, such as a
@@ -1950,6 +2191,8 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     - A spawned monster resolves.
     - A door-state change refers to an edge where a door stands.
     - A party placement is on the grid.
+    - The character a [`JoinParty`][osrlib.crawl.commands.JoinParty] or a
+      [`LeaveParty`][osrlib.crawl.commands.LeaveParty] names is one of the adventure's `characters`.
 
     For each quest, it checks that the id is unique. It runs the same checks over each of the
     quest's clauses (its activation, each objective's completion, and each hidden objective's
@@ -2032,6 +2275,12 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     _validate_bundled_treasure(adventure, errors)
     _validate_disguises(effective, errors)
     _validate_valuable_ids(adventure, effective_items, magic, errors)
+    seen_characters: set[str] = set()
+    for character in adventure.characters:
+        if character.id in seen_characters:
+            errors.append(f"character {character.id!r}: id is not unique")
+        seen_characters.add(character.id)
+    _validate_characters(adventure, effective_items, errors)
     valuables = _valuable_ids(adventure)
     for dungeon_id in adventure.town.travel_turns:
         if not any(dungeon.id == dungeon_id for dungeon in adventure.dungeons):

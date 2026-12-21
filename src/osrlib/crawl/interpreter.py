@@ -41,7 +41,7 @@ covers what this one plays.
 from collections.abc import Sequence
 from typing import NamedTuple
 
-from osrlib.core.events import Event
+from osrlib.core.events import DeathEvent, Event
 from osrlib.crawl.commands import (
     ActivateQuest,
     AddJournalEntry,
@@ -64,6 +64,8 @@ from osrlib.crawl.events import (
     FlagSetEvent,
     ItemAcquiredEvent,
     LocationEnteredEvent,
+    MemberAddedEvent,
+    MemberRemovedEvent,
     MonsterDefeatedEvent,
     ParleyAnsweredEvent,
     StanceChangedEvent,
@@ -83,6 +85,9 @@ from osrlib.crawl.triggers import (
     FlagSetPattern,
     ItemAcquiredPattern,
     LevelEnteredPattern,
+    MemberDiedPattern,
+    MemberJoinedPattern,
+    MemberLeftPattern,
     MonsterDefeatedPattern,
     ParleyAnsweredPattern,
     StanceChangedPattern,
@@ -297,6 +302,47 @@ def _matches_encounter_ended(pattern: EncounterEndedPattern, event: Event, sessi
     )
 
 
+def _is_character(character_ref: str | None, member_id: str, session: GameSession) -> bool:
+    """Whether the member is the one that adventure character became when they joined, or any member for `None`.
+
+    The session keeps the record of who each character became after the member leaves, so the answer doesn't depend
+    on who is in the party when the interpreter reads the event.
+    """
+    return character_ref is None or session.joined_characters.get(character_ref) == member_id
+
+
+def _matches_member_joined(pattern: MemberJoinedPattern, event: Event, session: GameSession) -> bool:
+    """A member joined the party, of that kind and as that character when the pattern names them."""
+    return (
+        isinstance(event, MemberAddedEvent)
+        and (pattern.kind is None or event.kind is pattern.kind)
+        and _is_character(pattern.character_ref, event.character_id, session)
+    )
+
+
+def _matches_member_left(pattern: MemberLeftPattern, event: Event, session: GameSession) -> bool:
+    """A member left the party, for that reason and as that character when the pattern names them."""
+    return (
+        isinstance(event, MemberRemovedEvent)
+        and (pattern.reason is None or event.reason is pattern.reason)
+        and _is_character(pattern.character_ref, event.character_id, session)
+    )
+
+
+def _matches_member_died(pattern: MemberDiedPattern, event: Event, session: GameSession) -> bool:
+    """A party member died, as that character when the pattern names one.
+
+    A death event names any creature, so the one a pattern for any member matches is the one whose target is
+    neither a monster nor an NPC adventurer, both of which the session keeps after their encounter closes. The
+    second death event of a creature that fire or acid destroys for good is a monster's alone.
+    """
+    if not isinstance(event, DeathEvent) or event.code != "combat.death.died":
+        return False
+    if pattern.character_ref is not None:
+        return session.joined_characters.get(pattern.character_ref) == event.target_id
+    return event.target_id not in session.monsters and event.target_id not in session.npcs
+
+
 def _matches(pattern: TriggerPattern, event: Event, session: GameSession) -> bool:
     """Whether one event satisfies one authored pattern.
 
@@ -338,6 +384,12 @@ def _matches(pattern: TriggerPattern, event: Event, session: GameSession) -> boo
         return _matches_stance_changed(pattern, event, session)
     if isinstance(pattern, EncounterEndedPattern):
         return _matches_encounter_ended(pattern, event, session)
+    if isinstance(pattern, MemberJoinedPattern):
+        return _matches_member_joined(pattern, event, session)
+    if isinstance(pattern, MemberLeftPattern):
+        return _matches_member_left(pattern, event, session)
+    if isinstance(pattern, MemberDiedPattern):
+        return _matches_member_died(pattern, event, session)
     raise TypeError(f"no matcher for the pattern {type(pattern).__name__}")
 
 

@@ -53,6 +53,8 @@ assert save_game(replayed, include_event_log=False) == save_game(session_a, incl
 
 For a networked game, generate an independent random key of at least 32 bytes and keep it on the server. osrlib uses HMAC-SHA-256 to turn a fully qualified authored feature reference or a generated cache key into an opaque `feature:` handle. A server key prevents a client that supplies the master seed from controlling the handles. The seed-derived fallback is a deterministic pseudonym, not confidential from someone who knows or can guess the seed.
 
+`replay_game` builds the starting party from the members you pass, which makes each one a player character. When the game started from a [`Party`][osrlib.crawl.party.Party] with retainer or companion records, pass the same records in `retainers` and `companions`, and keep them with the seed and the command log. A companion who joined during play through `JoinParty` needs nothing extra, because the command that added them is in the log.
+
 Pass `recorded_engine_version` to `replay_game` when you want it to verify that the installed engine version matches the version that recorded the log. On a mismatch, `replay_game` raises [`ReplayVersionError`][osrlib.errors.ReplayVersionError]. If any logged command is rejected during replay, `replay_game` raises [`ContentValidationError`][osrlib.errors.ContentValidationError], because `command_log` records only accepted commands.
 
 ### Listeners during replay

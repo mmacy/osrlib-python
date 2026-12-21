@@ -14,14 +14,17 @@ it.
 from crawl_fixtures import build_adventure, build_party
 from osrlib.core.clock import TimeUnit
 from osrlib.core.events import Visibility
+from osrlib.crawl.adventure import CharacterSpec
 from osrlib.crawl.commands import (
     AddJournalEntry,
     AdvanceTime,
     EnterDungeon,
     GrantItem,
+    JoinParty,
     LightSource,
     SessionMode,
     SetFlag,
+    SetHiringIllWill,
     SpawnMonsters,
 )
 from osrlib.crawl.session import GameSession
@@ -34,9 +37,10 @@ WITHHELD = ("master_seed", "rng_streams", "player_handle_key", "player_effect_id
 DERIVED = ("feature_handles", "clear_member_condition_rejections")
 """The referee view fields the save doesn't contain, because the session works them out when it builds the view."""
 
-WRITTEN_ONCE_FILLED = ("hiring",)
+WRITTEN_ONCE_FILLED = ("hiring", "joined_characters", "held_commands")
 """The referee view fields that the save, and the view's dump, leave out until they hold something, so a game that
-never uses them saves as it did before they existed. `test_hiring.py` checks the group once it's filled."""
+never uses them saves as it did before they existed. `test_hiring.py` and `test_companions.py` check each group once
+it's filled."""
 
 
 def played_session(player_handle_key: bytes | None = None) -> GameSession:
@@ -71,12 +75,46 @@ class TestTheRefereeViewIsTyped:
         session = played_session()
         assert set(RefereeView.model_fields) == set(expected_payload(session)) | set(DERIVED) | set(WRITTEN_ONCE_FILLED)
         assert "state" not in RefereeView.model_fields
+        assert not set(WRITTEN_ONCE_FILLED) & set(expected_payload(session))
 
     def test_the_view_dumps_as_the_save_does(self):
         session = played_session()
         view = build_referee_view(session)
         dumped = view.model_dump(mode="json")
         assert {key: value for key, value in dumped.items() if key not in DERIVED} == expected_payload(session)
+
+    def test_a_group_the_save_writes_only_when_set_is_in_the_dump_once_it_is_set(self):
+        guide = CharacterSpec(id="guide", name="Brenna", class_id="fighter")
+        adventure = build_adventure(wandering_chance=0).model_copy(update={"characters": (guide,)})
+        session = GameSession.new(build_party(), adventure, seed=11)
+        assert "joined_characters" not in build_referee_view(session).model_dump(mode="json")
+        assert session.execute(JoinParty(character_ref="guide")).accepted
+        view = build_referee_view(session)
+        dumped = view.model_dump(mode="json")
+        assert view.joined_characters == {"guide": "character-0005"}
+        assert {key: value for key, value in dumped.items() if key not in DERIVED} == expected_payload(session)
+        assert RefereeView.model_validate(dumped).joined_characters == view.joined_characters
+
+    def test_each_group_is_omitted_while_empty_and_present_once_set_whatever_the_other_holds(self):
+        # One serializer leaves out every empty group, so each group's presence follows its own state only.
+        guide = CharacterSpec(id="guide", name="Brenna", class_id="fighter")
+        adventure = build_adventure(wandering_chance=0).model_copy(update={"characters": (guide,)})
+        session = GameSession.new(build_party(), adventure, seed=11)
+
+        def present() -> set[str]:
+            dumped = build_referee_view(session).model_dump(mode="json")
+            assert {key: value for key, value in dumped.items() if key not in DERIVED} == expected_payload(session)
+            return set(WRITTEN_ONCE_FILLED) & set(dumped)
+
+        assert present() == set()
+        assert session.execute(JoinParty(character_ref="guide")).accepted
+        assert present() == {"joined_characters"}
+        assert session.execute(SetHiringIllWill(ill_will=True)).accepted
+        assert present() == {"joined_characters", "hiring"}
+        fresh = GameSession.new(build_party(), adventure, seed=11)
+        assert fresh.execute(SetHiringIllWill(ill_will=True)).accepted
+        session = fresh
+        assert present() == {"hiring"}
 
     def test_session_view_and_the_builder_agree(self):
         session = played_session()

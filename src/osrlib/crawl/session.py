@@ -150,12 +150,22 @@ from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import SpellCatalog
 from osrlib.core.treasure import TREASURE_STREAM, _generate_valuable, _instantiate_magic_item
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _control, _doors, _hidden, _party_location, _party_members, _peril, _search, _treasure
+from osrlib.crawl import (
+    _companions,
+    _control,
+    _doors,
+    _hidden,
+    _party_location,
+    _party_members,
+    _peril,
+    _search,
+    _treasure,
+)
 from osrlib.crawl._authored_scrolls import _authored_scroll_state
 from osrlib.crawl._feature_handles import _parse_cell_location
 from osrlib.crawl._light import _CELL_FEET
 from osrlib.crawl._player_effect_ids import _forget_ended_effects, _stamp_player_effect_ids
-from osrlib.crawl._stated_hit_points import _show_stated_hit_points
+from osrlib.crawl._stated_hit_points import _referee_companion_ids, _show_stated_hit_points
 from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.adventure import (
     Adventure,
@@ -186,8 +196,11 @@ from osrlib.crawl.commands import (
     GrantItem,
     GrantValuable,
     HealMember,
+    HoldUntilEncounterEnds,
     IdentifyItem,
     IncrementFlag,
+    JoinParty,
+    LeaveParty,
     MarkTriggerFired,
     PlaceParty,
     RecordNote,
@@ -928,6 +941,22 @@ class GameSession:
         """The ids of the triggers that have fired, in the order they first fired. Read it to find
         out whether a trigger has fired before. Each firing, including a repeat, is in the event
         log as a [`TriggerFiredEvent`][osrlib.crawl.events.TriggerFiredEvent]."""
+        self.joined_characters: dict[str, str] = {}
+        """The member each of the adventure's characters became when they joined, keyed by the character's
+        [`id`][osrlib.crawl.adventure.CharacterSpec.id] in
+        [`Adventure.characters`][osrlib.crawl.adventure.Adventure.characters], with the member id the session gave
+        them. A [`JoinParty`][osrlib.crawl.commands.JoinParty] adds the entry, and nothing removes it: it stays
+        after the member leaves or dies, which is how the session knows a character has joined once already, and how
+        a member pattern still names them. Read it to find the companion an authored id refers to. It's for the
+        referee: a player view never includes it. Empty in a game no character has joined."""
+        self.held_commands: list[JoinParty | LeaveParty] = []
+        """The `JoinParty` and `LeaveParty` commands that wait for the open encounter to close, in the order the
+        session took them, each with the `source` it runs with. A trigger or a quest's reward that brings a companion
+        in or takes one away during a fight puts its command here through
+        [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds], and the command that closes the
+        encounter runs them and empties the list. A save writes the list while it isn't empty. It's for the referee,
+        who reads it in [`RefereeView.held_commands`][osrlib.crawl.views.RefereeView.held_commands]. Empty while no
+        encounter is open."""
         self.journal: list[JournalEntry] = []
         """The journal entries, in the order they were written. A player view contains the same
         list, and that's where you should read it from."""
@@ -1441,6 +1470,7 @@ class GameSession:
             self._handlers = {
                 **_REFEREE_HANDLERS,
                 **_hiring._HANDLERS,
+                **_companions._HANDLERS,
                 **exploration._HANDLERS,
                 **encounter._HANDLERS,
                 **battle._HANDLERS,
@@ -1617,8 +1647,16 @@ class GameSession:
         self._record_deaths(events)
         if self._felled_a_member(events):
             events.extend(self._end_on_party_wipe())
+        # A held `LeaveParty` can take out a companion the referee controls, and everything this command did before it
+        # ran still happened while the players couldn't see that companion's sheet, so their events are withheld too.
+        hidden_before = _referee_companion_ids(self)
+        if self.held_commands and self.mode not in _companions._HOLDING_MODES:
+            # The encounter closed, or the party was wiped: the held commands run, or are dropped, inside this command,
+            # before any listener sees its events.
+            events.extend(_companions._run_held_commands(self))
         events = battle_module._withhold_unseen(self, events, unseen_before)
         events = _show_stated_hit_points(self, events)
+        events = _companions._withhold_hidden_sheets(self, events, hidden_before)
         events = _stamp_player_effect_ids(self, events)
         self.event_log.extend(events)
         # The two lists do different things. `accumulated` is what the listeners are dispatched
@@ -3264,6 +3302,7 @@ def _handle_grant_valuable(session: GameSession, command: GrantValuable) -> tupl
             weight_coins=weight,
         )
     member.inventory.valuables.append(piece)
+    _keep_unseen_change_out_of_award(session, member, piece.value_gp * 100)
     return [], [
         ItemAcquiredEvent(
             character_id=_member_id(member),
@@ -3303,6 +3342,7 @@ def _handle_grant_coins(session: GameSession, command: GrantCoins) -> tuple[list
     purse = member.inventory.purse
     for denomination in ("pp", "gp", "ep", "sp", "cp"):
         setattr(purse, denomination, getattr(purse, denomination) + getattr(coins, denomination))
+    _keep_unseen_change_out_of_award(session, member, coins.value_cp)
     events.append(
         ItemAcquiredEvent(
             character_id=_member_id(member),
@@ -3377,6 +3417,7 @@ def _handle_remove_item(session: GameSession, command: RemoveItem) -> tuple[list
         item_ids: tuple[str, ...] = (command.item_id,)
     elif valuable is not None:
         inventory.valuables.remove(valuable)
+        _keep_unseen_change_out_of_award(session, member, -valuable.value_gp * 100)
         # The event lists the piece by its instance id, as every item event does, whether the command named it by that
         # id or by its authored id.
         item_ids = (valuable.instance_id,)
@@ -3421,6 +3462,7 @@ def _handle_remove_coins(session: GameSession, command: RemoveCoins) -> tuple[li
                 )
             ], []
         paid, change = purse._pay_cp(command.value_cp)
+        _keep_unseen_change_out_of_award(session, member, -command.value_cp)
         return [], [
             ItemsRemovedEvent(character_id=_member_id(member), coins_gp_value=paid.value_gp, coins=paid, change=change)
         ]
@@ -3441,7 +3483,23 @@ def _handle_remove_coins(session: GameSession, command: RemoveCoins) -> tuple[li
             ], []
     for denomination in denominations:
         setattr(purse, denomination, getattr(purse, denomination) - getattr(coins, denomination))
+    _keep_unseen_change_out_of_award(session, member, -coins.value_cp)
     return [], [ItemsRemovedEvent(character_id=_member_id(member), coins_gp_value=coins.value_gp, coins=coins)]
+
+
+def _keep_unseen_change_out_of_award(session: GameSession, member: Character, change_cp: int) -> None:
+    """Move the treasure baseline by a referee's grant to or removal from a pack the players don't see.
+
+    A grant or a removal of coins or a valuable that the session hides from the players, because it's in the pack
+    of a companion the referee controls, is neither treasure the party found nor treasure it lost. The return award
+    measures the party's total against `treasure_snapshot_cp`, so moving the baseline by `change_cp` keeps the
+    change out of the award, and the `AdventureXpAwardEvent` and the share the players see add up from what they
+    saw. The baseline moves only during a delve, and only for such a companion: a grant to any other member is
+    treasure, as before. Goods the party hands the companion, or a haul it names them for, change no total and
+    don't come here.
+    """
+    if session.treasure_snapshot_cp is not None and member.id in _referee_companion_ids(session):
+        session.treasure_snapshot_cp += change_cp
 
 
 def _handle_set_carrying_treasure(
@@ -3585,6 +3643,10 @@ def _member_valuation_cp(member: Character) -> int:
     return member.inventory.purse.value_cp + sum(valuable.value_gp * 100 for valuable in member.inventory.valuables)
 
 
+_KEEPS_OWN_GEAR = frozenset({MemberLeaveReason.QUIT, MemberLeaveReason.DISMISSED, MemberLeaveReason.LEFT})
+"""The reasons for leaving after which a member keeps their mundane gear and hands over the rest."""
+
+
 def _remove_one_member(
     session: GameSession,
     member: Character,
@@ -3600,19 +3662,25 @@ def _remove_one_member(
     caller has validated the removal and deleted the member's record. `removed_with` is the employer whose removal
     takes this retainer out, or `None` for the member the command names.
 
-    With a `recipient`, that member takes everything. With none, what the member carries leaves the game with them,
-    and two rules depend on `reason`:
+    With a `recipient`, what the member hands over depends on `reason`. A member who leaves in good order, one of
+    `_KEEPS_OWN_GEAR`, keeps their mundane gear, and their coins, valuables, magic items, and any item the adventure
+    depends on pass to `recipient`, through `_hand_over_treasure`: a retainer who quits or is dismissed, the reasons
+    `quit` and `dismissed`, and a companion who leaves, the reason `left`. For any other reason, the recipient takes
+    everything. With no recipient, what the member carries leaves the game with them, and two rules depend on
+    `reason`:
 
     - A `RemoveMember`, the reason `removed`, was refused if the member carried something the adventure depends
       on. For any other reason nothing refused the departure, so `_hand_over_needed` gives those things to the
-      first member still standing before the member goes.
+      first member still standing before the member goes. That's how a deserter, the reason `deserted`, leaves.
     - The value of what leaves comes off the treasure snapshot, so the return award doesn't change. For a
       deserter, only the part they carried when the snapshot was taken comes off, which the caller passes in
       `treasure_baseline_cp` from the record it deleted, so treasure a deserter found and took earns nothing.
     """
     member_id = _member_id(member)
     events: list[Event] = []
-    if recipient is not None:
+    if recipient is not None and reason in _KEEPS_OWN_GEAR:
+        events.extend(_hand_over_treasure(session, member, recipient))
+    elif recipient is not None:
         events.extend(_hand_over_everything(session, member, recipient))
         from osrlib.crawl._magic_items import _carry_sword_flames
 
@@ -3821,6 +3889,42 @@ def _hand_over_everything(session: GameSession, giver: Character, recipient: Cha
             )
         )
     return events
+
+
+def _hand_over_treasure(session: GameSession, giver: Character, recipient: Character) -> list[Event]:
+    """Move a leaving member's coins, valuables, and magic items to `recipient`, and keep the rest with them.
+
+    `_remove_one_member` calls it for a member who leaves in good order, one of `_KEEPS_OWN_GEAR`: a retainer who
+    quits or is dismissed, and a companion who leaves. An item the adventure depends on passes too, mundane or not,
+    so the party can't lose it with the member. The goods change hands as a `GiveItems` of them would move them: an
+    equipped magic item releases its effects first, and everything arrives unequipped in the recipient's pack. A
+    revealed curse held only its wearer, so a cursed item arrives no longer stuck, as with `_hand_over_everything`.
+    The giver keeps every other mundane item, burning torches and lanterns included. Returns the releases and one
+    `ItemsGivenEvent`, or no events when there was nothing to hand over.
+    """
+    from osrlib.crawl import _items
+    from osrlib.crawl._magic_items import _carry_sword_flames
+
+    inventory = giver.inventory
+    needed = _quest_item_ids(session)
+    item_ids: list[str] = []
+    for instance in inventory.all_instances():
+        if instance.quantity < 1:
+            continue
+        if isinstance(instance, MagicItemInstance):
+            instance.cursed_revealed = False
+            item_ids.append(instance.instance_id)
+        elif instance.template.id in needed and instance.template.id not in session.valuable_ids:
+            item_ids.extend([instance.template.id] * instance.quantity)
+    item_ids.extend(valuable.instance_id for valuable in inventory.valuables)
+    purse = inventory.purse
+    coins = Coins(pp=purse.pp, gp=purse.gp, ep=purse.ep, sp=purse.sp, cp=purse.cp)
+    if not item_ids and not coins.total_coins:
+        return []
+    reported = _items._apply_give(session, giver, recipient, tuple(item_ids), coins)
+    # A burning sword's light goes to the recipient with the sword, before the leaving member's effects go.
+    reported.extend(_carry_sword_flames(session))
+    return reported
 
 
 def _retire_member_id(session: GameSession, member_id: str) -> None:
@@ -4050,13 +4154,25 @@ def _issue_authored(
     `quest the-idol`), the command's position in `slot`, its type, and the rejection code or the reason. The
     interpreter passes an `issue` that executes each command as its own logged command, and a referee's
     `CompleteQuest` with `grant_rewards` passes one that applies it inside the completion.
+
+    A `JoinParty` or a `LeaveParty` during an encounter or a battle is issued inside a `HoldUntilEncounterEnds`, with
+    the stamp of `label` as its source, so the session runs it when the encounter closes instead of refusing it.
     """
     for position, command in enumerate(authored):
         site = f"{slot} {position}"
         for expanded in _expand_selectors(session, command, label, site, issue):
+            if isinstance(expanded, JoinParty | LeaveParty) and session.mode in _companions._HOLDING_MODES:
+                # A companion joins and leaves only out of a fight, so the session holds the command until the fight
+                # is over instead of dropping it. It runs later with the stamp of whoever authored it.
+                stamped = expanded.model_copy(update={"source": label.replace(" ", ":", 1)})
+                expanded = HoldUntilEncounterEnds(command=stamped)
             result = issue(expanded)
             if not result.accepted:
                 _note_drop(label, site, expanded, result.rejections[0].code, issue)
+
+
+_PACK_COMMANDS = (GrantItem, GrantCoins, GrantValuable, RemoveItem, RemoveCoins)
+"""The authored commands that put goods in a member's pack or take them out, for `_expand_selectors`."""
 
 
 def _expand_selectors(
@@ -4068,6 +4184,12 @@ def _expand_selectors(
     bad id, and the caller drops the command with a note. The carrier selector on any command but a `RemoveItem` goes
     the same way. A `CheckLoyalty` takes the retainers selector, which stands for the retainers who can check, so a
     party with none of them gets no command and no note.
+
+    The party selector and the first-living selector on a command that puts goods in a pack or takes them out pass a
+    companion the referee controls by, as an unnamed `TakeTreasure` does (`_unnamed_carriers`): the players don't
+    see that pack, so a grant that went there would vanish from their sight. An award, damage, or healing lands on
+    the person, so those selectors still count the companion. The carrier selector looks for the item in every
+    living member's pack, the companion's included, because the party handed it to them.
     """
     if isinstance(command, CheckLoyalty):
         if command.member_id != RETAINERS_SELECTOR:
@@ -4078,6 +4200,9 @@ def _expand_selectors(
     ):
         return [command]
     living = session.party.living_members()
+    if isinstance(command, _PACK_COMMANDS) and command.character_id in (PARTY_SELECTOR, FIRST_LIVING_SELECTOR):
+        hidden = _referee_companion_ids(session)
+        living = [member for member in living if member.id not in hidden]
     if command.character_id == PARTY_SELECTOR:
         return [command.model_copy(update={"character_id": member.id}) for member in living]
     if command.character_id == FIRST_LIVING_SELECTOR:

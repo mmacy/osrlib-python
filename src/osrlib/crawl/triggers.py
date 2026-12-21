@@ -42,7 +42,10 @@ A trigger has these parts:
   ([`EncounterStartedPattern`][osrlib.crawl.triggers.EncounterStartedPattern],
   [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern],
   [`StanceChangedPattern`][osrlib.crawl.triggers.StanceChangedPattern],
-  [`EncounterEndedPattern`][osrlib.crawl.triggers.EncounterEndedPattern]), a flag written
+  [`EncounterEndedPattern`][osrlib.crawl.triggers.EncounterEndedPattern]), a member joining the party, leaving
+  it, or dying ([`MemberJoinedPattern`][osrlib.crawl.triggers.MemberJoinedPattern],
+  [`MemberLeftPattern`][osrlib.crawl.triggers.MemberLeftPattern],
+  [`MemberDiedPattern`][osrlib.crawl.triggers.MemberDiedPattern]), a flag written
   ([`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern]), dawn or dusk
   ([`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern]), or a number of turns passing
   ([`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern]). The interpreter matches a pattern
@@ -62,6 +65,9 @@ A trigger has these parts:
   [`CARRIER_SELECTOR`][osrlib.crawl.triggers.CARRIER_SELECTOR], which stands for the member
   who carries the item. A pattern, a condition, or a removal names a gem or piece of jewellery by the
   [`id`][osrlib.crawl.dungeon.ValuableSpec.id] its author gave it, where it would name an item by its catalog id.
+  A [`JoinParty`][osrlib.crawl.commands.JoinParty] or a [`LeaveParty`][osrlib.crawl.commands.LeaveParty] names
+  one of the adventure's [`characters`][osrlib.crawl.adventure.Adventure.characters] by its id, and so does a
+  member pattern.
 - A narrative block ([`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock]) contains the
   trigger's text. `fired` is a line for the referee, and `journal` is a line for the players.
   Write `journal` for the text the players should see.
@@ -81,6 +87,7 @@ from osrlib.core.frozen import _Model
 from osrlib.crawl.commands import ConsequenceCommand
 from osrlib.crawl.gates import ConditionSpec
 from osrlib.crawl.narrative import NarrativeBlock
+from osrlib.crawl.party import MemberKind, MemberLeaveReason
 
 __all__ = [
     "CARRIER_SELECTOR",
@@ -96,6 +103,9 @@ __all__ = [
     "FlagSetPattern",
     "ItemAcquiredPattern",
     "LevelEnteredPattern",
+    "MemberDiedPattern",
+    "MemberJoinedPattern",
+    "MemberLeftPattern",
     "MonsterDefeatedPattern",
     "ParleyAnsweredPattern",
     "StanceChangedPattern",
@@ -126,7 +136,11 @@ id. The command log records those copies, so a replay doesn't depend on the sele
 member is alive, the command expands to nothing, and the interpreter records no note. When the
 session refuses a copy, like a removal from a member who doesn't have the item, the interpreter
 drops that copy with a note and still runs the others. Use `FIRST_LIVING_SELECTOR` when one
-member should receive the whole reward."""
+member should receive the whole reward.
+
+A grant or a removal of goods with this selector passes by each companion the referee controls, because the players
+don't see that companion's pack and a grant that went there would vanish from their sight. An `AwardXP` counts them,
+as it counts every living member."""
 
 FIRST_LIVING_SELECTOR = "@first"
 """The `character_id` to write in an authored grant, removal, or award that applies to one member.
@@ -139,7 +153,11 @@ first living member in marching order pays a toll written with this selector. Wh
 alive, the interpreter drops the command and records why in a
 [`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent]. Use
 [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] when every living member should
-receive the reward."""
+receive the reward.
+
+A grant or a removal of goods with this selector passes by each companion the referee controls, as
+`PARTY_SELECTOR` does, so it goes to the first living member whose pack the players see. An `AwardXP` goes to the
+first living member, whoever they are."""
 
 CARRIER_SELECTOR = "@carrier"
 """The `character_id` to write in an authored [`RemoveItem`][osrlib.crawl.commands.RemoveItem] that takes the item
@@ -612,6 +630,119 @@ class EncounterEndedPattern(_Model):
     values, or `None`, the default, for any ending."""
 
 
+class MemberJoinedPattern(_Model):
+    """A pattern that matches a member joining the party, optionally one character or one kind of member.
+
+    It matches a [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent]: a companion a
+    [`JoinParty`][osrlib.crawl.commands.JoinParty] added, or a member a referee's
+    [`AddMember`][osrlib.crawl.commands.AddMember] added. Use it to start what depends on someone being with the
+    party, such as a quest objective that completes when the prisoner is freed, or a journal line when the guide
+    agrees to come.
+
+    With `character_ref`, it matches only the joining of that one of the adventure's
+    [`characters`][osrlib.crawl.adventure.Adventure.characters]. The session records which member each character
+    became when they joined, and the pattern compares the event's member with that record, so it never matches a
+    member who came another way.
+
+    Examples:
+        ```python
+        from osrlib.crawl.triggers import MemberJoinedPattern
+
+        freed = MemberJoinedPattern(character_ref="the-prisoner")
+        print(freed.model_dump(mode="json"))
+        # {'pattern_type': 'member_joined', 'character_ref': 'the-prisoner', 'kind': None}
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    pattern_type: Literal["member_joined"] = "member_joined"
+    """The discriminator value, `member_joined`. It appears in the document, and you
+    never set it yourself."""
+    character_ref: str | None = Field(default=None, min_length=1)
+    """The [`id`][osrlib.crawl.adventure.CharacterSpec.id] of one of the adventure's characters, to match that
+    character alone, or `None`, the default, for any member.
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports an id that names no character."""
+    kind: MemberKind | None = None
+    """The kind of member to match, as the [`MemberAddedEvent.kind`][osrlib.crawl.events.MemberAddedEvent.kind]
+    values, or `None`, the default, for any kind. A character who joins with `JoinParty` is a `companion`."""
+
+
+class MemberLeftPattern(_Model):
+    """A pattern that matches a member leaving the party, optionally one character or one way of leaving.
+
+    It matches a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent], whatever took the member out: a
+    [`LeaveParty`][osrlib.crawl.commands.LeaveParty], a referee's
+    [`RemoveMember`][osrlib.crawl.commands.RemoveMember], or a rule of the session's. Use it for what follows a
+    parting, such as the reward a guide's employer pays once the guide is home. A member who dies stays in the
+    party as a body and doesn't match. For a death, use a
+    [`MemberDiedPattern`][osrlib.crawl.triggers.MemberDiedPattern].
+
+    With `character_ref`, it matches only the leaving of the member that one of the adventure's
+    [`characters`][osrlib.crawl.adventure.Adventure.characters] became when they joined. The session keeps that
+    record after the member has gone, so the pattern matches however they left.
+
+    Examples:
+        ```python
+        from osrlib.crawl.triggers import MemberLeftPattern
+
+        parted = MemberLeftPattern(character_ref="marsh-guide", reason="left")
+        print(parted.model_dump(mode="json"))
+        # {'pattern_type': 'member_left', 'character_ref': 'marsh-guide', 'reason': 'left'}
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    pattern_type: Literal["member_left"] = "member_left"
+    """The discriminator value, `member_left`. It appears in the document, and you
+    never set it yourself."""
+    character_ref: str | None = Field(default=None, min_length=1)
+    """The [`id`][osrlib.crawl.adventure.CharacterSpec.id] of one of the adventure's characters, to match that
+    character alone, or `None`, the default, for any member.
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports an id that names no character."""
+    reason: MemberLeaveReason | None = None
+    """How the member left, as the [`MemberRemovedEvent.reason`][osrlib.crawl.events.MemberRemovedEvent.reason]
+    values, or `None`, the default, for any way. A companion a `LeaveParty` takes out has `left`, and a member a
+    referee's `RemoveMember` takes out has `removed`."""
+
+
+class MemberDiedPattern(_Model):
+    """A pattern that matches a party member dying, optionally one character.
+
+    It matches the [`DeathEvent`][osrlib.core.events.DeathEvent] of a party member, whatever killed them: a blow,
+    a trap, poison, or a referee's [`DamageMember`][osrlib.crawl.commands.DamageMember]. A monster's death and an
+    NPC adventurer's never match. Use it to fail an escort quest when the person escorted dies, by setting a flag
+    that the quest's clauses test, or to bring the news of a guide's death to the town.
+
+    With `character_ref`, it matches only the death of the member that one of the adventure's
+    [`characters`][osrlib.crawl.adventure.Adventure.characters] became when they joined. A character who never
+    joined is no member, so the pattern can't match them: a prisoner keyed as a monster dies as a monster, which
+    a [`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern] matches. A member turned to stone
+    isn't dead and doesn't match. A member who is raised and dies again matches again, so the trigger needs
+    `repeatable` to fire a second time.
+
+    Examples:
+        ```python
+        from osrlib.crawl.triggers import MemberDiedPattern
+
+        lost = MemberDiedPattern(character_ref="the-envoy")
+        print(lost.model_dump(mode="json"))
+        # {'pattern_type': 'member_died', 'character_ref': 'the-envoy'}
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    pattern_type: Literal["member_died"] = "member_died"
+    """The discriminator value, `member_died`. It appears in the document, and you
+    never set it yourself."""
+    character_ref: str | None = Field(default=None, min_length=1)
+    """The [`id`][osrlib.crawl.adventure.CharacterSpec.id] of one of the adventure's characters, to match that
+    character alone, or `None`, the default, for any member of the party.
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports an id that names no character."""
+
+
 class FlagSetPattern(_Model):
     """A pattern that matches a write to a session flag.
 
@@ -787,7 +918,10 @@ TriggerPattern = Annotated[
     | EncounterStartedPattern
     | ParleyAnsweredPattern
     | StanceChangedPattern
-    | EncounterEndedPattern,
+    | EncounterEndedPattern
+    | MemberJoinedPattern
+    | MemberLeftPattern
+    | MemberDiedPattern,
     Field(discriminator="pattern_type"),
 ]
 """The pattern union, discriminated on `pattern_type`.

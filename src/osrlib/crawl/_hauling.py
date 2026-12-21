@@ -32,6 +32,7 @@ from osrlib.crawl._feature_handles import _resolve_current_feature
 from osrlib.crawl._odometer import _spend_turn
 from osrlib.crawl._party_location import _cell_ref
 from osrlib.crawl._party_members import _load_limit_coins, _member_able
+from osrlib.crawl._stated_hit_points import _referee_companion_ids
 from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.commands import TakeTreasure
 from osrlib.crawl.dungeon import DroppedItem, DropPile, _known_trap_state, _learn_trap, _pile_goods, _trap_found
@@ -40,14 +41,16 @@ from osrlib.crawl.events import ItemAcquiredEvent, ItemsLeftBehindEvent, TrapEve
 
 def _handle_take_treasure(session, command: TakeTreasure) -> tuple[list[Rejection], list[Event]]:
     # A statue carries nothing, as a dead member's body carries nothing, so the haul goes to the members who stand.
-    carriers = _walkers(session)
-    if not carriers:
+    if not _walkers(session):
         return [Rejection(code="session.command.no_living_members")], []
+    carriers = _unnamed_carriers(session)
     if command.recipient_id is not None:
         recipient, rejections = _member_able(session, command.recipient_id)
         if rejections:
             return rejections, []
         carriers = [recipient]
+    if not carriers:
+        return [Rejection(code="exploration.treasure.no_carrier")], []
     opener = carriers[0]  # whoever reaches in: the named recipient, else the leader
     state = session.dungeon_state
     events: list[Event] = []
@@ -109,9 +112,10 @@ def _handle_take_treasure(session, command: TakeTreasure) -> tuple[list[Rejectio
     # The spring check may have felled somebody. Whoever is still standing takes the
     # haul, and when the named recipient went down, the rest of the party takes it
     # instead.
-    carriers = [member for member in carriers if not incapacitated(member)] or _walkers(session)
+    carriers = [member for member in carriers if not incapacitated(member)] or _unnamed_carriers(session)
     if not carriers:
-        # The trap took the whole party: looting needs a living looter. Nothing is
+        # The trap took the whole party, or everyone but a companion the referee controls, who takes a haul only
+        # when the command names them: looting needs a living looter. Nothing is
         # instantiated, the cache stays sealed with its contents for whoever comes
         # back for them, and only the turn the attempt cost passes.
         turn_events, _ = _spend_turn(session)
@@ -546,6 +550,19 @@ def _leave_behind(session, leftovers: DropPile) -> list[Event]:
             **_goods_name_fields(_pile_goods(session.effective_equipment, leftovers)),
         )
     ]
+
+
+def _unnamed_carriers(session) -> list:
+    """The members a haul spreads across when the command names nobody, in marching order.
+
+    They are the members who stand, less each companion the referee controls. The players don't see such a
+    companion's pack and don't give their orders, so a haul that went into the pack would leave the players' sight,
+    and the companion takes one only when `TakeTreasure.recipient_id` names them. In a party with no such companion
+    the list is `_walkers`.
+    """
+    hidden = _referee_companion_ids(session)
+    walkers = _walkers(session)
+    return [member for member in walkers if member.id not in hidden] if hidden else walkers
 
 
 def _take_haul(session, carriers, haul: DropPile) -> list[Event]:

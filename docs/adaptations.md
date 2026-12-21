@@ -2287,7 +2287,7 @@ The SRD says a retainer who fails "will likely flee", and doesn't say when they'
 - A retainer who fails a check in town or while exploring leaves with the command that rolled it. So does one a referee sets deserting there with `SetRetainer`.
 - A retainer who fails in an encounter or a battle stays in the party until the encounter ends, and leaves with the command that ends it. That includes an encounter with no battle, such as a parley or a pursuit: the encounter's state counts the party's members, so nobody leaves in the middle of one.
 - The deserter leaves through the path `RemoveMember` uses, so their id is retired and everything the session tracked about them goes. The [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] has the `reason` `deserted`. Several deserters leave in marching order.
-- The deserter takes everything they carry, except what the adventure depends on, which is what `RemoveMember` refuses to let leave the game. Those items pass to the first other member in marching order who can act, or to the first who is neither dead nor turned to stone when nobody can act, with an [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent]. A burning light source among them arrives burning. The hand-over is part of the one removal path, so every departure other than a `RemoveMember` gets it the same way.
+- The deserter takes everything they carry, except what the adventure depends on, which is what `RemoveMember` refuses to let leave the game. Those items pass to the first other member in marching order who can act, or to the first who is neither dead nor turned to stone when nobody can act, with an [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent]. A burning light source among them arrives burning. The hand-over is part of the one removal path, so a deserter of any kind gets it the same way. A member who leaves in good order hands over more, as [Companions: leaving](#companions-leaving) describes.
 - A deserter who leaves with [`owed_cp`][osrlib.crawl.party.RetainerRecord.owed_cp] above 0 lowers their employer's reputation by 1, as [the reputation entry](#a-bad-reputation-is-a-count-of-the-retainers-who-left-unpaid) states.
 - A deserter who carries the party's only light takes it. The party is told with the `exploration.light.left_party` event, and plays on in the dark.
 - A deserter who dies before they leave never leaves. The body stays in the party with its record, as any dead member's does.
@@ -3115,6 +3115,109 @@ Locked by `test_retainers.py::TestStartingLoyalty`, `TestAdjustLoyalty`, `TestCh
 
 `generate_npc_party` builds its members from the same two functions, and its draws are unchanged. Locked by `test_npc_adventurer.py`, whose `TestThePartyGeneratorIsBuiltFromThesePieces` rebuilds a basic party from the two functions draw for draw, and an expert party in everything but each member's inventory, which has an expert party's plate armour and magic items. `TestScoresAndKitOfTheCallers` locks the draw order for each combination of passed alignment and scores. The NPC-party golden files lock the party generator's draws for whole sessions.
 
+### Companions: the people an adventure writes
+
+The SRD has rules for a retainer the party hires and none for anyone else who travels with a party, such as a freed prisoner, a guide, or a person the party escorts. osrlib lets an adventure write such a person as a [`CharacterSpec`][osrlib.crawl.adventure.CharacterSpec] in [`Adventure.characters`][osrlib.crawl.adventure.Adventure.characters], and [`JoinParty`][osrlib.crawl.commands.JoinParty] adds them to the party as a companion. osrlib's rulings:
+
+- A character's class is one of the seven classes that [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer] builds, and their level is one the class has. `validate_adventure` refuses any other, with an id that isn't unique, a class the players see that isn't a class, and an item that isn't in the equipment catalog.
+- The session rolls whatever the author doesn't state on the `"npc_party"` stream, in the order `generate_npc_adventurer` draws: a d6 for the alignment, 3d6 for each of the six ability scores, the hit dice, and a spell caster's spells. Stated scores and a stated alignment take the place of their draws. The session always rolls the hit dice and then replaces the total with stated hit points, so stating them changes no other draw.
+- A character with no gear stated has the basic kit of their class. Stated gear is one lot of each item id in the list, and it can only be mundane equipment. Going through the list in order, the character wears the first suit of armour and the first shield their class allows, and holds each weapon their class allows while their hands have room: a two-handed weapon takes both hands, any other weapon one, and a shield one. So a shield listed after a two-handed weapon goes in the pack, and a two-handed weapon listed after a shield does too. Everything else is in the pack. An empty list is a character who carries nothing.
+- A character joins once in a game. The session records the member id each character joined as, and refuses a second `JoinParty` for the same character with `party.join.already_joined`: while they're in the party, after they've left, after they've died, and after a referee has removed them. An adventure that wants the same person back writes a second character.
+- A character joins in town or while the party explores. An encounter's monsters aren't members, so an adventure that frees a prisoner written as a monster ends the encounter and then has the character join, as two consequences of one trigger. A `JoinParty` an adventure issues while an encounter is open waits for the encounter to close, as [Companions: joining or leaving during an encounter](#companions-joining-or-leaving-during-an-encounter) describes.
+- A save's `joined_characters` can name only a current member or an id the session has already given out. `load_game` refuses a save that names any other id.
+- The new member's id is the next one the session issues, as for [`AddMember`][osrlib.crawl.commands.AddMember], and they join at the back of the marching order.
+- A refused `JoinParty` creates no stream, takes no draw, and changes nothing.
+
+Locked by `test_companions.py::TestTheCharacterSpec`, `test_companions.py::TestValidateAdventure`, `test_companions.py::TestJoinParty`, `test_companions.py::TestTheAuthorsScenario`, and `test_companions.py::test_a_refusal_never_creates_the_stream_a_join_would_use`.
+
+### Companions: leaving
+
+[`LeaveParty`][osrlib.crawl.commands.LeaveParty] takes a companion out of the party the way [`RemoveMember`][osrlib.crawl.commands.RemoveMember] takes any member out, and its [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] has the reason `left`. The SRD has no rule for what a person who walks away takes with them. Every departure goes through one removal path, and the reason decides what stays with the party:
+
+- A member who leaves in good order keeps their own gear, the mundane equipment they wear, hold, and carry, and hands over what they carried for the party. That's a companion who left (`left`), and a retainer who quit (`quit`) or was dismissed (`dismissed`). Their coins, their gems and jewellery, their magic items, and any item the adventure depends on pass to the member the command chooses, as a `GiveItems` of them would. For `LeaveParty` that's the first other member in marching order who can act, or the first who is neither dead nor turned to stone when nobody can act. The event names that member in `given_to`, and an [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] before it lists what changed hands, when anything did.
+- A deserter (`deserted`) takes everything except an item the adventure depends on, which passes to the first other member who stands, as [A deserter leaves when no encounter is open](#a-deserter-leaves-when-no-encounter-is-open) describes. The event's `given_to` stays `None`.
+- A referee's `RemoveMember` (`removed`) hands everything to the member its `give_to` names, or takes it all out of the game without one, as it always has.
+- The value of what leaves with the member comes off the treasure baseline, so the return award doesn't change. For a deserter, only the part they carried when the baseline was taken comes off.
+- A companion leaves in town or while the party explores. A referee's `LeaveParty` during an encounter or a battle is refused with `session.command.wrong_mode`, so nobody leaves the field in the middle of a fight. One an adventure issues then waits for the encounter to close, as [Companions: joining or leaving during an encounter](#companions-joining-or-leaving-during-an-encounter) describes.
+- The command is for a character who is still a companion. The session refuses it with `party.leave.not_in_party` for a character who never joined or has already gone, and with `party.leave.not_companion` for one a referee has since made a retainer or a player character.
+- The last member who can go on doesn't leave. The session refuses with `party.remove.last_standing`, as it does for `RemoveMember`.
+- A dead companion can leave. The body goes, and the same goods stay with the party.
+
+Locked by `test_companions.py::TestLeaveParty` and `test_desertion.py::TestWhatTheAdventureDependsOn`.
+
+### Companions: joining or leaving during an encounter
+
+A [`JoinParty`][osrlib.crawl.commands.JoinParty] or [`LeaveParty`][osrlib.crawl.commands.LeaveParty] that a trigger or a quest issues while an encounter or a battle is open doesn't run then, because the fight is set up for the party it started with. The session doesn't drop it either, because the author wrote it. osrlib's rulings:
+
+- The interpreter sends the command wrapped in a [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds]. The session keeps it in [`GameSession.held_commands`][osrlib.crawl.session.GameSession.held_commands] and reports a referee-visible [`CommandHeldEvent`][osrlib.crawl.events.CommandHeldEvent]. The players learn nothing until the command runs.
+- The held commands run, in the order they were held, inside the command that closes the encounter: the encounter's own events come first, then each held command's, before the interpreter evaluates any trigger the close sets off. So a trigger on the encounter's end already sees the companion gone or arrived. A held command the session refuses then, such as a second `JoinParty` for a character who has joined, is dropped with a referee note, as a consequence the interpreter drops is.
+- When the party is wiped before the encounter ends, the session drops each held command with a note that says so.
+- A save includes the list while it isn't empty, and `load_game` refuses a save that lists held commands in a mode with no encounter open. A replay runs each held command again, because the log records the `HoldUntilEncounterEnds` the interpreter sent.
+- A referee who sends `JoinParty` or `LeaveParty` directly during an encounter is still refused with `session.command.wrong_mode`. A referee who wants the command to wait sends a `HoldUntilEncounterEnds` themselves.
+
+Locked by `test_held_companion_commands.py`.
+
+### Companions: the patterns that match a member
+
+Three trigger patterns match what happens to a member: [`MemberJoinedPattern`][osrlib.crawl.triggers.MemberJoinedPattern], [`MemberLeftPattern`][osrlib.crawl.triggers.MemberLeftPattern], and [`MemberDiedPattern`][osrlib.crawl.triggers.MemberDiedPattern]. Each can name a character by the id in the adventure's `characters`, and matches any member when it names none.
+
+- A pattern that names a character matches only the member that character joined as. Before the character joins, it matches nothing.
+- `MemberJoinedPattern` can also name a kind of member, and `MemberLeftPattern` a reason, so an adventure can tell a companion who left from a member a referee removed.
+- `MemberDiedPattern` matches the death of a party member. It doesn't match the death of a monster or of an NPC adventurer the party fights.
+
+Locked by `test_companions.py::TestThePatterns`.
+
+### Companions: what the players see of one the referee controls
+
+The SRD has the referee play everyone the players don't, and it doesn't say what the players know about such a person. osrlib shows the players the whole sheet of a companion a player controls, in [`PlayerView.party`][osrlib.crawl.views.PlayerView.party], and a reduced form of a companion the referee controls, in [`PlayerView.companions`][osrlib.crawl.views.PlayerView.companions]. osrlib's rulings:
+
+- A [`CompanionView`][osrlib.crawl.views.CompanionView] has what the party can observe: the name, the class, the weapons in hand, the armour and shield worn, the conditions, and whether the companion is dead. An author can write a different class for the players to see in [`CharacterSpec.appears_as`][osrlib.crawl.adventure.CharacterSpec.appears_as], and the view then states that class and nothing that tells the two apart.
+- The players get no ability scores, alignment, level, experience, spells, pack contents, or hit points of such a companion, from a view or from an event. The players' copy of the [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent] states the class the players see, in both `class_id` and `shown_class_id`, and level 0. A set `shown_class_id` marks the event whose level means nothing, so a message names no level for it.
+- The session reports no hit points for such a companion. They're left out of the creatures whose hit points the session states, so each [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent] for them has referee visibility.
+- Eight kinds of event state part of a sheet and have referee visibility when they're about such a companion: an experience award, a new level, an energy drain, the three events for a caster's memory and spell book, and a referee's grant or removal of items.
+- What a companion does in front of the party stays visible, as a monster's is: an attack roll, a saving throw, damage dealt and taken, healing, a spell cast, a condition gained or lost, an item used, dropped, or handed over, and a share of treasure the party named them for.
+- The numbers of those events that come from the sheet are left out of the players' copy. An attack by the companion has no modifier, total, or number needed, because those state the level and Strength. An attack on the companion has no armour class or number needed. A saving throw by the companion has no modifier or number needed. A tactical move by the companion has no movement left and a cost of 0, because those state the load. The roll, whether it hit or saved, and the damage stay. The referee's event keeps every number, and carries a flag (`attacker_sheet_hidden`, `defender_sheet_hidden`, `target_sheet_hidden`, or `sheet_hidden`) that tells `player_copy` what to leave out. An event without a flag serializes as it did before the flags existed.
+- The maps of what each member could do have no entry for such a companion, in the view and in the temple's lists. The view's `effects` has only the light they carry. The names in `item_names` cover what they wear and hold, but not what's in their pack.
+- [`preview_battle_round`][osrlib.crawl.battle.preview_battle_round], [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn], [`preview_tactical_area`][osrlib.crawl.tactical.preview_tactical_area], and [`preview_tactical_declaration`][osrlib.crawl.tactical.preview_tactical_declaration] take a `visibility`, which defaults to the players'. For the players they offer no orders for such a companion: `preview_battle_round` refuses every declaration for them, and every candidate entry that names them, with `party.control.referee_controls` alone, whatever the sheet would say. A referee's client passes `Visibility.REFEREE` to get the orders it needs.
+- The companion still has a place in the marching order, in the battle's ranks, on the battlefield, and among the members who declare. A group's `seen_by` in a battle leaves them out, because their sight, such as an elf's infravision, would state their race.
+- [`PlayerView.supplies`][osrlib.crawl.views.PlayerView.supplies] counts nothing in their pack: no torches, oil, lanterns, rations, or waterskins, in the counts or in the light reserve, and their torch or lantern makes no reserve light usable. They eat and drink from the party's store, as the daily step feeds them, so they're among the members the food and water figures divide by and can be named as short. The daily step itself still feeds the party from every member's rations, theirs included, so a party with such a companion can eat for longer than `food_days` says.
+- An [`Evade`][osrlib.crawl.commands.Evade] that drops treasure or food leaves their coins, gems, jewellery, and rations with them, because the players can't drop what they can't see. Its refusals count only the other members: with nothing to drop among them, the session refuses with `encounter.evade.nothing_to_drop`, whatever the companion carries. An overloaded companion still stops the party, with `encounter.evade.cannot_move` naming them, which issue #855 tracks.
+- A change of control changes the form in the next view. [`GrantControl`][osrlib.crawl.commands.GrantControl] shows the sheet, and [`RevokeControl`][osrlib.crawl.commands.RevokeControl] hides it. A companion a referee makes a retainer or a player character has a sheet.
+- A retainer the referee controls keeps a whole sheet. The players hired them and know who they are.
+
+The session can't tell who sent a command, so it judges a command that names such a companion by the rules, and a refusal can state a fact about them. For example, a refused `PurchaseHealing` for a companion at full hit points says so. A server that seats players refuses a player's order to a member they don't control, using `GameSession.ordered_members`, and decides which commands that only name such a companion it passes on.
+
+Locked by `test_companion_views.py::TestTheReducedView`, `test_companion_views.py::TestAChangeOfControlChangesTheForm`, `test_companion_views.py::TestTheJoiningEvent`, `test_companion_views.py::TestTheMemberMaps`, `test_companion_views.py::TestHitPoints`, `test_companion_views.py::TestBothKindsOfBattle`, the tests in `test_companion_sheet_leaks.py`, which include two companions with very different sheets whose views match at every step, and the sweeps in `test_companion_views.py::TestTheSweepOverAPlayedScenario` and `test_companion_views.py::test_fuzzed_commands_never_show_the_players_the_hidden_sheet`, which plant distinctive values on a hidden sheet and search everything the players get for them.
+
+### Companions: treasure and the temple
+
+A companion the referee controls decides for themselves what they pick up and what they pay for. osrlib's rulings:
+
+- A [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] that names no recipient divides the haul among the members who can carry it, and passes such a companion by. The players can't see that companion's pack, so a share that went there would be out of their sight. A command that names the companion gives them the whole haul, and the players see the event because the party watched it.
+- When only such companions can carry, the session refuses an unnamed `TakeTreasure` with `exploration.treasure.no_carrier`.
+- An authored grant or removal of goods, a `GrantItem`, `GrantCoins`, `GrantValuable`, `RemoveItem`, or `RemoveCoins`, with the selector `@party` or `@first` passes such a companion by, as an unnamed `TakeTreasure` does, so a reward or a toll lands in a pack the players see. An `AwardXP`, `DamageMember`, or `HealMember` with those selectors still counts the companion, because it lands on the person. The `@carrier` selector looks in every living member's pack, theirs included.
+- A referee's grant to or removal from such a companion's pack in the dungeon moves the treasure baseline by the same value, so the return award neither counts it as treasure found nor as treasure lost. The award states treasure the players saw change hands, and stays the same for them as for the referee. Treasure the party names the companion for in a `TakeTreasure` counts, because the party watched it go into the pack.
+- The temple takes nothing from such a companion's purse. The view's `town_healing_funds_gp` leaves their coins out, and [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing] collects the fee from the other members even when the companion is the patient.
+- A companion a player controls takes a share and pays as any member does.
+
+Locked by `test_companion_views.py::TestTakeTreasure`, `test_companion_views.py::TestTheTemple`, `test_companion_sheet_leaks.py::TestSelectors`, and `test_companion_sheet_leaks.py::TestTheReturnAward`.
+
+### Companions: taking control
+
+[`TakeControl`][osrlib.crawl.commands.TakeControl] lets a player take a companion another player controls, so the players can pass a companion among themselves without the referee. osrlib's rulings:
+
+- The command is refused for a companion the referee controls with `party.control.referee_controls`, and for a retainer with `party.control.retainer`. Only a referee's `GrantControl` gives the players a companion the referee holds, and a retainer's orders come from their employer.
+- The command orders the character who takes the companion, so a server checks that the player who sent it controls that character. The session doesn't ask the player who gives the companion up.
+- The character who takes control is a player character, and can be dead, as the controller a referee names can.
+
+Locked by `test_companions.py::TestTakeControl`.
+
+### Replaying a game that started with records
+
+[`replay_game`][osrlib.persistence.replay_game] builds the starting party from the members it's given, which makes every member a player character. A game whose starting [`Party`][osrlib.crawl.party.Party] had retainer or companion records replays when the caller passes the same records in the `retainers` and `companions` arguments. Without them the replay starts from player characters, as it always has, and its first command that depends on a record gives a different result. A caller that keeps a seed and a command log for replay keeps the starting records with them.
+
+Locked by `test_companions.py::TestReplayWithRecords`.
+
 ## Documented adaptations
 
 `Ruleset`-flagged deviations from rules-as-written. The flags `hp_reroll_at_first_level`, `encumbrance`, `variable_weapon_damage`, `individual_initiative`, `thac0_arithmetic`, `weapon_reload`, and `hd5_counts_as_magical` are SRD optional rules rather than adaptations, so this section doesn't list them. The flags `ability_score_method` and `max_hp_at_first_level` are house rules, which [House rules](#house-rules) lists.
@@ -3215,6 +3318,17 @@ Whether the session rolls a retainer's loyalty checks in peril itself. The SRD s
 - A deserter leaves the party either way, including one a referee sets deserting with `SetRetainer`.
 
 Locked by `test_peril.py::TestTheSwitch`.
+
+### `companion_control` (default `referee`)
+
+Who gives a companion's orders when they join through [`JoinParty`][osrlib.crawl.commands.JoinParty]. The SRD has the referee play everyone the players don't, so `referee` is the default: the companion joins with no controller, and the players see the reduced form of [Companions: what the players see of one the referee controls](#companions-what-the-players-see-of-one-the-referee-controls). A table that would rather play the people who join it sets `player`.
+
+- With `player`, the companion's controller is the first living player character in marching order. Retainers and other companions ahead of that character are passed over.
+- When no player character is alive, the controller is the first player character in marching order, whose player is still at the table. When the party has no player character at all, the referee controls the companion.
+- The option sets the controller once, as the companion joins. A referee's `GrantControl` and `RevokeControl` and a player's `TakeControl` change it afterwards, whatever the option says.
+- It changes no draw, and it doesn't apply to a companion in a party's starting records, whose controller the record states.
+
+Locked by `test_companions.py::TestCompanionControl`.
 
 ## House rules
 

@@ -910,6 +910,10 @@ _allow(
     "MemberAddedEvent.class_id",
 )
 _allow(
+    "the class the players see of a companion the referee controls, which the copy moves into `class_id` and clears",
+    "MemberAddedEvent.shown_class_id",
+)
+_allow(
     "a name as the players see it: an item's or a group's label, which keeps an unidentified item unidentified",
     "EquipmentDestroyedEvent.item_names",
     "EquipmentDestroyedEvent.saved_item_names",

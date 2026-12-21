@@ -68,7 +68,15 @@ from collections.abc import Iterable, Mapping
 from functools import cache
 from typing import Annotated, ClassVar, Literal
 
-from pydantic import ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    ValidationError,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core.frozen import FrozenMap, _Model
@@ -151,6 +159,17 @@ class Visibility(_StrEnum):
     """Only the referee may see it. These events have the numbers that only the referee sees in B/X, like
     monster hit points and morale, reaction, surprise, and detection rolls, and a retainer's hiring and loyalty
     rolls. An effects ledger's records of its effects are referee events too."""
+
+
+def _without_false_flags(dumped, flags: tuple[str, ...], event: object):
+    """Drop each of `flags` that is false from an event's dump, so the event serializes as it did before the flag.
+
+    A wrap serializer passes its handler's result, which is a `dict` in every mode pydantic dumps an event in.
+    """
+    for flag in flags:
+        if not getattr(event, flag):
+            dumped.pop(flag, None)
+    return dumped
 
 
 class Event(_Model):
@@ -334,6 +353,11 @@ class AttackRolledEvent(Event):
     An automatic hit has no roll. A melee attack hits a paralysed, sleeping, or petrified defender automatically, and
     any attack hits a monster with no armour class, like green slime. On an automatic hit, `roll`, `total`,
     `required`, and `defender_ac` are `None`.
+
+    A [`GameSession`][osrlib.crawl.session.GameSession] marks an attack by or on a companion the referee controls,
+    whose sheet the players don't see, with `attacker_sheet_hidden` or `defender_sheet_hidden`. The players' copy
+    from [`player_copy`][osrlib.crawl.events.player_copy] then leaves out the numbers that state that sheet, and
+    keeps the roll, the outcome, and the damage that follows.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset(
@@ -363,20 +387,37 @@ class AttackRolledEvent(Event):
     roll: int | None = None
     """The d20 as it landed, before modifiers. `None` on an automatic hit."""
 
-    modifier: int = 0
+    modifier: int | None = 0
     """The sum of everything added to the roll, like STR, range, magic, spells, and your situational modifier. It
-    can be negative."""
+    can be negative. `None` only in the players' copy of an attack with `attacker_sheet_hidden`, because the
+    attacker's Strength and magic are on a sheet the players don't see."""
 
     total: int | None = None
-    """The roll plus the modifier, which is the number compared with `required`. `None` on an automatic hit."""
+    """The roll plus the modifier, which is the number compared with `required`. `None` on an automatic hit, and in
+    the players' copy of an attack with `attacker_sheet_hidden`, where it would state the modifier."""
 
     required: int | None = None
     """The total the attacker needed to hit, from its THAC0 and the defender's armour class. `None` on an
-    automatic hit."""
+    automatic hit, and in the players' copy of an attack with `attacker_sheet_hidden` or `defender_sheet_hidden`,
+    where it would state the companion's level or armour class."""
 
     defender_ac: int | None = None
     """The defender's armour class as the roll used it, after its shield, spells, and the situation. `None` on
-    an automatic hit."""
+    an automatic hit, and in the players' copy of an attack with `defender_sheet_hidden`."""
+
+    attacker_sheet_hidden: bool = False
+    """True when the attacker is a companion the referee controls, whose sheet the players don't see.
+
+    A [`GameSession`][osrlib.crawl.session.GameSession] sets it as it reports the attack, and the players' copy keeps
+    it, so a client can tell an attack whose numbers it isn't given from an automatic hit. The copy has `None` in
+    `modifier`, `total`, and `required`. The serialized event has the key only when it's true, so an event of any
+    other attack serializes as it did before the field existed."""
+
+    defender_sheet_hidden: bool = False
+    """True when the defender is a companion the referee controls, whose sheet the players don't see.
+
+    A [`GameSession`][osrlib.crawl.session.GameSession] sets it as it reports the attack, and the players' copy keeps
+    it. The copy has `None` in `defender_ac` and `required`. The serialized event has the key only when it's true."""
 
     natural: int | None = None
     """1 or 20 when the d20 alone decided the outcome, and `None` otherwise.
@@ -425,6 +466,12 @@ class AttackRolledEvent(Event):
     events in the order it resolves them. The group might be 70' away by the time the event arrives, so word the
     attack as a blow struck as the group turned to run, such as "As the goblin turns to run, Flarg strikes it",
     rather than as a sword stroke at the distance the group now stands."""
+
+    @model_serializer(mode="wrap")
+    def _omit_open_sheets(self, handler: SerializerFunctionWrapHandler):
+        # An attack with no companion of the referee's in it serializes as it did before the two flags existed, so
+        # event logs and golden files don't change. No return annotation, as `XpAwardedEvent`'s serializer explains.
+        return _without_false_flags(handler(self), ("attacker_sheet_hidden", "defender_sheet_hidden"), self)
 
 
 class DamageDealtEvent(Event):
@@ -518,6 +565,11 @@ class SavingThrowRolledEvent(Event):
 
     A monster whose defenses give it an automatic save against a magical effect's element, as a red dragon has
     against magical fire, rolls nothing. Then `roll` and `required` are `None`.
+
+    A [`GameSession`][osrlib.crawl.session.GameSession] marks the save of a companion the referee controls with
+    `target_sheet_hidden`, and the players' copy from [`player_copy`][osrlib.crawl.events.player_copy] then leaves
+    out `modifier` and `required`, which state the companion's class, level, and Wisdom. It keeps the roll and the
+    outcome.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset(
@@ -542,11 +594,25 @@ class SavingThrowRolledEvent(Event):
     roll: int | None = None
     """The d20 as it landed, before modifiers. `None` on an automatic save."""
 
-    modifier: int = 0
-    """The sum of everything added to the roll, like a spell, a ring, and your adjustment."""
+    modifier: int | None = 0
+    """The sum of everything added to the roll, like a spell, a ring, and your adjustment. `None` only in the
+    players' copy of a save with `target_sheet_hidden`."""
 
     required: int | None = None
-    """The number the roll plus the modifier had to reach. `None` on an automatic save."""
+    """The number the roll plus the modifier had to reach. `None` on an automatic save, and in the players' copy of
+    a save with `target_sheet_hidden`."""
+
+    target_sheet_hidden: bool = False
+    """True when the creature that saved is a companion the referee controls, whose sheet the players don't see.
+
+    A [`GameSession`][osrlib.crawl.session.GameSession] sets it as it reports the save, and the players' copy keeps
+    it, so a client can tell a save whose numbers it isn't given from an automatic one. The serialized event has the
+    key only when it's true, so every other save serializes as it did before the field existed."""
+
+    @model_serializer(mode="wrap")
+    def _omit_an_open_sheet(self, handler: SerializerFunctionWrapHandler):
+        # See `AttackRolledEvent._omit_open_sheets`.
+        return _without_false_flags(handler(self), ("target_sheet_hidden",), self)
 
 
 class MoraleCheckedEvent(Event):

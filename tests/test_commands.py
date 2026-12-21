@@ -15,6 +15,7 @@ from osrlib.crawl.commands import (
     Command,
     CommandResult,
     ConsequenceCommand,
+    LeaveParty,
     MoveParty,
     ResolveBattleRound,
     SessionMode,
@@ -67,6 +68,9 @@ REFEREE_COMMANDS = {
     "set_reputation",
     "set_hiring_ill_will",
     "check_loyalty",
+    "join_party",
+    "leave_party",
+    "hold_until_encounter_ends",
 }
 
 # The referee commands that move the party or put monsters in front of it, each legal only
@@ -91,6 +95,7 @@ ENCOUNTER_BOUND_CARVE_OUTS = {
     "end_encounter": frozenset(SessionMode) - _OPEN_ENCOUNTER,
     "set_group_morale": frozenset(SessionMode) - _OPEN_ENCOUNTER,
     "set_battlefield": frozenset(SessionMode) - frozenset({SessionMode.ENCOUNTER, SessionMode.TACTICAL}),
+    "hold_until_encounter_ends": frozenset(SessionMode) - _OPEN_ENCOUNTER,
 }
 
 # The referee commands that change who is in the party, so only the two modes where the
@@ -99,6 +104,8 @@ ENCOUNTER_BOUND_CARVE_OUTS = {
 ROSTER_CARVE_OUTS = {
     "add_member": frozenset(SessionMode) - frozenset({SessionMode.TOWN, SessionMode.EXPLORING}),
     "remove_member": frozenset(SessionMode) - frozenset({SessionMode.TOWN, SessionMode.EXPLORING}),
+    "join_party": frozenset(SessionMode) - frozenset({SessionMode.TOWN, SessionMode.EXPLORING}),
+    "leave_party": frozenset(SessionMode) - frozenset({SessionMode.TOWN, SessionMode.EXPLORING}),
 }
 
 # The referee command that rolls a retainer's loyalty check in peril. A retainer who fails
@@ -224,6 +231,10 @@ def sample_command(command_class):
         "SetReputation": dict(character_id="character-0001", reputation=-1),
         "SetHiringIllWill": dict(ill_will=True),
         "CheckLoyalty": dict(member_id="character-0004", modifier=-1),
+        "JoinParty": dict(character_ref="guide"),
+        "LeaveParty": dict(character_ref="guide"),
+        "TakeControl": dict(character_id="pc-1", member_id="character-0004"),
+        "HoldUntilEncounterEnds": dict(command=LeaveParty(character_ref="guide", source="trigger:the-bridge")),
     }
     return command_class(**samples[command_class.__name__])
 
@@ -335,6 +346,8 @@ class TestConsequenceCensus:
             # no document written before play can make.
             "set_reputation",
             "set_hiring_ill_will",
+            # What the interpreter sends for an authored `join_party` or `leave_party` during a fight.
+            "hold_until_encounter_ends",
         }
 
     def test_the_consequence_classes_are_a_subset_of_the_command_census(self):

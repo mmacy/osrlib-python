@@ -506,6 +506,7 @@ from osrlib.core.validation import Rejection
 from osrlib.crawl import _light, _party_location, _party_members, _peril, _readying, _spells, _waking
 from osrlib.crawl._arrival import _walkers
 from osrlib.crawl._group_fields import _group_fields, _living_count
+from osrlib.crawl._stated_hit_points import _referee_companion_ids
 from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound, SessionMode
 from osrlib.crawl.dungeon import Direction, EdgeKind, Position
 from osrlib.crawl.events import (
@@ -3600,7 +3601,11 @@ class BattleRoundPreview(_Model):
 
 
 def preview_battle_round(
-    session, declarations: Iterable[BattleDeclaration], candidates: Iterable[BattleCandidate] = ()
+    session,
+    declarations: Iterable[BattleDeclaration],
+    candidates: Iterable[BattleCandidate] = (),
+    *,
+    visibility: Visibility = Visibility.PLAYER,
 ) -> BattleRoundPreview:
     """Judge the declarations planned so far for this battle round, and show where they'd leave the party.
 
@@ -3640,6 +3645,16 @@ def preview_battle_round(
     `can_hide`, and a thief behind the front rank leaves it once another member's planned fighting
     withdrawal would put them in the front rank. Offer the choice to the members in the list, and
     call this function again once the player picks it.
+
+    The players give no orders to a companion the referee controls and don't see that companion's sheet, which
+    the answers about their choices would state: a place in either list says the companion is a thief, and a
+    refused spell says what they have memorized. So by default the two lists leave such a companion out, and a
+    declaration or a candidate that names them gets only a `party.control.referee_controls` rejection, as in the
+    tactical previews. Their declared moves still count toward where everyone would stand, because the party sees
+    the moves made. Pass `visibility=Visibility.REFEREE` for the referee's own screen, which gives that companion's
+    orders, to judge every declarer. A server that shows a player the result also checks that the player gives the
+    orders of each member a declaration names, as it does before it executes a command (see
+    [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members]).
 
     To learn which targets each action on a member's menu reaches before the player picks one, pass
     the actions in `candidates`, one [`BattleCandidate`][osrlib.crawl.battle.BattleCandidate] for
@@ -3690,6 +3705,10 @@ def preview_battle_round(
             answers. Each one names a member in `EncounterView.declarers`. The default, no
             candidates, gives a result with `candidates` empty and everything else unchanged. Any
             iterable works, as for `declarations`.
+        visibility: Who the result is for. The default, `Visibility.PLAYER`, leaves each companion the referee
+            controls out of `can_hide` and `can_back_stab`, and answers a declaration or a candidate of theirs with
+            only `party.control.referee_controls`. `Visibility.REFEREE` judges every declarer. The two agree in a
+            party with no such companion.
 
     Returns:
         A [`BattleRoundPreview`][osrlib.crawl.battle.BattleRoundPreview] with each declaration's
@@ -3728,6 +3747,14 @@ def preview_battle_round(
         rejections[str(rejection.params["character"])].append(rejection)
     projected = judgement.projected
     replacements = _Replacements(session, declarers, declarations)
+    # The players' result judges nothing of a companion the referee controls, whose sheet the answers would state:
+    # their declarations and candidates get only `party.control.referee_controls`, and no hide or back-stab is offered.
+    # Their declared moves still count toward where everyone would stand, because the party sees them made.
+    hidden = _referee_companion_ids(session) if visibility is Visibility.PLAYER else frozenset()
+    offered = [member for member in declarers if member.id not in hidden]
+    for member_id in rejections:
+        if member_id in hidden:
+            rejections[member_id] = [_referee_controls_rejection(member_id)]
     return BattleRoundPreview(
         rejections={member_id: tuple(found) for member_id, found in rejections.items()},
         advance_feet={member.id: projected.advance_feet.get(member.id, 0) for member in session.party.living_members()},
@@ -3737,10 +3764,15 @@ def preview_battle_round(
             if not group.fled
         },
         ranks=tuple(tuple(row) for row in _ranks_toward_nearest(session, projected)),
-        can_hide=tuple(member.id for member in declarers if _could_hide(session, replacements, member)),
-        can_back_stab=_back_stabbers(session, declarers),
-        candidates=_judge_candidates(session, replacements, candidates),
+        can_hide=tuple(member.id for member in offered if _could_hide(session, replacements, member)),
+        can_back_stab=tuple(member_id for member_id in _back_stabbers(session, declarers) if member_id not in hidden),
+        candidates=_judge_candidates(session, replacements, candidates, hidden),
     )
+
+
+def _referee_controls_rejection(member_id: str) -> Rejection:
+    """What a players' preview says about a declaration of a companion the referee controls, as the tactical ones do."""
+    return Rejection(code="party.control.referee_controls", params={"character": member_id})
 
 
 def _check_candidates(candidates: Sequence[BattleCandidate], declarer_ids: Sequence[str]) -> None:
@@ -3824,7 +3856,7 @@ class _Replacements:
 
 
 def _judge_candidates(
-    session, replacements: _Replacements, candidates: Sequence[BattleCandidate]
+    session, replacements: _Replacements, candidates: Sequence[BattleCandidate], hidden: frozenset[str]
 ) -> tuple[BattleCandidateJudgement, ...]:
     """Judge each candidate at each of its targets, in place of its member's planned declaration.
 
@@ -3832,11 +3864,23 @@ def _judge_candidates(
     against the projection `_Replacement` gives for it. So each entry is what `_judge_round` would give the member
     for the plan with their declaration replaced by the entry's declaration, except that an entry for a usage that
     takes one target per missile leaves out `magic.cast.target_count` (see `_one_target_per_missile`). Such a
-    declaration plans no trade, so it gets no trade rejection. The call reads state and takes no draw.
+    declaration plans no trade, so it gets no trade rejection. A candidate of a member in `hidden`, a companion the
+    referee controls in a players' preview, is judged at no target: each entry is `party.control.referee_controls`,
+    and it has no attack kinds. The call reads state and takes no draw.
     """
     judgements = []
     for candidate in candidates:
         member_id = candidate.declaration.character_id
+        if member_id in hidden:
+            refused = (_referee_controls_rejection(member_id),)
+            judgements.append(
+                BattleCandidateJudgement(
+                    candidate=candidate,
+                    rejections={target_id: refused for target_id in candidate.target_ids},
+                    attack_kinds={},
+                )
+            )
+            continue
         replacement = replacements.of(member_id)
         member = session.member(member_id)
         rejections: dict[str, tuple[Rejection, ...]] = {}

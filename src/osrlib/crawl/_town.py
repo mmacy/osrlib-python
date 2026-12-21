@@ -34,6 +34,7 @@ from osrlib.core.spells import (
 from osrlib.core.validation import Rejection
 from osrlib.crawl._party_members import _grant_mundane, _member_able
 from osrlib.crawl._spells import _cast_context, _cast_outcomes, _has_curse_to_lift
+from osrlib.crawl._stated_hit_points import _referee_companion_ids
 from osrlib.crawl.commands import ExchangeCoins, HealingService, PurchaseEquipment, PurchaseHealing, SellTreasure
 from osrlib.crawl.events import CoinsExchangedEvent, HealingPurchasedEvent, ItemAcquiredEvent, TreasureSoldEvent
 from osrlib.data import load_classes, load_equipment
@@ -168,19 +169,30 @@ def _purse_payable_gp(member: Character) -> int:
 def _temple_funds_gp(session) -> int:
     """The whole gold pieces the party's purses can pay toward a temple fee now.
 
-    It's the sum of `_purse_payable_gp` over every member, dead members included. The order in which
-    `_healing_payers` charges the purses doesn't change the sum, so it's the same whoever is treated. The temple
-    sells a service exactly when its price is at most this sum, which is the funds check
+    It's the sum of `_purse_payable_gp` over the members whose purses the party spends from, dead members included.
+    The order in which `_healing_payers` charges the purses doesn't change the sum, so it's the same whoever is
+    treated. The temple sells a service exactly when its price is at most this sum, which is the funds check
     `_handle_purchase_healing` makes and the number `PlayerView.town_healing_funds_gp` shows.
     """
-    return sum(_purse_payable_gp(member) for member in session.party.members)
+    return sum(_purse_payable_gp(member) for member in _paying_members(session))
+
+
+def _paying_members(session) -> list[Character]:
+    """The members whose purses pay a temple fee, in marching order: everyone but a companion the referee controls.
+
+    The players don't see such a companion's purse, so the party doesn't spend from it, and the funds the player view
+    shows don't count it. In a party with no such companion the list is every member.
+    """
+    hidden = _referee_companion_ids(session)
+    return [member for member in session.party.members if member.id not in hidden]
 
 
 def _healing_payers(session, patient: Character, cost_gp: int) -> list[tuple[Character, int]]:
     """Plan which purses cover a temple fee, in the order the temple charges them.
 
     The treated member pays first, then the rest of the party in marching order, dead
-    members included. A purse pays in whole gold pieces, because
+    members included. A companion the referee controls pays nothing, treated or not (see `_paying_members`).
+    A purse pays in whole gold pieces, because
     [`CoinPurse.spend`][osrlib.core.items.CoinPurse.spend] prices in gold. It pays as much of
     what is still owed as `_purse_payable_gp` allows, and keeps any value below a gold piece,
     so the last purse charged pays the outstanding remainder and the purses after it pay
@@ -198,7 +210,9 @@ def _healing_payers(session, patient: Character, cost_gp: int) -> list[tuple[Cha
     Returns:
         The (member, gold pieces) pairs to charge in order.
     """
-    order = [patient] + [member for member in session.party.members if member.id != patient.id]
+    paying = _paying_members(session)
+    order = [member for member in paying if member.id == patient.id]
+    order += [member for member in paying if member.id != patient.id]
     plan: list[tuple[Character, int]] = []
     outstanding = cost_gp
     for member in order:

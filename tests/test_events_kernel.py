@@ -178,6 +178,7 @@ def sample_event(event_class, code):
         ),
         "ReputationChangedEvent": dict(character_id="character-0001", reputation=-1, previous_reputation=0),
         "IllWillChangedEvent": dict(ill_will=True),
+        "CommandHeldEvent": dict(command_type="leave_party", character_ref="guide"),
         "TrapStateSetEvent": dict(trap_ref="delve:1:pit_room", kind="room", state="disarmed", previous_state="armed"),
         "PartyColumnsSetEvent": dict(columns=2),
         "HiddenStateSetEvent": dict(ref="delve:1:flagstone", kind="treasure_cache", found=True),

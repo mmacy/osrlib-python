@@ -25,6 +25,7 @@ from osrlib.core.spells import MemorizedSpell
 from osrlib.core.tables import ReactionResult
 from osrlib.core.tactical import Battlefield
 from osrlib.crawl import encounter as encounter_module
+from osrlib.crawl.adventure import CharacterSpec
 from osrlib.crawl.commands import (
     ALL_COMMAND_CLASSES,
     ActivateQuest,
@@ -37,6 +38,8 @@ from osrlib.crawl.commands import (
     EnterDungeon,
     EquipItem,
     GrantItem,
+    JoinParty,
+    LeaveParty,
     LightSource,
     MoveCombatant,
     MoveParty,
@@ -117,6 +120,28 @@ def leaky_quest_adventure():
     levels = (delve.levels[0].model_copy(update={"guidance": LEVEL_GUIDANCE}), *delve.levels[1:])
     dungeons = (delve.model_copy(update={"levels": levels}),)
     return adventure.model_copy(update={"quests": (fetch, vigil), "dungeons": dungeons})
+
+
+FUZZ_CHARACTERS = (
+    CharacterSpec(id="fuzz-guide", name="Brenna", class_id="thief", level=2, appears_as="fighter"),
+    CharacterSpec(
+        id="fuzz-captive",
+        name="Orla",
+        class_id="magic_user",
+        level=3,
+        hit_points=9,
+        item_ids=("dagger", "rations_standard"),
+        xp_share_pct=0,
+    ),
+)
+"""The people the fuzz can put in the party with `JoinParty` and take out with `LeaveParty`: one the session
+generates whole and gives the class kit, and one with stated hit points and gear. The ids appear nowhere else, so a
+player view that contains one has leaked the author's id."""
+
+
+def with_characters(adventure):
+    """The adventure with `FUZZ_CHARACTERS` to join, so the fuzz reaches a party with companions in it."""
+    return adventure.model_copy(update={"characters": FUZZ_CHARACTERS})
 
 
 def plant_magic_items(session) -> None:
@@ -247,6 +272,18 @@ def command_strategy(*, include_pending: bool = False):
                     modifier=st.sampled_from([-12, 0, 12]),
                 )
             )
+            continue
+        if name == "HoldUntilEncounterEnds":
+            # The held command names a character to join or leave, one of `FUZZ_CHARACTERS` or nobody, and carries a
+            # trigger's stamp or none, so the fuzz holds commands that run, that the session drops, and that a wipe
+            # drops.
+            ref = st.sampled_from(["fuzz-guide", "fuzz-captive", "nobody"])
+            stamp = st.sampled_from([None, "trigger:lever-east"])
+            held = st.one_of(
+                st.builds(JoinParty, character_ref=ref, source=stamp),
+                st.builds(LeaveParty, character_ref=ref, source=stamp),
+            )
+            samples.append(st.builds(command_class, command=held))
             continue
         if name == "SetRetainer":
             samples.append(
@@ -596,6 +633,12 @@ def command_strategy(*, include_pending: bool = False):
                 # "pulled" is the value an authored trigger watches for, so the fuzz
                 # reaches the firing path as well as the flag store.
                 fields[field_name] = st.sampled_from([True, 7, "open", "pulled"])
+            elif field_name == "character_ref":
+                # The ids of `FUZZ_CHARACTERS`, and one no adventure defines. An adventure without the characters
+                # refuses all three.
+                fields[field_name] = st.sampled_from(["fuzz-guide", "fuzz-guide", "fuzz-captive", "nobody"])
+            elif field_name == "member_id":
+                fields[field_name] = st.sampled_from(CHARACTER_IDS)
             elif field_name == "quest_id":
                 # Quest ids are a closed domain, so the fuzz drives the authored id
                 # of the quest fixture (see test_quests.py) and an id no document
@@ -652,19 +695,25 @@ FUZZ_RULESETS = (
     Ruleset(combat_mode="tactical"),
     Ruleset(combat_mode="tactical", tactical_side_turns="combatants"),
     Ruleset(combat_mode="tactical", individual_initiative=True),
+    Ruleset(combat_mode="tactical", companion_control="player"),
 )
-"""The rulesets the fuzz draws from: the abstract battle, and the grid under each turn ordering."""
+"""The rulesets the fuzz draws from: the abstract battle first, and then the grid under each turn ordering and with a
+companion who joins run by a player. Every ruleset after the first is tactical, and the tactical tests rely on it."""
+
+COMPANION_FUZZ_RULESETS = (*FUZZ_RULESETS, Ruleset(companion_control="player"))
+"""`FUZZ_RULESETS` and the abstract battle with a companion who joins run by a player, for the tests whose adventure
+has characters to join."""
 
 
 @settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(
     seed=st.integers(min_value=0, max_value=2**32),
     commands=st.lists(command_strategy(), min_size=1, max_size=25),
-    ruleset=st.sampled_from(FUZZ_RULESETS),
+    ruleset=st.sampled_from(COMPANION_FUZZ_RULESETS),
 )
 def test_fuzzed_command_sequences_never_raise_and_hold_the_invariants(seed, commands, ruleset):
     """The spec's fuzz contract: schema-valid commands reject, never throw, in an abstract battle and on the grid."""
-    session = GameSession.new(build_party(), build_adventure(), seed=seed, ruleset=ruleset)
+    session = GameSession.new(build_party(), with_characters(build_adventure()), seed=seed, ruleset=ruleset)
     plant_magic_items(session)
     last_rounds = session.clock.rounds
     for command in commands:
@@ -741,12 +790,12 @@ def test_triggered_content_never_raises_and_never_leaks_its_wiring(seed, command
 @given(
     seed=st.integers(min_value=0, max_value=2**32),
     commands=st.lists(command_strategy(), min_size=1, max_size=12),
-    ruleset=st.sampled_from(FUZZ_RULESETS),
+    ruleset=st.sampled_from(COMPANION_FUZZ_RULESETS),
 )
 def test_randomly_driven_sessions_save_and_load_round_trip(seed, commands, ruleset):
     from osrlib.persistence import load_game, save_game, session_state
 
-    session = GameSession.new(build_party(), build_adventure(), seed=seed, ruleset=ruleset)
+    session = GameSession.new(build_party(), with_characters(build_adventure()), seed=seed, ruleset=ruleset)
     for command in commands:
         session.execute(command)
     restored = load_game(json.loads(json.dumps(save_game(session))))
@@ -857,6 +906,7 @@ PLAYER_VIEW_KEYS = {
     "town_retainer_search_fee_gp",
     "town_hiring_ill_will",
     "party",
+    "companions",
     "location",
     "clock_rounds",
     "mode",
@@ -911,11 +961,11 @@ def test_the_edge_feature_and_player_views_have_exactly_the_reviewed_keys():
 @given(
     seed=st.integers(min_value=10**12, max_value=2**64),
     commands=st.lists(command_strategy(), min_size=1, max_size=15),
-    ruleset=st.sampled_from(FUZZ_RULESETS),
+    ruleset=st.sampled_from(COMPANION_FUZZ_RULESETS),
 )
 def test_the_player_view_never_leaks(seed, commands, ruleset):
     """The leak property test: fuzzed sessions, not one fixture (pinned)."""
-    session = GameSession.new(build_party(), leaky_quest_adventure(), seed=seed, ruleset=ruleset)
+    session = GameSession.new(build_party(), with_characters(leaky_quest_adventure()), seed=seed, ruleset=ruleset)
     session.execute(GrantItem(character_id="character-0001", item_id="torch", quantity=6))
     session.execute(GrantItem(character_id="character-0001", item_id="tinder_box"))
     # The fetch quest is activated up front so a quest projection is certainly in the
@@ -957,6 +1007,15 @@ def test_the_player_view_never_leaks(seed, commands, ruleset):
     assert "flags" not in parsed_view
     # A retainer's loyalty score is the referee's, whatever the fuzz made of the party's records.
     assert "loyalty" not in blob
+    # The ids an author gives the adventure's characters are the author's, whoever joined.
+    assert "fuzz-guide" not in blob and "fuzz-captive" not in blob
+    # A companion the referee controls has the reduced form and no sheet, and everyone else has a sheet.
+    hidden = {record.member_id for record in session.party.companions if record.controller_id is None}
+    assert {companion.id for companion in view.companions} == hidden
+    assert [member.id for member in view.party] == [
+        member.id for member in session.party.members if member.id not in hidden
+    ]
+    assert {effect.character_id for effect in view.effects if effect.kind != "light"}.isdisjoint(hidden)
     # Unexplored geometry, trap specs, and secret doors stay hidden: every
     # projected cell is either walked (`explored`) or persisted map memory
     # (`seen`: the live light reveal is folded into it after every accepted

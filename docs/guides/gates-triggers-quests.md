@@ -98,6 +98,9 @@ Set `TriggerSpec.when` to one of the event patterns:
 - [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern]: matches the monsters answering a [`Parley`][osrlib.crawl.commands.Parley], with an optional `stance` for the answer. It's the pattern for "the party talked and the creatures are friendly". See [Talking past a group](#talking-past-a-group).
 - [`StanceChangedPattern`][osrlib.crawl.triggers.StanceChangedPattern]: matches the monsters' stance changing, with an optional `stance` and `cause` (`"opened"`, `"parley"`, `"reroll"`, or `"turn_failed"`). Without a `cause`, it also matches the stance an encounter opens with.
 - [`EncounterEndedPattern`][osrlib.crawl.triggers.EncounterEndedPattern]: matches an encounter ending, with an optional `outcome`, such as a journal line when the party backs away from a group with `outcome="evaded"`.
+- [`MemberJoinedPattern`][osrlib.crawl.triggers.MemberJoinedPattern]: matches a member joining the party, with an optional `character_ref` for a character in the adventure's `characters` and an optional `kind` (`"player_character"`, `"retainer"`, or `"companion"`). See [People who join the party](#people-who-join-the-party).
+- [`MemberLeftPattern`][osrlib.crawl.triggers.MemberLeftPattern]: matches a member leaving the party, with an optional `character_ref` and an optional `reason`: `"left"` for a companion's [`LeaveParty`][osrlib.crawl.commands.LeaveParty], and `"removed"` for a referee's [`RemoveMember`][osrlib.crawl.commands.RemoveMember].
+- [`MemberDiedPattern`][osrlib.crawl.triggers.MemberDiedPattern]: matches the death of a party member, with an optional `character_ref`. It doesn't match the death of a monster or of an NPC adventurer.
 
 Each encounter pattern takes an optional `template_id`, which matches when the encounter holds a creature of that template: a monster id from the monster catalog, or `npc:<class_id>`, such as `"npc:fighter"`, for an NPC adventurer. A creature disguised as another matches by its own template.
 
@@ -353,6 +356,155 @@ The interpreter reads a command's events after the command is done, so the trigg
 
 When the parley's round already closed the encounter, or the session refuses the `EndEncounter` for another reason, the interpreter drops it with a note, as [When a consequence fails](#when-a-consequence-fails) describes, and runs the trigger's other consequences. Match `ParleyAnsweredPattern` rather than `StanceChangedPattern(stance="friendly")`, because a parley that rolls the stance the group already had emits no `StanceChangedEvent`, so a group that met the party friendly and stays friendly would never fire the trigger.
 
+### People who join the party
+
+A module has people who travel with the party for a while: a guide, a prisoner the party frees, a merchant it escorts. Write each one as a [`CharacterSpec`][osrlib.crawl.adventure.CharacterSpec] in [`Adventure.characters`][osrlib.crawl.adventure.Adventure.characters], with an `id`, a `name`, a `class_id`, and a `level`. Everything else is optional:
+
+- **`scores`, `hit_points`, and `alignment`:** State them for a person the module describes exactly. The session rolls whatever you leave out when the character joins, on the `"npc_party"` stream.
+- **`item_ids`:** The mundane equipment the character carries, one lot for each id. Leave it unset for the basic kit of the class, or pass `()` for a person who carries nothing.
+- **`xp_share_pct`:** The percentage of each experience share the character keeps. The default is 50. Set 0 for a person the party escorts.
+- **`appears_as`:** A class for the players to see in place of the character's own, for a thief who says she's a fighter.
+
+[`JoinParty`][osrlib.crawl.commands.JoinParty] adds the character to the back of the marching order as a companion, and [`LeaveParty`][osrlib.crawl.commands.LeaveParty] takes them out. Both name the character by `character_ref`, the spec's `id`, so they need no selector. A trigger can send either one, and so can a referee. The session runs both in town and while the party explores, and a character joins once in a game. One a trigger or a quest sends while an encounter is open waits, as [Joining or leaving during a fight](#joining-or-leaving-during-a-fight) describes.
+
+Who gives a companion's orders depends on [`Ruleset.companion_control`](ruleset-options.md#documented-adaptations). With the default, `"referee"`, the players see a companion as a [`CompanionView`][osrlib.crawl.views.CompanionView] in [`PlayerView.companions`][osrlib.crawl.views.PlayerView.companions], which has only what the party can observe. With `"player"`, the first player character in marching order controls the companion, and the players see a whole sheet in `PlayerView.party`.
+
+Here a guide joins the party as it enters a mine and leaves when it's back in town:
+
+```python
+from osrlib.core.alignment import Alignment
+from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+from osrlib.core.events import Visibility
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import Adventure, CharacterSpec, TownSpec
+from osrlib.crawl.commands import EnterDungeon, JoinParty, LeaveParty, SetFlag, TravelToTown
+from osrlib.crawl.dungeon import DungeonSpec, LevelSpec, WanderingSpec
+from osrlib.crawl.interpreter import Interpreter
+from osrlib.crawl.narrative import NarrativeBlock
+from osrlib.crawl.party import Party
+from osrlib.crawl.session import GameSession
+from osrlib.crawl.triggers import DungeonEnteredPattern, MemberLeftPattern, TownEnteredPattern, TriggerSpec
+
+# Brenna is a thief of the 3rd level who tells the party she's a fighter. The author states her gear and
+# leaves her ability scores, hit points, and alignment to the dice.
+brenna = CharacterSpec(
+    id="guide",
+    name="Brenna",
+    class_id="thief",
+    level=3,
+    item_ids=("leather", "sword", "rope"),
+    appears_as="fighter",
+)
+
+guide_joins = TriggerSpec(
+    id="guide-joins",
+    when=DungeonEnteredPattern(dungeon_id="mine"),
+    consequences=(JoinParty(character_ref="guide"),),
+    narrative=NarrativeBlock(journal="Brenna is waiting at the adit, and offers to show us the way down."),
+)
+guide_turns_back = TriggerSpec(
+    id="guide-turns-back",
+    when=TownEnteredPattern(),
+    consequences=(LeaveParty(character_ref="guide"),),
+)
+guide_gone = TriggerSpec(
+    id="guide-gone",
+    when=MemberLeftPattern(character_ref="guide", reason="left"),
+    consequences=(SetFlag(key="mine.guide_gone", value=True),),
+    narrative=NarrativeBlock(journal="Brenna takes her leave of us at the town gate."),
+)
+
+level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), wandering=WanderingSpec(chance_in_six=0))
+adventure = Adventure(
+    name="The Old Mine",
+    town=TownSpec(name="Startingdale", travel_turns={"mine": 1}),
+    dungeons=(DungeonSpec(id="mine", name="The Old Mine", levels=(level,)),),
+    characters=(brenna,),
+    triggers=(guide_joins, guide_turns_back, guide_gone),
+)
+
+rules = Ruleset()
+creation = RngStreams(master_seed=21).get(CHARACTER_CREATION_STREAM)
+hero = create_character(name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=rules, stream=creation)
+session = GameSession.new(Party(members=[hero.character]), adventure, seed=21)
+session.register_listener(Interpreter(session))
+
+# Brenna joins at the back of the marching order as the party enters the mine.
+session.execute(EnterDungeon(dungeon_id="mine"))
+guide_id = session.joined_characters["guide"]
+assert [member.id for member in session.party.members] == [hero.character.id, guide_id]
+
+# The referee controls her, so the players get the reduced form and not her sheet.
+view = session.view(Visibility.PLAYER)
+assert [member.id for member in view.party] == [hero.character.id]
+(companion,) = view.companions
+assert (companion.name, companion.class_id) == ("Brenna", "fighter")
+assert [item["template"]["id"] for item in companion.wielded] == ["sword"]
+
+# Back in town she leaves, and the pattern that names her matches.
+result = session.execute(TravelToTown())
+assert [event.code for event in result.events] == [
+    "exploration.location.entered",
+    "session.trigger.fired",
+    "session.member.removed",
+    "session.trigger.fired",
+    "session.flag.set",
+    "session.journal.entry_added",
+]
+left = result.events[2]
+assert (left.character_id, left.reason) == (guide_id, "left")
+assert session.flags["mine.guide_gone"] is True
+assert [member.id for member in session.party.members] == [hero.character.id]
+```
+
+A companion who leaves keeps their own equipment. Their coins, gems, jewellery, and magic items, and any item the adventure depends on, pass to the first other member who can act, and the [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] names that member in `given_to`.
+
+To free a prisoner the adventure keys as a monster, give one trigger two consequences: an [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with `outcome="parley"` and `resolve_area=True`, and then a `JoinParty`. The encounter ends first, so the prisoner joins at once.
+
+#### Joining or leaving during a fight
+
+The party in an encounter or a battle is the one the fight started with, so nobody joins or leaves it in the middle. A `JoinParty` or `LeaveParty` that a trigger or a quest sends while an encounter is open waits for the encounter to close:
+
+- The interpreter sends it wrapped in a [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds], and the session keeps it in [`GameSession.held_commands`][osrlib.crawl.session.GameSession.held_commands]. The referee sees a [`CommandHeldEvent`][osrlib.crawl.events.CommandHeldEvent], and the players see nothing yet.
+- The command that closes the encounter runs the held commands in the order they were held, after its own events and before the interpreter evaluates any trigger the close sets off. A trigger with an `EncounterEndedPattern` therefore already sees the guide gone or the prisoner in the party.
+- A held command the session refuses then is dropped with a referee note, as any consequence the session refuses is. When the party is wiped before the encounter ends, every held command is dropped with a note.
+- A save includes the held commands, so a game saved in the middle of the fight loads and plays the same.
+
+So a trigger on entering a room with a keyed encounter, or a `TimeElapsedPattern` whose mark passes during a fight, can send `JoinParty` or `LeaveParty` with no special handling. A referee who sends either command directly during an encounter is refused with `session.command.wrong_mode`.
+
+For an escort quest, set a flag when the person joins, clear it when they die, and make the objective need the flag. The quest then can't complete once the person is dead:
+
+```{.python .no-run}
+ward_joined = TriggerSpec(
+    id="ward-joined",
+    when=MemberJoinedPattern(character_ref="ward"),
+    consequences=(SetFlag(key="ward.alive", value=True),),
+)
+ward_dies = TriggerSpec(
+    id="ward-dies",
+    when=MemberDiedPattern(character_ref="ward"),
+    consequences=(SetFlag(key="ward.alive", value=False),),
+    narrative=NarrativeBlock(journal="Lady Orla is dead, and the escort has failed."),
+)
+escort = QuestSpec(
+    id="escort",
+    name="The Lady's Road",
+    activation=TriggerClause(pattern=MemberJoinedPattern(character_ref="ward")),
+    objectives=(
+        ObjectiveSpec(
+            id="deliver",
+            when=TriggerClause(
+                pattern=AreaEnteredPattern(dungeon_id="hold", level_number=1, area_id="shrine"),
+                conditions=(FlagEqualsCondition(key="ward.alive", value=True),),
+            ),
+        ),
+    ),
+)
+```
+
+A pattern that names a character matches only the member that character joined as, so `ward-dies` doesn't fire for another member's death, and it matches nothing before the character joins.
+
 ### Pulling a lever
 
 A lever, a bell, a wheel, or anything else the players choose to work is a `custom` [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec] with a [`FeatureUseSpec`][osrlib.crawl.dungeon.FeatureUseSpec] in its `use`. osrlib calls the act a use. The use's `label` is the text a client puts on the button, `requires` is an optional gate, and `turns` is the time the act takes. The players work the feature with [`UseFeature`][osrlib.crawl.commands.UseFeature] while the session is exploring, and the session emits a [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent]. The use does nothing else by itself: what the lever does is a trigger on a [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern]. Here a lever needs a crowbar to shift, takes a turn to heave down, and raises the portcullis:
@@ -480,7 +632,7 @@ When a trigger fires, `Interpreter` executes referee commands stamped with `sour
 2. Each command in `consequences`, in authored order.
 3. [`AddJournalEntry`][osrlib.crawl.commands.AddJournalEntry] with `narrative.journal` (if set).
 
-`consequences` accepts any [`ConsequenceCommand`][osrlib.crawl.commands.ConsequenceCommand]: `GrantItem` (for mundane equipment or unidentified magic items), `GrantCoins`, `GrantValuable` (for a gem or a piece of jewellery), `DamageMember`, `HealMember`, `RemoveItem`, `RemoveCoins`, `AwardXP`, `SetFlag`, `IncrementFlag`, `SpawnMonsters` (which adds reinforcements when an encounter is already open), `SpawnNpcParty`, `SetDoorState`, `SetTrapState`, `SetHiddenState` (which reveals a hidden cache or transition, such as stairs that appear when the party turns a statue), `PlaceParty`, `AdvanceTime`, `EndEncounter`, `ResolveArea`, and `CheckLoyalty` (which has the party's retainers check loyalty).
+`consequences` accepts any [`ConsequenceCommand`][osrlib.crawl.commands.ConsequenceCommand]: `GrantItem` (for mundane equipment or unidentified magic items), `GrantCoins`, `GrantValuable` (for a gem or a piece of jewellery), `DamageMember`, `HealMember`, `RemoveItem`, `RemoveCoins`, `AwardXP`, `SetFlag`, `IncrementFlag`, `SpawnMonsters` (which adds reinforcements when an encounter is already open), `SpawnNpcParty`, `SetDoorState`, `SetTrapState`, `SetHiddenState` (which reveals a hidden cache or transition, such as stairs that appear when the party turns a statue), `PlaceParty`, `AdvanceTime`, `EndEncounter`, `ResolveArea`, `JoinParty`, `LeaveParty`, and `CheckLoyalty` (which has the party's retainers check loyalty).
 
 A consequence can roll dice where a module's key does. Give `GrantCoins` a `coins_dice` such as `"1d6x100"` and a `denomination` in place of `coins` for "the idol pays 1d6 x 100 gold pieces", give `DamageMember` or `HealMember` an `amount_dice` such as `"1d6"` in place of `amount` for "the roof falls on the party" or "the spring heals 1d6", and give `AdvanceTime` an `n_dice` such as `"1d4"` in place of `n` for "1d4 turns pass". `SpawnMonsters` already rolls its `count_dice`. The session rolls the dice when it runs the command, on [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM], the stream `RollDice` uses, so the rules' streams draw as they would without the roll. The command log records the command with its expression, and a replay runs it at the same place in that stream, so it rolls the same. A roll below 1 counts as 1, and a document whose expression can't roll above 0, such as `"1d4-4"`, fails validation when it loads, because its dice would never change the result. With `character_id="@party"`, the interpreter issues one command for each living member in marching order, and each rolls its own dice, so each member takes their own 1d6. The referee sees the dice in a `DiceRolledEvent`, and the players see the coins, the damage, the healing, or what the time passing does.
 

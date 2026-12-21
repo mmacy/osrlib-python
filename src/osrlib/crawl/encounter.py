@@ -183,6 +183,7 @@ from osrlib.core.validation import Rejection
 from osrlib.crawl import _party_location, _party_members
 from osrlib.crawl._arrival import _walkers
 from osrlib.crawl._group_fields import _group_fields
+from osrlib.crawl._stated_hit_points import _referee_companion_ids
 from osrlib.crawl.commands import DropItems, EngageBattle, Evade, Parley, SessionMode, TurnUndead, Wait
 from osrlib.crawl.dungeon import Direction, Position, TreasureBundle, _pile_goods
 from osrlib.crawl.events import (
@@ -1356,14 +1357,16 @@ def _evade_rejections(
 
     `_handle_evade` and the player view's `EncounterView.evade_rejections` both call this, so the view and the
     command can't disagree. The check reads whether an encounter is open, whether a pursuit is running, whether any
-    living member can act, whether a member who stands is entangled, the living members' purses and packs, and whether a
-    member who stands would carry too much to move once the drop is made. A statue doesn't run, so it's neither
-    entangled nor overloaded for this check, as a dead member's body isn't. With `through`, it then reads the door on
-    that side of the party's cell, with `spike`, whether a living member carries iron spikes, and with `door_spell`,
-    the checks a `CastSpell` of that spell makes of `caster_id` and the spell. The player view shows each of these, so
-    the answer reveals nothing hidden from the players. The check leaves out the mode gate, because
-    the session refuses an `Evade` outside the `encounter` mode with `session.command.wrong_mode` before the handler
-    runs. The call draws nothing and changes nothing.
+    living member can act, whether a member who stands is entangled, the purses and packs of the living members whose
+    goods the drop scatters (`_evasion_droppers`), and whether a member who stands would carry too much to move once
+    the drop is made. A companion the referee controls keeps their goods, so the drop doesn't lighten them. A statue
+    doesn't run, so it's neither entangled nor overloaded for this check, as a dead member's body isn't. With
+    `through`, it then reads the door on that side of the party's cell, with `spike`, whether a living member carries
+    iron spikes, and with `door_spell`, the checks a `CastSpell` of that spell makes of `caster_id` and the spell. The
+    player view shows each of these, so the answer reveals nothing hidden from the players, except that the overload
+    of a companion the referee controls depends on a pack the players don't see (#855). The check leaves out the mode
+    gate, because the session refuses an `Evade` outside the `encounter` mode with `session.command.wrong_mode`
+    before the handler runs. The call draws nothing and changes nothing.
 
     Args:
         session (osrlib.crawl.session.GameSession): The running session.
@@ -1391,14 +1394,24 @@ def _evade_rejections(
         return [
             Rejection(code="encounter.evade.cannot_move", params={"character": entangled.id, "reason": "entangled"})
         ]
-    if drop == "treasure" and not any(member.inventory.purse.total_coins for member in living):
+    hidden = _referee_companion_ids(session)
+    droppers = [member for member in living if member.id not in hidden]
+    if drop == "treasure" and not any(member.inventory.purse.total_coins for member in droppers):
         return [Rejection(code="encounter.evade.nothing_to_drop", params={"drop": "treasure"})]
     if drop == "food" and not any(
         _party_members._find_item(member, "rations_standard") or _party_members._find_item(member, "rations_iron")
-        for member in living
+        for member in droppers
     ):
         return [Rejection(code="encounter.evade.nothing_to_drop", params={"drop": "food"})]
-    overloaded = next((member for member in _walkers(session) if _overloaded_after_drop(session, member, drop)), None)
+    # A companion the referee controls keeps their goods when the party scatters its own, as `_evasion_droppers` says.
+    overloaded = next(
+        (
+            member
+            for member in _walkers(session)
+            if _overloaded_after_drop(session, member, "none" if member.id in hidden else drop)
+        ),
+        None,
+    )
     if overloaded is not None:
         # The first overloaded member who stands, in marching order, is named, so a client can say whose pack to
         # lighten. A statue doesn't run, so its load doesn't count (see the adaptations register).
@@ -1510,6 +1523,18 @@ def _overloaded_after_drop(session, member, drop: str) -> bool:
     return overloaded(after)
 
 
+def _evasion_droppers(session) -> list:
+    """The living members, in marching order, whose goods an `Evade` scatters: all but a companion the referee runs.
+
+    The players can't see such a companion's pack, so the party's drop leaves it alone, as an unnamed
+    [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] passes them by. The companion keeps their coins and
+    rations, nothing of theirs is named in an `ItemsDroppedEvent`, and `_evade_rejections` asks only the others
+    whether the party has something to drop.
+    """
+    hidden = _referee_companion_ids(session)
+    return [member for member in session.party.living_members() if member.id not in hidden]
+
+
 def _handle_evade(session, command: Evade) -> tuple[list[Rejection], list[Event]]:
     rejections = _evade_rejections(
         session, command.drop, command.through, command.spike, command.door_spell, command.caster_id
@@ -1525,7 +1550,7 @@ def _handle_evade(session, command: Evade) -> tuple[list[Rejection], list[Event]
         # When the party flees, it scatters its coin (see the adaptations register):
         # every living member's purse empties onto the trail, and the coins can't be
         # recovered.
-        for member in session.party.living_members():
+        for member in _evasion_droppers(session):
             purse = member.inventory.purse
             if purse.total_coins:
                 scattered = Coins(pp=purse.pp, gp=purse.gp, ep=purse.ep, sp=purse.sp, cp=purse.cp)
@@ -1534,7 +1559,7 @@ def _handle_evade(session, command: Evade) -> tuple[list[Rejection], list[Event]
                 )
                 purse.pp = purse.gp = purse.ep = purse.sp = purse.cp = 0
     elif dropped_kind == "food":
-        for member in session.party.living_members():
+        for member in _evasion_droppers(session):
             ration = _party_members._consume_item(member, "rations_standard") or _party_members._consume_item(
                 member, "rations_iron"
             )

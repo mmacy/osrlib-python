@@ -438,8 +438,10 @@ _MEMBER_COMMANDS: tuple[str, ...] = (
     "TurnUndead",
     "MoveCombatant",
     "OfferRetainer",
+    "TakeControl",
 )
-"""The play commands whose `character_id` is the one member who carries the command out."""
+"""The play commands whose `character_id` is the one member who carries the command out. For `TakeControl` that is
+the player character who takes a companion's orders, so a server accepts it only from that character's player."""
 
 _REFEREE_COMMANDS: tuple[str, ...] = (
     "GrantItem",
@@ -484,6 +486,9 @@ _REFEREE_COMMANDS: tuple[str, ...] = (
     "SetReputation",
     "SetHiringIllWill",
     "CheckLoyalty",
+    "JoinParty",
+    "LeaveParty",
+    "HoldUntilEncounterEnds",
 )
 """The referee commands. Each is a ruling about a member or the game, not an order to a member."""
 
