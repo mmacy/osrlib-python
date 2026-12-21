@@ -460,6 +460,16 @@ class TestScoresAndKitOfTheCallers:
         assert bare_dump == kitted_dump
         assert bare_stream.export_state() == kitted_stream.export_state()
 
+    @pytest.mark.parametrize("stated", [1, 2, 9, 10, 11, 30])
+    def test_stated_hit_points_go_on_in_the_documented_order(self, stated):
+        # The fighter rolls 10 hit points, so the stated values are below, at, and above the rolled ones.
+        adventurer = generate_npc_adventurer("fighter", 2, stream=stream(5, NPC_PARTY_STREAM))
+        assert adventurer.max_hp == adventurer.current_hp == 10
+        adventurer.current_hp = min(adventurer.current_hp, stated)
+        adventurer.max_hp = stated
+        adventurer.current_hp = stated
+        assert (adventurer.max_hp, adventurer.current_hp) == (stated, stated)
+
     def test_a_session_takes_an_adventurer_with_scores_and_no_kit(self):
         session = GameSession.new(build_party(), build_adventure(), seed=4)
         adventurer = generate_npc_adventurer(

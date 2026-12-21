@@ -695,8 +695,17 @@ def generate_npc_adventurer(
     5. For a spell caster, one draw for each memorization slot, from the lowest spell level up.
 
     The kit takes no draw, so `kit` doesn't change the order. With `alignment` and `scores` both
-    passed, the first draw is the first level's hit die. The hit dice are always rolled, so to
-    give an adventurer stated hit points, set `max_hp` and `current_hp` on the result.
+    passed, the first draw is the first level's hit die.
+
+    The hit dice are always rolled. To give an adventurer stated hit points, change the result in
+    three steps, in this order, because a [`Character`][osrlib.core.character.Character] refuses
+    an assignment that leaves `current_hp` above `max_hp`:
+
+    1. Set `current_hp` to the lower of its value and the stated hit points.
+    2. Set `max_hp` to the stated hit points.
+    3. Set `current_hp` to the stated hit points.
+
+    The steps work whether the stated hit points are below or above the rolled ones.
 
     Args:
         class_id: The adventurer's class, such as `"fighter"`: one of the seven classes that
@@ -761,6 +770,14 @@ def generate_npc_adventurer(
         equip(sage.inventory, load_classes().get("magic_user"), dagger)
         print([instance.template.id for instance in sage.inventory.wielded])
         # ['dagger']
+
+        # The adventure states Orla's hit points too: 5, below the 8 rolled. Then 12, above them.
+        for stated_hp in (5, 12):
+            sage.current_hp = min(sage.current_hp, stated_hp)
+            sage.max_hp = stated_hp
+            sage.current_hp = stated_hp
+        print(sage.max_hp, sage.current_hp)
+        # 12 12
         ```
     """
     if not isinstance(class_id, str):
