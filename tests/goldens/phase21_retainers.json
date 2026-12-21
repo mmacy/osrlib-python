@@ -1,0 +1,6087 @@
+{
+  "beats": [
+    "applicants_found",
+    "back_in_the_crypt",
+    "companion_joined",
+    "companion_left",
+    "hired",
+    "offer_above_level_refused",
+    "paid_with_a_bonus",
+    "peril_check_passed",
+    "share_due",
+    "stayed_after_the_settlement",
+    "unsettled_dungeon_refused",
+    "wage_paid"
+  ],
+  "checkpoints": {
+    "after_battle": 34,
+    "hired": 21,
+    "joined": 24,
+    "mid_battle": 27,
+    "returned": 39
+  },
+  "command_log": [
+    {
+      "character_id": "character-0001",
+      "command_type": "grant_item",
+      "item_id": "chainmail",
+      "quantity": 1,
+      "source": null,
+      "spell_ids": []
+    },
+    {
+      "character_id": "character-0001",
+      "command_type": "equip_item",
+      "item_id": "chainmail",
+      "source": null
+    },
+    {
+      "character_id": "character-0001",
+      "command_type": "grant_item",
+      "item_id": "sword",
+      "quantity": 1,
+      "source": null,
+      "spell_ids": []
+    },
+    {
+      "character_id": "character-0001",
+      "command_type": "equip_item",
+      "item_id": "sword",
+      "source": null
+    },
+    {
+      "character_id": "character-0001",
+      "command_type": "grant_item",
+      "item_id": "rations_standard",
+      "quantity": 2,
+      "source": null,
+      "spell_ids": []
+    },
+    {
+      "character_id": "character-0002",
+      "command_type": "grant_item",
+      "item_id": "chainmail",
+      "quantity": 1,
+      "source": null,
+      "spell_ids": []
+    },
+    {
+      "character_id": "character-0002",
+      "command_type": "equip_item",
+      "item_id": "chainmail",
+      "source": null
+    },
+    {
+      "character_id": "character-0002",
+      "command_type": "grant_item",
+      "item_id": "mace",
+      "quantity": 1,
+      "source": null,
+      "spell_ids": []
+    },
+    {
+      "character_id": "character-0002",
+      "command_type": "equip_item",
+      "item_id": "mace",
+      "source": null
+    },
+    {
+      "character_id": "character-0002",
+      "command_type": "grant_item",
+      "item_id": "rations_standard",
+      "quantity": 2,
+      "source": null,
+      "spell_ids": []
+    },
+    {
+      "character_id": "character-0003",
+      "command_type": "grant_item",
+      "item_id": "dagger",
+      "quantity": 1,
+      "source": null,
+      "spell_ids": []
+    },
+    {
+      "character_id": "character-0003",
+      "command_type": "equip_item",
+      "item_id": "dagger",
+      "source": null
+    },
+    {
+      "character_id": "character-0003",
+      "command_type": "grant_item",
+      "item_id": "rations_standard",
+      "quantity": 2,
+      "source": null,
+      "spell_ids": []
+    },
+    {
+      "character_id": "character-0004",
+      "command_type": "grant_item",
+      "item_id": "leather",
+      "quantity": 1,
+      "source": null,
+      "spell_ids": []
+    },
+    {
+      "character_id": "character-0004",
+      "command_type": "equip_item",
+      "item_id": "leather",
+      "source": null
+    },
+    {
+      "character_id": "character-0004",
+      "command_type": "grant_item",
+      "item_id": "short_sword",
+      "quantity": 1,
+      "source": null,
+      "spell_ids": []
+    },
+    {
+      "character_id": "character-0004",
+      "command_type": "equip_item",
+      "item_id": "short_sword",
+      "source": null
+    },
+    {
+      "character_id": "character-0004",
+      "command_type": "grant_item",
+      "item_id": "rations_standard",
+      "quantity": 2,
+      "source": null,
+      "spell_ids": []
+    },
+    {
+      "character_id": "character-0001",
+      "coins": {
+        "cp": 0,
+        "ep": 0,
+        "gp": 60,
+        "pp": 0,
+        "sp": 0
+      },
+      "coins_dice": null,
+      "command_type": "grant_coins",
+      "denomination": "gp",
+      "source": null
+    },
+    {
+      "command_type": "seek_retainers",
+      "source": null
+    },
+    {
+      "applicant_id": "applicant-0001",
+      "character_id": "character-0001",
+      "command_type": "offer_retainer",
+      "source": null,
+      "treasure_share_pct": 50,
+      "wage_cp_per_day": 100
+    },
+    {
+      "command_type": "enter_dungeon",
+      "dungeon_id": "crypt",
+      "source": null
+    },
+    {
+      "character_ref": "the-hidden-one",
+      "command_type": "join_party",
+      "source": null
+    },
+    {
+      "command_type": "move_party",
+      "direction": "east",
+      "source": null
+    },
+    {
+      "aware": true,
+      "command_type": "spawn_monsters",
+      "count_dice": null,
+      "count_fixed": 5,
+      "distance_feet": 20,
+      "party_aware": true,
+      "source": null,
+      "stance": "hostile",
+      "stance_fixed": true,
+      "template_id": "goblin"
+    },
+    {
+      "command_type": "engage_battle",
+      "source": null
+    },
+    {
+      "command_type": "resolve_battle_round",
+      "declarations": [
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0001",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": "close",
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0002",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": "close",
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0003",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "move",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0004",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": "close",
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "move",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0005",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": "close",
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "hold",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0006",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": null,
+          "targets": [],
+          "weapon_id": null
+        }
+      ],
+      "source": null
+    },
+    {
+      "command_type": "resolve_battle_round",
+      "declarations": [
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0001",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0002",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0003",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "hold",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0004",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": null,
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "hold",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0005",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": null,
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "hold",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0006",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": null,
+          "targets": [],
+          "weapon_id": null
+        }
+      ],
+      "source": null
+    },
+    {
+      "command_type": "resolve_battle_round",
+      "declarations": [
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0001",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0002",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0003",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "hold",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0004",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": null,
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "hold",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0005",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": null,
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "hold",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0006",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": null,
+          "targets": [],
+          "weapon_id": null
+        }
+      ],
+      "source": null
+    },
+    {
+      "command_type": "resolve_battle_round",
+      "declarations": [
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0001",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0002",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0003",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "hold",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0004",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": null,
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "hold",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0005",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": null,
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "hold",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0006",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": null,
+          "targets": [],
+          "weapon_id": null
+        }
+      ],
+      "source": null
+    },
+    {
+      "command_type": "resolve_battle_round",
+      "declarations": [
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0002",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0003",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0004",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "hold",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0005",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": null,
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "hold",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0006",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": null,
+          "targets": [],
+          "weapon_id": null
+        }
+      ],
+      "source": null
+    },
+    {
+      "command_type": "resolve_battle_round",
+      "declarations": [
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0002",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0003",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0004",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "hold",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0005",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": null,
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "hold",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0006",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": null,
+          "targets": [],
+          "weapon_id": null
+        }
+      ],
+      "source": null
+    },
+    {
+      "command_type": "resolve_battle_round",
+      "declarations": [
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0002",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0003",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0004",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "hold",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0005",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": null,
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "hold",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0006",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": null,
+          "targets": [],
+          "weapon_id": null
+        }
+      ],
+      "source": null
+    },
+    {
+      "command_type": "resolve_battle_round",
+      "declarations": [
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0002",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0003",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "attack",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0005",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": "group-0001",
+          "targets": [],
+          "weapon_id": null
+        },
+        {
+          "action": "hold",
+          "ammunition_id": null,
+          "back_stab": false,
+          "character_id": "character-0006",
+          "gaze_defense": null,
+          "item_id": null,
+          "move": null,
+          "replacement_id": null,
+          "reversed": false,
+          "spell_id": null,
+          "spell_mode": null,
+          "target_group_id": null,
+          "targets": [],
+          "weapon_id": null
+        }
+      ],
+      "source": null
+    },
+    {
+      "character_id": "character-0001",
+      "coins": {
+        "cp": 0,
+        "ep": 0,
+        "gp": 150,
+        "pp": 0,
+        "sp": 40
+      },
+      "coins_dice": null,
+      "command_type": "grant_coins",
+      "denomination": "gp",
+      "source": null
+    },
+    {
+      "command_type": "rest",
+      "hidden": false,
+      "kind": "day",
+      "source": null
+    },
+    {
+      "command_type": "move_party",
+      "direction": "west",
+      "source": null
+    },
+    {
+      "character_ref": "the-hidden-one",
+      "command_type": "leave_party",
+      "source": null
+    },
+    {
+      "command_type": "travel_to_town",
+      "source": null
+    },
+    {
+      "bonuses": [
+        {
+          "bonus_cp": 2000,
+          "member_id": "character-0005"
+        }
+      ],
+      "command_type": "settle_retainers",
+      "source": null
+    },
+    {
+      "command_type": "enter_dungeon",
+      "dungeon_id": "crypt",
+      "source": null
+    }
+  ],
+  "event_log": [
+    {
+      "character_id": "character-0001",
+      "code": "exploration.item.acquired",
+      "coins": {
+        "cp": 0,
+        "ep": 0,
+        "gp": 0,
+        "pp": 0,
+        "sp": 0
+      },
+      "coins_gp_value": 0,
+      "event_type": "item_acquired",
+      "item_ids": [
+        "chainmail"
+      ],
+      "item_names": {
+        "chainmail": "suit of chainmail"
+      },
+      "item_names_plural": {
+        "chainmail": "suits of chainmail"
+      },
+      "item_quantities": {
+        "chainmail": 1
+      },
+      "origin": "grant",
+      "valuable_authored_ids": {},
+      "valuable_names": {},
+      "valuable_phrases": {},
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0001",
+      "code": "exploration.item.acquired",
+      "coins": {
+        "cp": 0,
+        "ep": 0,
+        "gp": 0,
+        "pp": 0,
+        "sp": 0
+      },
+      "coins_gp_value": 0,
+      "event_type": "item_acquired",
+      "item_ids": [
+        "sword"
+      ],
+      "item_names": {
+        "sword": "sword"
+      },
+      "item_names_plural": {
+        "sword": "swords"
+      },
+      "item_quantities": {
+        "sword": 1
+      },
+      "origin": "grant",
+      "valuable_authored_ids": {},
+      "valuable_names": {},
+      "valuable_phrases": {},
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0001",
+      "code": "exploration.item.acquired",
+      "coins": {
+        "cp": 0,
+        "ep": 0,
+        "gp": 0,
+        "pp": 0,
+        "sp": 0
+      },
+      "coins_gp_value": 0,
+      "event_type": "item_acquired",
+      "item_ids": [
+        "rations_standard",
+        "rations_standard"
+      ],
+      "item_names": {
+        "rations_standard": "standard ration"
+      },
+      "item_names_plural": {
+        "rations_standard": "standard rations"
+      },
+      "item_quantities": {
+        "rations_standard": 2
+      },
+      "origin": "grant",
+      "valuable_authored_ids": {},
+      "valuable_names": {},
+      "valuable_phrases": {},
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0002",
+      "code": "exploration.item.acquired",
+      "coins": {
+        "cp": 0,
+        "ep": 0,
+        "gp": 0,
+        "pp": 0,
+        "sp": 0
+      },
+      "coins_gp_value": 0,
+      "event_type": "item_acquired",
+      "item_ids": [
+        "chainmail"
+      ],
+      "item_names": {
+        "chainmail": "suit of chainmail"
+      },
+      "item_names_plural": {
+        "chainmail": "suits of chainmail"
+      },
+      "item_quantities": {
+        "chainmail": 1
+      },
+      "origin": "grant",
+      "valuable_authored_ids": {},
+      "valuable_names": {},
+      "valuable_phrases": {},
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0002",
+      "code": "exploration.item.acquired",
+      "coins": {
+        "cp": 0,
+        "ep": 0,
+        "gp": 0,
+        "pp": 0,
+        "sp": 0
+      },
+      "coins_gp_value": 0,
+      "event_type": "item_acquired",
+      "item_ids": [
+        "mace"
+      ],
+      "item_names": {
+        "mace": "mace"
+      },
+      "item_names_plural": {
+        "mace": "maces"
+      },
+      "item_quantities": {
+        "mace": 1
+      },
+      "origin": "grant",
+      "valuable_authored_ids": {},
+      "valuable_names": {},
+      "valuable_phrases": {},
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0002",
+      "code": "exploration.item.acquired",
+      "coins": {
+        "cp": 0,
+        "ep": 0,
+        "gp": 0,
+        "pp": 0,
+        "sp": 0
+      },
+      "coins_gp_value": 0,
+      "event_type": "item_acquired",
+      "item_ids": [
+        "rations_standard",
+        "rations_standard"
+      ],
+      "item_names": {
+        "rations_standard": "standard ration"
+      },
+      "item_names_plural": {
+        "rations_standard": "standard rations"
+      },
+      "item_quantities": {
+        "rations_standard": 2
+      },
+      "origin": "grant",
+      "valuable_authored_ids": {},
+      "valuable_names": {},
+      "valuable_phrases": {},
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0003",
+      "code": "exploration.item.acquired",
+      "coins": {
+        "cp": 0,
+        "ep": 0,
+        "gp": 0,
+        "pp": 0,
+        "sp": 0
+      },
+      "coins_gp_value": 0,
+      "event_type": "item_acquired",
+      "item_ids": [
+        "dagger"
+      ],
+      "item_names": {
+        "dagger": "dagger"
+      },
+      "item_names_plural": {
+        "dagger": "daggers"
+      },
+      "item_quantities": {
+        "dagger": 1
+      },
+      "origin": "grant",
+      "valuable_authored_ids": {},
+      "valuable_names": {},
+      "valuable_phrases": {},
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0003",
+      "code": "exploration.item.acquired",
+      "coins": {
+        "cp": 0,
+        "ep": 0,
+        "gp": 0,
+        "pp": 0,
+        "sp": 0
+      },
+      "coins_gp_value": 0,
+      "event_type": "item_acquired",
+      "item_ids": [
+        "rations_standard",
+        "rations_standard"
+      ],
+      "item_names": {
+        "rations_standard": "standard ration"
+      },
+      "item_names_plural": {
+        "rations_standard": "standard rations"
+      },
+      "item_quantities": {
+        "rations_standard": 2
+      },
+      "origin": "grant",
+      "valuable_authored_ids": {},
+      "valuable_names": {},
+      "valuable_phrases": {},
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0004",
+      "code": "exploration.item.acquired",
+      "coins": {
+        "cp": 0,
+        "ep": 0,
+        "gp": 0,
+        "pp": 0,
+        "sp": 0
+      },
+      "coins_gp_value": 0,
+      "event_type": "item_acquired",
+      "item_ids": [
+        "leather"
+      ],
+      "item_names": {
+        "leather": "suit of leather armour"
+      },
+      "item_names_plural": {
+        "leather": "suits of leather armour"
+      },
+      "item_quantities": {
+        "leather": 1
+      },
+      "origin": "grant",
+      "valuable_authored_ids": {},
+      "valuable_names": {},
+      "valuable_phrases": {},
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0004",
+      "code": "exploration.item.acquired",
+      "coins": {
+        "cp": 0,
+        "ep": 0,
+        "gp": 0,
+        "pp": 0,
+        "sp": 0
+      },
+      "coins_gp_value": 0,
+      "event_type": "item_acquired",
+      "item_ids": [
+        "short_sword"
+      ],
+      "item_names": {
+        "short_sword": "short sword"
+      },
+      "item_names_plural": {
+        "short_sword": "short swords"
+      },
+      "item_quantities": {
+        "short_sword": 1
+      },
+      "origin": "grant",
+      "valuable_authored_ids": {},
+      "valuable_names": {},
+      "valuable_phrases": {},
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0004",
+      "code": "exploration.item.acquired",
+      "coins": {
+        "cp": 0,
+        "ep": 0,
+        "gp": 0,
+        "pp": 0,
+        "sp": 0
+      },
+      "coins_gp_value": 0,
+      "event_type": "item_acquired",
+      "item_ids": [
+        "rations_standard",
+        "rations_standard"
+      ],
+      "item_names": {
+        "rations_standard": "standard ration"
+      },
+      "item_names_plural": {
+        "rations_standard": "standard rations"
+      },
+      "item_quantities": {
+        "rations_standard": 2
+      },
+      "origin": "grant",
+      "valuable_authored_ids": {},
+      "valuable_names": {},
+      "valuable_phrases": {},
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0001",
+      "code": "exploration.item.acquired",
+      "coins": {
+        "cp": 0,
+        "ep": 0,
+        "gp": 60,
+        "pp": 0,
+        "sp": 0
+      },
+      "coins_gp_value": 60,
+      "event_type": "item_acquired",
+      "item_ids": [],
+      "item_names": {},
+      "item_names_plural": {},
+      "item_quantities": {},
+      "origin": "grant",
+      "valuable_authored_ids": {},
+      "valuable_names": {},
+      "valuable_phrases": {},
+      "visibility": "player"
+    },
+    {
+      "code": "session.time.dusk",
+      "event_type": "dawn_dusk",
+      "moment": "dusk",
+      "rounds_total": 3600,
+      "visibility": "referee"
+    },
+    {
+      "code": "session.time.dawn",
+      "event_type": "dawn_dusk",
+      "moment": "dawn",
+      "rounds_total": 7920,
+      "visibility": "referee"
+    },
+    {
+      "character_id": "character-0001",
+      "code": "exploration.provisions.consumed",
+      "event_type": "provisions",
+      "from_id": null,
+      "kind": "food",
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0001",
+      "code": "exploration.provisions.consumed",
+      "event_type": "provisions",
+      "from_id": null,
+      "kind": "water",
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0002",
+      "code": "exploration.provisions.consumed",
+      "event_type": "provisions",
+      "from_id": null,
+      "kind": "food",
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0002",
+      "code": "exploration.provisions.consumed",
+      "event_type": "provisions",
+      "from_id": null,
+      "kind": "water",
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0003",
+      "code": "exploration.provisions.consumed",
+      "event_type": "provisions",
+      "from_id": null,
+      "kind": "food",
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0003",
+      "code": "exploration.provisions.consumed",
+      "event_type": "provisions",
+      "from_id": null,
+      "kind": "water",
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0004",
+      "code": "exploration.provisions.consumed",
+      "event_type": "provisions",
+      "from_id": null,
+      "kind": "food",
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0004",
+      "code": "exploration.provisions.consumed",
+      "event_type": "provisions",
+      "from_id": null,
+      "kind": "water",
+      "visibility": "player"
+    },
+    {
+      "applicants": [
+        {
+          "applicant_id": "applicant-0001",
+          "class_id": "fighter",
+          "level": 1,
+          "name": "Pell",
+          "treasure_share_pct": 50,
+          "wage_cp_per_day": 100
+        },
+        {
+          "applicant_id": "applicant-0002",
+          "class_id": "cleric",
+          "level": 3,
+          "name": "Old Tam",
+          "treasure_share_pct": 50,
+          "wage_cp_per_day": 300
+        },
+        {
+          "applicant_id": "applicant-0003",
+          "class_id": "cleric",
+          "level": 2,
+          "name": "Runa",
+          "treasure_share_pct": 50,
+          "wage_cp_per_day": 200
+        },
+        {
+          "applicant_id": "applicant-0004",
+          "class_id": "fighter",
+          "level": 2,
+          "name": "Jorund",
+          "treasure_share_pct": 50,
+          "wage_cp_per_day": 200
+        }
+      ],
+      "code": "town.hiring.applicants_found",
+      "event_type": "applicants_found",
+      "fee_gp": 0,
+      "new_applicant_ids": [
+        "applicant-0001",
+        "applicant-0002",
+        "applicant-0003",
+        "applicant-0004"
+      ],
+      "payers": [],
+      "payments_gp": [],
+      "visibility": "player"
+    },
+    {
+      "applicant_id": "applicant-0001",
+      "character_id": "character-0001",
+      "charisma_modifier": 1,
+      "code": "retainer.hiring.rolled",
+      "event_type": "hiring_reaction_rolled",
+      "ill_will_modifier": 0,
+      "loyalty_modifier": 1,
+      "modifier": 1,
+      "offer_modifier": 0,
+      "reputation_modifier": 0,
+      "result": "accepted",
+      "rolls": [
+        12
+      ],
+      "total": 13,
+      "visibility": "referee"
+    },
+    {
+      "applicant_id": "applicant-0001",
+      "character_id": "character-0001",
+      "code": "town.hiring.offer_accepted",
+      "event_type": "offer_answered",
+      "member_id": "character-0005",
+      "name": "Pell",
+      "treasure_share_pct": 50,
+      "visibility": "player",
+      "wage_cp_per_day": 100
+    },
+    {
+      "character_id": "character-0005",
+      "class_id": "fighter",
+      "code": "session.member.added",
+      "controller_id": "character-0001",
+      "event_type": "member_added",
+      "kind": "retainer",
+      "level": 1,
+      "name": "Pell",
+      "shown_class_id": null,
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0005",
+      "code": "town.hiring.hired",
+      "employer_id": "character-0001",
+      "event_type": "retainer_hired",
+      "treasure_share_pct": 50,
+      "visibility": "player",
+      "wage_cp_per_day": 100,
+      "xp_share_pct": 50
+    },
+    {
+      "character_id": "character-0005",
+      "code": "session.retainer.loyalty_changed",
+      "event_type": "loyalty_changed",
+      "loyalty": 9,
+      "previous_loyalty": null,
+      "visibility": "referee"
+    },
+    {
+      "area_name": "",
+      "code": "exploration.location.entered",
+      "display_name": "Crypt",
+      "dungeon_id": null,
+      "event_type": "location_entered",
+      "level_number": 1,
+      "location_id": "crypt",
+      "location_kind": "dungeon",
+      "narrative": null,
+      "transition_ref": null,
+      "via": "entrance",
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0006",
+      "class_id": "elf",
+      "code": "session.member.added",
+      "controller_id": null,
+      "event_type": "member_added",
+      "kind": "companion",
+      "level": 3,
+      "name": "Corwin",
+      "shown_class_id": "fighter",
+      "visibility": "player"
+    },
+    {
+      "code": "exploration.party.moved",
+      "event_type": "party_moved",
+      "facing": "east",
+      "narrative": null,
+      "visibility": "player",
+      "x": 1,
+      "y": 0
+    },
+    {
+      "code": "session.monsters.spawned",
+      "display_name": "goblin",
+      "display_name_plural": "goblins",
+      "event_type": "monsters_spawned",
+      "monster_ids": [
+        "monster-0001",
+        "monster-0002",
+        "monster-0003",
+        "monster-0004",
+        "monster-0005"
+      ],
+      "template_id": "goblin",
+      "visibility": "referee"
+    },
+    {
+      "code": "encounter.surprise.rolled",
+      "event_type": "surprise_rolled",
+      "roll": null,
+      "side": "monsters",
+      "surprised": false,
+      "threshold": 2,
+      "visibility": "referee"
+    },
+    {
+      "code": "encounter.surprise.rolled",
+      "event_type": "surprise_rolled",
+      "roll": null,
+      "side": "party",
+      "surprised": false,
+      "threshold": 2,
+      "visibility": "referee"
+    },
+    {
+      "area_ref": null,
+      "code": "encounter.started",
+      "count": 5,
+      "distance_feet": 20,
+      "event_type": "encounter_started",
+      "group_counts": [
+        5
+      ],
+      "group_intros": [
+        "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground."
+      ],
+      "group_labels": [
+        "goblin"
+      ],
+      "group_labels_plural": [
+        "goblins"
+      ],
+      "monster_ids": [
+        "monster-0001",
+        "monster-0002",
+        "monster-0003",
+        "monster-0004",
+        "monster-0005"
+      ],
+      "monster_name": "goblin",
+      "monster_name_plural": "goblins",
+      "monsters_surprised": false,
+      "party_surprised": false,
+      "visibility": "player"
+    },
+    {
+      "area_ref": null,
+      "cause": "opened",
+      "code": "encounter.stance.changed",
+      "event_type": "stance_changed",
+      "monster_ids": [
+        "monster-0001",
+        "monster-0002",
+        "monster-0003",
+        "monster-0004",
+        "monster-0005"
+      ],
+      "stance": "hostile",
+      "visibility": "player"
+    },
+    {
+      "advance_feet": {
+        "character-0001": 0,
+        "character-0002": 0,
+        "character-0003": 0,
+        "character-0004": 0,
+        "character-0005": 0,
+        "character-0006": 0
+      },
+      "code": "battle.started",
+      "event_type": "battle_started",
+      "group_distance_feet": {
+        "group-0001": 20
+      },
+      "group_member_ids": {
+        "group-0001": [
+          "monster-0001",
+          "monster-0002",
+          "monster-0003",
+          "monster-0004",
+          "monster-0005"
+        ]
+      },
+      "visibility": "player"
+    },
+    {
+      "code": "battle.ranks.changed",
+      "event_type": "party_ranks_changed",
+      "front_rank": [
+        "character-0001",
+        "character-0002"
+      ],
+      "group_front_ranks": {
+        "group-0001": []
+      },
+      "ranks": [
+        [
+          "character-0001",
+          "character-0002"
+        ],
+        [
+          "character-0003",
+          "character-0004"
+        ],
+        [
+          "character-0005",
+          "character-0006"
+        ]
+      ],
+      "visibility": "player"
+    },
+    {
+      "code": "battle.round.started",
+      "event_type": "battle_round",
+      "round": 1,
+      "visibility": "player"
+    },
+    {
+      "code": "combat.initiative.rolled",
+      "entries": [
+        {
+          "key": "party",
+          "modifier": 0,
+          "rolls": [
+            4
+          ],
+          "total": 4
+        },
+        {
+          "key": "monsters",
+          "modifier": 0,
+          "rolls": [
+            2
+          ],
+          "total": 2
+        }
+      ],
+      "event_type": "initiative_rolled",
+      "fixed": [],
+      "mode": "side",
+      "order": [
+        "character-0001",
+        "character-0002",
+        "character-0003",
+        "character-0004",
+        "character-0005",
+        "character-0006",
+        "group-0001"
+      ],
+      "visibility": "player"
+    },
+    {
+      "advance_feet": 15,
+      "character_id": "character-0001",
+      "code": "battle.member.moved",
+      "distance_feet": 5,
+      "event_type": "member_moved",
+      "front_rank": [
+        "character-0001"
+      ],
+      "group_count": 5,
+      "group_front_ranks": {
+        "group-0001": [
+          "character-0001"
+        ]
+      },
+      "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
+      "move": "close",
+      "ranks": [
+        [
+          "character-0001"
+        ],
+        [
+          "character-0002",
+          "character-0003"
+        ],
+        [
+          "character-0004",
+          "character-0005"
+        ],
+        [
+          "character-0006"
+        ]
+      ],
+      "visibility": "player"
+    },
+    {
+      "advance_feet": 15,
+      "character_id": "character-0002",
+      "code": "battle.member.moved",
+      "distance_feet": 5,
+      "event_type": "member_moved",
+      "front_rank": [
+        "character-0001",
+        "character-0002"
+      ],
+      "group_count": 5,
+      "group_front_ranks": {
+        "group-0001": [
+          "character-0001",
+          "character-0002"
+        ]
+      },
+      "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
+      "move": "close",
+      "ranks": [
+        [
+          "character-0001",
+          "character-0002"
+        ],
+        [
+          "character-0003",
+          "character-0004"
+        ],
+        [
+          "character-0005",
+          "character-0006"
+        ]
+      ],
+      "visibility": "player"
+    },
+    {
+      "advance_feet": 15,
+      "character_id": "character-0004",
+      "code": "battle.member.moved",
+      "distance_feet": 5,
+      "event_type": "member_moved",
+      "front_rank": [
+        "character-0001",
+        "character-0002"
+      ],
+      "group_count": 5,
+      "group_front_ranks": {
+        "group-0001": [
+          "character-0001",
+          "character-0002"
+        ]
+      },
+      "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
+      "move": "close",
+      "ranks": [
+        [
+          "character-0001",
+          "character-0002"
+        ],
+        [
+          "character-0004"
+        ],
+        [
+          "character-0003",
+          "character-0005"
+        ],
+        [
+          "character-0006"
+        ]
+      ],
+      "visibility": "player"
+    },
+    {
+      "advance_feet": 15,
+      "character_id": "character-0005",
+      "code": "battle.member.moved",
+      "distance_feet": 5,
+      "event_type": "member_moved",
+      "front_rank": [
+        "character-0001",
+        "character-0002"
+      ],
+      "group_count": 5,
+      "group_front_ranks": {
+        "group-0001": [
+          "character-0001",
+          "character-0002"
+        ]
+      },
+      "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
+      "move": "close",
+      "ranks": [
+        [
+          "character-0001",
+          "character-0002"
+        ],
+        [
+          "character-0004",
+          "character-0005"
+        ],
+        [
+          "character-0003",
+          "character-0006"
+        ]
+      ],
+      "visibility": "player"
+    },
+    {
+      "attack_name": "Dagger",
+      "attacker_id": "character-0003",
+      "back_stab": false,
+      "code": "combat.attack.missed",
+      "defender_ac": 6,
+      "defender_id": "monster-0001",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": true,
+      "modifier": 0,
+      "natural": null,
+      "required": 13,
+      "roll": 6,
+      "total": 6,
+      "visibility": "player"
+    },
+    {
+      "attack_name": "Sword",
+      "attacker_id": "character-0001",
+      "back_stab": false,
+      "code": "combat.attack.missed",
+      "defender_ac": 6,
+      "defender_id": "monster-0001",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": 0,
+      "natural": null,
+      "required": 13,
+      "roll": 8,
+      "total": 8,
+      "visibility": "player"
+    },
+    {
+      "attack_name": "Mace",
+      "attacker_id": "character-0002",
+      "back_stab": false,
+      "code": "combat.attack.hit",
+      "defender_ac": 6,
+      "defender_id": "monster-0001",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": 0,
+      "natural": null,
+      "required": 13,
+      "roll": 20,
+      "total": 20,
+      "visibility": "player"
+    },
+    {
+      "amount": 6,
+      "attacker_id": "character-0002",
+      "code": "combat.damage.dealt",
+      "event_type": "damage_dealt",
+      "keys": [],
+      "non_regenerable": false,
+      "rolls": [
+        6
+      ],
+      "target_id": "monster-0001",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 0,
+      "event_type": "hit_points_reported",
+      "max_hp": 4,
+      "target_id": "monster-0001",
+      "visibility": "referee"
+    },
+    {
+      "code": "effects.condition.gained",
+      "condition": "dead",
+      "effect_id": null,
+      "event_type": "condition_gained",
+      "player_effect_id": null,
+      "target_dead": true,
+      "target_id": "monster-0001",
+      "target_petrified": false,
+      "visibility": "player"
+    },
+    {
+      "code": "combat.death.died",
+      "event_type": "death",
+      "poison": false,
+      "target_id": "monster-0001",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 0,
+      "event_type": "hit_points_reported",
+      "max_hp": 4,
+      "target_id": "monster-0001",
+      "visibility": "referee"
+    },
+    {
+      "code": "combat.morale.held",
+      "event_type": "morale_checked",
+      "held": true,
+      "modifier": 0,
+      "roll": 5,
+      "score": 7,
+      "subject": "group-0001",
+      "visibility": "referee"
+    },
+    {
+      "attack_name": "weapon",
+      "attacker_id": "monster-0002",
+      "back_stab": false,
+      "code": "combat.attack.hit",
+      "defender_ac": 5,
+      "defender_id": "character-0001",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": -1,
+      "natural": null,
+      "required": 14,
+      "roll": 20,
+      "total": 19,
+      "visibility": "player"
+    },
+    {
+      "amount": 4,
+      "attacker_id": "monster-0002",
+      "code": "combat.damage.dealt",
+      "event_type": "damage_dealt",
+      "keys": [],
+      "non_regenerable": false,
+      "rolls": [
+        4
+      ],
+      "target_id": "character-0001",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 5,
+      "event_type": "hit_points_reported",
+      "max_hp": 9,
+      "target_id": "character-0001",
+      "visibility": "player"
+    },
+    {
+      "attack_name": "weapon",
+      "attacker_id": "monster-0003",
+      "back_stab": false,
+      "code": "combat.attack.hit",
+      "defender_ac": 5,
+      "defender_id": "character-0001",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": -1,
+      "natural": null,
+      "required": 14,
+      "roll": 18,
+      "total": 17,
+      "visibility": "player"
+    },
+    {
+      "amount": 2,
+      "attacker_id": "monster-0003",
+      "code": "combat.damage.dealt",
+      "event_type": "damage_dealt",
+      "keys": [],
+      "non_regenerable": false,
+      "rolls": [
+        2
+      ],
+      "target_id": "character-0001",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 3,
+      "event_type": "hit_points_reported",
+      "max_hp": 9,
+      "target_id": "character-0001",
+      "visibility": "player"
+    },
+    {
+      "code": "battle.round.started",
+      "event_type": "battle_round",
+      "round": 2,
+      "visibility": "player"
+    },
+    {
+      "code": "combat.initiative.rolled",
+      "entries": [
+        {
+          "key": "party",
+          "modifier": 0,
+          "rolls": [
+            4
+          ],
+          "total": 4
+        },
+        {
+          "key": "monsters",
+          "modifier": 0,
+          "rolls": [
+            1
+          ],
+          "total": 1
+        }
+      ],
+      "event_type": "initiative_rolled",
+      "fixed": [],
+      "mode": "side",
+      "order": [
+        "character-0001",
+        "character-0002",
+        "character-0003",
+        "character-0004",
+        "character-0005",
+        "character-0006",
+        "group-0001"
+      ],
+      "visibility": "player"
+    },
+    {
+      "attack_name": "Dagger",
+      "attacker_id": "character-0003",
+      "back_stab": false,
+      "code": "combat.attack.hit",
+      "defender_ac": 6,
+      "defender_id": "monster-0002",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": true,
+      "modifier": 0,
+      "natural": null,
+      "required": 13,
+      "roll": 16,
+      "total": 16,
+      "visibility": "player"
+    },
+    {
+      "amount": 2,
+      "attacker_id": "character-0003",
+      "code": "combat.damage.dealt",
+      "event_type": "damage_dealt",
+      "keys": [],
+      "non_regenerable": false,
+      "rolls": [
+        2
+      ],
+      "target_id": "monster-0002",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 1,
+      "event_type": "hit_points_reported",
+      "max_hp": 3,
+      "target_id": "monster-0002",
+      "visibility": "referee"
+    },
+    {
+      "attack_name": "Sword",
+      "attacker_id": "character-0001",
+      "back_stab": false,
+      "code": "combat.attack.hit",
+      "defender_ac": 6,
+      "defender_id": "monster-0002",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": 0,
+      "natural": null,
+      "required": 13,
+      "roll": 19,
+      "total": 19,
+      "visibility": "player"
+    },
+    {
+      "amount": 6,
+      "attacker_id": "character-0001",
+      "code": "combat.damage.dealt",
+      "event_type": "damage_dealt",
+      "keys": [],
+      "non_regenerable": false,
+      "rolls": [
+        6
+      ],
+      "target_id": "monster-0002",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 0,
+      "event_type": "hit_points_reported",
+      "max_hp": 3,
+      "target_id": "monster-0002",
+      "visibility": "referee"
+    },
+    {
+      "code": "effects.condition.gained",
+      "condition": "dead",
+      "effect_id": null,
+      "event_type": "condition_gained",
+      "player_effect_id": null,
+      "target_dead": true,
+      "target_id": "monster-0002",
+      "target_petrified": false,
+      "visibility": "player"
+    },
+    {
+      "code": "combat.death.died",
+      "event_type": "death",
+      "poison": false,
+      "target_id": "monster-0002",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 0,
+      "event_type": "hit_points_reported",
+      "max_hp": 3,
+      "target_id": "monster-0002",
+      "visibility": "referee"
+    },
+    {
+      "attack_name": "Mace",
+      "attacker_id": "character-0002",
+      "back_stab": false,
+      "code": "combat.attack.missed",
+      "defender_ac": 6,
+      "defender_id": "monster-0003",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": 0,
+      "natural": null,
+      "required": 13,
+      "roll": 11,
+      "total": 11,
+      "visibility": "player"
+    },
+    {
+      "attack_name": "weapon",
+      "attacker_id": "monster-0003",
+      "back_stab": false,
+      "code": "combat.attack.missed",
+      "defender_ac": 5,
+      "defender_id": "character-0002",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": -1,
+      "natural": null,
+      "required": 14,
+      "roll": 14,
+      "total": 13,
+      "visibility": "player"
+    },
+    {
+      "attack_name": "weapon",
+      "attacker_id": "monster-0004",
+      "back_stab": false,
+      "code": "combat.attack.missed",
+      "defender_ac": 5,
+      "defender_id": "character-0001",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": -1,
+      "natural": null,
+      "required": 14,
+      "roll": 9,
+      "total": 8,
+      "visibility": "player"
+    },
+    {
+      "code": "battle.round.started",
+      "event_type": "battle_round",
+      "round": 3,
+      "visibility": "player"
+    },
+    {
+      "code": "combat.initiative.rolled",
+      "entries": [
+        {
+          "key": "party",
+          "modifier": 0,
+          "rolls": [
+            3,
+            5
+          ],
+          "total": 5
+        },
+        {
+          "key": "monsters",
+          "modifier": 0,
+          "rolls": [
+            3,
+            2
+          ],
+          "total": 2
+        }
+      ],
+      "event_type": "initiative_rolled",
+      "fixed": [],
+      "mode": "side",
+      "order": [
+        "character-0001",
+        "character-0002",
+        "character-0003",
+        "character-0004",
+        "character-0005",
+        "character-0006",
+        "group-0001"
+      ],
+      "visibility": "player"
+    },
+    {
+      "attack_name": "Dagger",
+      "attacker_id": "character-0003",
+      "back_stab": false,
+      "code": "combat.attack.missed",
+      "defender_ac": 6,
+      "defender_id": "monster-0003",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": true,
+      "modifier": 0,
+      "natural": null,
+      "required": 13,
+      "roll": 9,
+      "total": 9,
+      "visibility": "player"
+    },
+    {
+      "attack_name": "Sword",
+      "attacker_id": "character-0001",
+      "back_stab": false,
+      "code": "combat.attack.hit",
+      "defender_ac": 6,
+      "defender_id": "monster-0003",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": 0,
+      "natural": null,
+      "required": 13,
+      "roll": 17,
+      "total": 17,
+      "visibility": "player"
+    },
+    {
+      "amount": 5,
+      "attacker_id": "character-0001",
+      "code": "combat.damage.dealt",
+      "event_type": "damage_dealt",
+      "keys": [],
+      "non_regenerable": false,
+      "rolls": [
+        5
+      ],
+      "target_id": "monster-0003",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 1,
+      "event_type": "hit_points_reported",
+      "max_hp": 6,
+      "target_id": "monster-0003",
+      "visibility": "referee"
+    },
+    {
+      "attack_name": "Mace",
+      "attacker_id": "character-0002",
+      "back_stab": false,
+      "code": "combat.attack.hit",
+      "defender_ac": 6,
+      "defender_id": "monster-0003",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": 0,
+      "natural": null,
+      "required": 13,
+      "roll": 17,
+      "total": 17,
+      "visibility": "player"
+    },
+    {
+      "amount": 5,
+      "attacker_id": "character-0002",
+      "code": "combat.damage.dealt",
+      "event_type": "damage_dealt",
+      "keys": [],
+      "non_regenerable": false,
+      "rolls": [
+        5
+      ],
+      "target_id": "monster-0003",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 0,
+      "event_type": "hit_points_reported",
+      "max_hp": 6,
+      "target_id": "monster-0003",
+      "visibility": "referee"
+    },
+    {
+      "code": "effects.condition.gained",
+      "condition": "dead",
+      "effect_id": null,
+      "event_type": "condition_gained",
+      "player_effect_id": null,
+      "target_dead": true,
+      "target_id": "monster-0003",
+      "target_petrified": false,
+      "visibility": "player"
+    },
+    {
+      "code": "combat.death.died",
+      "event_type": "death",
+      "poison": false,
+      "target_id": "monster-0003",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 0,
+      "event_type": "hit_points_reported",
+      "max_hp": 6,
+      "target_id": "monster-0003",
+      "visibility": "referee"
+    },
+    {
+      "code": "combat.morale.held",
+      "event_type": "morale_checked",
+      "held": true,
+      "modifier": 0,
+      "roll": 5,
+      "score": 7,
+      "subject": "group-0001",
+      "visibility": "referee"
+    },
+    {
+      "attack_name": "weapon",
+      "attacker_id": "monster-0004",
+      "back_stab": false,
+      "code": "combat.attack.missed",
+      "defender_ac": 5,
+      "defender_id": "character-0002",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": -1,
+      "natural": null,
+      "required": 14,
+      "roll": 2,
+      "total": 1,
+      "visibility": "player"
+    },
+    {
+      "attack_name": "weapon",
+      "attacker_id": "monster-0005",
+      "back_stab": false,
+      "code": "combat.attack.missed",
+      "defender_ac": 5,
+      "defender_id": "character-0002",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": -1,
+      "natural": null,
+      "required": 14,
+      "roll": 10,
+      "total": 9,
+      "visibility": "player"
+    },
+    {
+      "code": "battle.round.started",
+      "event_type": "battle_round",
+      "round": 4,
+      "visibility": "player"
+    },
+    {
+      "code": "combat.initiative.rolled",
+      "entries": [
+        {
+          "key": "party",
+          "modifier": 0,
+          "rolls": [
+            5
+          ],
+          "total": 5
+        },
+        {
+          "key": "monsters",
+          "modifier": 0,
+          "rolls": [
+            2
+          ],
+          "total": 2
+        }
+      ],
+      "event_type": "initiative_rolled",
+      "fixed": [],
+      "mode": "side",
+      "order": [
+        "character-0001",
+        "character-0002",
+        "character-0003",
+        "character-0004",
+        "character-0005",
+        "character-0006",
+        "group-0001"
+      ],
+      "visibility": "player"
+    },
+    {
+      "attack_name": "Dagger",
+      "attacker_id": "character-0003",
+      "back_stab": false,
+      "code": "combat.attack.missed",
+      "defender_ac": 6,
+      "defender_id": "monster-0004",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": true,
+      "modifier": 0,
+      "natural": null,
+      "required": 13,
+      "roll": 2,
+      "total": 2,
+      "visibility": "player"
+    },
+    {
+      "attack_name": "Sword",
+      "attacker_id": "character-0001",
+      "back_stab": false,
+      "code": "combat.attack.missed",
+      "defender_ac": 6,
+      "defender_id": "monster-0004",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": 0,
+      "natural": null,
+      "required": 13,
+      "roll": 1,
+      "total": 1,
+      "visibility": "player"
+    },
+    {
+      "attack_name": "Mace",
+      "attacker_id": "character-0002",
+      "back_stab": false,
+      "code": "combat.attack.missed",
+      "defender_ac": 6,
+      "defender_id": "monster-0004",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": 0,
+      "natural": null,
+      "required": 13,
+      "roll": 7,
+      "total": 7,
+      "visibility": "player"
+    },
+    {
+      "attack_name": "weapon",
+      "attacker_id": "monster-0004",
+      "back_stab": false,
+      "code": "combat.attack.missed",
+      "defender_ac": 5,
+      "defender_id": "character-0001",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": -1,
+      "natural": null,
+      "required": 14,
+      "roll": 3,
+      "total": 2,
+      "visibility": "player"
+    },
+    {
+      "attack_name": "weapon",
+      "attacker_id": "monster-0005",
+      "back_stab": false,
+      "code": "combat.attack.hit",
+      "defender_ac": 5,
+      "defender_id": "character-0001",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": -1,
+      "natural": null,
+      "required": 14,
+      "roll": 15,
+      "total": 14,
+      "visibility": "player"
+    },
+    {
+      "amount": 3,
+      "attacker_id": "monster-0005",
+      "code": "combat.damage.dealt",
+      "event_type": "damage_dealt",
+      "keys": [],
+      "non_regenerable": false,
+      "rolls": [
+        3
+      ],
+      "target_id": "character-0001",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 0,
+      "event_type": "hit_points_reported",
+      "max_hp": 9,
+      "target_id": "character-0001",
+      "visibility": "player"
+    },
+    {
+      "code": "effects.condition.gained",
+      "condition": "dead",
+      "effect_id": null,
+      "event_type": "condition_gained",
+      "player_effect_id": null,
+      "target_dead": true,
+      "target_id": "character-0001",
+      "target_petrified": false,
+      "visibility": "player"
+    },
+    {
+      "code": "combat.death.died",
+      "event_type": "death",
+      "poison": false,
+      "target_id": "character-0001",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 0,
+      "event_type": "hit_points_reported",
+      "max_hp": 9,
+      "target_id": "character-0001",
+      "visibility": "player"
+    },
+    {
+      "code": "battle.ranks.changed",
+      "event_type": "party_ranks_changed",
+      "front_rank": [
+        "character-0002",
+        "character-0004"
+      ],
+      "group_front_ranks": {
+        "group-0001": [
+          "character-0002",
+          "character-0004"
+        ]
+      },
+      "ranks": [
+        [
+          "character-0002",
+          "character-0004"
+        ],
+        [
+          "character-0005"
+        ],
+        [
+          "character-0003",
+          "character-0006"
+        ]
+      ],
+      "visibility": "player"
+    },
+    {
+      "cause": "employer_fell",
+      "code": "retainer.loyalty.passed",
+      "event_type": "loyalty_checked",
+      "loyalty": 9,
+      "modifier": 0,
+      "passed": true,
+      "retainer_id": "character-0005",
+      "roll": 7,
+      "visibility": "referee"
+    },
+    {
+      "code": "battle.round.started",
+      "event_type": "battle_round",
+      "round": 5,
+      "visibility": "player"
+    },
+    {
+      "code": "combat.initiative.rolled",
+      "entries": [
+        {
+          "key": "party",
+          "modifier": 0,
+          "rolls": [
+            4
+          ],
+          "total": 4
+        },
+        {
+          "key": "monsters",
+          "modifier": 0,
+          "rolls": [
+            2
+          ],
+          "total": 2
+        }
+      ],
+      "event_type": "initiative_rolled",
+      "fixed": [],
+      "mode": "side",
+      "order": [
+        "character-0002",
+        "character-0003",
+        "character-0004",
+        "character-0005",
+        "character-0006",
+        "group-0001"
+      ],
+      "visibility": "player"
+    },
+    {
+      "attack_name": "Dagger",
+      "attacker_id": "character-0003",
+      "back_stab": false,
+      "code": "combat.attack.missed",
+      "defender_ac": 6,
+      "defender_id": "monster-0004",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": true,
+      "modifier": 0,
+      "natural": null,
+      "required": 13,
+      "roll": 5,
+      "total": 5,
+      "visibility": "player"
+    },
+    {
+      "attack_name": "Mace",
+      "attacker_id": "character-0002",
+      "back_stab": false,
+      "code": "combat.attack.missed",
+      "defender_ac": 6,
+      "defender_id": "monster-0004",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": 0,
+      "natural": null,
+      "required": 13,
+      "roll": 8,
+      "total": 8,
+      "visibility": "player"
+    },
+    {
+      "attack_name": "Short sword",
+      "attacker_id": "character-0004",
+      "back_stab": false,
+      "code": "combat.attack.hit",
+      "defender_ac": 6,
+      "defender_id": "monster-0004",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": 0,
+      "natural": null,
+      "required": 13,
+      "roll": 13,
+      "total": 13,
+      "visibility": "player"
+    },
+    {
+      "amount": 6,
+      "attacker_id": "character-0004",
+      "code": "combat.damage.dealt",
+      "event_type": "damage_dealt",
+      "keys": [],
+      "non_regenerable": false,
+      "rolls": [
+        6
+      ],
+      "target_id": "monster-0004",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 0,
+      "event_type": "hit_points_reported",
+      "max_hp": 3,
+      "target_id": "monster-0004",
+      "visibility": "referee"
+    },
+    {
+      "code": "effects.condition.gained",
+      "condition": "dead",
+      "effect_id": null,
+      "event_type": "condition_gained",
+      "player_effect_id": null,
+      "target_dead": true,
+      "target_id": "monster-0004",
+      "target_petrified": false,
+      "visibility": "player"
+    },
+    {
+      "code": "combat.death.died",
+      "event_type": "death",
+      "poison": false,
+      "target_id": "monster-0004",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 0,
+      "event_type": "hit_points_reported",
+      "max_hp": 3,
+      "target_id": "monster-0004",
+      "visibility": "referee"
+    },
+    {
+      "attack_name": "weapon",
+      "attacker_id": "monster-0005",
+      "back_stab": false,
+      "code": "combat.attack.missed",
+      "defender_ac": 7,
+      "defender_id": "character-0004",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": -1,
+      "natural": null,
+      "required": 12,
+      "roll": 4,
+      "total": 3,
+      "visibility": "player"
+    },
+    {
+      "code": "battle.round.started",
+      "event_type": "battle_round",
+      "round": 6,
+      "visibility": "player"
+    },
+    {
+      "code": "combat.initiative.rolled",
+      "entries": [
+        {
+          "key": "party",
+          "modifier": 0,
+          "rolls": [
+            6
+          ],
+          "total": 6
+        },
+        {
+          "key": "monsters",
+          "modifier": 0,
+          "rolls": [
+            2
+          ],
+          "total": 2
+        }
+      ],
+      "event_type": "initiative_rolled",
+      "fixed": [],
+      "mode": "side",
+      "order": [
+        "character-0002",
+        "character-0003",
+        "character-0004",
+        "character-0005",
+        "character-0006",
+        "group-0001"
+      ],
+      "visibility": "player"
+    },
+    {
+      "attack_name": "Dagger",
+      "attacker_id": "character-0003",
+      "back_stab": false,
+      "code": "combat.attack.missed",
+      "defender_ac": 6,
+      "defender_id": "monster-0005",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": true,
+      "modifier": 0,
+      "natural": null,
+      "required": 13,
+      "roll": 11,
+      "total": 11,
+      "visibility": "player"
+    },
+    {
+      "attack_name": "Mace",
+      "attacker_id": "character-0002",
+      "back_stab": false,
+      "code": "combat.attack.hit",
+      "defender_ac": 6,
+      "defender_id": "monster-0005",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": 0,
+      "natural": null,
+      "required": 13,
+      "roll": 18,
+      "total": 18,
+      "visibility": "player"
+    },
+    {
+      "amount": 2,
+      "attacker_id": "character-0002",
+      "code": "combat.damage.dealt",
+      "event_type": "damage_dealt",
+      "keys": [],
+      "non_regenerable": false,
+      "rolls": [
+        2
+      ],
+      "target_id": "monster-0005",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 3,
+      "event_type": "hit_points_reported",
+      "max_hp": 5,
+      "target_id": "monster-0005",
+      "visibility": "referee"
+    },
+    {
+      "attack_name": "Short sword",
+      "attacker_id": "character-0004",
+      "back_stab": false,
+      "code": "combat.attack.hit",
+      "defender_ac": 6,
+      "defender_id": "monster-0005",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": 0,
+      "natural": null,
+      "required": 13,
+      "roll": 20,
+      "total": 20,
+      "visibility": "player"
+    },
+    {
+      "amount": 1,
+      "attacker_id": "character-0004",
+      "code": "combat.damage.dealt",
+      "event_type": "damage_dealt",
+      "keys": [],
+      "non_regenerable": false,
+      "rolls": [
+        1
+      ],
+      "target_id": "monster-0005",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 2,
+      "event_type": "hit_points_reported",
+      "max_hp": 5,
+      "target_id": "monster-0005",
+      "visibility": "referee"
+    },
+    {
+      "attack_name": "weapon",
+      "attacker_id": "monster-0005",
+      "back_stab": false,
+      "code": "combat.attack.hit",
+      "defender_ac": 7,
+      "defender_id": "character-0004",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": -1,
+      "natural": null,
+      "required": 12,
+      "roll": 19,
+      "total": 18,
+      "visibility": "player"
+    },
+    {
+      "amount": 4,
+      "attacker_id": "monster-0005",
+      "code": "combat.damage.dealt",
+      "event_type": "damage_dealt",
+      "keys": [],
+      "non_regenerable": false,
+      "rolls": [
+        4
+      ],
+      "target_id": "character-0004",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 1,
+      "event_type": "hit_points_reported",
+      "max_hp": 5,
+      "target_id": "character-0004",
+      "visibility": "player"
+    },
+    {
+      "code": "battle.round.started",
+      "event_type": "battle_round",
+      "round": 7,
+      "visibility": "player"
+    },
+    {
+      "code": "combat.initiative.rolled",
+      "entries": [
+        {
+          "key": "party",
+          "modifier": 0,
+          "rolls": [
+            3,
+            2
+          ],
+          "total": 2
+        },
+        {
+          "key": "monsters",
+          "modifier": 0,
+          "rolls": [
+            3,
+            5
+          ],
+          "total": 5
+        }
+      ],
+      "event_type": "initiative_rolled",
+      "fixed": [],
+      "mode": "side",
+      "order": [
+        "group-0001",
+        "character-0002",
+        "character-0003",
+        "character-0004",
+        "character-0005",
+        "character-0006"
+      ],
+      "visibility": "player"
+    },
+    {
+      "attack_name": "weapon",
+      "attacker_id": "monster-0005",
+      "back_stab": false,
+      "code": "combat.attack.hit",
+      "defender_ac": 7,
+      "defender_id": "character-0004",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": -1,
+      "natural": null,
+      "required": 12,
+      "roll": 18,
+      "total": 17,
+      "visibility": "player"
+    },
+    {
+      "amount": 1,
+      "attacker_id": "monster-0005",
+      "code": "combat.damage.dealt",
+      "event_type": "damage_dealt",
+      "keys": [],
+      "non_regenerable": false,
+      "rolls": [
+        1
+      ],
+      "target_id": "character-0004",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 0,
+      "event_type": "hit_points_reported",
+      "max_hp": 5,
+      "target_id": "character-0004",
+      "visibility": "player"
+    },
+    {
+      "code": "effects.condition.gained",
+      "condition": "dead",
+      "effect_id": null,
+      "event_type": "condition_gained",
+      "player_effect_id": null,
+      "target_dead": true,
+      "target_id": "character-0004",
+      "target_petrified": false,
+      "visibility": "player"
+    },
+    {
+      "code": "combat.death.died",
+      "event_type": "death",
+      "poison": false,
+      "target_id": "character-0004",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 0,
+      "event_type": "hit_points_reported",
+      "max_hp": 5,
+      "target_id": "character-0004",
+      "visibility": "player"
+    },
+    {
+      "code": "battle.ranks.changed",
+      "event_type": "party_ranks_changed",
+      "front_rank": [
+        "character-0002",
+        "character-0005"
+      ],
+      "group_front_ranks": {
+        "group-0001": [
+          "character-0002",
+          "character-0005"
+        ]
+      },
+      "ranks": [
+        [
+          "character-0002",
+          "character-0005"
+        ],
+        [
+          "character-0003",
+          "character-0006"
+        ]
+      ],
+      "visibility": "player"
+    },
+    {
+      "attack_name": "Dagger",
+      "attacker_id": "character-0003",
+      "back_stab": false,
+      "code": "combat.attack.hit",
+      "defender_ac": 6,
+      "defender_id": "monster-0005",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": true,
+      "modifier": 0,
+      "natural": null,
+      "required": 13,
+      "roll": 13,
+      "total": 13,
+      "visibility": "player"
+    },
+    {
+      "amount": 1,
+      "attacker_id": "character-0003",
+      "code": "combat.damage.dealt",
+      "event_type": "damage_dealt",
+      "keys": [],
+      "non_regenerable": false,
+      "rolls": [
+        1
+      ],
+      "target_id": "monster-0005",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 1,
+      "event_type": "hit_points_reported",
+      "max_hp": 5,
+      "target_id": "monster-0005",
+      "visibility": "referee"
+    },
+    {
+      "attack_name": "Mace",
+      "attacker_id": "character-0002",
+      "back_stab": false,
+      "code": "combat.attack.missed",
+      "defender_ac": 6,
+      "defender_id": "monster-0005",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": 0,
+      "natural": null,
+      "required": 13,
+      "roll": 7,
+      "total": 7,
+      "visibility": "player"
+    },
+    {
+      "code": "battle.round.started",
+      "event_type": "battle_round",
+      "round": 8,
+      "visibility": "player"
+    },
+    {
+      "code": "combat.initiative.rolled",
+      "entries": [
+        {
+          "key": "party",
+          "modifier": 0,
+          "rolls": [
+            4
+          ],
+          "total": 4
+        },
+        {
+          "key": "monsters",
+          "modifier": 0,
+          "rolls": [
+            5
+          ],
+          "total": 5
+        }
+      ],
+      "event_type": "initiative_rolled",
+      "fixed": [],
+      "mode": "side",
+      "order": [
+        "group-0001",
+        "character-0002",
+        "character-0003",
+        "character-0005",
+        "character-0006"
+      ],
+      "visibility": "player"
+    },
+    {
+      "attack_name": "weapon",
+      "attacker_id": "monster-0005",
+      "back_stab": false,
+      "code": "combat.attack.missed",
+      "defender_ac": 1,
+      "defender_id": "character-0005",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": false,
+      "modifier": -1,
+      "natural": null,
+      "required": 18,
+      "roll": 18,
+      "total": 17,
+      "visibility": "player"
+    },
+    {
+      "attack_name": "Dagger",
+      "attacker_id": "character-0003",
+      "back_stab": false,
+      "code": "combat.attack.hit",
+      "defender_ac": 6,
+      "defender_id": "monster-0005",
+      "defender_retreating": false,
+      "event_type": "attack_rolled",
+      "missile": true,
+      "modifier": 0,
+      "natural": null,
+      "required": 13,
+      "roll": 20,
+      "total": 20,
+      "visibility": "player"
+    },
+    {
+      "amount": 2,
+      "attacker_id": "character-0003",
+      "code": "combat.damage.dealt",
+      "event_type": "damage_dealt",
+      "keys": [],
+      "non_regenerable": false,
+      "rolls": [
+        2
+      ],
+      "target_id": "monster-0005",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 0,
+      "event_type": "hit_points_reported",
+      "max_hp": 5,
+      "target_id": "monster-0005",
+      "visibility": "referee"
+    },
+    {
+      "code": "effects.condition.gained",
+      "condition": "dead",
+      "effect_id": null,
+      "event_type": "condition_gained",
+      "player_effect_id": null,
+      "target_dead": true,
+      "target_id": "monster-0005",
+      "target_petrified": false,
+      "visibility": "player"
+    },
+    {
+      "code": "combat.death.died",
+      "event_type": "death",
+      "poison": false,
+      "target_id": "monster-0005",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 0,
+      "event_type": "hit_points_reported",
+      "max_hp": 5,
+      "target_id": "monster-0005",
+      "visibility": "referee"
+    },
+    {
+      "actor_id": "character-0002",
+      "code": "battle.melee.fizzled",
+      "event_type": "declaration_fizzled",
+      "group_count": 0,
+      "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
+      "item_id": null,
+      "item_names": {},
+      "item_names_plural": {},
+      "reason": "battle.declaration.no_target",
+      "target_id": null,
+      "valuable_names": {},
+      "valuable_phrases": {},
+      "visibility": "player"
+    },
+    {
+      "actor_id": "character-0005",
+      "code": "battle.melee.fizzled",
+      "event_type": "declaration_fizzled",
+      "group_count": 0,
+      "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
+      "item_id": null,
+      "item_names": {},
+      "item_names_plural": {},
+      "reason": "battle.declaration.no_target",
+      "target_id": null,
+      "valuable_names": {},
+      "valuable_phrases": {},
+      "visibility": "player"
+    },
+    {
+      "code": "battle.ended.victory",
+      "event_type": "battle_ended",
+      "visibility": "player"
+    },
+    {
+      "code": "battle.monster.defeated",
+      "event_type": "monster_defeated",
+      "family_id": "goblin",
+      "group_count": 0,
+      "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
+      "monster_id": "monster-0001",
+      "outcome": "slain",
+      "template_id": "goblin",
+      "visibility": "player",
+      "xp": 5
+    },
+    {
+      "code": "battle.monster.defeated",
+      "event_type": "monster_defeated",
+      "family_id": "goblin",
+      "group_count": 0,
+      "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
+      "monster_id": "monster-0002",
+      "outcome": "slain",
+      "template_id": "goblin",
+      "visibility": "player",
+      "xp": 5
+    },
+    {
+      "code": "battle.monster.defeated",
+      "event_type": "monster_defeated",
+      "family_id": "goblin",
+      "group_count": 0,
+      "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
+      "monster_id": "monster-0003",
+      "outcome": "slain",
+      "template_id": "goblin",
+      "visibility": "player",
+      "xp": 5
+    },
+    {
+      "code": "battle.monster.defeated",
+      "event_type": "monster_defeated",
+      "family_id": "goblin",
+      "group_count": 0,
+      "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
+      "monster_id": "monster-0004",
+      "outcome": "slain",
+      "template_id": "goblin",
+      "visibility": "player",
+      "xp": 5
+    },
+    {
+      "code": "battle.monster.defeated",
+      "event_type": "monster_defeated",
+      "family_id": "goblin",
+      "group_count": 0,
+      "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
+      "monster_id": "monster-0005",
+      "outcome": "slain",
+      "template_id": "goblin",
+      "visibility": "player",
+      "xp": 5
+    },
+    {
+      "area_ref": null,
+      "code": "encounter.ended",
+      "event_type": "encounter_ended",
+      "monster_ids": [
+        "monster-0001",
+        "monster-0002",
+        "monster-0003",
+        "monster-0004",
+        "monster-0005"
+      ],
+      "outcome": "victory",
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0001",
+      "code": "exploration.item.acquired",
+      "coins": {
+        "cp": 0,
+        "ep": 0,
+        "gp": 150,
+        "pp": 0,
+        "sp": 40
+      },
+      "coins_gp_value": 154,
+      "event_type": "item_acquired",
+      "item_ids": [],
+      "item_names": {},
+      "item_names_plural": {},
+      "item_quantities": {},
+      "origin": "grant",
+      "valuable_authored_ids": {},
+      "valuable_names": {},
+      "valuable_phrases": {},
+      "visibility": "player"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "code": "session.time.dusk",
+      "event_type": "dawn_dusk",
+      "moment": "dusk",
+      "rounds_total": 12240,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "code": "session.time.dawn",
+      "event_type": "dawn_dusk",
+      "moment": "dawn",
+      "rounds_total": 16560,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "character_id": "character-0002",
+      "code": "exploration.provisions.consumed",
+      "event_type": "provisions",
+      "from_id": null,
+      "kind": "food",
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0002",
+      "code": "exploration.provisions.consumed",
+      "event_type": "provisions",
+      "from_id": null,
+      "kind": "water",
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0003",
+      "code": "exploration.provisions.consumed",
+      "event_type": "provisions",
+      "from_id": null,
+      "kind": "food",
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0003",
+      "code": "exploration.provisions.consumed",
+      "event_type": "provisions",
+      "from_id": null,
+      "kind": "water",
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0005",
+      "code": "exploration.provisions.consumed",
+      "event_type": "provisions",
+      "from_id": null,
+      "kind": "food",
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0005",
+      "code": "exploration.provisions.consumed",
+      "event_type": "provisions",
+      "from_id": null,
+      "kind": "water",
+      "visibility": "player"
+    },
+    {
+      "character_id": "character-0006",
+      "code": "exploration.provisions.consumed",
+      "event_type": "provisions",
+      "from_id": "character-0005",
+      "kind": "food",
+      "visibility": "referee"
+    },
+    {
+      "character_id": "character-0006",
+      "code": "exploration.provisions.consumed",
+      "event_type": "provisions",
+      "from_id": null,
+      "kind": "water",
+      "visibility": "referee"
+    },
+    {
+      "character_id": "character-0005",
+      "code": "session.retainer.wage_paid",
+      "employer_id": "character-0001",
+      "event_type": "wage_paid",
+      "owed_cp": 0,
+      "paid_cp": 100,
+      "payers": [
+        "character-0001"
+      ],
+      "payments_cp": [
+        100
+      ],
+      "visibility": "player",
+      "wage_cp": 100
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "absent_row": null,
+      "chance": 0,
+      "code": "exploration.wandering.checked",
+      "encounter": false,
+      "event_type": "wandering_check",
+      "roll": null,
+      "visibility": "referee"
+    },
+    {
+      "amount": 0,
+      "code": "combat.healing.applied",
+      "event_type": "healing_applied",
+      "source": "natural",
+      "target_id": "character-0002",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 8,
+      "event_type": "hit_points_reported",
+      "max_hp": 8,
+      "target_id": "character-0002",
+      "visibility": "player"
+    },
+    {
+      "amount": 0,
+      "code": "combat.healing.applied",
+      "event_type": "healing_applied",
+      "source": "natural",
+      "target_id": "character-0003",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 4,
+      "event_type": "hit_points_reported",
+      "max_hp": 4,
+      "target_id": "character-0003",
+      "visibility": "player"
+    },
+    {
+      "amount": 0,
+      "code": "combat.healing.applied",
+      "event_type": "healing_applied",
+      "source": "natural",
+      "target_id": "character-0005",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 8,
+      "event_type": "hit_points_reported",
+      "max_hp": 8,
+      "target_id": "character-0005",
+      "visibility": "player"
+    },
+    {
+      "amount": 0,
+      "code": "combat.healing.applied",
+      "event_type": "healing_applied",
+      "source": "natural",
+      "target_id": "character-0006",
+      "visibility": "player"
+    },
+    {
+      "code": "combat.state.hit_points",
+      "current_hp": 17,
+      "event_type": "hit_points_reported",
+      "max_hp": 17,
+      "target_id": "character-0006",
+      "visibility": "referee"
+    },
+    {
+      "code": "exploration.rest.rested",
+      "event_type": "rested",
+      "kind": "day",
+      "visibility": "player"
+    },
+    {
+      "code": "exploration.party.moved",
+      "event_type": "party_moved",
+      "facing": "west",
+      "narrative": null,
+      "visibility": "player",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "character_id": "character-0006",
+      "code": "session.member.removed",
+      "event_type": "member_removed",
+      "given_to": "character-0002",
+      "name": "Corwin",
+      "reason": "left",
+      "removed_with": null,
+      "visibility": "player"
+    },
+    {
+      "area_name": "",
+      "code": "exploration.location.entered",
+      "display_name": "Startingdale",
+      "dungeon_id": null,
+      "event_type": "location_entered",
+      "level_number": null,
+      "location_id": "town",
+      "location_kind": "town",
+      "narrative": null,
+      "transition_ref": null,
+      "via": null,
+      "visibility": "player"
+    },
+    {
+      "code": "session.xp.adventure_award",
+      "event_type": "adventure_xp_award",
+      "monster_xp": 25,
+      "share": 59,
+      "survivors": [
+        "character-0002",
+        "character-0003",
+        "character-0005"
+      ],
+      "treasure_xp": 154,
+      "visibility": "player"
+    },
+    {
+      "award": 59,
+      "character_id": "character-0002",
+      "clamped": false,
+      "code": "session.xp.awarded",
+      "event_type": "xp_awarded",
+      "gained": 59,
+      "level_after": 2,
+      "modified_award": 59,
+      "visibility": "player"
+    },
+    {
+      "award": 59,
+      "character_id": "character-0003",
+      "clamped": false,
+      "code": "session.xp.awarded",
+      "event_type": "xp_awarded",
+      "gained": 59,
+      "level_after": 2,
+      "modified_award": 59,
+      "visibility": "player"
+    },
+    {
+      "award": 59,
+      "character_id": "character-0005",
+      "clamped": false,
+      "code": "session.xp.awarded",
+      "event_type": "xp_awarded",
+      "gained": 29,
+      "level_after": 1,
+      "modified_award": 29,
+      "visibility": "player",
+      "xp_share_pct": 50
+    },
+    {
+      "character_id": "character-0005",
+      "code": "town.retainers.share_due",
+      "employer_id": "character-0001",
+      "event_type": "treasure_share_due",
+      "gain_cp": 15400,
+      "owed_cp": 3080,
+      "share_cp": 3080,
+      "total_shares": 250,
+      "treasure_share_pct": 50,
+      "visibility": "player"
+    },
+    {
+      "bonus_cp": 2000,
+      "character_id": "character-0005",
+      "code": "town.retainers.paid",
+      "employer_id": "character-0001",
+      "event_type": "retainer_paid",
+      "owed_cp": 0,
+      "paid_cp": 3080,
+      "payers": [
+        "character-0001"
+      ],
+      "payments_cp": [
+        5080
+      ],
+      "visibility": "player"
+    },
+    {
+      "cause": "after_adventure",
+      "code": "retainer.loyalty.passed",
+      "event_type": "loyalty_checked",
+      "loyalty": 9,
+      "modifier": 0,
+      "passed": true,
+      "retainer_id": "character-0005",
+      "roll": 4,
+      "visibility": "referee"
+    },
+    {
+      "character_ids": [
+        "character-0005"
+      ],
+      "code": "town.retainers.settled",
+      "event_type": "retainers_settled",
+      "visibility": "player"
+    },
+    {
+      "area_name": "",
+      "code": "exploration.location.entered",
+      "display_name": "Crypt",
+      "dungeon_id": null,
+      "event_type": "location_entered",
+      "level_number": 1,
+      "location_id": "crypt",
+      "location_kind": "dungeon",
+      "narrative": null,
+      "transition_ref": null,
+      "via": "entrance",
+      "visibility": "player"
+    }
+  ],
+  "final_clock_rounds": 17520,
+  "final_hiring": {
+    "applicants": [
+      {
+        "candidate_id": "old-tam",
+        "character": {
+          "alignment": "chaotic",
+          "carrying_treasure": false,
+          "class_id": "cleric",
+          "conditions": [],
+          "current_hp": 16,
+          "custom_class": null,
+          "extra_languages": [],
+          "id": null,
+          "inventory": {
+            "items": [
+              {
+                "instance_type": "item",
+                "quantity": 7,
+                "template": {
+                  "capacity_coins": null,
+                  "combat": null,
+                  "cost_gp": 5,
+                  "display_name": "standard ration",
+                  "display_name_plural": "standard rations",
+                  "id": "rations_standard",
+                  "item_type": "gear",
+                  "lot_size": 7,
+                  "name": "Rations (standard, 7 days)",
+                  "overrides_applied": [
+                    "display_name",
+                    "display_name_plural"
+                  ],
+                  "params": {
+                    "ration": true
+                  }
+                }
+              },
+              {
+                "instance_type": "item",
+                "quantity": 1,
+                "template": {
+                  "capacity_coins": null,
+                  "combat": null,
+                  "cost_gp": 1,
+                  "display_name": "waterskin",
+                  "display_name_plural": "waterskins",
+                  "id": "waterskin",
+                  "item_type": "gear",
+                  "lot_size": 1,
+                  "name": "Waterskin",
+                  "overrides_applied": [],
+                  "params": {
+                    "water_container": true
+                  }
+                }
+              },
+              {
+                "instance_type": "item",
+                "quantity": 6,
+                "template": {
+                  "capacity_coins": null,
+                  "combat": {
+                    "damage": "1d4",
+                    "missile_ranges": null,
+                    "qualities": [
+                      "melee"
+                    ]
+                  },
+                  "cost_gp": 1,
+                  "display_name": "torch",
+                  "display_name_plural": "torches",
+                  "id": "torch",
+                  "item_type": "gear",
+                  "lot_size": 6,
+                  "name": "Torches (6)",
+                  "overrides_applied": [
+                    "display_name",
+                    "display_name_plural"
+                  ],
+                  "params": {
+                    "brightness": "flame",
+                    "burn_turns": 6,
+                    "light_radius_feet": 30
+                  }
+                }
+              }
+            ],
+            "purse": {
+              "cp": 0,
+              "ep": 0,
+              "gp": 0,
+              "pp": 0,
+              "sp": 0
+            },
+            "rings": [],
+            "shield": {
+              "instance_type": "item",
+              "quantity": 1,
+              "template": {
+                "ac": null,
+                "ac_ascending": null,
+                "ac_bonus": 1,
+                "category": null,
+                "cost_gp": 10,
+                "display_name": "shield",
+                "display_name_plural": "shields",
+                "id": "shield",
+                "item_type": "armour",
+                "name": "Shield",
+                "overrides_applied": [],
+                "weight_coins": 100
+              }
+            },
+            "valuables": [],
+            "wielded": [
+              {
+                "instance_type": "item",
+                "quantity": 1,
+                "template": {
+                  "cost_gp": 5,
+                  "damage": "1d6",
+                  "display_name": "mace",
+                  "display_name_plural": "maces",
+                  "id": "mace",
+                  "item_type": "weapon",
+                  "material": "standard",
+                  "missile_ranges": null,
+                  "name": "Mace",
+                  "overrides_applied": [],
+                  "qualities": [
+                    "blunt",
+                    "melee"
+                  ],
+                  "weight_coins": 30
+                }
+              }
+            ],
+            "worn_armour": {
+              "instance_type": "item",
+              "quantity": 1,
+              "template": {
+                "ac": 5,
+                "ac_ascending": 14,
+                "ac_bonus": null,
+                "category": "heavy",
+                "cost_gp": 40,
+                "display_name": "suit of chainmail",
+                "display_name_plural": "suits of chainmail",
+                "id": "chainmail",
+                "item_type": "armour",
+                "name": "Chainmail",
+                "overrides_applied": [],
+                "weight_coins": 400
+              }
+            }
+          },
+          "level": 3,
+          "max_hp": 16,
+          "memorized_spells": [
+            {
+              "reversed": false,
+              "spell_id": "cure_light_wounds"
+            },
+            {
+              "reversed": false,
+              "spell_id": "light_c"
+            }
+          ],
+          "name": "Old Tam",
+          "nonregen_damage": 0,
+          "race": "human",
+          "scores": {
+            "cha": 10,
+            "con": 13,
+            "dex": 12,
+            "int": 13,
+            "str": 16,
+            "wis": 12
+          },
+          "spell_book": [],
+          "stat_modifiers": [],
+          "xp": 3000
+        },
+        "id": "applicant-0002",
+        "refused": [],
+        "treasure_share_pct": 50,
+        "wage_cp_per_day": 300
+      },
+      {
+        "candidate_id": null,
+        "character": {
+          "alignment": "lawful",
+          "carrying_treasure": false,
+          "class_id": "cleric",
+          "conditions": [],
+          "current_hp": 7,
+          "custom_class": null,
+          "extra_languages": [],
+          "id": null,
+          "inventory": {
+            "items": [
+              {
+                "instance_type": "item",
+                "quantity": 7,
+                "template": {
+                  "capacity_coins": null,
+                  "combat": null,
+                  "cost_gp": 5,
+                  "display_name": "standard ration",
+                  "display_name_plural": "standard rations",
+                  "id": "rations_standard",
+                  "item_type": "gear",
+                  "lot_size": 7,
+                  "name": "Rations (standard, 7 days)",
+                  "overrides_applied": [
+                    "display_name",
+                    "display_name_plural"
+                  ],
+                  "params": {
+                    "ration": true
+                  }
+                }
+              },
+              {
+                "instance_type": "item",
+                "quantity": 1,
+                "template": {
+                  "capacity_coins": null,
+                  "combat": null,
+                  "cost_gp": 1,
+                  "display_name": "waterskin",
+                  "display_name_plural": "waterskins",
+                  "id": "waterskin",
+                  "item_type": "gear",
+                  "lot_size": 1,
+                  "name": "Waterskin",
+                  "overrides_applied": [],
+                  "params": {
+                    "water_container": true
+                  }
+                }
+              },
+              {
+                "instance_type": "item",
+                "quantity": 6,
+                "template": {
+                  "capacity_coins": null,
+                  "combat": {
+                    "damage": "1d4",
+                    "missile_ranges": null,
+                    "qualities": [
+                      "melee"
+                    ]
+                  },
+                  "cost_gp": 1,
+                  "display_name": "torch",
+                  "display_name_plural": "torches",
+                  "id": "torch",
+                  "item_type": "gear",
+                  "lot_size": 6,
+                  "name": "Torches (6)",
+                  "overrides_applied": [
+                    "display_name",
+                    "display_name_plural"
+                  ],
+                  "params": {
+                    "brightness": "flame",
+                    "burn_turns": 6,
+                    "light_radius_feet": 30
+                  }
+                }
+              }
+            ],
+            "purse": {
+              "cp": 0,
+              "ep": 0,
+              "gp": 0,
+              "pp": 0,
+              "sp": 0
+            },
+            "rings": [],
+            "shield": {
+              "instance_type": "item",
+              "quantity": 1,
+              "template": {
+                "ac": null,
+                "ac_ascending": null,
+                "ac_bonus": 1,
+                "category": null,
+                "cost_gp": 10,
+                "display_name": "shield",
+                "display_name_plural": "shields",
+                "id": "shield",
+                "item_type": "armour",
+                "name": "Shield",
+                "overrides_applied": [],
+                "weight_coins": 100
+              }
+            },
+            "valuables": [],
+            "wielded": [
+              {
+                "instance_type": "item",
+                "quantity": 1,
+                "template": {
+                  "cost_gp": 5,
+                  "damage": "1d6",
+                  "display_name": "mace",
+                  "display_name_plural": "maces",
+                  "id": "mace",
+                  "item_type": "weapon",
+                  "material": "standard",
+                  "missile_ranges": null,
+                  "name": "Mace",
+                  "overrides_applied": [],
+                  "qualities": [
+                    "blunt",
+                    "melee"
+                  ],
+                  "weight_coins": 30
+                }
+              }
+            ],
+            "worn_armour": {
+              "instance_type": "item",
+              "quantity": 1,
+              "template": {
+                "ac": 5,
+                "ac_ascending": 14,
+                "ac_bonus": null,
+                "category": "heavy",
+                "cost_gp": 40,
+                "display_name": "suit of chainmail",
+                "display_name_plural": "suits of chainmail",
+                "id": "chainmail",
+                "item_type": "armour",
+                "name": "Chainmail",
+                "overrides_applied": [],
+                "weight_coins": 400
+              }
+            }
+          },
+          "level": 2,
+          "max_hp": 7,
+          "memorized_spells": [
+            {
+              "reversed": false,
+              "spell_id": "cure_light_wounds"
+            }
+          ],
+          "name": "Runa",
+          "nonregen_damage": 0,
+          "race": "human",
+          "scores": {
+            "cha": 8,
+            "con": 10,
+            "dex": 11,
+            "int": 11,
+            "str": 10,
+            "wis": 9
+          },
+          "spell_book": [],
+          "stat_modifiers": [],
+          "xp": 1500
+        },
+        "id": "applicant-0003",
+        "refused": [],
+        "treasure_share_pct": 50,
+        "wage_cp_per_day": 200
+      },
+      {
+        "candidate_id": null,
+        "character": {
+          "alignment": "chaotic",
+          "carrying_treasure": false,
+          "class_id": "fighter",
+          "conditions": [],
+          "current_hp": 10,
+          "custom_class": null,
+          "extra_languages": [],
+          "id": null,
+          "inventory": {
+            "items": [
+              {
+                "instance_type": "item",
+                "quantity": 7,
+                "template": {
+                  "capacity_coins": null,
+                  "combat": null,
+                  "cost_gp": 5,
+                  "display_name": "standard ration",
+                  "display_name_plural": "standard rations",
+                  "id": "rations_standard",
+                  "item_type": "gear",
+                  "lot_size": 7,
+                  "name": "Rations (standard, 7 days)",
+                  "overrides_applied": [
+                    "display_name",
+                    "display_name_plural"
+                  ],
+                  "params": {
+                    "ration": true
+                  }
+                }
+              },
+              {
+                "instance_type": "item",
+                "quantity": 1,
+                "template": {
+                  "capacity_coins": null,
+                  "combat": null,
+                  "cost_gp": 1,
+                  "display_name": "waterskin",
+                  "display_name_plural": "waterskins",
+                  "id": "waterskin",
+                  "item_type": "gear",
+                  "lot_size": 1,
+                  "name": "Waterskin",
+                  "overrides_applied": [],
+                  "params": {
+                    "water_container": true
+                  }
+                }
+              },
+              {
+                "instance_type": "item",
+                "quantity": 6,
+                "template": {
+                  "capacity_coins": null,
+                  "combat": {
+                    "damage": "1d4",
+                    "missile_ranges": null,
+                    "qualities": [
+                      "melee"
+                    ]
+                  },
+                  "cost_gp": 1,
+                  "display_name": "torch",
+                  "display_name_plural": "torches",
+                  "id": "torch",
+                  "item_type": "gear",
+                  "lot_size": 6,
+                  "name": "Torches (6)",
+                  "overrides_applied": [
+                    "display_name",
+                    "display_name_plural"
+                  ],
+                  "params": {
+                    "brightness": "flame",
+                    "burn_turns": 6,
+                    "light_radius_feet": 30
+                  }
+                }
+              }
+            ],
+            "purse": {
+              "cp": 0,
+              "ep": 0,
+              "gp": 0,
+              "pp": 0,
+              "sp": 0
+            },
+            "rings": [],
+            "shield": {
+              "instance_type": "item",
+              "quantity": 1,
+              "template": {
+                "ac": null,
+                "ac_ascending": null,
+                "ac_bonus": 1,
+                "category": null,
+                "cost_gp": 10,
+                "display_name": "shield",
+                "display_name_plural": "shields",
+                "id": "shield",
+                "item_type": "armour",
+                "name": "Shield",
+                "overrides_applied": [],
+                "weight_coins": 100
+              }
+            },
+            "valuables": [],
+            "wielded": [
+              {
+                "instance_type": "item",
+                "quantity": 1,
+                "template": {
+                  "cost_gp": 10,
+                  "damage": "1d8",
+                  "display_name": "sword",
+                  "display_name_plural": "swords",
+                  "id": "sword",
+                  "item_type": "weapon",
+                  "material": "standard",
+                  "missile_ranges": null,
+                  "name": "Sword",
+                  "overrides_applied": [],
+                  "qualities": [
+                    "melee"
+                  ],
+                  "weight_coins": 60
+                }
+              }
+            ],
+            "worn_armour": {
+              "instance_type": "item",
+              "quantity": 1,
+              "template": {
+                "ac": 5,
+                "ac_ascending": 14,
+                "ac_bonus": null,
+                "category": "heavy",
+                "cost_gp": 40,
+                "display_name": "suit of chainmail",
+                "display_name_plural": "suits of chainmail",
+                "id": "chainmail",
+                "item_type": "armour",
+                "name": "Chainmail",
+                "overrides_applied": [],
+                "weight_coins": 400
+              }
+            }
+          },
+          "level": 2,
+          "max_hp": 10,
+          "memorized_spells": [],
+          "name": "Jorund",
+          "nonregen_damage": 0,
+          "race": "human",
+          "scores": {
+            "cha": 12,
+            "con": 9,
+            "dex": 13,
+            "int": 15,
+            "str": 6,
+            "wis": 9
+          },
+          "spell_book": [],
+          "stat_modifiers": [],
+          "xp": 2000
+        },
+        "id": "applicant-0004",
+        "refused": [],
+        "treasure_share_pct": 50,
+        "wage_cp_per_day": 200
+      }
+    ],
+    "departed_candidates": [
+      "pell"
+    ],
+    "ill_will": false,
+    "reputation": {}
+  },
+  "final_mode": "exploring",
+  "final_party": [
+    {
+      "alignment": "lawful",
+      "carrying_treasure": false,
+      "class_id": "fighter",
+      "conditions": [
+        {
+          "condition": "dead",
+          "effect_id": null
+        }
+      ],
+      "current_hp": 0,
+      "custom_class": null,
+      "extra_languages": [],
+      "id": "character-0001",
+      "inventory": {
+        "items": [
+          {
+            "instance_type": "item",
+            "quantity": 1,
+            "template": {
+              "capacity_coins": null,
+              "combat": null,
+              "cost_gp": 5,
+              "display_name": "standard ration",
+              "display_name_plural": "standard rations",
+              "id": "rations_standard",
+              "item_type": "gear",
+              "lot_size": 7,
+              "name": "Rations (standard, 7 days)",
+              "overrides_applied": [
+                "display_name",
+                "display_name_plural"
+              ],
+              "params": {
+                "ration": true
+              }
+            }
+          }
+        ],
+        "purse": {
+          "cp": 0,
+          "ep": 0,
+          "gp": 162,
+          "pp": 0,
+          "sp": 2
+        },
+        "rings": [],
+        "shield": null,
+        "valuables": [],
+        "wielded": [
+          {
+            "instance_type": "item",
+            "quantity": 1,
+            "template": {
+              "cost_gp": 10,
+              "damage": "1d8",
+              "display_name": "sword",
+              "display_name_plural": "swords",
+              "id": "sword",
+              "item_type": "weapon",
+              "material": "standard",
+              "missile_ranges": null,
+              "name": "Sword",
+              "overrides_applied": [],
+              "qualities": [
+                "melee"
+              ],
+              "weight_coins": 60
+            }
+          }
+        ],
+        "worn_armour": {
+          "instance_type": "item",
+          "quantity": 1,
+          "template": {
+            "ac": 5,
+            "ac_ascending": 14,
+            "ac_bonus": null,
+            "category": "heavy",
+            "cost_gp": 40,
+            "display_name": "suit of chainmail",
+            "display_name_plural": "suits of chainmail",
+            "id": "chainmail",
+            "item_type": "armour",
+            "name": "Chainmail",
+            "overrides_applied": [],
+            "weight_coins": 400
+          }
+        }
+      },
+      "level": 2,
+      "max_hp": 9,
+      "memorized_spells": [],
+      "name": "Hild",
+      "nonregen_damage": 0,
+      "race": "human",
+      "scores": {
+        "cha": 13,
+        "con": 10,
+        "dex": 10,
+        "int": 10,
+        "str": 10,
+        "wis": 10
+      },
+      "spell_book": [],
+      "stat_modifiers": [],
+      "xp": 2000
+    },
+    {
+      "alignment": "lawful",
+      "carrying_treasure": false,
+      "class_id": "cleric",
+      "conditions": [],
+      "current_hp": 8,
+      "custom_class": null,
+      "extra_languages": [],
+      "id": "character-0002",
+      "inventory": {
+        "items": [],
+        "purse": {
+          "cp": 0,
+          "ep": 0,
+          "gp": 0,
+          "pp": 0,
+          "sp": 0
+        },
+        "rings": [],
+        "shield": null,
+        "valuables": [],
+        "wielded": [
+          {
+            "instance_type": "item",
+            "quantity": 1,
+            "template": {
+              "cost_gp": 5,
+              "damage": "1d6",
+              "display_name": "mace",
+              "display_name_plural": "maces",
+              "id": "mace",
+              "item_type": "weapon",
+              "material": "standard",
+              "missile_ranges": null,
+              "name": "Mace",
+              "overrides_applied": [],
+              "qualities": [
+                "blunt",
+                "melee"
+              ],
+              "weight_coins": 30
+            }
+          }
+        ],
+        "worn_armour": {
+          "instance_type": "item",
+          "quantity": 1,
+          "template": {
+            "ac": 5,
+            "ac_ascending": 14,
+            "ac_bonus": null,
+            "category": "heavy",
+            "cost_gp": 40,
+            "display_name": "suit of chainmail",
+            "display_name_plural": "suits of chainmail",
+            "id": "chainmail",
+            "item_type": "armour",
+            "name": "Chainmail",
+            "overrides_applied": [],
+            "weight_coins": 400
+          }
+        }
+      },
+      "level": 2,
+      "max_hp": 8,
+      "memorized_spells": [],
+      "name": "Osric",
+      "nonregen_damage": 0,
+      "race": "human",
+      "scores": {
+        "cha": 10,
+        "con": 10,
+        "dex": 10,
+        "int": 10,
+        "str": 10,
+        "wis": 10
+      },
+      "spell_book": [],
+      "stat_modifiers": [],
+      "xp": 1559
+    },
+    {
+      "alignment": "lawful",
+      "carrying_treasure": false,
+      "class_id": "magic_user",
+      "conditions": [],
+      "current_hp": 4,
+      "custom_class": null,
+      "extra_languages": [],
+      "id": "character-0003",
+      "inventory": {
+        "items": [],
+        "purse": {
+          "cp": 0,
+          "ep": 0,
+          "gp": 0,
+          "pp": 0,
+          "sp": 0
+        },
+        "rings": [],
+        "shield": null,
+        "valuables": [],
+        "wielded": [
+          {
+            "instance_type": "item",
+            "quantity": 1,
+            "template": {
+              "cost_gp": 3,
+              "damage": "1d4",
+              "display_name": "dagger",
+              "display_name_plural": "daggers",
+              "id": "dagger",
+              "item_type": "weapon",
+              "material": "standard",
+              "missile_ranges": {
+                "long": {
+                  "max_feet": 30,
+                  "min_feet": 21
+                },
+                "medium": {
+                  "max_feet": 20,
+                  "min_feet": 11
+                },
+                "short": {
+                  "max_feet": 10,
+                  "min_feet": 5
+                }
+              },
+              "name": "Dagger",
+              "overrides_applied": [],
+              "qualities": [
+                "melee",
+                "missile"
+              ],
+              "weight_coins": 10
+            }
+          }
+        ],
+        "worn_armour": null
+      },
+      "level": 2,
+      "max_hp": 4,
+      "memorized_spells": [],
+      "name": "Wren",
+      "nonregen_damage": 0,
+      "race": "human",
+      "scores": {
+        "cha": 10,
+        "con": 10,
+        "dex": 10,
+        "int": 10,
+        "str": 10,
+        "wis": 10
+      },
+      "spell_book": [],
+      "stat_modifiers": [],
+      "xp": 2559
+    },
+    {
+      "alignment": "lawful",
+      "carrying_treasure": false,
+      "class_id": "thief",
+      "conditions": [
+        {
+          "condition": "dead",
+          "effect_id": null
+        }
+      ],
+      "current_hp": 0,
+      "custom_class": null,
+      "extra_languages": [],
+      "id": "character-0004",
+      "inventory": {
+        "items": [
+          {
+            "instance_type": "item",
+            "quantity": 1,
+            "template": {
+              "capacity_coins": null,
+              "combat": null,
+              "cost_gp": 5,
+              "display_name": "standard ration",
+              "display_name_plural": "standard rations",
+              "id": "rations_standard",
+              "item_type": "gear",
+              "lot_size": 7,
+              "name": "Rations (standard, 7 days)",
+              "overrides_applied": [
+                "display_name",
+                "display_name_plural"
+              ],
+              "params": {
+                "ration": true
+              }
+            }
+          }
+        ],
+        "purse": {
+          "cp": 0,
+          "ep": 0,
+          "gp": 0,
+          "pp": 0,
+          "sp": 0
+        },
+        "rings": [],
+        "shield": null,
+        "valuables": [],
+        "wielded": [
+          {
+            "instance_type": "item",
+            "quantity": 1,
+            "template": {
+              "cost_gp": 7,
+              "damage": "1d6",
+              "display_name": "short sword",
+              "display_name_plural": "short swords",
+              "id": "short_sword",
+              "item_type": "weapon",
+              "material": "standard",
+              "missile_ranges": null,
+              "name": "Short sword",
+              "overrides_applied": [],
+              "qualities": [
+                "melee"
+              ],
+              "weight_coins": 30
+            }
+          }
+        ],
+        "worn_armour": {
+          "instance_type": "item",
+          "quantity": 1,
+          "template": {
+            "ac": 7,
+            "ac_ascending": 12,
+            "ac_bonus": null,
+            "category": "light",
+            "cost_gp": 20,
+            "display_name": "suit of leather armour",
+            "display_name_plural": "suits of leather armour",
+            "id": "leather",
+            "item_type": "armour",
+            "name": "Leather",
+            "overrides_applied": [
+              "display_name",
+              "display_name_plural"
+            ],
+            "weight_coins": 200
+          }
+        }
+      },
+      "level": 2,
+      "max_hp": 5,
+      "memorized_spells": [],
+      "name": "Dag",
+      "nonregen_damage": 0,
+      "race": "human",
+      "scores": {
+        "cha": 10,
+        "con": 10,
+        "dex": 10,
+        "int": 10,
+        "str": 10,
+        "wis": 10
+      },
+      "spell_book": [],
+      "stat_modifiers": [],
+      "xp": 1200
+    },
+    {
+      "alignment": "lawful",
+      "carrying_treasure": false,
+      "class_id": "fighter",
+      "conditions": [],
+      "current_hp": 8,
+      "custom_class": null,
+      "extra_languages": [],
+      "id": "character-0005",
+      "inventory": {
+        "items": [
+          {
+            "instance_type": "item",
+            "quantity": 5,
+            "template": {
+              "capacity_coins": null,
+              "combat": null,
+              "cost_gp": 5,
+              "display_name": "standard ration",
+              "display_name_plural": "standard rations",
+              "id": "rations_standard",
+              "item_type": "gear",
+              "lot_size": 7,
+              "name": "Rations (standard, 7 days)",
+              "overrides_applied": [
+                "display_name",
+                "display_name_plural"
+              ],
+              "params": {
+                "ration": true
+              }
+            }
+          },
+          {
+            "instance_type": "item",
+            "quantity": 1,
+            "template": {
+              "capacity_coins": null,
+              "combat": null,
+              "cost_gp": 1,
+              "display_name": "waterskin",
+              "display_name_plural": "waterskins",
+              "id": "waterskin",
+              "item_type": "gear",
+              "lot_size": 1,
+              "name": "Waterskin",
+              "overrides_applied": [],
+              "params": {
+                "water_container": true
+              }
+            }
+          },
+          {
+            "instance_type": "item",
+            "quantity": 6,
+            "template": {
+              "capacity_coins": null,
+              "combat": {
+                "damage": "1d4",
+                "missile_ranges": null,
+                "qualities": [
+                  "melee"
+                ]
+              },
+              "cost_gp": 1,
+              "display_name": "torch",
+              "display_name_plural": "torches",
+              "id": "torch",
+              "item_type": "gear",
+              "lot_size": 6,
+              "name": "Torches (6)",
+              "overrides_applied": [
+                "display_name",
+                "display_name_plural"
+              ],
+              "params": {
+                "brightness": "flame",
+                "burn_turns": 6,
+                "light_radius_feet": 30
+              }
+            }
+          }
+        ],
+        "purse": {
+          "cp": 0,
+          "ep": 0,
+          "gp": 0,
+          "pp": 0,
+          "sp": 0
+        },
+        "rings": [],
+        "shield": {
+          "instance_type": "item",
+          "quantity": 1,
+          "template": {
+            "ac": null,
+            "ac_ascending": null,
+            "ac_bonus": 1,
+            "category": null,
+            "cost_gp": 10,
+            "display_name": "shield",
+            "display_name_plural": "shields",
+            "id": "shield",
+            "item_type": "armour",
+            "name": "Shield",
+            "overrides_applied": [],
+            "weight_coins": 100
+          }
+        },
+        "valuables": [],
+        "wielded": [
+          {
+            "instance_type": "item",
+            "quantity": 1,
+            "template": {
+              "cost_gp": 10,
+              "damage": "1d8",
+              "display_name": "sword",
+              "display_name_plural": "swords",
+              "id": "sword",
+              "item_type": "weapon",
+              "material": "standard",
+              "missile_ranges": null,
+              "name": "Sword",
+              "overrides_applied": [],
+              "qualities": [
+                "melee"
+              ],
+              "weight_coins": 60
+            }
+          }
+        ],
+        "worn_armour": {
+          "instance_type": "item",
+          "quantity": 1,
+          "template": {
+            "ac": 5,
+            "ac_ascending": 14,
+            "ac_bonus": null,
+            "category": "heavy",
+            "cost_gp": 40,
+            "display_name": "suit of chainmail",
+            "display_name_plural": "suits of chainmail",
+            "id": "chainmail",
+            "item_type": "armour",
+            "name": "Chainmail",
+            "overrides_applied": [],
+            "weight_coins": 400
+          }
+        }
+      },
+      "level": 1,
+      "max_hp": 8,
+      "memorized_spells": [],
+      "name": "Pell",
+      "nonregen_damage": 0,
+      "race": "human",
+      "scores": {
+        "cha": 16,
+        "con": 9,
+        "dex": 18,
+        "int": 13,
+        "str": 11,
+        "wis": 7
+      },
+      "spell_book": [],
+      "stat_modifiers": [],
+      "xp": 29
+    }
+  ],
+  "final_party_records": {
+    "companions": [],
+    "retainers": [
+      {
+        "adventure_share_cp": 3080,
+        "controller_id": "character-0001",
+        "deserting": false,
+        "employer_id": "character-0001",
+        "loyalty": 9,
+        "member_id": "character-0005",
+        "owed_cp": 0,
+        "treasure_baseline_cp": 0,
+        "treasure_share_pct": 50,
+        "unsettled": false,
+        "wage_cp_per_day": 100,
+        "xp_share_pct": 50
+      }
+    ]
+  },
+  "final_stream_states": {
+    "advancement": {
+      "inc": 242731784975904315872397283837845934185,
+      "state": 137706968489712062165882797599171060930
+    },
+    "combat": {
+      "inc": 126951826643839130987343243889490604741,
+      "state": 73137093659929516084920468662177589278
+    },
+    "effects": {
+      "inc": 294184220560322420992666333338110717527,
+      "state": 138399563982414163326667041871138345472
+    },
+    "encounter": {
+      "inc": 246668290093797810819684494179729337185,
+      "state": 319469724806461421059075096135151736016
+    },
+    "hiring": {
+      "inc": 137347733011467081972287591364819061827,
+      "state": 292966474404568432153277976823131660083
+    },
+    "loyalty": {
+      "inc": 142603939286332886664367618818254724465,
+      "state": 265295486947473242504713232159468985714
+    },
+    "monster_action": {
+      "inc": 154895070256041170571982589619290099467,
+      "state": 52296370610008621523404852170957801677
+    },
+    "monster_spawn": {
+      "inc": 5701518198274508619830508468512071283,
+      "state": 319883311151580632414313941026864656759
+    },
+    "npc_party": {
+      "inc": 107690707467845365778631718131783295251,
+      "state": 205236348265139689923561208770739952611
+    },
+    "wandering": {
+      "inc": 117399450383516960874800875473381393523,
+      "state": 20062669524889453395776607353984885241
+    }
+  },
+  "master_seed": 8,
+  "party_document": {
+    "engine_version": "2.33.0",
+    "kind": "party",
+    "payload": {
+      "characters": [
+        {
+          "alignment": "lawful",
+          "carrying_treasure": false,
+          "class_id": "fighter",
+          "conditions": [],
+          "current_hp": 9,
+          "custom_class": null,
+          "extra_languages": [],
+          "id": null,
+          "inventory": {
+            "items": [],
+            "purse": {
+              "cp": 0,
+              "ep": 0,
+              "gp": 0,
+              "pp": 0,
+              "sp": 0
+            },
+            "rings": [],
+            "shield": null,
+            "valuables": [],
+            "wielded": [],
+            "worn_armour": null
+          },
+          "level": 2,
+          "max_hp": 9,
+          "memorized_spells": [],
+          "name": "Hild",
+          "nonregen_damage": 0,
+          "race": "human",
+          "scores": {
+            "cha": 13,
+            "con": 10,
+            "dex": 10,
+            "int": 10,
+            "str": 10,
+            "wis": 10
+          },
+          "spell_book": [],
+          "stat_modifiers": [],
+          "xp": 2000
+        },
+        {
+          "alignment": "lawful",
+          "carrying_treasure": false,
+          "class_id": "cleric",
+          "conditions": [],
+          "current_hp": 8,
+          "custom_class": null,
+          "extra_languages": [],
+          "id": null,
+          "inventory": {
+            "items": [],
+            "purse": {
+              "cp": 0,
+              "ep": 0,
+              "gp": 0,
+              "pp": 0,
+              "sp": 0
+            },
+            "rings": [],
+            "shield": null,
+            "valuables": [],
+            "wielded": [],
+            "worn_armour": null
+          },
+          "level": 2,
+          "max_hp": 8,
+          "memorized_spells": [],
+          "name": "Osric",
+          "nonregen_damage": 0,
+          "race": "human",
+          "scores": {
+            "cha": 10,
+            "con": 10,
+            "dex": 10,
+            "int": 10,
+            "str": 10,
+            "wis": 10
+          },
+          "spell_book": [],
+          "stat_modifiers": [],
+          "xp": 1500
+        },
+        {
+          "alignment": "lawful",
+          "carrying_treasure": false,
+          "class_id": "magic_user",
+          "conditions": [],
+          "current_hp": 4,
+          "custom_class": null,
+          "extra_languages": [],
+          "id": null,
+          "inventory": {
+            "items": [],
+            "purse": {
+              "cp": 0,
+              "ep": 0,
+              "gp": 0,
+              "pp": 0,
+              "sp": 0
+            },
+            "rings": [],
+            "shield": null,
+            "valuables": [],
+            "wielded": [],
+            "worn_armour": null
+          },
+          "level": 2,
+          "max_hp": 4,
+          "memorized_spells": [],
+          "name": "Wren",
+          "nonregen_damage": 0,
+          "race": "human",
+          "scores": {
+            "cha": 10,
+            "con": 10,
+            "dex": 10,
+            "int": 10,
+            "str": 10,
+            "wis": 10
+          },
+          "spell_book": [],
+          "stat_modifiers": [],
+          "xp": 2500
+        },
+        {
+          "alignment": "lawful",
+          "carrying_treasure": false,
+          "class_id": "thief",
+          "conditions": [],
+          "current_hp": 5,
+          "custom_class": null,
+          "extra_languages": [],
+          "id": null,
+          "inventory": {
+            "items": [],
+            "purse": {
+              "cp": 0,
+              "ep": 0,
+              "gp": 0,
+              "pp": 0,
+              "sp": 0
+            },
+            "rings": [],
+            "shield": null,
+            "valuables": [],
+            "wielded": [],
+            "worn_armour": null
+          },
+          "level": 2,
+          "max_hp": 5,
+          "memorized_spells": [],
+          "name": "Dag",
+          "nonregen_damage": 0,
+          "race": "human",
+          "scores": {
+            "cha": 10,
+            "con": 10,
+            "dex": 10,
+            "int": 10,
+            "str": 10,
+            "wis": 10
+          },
+          "spell_book": [],
+          "stat_modifiers": [],
+          "xp": 1200
+        }
+      ]
+    },
+    "schema_version": 5
+  },
+  "refusals": [
+    {
+      "at": 20,
+      "command": {
+        "applicant_id": "applicant-0002",
+        "character_id": "character-0001",
+        "command_type": "offer_retainer",
+        "source": null,
+        "treasure_share_pct": 50,
+        "wage_cp_per_day": 300
+      },
+      "rejections": [
+        {
+          "code": "town.hiring.applicant_level_too_high",
+          "params": {
+            "applicant": "applicant-0002",
+            "applicant_level": 3,
+            "character": "character-0001",
+            "level": 2
+          }
+        }
+      ]
+    },
+    {
+      "at": 39,
+      "command": {
+        "command_type": "enter_dungeon",
+        "dungeon_id": "crypt",
+        "source": null
+      },
+      "rejections": [
+        {
+          "code": "town.retainers.unsettled",
+          "params": {
+            "retainers": [
+              "character-0005"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "ruleset": {
+    "ability_score_method": "3d6",
+    "aoe_friendly_fire": true,
+    "back_stab_engaged_foe": true,
+    "back_stab_needs_both_skills": true,
+    "combat_mode": "abstract",
+    "companion_control": "referee",
+    "deprivation_penalties": false,
+    "encumbrance": "basic",
+    "failed_trap_removal_springs": true,
+    "formation_width_limit": true,
+    "hd5_counts_as_magical": false,
+    "hp_reroll_at_first_level": false,
+    "individual_initiative": false,
+    "magic_item_death_save": true,
+    "max_hp_at_first_level": false,
+    "readying_takes_action": true,
+    "retainer_adventure_checks": true,
+    "retainer_peril_checks": true,
+    "retainer_xp_pct": 50,
+    "tactical_side_turns": "phases",
+    "thac0_arithmetic": false,
+    "variable_weapon_damage": true,
+    "weapon_reload": false,
+    "xp_award_timing": "on_return"
+  },
+  "transcript": [
+    "character-0001 acquires a suit of chainmail.",
+    "character-0001 acquires a sword.",
+    "character-0001 acquires 2 standard rations.",
+    "character-0002 acquires a suit of chainmail.",
+    "character-0002 acquires a mace.",
+    "character-0002 acquires 2 standard rations.",
+    "character-0003 acquires a dagger.",
+    "character-0003 acquires 2 standard rations.",
+    "character-0004 acquires a suit of leather armour.",
+    "character-0004 acquires a short sword.",
+    "character-0004 acquires 2 standard rations.",
+    "character-0001 acquires 60 gp in coin.",
+    "Dusk comes, at round 3600.",
+    "Dawn comes, at round 7920.",
+    "character-0001 consumes the day's food.",
+    "character-0001 consumes the day's water.",
+    "character-0002 consumes the day's food.",
+    "character-0002 consumes the day's water.",
+    "character-0003 consumes the day's food.",
+    "character-0003 consumes the day's water.",
+    "character-0004 consumes the day's food.",
+    "character-0004 consumes the day's water.",
+    "The party spends a day looking for retainers. For hire: Pell (applicant-0001), a level 1 fighter who asks 100 cp a day and 50% of a share of treasure; Old Tam (applicant-0002), a level 3 cleric who asks 300 cp a day and 50% of a share of treasure; Runa (applicant-0003), a level 2 cleric who asks 200 cp a day and 50% of a share of treasure; Jorund (applicant-0004), a level 2 fighter who asks 200 cp a day and 50% of a share of treasure.",
+    "Hiring roll for applicant-0001, offered by character-0001: rolled 12, +1 = 13 (offer accepted, +1 loyalty).",
+    "Pell accepts character-0001's offer of 100 cp a day and 50% of a share of treasure.",
+    "Pell, a level 1 fighter, joins the party as character-0005, a retainer.",
+    "character-0005 enters character-0001's service for 100 cp a day, 50% of a share of treasure, and 50% of their XP.",
+    "Referee: character-0005's loyalty is 9.",
+    "The party enters Crypt (level 1).",
+    "Corwin, a elf, joins the party as character-0006, a companion.",
+    "The party moves to (1, 0), facing east.",
+    "Spawned 5 goblins: monster-0001, monster-0002, monster-0003, monster-0004, and monster-0005.",
+    "Surprise (monsters): no roll, surprised on 1-2. Not surprised.",
+    "Surprise (party): no roll, surprised on 1-2. Not surprised.",
+    "Encounter: 5 goblins at 20'.",
+    "The monsters' bearing: hostile.",
+    "Battle is joined!",
+    "The party's front rank is now character-0001, character-0002.",
+    "Battle round 1 begins.",
+    "Initiative (side): party 4, monsters 2. Order: character-0001, character-0002, character-0003, character-0004, character-0005, character-0006, group-0001.",
+    "character-0001 closes to 5' from the 5 goblins (group-0001).",
+    "character-0002 closes to 5' from the 5 goblins (group-0001).",
+    "character-0004 closes to 5' from the 5 goblins (group-0001).",
+    "character-0005 closes to 5' from the 5 goblins (group-0001).",
+    "character-0003 misses monster-0001 at range with Dagger: rolled 6+0 = 6, needing 13.",
+    "character-0001 misses monster-0001 with Sword: rolled 8+0 = 8, needing 13.",
+    "character-0002 hits monster-0001 with Mace: rolled 20+0 = 20, needing 13.",
+    "monster-0001 takes 6 damage from character-0002.",
+    "monster-0001 is at 0/4 hit points.",
+    "monster-0001 is dead.",
+    "monster-0001 is killed.",
+    "monster-0001 is at 0/4 hit points.",
+    "Morale check for group-0001 (ML 7): rolled 5+0, so they fight on.",
+    "monster-0002 hits character-0001 with weapon: rolled 20-1 = 19, needing 14.",
+    "character-0001 takes 4 damage from monster-0002.",
+    "character-0001 is at 5/9 hit points.",
+    "monster-0003 hits character-0001 with weapon: rolled 18-1 = 17, needing 14.",
+    "character-0001 takes 2 damage from monster-0003.",
+    "character-0001 is at 3/9 hit points.",
+    "Battle round 2 begins.",
+    "Initiative (side): party 4, monsters 1. Order: character-0001, character-0002, character-0003, character-0004, character-0005, character-0006, group-0001.",
+    "character-0003 hits monster-0002 at range with Dagger: rolled 16+0 = 16, needing 13.",
+    "monster-0002 takes 2 damage from character-0003.",
+    "monster-0002 is at 1/3 hit points.",
+    "character-0001 hits monster-0002 with Sword: rolled 19+0 = 19, needing 13.",
+    "monster-0002 takes 6 damage from character-0001.",
+    "monster-0002 is at 0/3 hit points.",
+    "monster-0002 is dead.",
+    "monster-0002 is killed.",
+    "monster-0002 is at 0/3 hit points.",
+    "character-0002 misses monster-0003 with Mace: rolled 11+0 = 11, needing 13.",
+    "monster-0003 misses character-0002 with weapon: rolled 14-1 = 13, needing 14.",
+    "monster-0004 misses character-0001 with weapon: rolled 9-1 = 8, needing 14.",
+    "Battle round 3 begins.",
+    "Initiative (side): party 5, monsters 2. Order: character-0001, character-0002, character-0003, character-0004, character-0005, character-0006, group-0001.",
+    "character-0003 misses monster-0003 at range with Dagger: rolled 9+0 = 9, needing 13.",
+    "character-0001 hits monster-0003 with Sword: rolled 17+0 = 17, needing 13.",
+    "monster-0003 takes 5 damage from character-0001.",
+    "monster-0003 is at 1/6 hit points.",
+    "character-0002 hits monster-0003 with Mace: rolled 17+0 = 17, needing 13.",
+    "monster-0003 takes 5 damage from character-0002.",
+    "monster-0003 is at 0/6 hit points.",
+    "monster-0003 is dead.",
+    "monster-0003 is killed.",
+    "monster-0003 is at 0/6 hit points.",
+    "Morale check for group-0001 (ML 7): rolled 5+0, so they fight on.",
+    "monster-0004 misses character-0002 with weapon: rolled 2-1 = 1, needing 14.",
+    "monster-0005 misses character-0002 with weapon: rolled 10-1 = 9, needing 14.",
+    "Battle round 4 begins.",
+    "Initiative (side): party 5, monsters 2. Order: character-0001, character-0002, character-0003, character-0004, character-0005, character-0006, group-0001.",
+    "character-0003 misses monster-0004 at range with Dagger: rolled 2+0 = 2, needing 13.",
+    "character-0001 misses monster-0004 with Sword: rolled 1+0 = 1, needing 13.",
+    "character-0002 misses monster-0004 with Mace: rolled 7+0 = 7, needing 13.",
+    "monster-0004 misses character-0001 with weapon: rolled 3-1 = 2, needing 14.",
+    "monster-0005 hits character-0001 with weapon: rolled 15-1 = 14, needing 14.",
+    "character-0001 takes 3 damage from monster-0005.",
+    "character-0001 is at 0/9 hit points.",
+    "character-0001 is dead.",
+    "character-0001 is killed.",
+    "character-0001 is at 0/9 hit points.",
+    "The party's front rank is now character-0002, character-0004.",
+    "Loyalty check for character-0005 (loyalty 9): rolled 7, so they stay loyal.",
+    "Battle round 5 begins.",
+    "Initiative (side): party 4, monsters 2. Order: character-0002, character-0003, character-0004, character-0005, character-0006, group-0001.",
+    "character-0003 misses monster-0004 at range with Dagger: rolled 5+0 = 5, needing 13.",
+    "character-0002 misses monster-0004 with Mace: rolled 8+0 = 8, needing 13.",
+    "character-0004 hits monster-0004 with Short sword: rolled 13+0 = 13, needing 13.",
+    "monster-0004 takes 6 damage from character-0004.",
+    "monster-0004 is at 0/3 hit points.",
+    "monster-0004 is dead.",
+    "monster-0004 is killed.",
+    "monster-0004 is at 0/3 hit points.",
+    "monster-0005 misses character-0004 with weapon: rolled 4-1 = 3, needing 12.",
+    "Battle round 6 begins.",
+    "Initiative (side): party 6, monsters 2. Order: character-0002, character-0003, character-0004, character-0005, character-0006, group-0001.",
+    "character-0003 misses monster-0005 at range with Dagger: rolled 11+0 = 11, needing 13.",
+    "character-0002 hits monster-0005 with Mace: rolled 18+0 = 18, needing 13.",
+    "monster-0005 takes 2 damage from character-0002.",
+    "monster-0005 is at 3/5 hit points.",
+    "character-0004 hits monster-0005 with Short sword: rolled 20+0 = 20, needing 13.",
+    "monster-0005 takes 1 damage from character-0004.",
+    "monster-0005 is at 2/5 hit points.",
+    "monster-0005 hits character-0004 with weapon: rolled 19-1 = 18, needing 12.",
+    "character-0004 takes 4 damage from monster-0005.",
+    "character-0004 is at 1/5 hit points.",
+    "Battle round 7 begins.",
+    "Initiative (side): party 2, monsters 5. Order: group-0001, character-0002, character-0003, character-0004, character-0005, character-0006.",
+    "monster-0005 hits character-0004 with weapon: rolled 18-1 = 17, needing 12.",
+    "character-0004 takes 1 damage from monster-0005.",
+    "character-0004 is at 0/5 hit points.",
+    "character-0004 is dead.",
+    "character-0004 is killed.",
+    "character-0004 is at 0/5 hit points.",
+    "The party's front rank is now character-0002, character-0005.",
+    "character-0003 hits monster-0005 at range with Dagger: rolled 13+0 = 13, needing 13.",
+    "monster-0005 takes 1 damage from character-0003.",
+    "monster-0005 is at 1/5 hit points.",
+    "character-0002 misses monster-0005 with Mace: rolled 7+0 = 7, needing 13.",
+    "Battle round 8 begins.",
+    "Initiative (side): party 4, monsters 5. Order: group-0001, character-0002, character-0003, character-0005, character-0006.",
+    "monster-0005 misses character-0005 with weapon: rolled 18-1 = 17, needing 18.",
+    "character-0003 hits monster-0005 at range with Dagger: rolled 20+0 = 20, needing 13.",
+    "monster-0005 takes 2 damage from character-0003.",
+    "monster-0005 is at 0/5 hit points.",
+    "monster-0005 is dead.",
+    "monster-0005 is killed.",
+    "monster-0005 is at 0/5 hit points.",
+    "character-0002 finds nothing left to strike in the goblins (group-0001), and makes no attack.",
+    "character-0005 finds nothing left to strike in the goblins (group-0001), and makes no attack.",
+    "The battle is won.",
+    "monster-0001 (goblin) is slain.",
+    "monster-0002 (goblin) is slain.",
+    "monster-0003 (goblin) is slain.",
+    "monster-0004 (goblin) is slain.",
+    "monster-0005 (goblin) is slain.",
+    "The encounter ends (victory).",
+    "character-0001 acquires 150 gp and 40 sp in coin.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Dusk comes, at round 12240.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Dawn comes, at round 16560.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "character-0002 consumes the day's food.",
+    "character-0002 consumes the day's water.",
+    "character-0003 consumes the day's food.",
+    "character-0003 consumes the day's water.",
+    "character-0005 consumes the day's food.",
+    "character-0005 consumes the day's water.",
+    "character-0006 consumes the day's food from character-0005's pack.",
+    "character-0006 consumes the day's water.",
+    "character-0005 is paid a day's wage of 100 cp from character-0001's purse.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "character-0002 regains 0 hit points (natural).",
+    "character-0002 is at 8/8 hit points.",
+    "character-0003 regains 0 hit points (natural).",
+    "character-0003 is at 4/4 hit points.",
+    "character-0005 regains 0 hit points (natural).",
+    "character-0005 is at 8/8 hit points.",
+    "character-0006 regains 0 hit points (natural).",
+    "character-0006 is at 17/17 hit points.",
+    "The party rests (day).",
+    "The party moves to (0, 0), facing west.",
+    "Corwin parts from the party, and character-0002 takes their coins and treasure.",
+    "The party enters Startingdale.",
+    "The adventure ends: 25 XP from monsters and 154 XP from treasure, and each of 3 survivor(s) gets 59 XP.",
+    "character-0002 gains 59 XP (base 59), now level 2.",
+    "character-0003 gains 59 XP (base 59), now level 2.",
+    "character-0005 gains 29 XP (base 59, 50% share), now level 1.",
+    "character-0005 is owed 3080 cp, 50 of 250 shares of the 15400 cp the party brought home, for 3080 cp owed in all.",
+    "character-0005 is paid 3080 cp and a bonus of 2000 cp from character-0001's purse.",
+    "Loyalty check for character-0005 (loyalty 9): rolled 4, so they stay loyal.",
+    "The party settles with its retainers, and character-0005 stay in its service.",
+    "The party enters Crypt (level 1)."
+  ]
+}
