@@ -196,12 +196,17 @@ class RetainerRecord(_Model):
     retreat for the retainer in a battle, and the retainer leaves the party once no encounter is open, as the field
     describes.
 
-    The session stores the other three fields and doesn't act on them: it charges no wage, divides no treasure, and
-    adds nothing to `owed_cp`. `OfferRetainer` sets them when it hires, and afterwards they change only when a
-    referee's `SetRetainer` changes them, so a game that uses them applies them itself.
+    It also keeps `treasure_baseline_cp` for itself during an adventure, to work out the experience award when a
+    retainer deserts.
+
+    The session stores the other three fields and doesn't act on them, except that a deserter who leaves with
+    `owed_cp` above 0 costs their employer 1 reputation: it charges no wage, divides no treasure, and adds nothing
+    to `owed_cp`. `OfferRetainer` sets them when it hires, and afterwards they change only when a referee's
+    `SetRetainer` changes them, so a game that uses them applies them itself.
 
     The referee sees the whole record, in [`RefereeView.party`][osrlib.crawl.views.RefereeView.party]. The players
-    see [`MemberView.retainer`][osrlib.crawl.views.MemberView.retainer], which has everything here except `loyalty`.
+    see [`MemberView.retainer`][osrlib.crawl.views.MemberView.retainer], which has everything here except `loyalty`
+    and `treasure_baseline_cp`.
 
     Examples:
         ```python
@@ -271,11 +276,29 @@ class RetainerRecord(_Model):
     - At the end of the first command that leaves the session in `town` or `exploring`, where no encounter is
       open, the retainer leaves the party with everything they carry, and a
       [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with the reason `deserted` reports it. A
-      retainer who is paralysed, asleep, or turned to stone stays until they can walk away, and one who is the only
-      member still standing stays until another stands. A dead retainer never leaves this way.
+      retainer who can't move, because they're paralysed, asleep, turned to stone, or caught in a *web*, stays
+      until they can, and one who is the only member still standing stays until another stands. A dead retainer
+      never leaves this way. A deserter who leaves with `owed_cp` above 0 costs their employer 1 reputation, as
+      [`MemberView.reputation`][osrlib.crawl.views.MemberView.reputation] describes.
 
     To keep a deserter, clear the field before the encounter ends, and give the orders back to the employer with
     [`GrantControl`][osrlib.crawl.commands.GrantControl]."""
+    treasure_baseline_cp: int | None = Field(default=None, ge=0)
+    """What the retainer's coins and valuables were worth when the session took the treasure snapshot for the
+    adventure under way, in copper pieces, or `None` when no adventure is under way.
+
+    The session writes it, and no command sets it. It's set when the party enters a dungeon, at the moment
+    [`treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp] is, and for a member who
+    becomes a retainer during the adventure, at the end of the command that makes them one. It's cleared when the
+    snapshot is. It's valued as the return award values treasure: coins and valuables at their exact value, and
+    gear at zero.
+
+    The session reads it when the retainer deserts: the snapshot drops by this amount, or by what the deserter
+    carries then if that's less, and never below zero, so the coins a retainer brought on the adventure don't count
+    against the party's award, and the treasure a deserter found and took earns nothing. Coins aren't marked, so
+    coin that changes hands in the dungeon can shift that split, as the adaptations register states. A save
+    written before the field existed loads with `None`, and the session then sets it at the end of the next
+    command."""
 
 
 class CompanionRecord(_Model):

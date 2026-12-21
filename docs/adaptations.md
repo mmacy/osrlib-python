@@ -2226,11 +2226,11 @@ Locked by `test_hiring.py::TestRefusingAnOffer`, `TestTheHiringRoll`, `TestAnAcc
 The Retainers page says "A penalty of -1 or -2 may be applied, if the hiring PC has a bad reputation", and doesn't say what earns one. osrlib records a reputation for each party member, from 0 to -2, and applies it to the hiring roll of each offer the member makes.
 
 - The count is 1 for each retainer who leaves a character with pay still owed, to -2 at worst.
-- No command dismisses a retainer or has one desert yet, so the session never lowers a reputation by itself. A referee's [`SetReputation`][osrlib.crawl.commands.SetReputation] sets it to any of the three values, to apply the count, for any other reason, and to clear it.
+- A retainer who deserts with `owed_cp` above 0 lowers their employer's reputation by 1 as they leave, while the employer is a member of the party. No command dismisses a retainer yet. A referee's [`SetReputation`][osrlib.crawl.commands.SetReputation] sets the reputation to any of the three values, to apply the count where the session doesn't, for any other reason, and to clear it.
 - The players see it as [`MemberView.reputation`][osrlib.crawl.views.MemberView.reputation]. A character knows what the town says about them, whereas the roll that the reputation modifies is the referee's.
 - The reputation is the member's, not the town's, and it leaves the game with the member.
 
-Locked by `test_hiring.py::TestReputation`, whose `test_a_retainer_who_leaves_unpaid_costs_one_to_a_floor_of_minus_two` locks the count, and `test_hiring.py::TestTheHiringRoll`.
+Locked by `test_hiring.py::TestReputation`, whose `test_a_retainer_who_leaves_unpaid_costs_one_to_a_floor_of_minus_two` locks the count, by `test_hiring.py::TestTheHiringRoll`, and by `test_desertion.py::TestADeserterLeftUnpaid`.
 
 ### A retainer checks loyalty when their employer falls and when half the party has fallen
 
@@ -2238,12 +2238,13 @@ The SRD's Morale page says "Retainers do not make morale checks in combat, but a
 
 - **The employer falls** (`employer_fell`). The retainer's employer is killed or turned to stone. An employer who is asleep or paralysed hasn't fallen. Each of that employer's retainers checks, but another character's retainers don't check.
 - **Half the party has fallen** (`half_fallen`). Half or more of the members who began the battle are dead, paralysed, turned to stone, or asleep, which is how [the morale check for a side](#morale-incapacitated-means-dead-paralysed-petrified-or-asleep) counts the monsters. Every retainer checks, whoever employs them. This cause exists only in a battle.
-- The members who began a battle are the ones who were neither dead nor turned to stone when it opened. A member who was asleep or paralysed then began it, and counts as fallen while they stay that way. A member who has left the party no longer counts either way. The retainers count themselves.
+- The members who began a battle are the ones who could act when it opened: a member who was dead, paralysed, turned to stone, or asleep then didn't begin it, and doesn't count toward half. So members who were down before a blow was struck never make the opening of a battle a cause, and only the fall of a member who began the battle counts toward half. A member who has left the party no longer counts either way. The retainers count themselves.
 - In a battle a retainer checks once for each cause, however many employers fall or members follow. One fall can be both causes, and then a retainer checks for each. The record of who began the battle, which employers fell, and who has checked is [`BattleState.peril`][osrlib.crawl.battle.BattleState.peril], which a save includes, so a game saved and loaded in the middle of a battle neither repeats a check nor skips one.
 - Outside a battle, an employer's death or petrification is checked with the command that causes it, whether the party is in town, exploring, or in an encounter.
 - When several retainers check, the `employer_fell` checks come first and the `half_fallen` checks second, each in marching order. A retainer who fails the first makes no second.
 - A retainer checks when they're alive, aren't deserting already, and can act. One who is asleep, paralysed, or turned to stone doesn't know what has happened. In a battle that retainer checks at the end of the first command after which they can act, unless the battle has ended or, for `employer_fell`, the employer stands again. Outside a battle that retainer makes no check, then or later.
-- A member a referee makes a retainer during a battle checks from then on. When the party had no retainer as the battle opened, the members who began it are the ones standing when the first member becomes one.
+- A retainer who is deserting when a cause arises has already fled from the danger. In a battle the cause counts as checked for them with no roll, so a referee who then keeps them with `SetRetainer` isn't overruled by a check for that cause in the same command or later in the battle. That holds whether the retainer deserts after a failed check or by a referee's ruling.
+- A member a referee makes a retainer during a battle checks from then on. When the party had no retainer as the battle opened, the members who began it are the ones who can act when the first member becomes one.
 - A retainer never makes a morale check. No rule in osrlib checks a party member's morale, and the tests verify that a battle with retainers in it rolls morale only for the monster groups.
 - [`Ruleset.retainer_peril_checks`](#retainer_peril_checks-default-true) turns these checks off. A party with no retainers rolls none, and its game never creates the `"loyalty"` stream, so it saves as it did before osrlib had retainers.
 
@@ -2274,7 +2275,8 @@ The SRD's Retainers page says of a check made in peril, "If the roll fails, the 
 - In an encounter outside a battle, a deserter carries out no command, and the session refuses one with `session.command.member_deserting`. A frightened member may drop items, and a deserter may not, because what they carry leaves with them. For the same reason a deserter neither gives items nor is given them.
 - A referee's commands still act on a deserter.
 - A referee's `SetRetainer` with `deserting` set is a ruling that the retainer deserts. It rolls nothing, leaves the controller as it was, and binds the retainer the same way.
-- A referee who rules that the retainer stays clears the flag with `SetRetainer` and returns the orders with [`GrantControl`][osrlib.crawl.commands.GrantControl], in a battle or out of one. A retainer kept this way has still made their check for the cause in this battle, and doesn't make it again.
+- A referee who rules that the retainer stays clears the flag with `SetRetainer` and returns the orders with [`GrantControl`][osrlib.crawl.commands.GrantControl], in a battle or out of one. A retainer kept this way has still made their check for the cause in this battle, and doesn't make it again, and the same goes for a cause that arose while they were deserting.
+- The deserter's controller is the referee, but an abstract battle's [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] still needs their declaration, because a round carries one for every member in [`EncounterView.declarers`][osrlib.crawl.views.EncounterView.declarers]. [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members] names the deserter among the members the round orders, so a server that refuses a player's order to a member the referee runs must let the deserter's retreat through or send it itself. Otherwise a game with no referee can't resolve the round.
 
 Locked by `test_desertion.py::TestAFailedCheck`, `TestADeserterInABattle`, `TestADeserterOnTheGrid`, `TestADoorOnTheGrid`, `TestADeserterInAnEncounter`, and `TestTheRefereeRulesOtherwise`.
 
@@ -2285,25 +2287,27 @@ The SRD says a retainer who fails "will likely flee", and doesn't say when they'
 - A retainer who fails a check in town or while exploring leaves with the command that rolled it. So does one a referee sets deserting there with `SetRetainer`.
 - A retainer who fails in an encounter or a battle stays in the party until the encounter ends, and leaves with the command that ends it. That includes an encounter with no battle, such as a parley or a pursuit: the encounter's state counts the party's members, so nobody leaves in the middle of one.
 - The deserter leaves through the path `RemoveMember` uses, so their id is retired and everything the session tracked about them goes. The [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] has the `reason` `deserted`. Several deserters leave in marching order.
-- The deserter takes everything they carry, except what the adventure depends on, which is what `RemoveMember` refuses to let leave the game. Those items pass to the first other member in marching order who can act, or to the first who is neither dead nor turned to stone when nobody can act, with an [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent]. A burning light source among them arrives burning.
+- The deserter takes everything they carry, except what the adventure depends on, which is what `RemoveMember` refuses to let leave the game. Those items pass to the first other member in marching order who can act, or to the first who is neither dead nor turned to stone when nobody can act, with an [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent]. A burning light source among them arrives burning. The hand-over is part of the one removal path, so every departure other than a `RemoveMember` gets it the same way.
+- A deserter who leaves with [`owed_cp`][osrlib.crawl.party.RetainerRecord.owed_cp] above 0 lowers their employer's reputation by 1, as [the reputation entry](#a-bad-reputation-is-a-count-of-the-retainers-who-left-unpaid) states.
 - A deserter who carries the party's only light takes it. The party is told with the `exploration.light.left_party` event, and plays on in the dark.
 - A deserter who dies before they leave never leaves. The body stays in the party with its record, as any dead member's does.
-- A deserter who is asleep, paralysed, or turned to stone leaves at the end of the first command after which they can walk.
+- A deserter who can't move, because they're asleep, paralysed, turned to stone, or caught in a *web*, leaves at the end of the first command after which they can move. It's the test a battle uses to let a deserter hold instead of retreat.
 - A deserter who is the only member neither dead nor turned to stone stays. A party with nobody standing has lost the game, and a desertion doesn't decide that. They stay deserting and the referee's to run, and they leave once another member stands.
 - A game that has ended in defeat or victory removes nobody.
 
-Locked by `test_desertion.py::TestTheDeparture`, `TestWhatTheAdventureDependsOn`, `TestThePartysOnlyLight`, and `TestWhoCantLeave`, and by `test_check_loyalty.py::test_fuzzed_sequences_with_retainers_never_raise_and_round_trip`.
+Locked by `test_desertion.py::TestTheDeparture`, `TestWhatTheAdventureDependsOn`, `TestThePartysOnlyLight`, `TestWhoCantLeave`, and `TestADeserterLeftUnpaid`, and by `test_check_loyalty.py::test_fuzzed_sequences_with_retainers_never_raise_and_round_trip`.
 
 ### What a deserter takes earns no experience
 
-[The award for an adventure](#the-end-of-adventure-award-is-the-departure-snapshot-valuation-delta) is the change in the party's valuation since it entered the dungeon. When a referee removes a member, the session takes that member's coins and valuables off the snapshot too, so the removal changes no award. A deserter's coins and valuables stay on the snapshot:
+[The award for an adventure](#the-end-of-adventure-award-is-the-departure-snapshot-valuation-delta) is the change in the party's valuation since it entered the dungeon. When a referee removes a member, the session takes that member's coins and valuables off the snapshot too, so the removal changes no award. A deserter is different, because what they carry off can be treasure the party found:
 
-- The snapshot stays as it was when a deserter leaves, so everything they carry off is treasure the party lost, and the award is smaller by its value.
-- That value includes the coins and valuables the deserter had when the party entered the dungeon. The valuation is the whole party's, and it doesn't record which member brought what, so osrlib can't leave them out. A deserter who brought 60 gp, found 350 gp of treasure, and left with all of it makes the award 410 XP smaller, not 350.
+- The session records, for each retainer, what their coins and valuables were worth when the snapshot was taken: on entering the dungeon, or when a member becomes a retainer during the adventure. It's the record's [`treasure_baseline_cp`][osrlib.crawl.party.RetainerRecord.treasure_baseline_cp], valued as the award values treasure.
+- When a deserter leaves, the snapshot drops by the smaller of what they carry then and what they carried at the snapshot, and never below zero. So the coin a retainer brought from town changes no award, and the treasure they found and took is treasure the party lost, by which the award is smaller. A retainer who entered with 1,000 gp and deserts with it, while the others found 500 gp, leaves an award for 500 gp. One who brought 60 gp, found 350 gp, and deserts with all 410 gp makes the award 350 XP smaller.
+- Coins aren't marked, so coin that changes hands in the dungeon can shift the split. A retainer who gives away their own coin and deserts with coin the others found takes it off the snapshot as if it were their own. One who leaves their own coin with the party takes off only what they carry, and the coin left behind stays in the snapshot and earns nothing.
 - The award never goes below zero, as for any loss of treasure.
 - With `xp_award_timing` set to `immediate`, the experience for treasure was paid when the party got it, and a desertion takes none of it back, as dropping treasure takes none back.
 
-Locked by `test_desertion.py::TestTreasure`.
+Locked by `test_desertion.py::TestTreasure`, `TestTheTreasureBaseline`, and `TestTreasureUnderImmediateTiming`.
 
 ### Treasure weight covers coins, valuables, and the five priced magic categories
 

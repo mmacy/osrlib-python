@@ -614,11 +614,11 @@ class BattlePeril(_Model):
     model_config = ConfigDict(validate_assignment=True)
 
     began: list[str] = []
-    """The ids of the members who began the battle, in marching order: every member who was neither dead nor turned
-    to stone when it opened. The `half_fallen` check counts how many of them are dead, paralysed, turned to stone,
-    or asleep now. A member who joined later isn't here, and a member who has left the party since no longer
-    counts. In a battle that opened before the party had a retainer, the list is the members who stood when the
-    first member became one."""
+    """The ids of the members who began the battle, in marching order: every member who was able to act when it
+    opened, so not dead, paralysed, turned to stone, or asleep. The `half_fallen` check counts how many of them are
+    any of those four now, so members who were down before the battle never make its opening a cause. A member who
+    joined later isn't here, and a member who has left the party since no longer counts. In a battle that opened
+    before the party had a retainer, the list is the members who could act when the first member became one."""
     employers_fallen: list[str] = []
     """The ids of the members with a retainer who have been killed or turned to stone during the battle, in the
     order they fell. Each living retainer of one of them checks for `employer_fell`, while the employer is still
@@ -627,7 +627,9 @@ class BattlePeril(_Model):
     """The causes each retainer has checked for in this battle, as
     [`LoyaltyCheckCause`][osrlib.crawl.party.LoyaltyCheckCause] values keyed by the retainer's member id. A retainer
     checks once for each cause, so one who is here for a cause doesn't check for it again, whether they passed or
-    failed. A retainer who couldn't act when a cause arose isn't here for it, and checks once they can act."""
+    failed. A retainer who was deserting when a cause arose is here for it with no roll, so a referee who then keeps
+    them isn't overruled by that check. A retainer who couldn't act when a cause arose isn't here for it, and checks
+    once they can act."""
 
 
 class BattleState(_Model):

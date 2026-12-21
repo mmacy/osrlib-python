@@ -4325,7 +4325,9 @@ class RetainerHiredEvent(Event):
 class ReputationChangedEvent(Event):
     """A party member's reputation as an employer changed.
 
-    Emitted by the referee's [`SetReputation`][osrlib.crawl.commands.SetReputation]. The reputation is the modifier
+    Emitted by the referee's [`SetReputation`][osrlib.crawl.commands.SetReputation], and by the session when a
+    retainer deserts the member with pay still owed, which lowers the reputation by 1. That event follows the
+    deserter's [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent]. The reputation is the modifier
     to the hiring roll of each [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] the member makes, and it's
     [`MemberView.reputation`][osrlib.crawl.views.MemberView.reputation] in the player view.
     """

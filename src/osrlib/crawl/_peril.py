@@ -1,12 +1,15 @@
 """Retainers in peril: the loyalty checks a session rolls, desertion, and a deserter's departure.
 
-The OSE SRD's Retainers page says "Retainers do not make morale checks in combat, but a loyalty check may be
-required in extreme peril", has the check made "In situations of unexpectedly great danger", and says of a retainer
-who fails that "the retainer will likely flee". This module is where the session acts on those three sentences:
+The OSE SRD's Morale page says "Retainers do not make morale checks in combat, but a loyalty check may be required
+in extreme peril". Its Retainers page has the check made "In situations of unexpectedly great danger", and says of
+a retainer who fails that "the retainer will likely flee". This module is where the session acts on those three
+sentences:
 
 - `_after_command` runs at the end of every accepted command. It rolls the checks the session calls for itself,
   while [`Ruleset.retainer_peril_checks`][osrlib.core.ruleset.Ruleset.retainer_peril_checks] is on, and then has
   each deserter who can leave do so.
+- `_sync_treasure_baselines` records what each retainer carries when the treasure snapshot is taken, so a
+  deserter's leaving takes off the snapshot only what they brought on the adventure.
 - `_handle_check_loyalty` is the referee's [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty], which rolls one
   check whenever the referee or an adventure's trigger calls for it.
 - `_deserting` is what the battle and the encounter read to refuse a deserter's orders.
@@ -17,10 +20,9 @@ A party with no retainers leaves every function here at its first line, so it ro
 
 from collections.abc import Callable, Sequence
 
-from osrlib.core.combat import incapacitated
+from osrlib.core.combat import cannot_move, incapacitated
 from osrlib.core.effects import Condition, has_condition
 from osrlib.core.events import ConditionGainedEvent, Event
-from osrlib.core.items import Coins, MagicItemInstance
 from osrlib.core.retainers import LOYALTY_STREAM, check_loyalty
 from osrlib.core.validation import Rejection
 from osrlib.crawl.commands import CheckLoyalty, SessionMode
@@ -74,9 +76,10 @@ def _selected(session) -> list[str]:
 def _open_battle(session) -> None:
     """Record who begins a battle, for the retainers' loyalty checks in it.
 
-    `start_battle` calls this as the battle opens, before anyone has fallen in it. It records nothing for a party
-    with no retainers, or with the session's own checks turned off, so such a battle serializes as it did before the
-    record existed.
+    `start_battle` calls this as the battle opens, before anyone has fallen in it. A member who is already dead,
+    paralysed, turned to stone, or asleep doesn't begin the battle, so the opening itself is never half the party
+    fallen. It records nothing for a party with no retainers, or with the session's own checks turned off, so such
+    a battle serializes as it did before the record existed.
     """
     state = session.battle
     if state is None or not session.party.retainers or not session.ruleset.retainer_peril_checks:
@@ -87,7 +90,7 @@ def _open_battle(session) -> None:
 def _new_record(session):
     from osrlib.crawl.battle import BattlePeril
 
-    return BattlePeril(began=[member.id for member in session.party.members if _stands(member)])
+    return BattlePeril(began=[member.id for member in session.party.members if not incapacitated(member)])
 
 
 def _after_command(session, events: Sequence[Event]) -> list[Event]:
@@ -99,6 +102,8 @@ def _after_command(session, events: Sequence[Event]) -> list[Event]:
     """
     if not session.party.retainers or session.mode in (SessionMode.GAME_OVER, SessionMode.VICTORY):
         return []
+    # A member this command made a retainer gets their baseline before a departure could read it.
+    _sync_treasure_baselines(session)
     reported: list[Event] = []
     if session.ruleset.retainer_peril_checks:
         reported.extend(_checks_in_peril(session, events))
@@ -160,19 +165,27 @@ def _roll_each(session, cause: LoyaltyCheckCause, applies: Callable[[RetainerRec
     A retainer can check when they're alive, aren't deserting, and can act: one who is asleep, paralysed, or turned to
     stone doesn't know the danger they're in. With a battle's record in `peril`, a retainer who has checked for the
     cause in this battle doesn't check again, and each check rolled is recorded.
+
+    A retainer who is deserting when the cause arises has already fled from the danger, so the cause is recorded as
+    checked for them with no roll. A referee who then rules that they stay, by clearing `deserting`, isn't
+    overruled by a check for it in the same command or later in the battle. A retainer who can't act is different:
+    their check stays owed until they can.
     """
     party = session.party
     reported: list[Event] = []
     for member in party.members:
         record = party.retainer_record(member.id)
-        if record is None or record.deserting or incapacitated(member) or not applies(record):
+        if record is None or not applies(record):
+            continue
+        if not record.deserting and incapacitated(member):
             continue
         if peril is not None:
             done = peril.checked.get(member.id, [])
             if cause.value in done:
                 continue
             peril.checked = {**peril.checked, member.id: [*done, cause.value]}
-        reported.extend(_roll(session, record, cause))
+        if not record.deserting:
+            reported.extend(_roll(session, record, cause))
     return reported
 
 
@@ -250,79 +263,97 @@ _HANDLERS = {CheckLoyalty: _handle_check_loyalty}
 def _departures(session) -> list[Event]:
     """Take each deserter who can leave out of the party, in marching order, and return the events.
 
-    A deserter leaves when no encounter is open, they can walk, and another member would still stand once they're
-    gone. One who is dead never leaves, one who is asleep, paralysed, or turned to stone waits until they can walk,
-    and one who is the only member standing stays, because a party with nobody standing has lost the game and a
-    desertion doesn't decide that. Each stays deserting, so each leaves at the end of the first command after which
-    they can.
+    A deserter leaves when no encounter is open, they can move, and another member would still stand once they're
+    gone. One who is dead never leaves, one who is asleep, paralysed, turned to stone, or caught in a *web* waits
+    until they can move, which is the test a battle uses to let a deserter hold instead of retreat. One who is the
+    only member standing stays, because a party with nobody standing has lost the game and a desertion doesn't
+    decide that. Each stays deserting, so each leaves at the end of the first command after which they can.
     """
     party = session.party
     if session.mode not in _NO_ENCOUNTER_MODES or not any(record.deserting for record in party.retainers):
         return []
     reported: list[Event] = []
     for member in list(party.members):
-        if not _deserting(session, member.id) or incapacitated(member):
+        if not _deserting(session, member.id) or cannot_move(member):
             continue
-        staying = [other for other in party.members if other is not member]
-        if not any(_stands(other) for other in staying):
+        if not any(_stands(other) for other in party.members if other is not member):
             continue
-        reported.extend(_leave(session, member, staying))
+        reported.extend(_leave(session, member))
     return reported
 
 
-def _leave(session, deserter, staying: list) -> list[Event]:
+def _leave(session, deserter) -> list[Event]:
     """Take one deserter out of the party through the session's one removal path, and return the events.
 
-    What the adventure depends on passes to the first member still standing first, and everything else the deserter
-    carries leaves with them.
+    The removal path gives what the adventure depends on to the first member still standing, and everything else
+    the deserter carries leaves with them. Their record is deleted first, as the path expects, so the treasure
+    baseline in it is read here and passed along.
+
+    A deserter who is still owed pay has left their employer unpaid, which costs the employer 1 reputation, to -2
+    at worst, while the employer is a member of the party. That event follows the removal's.
     """
+    from osrlib.crawl import hiring
     from osrlib.crawl import session as session_module
 
-    # The first member who can act takes what the adventure needs, and when none can, the first who stands.
-    recipient = next((other for other in staying if not incapacitated(other)), None)
-    if recipient is None:
-        recipient = next(other for other in staying if _stands(other))
-    reported = _hand_over_needed(session, deserter, recipient)
-    _drop_record(session.party, deserter.id)
-    reported.extend(
-        session_module._remove_one_member(session, deserter, None, removed_with=None, reason=MemberLeaveReason.DESERTED)
+    party = session.party
+    record = party.retainer_record(deserter.id)
+    _drop_record(party, deserter.id)
+    reported = session_module._remove_one_member(
+        session,
+        deserter,
+        None,
+        removed_with=None,
+        reason=MemberLeaveReason.DESERTED,
+        treasure_baseline_cp=record.treasure_baseline_cp,
     )
+    if record.owed_cp > 0 and any(member.id == record.employer_id for member in party.members):
+        reported.extend(hiring._lower_reputation(session, record.employer_id))
     return reported
 
 
-def _hand_over_needed(session, deserter, recipient) -> list[Event]:
-    """Give `recipient` each thing the deserter carries that the adventure depends on, and return the events.
+# ---------------------------------------------------------------------------- the treasure baseline
 
-    The things are the ones `RemoveMember` refuses to let leave the game: `_quest_item_ids` lists them, and they're
-    matched as `_quest_item_carried` matches them. The hand-over is a `GiveItems` of them all, so a worn magic item's
-    effects end with events and a burning lantern arrives burning. A cursed item moves too, with its curse hidden
-    again, because the curse held only its wearer, who has left.
+
+def _sync_treasure_baselines(session, *, restart: bool = False) -> None:
+    """Make each retainer's `treasure_baseline_cp` agree with the session's treasure snapshot.
+
+    With a snapshot taken, a retainer with no baseline gets one: what their coins and valuables are worth now. That
+    is every retainer when `GameSession.snapshot_treasure` calls this with `restart`, which replaces any baseline
+    from an earlier adventure, and afterwards a member who became a retainer during the adventure, by any command.
+    With no snapshot, which is the state in town once the return award is paid, every baseline is cleared.
+
+    `_after_command` calls this at the end of each accepted command of a game with retainers, so a command that
+    writes a record doesn't have to. It takes no draw, and it writes a record only when the baseline changes.
     """
-    from osrlib.crawl import _items
     from osrlib.crawl import session as session_module
-    from osrlib.crawl._magic_items import _carry_sword_flames
 
-    needed = session_module._quest_item_ids(session)
-    if not needed:
-        return []
-    item_ids: list[str] = []
-    for instance in deserter.inventory.all_instances():
-        if instance.quantity < 1:
+    party = session.party
+    tracking = session.treasure_snapshot_cp is not None
+    for record in list(party.retainers):
+        if not tracking:
+            baseline_cp = None
+        elif restart or record.treasure_baseline_cp is None:
+            baseline_cp = session_module._member_valuation_cp(party.member(record.member_id))
+        else:
             continue
-        if isinstance(instance, MagicItemInstance):
-            if instance.template_id in needed and instance.template_id not in session.valuable_ids:
-                instance.cursed_revealed = False
-                item_ids.append(instance.instance_id)
-        elif instance.template.id in needed and instance.template.id not in session.valuable_ids:
-            item_ids.extend([instance.template.id] * instance.quantity)
-    item_ids.extend(
-        valuable.instance_id
-        for valuable in deserter.inventory.valuables
-        if valuable.authored_id and valuable.authored_id in needed
-    )
-    if not item_ids:
-        return []
-    reported = _items._apply_give(session, deserter, recipient, tuple(item_ids), Coins())
-    # A burning sword's light goes to the recipient with the sword, before the deserter's effects leave.
-    reported.extend(_carry_sword_flames(session))
-    return reported
+        if baseline_cp != record.treasure_baseline_cp:
+            _put_retainer(party, record.model_copy(update={"treasure_baseline_cp": baseline_cp}))
+
+
+def _lower_treasure_baseline(session, member_id: str, amount_cp: int) -> None:
+    """Lower a retainer's treasure baseline by coin that left their purse for a reason other than lost treasure.
+
+    The baseline is the part of the treasure snapshot that a retainer carries. A caller that lowers the snapshot
+    because coin left the game from this retainer's purse calls this with the same amount, so the two stay in step.
+    The wage that the pay rules take at a day boundary is the case this exists for: when a wage comes out of a
+    retainer's purse, the snapshot drops by the wage, and so does that retainer's baseline. Without the call, a
+    retainer who later deserts would take the wage off the snapshot a second time.
+
+    The baseline stops at zero. A member who isn't a retainer, or a retainer with no baseline because no adventure
+    is under way, is left as they are.
+    """
+    record = session.party.retainer_record(member_id)
+    if record is None or record.treasure_baseline_cp is None or amount_cp <= 0:
+        return
+    lowered = max(0, record.treasure_baseline_cp - amount_cp)
+    _put_retainer(session.party, record.model_copy(update={"treasure_baseline_cp": lowered}))

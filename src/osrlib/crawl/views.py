@@ -934,7 +934,8 @@ class MemberView(_Model):
     reputation: int = 0
     """The member's reputation as an employer: 0 for none, or -1 or -2 for a bad one. It's the modifier to the
     hiring roll of each [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] the member makes. A referee sets it
-    with [`SetReputation`][osrlib.crawl.commands.SetReputation]. A `MemberView` that osrlib 2.33.0 or before built
+    with [`SetReputation`][osrlib.crawl.commands.SetReputation], and it drops by 1 when a retainer deserts the
+    member with pay still owed. A `MemberView` that osrlib 2.33.0 or before built
     validates with 0."""
 
     @model_validator(mode="before")

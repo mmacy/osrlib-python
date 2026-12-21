@@ -4927,6 +4927,14 @@ class ResolveBattleRound(Command):
     When no member can act, `declarers` is empty: send the round with no declarations, and the
     monsters take their turns.
 
+    A retainer who is deserting
+    ([`RetainerView.deserting`][osrlib.crawl.views.RetainerView.deserting]) is still a declarer, so the round must
+    carry a declaration for them: a `move` with `move="retreat"`, or a `hold` with no move when they can't move.
+    Their controller is the referee, and
+    [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members] names them among the members
+    the round gives orders to. A server that refuses a player's order to a member the referee runs must let the
+    deserter's retreat through or add it to the round itself, or a game with no referee can't resolve the round.
+
     The session accepts or refuses a round as a whole. It checks every declaration before
     it resolves any of them, against where the members will stand once the moves the round
     declares are made. If a single declaration is bad, the session refuses the command, and
@@ -7155,9 +7163,10 @@ class SetReputation(Command):
     [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] the character makes: 0, -1, or -2. The OSE SRD's
     Retainers page says "A penalty of -1 or -2 may be applied, if the hiring PC has a bad reputation", and leaves
     what earns one to the referee. osrlib's rule is 1 for each retainer who leaves the character with pay still
-    owed, to -2 at worst. The session never changes a reputation by itself, so use this command to apply that rule
-    and your own rulings: to give a bad name to a character who left a retainer to die, or to clear one that the
-    character has made amends for.
+    owed, to -2 at worst. The session applies that rule when a retainer deserts with
+    [`RetainerRecord.owed_cp`][osrlib.crawl.party.RetainerRecord.owed_cp] above 0. Use this command for every other
+    ruling: to give a bad name to a character who left a retainer to die, or to clear one that the character has
+    made amends for.
 
     The players see the reputation as
     [`MemberView.reputation`][osrlib.crawl.views.MemberView.reputation]. The command draws nothing and takes no

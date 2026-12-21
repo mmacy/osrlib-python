@@ -1,11 +1,13 @@
 """A retainer in peril checks loyalty: the checks the session rolls itself.
 
-`Retainers.md`: "Retainers do not make morale checks in combat, but a loyalty check may be required in extreme
-peril", and a check is made "**Peril:** In situations of unexpectedly great danger. If the roll fails, the retainer
-will likely flee." The SRD names no situation, so osrlib counts two, which `docs/adaptations.md` states:
+`Morale_(Optional_Rule).md`: "Retainers do not make morale checks in combat, but a loyalty check may be required in
+extreme peril". `Retainers.md` has the check made "**Peril:** In situations of unexpectedly great danger. If the
+roll fails, the retainer will likely flee." The SRD names no situation, so osrlib counts two, which
+`docs/adaptations.md` states:
 
 - A retainer's employer is killed or turned to stone, in a battle or out of one.
-- Half or more of the members who began a battle are dead, paralysed, turned to stone, or asleep.
+- Half or more of the members who began a battle are dead, paralysed, turned to stone, or asleep. A member who
+  was any of those when the battle opened didn't begin it.
 
 Each is rolled once for each retainer in a battle, with `check_loyalty` on the `loyalty` stream, while
 `Ruleset.retainer_peril_checks` is on. `test_desertion.py` covers what a failed check does, and
@@ -39,13 +41,14 @@ from osrlib.crawl.commands import (
     SessionMode,
     SetMemberCondition,
     SetRetainer,
+    SpawnMonsters,
     TravelToTown,
 )
 from osrlib.crawl.events import ControlChangedEvent, MemberRemovedEvent, RetainerSetEvent, player_copy
 from osrlib.crawl.party import LoyaltyCheckCause, MemberLeaveReason
 from osrlib.crawl.session import GameSession
 from osrlib.persistence import load_game, replay_game, save_game, session_state
-from test_add_member import guard_adventure, new_session, session_in, stream_states
+from test_add_member import enter, guard_adventure, into_guardroom, new_session, session_in, stream_states
 from test_battle import battle_session, hold_all
 from test_party_records import CLERIC, LEAD, MAGE, THIEF
 from test_tactical_battle import ALL_RULESETS, RULESET_IDS, park, tactical_session
@@ -298,6 +301,50 @@ class TestHalfThePartyFalls:
 
         assert checks(result) == []
 
+    @pytest.mark.parametrize("condition", ["paralysed", "asleep", "petrified"])
+    def test_a_member_helpless_before_the_battle_did_not_begin_it(self, condition):
+        session = battle_session(engage=False)
+        hire(session)
+        afflict(session, THIEF, condition)
+        afflict(session, CLERIC, condition)
+
+        opened = session.execute(EngageBattle())
+
+        # Two of the four were down before a blow was struck, so opening the battle is no cause.
+        assert opened.accepted and checks(opened) == []
+        assert session.battle.peril.began == [LEAD, MAGE]
+        assert loyalty_state(session) is None
+        assert checks(session.execute(DamageMember(character_id=LEAD, amount=1))) == []
+
+    def test_only_the_members_who_began_the_battle_count_as_fallen(self):
+        session = battle_session(engage=False)
+        hire(session, MAGE, THIEF)
+        afflict(session, THIEF, "paralysed")
+        assert session.execute(EngageBattle()).accepted
+        assert session.battle.peril.began == [LEAD, CLERIC, MAGE]
+
+        # One of the three who began it is down, which isn't half, though two of the four members are.
+        assert checks(afflict(session, CLERIC, "asleep")) == []
+        assert checked(fell(session, LEAD)) == [(MAGE, "half_fallen")]
+
+    def test_the_next_battle_doesn_t_check_again_for_the_same_fallen_members(self):
+        session = new_session(guard_adventure())
+        enter(session, "crypt")
+        into_guardroom(session)
+        hire(session)
+        assert session.execute(EngageBattle()).accepted
+        afflict(session, THIEF, "paralysed")
+        assert checked(afflict(session, CLERIC, "paralysed")) == [(MAGE, "half_fallen")]
+        assert session.execute(EndEncounter(outcome="departed")).accepted
+        state = loyalty_state(session)
+
+        assert session.execute(SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=40)).accepted
+        opened = session.execute(EngageBattle())
+
+        assert opened.accepted and session.battle is not None
+        assert session.battle.peril.began == [LEAD, MAGE]
+        assert checks(opened) == [] and loyalty_state(session) == state
+
     def test_a_member_who_has_left_the_party_no_longer_counts(self):
         session = abstract_battle((MAGE, LEAD, 12))
         peril = session.battle.peril
@@ -344,7 +391,8 @@ class TestHalfThePartyFalls:
         assert checked(result) == [(CLERIC, "employer_fell"), (MAGE, "employer_fell"), (MAGE, "half_fallen")]
         assert [event.roll for event in checks(result)] == [first, second, third]
         assert record(session, CLERIC).deserting is True
-        assert session.battle.peril.checked[CLERIC] == ["employer_fell"]
+        # The second cause is recorded for the deserter with no roll, so it isn't owed if the referee keeps them.
+        assert session.battle.peril.checked[CLERIC] == ["employer_fell", "half_fallen"]
 
 
 # ---------------------------------------------------------------------- who checks
@@ -404,6 +452,52 @@ class TestWhoChecks:
         assert session.execute(SetRetainer(member_id=MAGE, deserting=True)).accepted
         assert checks(fell(session, LEAD)) == []
         assert loyalty_state(session) is None
+
+    def test_a_referee_who_keeps_a_deserter_isn_t_overruled_by_a_cause_that_arose_meanwhile(self):
+        # The magic-user fails for the employer's fall, and half the party has fallen with the same blow. They
+        # were deserting when that second cause arose, so it's recorded for them with no roll.
+        session = abstract_battle((MAGE, LEAD, 2))
+        afflict(session, THIEF, "paralysed")
+        result = fell(session, LEAD)
+        assert checked(result) == [(MAGE, "employer_fell")] and record(session).deserting is True
+        assert session.battle.peril.checked == {MAGE: ["employer_fell", "half_fallen"]}
+        state = loyalty_state(session)
+
+        kept = session.execute(SetRetainer(member_id=MAGE, deserting=False))
+
+        assert kept.accepted and [type(event) for event in kept.events] == [RetainerSetEvent]
+        assert record(session).deserting is False
+        assert checks(afflict(session, CLERIC, "asleep")) == []
+        assert loyalty_state(session) == state and record(session).deserting is False
+
+    def test_a_retainer_made_to_desert_by_a_ruling_owes_no_check_for_a_fall_after_it(self):
+        session = abstract_battle((MAGE, LEAD, 2))
+        assert session.execute(SetRetainer(member_id=MAGE, deserting=True)).accepted
+        assert checks(fell(session, LEAD)) == []
+        assert session.battle.peril.checked == {MAGE: ["employer_fell"]}
+
+        kept = session.execute(SetRetainer(member_id=MAGE, deserting=False))
+
+        assert kept.accepted and checks(kept) == []
+        assert record(session).deserting is False and loyalty_state(session) is None
+
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_the_same_holds_on_the_grid(self, ruleset):
+        session = grid_battle(ruleset, (MAGE, LEAD, 2))
+        afflict(session, THIEF, "paralysed")
+        assert checked(fell(session, LEAD)) == [(MAGE, "employer_fell")]
+        kept = session.execute(SetRetainer(member_id=MAGE, deserting=False))
+        assert checks(kept) == [] and record(session).deserting is False
+
+    def test_a_helpless_retainer_s_check_is_still_owed_and_a_deserter_s_isn_t(self):
+        session = abstract_battle((CLERIC, LEAD, 12), (MAGE, LEAD, 12))
+        afflict(session, CLERIC, "asleep")
+        assert session.execute(SetRetainer(member_id=MAGE, deserting=True)).accepted
+        assert checks(fell(session, LEAD)) == []
+        assert session.battle.peril.checked == {MAGE: ["employer_fell", "half_fallen"]}
+        woken = session.execute(ClearMemberCondition(character_id=CLERIC, condition="asleep"))
+        # Awake, the cleric checks for the employer. Half the party is no longer down, so that cause has lapsed.
+        assert checked(woken) == [(CLERIC, "employer_fell")]
 
     def test_a_member_made_a_retainer_during_the_battle_checks_from_then_on(self):
         session = abstract_battle()

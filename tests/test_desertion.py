@@ -27,7 +27,7 @@ from osrlib.core.effects import Condition, has_condition
 from osrlib.core.events import ConditionRemovedEvent, LoyaltyCheckedEvent, Visibility
 from osrlib.core.items import Coins, ValuableInstance
 from osrlib.core.ruleset import Ruleset, XpAwardTiming
-from osrlib.crawl import _party_location
+from osrlib.crawl import _party_location, _peril
 from osrlib.crawl.battle import BattleCandidate, preview_battle_round
 from osrlib.crawl.commands import (
     AddMember,
@@ -47,6 +47,7 @@ from osrlib.crawl.commands import (
     GrantItem,
     MoveCombatant,
     Parley,
+    RemoveMember,
     ReorderParty,
     ResolveBattleRound,
     SessionMode,
@@ -66,12 +67,14 @@ from osrlib.crawl.events import (
     ItemsGivenEvent,
     LightEvent,
     MemberRemovedEvent,
+    ReputationChangedEvent,
     RetainerSetEvent,
     player_copy,
 )
-from osrlib.crawl.party import LoyaltyCheckCause, MemberLeaveReason
-from osrlib.crawl.session import GameSession
+from osrlib.crawl.party import LoyaltyCheckCause, MemberLeaveReason, _drop_record
+from osrlib.crawl.session import GameSession, _remove_one_member
 from osrlib.crawl.tactical import preview_tactical_declaration, preview_tactical_turn
+from osrlib.crawl.views import RetainerView
 from osrlib.messages import format_message
 from osrlib.persistence import load_game, save_game, session_state
 from test_add_member import (
@@ -670,63 +673,234 @@ class TestTheDeparture:
 # ---------------------------------------------------------------------- treasure
 
 
-class TestTreasure:
-    def delve(self, *, brought_gp: int = 0, command=None) -> tuple[GameSession, AdventureXpAwardEvent | None]:
-        """One delve: the fighter finds 100 gp and the retainer 300 gp and a 50 gp gem, and then `command` runs.
+def gold(session: GameSession, member_id: str, gp: int) -> None:
+    assert session.execute(GrantCoins(character_id=member_id, coins=Coins(gp=gp))).accepted
 
-        The retainer brings `brought_gp` from town. Returns the session and the award for coming home.
-        """
-        session = new_session()
-        hire(session)
-        if brought_gp:
-            assert session.execute(GrantCoins(character_id=MAGE, coins=Coins(gp=brought_gp))).accepted
-        enter(session)
-        assert session.execute(GrantCoins(character_id=LEAD, coins=Coins(gp=100))).accepted
-        assert session.execute(GrantCoins(character_id=MAGE, coins=Coins(gp=300))).accepted
+
+def come_home(session: GameSession) -> int:
+    """Travel to town, and return the experience the award gave for treasure, or 0 with no award."""
+    result = session.execute(TravelToTown())
+    assert result.accepted, result.rejections
+    awards = [event for event in result.events if isinstance(event, AdventureXpAwardEvent)]
+    return awards[0].treasure_xp if awards else 0
+
+
+def delving(*, brought_gp: int = 0) -> GameSession:
+    """A session in the dungeon whose magic-user is a retainer who brought `brought_gp` from town.
+
+    Nobody else in the stock party has a coin, so the snapshot is the retainer's coin.
+    """
+    session = new_session()
+    hire(session)
+    if brought_gp:
+        gold(session, MAGE, brought_gp)
+    enter(session)
+    assert session.treasure_snapshot_cp == brought_gp * 100
+    return session
+
+
+class TestTreasure:
+    def test_a_delve_with_no_desertion_earns_for_all_of_it(self):
+        session = delving(brought_gp=60)
+        gold(session, LEAD, 100)
+        gold(session, MAGE, 300)
+        assert come_home(session) == 400
+
+    def test_treasure_a_deserter_found_and_took_earns_nothing(self):
+        # The retainer brought nothing, so everything they carry off is treasure the party found and lost.
+        session = delving()
+        gold(session, LEAD, 100)
+        gold(session, MAGE, 300)
         session.member(MAGE).inventory.valuables.append(
             ValuableInstance(instance_id="valuable-9001", kind="gem", value_gp=50)
         )
-        self.snapshot_before = session.treasure_snapshot_cp
-        if command is not None:
-            assert session.execute(command).accepted
-        self.snapshot_after = session.treasure_snapshot_cp
-        result = session.execute(TravelToTown())
-        assert result.accepted
-        awards = [event for event in result.events if isinstance(event, AdventureXpAwardEvent)]
-        return session, awards[0] if awards else None
-
-    def test_a_delve_with_no_desertion_earns_for_all_of_it(self):
-        _, award = self.delve()
-        assert award.treasure_xp == 450
-
-    def test_what_a_deserter_takes_earns_nothing(self):
-        session, award = self.delve(command=CheckLoyalty(member_id=MAGE, modifier=-12))
-        assert MAGE not in members(session)
-        assert award.treasure_xp == 100, "the fighter's 100 gp came home, and the retainer's 350 gp didn't"
-        assert MAGE not in award.survivors
-
-    def test_the_snapshot_is_left_as_it_was_and_the_valuation_drops(self):
-        session = new_session()
-        hire(session)
-        enter(session)
-        assert session.execute(GrantCoins(character_id=MAGE, coins=Coins(gp=300))).accepted
-        before = (session.treasure_snapshot_cp, session.party_valuation_cp())
 
         desert(session)
 
-        assert (session.treasure_snapshot_cp, session.party_valuation_cp()) == (before[0], before[1] - 30_000)
-        assert session.view(Visibility.REFEREE).treasure_snapshot_cp == before[0]
+        assert session.treasure_snapshot_cp == 0, "nothing of the baseline left with them"
+        assert session.view(Visibility.REFEREE).treasure_snapshot_cp == 0
+        assert come_home(session) == 100, "the fighter's 100 gp came home, and the retainer's 350 gp didn't"
 
-    def test_what_a_deserter_brought_from_town_is_a_loss_to_the_party_too(self):
-        # The award is the party's gain since it left town, so the 60 gp the deserter had then comes off it.
-        _, award = self.delve(brought_gp=60, command=CheckLoyalty(member_id=MAGE, modifier=-12))
-        assert award.treasure_xp == 40
-        assert self.snapshot_after == self.snapshot_before == 6_000
+    def test_coin_a_deserter_brought_changes_no_award(self):
+        # The retainer carries only what they had when the party went in, so the others' finds earn in full.
+        session = delving(brought_gp=1000)
+        gold(session, LEAD, 500)
 
-    def test_the_award_never_goes_below_nothing(self):
-        _, award = self.delve(brought_gp=500, command=CheckLoyalty(member_id=MAGE, modifier=-12))
-        assert award is None or award.treasure_xp == 0
+        desert(session)
 
+        assert session.treasure_snapshot_cp == 0, "the 1,000 gp came off the baseline with the retainer"
+        assert session.party_valuation_cp() == 50_000
+        assert come_home(session) == 500
+
+    def test_the_rest_of_the_delve_earns_as_usual_after_a_desertion(self):
+        session = delving(brought_gp=1000)
+        gold(session, LEAD, 500)
+        desert(session)
+
+        gold(session, THIEF, 800)
+
+        assert come_home(session) == 1300
+
+    def test_a_deserter_with_both_takes_only_their_own_coin_off_the_baseline(self):
+        session = delving(brought_gp=60)
+        gold(session, LEAD, 100)
+        gold(session, MAGE, 350)
+
+        desert(session)
+
+        assert session.treasure_snapshot_cp == 0, "60 gp of the 410 gp was the retainer's before the delve"
+        assert come_home(session) == 100
+
+    def test_a_deserter_who_left_their_coin_with_the_party_takes_less_off_the_baseline(self):
+        # The retainer gives away 400 gp of the 500 gp they brought, and deserts with 100 gp. The 400 gp the
+        # party still has was never found treasure, so it stays in the baseline and earns nothing.
+        session = delving(brought_gp=500)
+        give = GiveItems(character_id=MAGE, recipient_id=LEAD, coins=Coins(gp=400))
+        assert session.execute(give).accepted
+
+        desert(session)
+
+        assert session.treasure_snapshot_cp == 40_000 == session.party_valuation_cp()
+        assert come_home(session) == 0
+
+    def test_coin_that_changes_hands_in_the_dungeon_can_shift_the_split(self):
+        # The limit the adaptations register states. The retainer swaps their own 500 gp for 300 gp the fighter
+        # found, and deserts with it. Coins aren't marked, so the session takes the 300 gp for the retainer's own.
+        session = delving(brought_gp=500)
+        gold(session, LEAD, 300)
+        assert session.execute(GiveItems(character_id=MAGE, recipient_id=THIEF, coins=Coins(gp=500))).accepted
+        assert session.execute(GiveItems(character_id=LEAD, recipient_id=MAGE, coins=Coins(gp=300))).accepted
+
+        desert(session)
+
+        assert session.treasure_snapshot_cp == 20_000
+        assert come_home(session) == 300
+
+    def test_the_baseline_never_goes_below_zero(self):
+        # The retainer's 100 gp leaves the snapshot once with a removed member, and the retainer then deserts
+        # with 100 gp the party found. Taking it off a second time would make the baseline negative.
+        session = delving(brought_gp=100)
+        assert session.execute(GiveItems(character_id=MAGE, recipient_id=THIEF, coins=Coins(gp=100))).accepted
+        assert session.execute(RemoveMember(character_id=THIEF)).accepted
+        assert session.treasure_snapshot_cp == 0
+        gold(session, MAGE, 100)
+
+        desert(session)
+
+        assert session.treasure_snapshot_cp == 0
+        gold(session, LEAD, 70)
+        assert come_home(session) == 70
+
+
+class TestTheTreasureBaseline:
+    def baseline(self, session: GameSession, member_id: str = MAGE) -> int | None:
+        return record(session, member_id).treasure_baseline_cp
+
+    def test_a_retainer_in_town_has_none(self):
+        session = new_session()
+        hire(session)
+        gold(session, MAGE, 25)
+        assert self.baseline(session) is None
+        assert "treasure_baseline_cp" not in RetainerView.model_fields, "it's the session's bookkeeping"
+
+    def test_entering_the_dungeon_records_what_each_retainer_carries(self):
+        session = new_session()
+        hire(session)
+        hire(session, CLERIC)
+        gold(session, MAGE, 25)
+        session.member(CLERIC).inventory.valuables.append(
+            ValuableInstance(instance_id="valuable-9001", kind="gem", value_gp=50)
+        )
+        gold(session, LEAD, 7)
+
+        enter(session)
+
+        assert (self.baseline(session), self.baseline(session, CLERIC)) == (2_500, 5_000)
+        assert session.treasure_snapshot_cp == 8_200
+
+    def test_what_the_retainer_finds_afterwards_doesn_t_change_it(self):
+        session = delving(brought_gp=25)
+        gold(session, MAGE, 300)
+        assert self.baseline(session) == 2_500
+
+    def test_coming_home_clears_it_and_the_next_delve_starts_again(self):
+        session = delving(brought_gp=25)
+        gold(session, MAGE, 300)
+
+        come_home(session)
+
+        assert session.treasure_snapshot_cp is None and self.baseline(session) is None
+        enter(session)
+        assert self.baseline(session) == 32_500
+
+    def test_a_member_made_a_retainer_in_the_dungeon_gets_one_with_that_command(self):
+        session = new_session()
+        gold(session, MAGE, 25)
+        enter(session)
+        gold(session, MAGE, 300)
+
+        hire(session)
+
+        assert self.baseline(session) == 32_500, "what they carry when they become a retainer"
+
+    def test_a_member_who_joins_in_the_dungeon_and_is_hired_brings_their_coin_and_takes_it(self):
+        # `AddMember` in a dungeon raises the snapshot by the newcomer's coins. Hiring them records the same
+        # coins as their baseline, so their desertion takes off the snapshot exactly what their joining put on.
+        session = delving()
+        assert session.execute(AddMember(character=recruit(gp=40))).accepted
+        assert session.treasure_snapshot_cp == 4_000
+        hire(session, NEW)
+        assert self.baseline(session, NEW) == 4_000
+        gold(session, LEAD, 100)
+
+        desert(session, NEW)
+
+        assert session.treasure_snapshot_cp == 0
+        assert come_home(session) == 100
+
+    def test_a_save_keeps_it(self):
+        session = delving(brought_gp=25)
+        document = json.loads(json.dumps(save_game(session)))
+        (saved,) = document["payload"]["party"]["retainers"]
+        assert saved["treasure_baseline_cp"] == 2_500
+        loaded = load_game(document)
+        assert record(loaded).treasure_baseline_cp == 2_500
+        assert session_state(loaded) == session_state(session)
+
+    def test_a_save_from_before_the_field_existed_gets_one_at_the_next_command(self):
+        session = delving(brought_gp=25)
+        document = json.loads(json.dumps(save_game(session)))
+        del document["payload"]["party"]["retainers"][0]["treasure_baseline_cp"]
+
+        loaded = load_game(document)
+
+        assert record(loaded).treasure_baseline_cp is None
+        gold(loaded, LEAD, 5)
+        assert record(loaded).treasure_baseline_cp == 2_500
+
+    def test_a_party_with_no_retainers_saves_as_before(self):
+        session = new_session()
+        enter(session)
+        assert "retainers" not in save_game(session)["payload"]["party"]
+
+    def test_a_wage_from_the_retainer_s_purse_lowers_it(self):
+        # The pay rules call this when a wage leaves a retainer's purse and the snapshot with it.
+        session = delving(brought_gp=25)
+        _peril._lower_treasure_baseline(session, MAGE, 1_000)
+        assert self.baseline(session) == 1_500
+        _peril._lower_treasure_baseline(session, MAGE, 9_999)
+        assert self.baseline(session) == 0
+        _peril._lower_treasure_baseline(session, LEAD, 100)
+        assert session.party.retainer_record(LEAD) is None
+
+    def test_lowering_changes_nothing_with_no_adventure_under_way(self):
+        session = new_session()
+        hire(session)
+        _peril._lower_treasure_baseline(session, MAGE, 100)
+        assert self.baseline(session) is None
+
+
+class TestTreasureUnderImmediateTiming:
     def test_under_immediate_timing_what_was_awarded_at_the_find_stays_awarded(self):
         session = GameSession.new(
             build_party(),
@@ -840,6 +1014,33 @@ class TestWhatTheAdventureDependsOn:
         (given,) = [event for event in result.events if isinstance(event, ItemsGivenEvent)]
         assert given.recipient_id == LEAD
 
+    @pytest.mark.parametrize(
+        "reason", [MemberLeaveReason.QUIT, MemberLeaveReason.DISMISSED, MemberLeaveReason.LEFT], ids=str
+    )
+    def test_every_departure_but_a_referee_s_removal_hands_it_over_in_the_one_removal_path(self, reason):
+        # No command reports these reasons yet. The path every departure takes does the hand-over, so the
+        # commands that will report them get it from there.
+        session = self.session()
+        _drop_record(session.party, MAGE)
+
+        events = _remove_one_member(session, session.member(MAGE), None, removed_with=None, reason=reason)
+
+        given, removed = events[-2:]
+        assert isinstance(given, ItemsGivenEvent)
+        assert (given.recipient_id, given.item_ids) == (LEAD, ("brass_key",))
+        assert removed == MemberRemovedEvent(character_id=MAGE, name="Elara", reason=reason)
+        assert session.member(LEAD).inventory.carried_item("brass_key") is not None
+
+    def test_with_nobody_else_standing_the_path_hands_nothing_over(self):
+        session = self.session()
+        for member_id in (LEAD, THIEF, CLERIC):
+            assert session.execute(DamageMember(character_id=member_id, amount=999)).accepted
+        _drop_record(session.party, MAGE)
+        events = _remove_one_member(
+            session, session.member(MAGE), None, removed_with=None, reason=MemberLeaveReason.LEFT
+        )
+        assert [type(event) for event in events] == [MemberRemovedEvent]
+
     def test_an_item_no_longer_depended_on_leaves_with_the_deserter(self):
         session = new_session()
         hire(session)
@@ -945,6 +1146,18 @@ class TestWhoCantLeave:
         assert freed.events[-1] == left(MAGE, "Elara")
         assert members(session) == [LEAD, THIEF, CLERIC]
 
+    def test_a_deserter_caught_in_a_web_leaves_when_they_are_free(self):
+        # In the battle they may only hold, so they don't walk out when it ends either.
+        session = deserter_in_battle()
+        assert session.execute(SetMemberCondition(character_id=MAGE, condition="entangled")).accepted
+
+        ended = session.execute(EndEncounter(outcome="departed"))
+
+        assert ended.accepted and departures(ended) == []
+        assert MAGE in members(session) and record(session).deserting is True
+        freed = session.execute(ClearMemberCondition(character_id=MAGE, condition="entangled"))
+        assert freed.accepted and freed.events[-1] == left(MAGE, "Elara")
+
     def test_a_deserter_kept_by_the_referee_before_they_can_walk_stays(self):
         session = deserter_in_battle()
         assert session.execute(SetMemberCondition(character_id=MAGE, condition="asleep")).accepted
@@ -963,3 +1176,87 @@ class TestWhoCantLeave:
         result = session.execute(SetRetainer(member_id=MAGE, deserting=True))
         assert result.accepted and departures(result) == []
         assert MAGE in members(session)
+
+
+# ---------------------------------------------------------------------- an unpaid deserter
+
+
+def unpaid(session: GameSession, member_id: str = MAGE, owed_cp: int = 250) -> None:
+    hire(session, member_id)
+    assert session.execute(SetRetainer(member_id=member_id, owed_cp=owed_cp)).accepted
+
+
+class TestADeserterLeftUnpaid:
+    def test_a_deserter_still_owed_pay_costs_the_employer_one_reputation(self):
+        session = session_in("exploring")
+        unpaid(session)
+
+        result = desert(session)
+
+        lowered = ReputationChangedEvent(character_id=LEAD, reputation=-1, previous_reputation=0)
+        assert list(result.events[-2:]) == [left(MAGE, "Elara"), lowered]
+        assert player_copy(lowered) == lowered, "the players see their own reputation"
+        assert session.hiring.reputation == {LEAD: -1}
+        assert [member.reputation for member in session.view(Visibility.PLAYER).party] == [-1, 0, 0]
+
+    def test_a_deserter_who_is_paid_up_costs_nothing(self):
+        session = session_in("exploring")
+        hire(session)
+
+        result = desert(session)
+
+        assert not any(isinstance(event, ReputationChangedEvent) for event in result.events)
+        assert session.hiring.reputation == {}
+
+    def test_the_cost_comes_when_the_deserter_leaves_and_not_when_they_fail(self):
+        session = deserter_in_battle()
+        assert session.execute(SetRetainer(member_id=MAGE, owed_cp=1)).accepted
+        assert session.hiring.reputation == {}
+
+        ended = session.execute(EndEncounter(outcome="departed"))
+
+        assert departures(ended) == [left(MAGE, "Elara")]
+        assert ended.events[-1] == ReputationChangedEvent(character_id=LEAD, reputation=-1, previous_reputation=0)
+
+    def test_each_unpaid_deserter_counts_to_a_floor_of_minus_two(self):
+        session = session_in("exploring")
+        unpaid(session, MAGE)
+        unpaid(session, CLERIC)
+        unpaid(session, THIEF)
+        desert(session, MAGE)
+        desert(session, CLERIC)
+        assert session.hiring.reputation == {LEAD: -2}
+        name = session.member(THIEF).name
+
+        result = desert(session, THIEF)
+
+        assert result.events[-1] == left(THIEF, name), "nothing to lower at the floor"
+        assert session.hiring.reputation == {LEAD: -2}
+
+    def test_a_dead_employer_s_reputation_drops_too(self):
+        session = session_in("exploring")
+        unpaid(session)
+        # Loyalty 12 passes the check for the employer's death, so the desertion is the ruling's.
+        assert session.execute(SetRetainer(member_id=MAGE, loyalty=12)).accepted
+        assert session.execute(DamageMember(character_id=LEAD, amount=999)).accepted
+        assert MAGE in members(session) and session.hiring.reputation == {}
+
+        desert(session)
+
+        assert MAGE not in members(session)
+        assert session.hiring.reputation == {LEAD: -1}
+
+    def test_a_referee_s_ruling_that_a_retainer_deserts_unpaid_costs_the_same(self):
+        session = session_in("town")
+        unpaid(session)
+        streams = stream_states(session)
+
+        result = session.execute(SetRetainer(member_id=MAGE, deserting=True))
+
+        assert [type(event) for event in result.events] == [
+            RetainerSetEvent,
+            MemberRemovedEvent,
+            ReputationChangedEvent,
+        ]
+        assert session.hiring.reputation == {LEAD: -1}
+        assert stream_states(session) == streams

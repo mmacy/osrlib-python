@@ -78,6 +78,8 @@ class TestTheRecords:
             "xp_share_pct",
             "owed_cp",
             "deserting",
+            # The session's own bookkeeping for a deserter's treasure, which no command sets.
+            "treasure_baseline_cp",
         ]
 
     def test_a_companion_record_has_exactly_the_plan_s_fields(self):

@@ -93,6 +93,8 @@ class TestTheMemberSheet:
             "member_id",
             "controller_id",
             "loyalty",
+            # The session's bookkeeping for a deserter's treasure, which a player has no use for.
+            "treasure_baseline_cp",
         }
         assert set(RetainerView.model_fields) <= set(RetainerRecord.model_fields)
 

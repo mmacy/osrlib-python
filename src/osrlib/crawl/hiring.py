@@ -195,7 +195,8 @@ class HiringState(_Model):
     """Each character's bad reputation as an employer, keyed by member id: -1 or -2. A character with no entry has
     none. The value is the penalty to the hiring roll of every offer the character makes, which the SRD allows "if
     the hiring PC has a bad reputation". A referee's [`SetReputation`][osrlib.crawl.commands.SetReputation] sets
-    it. The session removes the entry when the member leaves the party. Read one with
+    it, and the session lowers it by 1, to -2 at worst, when a retainer deserts the character with pay still owed.
+    The session removes the entry when the member leaves the party. Read one with
     [`reputation_of`][osrlib.crawl.hiring.HiringState.reputation_of]."""
     ill_will: bool = False
     """Whether an applicant in this town has answered an offer with ill will. While it's true, every hiring roll
@@ -276,11 +277,11 @@ def _set_reputation(session, character_id: str, reputation: int) -> list[Event]:
 def _lower_reputation(session, character_id: str) -> list[Event]:
     """Take 1 from a member's reputation for a retainer who left them unpaid, to the floor of -2.
 
-    A command that lets a retainer go with pay still owed calls this once for that retainer and adds the events to
-    its own. No command does yet, and when one does, the public docstrings that say only a referee changes a
-    reputation need the rule added: `SetReputation`, `ReputationChangedEvent`, `MemberView.reputation`, and
-    `HiringState.reputation`. It returns a `ReputationChangedEvent`, or nothing for a character already at -2. The
-    caller has checked that `character_id` names a party member.
+    A departure that lets a retainer go with pay still owed calls this once for that retainer and adds the events
+    to its own. A retainer's desertion does, in `_peril._leave`. The public docstrings that say what changes a
+    reputation list each caller, so a new one adds itself to them: `SetReputation`, `ReputationChangedEvent`,
+    `MemberView.reputation`, and `HiringState.reputation`. It returns a `ReputationChangedEvent`, or nothing for a
+    character already at -2. The caller has checked that `character_id` names a party member.
     """
     lowered = max(_WORST_REPUTATION, session.hiring.reputation_of(character_id) - 1)
     return _set_reputation(session, character_id, lowered)
