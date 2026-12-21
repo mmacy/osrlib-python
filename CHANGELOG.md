@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.34.0] - 2026-12-20
+
 ### Added
 
 - The kernel now makes the two rolls of the SRD's Retainers page and builds a person to hire: [`roll_hiring_reaction`][osrlib.core.retainers.roll_hiring_reaction] answers an offer on the compiled Retainer Hiring Reactions table, [`check_loyalty`][osrlib.core.retainers.check_loyalty] rolls a retainer's loyalty check, and [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer] builds one NPC adventurer of a class and level you choose. The rolls draw from the new `hiring` and `loyalty` streams, and a game that never uses them saves and replays as it did before ([#848](https://github.com/mmacy/osrlib-python/pull/848)).
@@ -1386,7 +1388,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.33.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.34.0...HEAD
+[2.34.0]: https://github.com/mmacy/osrlib-python/compare/v2.33.0...v2.34.0
 [2.33.0]: https://github.com/mmacy/osrlib-python/compare/v2.32.0...v2.33.0
 [2.32.0]: https://github.com/mmacy/osrlib-python/compare/v2.31.0...v2.32.0
 [2.31.0]: https://github.com/mmacy/osrlib-python/compare/v2.30.0...v2.31.0
