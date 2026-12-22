@@ -31,6 +31,7 @@ from osrlib.core.dice import roll
 from osrlib.core.effects import EFFECTS_STREAM
 from osrlib.core.events import SpellCastEvent, Visibility
 from osrlib.core.rng import RngStream
+from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import MemorizedSpell
 from osrlib.core.tables import ReactionResult
 from osrlib.crawl import encounter as encounter_module
@@ -109,6 +110,7 @@ def at_the_door(
     caster_level: int | None = None,
     prepared=DOOR_SPELLS,
     book=DOOR_SPELLS,
+    ruleset: Ruleset | None = None,
     **hall_fields,
 ) -> GameSession:
     """Walk to (3, 0) with a torch lit and spikes carried, and open the east door without stepping through.
@@ -119,7 +121,7 @@ def at_the_door(
     party = build_party()
     if caster_level is not None:
         party.members[3] = party.members[3].model_copy(update={"level": caster_level, "spell_book": book})
-    session = GameSession.new(party, build_hall(**hall_fields), seed=seed)
+    session = GameSession.new(party, build_hall(**hall_fields), seed=seed, ruleset=ruleset)
     if caster_level is not None and prepared:
         assert session.execute(Rest(kind="night")).accepted
         selections = tuple(MemorizedSpell(spell_id=spell_id) for spell_id in prepared)

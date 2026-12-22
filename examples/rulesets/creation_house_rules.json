@@ -22,5 +22,6 @@
   "retainer_xp_pct": 50,
   "retainer_peril_checks": true,
   "companion_control": "referee",
-  "retainer_adventure_checks": true
+  "retainer_adventure_checks": true,
+  "forced_doors_stay_unstuck": false
 }
