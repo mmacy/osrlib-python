@@ -238,8 +238,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Acolyte.md",
+      "player_intro": "People in heavy armour who wear the signs of their faith in plain sight and carry maces.",
       "saves": {
         "save_as": "Cleric 1",
         "values": {
@@ -1098,8 +1101,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Bandit.md",
+      "player_intro": "Rough-looking people in worn travelling clothes and light armour, their weapons close to hand.",
       "saves": {
         "save_as": "Thief 1",
         "values": {
@@ -1392,8 +1398,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Berserker.md",
+      "player_intro": "Scarred, unkempt people in light armour, armed with heavy weapons.",
       "saves": {
         "save_as": "1",
         "values": {
@@ -2867,8 +2876,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Brigand.md",
+      "player_intro": "Weather-beaten people in mismatched armour, with shields, swords, and bows.",
       "saves": {
         "save_as": "1",
         "values": {
@@ -3192,8 +3204,11 @@
           "see_below": true
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Buccaneer.md",
+      "player_intro": "Sunburnt people in salt-stained clothes and light armour, with swords at their belts.",
       "saves": {
         "save_as": "1",
         "values": {
@@ -3309,9 +3324,11 @@
         }
       },
       "overrides_applied": [
-        "large"
+        "large",
+        "player_intro"
       ],
       "page": "Bugbear.md",
+      "player_intro": "Big, shaggy humanoids with goblin-like faces, who move with an awkward, rolling gait.",
       "saves": {
         "save_as": "3",
         "values": {
@@ -5637,8 +5654,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Dervish.md",
+      "player_intro": "Robed people dressed for dry, open country, armed and armoured, with the signs of their faith on their clothes.",
       "saves": {
         "save_as": "1",
         "values": {
@@ -6992,8 +7012,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Dryad.md",
+      "player_intro": "Graceful, woman-like figures with the colours of bark and leaves in their skin and hair.",
       "saves": {
         "save_as": "4",
         "values": {
@@ -7121,8 +7144,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Dwarf_%28Monster%29.md",
+      "player_intro": "Short, broad, bearded people in sturdy armour.",
       "saves": {
         "save_as": "Dwarf 1",
         "values": {
@@ -7992,8 +8018,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Elf_%28Monster%29.md",
+      "player_intro": "Slim, light-footed people with fine features and pointed ears.",
       "saves": {
         "save_as": "Elf 1",
         "values": {
@@ -10312,8 +10341,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Bat.md",
+      "player_intro": "Huge bats with wide, leathery wings.",
       "saves": {
         "save_as": "1",
         "values": {
@@ -11719,8 +11751,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Gnoll.md",
+      "player_intro": "Tall, stooping humanoids with the heads and coarse fur of hyenas.",
       "saves": {
         "save_as": "2",
         "values": {
@@ -11881,8 +11916,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Gnome.md",
+      "player_intro": "Small, bearded people with long noses, shorter than dwarves.",
       "saves": {
         "save_as": "Dwarf 1",
         "values": {
@@ -12050,8 +12088,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Goblin.md",
+      "player_intro": "Small, ugly humanoids with dull, earth-brown skin and red eyes that glow.",
       "saves": {
         "save_as": "NH",
         "values": {
@@ -13493,8 +13534,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Halfling_%28Monster%29.md",
+      "player_intro": "Small people, no taller than a human child, with bare, furry feet.",
       "saves": {
         "save_as": "Halfling 1",
         "values": {
@@ -14913,8 +14957,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Hobgoblin.md",
+      "player_intro": "Broad, hard-faced humanoids who look like goblins grown to the size of a human.",
       "saves": {
         "save_as": "1",
         "values": {
@@ -16770,9 +16817,11 @@
       },
       "overrides_applied": [
         "categories",
-        "intelligent"
+        "intelligent",
+        "player_intro"
       ],
       "page": "Invisible_Stalker_%28Monster%29.md",
+      "player_intro": "Nothing to see but dust and air that stir as if someone were there.",
       "saves": {
         "save_as": "8",
         "values": {
@@ -16909,9 +16958,11 @@
         }
       },
       "overrides_applied": [
-        "categories"
+        "categories",
+        "player_intro"
       ],
       "page": "Living_Statue.md",
+      "player_intro": "Iron statues that move as if they were alive.",
       "saves": {
         "save_as": "4",
         "values": {
@@ -17343,8 +17394,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Kobold.md",
+      "player_intro": "Small, hairless, dog-faced humanoids with scaly skin the colour of rust.",
       "saves": {
         "save_as": "NH",
         "values": {
@@ -17602,9 +17656,11 @@
         }
       },
       "overrides_applied": [
-        "large"
+        "large",
+        "player_intro"
       ],
       "page": "Herd_Animal.md",
+      "player_intro": "Big, heavy-bodied grazing animals, such as elk or moose.",
       "saves": {
         "save_as": "2",
         "values": {
@@ -18160,8 +18216,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Lizard_Man.md",
+      "player_intro": "Upright humanoids with scaly hides, long tails, and the heads of lizards.",
       "saves": {
         "save_as": "2",
         "values": {
@@ -18747,8 +18806,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Medium.md",
+      "player_intro": "Unarmoured people in long robes, with daggers at their belts.",
       "saves": {
         "save_as": "Magic-user 1",
         "values": {
@@ -18875,8 +18937,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Herd_Animal.md",
+      "player_intro": "Sturdy grazing animals, such as caribou or oxen.",
       "saves": {
         "save_as": "2",
         "values": {
@@ -19195,8 +19260,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Merchant.md",
+      "player_intro": "Well-dressed travellers in good armour, with swords and daggers at their belts.",
       "saves": {
         "save_as": "1",
         "values": {
@@ -19332,8 +19400,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Merman.md",
+      "player_intro": "People from the waist up, with the scaly tails of great fish below it.",
       "saves": {
         "save_as": "1",
         "values": {
@@ -20207,8 +20278,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Neanderthal_%28Caveman%29.md",
+      "player_intro": "Short, heavily muscled people with jutting brows and broad, ape-like faces, armed with stone and wood.",
       "saves": {
         "save_as": "2",
         "values": {
@@ -20372,8 +20446,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Nixie.md",
+      "player_intro": "Slender, woman-like figures about 3’ tall, with skin tinted blue, green, or grey.",
       "saves": {
         "save_as": "Elf 1",
         "values": {
@@ -20497,8 +20574,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Noble.md",
+      "player_intro": "People of obvious wealth in fine armour, wearing the badges of a great house.",
       "saves": {
         "save_as": "3",
         "values": {
@@ -20670,8 +20750,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Nomad.md",
+      "player_intro": "People in loose, dusty clothes made for long days in open country, with weapons at hand.",
       "saves": {
         "save_as": "1",
         "values": {
@@ -21166,8 +21249,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Normal_Human.md",
+      "player_intro": "Ordinary people in everyday clothes, with no armour.",
       "saves": {
         "save_as": "NH",
         "values": {
@@ -21981,9 +22067,11 @@
         }
       },
       "overrides_applied": [
-        "large"
+        "large",
+        "player_intro"
       ],
       "page": "Ogre.md",
+      "player_intro": "Hulking, ugly humanoids, 8’ tall or more, wrapped in the skins of animals.",
       "saves": {
         "save_as": "4",
         "values": {
@@ -22282,8 +22370,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Orc.md",
+      "player_intro": "Ugly humanoids with coarse, bestial faces, armed with axes, clubs, spears, or swords.",
       "saves": {
         "save_as": "1",
         "values": {
@@ -22865,8 +22956,11 @@
           "see_below": true
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Pirate.md",
+      "player_intro": "Tattooed people in bright, salt-stained clothes, with swords at their belts.",
       "saves": {
         "save_as": "1",
         "values": {
@@ -23135,8 +23229,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Pixie.md",
+      "player_intro": "Tiny, slender humanoids, no more than 2’ tall, with the wings of insects.",
       "saves": {
         "save_as": "Elf 1",
         "values": {
@@ -25864,9 +25961,11 @@
         }
       },
       "overrides_applied": [
-        "intelligent"
+        "intelligent",
+        "player_intro"
       ],
       "page": "Shadow.md",
+      "player_intro": "Dark shapes that look like shadows, with nothing there to cast them.",
       "saves": {
         "save_as": "2",
         "values": {
@@ -26223,8 +26322,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Skeleton.md",
+      "player_intro": "The bare bones of the dead, standing and moving as if alive.",
       "saves": {
         "save_as": "1",
         "values": {
@@ -26349,8 +26451,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Herd_Animal.md",
+      "player_intro": "Light, quick-footed grazing animals, such as antelope, deer, or goats.",
       "saves": {
         "save_as": "1",
         "values": {
@@ -26475,8 +26580,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Herd_Animal.md",
+      "player_intro": "Light, quick-footed grazing animals, such as antelope, deer, or goats.",
       "saves": {
         "save_as": "1",
         "values": {
@@ -26780,8 +26888,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Spectre.md",
+      "player_intro": "Pale, see-through figures that drift without a sound.",
       "saves": {
         "save_as": "6",
         "values": {
@@ -27205,8 +27316,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Sprite.md",
+      "player_intro": "Winged humanoids only a foot tall, with bright eyes.",
       "saves": {
         "save_as": "Elf 1",
         "values": {
@@ -28412,8 +28526,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Thoul.md",
+      "player_intro": "Humanoids that look like hobgoblins, until you look closely.",
       "saves": {
         "save_as": "3",
         "values": {
@@ -29060,8 +29177,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Trader.md",
+      "player_intro": "Travellers dressed in thick furs, with shields, swords, and hand axes.",
       "saves": {
         "save_as": "1",
         "values": {
@@ -29483,9 +29603,11 @@
         }
       },
       "overrides_applied": [
-        "intelligent"
+        "intelligent",
+        "player_intro"
       ],
       "page": "Troglodyte.md",
+      "player_intro": "Lean, reptilian humanoids with long legs, nimble hands, and spiny crests on their heads and arms.",
       "saves": {
         "save_as": "2",
         "values": {
@@ -30833,8 +30955,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Veteran.md",
+      "player_intro": "Armoured people with well-used weapons and the scars of old fights.",
       "saves": {
         "save_as": "F1 to F3",
         "values": {
@@ -30951,8 +31076,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Veteran.md",
+      "player_intro": "Armoured people with well-used weapons and the scars of old fights.",
       "saves": {
         "save_as": "F1 to F3",
         "values": {
@@ -31069,8 +31197,11 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "player_intro"
+      ],
       "page": "Veteran.md",
+      "player_intro": "Armoured people with well-used weapons and the scars of old fights.",
       "saves": {
         "save_as": "F1 to F3",
         "values": {
@@ -34294,9 +34425,11 @@
       "overrides_applied": [
         "abilities.1.manual",
         "abilities.1.params",
-        "always_attacks"
+        "always_attacks",
+        "player_intro"
       ],
       "page": "Zombie.md",
+      "player_intro": "Shambling corpses with slack, empty faces.",
       "saves": {
         "save_as": "1",
         "values": {

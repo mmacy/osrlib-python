@@ -128,6 +128,7 @@ class TestMilestoneBeats:
         assert reliquary == {
             "open": True,
             "unlocked": True,
+            "unstuck": False,
             "wedged": False,
             "discovered": False,
             "opened_by_party": True,

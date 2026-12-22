@@ -813,5 +813,240 @@
     "id": "woolly_rhinoceros",
     "reason": "Size hand-curated: the SRD gives no size statistic, and the rhinoceros's SRD entry gives every rhinoceros Trample, '+4 to-hit human-sized or smaller creatures.', the Halfling page's measure of a large opponent, so osrlib's reading counts it as larger than human-sized.",
     "set": { "large": true }
+  },
+  {
+    "id": "acolyte",
+    "reason": "Text for the players: the SRD describes the acolyte as '1st level clerics on a quest for their deity.', which names a class or a level, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "People in heavy armour who wear the signs of their faith in plain sight and carry maces." }
+  },
+  {
+    "id": "bandit",
+    "reason": "Text for the players: the SRD describes the bandit as 'NPC thieves who live by robbery.', which names a class or a level, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Rough-looking people in worn travelling clothes and light armour, their weapons close to hand." }
+  },
+  {
+    "id": "berserker",
+    "reason": "Text for the players: the SRD describes the berserker as 'Fighters who enter a rage in battle. They never take prisoners.', which names a class or a level, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Scarred, unkempt people in light armour, armed with heavy weapons." }
+  },
+  {
+    "id": "brigand",
+    "reason": "Text for the players: the SRD describes the brigand as 'Outlaws and mercenaries who make a living by raiding settlements and attacking travellers.', which says what they do or intend, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Weather-beaten people in mismatched armour, with shields, swords, and bows." }
+  },
+  {
+    "id": "buccaneer",
+    "reason": "Text for the players: the SRD describes the buccaneer as 'Sailors who make a living by raiding coastal settlements and robbing other ships. Typically ply rivers, lakes, and coastal waters; occasionally oceans.', which says what they do or intend, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Sunburnt people in salt-stained clothes and light armour, with swords at their belts." }
+  },
+  {
+    "id": "bugbear",
+    "reason": "Text for the players: the SRD describes the bugbear as 'Large, hairy goblins with an ungainly gait. Favour attacking by surprise.', which says what they do or intend, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Big, shaggy humanoids with goblin-like faces, who move with an awkward, rolling gait." }
+  },
+  {
+    "id": "dervish",
+    "reason": "Text for the players: the SRD describes the dervish as 'Fanatically religious, nomadic people who wander steppes and desert regions, living in tents.', which says what they do or intend, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Robed people dressed for dry, open country, armed and armoured, with the signs of their faith on their clothes." }
+  },
+  {
+    "id": "dryad",
+    "reason": "Text for the players: the SRD describes the dryad as 'Shy, peaceful, yet wary tree spirits that can manifest as beautiful female humanoids. Live in deep forests.', which says what they do or intend, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Graceful, woman-like figures with the colours of bark and leaves in their skin and hair." }
+  },
+  {
+    "id": "dwarf_monster",
+    "reason": "Text for the players: the SRD describes the dwarf as 'Short, stocky, bearded demihumans who dwell in mountains and subterranean realms.', which adds where they live or how they're related to others, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Short, broad, bearded people in sturdy armour." }
+  },
+  {
+    "id": "elf_monster",
+    "reason": "Text for the players: the SRD describes the elf as 'Slender, fey demihumans with pointed ears. Live in harmony with nature, in beautiful natural settings.', which adds where they live or how they're related to others, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Slim, light-footed people with fine features and pointed ears." }
+  },
+  {
+    "id": "gnoll",
+    "reason": "Text for the players: the SRD describes the gnoll as 'Lazy, humanoid hyenas of low intelligence that live by intimidation and theft. Legends say that gnolls were magically created by a wizard who crossbred gnomes and trolls.', which says what they do or intend, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Tall, stooping humanoids with the heads and coarse fur of hyenas." }
+  },
+  {
+    "id": "gnome",
+    "reason": "Text for the players: the SRD describes the gnome as 'Short demihumans with long noses and beards. Smaller cousins of dwarves, whom they get along with. Prefer to live in burrows in non-mountainous country.', which adds where they live or how they're related to others, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Small, bearded people with long noses, shorter than dwarves." }
+  },
+  {
+    "id": "goblin",
+    "reason": "Text for the players: the SRD describes the goblin as 'Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground.', which adds where they live or how they're related to others, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Small, ugly humanoids with dull, earth-brown skin and red eyes that glow." }
+  },
+  {
+    "id": "halfling_monster",
+    "reason": "Text for the players: the SRD describes the halfling as 'Diminutive, furry-footed demihumans who dwell in small villages (30–300 inhabitants).', which adds where they live or how they're related to others, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Small people, no taller than a human child, with bare, furry feet." }
+  },
+  {
+    "id": "hobgoblin",
+    "reason": "Text for the players: the SRD describes the hobgoblin as 'Larger and nastier relatives of goblins. Dwell underground, but commonly seek prey above ground.', which adds where they live or how they're related to others, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Broad, hard-faced humanoids who look like goblins grown to the size of a human." }
+  },
+  {
+    "id": "kobold",
+    "reason": "Text for the players: the SRD describes the kobold as 'Small, wicked, hairless, canine humanoids with scaly, rust-coloured skin. Dwell underground.', which adds where they live or how they're related to others, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Small, hairless, dog-faced humanoids with scaly skin the colour of rust." }
+  },
+  {
+    "id": "lizard_man",
+    "reason": "Text for the players: the SRD describes the lizard man as 'Semi-intelligent, tribal, aquatic humanoids with reptilian heads and tails. Often encountered in swamps and dungeons, or along rivers and coastlines.', which adds where they live or how they're related to others, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Upright humanoids with scaly hides, long tails, and the heads of lizards." }
+  },
+  {
+    "id": "medium",
+    "reason": "Text for the players: the SRD describes the medium as '1st level NPC magic-users.', which names a class or a level, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Unarmoured people in long robes, with daggers at their belts." }
+  },
+  {
+    "id": "merchant",
+    "reason": "Text for the players: the SRD describes the merchant as 'Organized traders who travel between settlements in well-armed caravans, buying and selling trade goods (e.g. gold, jewels, silk, spices, wine, etc.).', which says what they do or intend, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Well-dressed travellers in good armour, with swords and daggers at their belts." }
+  },
+  {
+    "id": "merman",
+    "reason": "Text for the players: the SRD describes the merman as 'Aquatic humanoids with fish tails in place of legs. Live in coastal waters, farming seaweed and hunting fish.', which adds where they live or how they're related to others, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "People from the waist up, with the scaly tails of great fish below it." }
+  },
+  {
+    "id": "neanderthal_caveman",
+    "reason": "Text for the players: the SRD describes the Neanderthal as 'Squat, powerful, primitive demihumans with ape-like faces. Dwell in caverns and hunt cave bears. Shy of contact with humans (with whom they are related), but friendly with dwarves and gnomes.', which adds where they live or how they're related to others, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Short, heavily muscled people with jutting brows and broad, ape-like faces, armed with stone and wood." }
+  },
+  {
+    "id": "nixie",
+    "reason": "Text for the players: the SRD describes the nixie as '3’ tall sprites that appear as attractive women with blueish, greenish, or greyish skin. Lair in the deepest parts of rivers and lakes.', which adds where they live or how they're related to others, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Slender, woman-like figures about 3’ tall, with skin tinted blue, green, or grey." }
+  },
+  {
+    "id": "noble",
+    "reason": "Text for the players: the SRD describes the noble as 'Powerful humans with noble titles (e.g. Count, Duke, Knight, etc.). Dwell in castles.', which says that they're powerful and where they live, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "People of obvious wealth in fine armour, wearing the badges of a great house." }
+  },
+  {
+    "id": "nomad",
+    "reason": "Text for the players: the SRD describes the nomad as 'Superstitious tribes who wander steppes and desert regions, living in tents or temporary huts. Demeanour depends on the tribe: some are warlike, others peaceful.', which adds where they live or how they're related to others, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "People in loose, dusty clothes made for long days in open country, with weapons at hand." }
+  },
+  {
+    "id": "normal_human",
+    "reason": "Text for the players: the SRD describes the human as 'Non-adventuring humans without a character class. Artists, beggars, children, craftspeople, farmers, fishermen, housewives, scholars, slaves.', which names a class or a level, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Ordinary people in everyday clothes, with no armour." }
+  },
+  {
+    "id": "ogre",
+    "reason": "Text for the players: the SRD describes the ogre as 'Frightful humanoids, 8–10’ tall, dressed in animal hides. Often dwell in caves.', which adds where they live or how they're related to others, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Hulking, ugly humanoids, 8’ tall or more, wrapped in the skins of animals." }
+  },
+  {
+    "id": "orc",
+    "reason": "Text for the players: the SRD describes the orc as 'Ugly, bad-tempered, animalistic humanoids who live underground and are active at night. Sadistic bullies who hate other living creatures and delight in killing.', which says what they do or intend, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Ugly humanoids with coarse, bestial faces, armed with axes, clubs, spears, or swords." }
+  },
+  {
+    "id": "pirate",
+    "reason": "Text for the players: the SRD describes the pirate as 'Sailors who make a living by raiding coastal settlements, robbing other ships, and illegal slaving. Typically ply the open seas. Renowned for their ruthless and evil ways.', which says what they do or intend, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Tattooed people in bright, salt-stained clothes, with swords at their belts." }
+  },
+  {
+    "id": "pixie",
+    "reason": "Text for the players: the SRD describes the pixie as '1–2’ tall humanoids with insectoid wings. Distant relatives of elves.', which adds where they live or how they're related to others, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Tiny, slender humanoids, no more than 2’ tall, with the wings of insects." }
+  },
+  {
+    "id": "sprite",
+    "reason": "Text for the players: the SRD describes the sprite as '1’ tall, winged humanoids, related to pixies and elves. They are shy, but driven by curiosity and their odd sense of humour.', which adds where they live or how they're related to others, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Winged humanoids only a foot tall, with bright eyes." }
+  },
+  {
+    "id": "trader",
+    "reason": "Text for the players: the SRD describes the trader as '1st level fighters who live by trading in borderland areas.', which names a class or a level, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Travellers dressed in thick furs, with shields, swords, and hand axes." }
+  },
+  {
+    "id": "troglodyte",
+    "reason": "Text for the players: the SRD describes the troglodyte as 'Intelligent, reptilian humanoids with agile hands, long legs, short tails, and spiky combs on their heads and arms.', which says that they're intelligent, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Lean, reptilian humanoids with long legs, nimble hands, and spiny crests on their heads and arms." }
+  },
+  {
+    "id": "veteran_1",
+    "reason": "Text for the players: the SRD describes the veteran as 'Low level fighters, often on their way to or from war.', which names a class or a level, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Armoured people with well-used weapons and the scars of old fights." }
+  },
+  {
+    "id": "veteran_2",
+    "reason": "Text for the players: the SRD describes the veteran as 'Low level fighters, often on their way to or from war.', which names a class or a level, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Armoured people with well-used weapons and the scars of old fights." }
+  },
+  {
+    "id": "veteran_3",
+    "reason": "Text for the players: the SRD describes the veteran as 'Low level fighters, often on their way to or from war.', which names a class or a level, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Armoured people with well-used weapons and the scars of old fights." }
+  },
+  {
+    "id": "giant_bat",
+    "reason": "Text for the players: the SRD describes the giant bat as 'Carnivorous bats that may attack adventurers, if hungry. 1-in-20 groups of giant bats are vampiric (see Giant Vampire Bat).', which gives the odds that a group is another creature and refers to its page. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Huge bats with wide, leathery wings." }
+  },
+  {
+    "id": "invisible_stalker_monster",
+    "reason": "Text for the players: the SRD describes the invisible stalker as 'Highly intelligent, magical creatures summoned from another plane of existence to perform tasks for powerful magic-users.', which names a class and says what summoned it, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Nothing to see but dust and air that stir as if someone were there." }
+  },
+  {
+    "id": "iron_living_statue",
+    "reason": "Text for the players: the SRD describes the iron living statue as 'Animated statues of any size and material (three types described below; others may be invented by the referee).', which refers to the page's other entries and to the referee. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Iron statues that move as if they were alive." }
+  },
+  {
+    "id": "large_herd_animal",
+    "reason": "Text for the players: the SRD describes the large herd animal as 'For example: elk or moose.', which is an example for the referee, not a description. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Big, heavy-bodied grazing animals, such as elk or moose." }
+  },
+  {
+    "id": "medium_herd_animal",
+    "reason": "Text for the players: the SRD describes the medium herd animal as 'For example: caribou or oxen.', which is an example for the referee, not a description. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Sturdy grazing animals, such as caribou or oxen." }
+  },
+  {
+    "id": "small_herd_animal_1",
+    "reason": "Text for the players: the SRD describes the small herd animal as 'For example: antelope, deer, goats.', which is an example for the referee, not a description. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Light, quick-footed grazing animals, such as antelope, deer, or goats." }
+  },
+  {
+    "id": "small_herd_animal_2",
+    "reason": "Text for the players: the SRD describes the small herd animal as 'For example: antelope, deer, goats.', which is an example for the referee, not a description. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Light, quick-footed grazing animals, such as antelope, deer, or goats." }
+  },
+  {
+    "id": "shadow",
+    "reason": "Text for the players: the SRD describes the shadow as 'Intelligent, incorporeal (but not undead) monsters that look like shadows. Able to slightly change their shape.', which says how the rules class it, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Dark shapes that look like shadows, with nothing there to cast them." }
+  },
+  {
+    "id": "skeleton",
+    "reason": "Text for the players: the SRD describes the skeleton as 'Skeletal remains of humanoids, reanimated as guardians by powerful magic-users or clerics. Often encountered in cemeteries, crypts, or other forlorn places.', which names classes and says who raised them, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "The bare bones of the dead, standing and moving as if alive." }
+  },
+  {
+    "id": "spectre",
+    "reason": "Text for the players: the SRD describes the spectre as 'Incorporeal phantoms; one of the most powerful undead monsters.', which ranks it among the undead, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Pale, see-through figures that drift without a sound." }
+  },
+  {
+    "id": "thoul",
+    "reason": "Text for the players: the SRD describes the thoul as 'Magical monstrosities that look like hobgoblins (except on close inspection), but combine the powers of ghouls and trolls. Sometimes live among hobgoblins.', which says which creatures' powers it has, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Humanoids that look like hobgoblins, until you look closely." }
+  },
+  {
+    "id": "zombie",
+    "reason": "Text for the players: the SRD describes the zombie as 'Listless, humanoid corpses, reanimated as guardians by powerful clerics or wizards.', which names a class and says who raised them, which the players can't see. This line says only what a party would see, and the wording is osrlib's.",
+    "set": { "player_intro": "Shambling corpses with slack, empty faces." }
   }
 ]
