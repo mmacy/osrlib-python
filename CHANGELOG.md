@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - *Confusion* now works in a tactical battle as it does in an abstract one: a confused member, monster, or NPC adventurer of 2+1 HD or more saves each round, and one that doesn't make the save has its turn decided by the spell's behaviour table. The session takes such a member's turn, leaves them out of [`TacticalView.acting`][osrlib.crawl.views.TacticalView.acting], and refuses their commands with `session.command.member_confused` ([#887](https://github.com/mmacy/osrlib-python/pull/887)).
 - A *neutralize poison* cast or read from a scroll in a tactical battle can now name a dead member, so it revives one whom poison killed in the last ten rounds, as it does in an abstract battle ([#887](https://github.com/mmacy/osrlib-python/pull/887)).
+- Turning undead at a group of NPC adventurers no longer raises an error, in an encounter, a battle, or a tactical battle, as it did in 2.35.0. The attempt fails as it did before, and undead who stand with NPC adventurers are turned as usual ([#888](https://github.com/mmacy/osrlib-python/pull/888)).
+- Casting a bundled spell with `up_to_n` targeting at a cell no longer raises an error, as it did in 2.35.0, and the referee's [`TargetsSelectedEvent`][osrlib.core.events.TargetsSelectedEvent] now names the cell instead of `unknown` ([#888](https://github.com/mmacy/osrlib-python/pull/888)).
 
 ## [2.35.0] - 2026-12-21
 
