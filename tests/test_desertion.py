@@ -22,7 +22,7 @@ import json
 
 import pytest
 
-from crawl_fixtures import build_adventure, build_party
+from crawl_fixtures import build_adventure, build_party, says_loyalty
 from osrlib.core.effects import Condition, has_condition
 from osrlib.core.events import ConditionRemovedEvent, LoyaltyCheckedEvent, Visibility
 from osrlib.core.items import Coins, ValuableInstance
@@ -214,7 +214,7 @@ class TestAFailedCheck:
         (sheet,) = [member for member in session.view(Visibility.PLAYER).party if member.id == MAGE]
         assert sheet.retainer.deserting is True
         assert sheet.controller_id is None
-        assert "loyal" not in session.view(Visibility.PLAYER).model_dump_json()
+        assert not says_loyalty(session.view(Visibility.PLAYER).model_dump_json())
         assert session.view(Visibility.REFEREE).party.retainer_record(MAGE).deserting is True
 
     def test_each_cause_has_a_line(self):

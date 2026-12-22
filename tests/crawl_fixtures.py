@@ -124,6 +124,15 @@ QUEST_RETURN_OFFER = "And then there is the matter of walking out alive."
 QUEST_RETURN_PROGRESS = "Startingdale's gate closes behind you, the idol in the pack."
 
 
+def says_loyalty(text: str) -> bool:
+    """Whether the JSON of something the players get mentions a retainer's loyalty, which only the referee knows.
+
+    The one key the players may see is `RetainerView.loyalty_bonus_cp`, the bonus that raises the score. It's worked
+    out from the retainer's pay and share, which the players see, and never from the score.
+    """
+    return "loyal" in text.replace('"loyalty_bonus_cp"', "")
+
+
 def _open(edges: dict, position, direction) -> None:
     edges[edge_key(position, direction)] = Edge(kind=EdgeKind.OPEN)
 

@@ -14,6 +14,7 @@ from crawl_fixtures import (
     build_gated_adventure,
     build_party,
     build_portcullis_adventure,
+    says_loyalty,
 )
 from osrlib.core.abilities import AbilityScore
 from osrlib.core.character import Character
@@ -1047,7 +1048,7 @@ def test_the_player_view_never_leaks(seed, commands, ruleset):
     parsed_view = json.loads(blob)
     assert "flags" not in parsed_view
     # A retainer's loyalty score is the referee's, whatever the fuzz made of the party's records.
-    assert "loyalty" not in blob
+    assert not says_loyalty(blob)
     # The ids an author gives the adventure's characters are the author's, whoever joined.
     assert "fuzz-guide" not in blob and "fuzz-captive" not in blob
     # A companion the referee controls has the reduced form and no sheet, and everyone else has a sheet.

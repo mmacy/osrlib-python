@@ -490,9 +490,25 @@ class RetainerView(_Model):
     loyalty check for the adventure. A view that osrlib 2.33.0 or before built validates with `False`."""
     adventure_share_cp: int = 0
     """The retainer's share of the treasure from the last adventure, in copper pieces, which the return to town added
-    to `owed_cp`. A bonus in [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] of more than nothing and
-    at least the larger of this and the retainer's daily wage makes the retainer more loyal. A view that osrlib
-    2.33.0 or before built validates with 0."""
+    to `owed_cp`. To offer a bonus that makes the retainer more loyal, read `loyalty_bonus_cp`, which counts this
+    share and the daily wage. A view that osrlib 2.33.0 or before built validates with 0."""
+    loyalty_bonus_cp: int | None = None
+    """The smallest bonus that makes the retainer more loyal if the party settles now, in copper pieces, or `None`
+    when no bonus does. Pass it as the `bonus_cp` of a
+    [`RetainerBonus`][osrlib.crawl.commands.RetainerBonus] in a
+    [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers].
+
+    It's the larger of `adventure_share_cp` and `wage_cp_per_day`, and `1` when both are 0. A larger bonus does no
+    more than this one. A bonus works only when the settlement also pays the retainer everything in `owed_cp`. A
+    retainer who is still owed something loses loyalty, whatever the bonus is. The session refuses a bonus that the
+    party can't pay on top of what it owes, so compare the bonuses and what every retainer is owed with
+    [`PlayerView.town_settle_funds_cp`][osrlib.crawl.views.PlayerView.town_settle_funds_cp]. The score stops at 12,
+    and the players don't see it, so this field doesn't show that a retainer is already there.
+
+    `None` while `unsettled` is false, because only a settlement after an adventure changes a retainer's loyalty,
+    and for a retainer who is dead, turned to stone, or deserting, who takes no bonus. It's also `None` in the rare
+    case that the amount is more than the 100,000,000 a `RetainerBonus` can be. A view that osrlib 2.35.0 or before
+    built validates with `None`, so there `None` doesn't mean that no bonus works."""
 
 
 class CompanionView(_Model):
@@ -3168,7 +3184,7 @@ class PlayerView(_Model):
     once, and that [`town_settle_funds_cp`][osrlib.crawl.views.PlayerView.town_settle_funds_cp] covers every bonus
     on top of what the retainers in service are owed. Each retainer's
     [`MemberView.retainer`][osrlib.crawl.views.MemberView.retainer] has what they're owed, whether they're
-    unsettled, and the share and the daily wage that a bonus is measured against.
+    unsettled, and the smallest bonus that makes them more loyal.
 
     Outside the `"town"` mode the tuple is empty, because the session refuses every `SettleRetainers` there with
     `session.command.wrong_mode`. A `PlayerView` that osrlib 2.33.0 or before built validates with it empty."""
@@ -5321,7 +5337,7 @@ def _member_view(session, member) -> MemberView:
         thief_skills=thief_skills,
         kind=session.party.kind_of(member.id),
         controller_id=session.party.controller_of(member.id),
-        retainer=_retainer_view(session.party.retainer_record(member.id)),
+        retainer=_retainer_view(member, session.party.retainer_record(member.id)),
         retainer_limit=session.party.retainer_limit(member.id),
         reputation=session.hiring.reputation_of(member.id),
     )
@@ -5357,7 +5373,7 @@ def _companion_view(session, member) -> CompanionView:
     )
 
 
-def _retainer_view(record: RetainerRecord | None) -> RetainerView | None:
+def _retainer_view(member: Character, record: RetainerRecord | None) -> RetainerView | None:
     """A retainer's terms as the players see them: the record without the loyalty score and the controller."""
     if record is None:
         return None
@@ -5370,6 +5386,7 @@ def _retainer_view(record: RetainerRecord | None) -> RetainerView | None:
         deserting=record.deserting,
         unsettled=record.unsettled,
         adventure_share_cp=record.adventure_share_cp,
+        loyalty_bonus_cp=_pay._loyalty_bonus_cp(member, record),
     )
 
 

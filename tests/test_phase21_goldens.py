@@ -25,6 +25,7 @@ from functools import cache
 
 import pytest
 
+from crawl_fixtures import says_loyalty
 from generate_phase21_goldens import (
     BEATS,
     CORWIN,
@@ -294,7 +295,7 @@ def players_get(session: GameSession, events: list[Event]) -> list[dict]:
 def roll_leaks(document: dict) -> list[str]:
     """A loyalty score, or a hiring or loyalty roll, in a document the players get."""
     found = []
-    if "loyal" in json.dumps(document):
+    if says_loyalty(json.dumps(document)):
         found.append("the word loyalty")
     if any(document.get("code", "").startswith(prefix) for prefix in RETAINER_CODES):
         found.extend(f"key {key!r}" for key in sorted(ROLL_KEYS & set(document)))
