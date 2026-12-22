@@ -166,11 +166,12 @@ def _status(session: GameSession) -> None:
         purse = member.inventory["purse"]
         valuables = ", ".join(v["name"] or v["kind"] for v in member.inventory["valuables"])
         print(f"    gold {purse['gp']} gp" + (f"; carrying {valuables}" if valuables else ""))
-    # Active quests only: a completed quest leaves the projection, its record kept
+    # Active and failed quests: a completed quest leaves the projection, its record kept
     # by the journal.
     for quest in view.quests:
         objectives = ", ".join(f"{objective.name} {objective.state}" for objective in quest.objectives)
-        print(f"  Quest: {quest.name}" + (f" ({objectives})" if objectives else ""))
+        label = "Failed quest" if quest.status == "failed" else "Quest"
+        print(f"  {label}: {quest.name}" + (f" ({objectives})" if objectives else ""))
 
 
 def _journal(session: GameSession) -> None:

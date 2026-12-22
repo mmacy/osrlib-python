@@ -204,6 +204,7 @@ __all__ = [
     "PursuitEvent",
     "QuestActivatedEvent",
     "QuestCompletedEvent",
+    "QuestFailedEvent",
     "ReputationChangedEvent",
     "RestedEvent",
     "RetainerHiredEvent",
@@ -3708,7 +3709,7 @@ class QuestActivatedEvent(Event):
     """A quest became active.
 
     Emitted by [`ActivateQuest`][osrlib.crawl.commands.ActivateQuest]. A quest whose
-    `activate_when` is `None` is active from the start of the session, with no command
+    `activation` is `None` is active from the start of the session, with no command
     and no event.
 
     It has player visibility, because the party knows the job it has taken on. The
@@ -3848,6 +3849,42 @@ class QuestCompletedEvent(Event):
     fills it from the speaker of the quest's [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock], and it's `None`
     when that block has no speaker, where the view shows the empty string. It's also `None` on an event loaded from a
     save written before the field existed."""
+
+
+class QuestFailedEvent(Event):
+    """A quest failed, and can no longer be completed.
+
+    Emitted by [`FailQuest`][osrlib.crawl.commands.FailQuest], which the
+    [`Interpreter`][osrlib.crawl.interpreter.Interpreter] issues when an event matches the quest's
+    [`failure`][osrlib.crawl.quests.QuestSpec.failure] clause, and which a referee can issue too. A
+    failed quest pays no rewards, so no reward events follow. It stays in
+    [`PlayerView.quests`][osrlib.crawl.views.PlayerView.quests] with the status `failed`.
+
+    The event doesn't say what made the quest fail. The players see that from the event that
+    matched, such as a member's death, when it's one they can see, and from the author's text in
+    `narrative`.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.quest.failed"})
+    """The only message code this event uses."""
+
+    event_type: Literal["quest_failed"] = "quest_failed"
+    """The event type, `quest_failed`, which identifies this class in serialized form."""
+    code: str = "session.quest.failed"
+    """The message code, always `session.quest.failed`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party learns the quest is lost."""
+    quest_id: str
+    """Which quest failed, as the id the adventure gave it."""
+    name: str
+    """The quest's display name."""
+    narrative: str | None = None
+    """The failure text the author wrote, or `None`. The journal has the same line."""
+    speaker: str | None = None
+    """Who speaks the quest's text, such as `"Sister Halda"`, the same value
+    [`QuestView.speaker`][osrlib.crawl.views.QuestView.speaker] shows. The players read it beside the text. The engine
+    fills it from the speaker of the quest's [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock], and it's `None`
+    when that block has no speaker, where the view shows the empty string."""
 
 
 class AdventureCompletedEvent(Event):
@@ -5587,6 +5624,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     ObjectiveRevealedEvent,
     ObjectiveCompletedEvent,
     QuestCompletedEvent,
+    QuestFailedEvent,
     AdventureCompletedEvent,
     ItemsRemovedEvent,
     MemberAddedEvent,

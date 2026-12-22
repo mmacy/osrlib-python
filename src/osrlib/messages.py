@@ -1245,6 +1245,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"Quest {event.quest_name or event.quest_id}: objective {event.name or event.objective_id} is done."
     ),
     "session.quest.completed": lambda event: f"Quest complete: {event.name}.",
+    "session.quest.failed": lambda event: f"Quest failed: {event.name}.",
     "session.adventure.completed": lambda event: f"The adventure is over: {event.name or event.quest_id} is finished.",
     "session.items.removed": lambda event: f"{event.character_id} gives up " + _goods(event) + _change(event) + ".",
     "session.member.added": _member_added,

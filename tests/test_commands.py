@@ -44,6 +44,7 @@ REFEREE_COMMANDS = {
     "reveal_objective",
     "complete_objective",
     "complete_quest",
+    "fail_quest",
     "end_encounter",
     "remove_item",
     "remove_coins",
@@ -198,6 +199,7 @@ def sample_command(command_class):
         "RevealObjective": dict(quest_id="the-idol", objective_id="return-home"),
         "CompleteObjective": dict(quest_id="the-idol", objective_id="recover-idol"),
         "CompleteQuest": dict(quest_id="the-idol"),
+        "FailQuest": dict(quest_id="the-idol"),
         "EndEncounter": dict(outcome="parley", resolve_area=True),
         "RemoveItem": dict(character_id="pc-1", item_id="torch", quantity=2),
         "RemoveCoins": dict(character_id="pc-1", coins={"gp": 5}),
@@ -323,6 +325,7 @@ class TestConsequenceCensus:
             "reveal_objective",
             "complete_objective",
             "complete_quest",
+            "fail_quest",
             # Session-scoped instance ids no document can know.
             "identify_item",
             # A draw no authored construct reads.

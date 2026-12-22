@@ -81,7 +81,7 @@ While `player_copy` hides individual referee-only rolls, the crawler's `status` 
 
 [`PlayerView`][osrlib.crawl.views.PlayerView] is a frozen snapshot containing only player-safe fields:
 
-- `_status` prints the current mode, elapsed rounds, each party member's hit points, gold, and carried valuables, and `view.quests`. Because `view.quests` lists only **active** quests and their revealed objectives, a completed quest disappears from `status` once finished, while its narrative history remains in `view.journal`.
+- `_status` prints the current mode, elapsed rounds, each party member's hit points, gold, and carried valuables, and `view.quests`. Because `view.quests` lists only **active** and **failed** quests and their revealed objectives, a completed quest disappears from `status` once finished, while its narrative history remains in `view.journal`.
 - `_journal` prints `view.journal`, displaying each authored beat in discovery order alongside the clock round when it was recorded.
 
 Neither `status` nor `journal` calls `session.execute`, consumes RNG draws, or writes to the session logs, so you can run them at any point in a script without altering gameplay. See [Views and visibility](../guides/views-and-visibility.md) for a full comparison of `PlayerView` and `RefereeView`.

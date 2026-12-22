@@ -193,6 +193,7 @@ from osrlib.crawl.commands import (
     CompleteQuest,
     DamageMember,
     EndEncounter,
+    FailQuest,
     GrantCoins,
     GrantItem,
     GrantValuable,
@@ -262,6 +263,7 @@ from osrlib.crawl.events import (
     PartyRanksChangedEvent,
     QuestActivatedEvent,
     QuestCompletedEvent,
+    QuestFailedEvent,
     TimeAdvancedEvent,
     TimeElapsedEvent,
     TrapStateSetEvent,
@@ -435,7 +437,7 @@ class ObjectiveState(_Model):
 
     The session creates one for each objective in the adventure and stores them in
     [`QuestState.objectives`][osrlib.crawl.session.QuestState.objectives]. A player view includes
-    the revealed objectives of active quests, and the referee view includes them all.
+    the revealed objectives of active and failed quests, and the referee view includes them all.
 
     Both flags change only from false to true, because no quest command turns either one off.
     Completing an objective reveals it too, so the players see an objective they finished
@@ -460,8 +462,9 @@ class QuestState(_Model):
     [`GameSession.quests`][osrlib.crawl.session.GameSession.quests], keyed by quest id. Only the
     quest commands change them: [`ActivateQuest`][osrlib.crawl.commands.ActivateQuest],
     [`RevealObjective`][osrlib.crawl.commands.RevealObjective],
-    [`CompleteObjective`][osrlib.crawl.commands.CompleteObjective], and
-    [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest]. So a replay of the command log
+    [`CompleteObjective`][osrlib.crawl.commands.CompleteObjective],
+    [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest], and
+    [`FailQuest`][osrlib.crawl.commands.FailQuest]. So a replay of the command log
     rebuilds them exactly.
 
     A quest with no activation clause, meaning its
@@ -472,9 +475,9 @@ class QuestState(_Model):
 
     model_config = ConfigDict(validate_assignment=True)
 
-    status: Literal["inactive", "active", "completed"]
-    """Where the quest stands. It moves from `inactive` to `active` to `completed` and never
-    goes back."""
+    status: Literal["inactive", "active", "completed", "failed"]
+    """Where the quest stands. It moves from `inactive` to `active`, and from there to `completed`
+    or `failed`. It never goes back, and `completed` and `failed` are both final."""
     objectives: dict[str, ObjectiveState]
     """The state of each objective, keyed by objective id, in the order the adventure lists them
     in [`QuestSpec.objectives`][osrlib.crawl.quests.QuestSpec.objectives]."""
@@ -3919,9 +3922,11 @@ def _quest_item_ids(session: GameSession) -> set[str]:
     """Return the catalog id of every item, and the authored id of every valuable, the adventure still depends on.
 
     An item counts when a `HasItemCondition` that isn't negated or an `ItemAcquiredPattern` names it in a door or
-    transition gate, in a trigger that can still fire, or in any clause of a quest that isn't
-    completed, and when it is the key of a door's lock. A trigger that has fired and isn't repeatable can't matter
-    again, and neither can a completed quest. A gate and a key always count, because the party can come back to them.
+    transition gate, in a trigger that can still fire, or in a clause that starts or advances a quest that hasn't
+    completed or failed, and when it is the key of a door's lock. A trigger that has fired and isn't repeatable can't
+    matter again, and neither can a completed or failed quest. A gate and a key always count, because the party can
+    come back to them. An item that only a quest's failure clause names doesn't count, because the party never needs
+    it to finish the quest.
     """
     adventure = session.adventure
     clauses: list[tuple[TriggerPattern, tuple[ConditionSpec, ...]]] = []
@@ -3946,7 +3951,7 @@ def _quest_item_ids(session: GameSession) -> set[str]:
         if trigger.repeatable or trigger.id not in session.fired_triggers:
             clauses.append((trigger.when, trigger.conditions))
     for quest in adventure.quests:
-        if session.quests[quest.id].status == "completed":
+        if session.quests[quest.id].status in ("completed", "failed"):
             continue
         if quest.activation is not None:
             clauses.append((quest.activation.pattern, quest.activation.conditions))
@@ -4141,7 +4146,7 @@ def _handle_record_note(session: GameSession, command: RecordNote) -> tuple[list
 
 # ---------------------------------------------------------------------- quest handlers
 #
-# Pure bookkeeping, all four: no draw, no clock, no interaction with the wipe check.
+# Pure bookkeeping, all five: no draw, no clock, no interaction with the wipe check.
 # Ids resolve against the adventure's quest specs and the state block seeded from
 # them, and every guard is a rejection, so the accepted log contains only commands
 # that were valid for the state they found, and a replay never gets a refusal.
@@ -4454,6 +4459,22 @@ def _handle_complete_quest(session: GameSession, command: CompleteQuest) -> tupl
     if command.grant_rewards:
         events.extend(_pay_rewards_inline(session, spec))
     return [], events
+
+
+def _handle_fail_quest(session: GameSession, command: FailQuest) -> tuple[list[Rejection], list[Event]]:
+    pair = _quest_pair(session, command.quest_id)
+    if pair is None:
+        return _unknown_quest(command.quest_id)
+    spec, state = pair
+    if state.status != "active":
+        return _quest_state_refused({"quest": command.quest_id, "state": state.status})
+    # A failure ends the quest and nothing else: the objectives stay as they were, and the mode doesn't change
+    # even when completing the quest would have ended the adventure.
+    state.status = "failed"
+    beat = spec.narrative.failure if spec.narrative is not None else ""
+    speaker = _speaker(spec.narrative) or None
+    _append_quest_beat(session, beat, speaker)
+    return [], [QuestFailedEvent(quest_id=spec.id, name=spec.name, narrative=beat or None, speaker=speaker)]
 
 
 def _handle_spawn_monsters(session: GameSession, command: SpawnMonsters) -> tuple[list[Rejection], list[Event]]:
@@ -5092,6 +5113,7 @@ _REFEREE_HANDLERS = {
     RevealObjective: _handle_reveal_objective,
     CompleteObjective: _handle_complete_objective,
     CompleteQuest: _handle_complete_quest,
+    FailQuest: _handle_fail_quest,
     EndEncounter: _handle_end_encounter,
     RemoveItem: _handle_remove_item,
     RemoveCoins: _handle_remove_coins,

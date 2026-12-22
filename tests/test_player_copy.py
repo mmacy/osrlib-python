@@ -1072,6 +1072,9 @@ _allow(
     "QuestCompletedEvent.quest_id",
     "QuestCompletedEvent.name",
     "QuestCompletedEvent.narrative",
+    "QuestFailedEvent.quest_id",
+    "QuestFailedEvent.name",
+    "QuestFailedEvent.narrative",
     "AdventureCompletedEvent.quest_id",
     "AdventureCompletedEvent.name",
     "AdventureCompletedEvent.narrative",
@@ -1149,6 +1152,7 @@ _allow(
     "ObjectiveRevealedEvent.speaker",
     "ObjectiveCompletedEvent.speaker",
     "QuestCompletedEvent.speaker",
+    "QuestFailedEvent.speaker",
     "AdventureCompletedEvent.speaker",
 )
 _allow(

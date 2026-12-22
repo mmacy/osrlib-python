@@ -36,7 +36,7 @@ The player view has a fixed list of fields, each one safe to show a player. It i
   treasure commands accept
 - the active effects on party members, with their remaining durations
 - the elapsed clock and the session mode
-- the journal, and the active quests with their revealed objectives
+- the journal, and the active and failed quests with their revealed objectives
 - the public state of the current encounter or battle
 - fatigue, exhaustion, and deprivation status
 - how long the party's light and food will last
@@ -50,9 +50,8 @@ It never includes:
   pack, and hit points
 - the outcomes of referee-visibility rolls
 - session flags, trigger fired-marks, or referee notes
-- the logic of a quest (its activation clauses, patterns, conditions, and rewards), its
-  hidden objectives, or any quest that isn't active, whether not yet taken on or already
-  finished
+- the logic of a quest (its activation and failure clauses, patterns, conditions, and rewards), its
+  hidden objectives, or any quest the party hasn't taken on yet or has completed
 - the RNG state, the master seed, or the player-handle key, which only the save contains
 
 The referee view includes everything else the save does, except the random streams'
@@ -2586,10 +2585,10 @@ class ObjectiveView(_Model):
 
 
 class QuestView(_Model):
-    """One active quest as the players know it: the task, who gave it, and where it stands.
+    """One active or failed quest as the players know it: the task, who gave it, and where it stands.
 
     You get these from [`PlayerView.quests`][osrlib.crawl.views.PlayerView.quests]. The rules
-    that start a quest, complete it, and reward it never appear, because they're hidden from
+    that start a quest, complete it, fail it, and reward it never appear, because they're hidden from
     the players the same way a trigger's rules are. When you have the session, read the quest's
     definition from [`QuestSpec`][osrlib.crawl.quests.QuestSpec] and its state from
     [`QuestState`][osrlib.crawl.session.QuestState].
@@ -2609,7 +2608,13 @@ class QuestView(_Model):
     """Who speaks the offer, like `"Sister Halda"`, or the empty string when the adventure gives
     no speaker."""
     objectives: tuple[ObjectiveView, ...]
-    """The revealed objectives, in the order the quest lists them."""
+    """The revealed objectives, in the order the quest lists them. A failed quest's objectives stay as they were
+    when it failed."""
+    status: Literal["active", "failed"] = "active"
+    """`"active"`, or `"failed"` once the quest can no longer be completed. Show a failed quest as failed, or skip
+    it if you list only what the party can still do. A completed quest isn't in the list, so it has no status here. A
+    `QuestView` that osrlib 2.35.0 or earlier built has no `status`, and it validates as `"active"`, because that
+    engine listed only active quests."""
 
 
 class SuppliesView(_Model):
@@ -3592,9 +3597,13 @@ class PlayerView(_Model):
     written. Each entry has the clock time when it was written. The record of which triggers
     fired, and the referee's notes, stay out."""
     quests: tuple[QuestView, ...]
-    """The active quests, in the order the adventure lists them. A quest the party hasn't
-    taken on yet is left out. A finished quest leaves the list, and the journal still contains
-    every entry it added."""
+    """The active and failed quests, in the order the adventure lists them, each with its
+    [`status`][osrlib.crawl.views.QuestView.status]. A quest the party hasn't taken on yet is left out. A completed
+    quest leaves the list, and the journal still contains every entry it added. A failed quest stays in the list for
+    the rest of the game, so the players can see it's lost.
+
+    A client that doesn't read `status` shows a failed quest as if it were active. Check for `"active"` where you
+    list what the party can still do."""
     encounter: EncounterView | None = None
     """The current encounter or battle's public state, or `None` when the party is not in
     one."""
@@ -3805,7 +3814,7 @@ class RefereeView(_Model):
     quests: dict[str, QuestState]
     """The state of every quest in the adventure, as [`QuestState`][osrlib.crawl.session.QuestState]
     values keyed by quest id, in the order the adventure lists them. It includes the inactive and
-    completed quests as well as the active ones, and every objective, revealed or hidden. The players'
+    completed quests as well as the active and failed ones, and every objective, revealed or hidden. The players'
     version is [`PlayerView.quests`][osrlib.crawl.views.PlayerView.quests]."""
     listener_state: dict[str, dict]
     """Each registered listener's state, keyed by the listener's `key`, as that listener's `handle`
@@ -4826,7 +4835,7 @@ def _item_names(
 
 
 def _quest_views(session):
-    """The active quests, in document order, each with its revealed objectives.
+    """The active and failed quests, in document order, each with its status and revealed objectives.
 
     The walk is over the authored specs rather than the state block, so the order in the view
     is the order in the adventure, and a quest missing from the block is absent
@@ -4834,7 +4843,7 @@ def _quest_views(session):
     """
     for quest in session.adventure.quests:
         state = session.quests.get(quest.id)
-        if state is None or state.status != "active":
+        if state is None or state.status not in ("active", "failed"):
             continue
         objectives = []
         for objective in quest.objectives:
@@ -4855,6 +4864,7 @@ def _quest_views(session):
             narrative=narrative.offer if narrative is not None else "",
             speaker=_speaker(narrative),
             objectives=tuple(objectives),
+            status=state.status,
         )
 
 

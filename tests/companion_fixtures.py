@@ -5,18 +5,19 @@
 - A prisoner written as a monster. The party meets an acolyte in a cell, and one trigger ends the encounter as a
   parley and has the adventure's `prisoner` join, as two consequences.
 - A guide who joins at the door and leaves on a trigger when the party reaches the stair.
-- A ward the party escorts to the shrine. The escort quest's one objective completes only while the flag
-  `ward.alive` is true, and a trigger on the ward's death sets it false, so the quest fails when the ward dies.
+- A ward the party escorts to the shrine. The escort quest pays the party when it brings her there, and its failure
+  clause matches her death, so the quest fails when she dies.
 
 The hold is a corridor five cells long, lit by daylight, with no wandering monsters: the entrance at (0, 0), the
 cell at (1, 0), the stair at (3, 0), and the shrine at (4, 0).
 """
 
 from crawl_fixtures import build_adventure, build_party
+from osrlib.core.items import Coins
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import ReactionResult
 from osrlib.crawl.adventure import Adventure, CharacterSpec, TownSpec
-from osrlib.crawl.commands import EndEncounter, JoinParty, LeaveParty, SetFlag
+from osrlib.crawl.commands import EndEncounter, GrantCoins, JoinParty, LeaveParty, SetFlag
 from osrlib.crawl.dungeon import (
     AreaSpec,
     DungeonSpec,
@@ -27,13 +28,13 @@ from osrlib.crawl.dungeon import (
     LevelSpec,
     WanderingSpec,
 )
-from osrlib.crawl.gates import FlagEqualsCondition
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.narrative import NarrativeBlock
 from osrlib.crawl.party import Party
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.triggers import (
+    FIRST_LIVING_SELECTOR,
     AreaEnteredPattern,
     DungeonEnteredPattern,
     EncounterStartedPattern,
@@ -79,6 +80,9 @@ WARD = CharacterSpec(
     xp_share_pct=0,
 )
 """The person the party escorts: everything stated, nothing carried, and no share of the experience."""
+
+ESCORT_FEE = Coins(gp=100)
+"""What the escort quest pays the first living member when the ward arrives."""
 
 PEOPLE = (GUIDE, PRISONER, WARD)
 
@@ -129,11 +133,6 @@ def hold_adventure() -> Adventure:
             consequences=(JoinParty(character_ref="guide"), JoinParty(character_ref="ward")),
         ),
         TriggerSpec(
-            id="ward-joined",
-            when=MemberJoinedPattern(character_ref="ward"),
-            consequences=(SetFlag(key="ward.alive", value=True),),
-        ),
-        TriggerSpec(
             id="prisoner-freed",
             when=EncounterStartedPattern(),
             consequences=(EndEncounter(outcome="parley", resolve_area=True), JoinParty(character_ref="prisoner")),
@@ -149,26 +148,20 @@ def hold_adventure() -> Adventure:
             when=MemberLeftPattern(character_ref="guide", reason="left"),
             consequences=(SetFlag(key="guide.gone", value=True),),
         ),
-        TriggerSpec(
-            id="ward-dies",
-            when=MemberDiedPattern(character_ref="ward"),
-            consequences=(SetFlag(key="ward.alive", value=False),),
-            narrative=NarrativeBlock(journal="Lady Orla is dead, and the escort has failed."),
-        ),
     )
     escort = QuestSpec(
         id="escort",
         name="The Lady's Road",
         activation=TriggerClause(pattern=MemberJoinedPattern(character_ref="ward")),
+        failure=TriggerClause(pattern=MemberDiedPattern(character_ref="ward")),
         objectives=(
             ObjectiveSpec(
                 id="deliver",
-                when=TriggerClause(
-                    pattern=AreaEnteredPattern(dungeon_id="hold", level_number=1, area_id="shrine"),
-                    conditions=(FlagEqualsCondition(key="ward.alive", value=True),),
-                ),
+                when=TriggerClause(pattern=AreaEnteredPattern(dungeon_id="hold", level_number=1, area_id="shrine")),
             ),
         ),
+        rewards=(GrantCoins(character_id=FIRST_LIVING_SELECTOR, coins=ESCORT_FEE),),
+        narrative=NarrativeBlock(failure="Lady Orla is dead, and the escort has failed."),
     )
     return Adventure(
         name="The Hold",

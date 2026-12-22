@@ -332,6 +332,7 @@ def sample_event(event_class, code):
             quest_id="the-idol", objective_id="recover-idol", narrative="The idol is lighter than it looks."
         ),
         "QuestCompletedEvent": dict(quest_id="the-idol", name="The Jade Idol", narrative="The bells answer."),
+        "QuestFailedEvent": dict(quest_id="the-idol", name="The Jade Idol", narrative="The idol is dust."),
         "AdventureCompletedEvent": dict(quest_id="the-idol"),
         "HitEffectDueEvent": dict(
             monster_id="monster-0001", target_id="character-0001", attack_name="spell", effect="curse"

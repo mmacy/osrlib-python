@@ -6,10 +6,11 @@ quest may never carry (a consuming condition, a reveal clause on a visible objec
 no objectives at all, a hand-written `source` on a reward). `TestQuestValidation`
 walks `validate_adventure`'s quest checks, reference class by reference class.
 `TestSeeding` pins the block a session is born with. The lifecycle classes walk the
-four commands: every guard and its rejection, the journal beats they append, the
+five commands: every guard and its rejection, the journal beats they append, the
 events they emit, the victory transition and its stickiness, and the persistence of
-the whole block. `TestPlayerViewQuests` pins what the table is shown (active quests
-and revealed objectives) and everything behind them that it is not.
+the whole block. `TestPlayerViewQuests` pins what the table is shown (active and failed
+quests and revealed objectives) and everything behind them that it is not. Failure has its
+own module, `test_quest_failure.py`.
 """
 
 import json
@@ -942,12 +943,15 @@ class TestPlayerViewQuests:
 def test_fuzzed_quest_commands_never_raise_and_the_state_machine_stays_monotonic(seed, commands):
     """The fuzz contract over the quest guards: they reject, and nothing goes backwards."""
     session = GameSession.new(build_party(), with_quests(build_quest(concludes_adventure=True)), seed=seed)
-    order = {"inactive": 0, "active": 1, "completed": 2}
+    order = {"inactive": 0, "active": 1, "completed": 2, "failed": 2}
+    final = ("completed", "failed")
     previous = session.quests[QUEST_ID].model_copy(deep=True)
     for command in commands:
         session.execute(command)  # must never raise
         current = session.quests[QUEST_ID]
         assert order[current.status] >= order[previous.status]
+        if previous.status in final:
+            assert current == previous, "a finished quest never changes"
         for objective_id, state in current.objectives.items():
             was = previous.objectives[objective_id]
             assert state.revealed >= was.revealed and state.complete >= was.complete

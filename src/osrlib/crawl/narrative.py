@@ -22,7 +22,7 @@ rejection the session returns when a gate's condition isn't met.
 
 The three audiences are:
 
-- The display beats, `refusal`, `success`, `fired`, `offer`, `progress`, and `completion`, which
+- The display beats, `refusal`, `success`, `fired`, `offer`, `progress`, `completion`, and `failure`, which
   you show exactly as written in the code you write to show the game to a player. The default
   English formatter,
   [`format_message`][osrlib.messages.format_message], appends an event's beat after its templated
@@ -64,7 +64,7 @@ class NarrativeBlock(_Model):
       `journal` when its consequences run. `fired` goes on a referee-only event, so it's the referee's line
       about what happened. `journal` is the players' line about the same moment.
     - For a quest ([`QuestSpec`][osrlib.crawl.quests.QuestSpec]), osrlib reads `offer` when the quest
-      activates and `completion` when it completes.
+      activates, `completion` when it completes, and `failure` when it fails.
     - For an objective ([`ObjectiveSpec`][osrlib.crawl.quests.ObjectiveSpec]), osrlib reads `offer`
       when the objective is revealed and `progress` when it completes. If an objective completes before
       it's revealed, the session uses only its `progress`.
@@ -116,6 +116,9 @@ class NarrativeBlock(_Model):
     completion: str = ""
     """A quest's completion line. It goes in the event's `narrative` and into the journal. osrlib
     doesn't read it on an objective."""
+    failure: str = ""
+    """A quest's failure line. It goes in the event's `narrative` and into the journal. osrlib
+    doesn't read it on an objective, because only a whole quest fails."""
     journal: str = ""
     """A trigger's journal line, for the players. When the trigger fires, the
     [`Interpreter`][osrlib.crawl.interpreter.Interpreter] adds it to the journal with
@@ -138,6 +141,7 @@ class NarrativeBlock(_Model):
     [`ObjectiveRevealedEvent`][osrlib.crawl.events.ObjectiveRevealedEvent],
     [`ObjectiveCompletedEvent`][osrlib.crawl.events.ObjectiveCompletedEvent],
     [`QuestCompletedEvent`][osrlib.crawl.events.QuestCompletedEvent],
+    [`QuestFailedEvent`][osrlib.crawl.events.QuestFailedEvent],
     [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent],
     [`TriggerFiredEvent`][osrlib.crawl.events.TriggerFiredEvent], and
     [`JournalEntryAddedEvent`][osrlib.crawl.events.JournalEntryAddedEvent]. The journal entry the

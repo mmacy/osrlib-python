@@ -993,7 +993,8 @@ class Adventure(_Model):
     def _patterns(self) -> list[tuple[str, TriggerPattern]]:
         """Every authored pattern with the clause that holds it, in document order.
 
-        The triggers' patterns come first, then each quest's activation, and each objective's completion and reveal.
+        The triggers' patterns come first, then each quest's activation and failure, and each objective's completion and
+        reveal.
         """
         clauses: list[tuple[str, TriggerPattern]] = [
             (f"trigger {trigger.id!r}", trigger.when) for trigger in self.triggers
@@ -1001,6 +1002,8 @@ class Adventure(_Model):
         for quest in self.quests:
             if quest.activation is not None:
                 clauses.append((f"quest {quest.id!r} activation", quest.activation.pattern))
+            if quest.failure is not None:
+                clauses.append((f"quest {quest.id!r} failure", quest.failure.pattern))
             for objective in quest.objectives:
                 clauses.append((f"quest {quest.id!r} objective {objective.id!r}", objective.when.pattern))
                 if objective.reveal_when is not None:
@@ -1555,7 +1558,7 @@ def _validate_clause(
     """Resolve one matching clause's pattern and condition references.
 
     Every clause in a document goes through this function: a trigger's `when` and `conditions`, a
-    quest's activation, an objective's completion, and a hidden objective's reveal. Because triggers
+    quest's activation and failure, an objective's completion, and a hidden objective's reveal. Because triggers
     and quests share it, the same references resolve for both. `owner` is the subject of the error
     lines, like `trigger 'lever-east'` or `quest 'the-idol' objective 'return-home'`.
 
@@ -1790,16 +1793,27 @@ def _validate_quest(
 ) -> None:
     """Resolve one quest's clause and reward references, clause by clause.
 
-    Every clause in a quest goes through the shared clause check: the activation, each objective's
-    completion, and each hidden objective's reveal. The reveal is labelled apart from the completion
-    so an error line shows which of the two is unresolved. Rewards go through the shared consequence check, so a
-    quest's reward and a trigger's consequence are held to the same references and the same
-    party-selector rule.
+    Every clause in a quest goes through the shared clause check: the activation, the failure, each objective's
+    completion, and each hidden objective's reveal. The failure is labelled apart from the activation, and the
+    reveal apart from the completion, so an error line shows which of the two is unresolved. Rewards
+    go through the shared consequence check, so a quest's reward and a trigger's consequence are held to the same
+    references and the same party-selector rule.
     """
     owner = f"quest {quest.id!r}"
     if quest.activation is not None:
         _validate_clause(
             quest.activation.pattern, quest.activation.conditions, owner, adventure, monsters, equipment, magic, errors
+        )
+    if quest.failure is not None:
+        _validate_clause(
+            quest.failure.pattern,
+            quest.failure.conditions,
+            f"{owner} failure",
+            adventure,
+            monsters,
+            equipment,
+            magic,
+            errors,
         )
     for objective in quest.objectives:
         site = f"{owner} objective {objective.id!r}"
@@ -2207,7 +2221,7 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
       [`LeaveParty`][osrlib.crawl.commands.LeaveParty] names is one of the adventure's `characters`.
 
     For each quest, it checks that the id is unique. It runs the same checks over each of the
-    quest's clauses (its activation, each objective's completion, and each hidden objective's
+    quest's clauses (its activation, its failure, each objective's completion, and each hidden objective's
     reveal) and over each reward.
 
     A consequence or reward that gives a character something, or takes something away, has to
