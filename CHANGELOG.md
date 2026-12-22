@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- A table can rule that a stuck door the party has forced stays free for good: with the new [`Ruleset.forced_doors_stay_unstuck`][osrlib.core.ruleset.Ruleset.forced_doors_stay_unstuck] on, the door still swings shut, but [`OpenDoor`][osrlib.crawl.commands.OpenDoor] opens it from then on. A referee or a trigger can free a door, or make it stick again, with [`SetDoorState.unstuck`][osrlib.crawl.commands.SetDoorState.unstuck] ([#PRNUM](https://github.com/mmacy/osrlib-python/pull/PRNUM)).
+- A table can rule that a stuck door the party has forced stays free for good: with the new [`Ruleset.forced_doors_stay_unstuck`][osrlib.core.ruleset.Ruleset.forced_doors_stay_unstuck] on, the door still swings shut, but [`OpenDoor`][osrlib.crawl.commands.OpenDoor] opens it from then on. A referee or a trigger can free a door, or make it stick again, with [`SetDoorState.unstuck`][osrlib.crawl.commands.SetDoorState.unstuck] ([#885](https://github.com/mmacy/osrlib-python/pull/885)).
 
 ## [2.35.0] - 2026-12-21
 
