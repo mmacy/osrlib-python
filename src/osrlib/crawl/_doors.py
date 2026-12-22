@@ -181,6 +181,25 @@ def _turn_key(session, position: Position, direction: Direction, holder) -> list
     return [DoorEvent(code="exploration.door.unlocked", x=x, y=y, direction=direction.value, character_id=holder.id)]
 
 
+def _sticks(edge, state: DoorState) -> bool:
+    """Whether the door is stuck when it's shut: its author wrote it stuck, and nothing has worked it loose for good."""
+    return edge.door.stuck and not state.unstuck
+
+
+def _work_loose(session, edge, stored: DoorState) -> None:
+    """Record that a stuck door was opened by effort or magic, so it doesn't stick again under the table's ruling.
+
+    Everything in play that opens a door while it's stuck calls this: a `ForceDoor` that succeeds or breaks a hold, a
+    *knock*, and a monster in a chase or a tactical battle. A referee's `SetDoorState` doesn't, because it changes only
+    the fields it names, so a stuck portcullis that a lever raises is stuck again once it drops. The fact is recorded
+    only under [`Ruleset.forced_doors_stay_unstuck`][osrlib.core.ruleset.Ruleset.forced_doors_stay_unstuck]. With the
+    flag off the door does stick again, so a record would be false, and a save from before the flag would differ from
+    a replay of its command log.
+    """
+    if edge.door.stuck and session.ruleset.forced_doors_stay_unstuck:
+        stored.unstuck = True
+
+
 def _held(session, state: DoorState) -> bool:
     """Whether a *hold portal* holds the door now: the clock hasn't reached the round the hold ends."""
     return state.held_until_round is not None and session.clock.rounds < state.held_until_round
@@ -401,7 +420,7 @@ def _open_door_rejections(session, position: Position, direction: Direction):
         if state.known_held:
             return [Rejection(code="exploration.door.held")], None
         return [Rejection(code="exploration.door.stuck")], None
-    if edge.door.stuck:
+    if _sticks(edge, state):
         return [Rejection(code="exploration.door.stuck")], None
     refusal = _gate_refusal(session, edge.door.requires)
     if refusal is not None:
@@ -497,7 +516,7 @@ def _handle_force_door(session, command: ForceDoor) -> tuple[list[Rejection], li
         else:
             # A hold the party doesn't know of reads as a stuck door: the attempt is accepted and fails.
             masked = True
-    if not breaks_hold and not masked and not edge.door.stuck:
+    if not breaks_hold and not masked and not _sticks(edge, state):
         return [Rejection(code="exploration.door.not_stuck")], []
     refusal = _gate_refusal(session, edge.door.requires)
     if refusal is not None:
@@ -535,6 +554,7 @@ def _handle_force_door(session, command: ForceDoor) -> tuple[list[Rejection], li
         stored = _materialize_door(session, position, command.direction)
         stored.open = True
         stored.opened_by_party = True
+        _work_loose(session, edge, stored)
         events.append(
             DoorEvent(
                 code="exploration.door.forced",
@@ -572,6 +592,7 @@ def _break_hold(session, command: ForceDoor, edge, member) -> list[Event]:
     stored = _materialize_door(session, position, command.direction)
     stored.open = True
     stored.opened_by_party = True
+    _work_loose(session, edge, stored)
     _end_hold(stored)
     x, y = position
     events.append(
@@ -1015,9 +1036,9 @@ def _door_spell_outcome(
     - *Knock* opens the door. The OSE SRD's page: "Causes locked, barred, secured, or stuck doors, gates, chests, and
       so forth to open." A lock is unlocked, as a picked lock is, and a *hold portal* ends ("A knock spell opens the
       held portal instantly"). A *wizard lock* stays, because "Bypassing does not destroy a wizard lock", so it
-      applies again once the door shuts. A stuck door is stuck again once it shuts, as a forced one is. The door
-      counts as opened by the party, so it swings shut behind it, and its gate's toll is paid and its trap checks run
-      as for an `OpenDoor`.
+      applies again once the door shuts. A stuck door is stuck again once it shuts, as a forced one is, unless the
+      ruleset's `forced_doors_stay_unstuck` is on, which frees both for good. The door counts as opened by the party,
+      so it swings shut behind it, and its gate's toll is paid and its trap checks run as for an `OpenDoor`.
     - *Hold portal* holds the door shut for the spell's duration, 2d6 turns for the built-in spell, rolled on the
       effects stream, the stream that rolls spell durations. A spell that an adventure bundles with the same effect
       holds the door for its own duration, with its per-level bonus, as an attached effect would last.
@@ -1037,6 +1058,7 @@ def _door_spell_outcome(
         events.extend(_pay_toll(session, edge.door.requires))
         stored.open = True
         stored.opened_by_party = True
+        _work_loose(session, edge, stored)
         if edge.door.locked:
             stored.unlocked = True
         _end_hold(stored)

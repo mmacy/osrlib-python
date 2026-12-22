@@ -2073,6 +2073,9 @@ def _door_check(session, direction: Direction, pursuers: list[EncounterGroup]) -
       player `DoorEvent` at `exploration.door.opened`, because the player view shows the door open from then on. An
       open door does nothing.
 
+    A stuck door the pursuers open is freed for good under the ruleset's `forced_doors_stay_unstuck`, as one the party
+    forces is. Whether a door sticks never changes the outcome.
+
     No player event names a pursuer or says why the door held or gave way. The call draws nothing. When the side the
     party fled through has no door, as when it left a tactical battle across open floor, the outcome is `"open"`
     with no event.
@@ -2081,7 +2084,8 @@ def _door_check(session, direction: Direction, pursuers: list[EncounterGroup]) -
     from osrlib.crawl.dungeon import EdgeKind
     from osrlib.crawl.events import DoorEvent
 
-    if _party_location._level(session).edge(_party_location._position(session), direction).kind is not EdgeKind.DOOR:
+    edge = _party_location._level(session).edge(_party_location._position(session), direction)
+    if edge.kind is not EdgeKind.DOOR:
         return "open", []
     door = _doors._door_state(session, _party_location._position(session), direction)
     if door.open:
@@ -2102,6 +2106,7 @@ def _door_check(session, direction: Direction, pursuers: list[EncounterGroup]) -
         _doors._end_hold(stored)
         stored.open = True
         stored.opened_by_party = False
+        _doors._work_loose(session, edge, stored)
         broken = DoorEvent(
             code="exploration.door.hold_broken",
             x=x,
@@ -2114,6 +2119,7 @@ def _door_check(session, direction: Direction, pursuers: list[EncounterGroup]) -
     stored = _doors._materialize_door(session, _party_location._position(session), direction)
     stored.open = True
     stored.opened_by_party = False
+    _doors._work_loose(session, edge, stored)
     return "open", [DoorEvent(code="exploration.door.opened", x=x, y=y, direction=direction.value)]
 
 
