@@ -6,15 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.36.0] - 2026-12-21
+
 ### Added
 
 - A quest can now fail: an author writes a [`QuestSpec.failure`][osrlib.crawl.quests.QuestSpec.failure] clause, such as the death of the person the party escorts, and the quest becomes `failed`, pays nothing, and can't be completed, or a referee sends the new [`FailQuest`][osrlib.crawl.commands.FailQuest]. [`PlayerView.quests`][osrlib.crawl.views.PlayerView.quests] now keeps failed quests beside the active ones, so a client should read the new [`QuestView.status`][osrlib.crawl.views.QuestView.status], because one that doesn't shows a failed quest as still active ([#884](https://github.com/mmacy/osrlib-python/pull/884)).
 - A table can rule that a stuck door the party has forced stays free for good: with the new [`Ruleset.forced_doors_stay_unstuck`][osrlib.core.ruleset.Ruleset.forced_doors_stay_unstuck] on, the door still swings shut, but [`OpenDoor`][osrlib.crawl.commands.OpenDoor] opens it from then on. A referee or a trigger can free a door, or make it stick again, with [`SetDoorState.unstuck`][osrlib.crawl.commands.SetDoorState.unstuck] ([#885](https://github.com/mmacy/osrlib-python/pull/885)).
 - [`RetainerView.loyalty_bonus_cp`][osrlib.crawl.views.RetainerView.loyalty_bonus_cp] is the smallest bonus in a [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] that makes the retainer more loyal, so a client can offer it without working out the rule. It's `None` when no bonus would, such as for a retainer with no adventure to settle ([#889](https://github.com/mmacy/osrlib-python/pull/889)).
+- The sizes that [`generate_adventure`][osrlib.crawl.generation.generate_adventure] takes are now public data: the new [`ADVENTURE_SIZES`][osrlib.crawl.generation.ADVENTURE_SIZES] gives each one's number of levels and [`LayoutSettings`][osrlib.crawl.generation.LayoutSettings], so a client can show what each size builds without a copy of the numbers. Generated adventures are the same as before ([#891](https://github.com/mmacy/osrlib-python/pull/891)).
 
 ### Changed
 
-- The sizes that [`generate_adventure`][osrlib.crawl.generation.generate_adventure] takes are now public data: the new [`ADVENTURE_SIZES`][osrlib.crawl.generation.ADVENTURE_SIZES] gives each one's number of levels and [`LayoutSettings`][osrlib.crawl.generation.LayoutSettings], so a client can show what each size builds without a copy of the numbers. Generated adventures are the same as before ([#891](https://github.com/mmacy/osrlib-python/pull/891)).
+- A dice expression that a command can't use now has the pydantic error `type` `dice_invalid` when osrlib can't read it, or `dice_out_of_range` when it rolls too high or never above 0, with the numbers in `ctx`, where both had `value_error` and a message that began "Value error, ". The error for [`AdvanceTime.n_dice`][osrlib.crawl.commands.AdvanceTime.n_dice] has a `loc` that ends in `n_dice` instead of naming only the command ([#890](https://github.com/mmacy/osrlib-python/pull/890)).
 
 ### Fixed
 
@@ -22,7 +25,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A *neutralize poison* cast or read from a scroll in a tactical battle can now name a dead member, so it revives one whom poison killed in the last ten rounds, as it does in an abstract battle ([#887](https://github.com/mmacy/osrlib-python/pull/887)).
 - Turning undead at a group of NPC adventurers no longer raises an error, in an encounter, a battle, or a tactical battle, as it did in 2.35.0. The attempt fails as it did before, and undead who stand with NPC adventurers are turned as usual ([#888](https://github.com/mmacy/osrlib-python/pull/888)).
 - Casting a bundled spell with `up_to_n` targeting at a cell no longer raises an error, as it did in 2.35.0, and the referee's [`TargetsSelectedEvent`][osrlib.core.events.TargetsSelectedEvent] now names the cell instead of `unknown` ([#888](https://github.com/mmacy/osrlib-python/pull/888)).
-- A dice expression that a command can't use now has the pydantic error `type` `dice_invalid` when osrlib can't read it, or `dice_out_of_range` when it rolls too high or never above 0, with the numbers in `ctx`, where both had `value_error` and a message that began "Value error, ". The error for [`AdvanceTime.n_dice`][osrlib.crawl.commands.AdvanceTime.n_dice] has a `loc` that ends in `n_dice` instead of naming only the command ([#890](https://github.com/mmacy/osrlib-python/pull/890)).
 - The players no longer see the [`intro`][osrlib.core.monsters.MonsterTemplate.intro] of a monster an adventure bundles, which authors write for the referee: they see its new [`player_intro`][osrlib.core.monsters.MonsterTemplate.player_intro], or no description when it has none, so if you wrote an `intro` for the players to read, copy its text to `player_intro`. Every built-in person, such as the bandit, and a few other monsters now have a description of what the party sees in place of rules text, and a group labelled as something else, such as bandits labelled "pilgrim", has none ([#886](https://github.com/mmacy/osrlib-python/pull/886)).
 
 ## [2.35.0] - 2026-12-21
@@ -1420,7 +1422,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.35.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.36.0...HEAD
+[2.36.0]: https://github.com/mmacy/osrlib-python/compare/v2.35.0...v2.36.0
 [2.35.0]: https://github.com/mmacy/osrlib-python/compare/v2.34.0...v2.35.0
 [2.34.0]: https://github.com/mmacy/osrlib-python/compare/v2.33.0...v2.34.0
 [2.33.0]: https://github.com/mmacy/osrlib-python/compare/v2.32.0...v2.33.0
