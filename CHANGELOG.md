@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- [`RetainerView.loyalty_bonus_cp`][osrlib.crawl.views.RetainerView.loyalty_bonus_cp] is the smallest bonus in a [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] that makes the retainer more loyal, so a client can offer it without working out the rule. It's `None` when no bonus would, such as for a retainer with no adventure to settle ([#889](https://github.com/mmacy/osrlib-python/pull/889)).
+
 ## [2.35.0] - 2026-12-21
 
 ### Changed

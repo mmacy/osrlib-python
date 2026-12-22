@@ -14,7 +14,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
-from crawl_fixtures import build_adventure, build_party
+from crawl_fixtures import build_adventure, build_party, says_loyalty
 from osrlib.core.character import party_to_document
 from osrlib.core.combat import incapacitated
 from osrlib.core.events import LoyaltyCheckedEvent, Visibility
@@ -398,14 +398,14 @@ class TestTheRollIsTheReferees:
             copy = player_copy(event)
             if copy is not None:
                 assert "loyal" not in copy.model_dump_json()
-        assert "loyal" not in session.view(Visibility.PLAYER).model_dump_json()
+        assert not says_loyalty(session.view(Visibility.PLAYER).model_dump_json())
 
     def test_a_loaded_game_keeps_the_secret(self):
         session = session_in("encounter")
         hire(session, loyalty=11)
         assert session.execute(CheckLoyalty(member_id=MAGE, modifier=-12)).accepted
         loaded = load_game(json.loads(json.dumps(save_game(session))))
-        assert "loyal" not in loaded.view(Visibility.PLAYER).model_dump_json()
+        assert not says_loyalty(loaded.view(Visibility.PLAYER).model_dump_json())
         for entry in loaded.event_log:
             copy = player_copy(entry)
             if copy is not None:

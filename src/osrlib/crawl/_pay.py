@@ -24,7 +24,7 @@ from osrlib.core.events import Event
 from osrlib.core.retainers import LOYALTY_STREAM, adjust_loyalty, check_loyalty
 from osrlib.core.validation import Rejection
 from osrlib.crawl._stated_hit_points import _creatures_with_stated_hit_points, _referee_companion_ids
-from osrlib.crawl.commands import DismissRetainer, PromoteRetainer, SettleRetainers
+from osrlib.crawl.commands import _BONUS_LIMIT_CP, DismissRetainer, PromoteRetainer, SettleRetainers
 from osrlib.crawl.events import (
     ControlChangedEvent,
     LoyaltyChangedEvent,
@@ -416,9 +416,22 @@ def _handle_settle_retainers(session, command: SettleRetainers) -> tuple[list[Re
     return [], events
 
 
-def _generous_bonus_cp(record: RetainerRecord) -> int:
-    """The bonus that raises a retainer's loyalty at a settlement: the larger of their share and one day's wage."""
-    return max(record.adventure_share_cp, record.wage_cp_per_day)
+def _loyalty_bonus_cp(member: Character, record: RetainerRecord) -> int | None:
+    """The smallest bonus that raises a retainer's loyalty at a settlement now, or `None` when no bonus would.
+
+    It's the larger of the retainer's share of the adventure and one day's wage, and at least 1 copper piece. The
+    day's wage is the floor so that a tip after an adventure that brought nothing home doesn't buy loyalty. No bonus
+    raises the loyalty of a retainer who has nothing to settle or is out of service, because the settlement adjusts
+    the loyalty only of those it checks, nor of one whose share is more than a `RetainerBonus` can be.
+
+    The settlement and `RetainerView.loyalty_bonus_cp` both ask this, so they can't disagree. It doesn't count what
+    the retainer is owed, which cancels any bonus when the party can't pay it: that depends on the coin the party
+    has when it settles.
+    """
+    if not record.unsettled or not _in_service(member, record):
+        return None
+    amount = max(1, record.adventure_share_cp, record.wage_cp_per_day)
+    return amount if amount <= _BONUS_LIMIT_CP else None
 
 
 def _check_after_adventure(
@@ -427,18 +440,17 @@ def _check_after_adventure(
     """Adjust one unsettled retainer's loyalty, roll their check, and let them go on a failure.
 
     Returns the events and whether the retainer quit. The loyalty falls by 1 for pay still owed and rises by 1 for a
-    bonus of more than nothing that is at least the larger of the retainer's share of the adventure and one day's
-    wage, each within 2 to 12. The day's wage is the floor so that a tip after an adventure that brought nothing
-    home doesn't buy loyalty. The check
-    is rolled only while `Ruleset.retainer_adventure_checks` is on, and the `loyalty` stream comes into being at the
-    first roll, so a settlement that rolls nothing leaves no trace of it.
+    bonus of at least `_loyalty_bonus_cp`, each within 2 to 12. The check is rolled only while
+    `Ruleset.retainer_adventure_checks` is on, and the `loyalty` stream comes into being at the first roll, so a
+    settlement that rolls nothing leaves no trace of it.
     """
     party: Party = session.party
     events: list[Event] = []
+    enough_cp = _loyalty_bonus_cp(member, record)
     change = 0
     if record.owed_cp:
         change = -1
-    elif bonus_cp and bonus_cp >= _generous_bonus_cp(record):
+    elif enough_cp is not None and bonus_cp >= enough_cp:
         change = 1
     loyalty = adjust_loyalty(record.loyalty, change)
     updated = record.model_copy(update={"loyalty": loyalty, "unsettled": False})

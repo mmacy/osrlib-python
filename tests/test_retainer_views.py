@@ -16,6 +16,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+from crawl_fixtures import says_loyalty
 from osrlib.core.events import Visibility
 from osrlib.crawl.commands import (
     AwardXP,
@@ -96,7 +97,24 @@ class TestTheMemberSheet:
             # The session's bookkeeping for a deserter's treasure, which a player has no use for.
             "treasure_baseline_cp",
         }
-        assert set(RetainerView.model_fields) <= set(RetainerRecord.model_fields)
+        # The amount is worked out for the view, from the record and the member's state.
+        assert set(RetainerView.model_fields) - set(RetainerRecord.model_fields) == {"loyalty_bonus_cp"}
+
+    def test_a_retainer_view_from_osrlib_2_35_0_validates_with_no_loyalty_bonus(self):
+        """A stored view says nothing of the bonus, and a number in its place would read as a real amount."""
+        document = {
+            "employer_id": LEAD,
+            "wage_cp_per_day": 100,
+            "treasure_share_pct": 50,
+            "xp_share_pct": 50,
+            "owed_cp": 5_000,
+            "deserting": False,
+            "unsettled": True,
+            "adventure_share_cp": 5_000,
+        }
+        view = RetainerView.model_validate(document)
+        assert view.loyalty_bonus_cp is None
+        assert view.model_dump(mode="json", exclude={"loyalty_bonus_cp"}) == document
 
     def test_a_retainer_the_referee_runs_has_no_controller(self):
         session = records_session(retainers=[retainer(MAGE, LEAD, controller_id=None)])
@@ -262,7 +280,8 @@ def retainer_story():
 
 class TestTheLoyaltyScoreIsTheReferees:
     def test_no_player_view_has_a_loyalty_field(self):
-        assert not [name for name in schema_property_names(PlayerView.model_json_schema()) if "loyal" in name]
+        named = [name for name in schema_property_names(PlayerView.model_json_schema()) if "loyal" in name]
+        assert named == ["loyalty_bonus_cp"], "the bonus that raises the score, and never the score"
         assert "loyalty" in schema_property_names(RefereeView.model_json_schema())
 
     def test_no_event_the_players_can_see_has_a_loyalty_field(self):
@@ -275,7 +294,7 @@ class TestTheLoyaltyScoreIsTheReferees:
     def test_a_played_session_s_player_view_never_states_a_score(self):
         session = records_session(retainers=[retainer(MAGE, LEAD, loyalty=SECRET_LOYALTY)])
         blob = session.view(Visibility.PLAYER).model_dump_json()
-        assert "loyal" not in blob
+        assert not says_loyalty(blob)
         assert str(SECRET_LOYALTY) not in json.dumps(json.loads(blob)["party"][3]["retainer"])
 
     def test_no_player_s_copy_of_an_event_states_a_score(self):
@@ -295,7 +314,7 @@ class TestTheLoyaltyScoreIsTheReferees:
     def test_a_loaded_game_keeps_the_secret(self):
         session, _ = retainer_story()
         loaded = load_game(json.loads(json.dumps(save_game(session))))
-        assert "loyal" not in loaded.view(Visibility.PLAYER).model_dump_json()
+        assert not says_loyalty(loaded.view(Visibility.PLAYER).model_dump_json())
         for entry in loaded.event_log:
             copy = player_copy(entry)
             if copy is not None:
@@ -313,4 +332,4 @@ def test_fuzzed_sessions_never_show_the_players_a_loyalty_score(commands):
             copy = player_copy(event)
             if copy is not None:
                 assert "loyal" not in copy.model_dump_json()
-    assert "loyal" not in session.view(Visibility.PLAYER).model_dump_json()
+    assert not says_loyalty(session.view(Visibility.PLAYER).model_dump_json())

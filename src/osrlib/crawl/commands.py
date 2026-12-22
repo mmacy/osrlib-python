@@ -3629,15 +3629,20 @@ class OfferRetainer(Command):
     the hiring roll, and an offer of 100 to an applicant who asked less adds 1."""
 
 
+_BONUS_LIMIT_CP = 100_000_000
+"""The largest `RetainerBonus.bonus_cp`. The field states it as a literal, because the reference pages render a field's
+value and must not show a private name."""
+
+
 class RetainerBonus(_Model):
     """A bonus the party pays one retainer in a [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers].
 
     Construct one for each retainer you reward and pass them in
     [`SettleRetainers.bonuses`][osrlib.crawl.commands.SettleRetainers.bonuses]. A bonus is coin on top of what the
-    retainer is owed, and it leaves the party. A bonus of at least the larger of the retainer's share of the
-    treasure from the adventure,
-    [`RetainerView.adventure_share_cp`][osrlib.crawl.views.RetainerView.adventure_share_cp], and one day's wage
-    raises the loyalty of a retainer the settlement checks by 1 before the check.
+    retainer is owed, and it leaves the party. A bonus of at least
+    [`RetainerView.loyalty_bonus_cp`][osrlib.crawl.views.RetainerView.loyalty_bonus_cp] raises the retainer's
+    loyalty by 1 before their check, to at most 12, if the settlement also pays everything they're owed. A smaller
+    bonus is paid and changes nothing.
 
     Examples:
         ```python
@@ -3682,8 +3687,8 @@ class SettleRetainers(Command):
        [`check_loyalty`][osrlib.core.retainers.check_loyalty] on the `loyalty` stream. The OSE SRD's Retainers page
        has a retainer check loyalty "After an adventure", and says "If the roll fails, the retainer will not work
        for the PC again". Before the roll, a retainer who is still owed pay loses 1 loyalty, and one paid a bonus of
-       at least the larger of [`adventure_share_cp`][osrlib.crawl.views.RetainerView.adventure_share_cp] and one
-       day's wage gains 1, to at most 12.
+       at least [`RetainerView.loyalty_bonus_cp`][osrlib.crawl.views.RetainerView.loyalty_bonus_cp], the larger of
+       their share of the adventure and one day's wage, gains 1, to at most 12.
        [`Ruleset.retainer_adventure_checks`][osrlib.core.ruleset.Ruleset.retainer_adventure_checks] set to `False`
        turns the roll off, and the loyalty changes still apply.
 

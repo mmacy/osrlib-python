@@ -81,7 +81,7 @@ osrlib doesn't model a retainer's own money. Everything a retainer carries is th
 - **Dismissal:** [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer], in town, pays what the retainer is owed and lets them go. A retainer who leaves still owed pay costs the employer 1 reputation.
 - **Promotion:** When a player's character dies, [`PromoteRetainer`][osrlib.crawl.commands.PromoteRetainer] makes one of that character's retainers a player character, so the player can take them over. A referee does the same for any retainer or companion with [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter].
 
-To build the settlement screen, read [`PlayerView.town_settle_rejections`][osrlib.crawl.views.PlayerView.town_settle_rejections], [`PlayerView.town_enter_dungeon_rejections`][osrlib.crawl.views.PlayerView.town_enter_dungeon_rejections], which has `town.retainers.unsettled` until the settlement, and [`PlayerView.town_settle_funds_cp`][osrlib.crawl.views.PlayerView.town_settle_funds_cp], and offer bonuses up to the funds minus the total owed. [`PlayerView.town_dismiss_rejections`][osrlib.crawl.views.PlayerView.town_dismiss_rejections] and [`PlayerView.promote_rejections`][osrlib.crawl.views.PlayerView.promote_rejections] answer for the other two commands, member by member. [Views and visibility](views-and-visibility.md#read-character-sheets-and-masked-magic-items) describes each field.
+To build the settlement screen, read [`PlayerView.town_settle_rejections`][osrlib.crawl.views.PlayerView.town_settle_rejections], [`PlayerView.town_enter_dungeon_rejections`][osrlib.crawl.views.PlayerView.town_enter_dungeon_rejections], which has `town.retainers.unsettled` until the settlement, and [`PlayerView.town_settle_funds_cp`][osrlib.crawl.views.PlayerView.town_settle_funds_cp], and offer bonuses up to the funds minus the total owed. [`RetainerView.loyalty_bonus_cp`][osrlib.crawl.views.RetainerView.loyalty_bonus_cp] is the smallest bonus that makes a retainer more loyal, and `None` for one whose loyalty no bonus changes. [`PlayerView.town_dismiss_rejections`][osrlib.crawl.views.PlayerView.town_dismiss_rejections] and [`PlayerView.promote_rejections`][osrlib.crawl.views.PlayerView.promote_rejections] answer for the other two commands, member by member. [Views and visibility](views-and-visibility.md#read-character-sheets-and-masked-magic-items) describes each field.
 
 A retainer also takes a smaller share of experience. Every award divides evenly over the living members, and a retainer then keeps their `xp_share_pct` of their share, 50 by default, before their class's adjustment. The rest is lost. A companion keeps the percentage the adventure gives them, 50 unless it says otherwise. Each [`XpAwardedEvent`][osrlib.crawl.events.XpAwardedEvent] states the percentage in `xp_share_pct`. The serialized event leaves the key out at 100, so a client that reads the JSON treats a missing key as 100.
 
@@ -98,7 +98,7 @@ A retainer who fails deserts. The session sets their record's `deserting`, gives
 
 For any other danger, a referee sends [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty] with a modifier of their choosing, and an adventure sends it from a trigger with `member_id="@retainers"`, which checks every retainer who is alive and isn't deserting. A retainer who fails deserts in the same way. [Consequences, selectors, and visibility](gates-triggers-quests.md#consequences-selectors-and-visibility) describes the selector.
 
-After an adventure, [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] rolls each unsettled retainer's check. A retainer still owed pay loses 1 loyalty first, and one paid a bonus of at least the larger of their share for the adventure and one day's wage gains 1. A retainer who fails quits: they leave in town with their mundane gear, their coins, gems, jewellery, and magic items pass to the employer, and the players see a `MemberRemovedEvent` whose `reason` is `quit`.
+After an adventure, [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] rolls each unsettled retainer's check. A retainer still owed pay loses 1 loyalty first, and one paid a bonus of at least [`RetainerView.loyalty_bonus_cp`][osrlib.crawl.views.RetainerView.loyalty_bonus_cp] gains 1. That amount is the larger of their share for the adventure and one day's wage. A retainer who fails quits: they leave in town with their mundane gear, their coins, gems, jewellery, and magic items pass to the employer, and the players see a `MemberRemovedEvent` whose `reason` is `quit`.
 
 ## The complete program for a retainer
 
@@ -180,13 +180,13 @@ session.execute(GrantCoins(character_id="character-0001", coins={"gp": 300}))
 session.execute(TravelToTown())
 view = session.view(Visibility.PLAYER)
 owed = view.party[1].retainer
-print(owed.owed_cp, owed.adventure_share_cp, owed.unsettled)
+print(owed.owed_cp, owed.loyalty_bonus_cp, owed.unsettled)
 # 10000 10000 True
 print([rejection.code for rejection in view.town_enter_dungeon_rejections])
 # ['town.retainers.unsettled']
 
-# The settlement pays the share and a bonus as large, then rolls the check after the adventure.
-bonus = RetainerBonus(member_id=retainer.id, bonus_cp=owed.adventure_share_cp)
+# The settlement pays the share and the smallest bonus that raises loyalty, then rolls the check after the adventure.
+bonus = RetainerBonus(member_id=retainer.id, bonus_cp=owed.loyalty_bonus_cp)
 result = session.execute(SettleRetainers(bonuses=(bonus,)))
 print([event.code for event in result.events])
 # ['town.retainers.paid', 'session.retainer.loyalty_changed', 'retainer.loyalty.passed', 'town.retainers.settled']

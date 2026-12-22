@@ -29,8 +29,9 @@ The contract these tests state:
 import json
 
 import pytest
+from pydantic import ValidationError
 
-from crawl_fixtures import build_adventure, build_party
+from crawl_fixtures import build_adventure, build_party, says_loyalty
 from osrlib.core.character import party_to_document
 from osrlib.core.clock import TimeUnit
 from osrlib.core.events import LoyaltyCheckedEvent, Visibility
@@ -73,7 +74,7 @@ from osrlib.crawl.events import (
     parse_any_event,
     player_copy,
 )
-from osrlib.crawl.party import CompanionRecord, LoyaltyCheckCause, MemberKind, MemberLeaveReason, Party
+from osrlib.crawl.party import CompanionRecord, LoyaltyCheckCause, MemberKind, MemberLeaveReason, Party, _put_retainer
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.views import build_player_view
 from osrlib.errors import ContentValidationError
@@ -844,27 +845,101 @@ class TestSettlementRefusals:
         assert session.view(Visibility.PLAYER).town_settle_funds_cp == 0
 
 
-class TestTheGenerousBonus:
-    def test_a_bonus_is_measured_against_a_day_s_wage_when_the_share_is_less(self):
-        # An adventure with no treasure owes no share, so a tip below a day's wage buys no loyalty.
-        session = unsettled_session(wage_cp_per_day=100)
-        assert record(session).adventure_share_cp == 0
-        give(session, LEAD, gp=5)
-        events = run(session, SettleRetainers(bonuses=(RetainerBonus(member_id=MAGE, bonus_cp=99),)))
+class TestTheLoyaltyBonus:
+    """`RetainerView.loyalty_bonus_cp` is the smallest bonus that raises loyalty, and the settlement agrees."""
+
+    @staticmethod
+    def shown(session: GameSession, member_id: str = MAGE) -> int | None:
+        (sheet,) = [member for member in session.view(Visibility.PLAYER).party if member.id == member_id]
+        assert sheet.retainer is not None
+        return sheet.retainer.loyalty_bonus_cp
+
+    @pytest.mark.parametrize(
+        ("found_gp", "wage", "amount"),
+        [
+            pytest.param(350, 100, 50 * GP, id="the share is more than the wage"),
+            pytest.param(350, 60 * GP, 60 * GP, id="the wage is more than the share"),
+            pytest.param(0, 100, 100, id="no treasure came home"),
+            pytest.param(0, 0, 1, id="no treasure and no wage"),
+        ],
+    )
+    @pytest.mark.parametrize("short_cp", [0, 1])
+    def test_the_amount_raises_loyalty_and_a_copper_less_does_not(self, found_gp, wage, amount, short_cp):
+        session = unsettled_session(found_gp=found_gp, wage_cp_per_day=wage)
+        give(session, LEAD, gp=500)
+        assert self.shown(session) == amount
+        bonus_cp = amount - short_cp
+        # A bonus of nothing is no bonus: the command takes 1 or more.
+        bonuses = (RetainerBonus(member_id=MAGE, bonus_cp=bonus_cp),) if bonus_cp else ()
+
+        events = run(session, SettleRetainers(bonuses=bonuses))
+
+        changes = [(event.previous_loyalty, event.loyalty) for event in of_type(events, LoyaltyChangedEvent)]
+        assert changes == ([] if short_cp else [(7, 8)])
+
+    def test_the_amount_buys_no_loyalty_while_pay_is_still_owed(self):
+        session = unsettled_session(found_gp=350)
+        give(session, LEAD, gp=500)
+        amount = self.shown(session)
+        assert amount == 50 * GP
+        # The session refuses a bonus on top of pay it can't make, so the retainer who isn't paid in full gets none.
+        for member in session.party.members:
+            member.inventory.purse = CoinPurse()
+        give(session, LEAD, gp=99)
+        assert_refused(
+            session,
+            SettleRetainers(bonuses=(RetainerBonus(member_id=MAGE, bonus_cp=amount),)),
+            "town.retainers.bonus_unaffordable",
+            cost_cp=100 * GP,
+            funds_cp=99 * GP,
+        )
+        assert self.shown(session) == amount
+
+    def test_there_is_no_amount_before_an_adventure_or_after_the_settlement(self):
+        seed = seed_with_loyalty_roll(lambda roll: roll <= 7)
+        session = session_of(seed=seed)
+        hire(session, wage_cp_per_day=0)
+        assert self.shown(session) is None
+        delve_and_return(session, found_gp=350)
+        assert self.shown(session) == 50 * GP
+        run(session, SettleRetainers())
+        assert (record(session).adventure_share_cp, self.shown(session)) == (50 * GP, None)
+
+    def test_a_bonus_with_nothing_to_settle_raises_nothing(self):
+        session = session_of()
+        hire(session)
+        give(session, LEAD, gp=500)
+        assert self.shown(session) is None
+        events = run(session, SettleRetainers(bonuses=(RetainerBonus(member_id=MAGE, bonus_cp=200 * GP),)))
         assert of_type(events, LoyaltyChangedEvent) == []
 
-    def test_a_bonus_of_a_day_s_wage_raises_loyalty_after_an_adventure_with_no_treasure(self):
-        session = unsettled_session(wage_cp_per_day=100)
-        give(session, LEAD, gp=5)
-        events = run(session, SettleRetainers(bonuses=(RetainerBonus(member_id=MAGE, bonus_cp=100),)))
-        assert [event.loyalty for event in of_type(events, LoyaltyChangedEvent)] == [8]
+    @pytest.mark.parametrize("fate", ["dead", "petrified", "deserting"])
+    def test_there_is_no_amount_for_a_retainer_out_of_service(self, fate):
+        session = unsettled_session(found_gp=350)
+        if fate == "dead":
+            die(session, MAGE)
+        elif fate == "petrified":
+            petrify(session, MAGE)
+        else:
+            put_to_sleep(session, MAGE)
+            run(session, SetRetainer(member_id=MAGE, deserting=True))
+        assert record(session).unsettled
+        assert self.shown(session) is None
 
-    def test_the_share_is_the_measure_when_it_is_more_than_a_day_s_wage(self):
-        session = unsettled_session(wage_cp_per_day=100, found_gp=350)
-        assert record(session).adventure_share_cp == 50 * GP
-        give(session, LEAD, gp=200)
-        short = SettleRetainers(bonuses=(RetainerBonus(member_id=MAGE, bonus_cp=50 * GP - 1),))
-        assert of_type(run(session, short), LoyaltyChangedEvent) == []
+    @pytest.mark.parametrize(("share_cp", "amount"), [(100_000_000, 100_000_000), (100_000_001, None)])
+    def test_an_amount_no_bonus_can_reach_is_not_offered(self, share_cp, amount):
+        session = unsettled_session()
+        _put_retainer(session.party, record(session).model_copy(update={"adventure_share_cp": share_cp}))
+        assert self.shown(session) == amount
+        if amount is None:
+            with pytest.raises(ValidationError):
+                RetainerBonus(member_id=MAGE, bonus_cp=share_cp)
+        else:
+            assert RetainerBonus(member_id=MAGE, bonus_cp=amount).bonus_cp == amount
+
+    def test_the_amount_does_not_show_a_retainer_whose_loyalty_is_at_its_most(self):
+        # The score stops at 12, and a missing amount would tell the players that it's there.
+        assert self.shown(unsettled_session(loyalty=12)) == self.shown(unsettled_session(loyalty=7)) == 1
 
 
 class TestOutOfService:
@@ -1277,7 +1352,7 @@ class TestAWholeScenario:
         for command in commands:
             run(session, command)
             view = build_player_view(session).model_dump(mode="json")
-            assert "loyalty" not in json.dumps(view)
+            assert not says_loyalty(json.dumps(view))
         for event in session.event_log:
             if event.visibility is not Visibility.PLAYER:
                 assert isinstance(event, LoyaltyCheckedEvent | LoyaltyChangedEvent) or "loyalty" not in event.code

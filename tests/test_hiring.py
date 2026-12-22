@@ -23,7 +23,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
-from crawl_fixtures import build_party
+from crawl_fixtures import build_party, says_loyalty
 from osrlib.core.abilities import AbilityScore
 from osrlib.core.character import Character, party_to_document
 from osrlib.core.clock import TimeUnit
@@ -1621,7 +1621,7 @@ class TestTheViews:
         feed = json.dumps([event.model_dump(mode="json") for event in shown])
         blob = session.view(Visibility.PLAYER).model_dump_json()
         for text in (feed, blob):
-            assert "loyalty" not in text
+            assert not says_loyalty(text)
             assert "retainer.hiring.rolled" not in text and "hiring_reaction" not in text
             for field in HiringReactionRolledEvent.model_fields:
                 if field not in ("event_type", "code", "visibility", "character_id", "applicant_id"):
@@ -1875,7 +1875,7 @@ def test_fuzzed_hiring_never_raises_keeps_its_invariants_and_round_trips(seed, c
                 assert party.retainer_record(member.id).employer_id in members
         view = session.view(Visibility.PLAYER)
         blob = view.model_dump_json()
-        assert "loyalty" not in blob and "marsh-guide" not in blob and "old-tam" not in blob
+        assert not says_loyalty(blob) and "marsh-guide" not in blob and "old-tam" not in blob
         assert [applicant.id for applicant in view.town_applicants] == ids
         if session.mode is SessionMode.TOWN:
             assert set(view.town_offer_rejections) == members
