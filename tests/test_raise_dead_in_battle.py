@@ -326,3 +326,51 @@ class TestTacticalBattle:
         result = cast(session, "raise_dead", "restore_life", member_id=CLERIC, targets=(VICTIM,))
         assert result.accepted, result.rejections
         _assert_raised(session)
+
+
+class TestNeutralizePoisonOnTheGrid:
+    """*Neutralize poison* can name the body of a member, and revives one whom poison killed in time (#837)."""
+
+    def neutralize(self, session: GameSession, scroll: MagicItemInstance | None = None):
+        fields = {"spell_id": "neutralize_poison"} | ({"item_id": scroll.instance_id} if scroll else {})
+        open_round(session, TacticalDeclaration(character_id=CLERIC, **fields))
+        until_acting(session, CLERIC)
+        action = "use_item" if scroll else "cast"
+        (option,) = [
+            option
+            for option in preview_tactical_turn(session, CLERIC).magic
+            if option.action == action and option.spell_mode == "neutralize"
+        ]
+        assert VICTIM in option.targets
+        result = act(session, CLERIC, action, spell_mode="neutralize", targets=(VICTIM,), **fields)
+        assert result.accepted, result.rejections
+        return result
+
+    @pytest.mark.parametrize("from_scroll", [False, True])
+    def test_it_revives_a_member_whom_poison_killed(self, from_scroll):
+        session = _grid(spells=() if from_scroll else ("neutralize_poison",))
+        scroll = _scroll(session, "neutralize_poison") if from_scroll else None
+        _kill(session, cause="poison")
+        result = self.neutralize(session, scroll)
+        assert _cast_codes(result.events, "neutralize_poison") == ["magic.cast.cast"]
+        assert not has_condition(session.member(VICTIM), Condition.DEAD)
+        # The revived member is on the field again and takes part in it.
+        assert VICTIM in session.battle.grid.positions
+
+    @pytest.mark.parametrize(("cause", "rounds_ago"), [("damage", 0), ("poison", 11)])
+    def test_a_death_it_cant_undo_leaves_the_cast_without_effect(self, cause, rounds_ago):
+        session = _grid(spells=("neutralize_poison",))
+        _kill(session, cause=cause)
+        record = session.death_records[VICTIM]
+        session.death_records[VICTIM] = DeathRecord(round=record.round - rounds_ago, cause=record.cause)
+        result = self.neutralize(session)
+        assert _cast_codes(result.events, "neutralize_poison") == ["magic.cast.no_effect"]
+        assert has_condition(session.member(VICTIM), Condition.DEAD)
+
+    def test_a_cure_that_revives_nobody_still_cant_name_a_body(self):
+        session = _grid(spells=("cure_light_wounds",))
+        _kill(session, cause="poison")
+        open_round(session, TacticalDeclaration(character_id=CLERIC, spell_id="cure_light_wounds"))
+        until_acting(session, CLERIC)
+        result = cast(session, "cure_light_wounds", "heal", member_id=CLERIC, targets=(VICTIM,))
+        assert [rejection.code for rejection in result.rejections] == ["tactical.target.unknown"]

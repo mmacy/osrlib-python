@@ -102,11 +102,19 @@ def _from_rear(grid: TacticalBattle, attacker_id: str, target_id: str) -> bool:
     return _kernel.in_rear_arc(where.square, where.facing, attacker.square)
 
 
+def _sees_attacker(session, grid: TacticalBattle, target_id: str, attacker_id: str) -> bool:
+    if _is_member(session, target_id) == _is_member(session, attacker_id):
+        attacker = _members_by_id(session).get(attacker_id) or session.combatant(attacker_id)
+        return attacker is not None and not has_condition(attacker, Condition.INVISIBLE)
+    return attacker_id in _side_sees(session, grid, target_id)
+
+
 def _after_melee(session, grid: TacticalBattle, attacker_id: str, target_id: str, *, rear: bool) -> list[Event]:
     """Record a melee attack on the target, and turn the target to face the attacker when the rules say it turns.
 
     The target turns unless the attack came from its rear arc, it has turned to face another attacker since its last
-    turn started, it can't act, or its side can't see the attacker. The attack counts in `TacticalBattle.struck_at`
+    turn started, it can't act, or its side can't see the attacker. A side sees each of its own who isn't invisible,
+    which matters when a confused combatant strikes a fellow. The attack counts in `TacticalBattle.struck_at`
     whether it hit or missed.
     """
     struck = grid.struck_at.get(target_id, [])
@@ -117,7 +125,7 @@ def _after_melee(session, grid: TacticalBattle, attacker_id: str, target_id: str
         or target_id in grid.turned
         or target_id not in _present(session, grid)
         or not _able(session, target_id)
-        or attacker_id not in _side_sees(session, grid, target_id)
+        or not _sees_attacker(session, grid, target_id, attacker_id)
     ):
         return []
     events = _face(session, grid, target_id, attacker_id)
@@ -427,7 +435,7 @@ def _strike_at_body(session, grid: TacticalBattle, member, plan: _Plan) -> list[
 
 
 def _handle_take_action(session, command: TakeTacticalAction) -> tuple[list[Rejection], list[Event]]:
-    from osrlib.crawl import _tactical_magic
+    from osrlib.crawl import _tactical_confusion, _tactical_magic
     from osrlib.crawl.battle import _hides, _note_damage, _release_concentration, _split_off_shaken
 
     grid = _grid(session)
@@ -443,8 +451,10 @@ def _handle_take_action(session, command: TakeTacticalAction) -> tuple[list[Reje
     hidden: tuple[int, frozenset[str]] | None = None
     if rejections:
         return rejections, []
+    events, taken = _tactical_confusion._command_saves(session, grid, member_id)
+    if taken:
+        return [], [*events, *_advance(session)]
     round_ = _round(grid)
-    events: list[Event] = []
     if round_.acting is None and not _by_phases(session) and not session.ruleset.individual_initiative:
         round_.acting = member_id
     events.extend(_start(session, grid, member_id))
@@ -512,12 +522,7 @@ def _members_by_order(session, ids) -> list:
 def _melee_targets(session, grid: TacticalBattle, monster) -> list:
     """The members next to the monster that it can see and start a melee with, in marching order, as it picks."""
     from osrlib.crawl._tactical_monsters import _curser
-    from osrlib.crawl.battle import (
-        _passing_over_hidden,
-        _passing_over_statues,
-        _preferred_targets,
-        _reachable_targets,
-    )
+    from osrlib.crawl.battle import _passing_over_statues, _preferred_targets
 
     present = _present(session, grid)
     here = present.get(monster.id)
@@ -528,10 +533,22 @@ def _melee_targets(session, grid: TacticalBattle, monster) -> list:
         for member_id, square in _visible_enemies(session, grid, monster.id, present).items()
         if _kernel.adjacent(grid.battlefield, here, square)
     ]
-    pool = _passing_over_hidden(session, _reachable_targets(session, monster, _members_by_order(session, near)))
+    pool = _strikeable(session, monster, near)
     if isinstance(monster, MonsterInstance):
         return _preferred_targets(monster, pool)
     return _passing_over_statues(pool)
+
+
+def _strikeable(session, monster, member_ids) -> list:
+    """The members among `member_ids` the monster may start a melee with, in marching order.
+
+    A ward or *protection from evil* bars it from some, and it passes over an unnoticed hiding member while it could
+    pick another (see `battle._reachable_targets` and `battle._passing_over_hidden`).
+    """
+    from osrlib.crawl.battle import _passing_over_hidden, _reachable_targets
+
+    members = _members_by_order(session, member_ids)
+    return _passing_over_hidden(session, _reachable_targets(session, monster, members))
 
 
 def _shot(session, grid: TacticalBattle, monster, stream):
@@ -583,11 +600,32 @@ def _count_attack(session, grid: TacticalBattle, group) -> None:
 
 def _monster_melee(session, grid: TacticalBattle, monster, stream) -> list[Event]:
     """A monster's melee attack on a member next to it, picked on the monster-action stream, and its effects."""
+    from osrlib.crawl.battle import _haste_swings, _pick_routine
+
+    targets = _melee_targets(session, grid, monster)
+    if not targets:
+        return []
+    target = targets[stream.randbelow(len(targets))]
+    routine = _pick_routine(monster, stream) if isinstance(monster, MonsterInstance) else None
+    state = session.battle
+    if monster.id not in state.fought_in_melee:
+        state.fought_in_melee.append(monster.id)
+    _count_attack(session, grid, _group_of(session, monster.id))
+    return _monster_blows(session, grid, monster, target, routine=routine, swings=_haste_swings(session, monster))
+
+
+def _monster_blows(
+    session, grid: TacticalBattle, monster, target, *, routine: int | None, swings: int, by_choice: bool = True
+) -> list[Event]:
+    """Resolve a monster's or an NPC adventurer's melee attack on a creature next to it, and what the attack does.
+
+    The target is a member, or for a confused attacker perhaps a fellow of its own group. `routine` is the monster's
+    attack routine, its first when `None`, and the attack resolves `swings` times. With `by_choice` off, as for a
+    confused attacker's blow, an NPC thief's blow is never a back-stab, because a back-stab is a choice.
+    """
     from osrlib.crawl.battle import (
         MELEE_RANGE_FEET,
         _end_attacker_invisibility,
-        _haste_swings,
-        _pick_routine,
         _resolve_npc_attack,
         _resolve_routine,
         _routine,
@@ -595,19 +633,10 @@ def _monster_melee(session, grid: TacticalBattle, monster, stream) -> list[Event
         _sun_penalty,
     )
 
-    targets = _melee_targets(session, grid, monster)
-    if not targets:
-        return []
-    target = targets[stream.randbelow(len(targets))]
-    routine = _pick_routine(monster, stream) if isinstance(monster, MonsterInstance) else None
     group = _group_of(session, monster.id)
     events = _face(session, grid, monster.id, target.id)
     rear = _from_rear(grid, monster.id, target.id)
-    state = session.battle
-    if monster.id not in state.fought_in_melee:
-        state.fought_in_melee.append(monster.id)
-    _count_attack(session, grid, group)
-    for _ in range(_haste_swings(session, monster)):
+    for _ in range(swings):
         if has_condition(target, Condition.DEAD) or target.id not in _present(session, grid):
             break
         _stop_hiding(session, target.id)
@@ -629,7 +658,7 @@ def _monster_melee(session, grid: TacticalBattle, monster, stream) -> list[Event
                 )
             )
         else:
-            stab = _tactical_monsters._npc_back_stab(session, grid, monster, target.id)
+            stab = by_choice and _tactical_monsters._npc_back_stab(session, grid, monster, target.id)
             events.extend(
                 _resolve_npc_attack(
                     session,
@@ -839,7 +868,12 @@ def _fleeing(session, group) -> bool:
 
 
 def _monster_begin(session, grid: TacticalBattle, monster_id: str) -> list[Event]:
-    """Start a monster's turn: the turn's event, its group's morale, any shaken monsters splitting off, and its gaze."""
+    """Start a monster's turn: the turn's event, its group's morale, any shaken monsters splitting off, and its gaze.
+
+    A monster that confusion caught since the round opened makes the round's save before its gaze, as in an abstract
+    battle, unless its group runs.
+    """
+    from osrlib.crawl import _tactical_confusion
     from osrlib.crawl.battle import _group_morale, _split_off_shaken
 
     events = _start(session, grid, monster_id)
@@ -849,6 +883,8 @@ def _monster_begin(session, grid: TacticalBattle, monster_id: str) -> list[Event
     if group is not None:
         fire_damaged = set(_round(grid).fire_damaged)
         events.extend(_group_morale(session, group, fire_damaged))
+        if not _fleeing(session, group):
+            events.extend(_tactical_confusion._turn_saves(session, grid, [monster_id]))
     events.extend(_tactical_monsters._gaze_turn(session, grid, monster_id))
     return events
 
@@ -944,6 +980,16 @@ def _will_strike(session, grid: TacticalBattle, monster_id: str) -> bool:
     return monster is not None and bool(_melee_targets(session, grid, monster))
 
 
+def _acts_before_melee(session, grid: TacticalBattle, monster_id: str, plan) -> bool:
+    """Whether a monster acts ahead of the monsters in melee under `"phases"`: it has a plan, or nobody to strike.
+
+    A creature that acts by the confusion table comes with the ones in melee, because a blow is all the table gives it.
+    """
+    if plan is not None:
+        return plan.kind != "confused"
+    return not _will_strike(session, grid, monster_id)
+
+
 def _off_field(session, grid: TacticalBattle, monster_id: str) -> bool:
     """Whether a combatant of the block is no longer on the field, slain or fled since the block was formed."""
     return monster_id not in _present(session, grid)
@@ -953,9 +999,10 @@ def _monster_run(session, grid: TacticalBattle, block: list[str]) -> tuple[list[
     """Run the monsters' turns in `block`, and return the events and whether the battle ended.
 
     Under side initiative with `"phases"` every monster in the block moves first, then each that shoots acts, then
-    each in melee. Otherwise each monster moves and acts in turn.
+    each in melee. Otherwise each monster moves and acts in turn. A monster that acts by the confusion table does so
+    in one piece, its walk and its blow together: among those in melee under `"phases"`, and otherwise on its own turn.
     """
-    from osrlib.crawl import _tactical_magic
+    from osrlib.crawl import _tactical_confusion, _tactical_magic
     from osrlib.crawl.battle import _note_damage
 
     events: list[Event] = []
@@ -975,18 +1022,17 @@ def _monster_run(session, grid: TacticalBattle, block: list[str]) -> tuple[list[
                 return events, True
         acting = [monster_id for monster_id in block if free.get(monster_id)]
         shooters = [
-            monster_id
-            for monster_id in acting
-            if plans.get(monster_id) is not None or not _will_strike(session, grid, monster_id)
+            monster_id for monster_id in acting if _acts_before_melee(session, grid, monster_id, plans.get(monster_id))
         ]
         fighters = [monster_id for monster_id in acting if monster_id not in shooters]
         for monster_id, shots in [*((m, True) for m in shooters), *((m, False) for m in fighters)]:
             if monster_id in _round(grid).finished or _off_field(session, grid, monster_id):
                 continue  # a curse it joined has spent its turn, or a breath or a spell has slain it
+            # Another monster's spell can have confused this one since it moved.
+            events.extend(_tactical_confusion._turn_saves(session, grid, [monster_id]))
+            plan = _tactical_confusion._monster_plan(session, monster_id, plans.get(monster_id))
             tail = len(events)
-            events.extend(
-                _monster_attack(session, grid, monster_id, shots=shots, blows=not shots, plan=plans.get(monster_id))
-            )
+            events.extend(_monster_attack(session, grid, monster_id, shots=shots, blows=not shots, plan=plan))
             _note_damage(session, events[tail:])
             events.extend(_tactical_magic._watch(session, grid, events[tail:], acted=(monster_id,)))
             end = _settle(session)
@@ -1012,6 +1058,9 @@ def _monster_run(session, grid: TacticalBattle, block: list[str]) -> tuple[list[
         moved, may_act, plan = _monster_turn_move(session, grid, monster_id)
         events.extend(moved)
         if may_act:
+            # A confused monster whose group runs, with no way out, has made no save yet.
+            events.extend(_tactical_confusion._turn_saves(session, grid, [monster_id]))
+            plan = _tactical_confusion._monster_plan(session, monster_id, plan)
             tail = len(events)
             events.extend(_monster_attack(session, grid, monster_id, shots=True, blows=True, plan=plan))
             _note_damage(session, events[tail:])

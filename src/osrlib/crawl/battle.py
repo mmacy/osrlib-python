@@ -8781,18 +8781,7 @@ def _confused_party_overrides(session, by_member, fire_damaged, *, acted: Collec
         if incapacitated(member) or not _by_table(session, member) or member.id in acted:
             continue
         stance_modifier = _gaze_stance_modifier(member, declaration)
-        confusion_effects = [
-            effect
-            for effect in session.ledger.active_on(member.id)
-            if effect.definition.condition is Condition.CONFUSED
-        ]
-        if not confusion_effects:
-            continue
-        params = confusion_effects[0].definition.params
-        behaviour = roll(_confusion_behaviour_dice(params), session.streams.get(COMBAT_STREAM)).total
-        outcome = _behaviour_outcome(params, behaviour)
-        if outcome in ("attack_caster_group", "attack_own_group") and _cannot_attack(session, member):
-            continue
+        outcome = _confused_behaviour(session, member)
         if outcome == "attack_caster_group":
             groups = [
                 group for group in session.encounter.groups if not group.fled and _living_monsters(session, group)
@@ -8808,11 +8797,9 @@ def _confused_party_overrides(session, by_member, fire_damaged, *, acted: Collec
                             situational_modifier=stance_modifier,
                             defender_retreating=_group_runs(session, nearest),
                         )
-                        weapon = _find_wielded(session, member, _default_weapon_id(session, member, MELEE_RANGE_FEET))
-                        blow = _party_blow(session, member, target, weapon, context, missile=False)
-                        events.extend(blow)
+                        blow = _confused_member_blow(session, member, target, context)
                         _note_fire(blow, nearest, fire_damaged)
-                        events.extend(_after_party_attack(session, member, weapon, [blow], missile=False))
+                        events.extend(blow)
         elif outcome == "attack_own_group":
             fellows = [
                 other
@@ -8826,12 +8813,21 @@ def _confused_party_overrides(session, by_member, fire_damaged, *, acted: Collec
                     situational_modifier=stance_modifier,
                     defender_ally_ac_bonus=_ally_protection_bonus(session, target, _nearest_group(session, target.id)),
                 )
-                weapon = _find_wielded(session, member, _default_weapon_id(session, member, MELEE_RANGE_FEET))
-                blow = _party_blow(session, member, target, weapon, context, missile=False)
-                events.extend(blow)
-                events.extend(_after_party_attack(session, member, weapon, [blow], missile=False))
+                events.extend(_confused_member_blow(session, member, target, context))
     events.extend(_ranks_check(session))
     return events
+
+
+def _confused_member_blow(session, member, target, context: AttackContext) -> list[Event]:
+    """Resolve the one melee attack a confused party member makes, and return its events.
+
+    The weapon is the one `_default_weapon_id` chooses for 5', or none for an unarmed blow. `context` says where the
+    target stands and what shields it, which the abstract battle reads from the ranks and a tactical battle from the
+    grid.
+    """
+    weapon = _find_wielded(session, member, _default_weapon_id(session, member, MELEE_RANGE_FEET))
+    blow = _party_blow(session, member, target, weapon, context, missile=False)
+    return [*blow, *_after_party_attack(session, member, weapon, [blow], missile=False)]
 
 
 def _cannot_attack(session, attacker) -> bool:
@@ -10231,7 +10227,7 @@ def _confused_overrides(session, group, *, retreating: Collection[str] = frozens
 
     The group's members can be monsters or NPC adventurers. Their save for the round came at the round's start
     (see `_confusion_saves`), on the magic stream, and one that made it acts by its policy, so it's skipped here.
-    The behavior roll and its pick of a
+    The behavior roll (see `_confused_behaviour`) and its pick of a
     target in its group run on the combat stream. The round handler makes these rolls,
     distinct from the ledger's tick-time effects. A confused monster's attack on a party member in
     `retreating` gets the retreat's +2 and ignores the shield, as every attack on that member does.
@@ -10253,25 +10249,7 @@ def _confused_overrides(session, group, *, retreating: Collection[str] = frozens
     for monster in _living_monsters(session, group):
         if incapacitated(monster) or not _by_table(session, monster):
             continue
-        confusion_effects = [
-            effect
-            for effect in session.ledger.active_on(monster.id)
-            if effect.definition.condition is Condition.CONFUSED
-        ]
-        if not confusion_effects:
-            continue
-        params = confusion_effects[0].definition.params
-        behaviour = roll(_confusion_behaviour_dice(params), session.streams.get(COMBAT_STREAM)).total
-        outcome = _behaviour_outcome(params, behaviour)
-        if outcome in ("attack_caster_group", "attack_own_group") and _cannot_attack(session, monster):
-            continue
-        if (
-            outcome in ("attack_caster_group", "attack_own_group")
-            and isinstance(monster, MonsterInstance)
-            and monster.template.attacks
-            and _worked_jointly(monster, monster.template.attacks[0])
-        ):
-            continue  # a confused sprite's only attack is the curse it can't make alone
+        outcome = _confused_behaviour(session, monster)
         if outcome == "attack_caster_group":
             if not _in_front_rank(session, monster, group):
                 continue  # behind the front rank, it can't reach the party
@@ -10329,6 +10307,62 @@ def _blow_unseen(session, group, events: list[Event]) -> list[Event]:
     ]
 
 
+def _confused_behaviour(session, creature) -> str:
+    """Roll what a creature acting by the confusion table does this round, and return the outcome.
+
+    The dice and the table are the effect's params, and the roll is on the combat stream. An abstract battle and a
+    tactical one both make the roll here, for party members, monsters, and NPC adventurers, and each finds the target
+    of an attack by its own geometry. Two kinds of creature can't make the attack they roll, so they get `no_action`:
+    one whose state refuses an attack (see `_cannot_attack`), and a sprite, whose only attack is the curse it can't
+    make alone. Both still make the roll. A creature whose condition has no effect behind it has no table, so it gets
+    `no_action` and no roll.
+    """
+    effects = _confusion_effects(session, creature)
+    if not effects:
+        return "no_action"
+    params = effects[0].definition.params
+    total = roll(_confusion_behaviour_dice(params), session.streams.get(COMBAT_STREAM)).total
+    outcome = _behaviour_outcome(params, total)
+    if outcome in ("attack_caster_group", "attack_own_group"):
+        jointly = (
+            isinstance(creature, MonsterInstance)
+            and bool(creature.template.attacks)
+            and _worked_jointly(creature, creature.template.attacks[0])
+        )
+        if jointly or _cannot_attack(session, creature):
+            return "no_action"
+    return outcome
+
+
+def _confusion_effects(session, creature) -> list:
+    """The effects that confuse the creature, in the order they were attached. The first one's params rule."""
+    return [
+        effect for effect in session.ledger.active_on(creature.id) if effect.definition.condition is Condition.CONFUSED
+    ]
+
+
+def _confusion_round(session):
+    """The open round of a tactical battle, which records the round's confusion saves, or `None` in any other case.
+
+    A tactical round is saved between commands, so it stores who has settled the round's save and who made it. An
+    abstract round resolves inside one command, so the session's `_confusion_checked` and `_free_will` hold them.
+    """
+    grid = session.battle.grid if session.battle is not None else None
+    return grid.round if grid is not None else None
+
+
+def _has_free_will(session, creature_id: str | None) -> bool:
+    """Whether a confused creature made this round's saving throw. The call reads state and takes no draw."""
+    round_ = _confusion_round(session)
+    return creature_id in (session._free_will if round_ is None else round_.free_will)
+
+
+def _confusion_settled(session, creature_id: str) -> bool:
+    """Whether a creature's confusion save for this round has been settled, made or not. The call takes no draw."""
+    round_ = _confusion_round(session)
+    return creature_id in (session._confusion_checked if round_ is None else round_.confusion_checked)
+
+
 def _by_table(session, creature) -> bool:
     """Whether a confused creature acts by the confusion behaviour table this round, not by its own will.
 
@@ -10337,7 +10371,7 @@ def _by_table(session, creature) -> bool:
     OSE SRD's Confusion page says. Between rounds, every confused creature acts by the table. The call reads state and
     takes no draw.
     """
-    return has_condition(creature, Condition.CONFUSED) and getattr(creature, "id", None) not in session._free_will
+    return has_condition(creature, Condition.CONFUSED) and not _has_free_will(session, getattr(creature, "id", None))
 
 
 def _confusion_saves(session, *, party: bool) -> list[Event]:
@@ -10386,35 +10420,38 @@ def _late_confusion_saves(session, creatures) -> list[Event]:
     step, after the magic step for the members whose declaration hasn't resolved, at the start of each monster
     group's turn, and before the slow attacks at the end of the round. A creature that has already acted that round
     isn't among them and needs no save. Each creature gets at most one save a round,
-    because the call adds it to `session._confusion_checked`. The saves draw on the magic stream, so only a round in
-    which confusion takes hold before a confused creature of 2+1 HD or more acts makes a draw it didn't make before.
+    because the call records it as settled (see `_confusion_settled`). A tactical battle makes every confusion save
+    here, the ones at the round's start included (see `_tactical_confusion`). The saves draw on the magic stream, so
+    only a round in which confusion takes hold before a confused creature of 2+1 HD or more acts makes a draw it
+    didn't make before.
     """
     fresh = [
         creature
         for creature in creatures
-        if creature.id not in session._confusion_checked and has_condition(creature, Condition.CONFUSED)
+        if has_condition(creature, Condition.CONFUSED) and not _confusion_settled(session, creature.id)
     ]
     if not fresh:
         return []
-    session._confusion_checked = session._confusion_checked | {creature.id for creature in fresh}
+    round_ = _confusion_round(session)
+    if round_ is None:
+        session._confusion_checked = session._confusion_checked | {creature.id for creature in fresh}
+    else:
+        round_.confusion_checked = [*round_.confusion_checked, *(creature.id for creature in fresh)]
     return _confusion_round_saves(session, fresh)
 
 
 def _confusion_round_saves(session, creatures) -> list[Event]:
-    """Make the round's confusion save for each creature in order, adding those who pass to `session._free_will`.
+    """Make the round's confusion save for each creature in order, and record those who pass.
 
+    They go in `session._free_will`, or in the open round of a tactical battle (see `_confusion_round`).
     A creature makes the save when it's confused, can act, and qualifies by `_confusion_resaves`, on the magic stream.
     """
     events: list[Event] = []
-    free: set[str] = set()
+    free: list[str] = []
     for creature in creatures:
         if incapacitated(creature):
             continue
-        effects = [
-            effect
-            for effect in session.ledger.active_on(creature.id)
-            if effect.definition.condition is Condition.CONFUSED
-        ]
+        effects = _confusion_effects(session, creature)
         if not effects or not _confusion_resaves(creature, effects[0].definition.params):
             continue
         save = saving_throw(
@@ -10425,8 +10462,12 @@ def _confusion_round_saves(session, creatures) -> list[Event]:
         )
         events.extend(save.events)
         if save.passed:
-            free.add(creature.id)
-    session._free_will = session._free_will | free
+            free.append(creature.id)
+    round_ = _confusion_round(session)
+    if round_ is None:
+        session._free_will = session._free_will.union(free)
+    elif free:
+        round_.free_will = [*round_.free_will, *free]
     return events
 
 

@@ -4316,7 +4316,7 @@ class ReadyItem(Command):
       [`EncounterView.declarers`][osrlib.crawl.views.EncounterView.declarers]. The member then declares any action
       for the round, such as an attack with the weapon just readied. The command gets the rejections a `ready_item`
       declaration from the member gets, each with the member's id as `character`, except that a confused member is
-      refused, because a free readying can't come before the round's confusion roll.
+      refused, because a free readying can't come before the round's saving throw against the confusion.
     - During a tactical battle, for a member in [`TacticalView.acting`][osrlib.crawl.views.TacticalView.acting]: a
       round is open, the member's side is acting, the member hasn't taken their action or ended their turn, and under
       [`Ruleset.tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns] `"combatants"` no other member
@@ -4338,7 +4338,8 @@ class ReadyItem(Command):
         - `session.command.unknown_member` - `character_id` matches no party member, in an encounter or an abstract
           battle.
         - `session.command.member_incapacitated` - the member can't act, in an encounter or an abstract battle.
-        - `session.command.member_confused` - the member is confused and can't be told to act.
+        - `session.command.member_confused` - the member is confused and can't be told to act. In a tactical battle, a
+          confused member who made the round's saving throw can ready.
         - `session.command.member_afraid` - the member is afraid and fleeing, in an encounter.
         - `battle.declaration.member_afraid` - the member is afraid and fleeing, in a battle.
         - `session.command.member_deserting` - the member is a retainer who is deserting, in an encounter.
@@ -5595,7 +5596,8 @@ class TacticalDeclaration(_Model):
     Declaring `spell_id` (memorized spell) or `item_id` (magic scroll) locks out movement and non-cast actions for the
     round, though the member can end their turn without casting to retain a memorized spell. A member who becomes
     afraid or starts deserting before their turn drops the cast, keeping the spell memorized, and moves as a member
-    who declared nothing (see [`DeclarationDroppedEvent`][osrlib.crawl.events.DeclarationDroppedEvent]). Targets
+    who declared nothing (see [`DeclarationDroppedEvent`][osrlib.crawl.events.DeclarationDroppedEvent]). A member who
+    is confused when their turn comes, and doesn't make the round's saving throw, drops the cast too. Targets
     and `aim` are supplied later on [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction] after
     combatants move. Memorized spell declarations emit
     [`SpellDeclaredEvent`][osrlib.crawl.events.SpellDeclaredEvent], and taking a hit or failing a saving throw before
@@ -5671,6 +5673,13 @@ class DeclareTacticalRound(Command):
     [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction], and
     [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn].
 
+    A confused member can declare anything, because the declaration comes before the round's saving throw. The OSE
+    SRD's Confusion page gives a subject of 2+1 HD or greater the save each round, "acting with free will that round
+    if they make the save". A member who fails it, or gets none, has their declaration voided, and the session takes
+    their turn by the spell's behaviour table: they stay out of
+    [`TacticalView.acting`][osrlib.crawl.views.TacticalView.acting] and attack or do nothing. When every member who can
+    act is in that state, the round plays through to its end inside this command.
+
     Modes:
         `tactical`
 
@@ -5703,6 +5712,7 @@ class DeclareTacticalRound(Command):
 
     Events:
         [`TacticalRoundEvent`][osrlib.crawl.events.TacticalRoundEvent] (`tactical.round.opened`),
+        [`SavingThrowRolledEvent`][osrlib.core.events.SavingThrowRolledEvent] per confused combatant that saves,
         [`SpellDeclaredEvent`][osrlib.crawl.events.SpellDeclaredEvent] per memorized cast,
         [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] per combatant entering from `waiting`, and
         [`TacticalInitiativeRolledEvent`][osrlib.crawl.events.TacticalInitiativeRolledEvent], followed by
@@ -5826,6 +5836,8 @@ class MoveCombatant(Command):
         - `tactical.actor.waiting` - member is waiting off-grid to enter.
         - `tactical.actor.not_on_field` - member is not placed, waiting, or exited.
         - `tactical.turn.not_yours` - member is not in `TacticalView.acting`.
+        - `session.command.member_confused` - member is confused and didn't make the round's saving throw, so the
+          session takes their turn.
         - `tactical.turn.finished` - member's turn is already complete this round.
         - `tactical.move.cannot_move` - member is entangled in a *web*.
         - `tactical.move.casting` - member declared a spell or scroll read this round.
@@ -5898,6 +5910,8 @@ class EndTacticalTurn(Command):
         - `tactical.actor.waiting` - member is waiting off-grid to enter.
         - `tactical.actor.not_on_field` - member is not placed, waiting, or exited.
         - `tactical.turn.not_yours` - member is not in `TacticalView.acting`.
+        - `session.command.member_confused` - member is confused and didn't make the round's saving throw, so the
+          session takes their turn.
         - `tactical.turn.finished` - member's turn is already complete this round.
         - `tactical.turn.already_delayed` - member already delayed once this round.
         - `tactical.turn.already_acting` - member has already moved or acted this turn and can no longer delay.
@@ -6084,7 +6098,7 @@ class TakeTacticalAction(Command):
         - `tactical.action.no_target` / `tactical.action.too_many_targets` - `"attack"`, thrown flask, staff strike, or
           *sleep* did not pass exactly one target ID.
         - `tactical.target.unknown` - target ID matches no non-invisible living monster, placed party member, or (for
-          `"attack"`, thrown flasks, and *raise dead*) valid corpse on the battlefield.
+          `"attack"`, thrown flasks, *raise dead*, and *neutralize poison*) valid corpse on the battlefield.
         - `tactical.action.not_adjacent` - melee attack, melee corpse blow, or staff strike targets a non-adjacent
           square.
         - `tactical.action.missile_adjacent` - missile attack or thrown flask targets an adjacent square.

@@ -5181,7 +5181,7 @@ class TacticalTurnEvent(Event):
 
 
 class DeclarationDroppedEvent(Event):
-    """A party member who declared a spell or a scroll read for a tactical round began to flee before their turn.
+    """A party member who declared a spell or a scroll read for a tactical round fled or was confused before casting it.
 
     A member who is afraid flees, and so does a retainer who is deserting
     ([`RetainerView.deserting`][osrlib.crawl.views.RetainerView.deserting]). A member who declared a cast in
@@ -5189,10 +5189,12 @@ class DeclarationDroppedEvent(Event):
     after the round opened would be stuck, unable to cast or run. The session drops the declaration instead, at the
     end of the command that frightened the member or set them deserting, and reports it with this event. The member
     then moves on their turn as a member who declared nothing and never casts the spell, so a spell they declared
-    from memory stays memorized. The session doesn't restore a spell that a disruption already took this round. A
+    from memory stays memorized. A member whom *confusion* catches after the round opened drops the declaration too,
+    as soon as their side is acting, unless they make the round's saving throw. The session takes that member's turn,
+    and the spell stays memorized. The session doesn't restore a spell that a disruption already took this round. A
     `gaze_defense` the member declared with the cast still holds for the round. When you receive this event, call
     [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn] again for the member, whose moves and
-    exits now show, and drop them from any casting marker you drew from
+    exits now show if they flee, and drop them from any casting marker you drew from
     [`TacticalView.casting`][osrlib.crawl.views.TacticalView.casting].
 
     The party saw the member begin the cast, so the players see it dropped. The event includes the spell only when
@@ -5222,9 +5224,10 @@ class DeclarationDroppedEvent(Event):
     """Player visibility: the party watches its member stop casting and run."""
     character_id: str
     """Session ID of the party member who dropped the declaration."""
-    cause: Literal["afraid", "deserting"]
-    """Why the member flees: `afraid` for a member with the `afraid` condition, or `deserting` for a retainer who is
-    deserting. A deserter who is also afraid has `afraid`, as the refusals of their orders do."""
+    cause: Literal["afraid", "deserting", "confused"]
+    """Why the member gave up the cast: `afraid` for a member with the `afraid` condition, `deserting` for a retainer
+    who is deserting, or `confused` for a member who acts by the *confusion* spell's behaviour table this round. A
+    deserter who is also afraid has `afraid`, as the refusals of their orders do."""
     spell_id: str | None = None
     """Catalog ID of the spell the member declared from memory, or `None` when the declaration was a scroll read."""
     reversed: bool = False
