@@ -568,6 +568,28 @@ def turn(streams, candidates):
     )
 
 
+TURNING_REFUSES = [None, 3, [3], ["monster-0001"], [monster("skeleton"), "monster-0002"], [hero(), None]]
+
+
+def test_turn_undead_passes_over_a_character_among_the_candidates():
+    """An NPC adventurer standing with the undead is a valid candidate that changes neither the dice nor the result."""
+    outcomes = []
+    for bystanders in ([], [hero(), hero("cleric")]):
+        streams = RngStreams(master_seed=12)
+        result = turn(streams, [*bystanders, monster("skeleton"), monster("skeleton", "monster-0002")])
+        outcomes.append((result, streams.get("magic").export_state()))
+    assert outcomes[0] == outcomes[1]
+    assert outcomes[0][0].affected_ids == ("monster-0001", "monster-0002")
+
+
+def test_turn_undead_at_characters_alone_fails_after_one_roll():
+    streams, expected = RngStreams(master_seed=12), RngStreams(master_seed=12)
+    result = turn(streams, (hero(),))
+    assert result.roll == expected.get("magic").randbelow(6) + expected.get("magic").randbelow(6) + 2
+    assert (result.outcomes, result.hd_pool, result.affected_ids) == ((), None, ())
+    assert streams.get("magic").export_state() == expected.get("magic").export_state()
+
+
 def int_cases(name, keys, call):
     return [a_case(f"{name}={bad!r}", keys, lambda streams, bad=bad: call(streams, bad)) for bad in NOT_AN_INT]
 
@@ -900,7 +922,7 @@ WRONG_TYPES = [
         lambda s, bad: cast_magic_missile(s, targets=bad, scroll=True),
         [None, 3, [3]],
     ),
-    *list_cases("turn_undead candidates", ("magic",), lambda s, bad: turn(s, bad), [None, 3, [3], ["monster-0001"]]),
+    *list_cases("turn_undead candidates", ("magic",), lambda s, bad: turn(s, bad), TURNING_REFUSES),
     *list_cases("RngStream.randbelow n", ("x",), lambda s, bad: s.get("x").randbelow(bad), [None, 2.5, "6", True]),
 ]
 

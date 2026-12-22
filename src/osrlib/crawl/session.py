@@ -4557,7 +4557,7 @@ def _handle_set_door_state(session: GameSession, command: SetDoorState) -> tuple
     if edge.kind is not EdgeKind.DOOR:
         return [Rejection(code="session.command.no_door", params={"x": command.x, "y": command.y})], []
     if (
-        command.open is command.wedged is command.discovered is command.unlocked is None
+        command.open is command.wedged is command.discovered is command.unlocked is command.unstuck is None
         and command.held_turns is command.wizard_lock_level is None
     ):
         # A write with nothing to write is legal and does nothing at all: it must
@@ -4599,6 +4599,8 @@ def _handle_set_door_state(session: GameSession, command: SetDoorState) -> tuple
             )
     if command.unlocked is not None:
         state.unlocked = command.unlocked
+    if command.unstuck is not None:
+        state.unstuck = command.unstuck
     events.extend(_set_door_magic(session, command, state))
     return [], events
 

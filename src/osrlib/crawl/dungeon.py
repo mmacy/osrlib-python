@@ -454,7 +454,10 @@ class DoorSpec(_Model):
     """Whether the door is stuck shut. The session refuses [`OpenDoor`][osrlib.crawl.commands.OpenDoor]
     on a stuck door, so the party has to force it open with
     [`ForceDoor`][osrlib.crawl.commands.ForceDoor]. Forcing is a Strength-based roll, and it makes
-    noise whether or not it works. The session refuses `ForceDoor` on a door that isn't stuck."""
+    noise whether or not it works. The session refuses `ForceDoor` on a door that isn't stuck. A stuck door is stuck
+    again each time it shuts, until [`DoorState.unstuck`][osrlib.crawl.dungeon.DoorState.unstuck] is true. Play sets
+    that the first time the door is forced under
+    [`Ruleset.forced_doors_stay_unstuck`][osrlib.core.ruleset.Ruleset.forced_doors_stay_unstuck]."""
     locked: bool = False
     """Whether the door is locked. The session refuses both [`OpenDoor`][osrlib.crawl.commands.OpenDoor]
     and [`ForceDoor`][osrlib.crawl.commands.ForceDoor] on a locked door until it is unlocked, by a
@@ -2782,6 +2785,7 @@ class DoorState(_Model):
         wedged: Whether a spike holds it.
         discovered: Whether the party has found a secret door.
         unlocked: Whether a locked door has been unlocked.
+        unstuck: Whether a stuck door has been freed for good.
         opened_by_party: Whether the party opened it.
         known_not_locked: Whether the party has learned that a door with no lock isn't locked.
         held_until_round: The game round at which a *hold portal* on the door ends.
@@ -2811,6 +2815,14 @@ class DoorState(_Model):
     [`DoorSpec.key_item_id`][osrlib.crawl.dungeon.DoorSpec.key_item_id]), or by a referee's
     [`SetDoorState`][osrlib.crawl.commands.SetDoorState]. Closing the door doesn't lock it again. Only a
     `SetDoorState` can."""
+    unstuck: bool = False
+    """Whether a door whose [`DoorSpec.stuck`][osrlib.crawl.dungeon.DoorSpec.stuck] is true has been freed for good, so
+    that it opens with [`OpenDoor`][osrlib.crawl.commands.OpenDoor] once it has shut. Under
+    [`Ruleset.forced_doors_stay_unstuck`][osrlib.core.ruleset.Ruleset.forced_doors_stay_unstuck], a successful
+    [`ForceDoor`][osrlib.crawl.commands.ForceDoor], a *knock*, and a monster that opens the door set it. With that flag
+    off, play never sets it, and the door is stuck again each time it shuts. A referee's
+    [`SetDoorState`][osrlib.crawl.commands.SetDoorState] sets or clears it under either setting. It has no effect on a
+    door that was never stuck. A save from osrlib 2.35.0 or earlier loads with it false."""
     opened_by_party: bool = False
     """Whether the party opened this door, with [`OpenDoor`][osrlib.crawl.commands.OpenDoor] or
     [`ForceDoor`][osrlib.crawl.commands.ForceDoor]. Only a door the party opened swings shut behind
