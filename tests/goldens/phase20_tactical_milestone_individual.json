@@ -1403,7 +1403,7 @@
             6
           ],
           "group_intros": [
-            "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground."
+            "Small, ugly humanoids with dull, earth-brown skin and red eyes that glow."
           ],
           "group_labels": [
             "goblin"
@@ -2578,7 +2578,7 @@
           "distance_feet": 30,
           "event_type": "encounter_group_joined",
           "group_id": "group-0002",
-          "intro": "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground.",
+          "intro": "Small, ugly humanoids with dull, earth-brown skin and red eyes that glow.",
           "label": "goblin",
           "label_plural": "goblins",
           "monster_ids": [
@@ -7092,7 +7092,7 @@
           "xp": 20000
         }
       ],
-      "final_state_sha256": "cba28aa4c4f370a30ef15adde26d5f093f8b7a45a19fe590ab29719c2ffc0558",
+      "final_state_sha256": "7c015cd9dd55bb2a3bdc470f1dc9c45dca59eb712c2dd17c604d8a82615c5fa1",
       "final_stream_states": {
         "combat": {
           "inc": 300563040099624068046648481363569962569,
@@ -7713,7 +7713,7 @@
             6
           ],
           "group_intros": [
-            "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground."
+            "Small, ugly humanoids with dull, earth-brown skin and red eyes that glow."
           ],
           "group_labels": [
             "goblin"
@@ -8785,7 +8785,7 @@
           "distance_feet": 30,
           "event_type": "encounter_group_joined",
           "group_id": "group-0002",
-          "intro": "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground.",
+          "intro": "Small, ugly humanoids with dull, earth-brown skin and red eyes that glow.",
           "label": "goblin",
           "label_plural": "goblins",
           "monster_ids": [

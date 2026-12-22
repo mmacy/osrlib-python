@@ -205,6 +205,7 @@ from osrlib.crawl.events import (
 )
 from osrlib.crawl.party import _anyone_standing
 from osrlib.crawl.tactical import SuppliedField
+from osrlib.data import load_monsters
 
 __all__ = [
     "EncounterGroup",
@@ -522,8 +523,13 @@ def _shown_template(session, combatant) -> MonsterTemplate | None:
     template = combatant.template
     if template.appears_as is None or combatant.disguise_ended or has_condition(combatant, Condition.DEAD):
         return template
+    return _apparent_template(session, template)
+
+
+def _apparent_template(session, template: MonsterTemplate) -> MonsterTemplate:
+    """Return the template a disguised one appears as, or `template` itself when the catalog has no such template."""
     try:
-        return session.effective_monsters.get(template.appears_as)
+        return session.effective_monsters.get(template.appears_as or "")
     except ValueError:
         return template
 
@@ -581,18 +587,60 @@ def _group_kind(session, group) -> tuple[str | None, tuple[str, ...]]:
 
 
 def _group_intro(session, group) -> str:
-    """Return the description the players are shown for a group: the intro of its first creature's shown template.
+    """Return the description the players are shown for a group: what its first creature's shown template gives them.
 
-    It's the empty string for a party of NPC adventurers and for a template with no
-    [`intro`][osrlib.core.monsters.MonsterTemplate.intro]. A disguised creature gives the intro of the template it
-    appears as (see `_shown_template`).
+    It's the empty string for a party of NPC adventurers, for a template with no text for the players (see
+    `_player_text`), and for a group whose label isn't one of the names of the creature the text describes, because
+    the text would then undo the label. So a group of bandits labelled "pilgrim" has none, and neither does a
+    wandering group of several families, whose label is its row's name. A disguised creature gives the text of the
+    template it appears as (see `_shown_template`). Once it has died, it gives its own, under the label that the
+    group got from the disguise.
     [`EncounterGroupView.intro`][osrlib.crawl.views.EncounterGroupView.intro] and
     [`EncounterStartedEvent.group_intros`][osrlib.crawl.events.EncounterStartedEvent.group_intros], and
     [`EncounterGroupJoinedEvent.intro`][osrlib.crawl.events.EncounterGroupJoinedEvent.intro] read this function, so
     they never differ. The call reads state and takes no draw.
     """
-    template = _shown_template(session, session.combatant(group.monster_ids[0]))
-    return template.intro if template is not None else ""
+    creature = session.combatant(group.monster_ids[0])
+    template = _shown_template(session, creature)
+    if template is None:
+        return ""
+    text, described = _player_text(template)
+    if template is creature.template and template.appears_as is not None:
+        described = (*described, _apparent_template(session, template))
+    return text if any(group.label.casefold() in _names(candidate) for candidate in described) else ""
+
+
+def _player_text(template: MonsterTemplate) -> tuple[str, tuple[MonsterTemplate, ...]]:
+    """Return the text a template gives the players, and the templates of the creatures that the text describes.
+
+    The text is the template's `player_intro`, or, for a built-in template without one, its `intro`. The `intro` of any
+    other template is written for the referee, so it's never returned: a template is built in when its id is, and the
+    `intro` comes from the built-in catalog and not from `template`, which your code can have changed. A session
+    refuses an adventure that bundles a built-in id. Reading the catalog also gives a creature in an older save, whose
+    copy of its template has no `player_intro`, the text the catalog has now.
+
+    A `player_intro` that is word for word a built-in template's was copied with the rest of that template, so it
+    describes the built-in creature, whatever the copy is called. The forms of a creature share their text, so it can
+    describe several templates.
+    """
+    built_in = load_monsters().monsters
+    if template.player_intro:
+        copied_from = tuple(candidate for candidate in built_in if candidate.player_intro == template.player_intro)
+        return template.player_intro, copied_from or (template,)
+    for candidate in built_in:
+        if candidate.id == template.id:
+            return candidate.player_intro or candidate.intro, (candidate,)
+    return "", ()
+
+
+def _names(template: MonsterTemplate) -> frozenset[str]:
+    """Return every name of a template's creature that can label a group of them, casefolded.
+
+    A label that your code passes to [`start_encounter`][osrlib.crawl.encounter.start_encounter] can be the template's
+    id or its printed name, and a save from before templates had display names has the printed name as the label.
+    """
+    names = (template.id, template.name, template.display_name, template.display_name_plural)
+    return frozenset(name.casefold() for name in names)
 
 
 def _creature_template_id(combatant) -> str:
@@ -767,9 +815,11 @@ def start_encounter(
             sentence, like `"goblin"`. Pass the template's
             [`display_name`][osrlib.core.monsters.MonsterTemplate.display_name] to name the monsters as
             the session would, and the group gets the template's plural too. Any other label gets the
-            regular English plural ending. `instances` are monster or NPC instances the session has
-            already spawned, as [`GameSession.spawn`][osrlib.crawl.session.GameSession.spawn] returns
-            them.
+            regular English plural ending, and a label that isn't one of the monsters' names leaves the
+            group with no description in
+            [`EncounterGroupView.intro`][osrlib.crawl.views.EncounterGroupView.intro].
+            `instances` are monster or NPC instances the session has already spawned, as
+            [`GameSession.spawn`][osrlib.crawl.session.GameSession.spawn] returns them.
         kind: How the encounter started: `"wandering"`, `"keyed"`, or `"spawned"`. The function stores
             it in [`EncounterState.kind`][osrlib.crawl.encounter.EncounterState.kind].
         area_ref: The keyed area's reference, when `kind` is `"keyed"`. When the party slays or

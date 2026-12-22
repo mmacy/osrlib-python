@@ -575,7 +575,12 @@ Build a `MonsterTemplate` with `model_validate`, using [`thac0_for_hd`][osrlib.c
 
 - **Unique IDs and treasure types**: [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] rejects bundled monster IDs that duplicate another bundled ID or collide with [`load_monsters`][osrlib.data.load_monsters] ([the monster id index][monsters-index]), and verifies that every letter in `treasure` appears in [the treasure type index][treasure-types-index].
 - **Intelligence**: Set [`intelligent`][osrlib.core.monsters.MonsterTemplate.intelligent] to `True` or `False` to say whether your monster is intelligent. When monsters pursue a fleeing party, dropped treasure can stop intelligent pursuers and dropped food can stop unintelligent ones. If you leave it `None`, the session judges the monster by its `treasure`: a monster whose treasure lists letters counts as intelligent, and any other monster counts as unintelligent.
-- **Display names and families**: Set [`display_name`][osrlib.core.monsters.MonsterTemplate.display_name] (for example, `"bone warden"`) for lowercase group labels and message formatting. Omitting it defaults to `name` with its capitalization, and regular plurals are formed automatically unless you override [`display_name_plural`][osrlib.core.monsters.MonsterTemplate.display_name_plural]. The player view shows the players each group's [`family_id`][osrlib.core.monsters.MonsterTemplate.family_id], in [`EncounterGroupView.family_id`][osrlib.crawl.views.EncounterGroupView.family_id], so a client can tell what kind of creature a group is. It shows each group's [`categories`][osrlib.core.monsters.MonsterTemplate.categories] too. A template's `family_id` defaults to its `id`. Hit Dice variants that look identical to players share a `family_id` and `display_name` (matching how built-in hellhound variants share `"hellhound"`). To disguise a creature as another, set [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as], as [Disguise a monster as another](#disguise-a-monster-as-another) shows. The example below bundles a new monster:
+- **Display names and families**: Set [`display_name`][osrlib.core.monsters.MonsterTemplate.display_name] (for example, `"bone warden"`) for lowercase group labels and message formatting. Omitting it defaults to `name` with its capitalization, and regular plurals are formed automatically unless you override [`display_name_plural`][osrlib.core.monsters.MonsterTemplate.display_name_plural]. The player view shows the players each group's [`family_id`][osrlib.core.monsters.MonsterTemplate.family_id], in [`EncounterGroupView.family_id`][osrlib.crawl.views.EncounterGroupView.family_id], so a client can tell what kind of creature a group is. It shows each group's [`categories`][osrlib.core.monsters.MonsterTemplate.categories] too. A template's `family_id` defaults to its `id`. Hit Dice variants that look identical to players share a `family_id` and `display_name` (matching how built-in hellhound variants share `"hellhound"`). To disguise a creature as another, set [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as], as [Disguise a monster as another](#disguise-a-monster-as-another) shows.
+- **Text for the referee and for the players**: Write [`intro`][osrlib.core.monsters.MonsterTemplate.intro] for the referee. A session never shows a bundled monster's `intro` to the players, so it can say what the monster is hiding. Write [`player_intro`][osrlib.core.monsters.MonsterTemplate.player_intro] for the players, such as `"A skeleton in rusted mail, leaning on a halberd."`, and say only what a character would see. The players are shown it when they meet the monster, in [`EncounterGroupView.intro`][osrlib.crawl.views.EncounterGroupView.intro] and in the events that report the meeting. If you leave `player_intro` out, the players are shown the group's label and no description.
+
+osrlib 2.29.0 to 2.35.0 showed the players a bundled monster's `intro`. If you wrote one for the players to read, copy its text to `player_intro`.
+
+The example below bundles a new monster:
 
 ```python
 from osrlib.core.alignment import Alignment
@@ -601,6 +606,8 @@ BONE_WARDEN = MonsterTemplate.model_validate(
         "name": "Bone Warden",
         "display_name": "bone warden",
         "page": "Custom",
+        "intro": "The last abbot, bound to guard the ossuary. It lets anyone who shows the abbey's seal pass.",
+        "player_intro": "A skeleton in rusted mail, leaning on a halberd.",
         "ac": 5,
         "ac_ascending": 14,
         "hit_dice": hd.model_dump(),
@@ -663,7 +670,9 @@ assert all(guard.max_hp >= 3 for guard in guards)  # 2d8+1 rolls at least 3
 
 ### Make a variant of a built-in monster
 
-Built-in templates and their nested `FrozenMap` fields are immutable (`TypeError` on item assignment) and shared across all sessions in the process. To modify nested fields (such as an ability's `params`), call `model_dump()` to obtain mutable dicts, edit the dump, and call `model_validate` with a distinct `id`. The dump contains the base creature's `display_name`, `family_id`, and `categories`, and the player view shows all three to the players. A variant that the players can tell from the base creature, like the bog troll below, gets a `display_name` and `family_id` of its own. A disguised variant, like a doppelganger the players see as a goblin, leaves the base creature's `display_name`, `family_id`, and `categories` as they are, so the players see a goblin:
+Built-in templates and their nested `FrozenMap` fields are immutable (`TypeError` on item assignment) and shared across all sessions in the process. To modify nested fields (such as an ability's `params`), call `model_dump()` to obtain mutable dicts, edit the dump, and call `model_validate` with a distinct `id`. The dump contains the base creature's `display_name`, `family_id`, and `categories`, and the player view shows all three to the players. A variant that the players can tell from the base creature, like the bog troll below, gets a `display_name` and `family_id` of its own. A disguised variant, like a doppelganger the players see as a goblin, leaves the base creature's `display_name`, `family_id`, and `categories` as they are, so the players see a goblin.
+
+The dump also contains the base creature's `intro`, and its [`player_intro`][osrlib.core.monsters.MonsterTemplate.player_intro] when it has one. For a variant that the players can tell from the base creature, write a `player_intro` for the variant. The players are shown a built-in creature's `player_intro` only under that creature's name, so bandits copied under the name `"pilgrim"` have no description until you write one:
 
 ```python
 from osrlib.core.monsters import MonsterTemplate
@@ -676,7 +685,14 @@ for ability in document["abilities"]:
         ability["params"]["per_round"] = 5
 
 BOG_TROLL = MonsterTemplate.model_validate(
-    {**document, "id": "bog_troll", "name": "Bog Troll", "display_name": "bog troll", "family_id": "bog_troll"}
+    {
+        **document,
+        "id": "bog_troll",
+        "name": "Bog Troll",
+        "display_name": "bog troll",
+        "family_id": "bog_troll",
+        "player_intro": "A gaunt, dripping giant with weeds hanging from its arms.",
+    }
 )
 print(BOG_TROLL.ability("regeneration").params["per_round"], troll.ability("regeneration").params["per_round"])
 # 5 3
@@ -786,7 +802,7 @@ print(dead.encounter, dead.absent_row, met)
 
 ### Disguise a monster as another
 
-A doppelganger takes the form of a creature it has seen, and an adventure can put a wight among bandits. Set [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] on a template you bundle to the id of the template the players should see. Until the creature dies, the player view and the players' copy of each event show it as that template: its group's label, the group's [`family_id`][osrlib.crawl.views.EncounterGroupView.family_id] and [`categories`][osrlib.crawl.views.EncounterGroupView.categories], and the group's [`intro`][osrlib.crawl.views.EncounterGroupView.intro]. The rules still act on your template, so its Hit Dice, its attacks, its saving throws, and its own categories decide what happens:
+A doppelganger takes the form of a creature it has seen, and an adventure can put a wight among bandits. Set [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] on a template you bundle to the id of the template the players should see. Until the creature dies, the player view and the players' copy of each event show it as that template: its group's label, the group's [`family_id`][osrlib.crawl.views.EncounterGroupView.family_id] and [`categories`][osrlib.crawl.views.EncounterGroupView.categories], and the group's description in [`intro`][osrlib.crawl.views.EncounterGroupView.intro]. The rules still act on your template, so its Hit Dice, its attacks, its saving throws, and its own categories decide what happens:
 
 ```python
 from osrlib.core.alignment import Alignment
@@ -822,7 +838,7 @@ print(group.label, group.family_id, group.categories)
 # goblin goblin ('person',)
 ```
 
-The disguise ends when the creature dies, because the OSE SRD's Doppelgänger page says "Reversion: If killed, reverts to its original form." A [`MonsterRevealedEvent`][osrlib.crawl.events.MonsterRevealedEvent] right after the creature's death shows the players what it was, and from then on the view and the events show its own family and categories. Death is the only end the session applies.
+The disguise ends when the creature dies, because the OSE SRD's Doppelgänger page says "Reversion: If killed, reverts to its original form." A [`MonsterRevealedEvent`][osrlib.crawl.events.MonsterRevealedEvent] right after the creature's death shows the players what it was, and from then on the view and the events show its own family and categories, and the view shows the [`player_intro`][osrlib.core.monsters.MonsterTemplate.player_intro] of your template, if it has one. Death is the only end the session applies.
 
 A disguise hides what the players are shown of the creature before they act. It doesn't hide what they see happen. A *charm person* that doesn't take, a turning that reaches a "bandit", a bite where a goblin would swing a weapon, its damage, and the numbers on its attack rolls and saving throws can all give it away, as they can at a table. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] and [`GameSession.new`][osrlib.crawl.session.GameSession.new] refuse a template whose `appears_as` names no template of the catalog, its own id, or a template that is disguised itself. A template that sets only `display_name` and `family_id` to another creature's still loads, and its group shows the template's own categories.
 

@@ -747,7 +747,7 @@
             3
           ],
           "group_intros": [
-            "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground."
+            "Small, ugly humanoids with dull, earth-brown skin and red eyes that glow."
           ],
           "group_labels": [
             "goblin"
@@ -847,7 +847,7 @@
           "distance_feet": 40,
           "event_type": "encounter_group_joined",
           "group_id": "group-0002",
-          "intro": "Larger and nastier relatives of goblins. Dwell underground, but commonly seek prey above ground.",
+          "intro": "Broad, hard-faced humanoids who look like goblins grown to the size of a human.",
           "label": "hobgoblin",
           "label_plural": "hobgoblins",
           "monster_ids": [
@@ -908,7 +908,7 @@
           "distance_feet": 60,
           "event_type": "encounter_group_joined",
           "group_id": "group-0003",
-          "intro": "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground.",
+          "intro": "Small, ugly humanoids with dull, earth-brown skin and red eyes that glow.",
           "label": "goblin",
           "label_plural": "goblins",
           "monster_ids": [
@@ -4426,7 +4426,7 @@
             6
           ],
           "group_intros": [
-            "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground."
+            "Small, ugly humanoids with dull, earth-brown skin and red eyes that glow."
           ],
           "group_labels": [
             "goblin"
@@ -6542,7 +6542,7 @@
             8
           ],
           "group_intros": [
-            "Small, wicked, hairless, canine humanoids with scaly, rust-coloured skin. Dwell underground."
+            "Small, hairless, dog-faced humanoids with scaly skin the colour of rust."
           ],
           "group_labels": [
             "kobold"

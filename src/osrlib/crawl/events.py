@@ -1610,17 +1610,17 @@ class EncounterStartedEvent(Event):
     group_counts: tuple[int, ...] = ()
     """How many creatures each group has when the encounter opens, in the order of `group_labels`."""
     group_intros: tuple[str, ...] = ()
-    """Each group's description, in the order of `group_labels`: the
-    [`intro`][osrlib.core.monsters.MonsterTemplate.intro] of the template the players are shown for the group's first
-    creature, like the OSE SRD's description of a goblin. It's the empty string for a party of NPC adventurers and for
-    a template with no intro. A creature disguised with
-    [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] gives the intro of the template it appears as, so
-    the text never tells the players what it is. It's the same text as each group's
-    [`EncounterGroupView.intro`][osrlib.crawl.views.EncounterGroupView.intro] in the player view.
+    """Each group's description for the players, in the order of `group_labels`. It's the same text as each group's
+    [`EncounterGroupView.intro`][osrlib.crawl.views.EncounterGroupView.intro] in the player view, which explains where
+    the text comes from and lists the groups that have none. Such a group's entry is the empty string. A template that
+    an adventure bundles gives only its [`player_intro`][osrlib.core.monsters.MonsterTemplate.player_intro], and a
+    creature disguised with [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] gives the text of the
+    template it appears as, so the text never tells the players what it is.
 
     osrlib doesn't print it. A client decides when to show it, such as on the first meeting with a kind of creature.
     The tuple is empty, or has one entry for each group, and an event whose tuple has another length is refused when
-    it's built or loaded. It's empty on an event that osrlib 2.28.0 or earlier wrote."""
+    it's built or loaded. It's empty on an event that osrlib 2.28.0 or earlier wrote, and an event that osrlib 2.29.0
+    to 2.35.0 wrote can include a bundled template's `intro`."""
     monster_ids: tuple[str, ...] = ()
     """The session ids of every creature in the encounter as it opens, group by group in the order of `group_labels`,
     the same ids as each group's [`EncounterGroupView.members`][osrlib.crawl.views.EncounterGroupView.members].
@@ -1687,17 +1687,17 @@ class EncounterGroupJoinedEvent(Event):
     first groups. A client that builds a battle board from the events adds the group with these members at
     `distance_feet`. It's empty on an event that osrlib 2.16.0 or earlier wrote."""
     intro: str = ""
-    """The group's description: the [`intro`][osrlib.core.monsters.MonsterTemplate.intro] of the template the players
-    are shown for the group's first creature, like the OSE SRD's description of a goblin. It's the empty string for a
-    party of NPC adventurers and for a template with no intro. A creature disguised with
-    [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] gives the intro of the template it appears as, so
-    the text never tells the players what it is. It's the same text as the group's
-    [`EncounterGroupView.intro`][osrlib.crawl.views.EncounterGroupView.intro] in the player view, and as an entry of
-    [`EncounterStartedEvent.group_intros`][osrlib.crawl.events.EncounterStartedEvent.group_intros] for the first
-    groups.
+    """The group's description for the players. It's the same text as the group's
+    [`EncounterGroupView.intro`][osrlib.crawl.views.EncounterGroupView.intro] in the player view, which explains where
+    the text comes from and lists the groups whose text is the empty string. The first groups' texts are in
+    [`EncounterStartedEvent.group_intros`][osrlib.crawl.events.EncounterStartedEvent.group_intros]. A template that an
+    adventure bundles gives only its [`player_intro`][osrlib.core.monsters.MonsterTemplate.player_intro], and a
+    creature disguised with [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] gives the text of the
+    template it appears as, so the text never tells the players what it is.
 
     osrlib doesn't print it. A client decides when to show it, such as on the first meeting with a kind of creature.
-    It's empty on an event that osrlib 2.28.0 or earlier wrote."""
+    It's empty on an event that osrlib 2.28.0 or earlier wrote, and an event that osrlib 2.29.0 to 2.35.0 wrote can
+    include a bundled template's `intro`."""
 
     @field_validator("label_plural")
     @classmethod

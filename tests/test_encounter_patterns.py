@@ -15,7 +15,7 @@ The contract these tests hold:
   opened with the trigger's outcome, and is dropped with a note when the round already closed the encounter or the
   party is dead.
 - `EncounterStartedEvent.group_intros`, `EncounterGroupJoinedEvent.intro`, and `EncounterGroupView.intro` give the
-  intro of the template the players are shown.
+  text for the players of the template they are shown (`test_player_intro.py` covers which text that is).
 - A save written before these fields loads with their defaults.
 
 The burrow is a corridor four cells long, entered at (0, 0). Two gnomes keep the den at (2, 0). They expect the party,
@@ -221,7 +221,7 @@ class TestTheEvents:
         assert len(ids) == 2
         assert started.monster_ids == ids
         assert started.area_ref == DEN_REF
-        assert started.group_intros == (MONSTERS.get("gnome").intro,)
+        assert started.group_intros == (MONSTERS.get("gnome").player_intro,)
         assert stance.cause == "opened"
         assert stance.monster_ids == ids
         assert stance.area_ref == DEN_REF
@@ -597,7 +597,7 @@ def test_a_disguised_creature_shows_the_intro_it_appears_with_and_matches_by_its
     )
     assert result.accepted
     (started,) = of_type(result, EncounterStartedEvent)
-    goblin_intro = MONSTERS.get("goblin").intro
+    goblin_intro = MONSTERS.get("goblin").player_intro
     assert goblin_intro and goblin_intro != DOPPELGANGER.intro
     assert started.group_intros == (goblin_intro,)
     assert player_copy(started).group_intros == (goblin_intro,)
@@ -612,7 +612,7 @@ def test_the_view_gives_each_group_its_intro():
     game = new_game(burrow(), interpreter=False)
     walk_into_den(game)
     (group,) = game.view(Visibility.PLAYER).encounter.groups
-    assert group.intro == MONSTERS.get("gnome").intro
+    assert group.intro == MONSTERS.get("gnome").player_intro
 
 
 # ---------------------------------------------------------------------- validation
@@ -696,7 +696,7 @@ def test_a_group_that_joins_gives_the_intro_the_players_are_shown():
     disguised = game.execute(SpawnMonsters(template_id="goblin_doppelganger", count_fixed=1, distance_feet=60))
     (goblins_joined,) = of_type(goblins, EncounterGroupJoinedEvent)
     (disguised_joined,) = of_type(disguised, EncounterGroupJoinedEvent)
-    goblin_intro = MONSTERS.get("goblin").intro
+    goblin_intro = MONSTERS.get("goblin").player_intro
     assert goblins_joined.intro == disguised_joined.intro == goblin_intro
     assert player_copy(disguised_joined).intro == goblin_intro
     assert DOPPELGANGER.intro not in disguised_joined.model_dump_json()
