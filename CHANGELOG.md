@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A table can rule that a stuck door the party has forced stays free for good: with the new [`Ruleset.forced_doors_stay_unstuck`][osrlib.core.ruleset.Ruleset.forced_doors_stay_unstuck] on, the door still swings shut, but [`OpenDoor`][osrlib.crawl.commands.OpenDoor] opens it from then on. A referee or a trigger can free a door, or make it stick again, with [`SetDoorState.unstuck`][osrlib.crawl.commands.SetDoorState.unstuck] ([#885](https://github.com/mmacy/osrlib-python/pull/885)).
 - [`RetainerView.loyalty_bonus_cp`][osrlib.crawl.views.RetainerView.loyalty_bonus_cp] is the smallest bonus in a [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] that makes the retainer more loyal, so a client can offer it without working out the rule. It's `None` when no bonus would, such as for a retainer with no adventure to settle ([#889](https://github.com/mmacy/osrlib-python/pull/889)).
 
+### Changed
+
+- The sizes that [`generate_adventure`][osrlib.crawl.generation.generate_adventure] takes are now public data: the new [`ADVENTURE_SIZES`][osrlib.crawl.generation.ADVENTURE_SIZES] gives each one's number of levels and [`LayoutSettings`][osrlib.crawl.generation.LayoutSettings], so a client can show what each size builds without a copy of the numbers. Generated adventures are the same as before ([#891](https://github.com/mmacy/osrlib-python/pull/891)).
+
 ### Fixed
 
 - *Confusion* now works in a tactical battle as it does in an abstract one: a confused member, monster, or NPC adventurer of 2+1 HD or more saves each round, and one that doesn't make the save has its turn decided by the spell's behaviour table. The session takes such a member's turn, leaves them out of [`TacticalView.acting`][osrlib.crawl.views.TacticalView.acting], and refuses their commands with `session.command.member_confused` ([#887](https://github.com/mmacy/osrlib-python/pull/887)).

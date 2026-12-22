@@ -193,6 +193,16 @@ The `size` argument sets how many levels the dungeon has and how big they are:
 | `"medium"` | 2 | 32 by 32 | 17 |
 | `"large"` | 3 | 40 by 40 | 25 |
 
+To show these numbers in your client, read them from [`ADVENTURE_SIZES`][osrlib.crawl.generation.ADVENTURE_SIZES], which `generate_adventure` reads too. It maps each size to an [`AdventureSize`][osrlib.crawl.generation.AdventureSize] with the `level_count` and the `layout`, the [`LayoutSettings`][osrlib.crawl.generation.LayoutSettings] of every level:
+
+```python
+from osrlib.crawl.generation import ADVENTURE_SIZES
+
+large = ADVENTURE_SIZES["large"]
+print(large.level_count, large.layout.width, large.layout.height, large.layout.room_count)
+# 3 40 40 25
+```
+
 The levels are joined by stairs both ways. The party enters the top level from town, and each level below is reached by the stairs down on the level above it.
 
 The SRD matches a monster's Hit Dice to the dungeon level: "Normally, 1 HD monsters live in the 1st level of a dungeon, 2 HD monsters in the 2nd level, and so on." So the level number picks the encounter table that stocks a level and the unguarded treasure it holds. Pass `top_level` to number the levels from deeper down, for a party of higher-level characters. The adventure's `party` gives the range of character levels the dungeon suits, from the top level's number to the bottom level's.
