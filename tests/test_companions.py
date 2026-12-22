@@ -25,6 +25,7 @@ from pydantic import TypeAdapter, ValidationError
 import test_save_types as save_types
 from companion_fixtures import (
     CLERIC,
+    ESCORT_FEE,
     FIRST_JOINED,
     GUIDE,
     LEAD,
@@ -51,8 +52,10 @@ from osrlib.crawl.adventure import Adventure, CharacterSpec, validate_adventure
 from osrlib.crawl.commands import (
     CONSEQUENCE_COMMAND_CLASSES,
     AddMember,
+    CompleteQuest,
     DamageMember,
     EnterDungeon,
+    FailQuest,
     GrantCoins,
     GrantControl,
     GrantItem,
@@ -1050,13 +1053,10 @@ class TestTheAuthorsScenario:
             "session.trigger.fired",
             "session.member.added",
             "session.member.added",
-            "session.trigger.fired",
-            "session.flag.set",
             "session.quest.activated",
         ]
         assert [member.name for member in session.party.members][4:] == ["Brenna", "Lady Orla"]
         assert session.joined_characters == {"guide": "character-0005", "ward": "character-0006"}
-        assert session.flags == {"ward.alive": True}
         assert session.quests["escort"].status == "active"
         assert all(command.source == "trigger:met-at-the-door" for command in session.command_log[1:3])
 
@@ -1096,21 +1096,41 @@ class TestTheAuthorsScenario:
 
     def test_the_escort_quest_fails_when_the_ward_dies(self):
         session = hold_session()
-        play_the_hold(session)
-        assert session.flags["ward.alive"] is False
+        gold = session.member(LEAD).inventory.purse.gp
+        results = play_the_hold(session)
+        assert codes(results[4])[-1] == "session.quest.failed"
+        assert session.command_log[-2] == FailQuest(quest_id="escort", source="quest:escort")
         assert session.journal[-1].text == "Lady Orla is dead, and the escort has failed."
-        # The party reached the shrine, and the objective stayed open: nobody was delivered.
+        (shown,) = session.view(Visibility.PLAYER).quests
+        assert (shown.name, shown.status) == ("The Lady's Road", "failed")
+        # The party reached the shrine, and the objective stayed open: nobody was delivered, and nobody is paid.
         assert session.dungeon_state.location.position == (4, 0)
-        assert session.quests["escort"].status == "active"
+        assert codes(results[5]) == ["exploration.party.moved", "exploration.location.entered"]
+        assert session.quests["escort"].status == "failed"
         assert session.quests["escort"].objectives["deliver"].complete is False
+        refused = session.execute(CompleteQuest(quest_id="escort", grant_rewards=True))
+        assert [(rejection.code, rejection.params) for rejection in refused.rejections] == [
+            ("session.command.quest_state", {"quest": "escort", "state": "failed"})
+        ]
+        assert session.member(LEAD).inventory.purse.gp == gold
+
+    def test_the_escort_quest_ignores_another_member_s_death(self):
+        session = hold_session()
+        session.execute(EnterDungeon(dungeon_id="hold"))
+        assert session.execute(DamageMember(character_id=MAGE, amount=99)).accepted
+        assert session.quests["escort"].status == "active"
 
     def test_the_escort_quest_completes_when_the_ward_arrives_alive(self):
         session = hold_session()
+        gold = session.member(LEAD).inventory.purse.gp
         session.execute(EnterDungeon(dungeon_id="hold"))
         for _ in range(4):
             assert session.execute(MoveParty(direction=Direction.EAST)).accepted
-        assert session.flags["ward.alive"] is True
         assert session.quests["escort"].objectives["deliver"].complete is True
+        assert session.quests["escort"].status == "completed"
+        assert session.member(LEAD).inventory.purse.gp == gold + ESCORT_FEE.gp
+        # She dies after she arrived, and the quest stays completed.
+        assert session.execute(DamageMember(character_id="character-0006", amount=10)).accepted
         assert session.quests["escort"].status == "completed"
 
     @pytest.mark.parametrize("ruleset", [Ruleset(), PLAYER_RUN], ids=["referee", "player"])

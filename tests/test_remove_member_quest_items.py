@@ -17,7 +17,8 @@ The contract these tests state:
 - Ids match the way `has_item` matches them: mundane, magic, and the adventure's own items,
   equipped or in the pack, and never a spent stack. The member can be alive, dead, turned to
   stone, or asleep. Another member carrying the same item doesn't lift the refusal.
-- A quest whose status is `completed` stops protecting its items, and so does a trigger that
+- An item that only a quest's `failure` clause names isn't protected, because the party never needs it.
+- A quest whose status is `completed` or `failed` stops protecting its items, and so does a trigger that
   has fired and isn't `repeatable`. A quest that is still open protects the items of every
   clause, including an objective already complete. A gate always protects its item.
 - The check comes last, after every other `RemoveMember` refusal. Its params are the member's
@@ -40,6 +41,7 @@ from osrlib.crawl.commands import (
     CompleteObjective,
     CompleteQuest,
     EquipItem,
+    FailQuest,
     GrantItem,
     MarkTriggerFired,
     RemoveMember,
@@ -318,6 +320,28 @@ class TestAllowed:
         grant(session, LEAD, "holy_water")
         grant(session, THIEF, "torch")
         remove(session, THIEF)
+        assert THIEF not in member_ids(session)
+
+    @pytest.mark.parametrize("site", [site for site in SITES if site.startswith(("activation", "objective", "reveal"))])
+    def test_a_failed_quest_protects_nothing(self, site):
+        session = session_naming((site, "holy_water"))
+        grant(session, THIEF, "holy_water")
+        if session.quests[QUEST].status == "inactive":
+            assert session.execute(ActivateQuest(quest_id=QUEST)).accepted
+        assert_guarded(session, THIEF, "holy_water")
+        assert session.execute(FailQuest(quest_id=QUEST)).accepted
+        remove(session, THIEF)
+        assert THIEF not in member_ids(session)
+
+    @pytest.mark.parametrize("kind", ["pattern", "condition"])
+    def test_an_item_that_only_a_failure_clause_names_is_not_protected(self, kind):
+        home = ObjectiveSpec(id="home", name="Come home", when=TriggerClause(pattern=TownEnteredPattern()))
+        quest = QuestSpec(id=QUEST, name="The errand", failure=_clause("holy_water", kind), objectives=(home,))
+        adventure = quiet_adventure().model_copy(update={"quests": (quest,)})
+        session = GameSession.new(build_party(), adventure, seed=SEED)
+        grant(session, THIEF, "holy_water")
+        remove(session, THIEF)
+        assert session.quests[QUEST].status == "active"
         assert THIEF not in member_ids(session)
 
     @pytest.mark.parametrize("site", [site for site in SITES if not site.endswith("_gate")])

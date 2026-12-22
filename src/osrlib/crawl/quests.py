@@ -1,7 +1,7 @@
-"""Authored quests, their objectives, and the clauses that start and finish them.
+"""Authored quests, their objectives, and the clauses that start, finish, and fail them.
 
 A quest is a task the session tracks for the party: what starts it, what it asks for, what it
-pays, and whether finishing it ends the adventure.
+pays, what makes it fail, and whether finishing it ends the adventure.
 
 You write [`QuestSpec`][osrlib.crawl.quests.QuestSpec]s into the `quests` tuple of an
 [`Adventure`][osrlib.crawl.adventure.Adventure], each with one or more
@@ -15,18 +15,20 @@ Quests don't advance until you register an
 quest state with the quest commands
 [`ActivateQuest`][osrlib.crawl.commands.ActivateQuest],
 [`RevealObjective`][osrlib.crawl.commands.RevealObjective],
-[`CompleteObjective`][osrlib.crawl.commands.CompleteObjective], and
-[`CompleteQuest`][osrlib.crawl.commands.CompleteQuest]. Those commands emit player-visible
+[`CompleteObjective`][osrlib.crawl.commands.CompleteObjective],
+[`CompleteQuest`][osrlib.crawl.commands.CompleteQuest], and
+[`FailQuest`][osrlib.crawl.commands.FailQuest]. Those commands emit player-visible
 events: [`QuestActivatedEvent`][osrlib.crawl.events.QuestActivatedEvent],
 [`ObjectiveRevealedEvent`][osrlib.crawl.events.ObjectiveRevealedEvent],
 [`ObjectiveCompletedEvent`][osrlib.crawl.events.ObjectiveCompletedEvent],
-[`QuestCompletedEvent`][osrlib.crawl.events.QuestCompletedEvent], and, for a quest that ends
+[`QuestCompletedEvent`][osrlib.crawl.events.QuestCompletedEvent],
+[`QuestFailedEvent`][osrlib.crawl.events.QuestFailedEvent], and, for a quest that ends
 the adventure, [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent]. To
-show the active quests and their revealed objectives, read
+show the active and failed quests with their revealed objectives, read
 [`PlayerView.quests`][osrlib.crawl.views.PlayerView].
 
 The interpreter matches a quest's clauses the same way it matches a trigger. A quest's activation,
-an objective's completion, and a hidden objective's reveal are each a
+its failure, an objective's completion, and a hidden objective's reveal are each a
 [`TriggerClause`][osrlib.crawl.quests.TriggerClause]. A clause pairs a
 [`TriggerPattern`][osrlib.crawl.triggers.TriggerPattern], the event to react to,
 with [`ConditionSpec`][osrlib.crawl.gates.ConditionSpec]s that have to hold when the event
@@ -67,8 +69,8 @@ __all__ = [
 class TriggerClause(_Model):
     """A pattern to match, and the conditions that must hold when an event matches it.
 
-    A quest has clauses in three places, and they work the same way in all three: the
-    `activation` of a [`QuestSpec`][osrlib.crawl.quests.QuestSpec], and the `when` and
+    A quest has clauses in four places, and they work the same way in all four: the
+    `activation` and `failure` of a [`QuestSpec`][osrlib.crawl.quests.QuestSpec], and the `when` and
     `reveal_when` of an [`ObjectiveSpec`][osrlib.crawl.quests.ObjectiveSpec]. The
     [`Interpreter`][osrlib.crawl.interpreter.Interpreter] matches a clause the same way it
     matches a [`TriggerSpec`][osrlib.crawl.triggers.TriggerSpec], so an event that matches a
@@ -185,7 +187,7 @@ class ObjectiveSpec(_Model):
 
 
 class QuestSpec(_Model):
-    """One authored quest: when it starts, what it asks for, and what it pays.
+    """One authored quest: when it starts, what it asks for, what it pays, and what makes it fail.
 
     Put your quests in the `quests` tuple of an
     [`Adventure`][osrlib.crawl.adventure.Adventure], and register an
@@ -193,7 +195,7 @@ class QuestSpec(_Model):
     interpreter is the only part of osrlib that reads a quest, so without it the quest
     doesn't advance. The session tracks each quest in play as a
     [`QuestState`][osrlib.crawl.session.QuestState] in `session.quests`, and you get each
-    active quest as a [`QuestView`][osrlib.crawl.views.QuestView].
+    active or failed quest as a [`QuestView`][osrlib.crawl.views.QuestView].
 
     The interpreter runs the rewards after a completion it decides, in the order you write
     them. A quest you complete with [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest]
@@ -278,6 +280,29 @@ class QuestSpec(_Model):
     [`QuestActivatedEvent`][osrlib.crawl.events.QuestActivatedEvent] for it, but its
     [`QuestView`][osrlib.crawl.views.QuestView] still includes the `offer` text. With a clause,
     the quest starts when an event matches the clause."""
+    failure: TriggerClause | None = None
+    """The clause that makes the quest fail, such as a
+    [`MemberDiedPattern`][osrlib.crawl.triggers.MemberDiedPattern] for the person the party escorts.
+    With `None`, the interpreter never fails the quest, and only a
+    [`FailQuest`][osrlib.crawl.commands.FailQuest] of your own does.
+
+    The interpreter reads the clause only while the quest is active, and issues a `FailQuest` when an
+    event matches. A failed quest is final: it pays no rewards, its objectives stop changing, and it
+    can't be completed afterwards.
+
+    When one event matches both this clause and an objective, the quest fails and the objective
+    stays as it was. An event that matches both `activation` and this clause starts the quest and fails
+    it at once.
+
+    Triggers, and quests the adventure lists earlier, act on an event before the interpreter checks this
+    clause against it. When what they do completes this quest, the quest is completed and pays its
+    rewards, even though the event matches this clause.
+
+    An event that matches this clause before the quest starts does nothing, and the interpreter doesn't
+    look back at it when the quest starts. When the failure can come first, have a trigger record it
+    in a flag, and test the flag in the conditions of `activation`.
+
+    A quest with `concludes_adventure` set that fails doesn't end the session, so play goes on."""
     objectives: tuple[ObjectiveSpec, ...] = Field(min_length=1)
     """What the quest asks for, in the order a quest log should show the objectives. At least
     one is required, because a quest with no objectives under the `"all"` rule would be
@@ -307,9 +332,10 @@ class QuestSpec(_Model):
     [`PlaceParty`][osrlib.crawl.commands.PlaceParty], is rejected, and the interpreter drops
     it and records a note. Grants and experience awards still apply."""
     narrative: NarrativeBlock | None = None
-    """The quest's text. osrlib reads two fields of the block: `offer`, the line shown and
-    added to the journal when the quest starts, and `completion`, the line shown and added
-    to the journal when it completes. Each objective's text is in its
+    """The quest's text. osrlib reads three fields of the block: `offer`, the line shown and
+    added to the journal when the quest starts, `completion`, the line shown and added
+    to the journal when it completes, and `failure`, the line shown and added to the journal
+    when it fails. Each objective's text is in its
     [`ObjectiveSpec.narrative`][osrlib.crawl.quests.ObjectiveSpec.narrative]."""
 
     @model_validator(mode="after")

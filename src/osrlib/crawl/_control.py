@@ -492,6 +492,7 @@ _REFEREE_COMMANDS: tuple[str, ...] = (
     "RevealObjective",
     "CompleteObjective",
     "CompleteQuest",
+    "FailQuest",
     "GrantControl",
     "RevokeControl",
     "SetRetainer",

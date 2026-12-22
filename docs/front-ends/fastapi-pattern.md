@@ -180,7 +180,7 @@ except SaveVersionError:
 
 Authored narrative also reaches web clients through `POST /sessions/{session_id}/commands` responses in two places:
 
-- **Quest and journal events**: Player-visible quest activations, objective completions, and journal entries appear in `events`, allowing incremental clients to display story updates without re-fetching `GET /sessions/{session_id}/view`.
+- **Quest and journal events**: Player-visible quest activations, objective completions, quest completions and failures, and journal entries appear in `events`, allowing incremental clients to display story updates without re-fetching `GET /sessions/{session_id}/view`.
 - **Gate refusals**: When a gated door or stair blocks the party, its authored refusal message appears in `rejections[].params.refusal` inside the `accepted: false` response. Render `params.refusal` whenever it is present so players see why the passage blocked them (see [Gates, triggers, and quests](../guides/gates-triggers-quests.md)).
 
 ## Keep save documents on the server

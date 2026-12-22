@@ -171,8 +171,9 @@ The commands, grouped by what the party is doing:
   [`MarkTriggerFired`][osrlib.crawl.commands.MarkTriggerFired], and the quest commands
   [`ActivateQuest`][osrlib.crawl.commands.ActivateQuest],
   [`RevealObjective`][osrlib.crawl.commands.RevealObjective],
-  [`CompleteObjective`][osrlib.crawl.commands.CompleteObjective], and
-  [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest].
+  [`CompleteObjective`][osrlib.crawl.commands.CompleteObjective],
+  [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest], and
+  [`FailQuest`][osrlib.crawl.commands.FailQuest].
 
 To work with the whole set, iterate
 [`ALL_COMMAND_CLASSES`][osrlib.crawl.commands.ALL_COMMAND_CLASSES].
@@ -294,6 +295,7 @@ __all__ = [
     "Evade",
     "ExchangeCoins",
     "ExtinguishSource",
+    "FailQuest",
     "ForceDoor",
     "GiveItems",
     "GrantCoins",
@@ -7072,7 +7074,8 @@ class RemoveMember(Command):
     depends on an item when its catalog id appears in a
     [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] or an
     [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern] anywhere in the adventure.
-    That means the gate of a door, a stair, or a passage, a trigger, or any clause of a quest. A door's
+    That means the gate of a door, a stair, or a passage, a trigger, or any clause of a quest except its
+    [`failure`][osrlib.crawl.quests.QuestSpec.failure]. A door's
     [`DoorSpec.key_item_id`][osrlib.crawl.dungeon.DoorSpec.key_item_id] counts too. The
     session matches ids the way a `HasItemCondition` does. Mundane items, magic items, and the
     adventure's own items all count, equipped or not. A gem or piece of jewellery counts the same way when its
@@ -7081,10 +7084,10 @@ class RemoveMember(Command):
     member in `give_to` to take everything, the item included.
 
     Some parts of an adventure can't matter again, and they stop protecting their items. A quest
-    that [`GameSession.quests`][osrlib.crawl.session.GameSession.quests] shows as `completed`
+    that [`GameSession.quests`][osrlib.crawl.session.GameSession.quests] shows as `completed` or `failed`
     protects nothing. A trigger protects nothing once it has fired, which means its id is in
     `GameSession.fired_triggers`, unless it's `repeatable`. A quest that is still open protects
-    the items in all its clauses, even an objective that is already complete. A gate and a door's
+    the items in all those clauses, even an objective that is already complete. A gate and a door's
     key always protect their item, because the party can come back to the door. An item named only
     in a keyed encounter's [`requires`][osrlib.crawl.dungeon.KeyedEncounter.requires] protects
     nothing, because it decides only whether the room's monsters are home. A quest that needs those
@@ -9069,15 +9072,16 @@ class ActivateQuest(Command):
     This is the first of the quest commands, which change an adventure's quest state:
     [`ActivateQuest`][osrlib.crawl.commands.ActivateQuest],
     [`RevealObjective`][osrlib.crawl.commands.RevealObjective],
-    [`CompleteObjective`][osrlib.crawl.commands.CompleteObjective], and
-    [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest]. Each quest has a status that
-    moves from `inactive` to `active` to `completed` and never back. Each of its objectives
+    [`CompleteObjective`][osrlib.crawl.commands.CompleteObjective],
+    [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest], and
+    [`FailQuest`][osrlib.crawl.commands.FailQuest]. Each quest has a status that
+    moves from `inactive` to `active`, then to `completed` or `failed`, and never back. Each of its objectives
     is either hidden or revealed, and either complete or not. The session stores this state,
     and only the quest commands change it, so a replay of the command log rebuilds it.
 
     The quest commands accept only the quest and objective ids that the adventure's
     [`QuestSpec`][osrlib.crawl.quests.QuestSpec]s define, and refuse any other id, because
-    the player view gets an active quest's name, offer, and objectives from its spec.
+    the player view gets a quest's name, offer, and objectives from its spec.
     [`MarkTriggerFired`][osrlib.crawl.commands.MarkTriggerFired] is different and
     accepts any trigger id.
 
@@ -9097,8 +9101,8 @@ class ActivateQuest(Command):
     Rejections:
         - `session.command.unknown_quest` - `quest_id` matches no quest of the
           adventure.
-        - `session.command.quest_state` - the quest is already active or already
-          completed. The rejection includes the quest id and its current state.
+        - `session.command.quest_state` - the quest is already active, completed, or
+          failed. The rejection includes the quest id and its current state.
 
     Events:
         [`QuestActivatedEvent`][osrlib.crawl.events.QuestActivatedEvent] with the
@@ -9293,9 +9297,9 @@ class CompleteQuest(Command):
     can draw different results.
 
     A quest's rewards are paid only by the command that completes it, so they're never paid
-    twice. A quest that's already completed, by the interpreter or by you, refuses this
+    twice. A quest that's already completed or failed, by the interpreter or by you, refuses this
     command with `session.command.quest_state`, `grant_rewards` or not. To pay a reward for
-    a quest you completed without them, send the reward's command yourself.
+    a quest you completed without them, or for one that failed, send the reward's command yourself.
 
     When the quest's author wrote a `completion` text in its narrative, the completion adds
     that text to the journal, and the events include it. No
@@ -9314,8 +9318,8 @@ class CompleteQuest(Command):
     Rejections:
         - `session.command.unknown_quest` - `quest_id` matches no quest of the
           adventure.
-        - `session.command.quest_state` - the quest is inactive or already
-          completed. The rejection includes the quest id and its current state.
+        - `session.command.quest_state` - the quest is inactive, already completed, or
+          failed. The rejection includes the quest id and its current state.
 
     Events:
         [`QuestCompletedEvent`][osrlib.crawl.events.QuestCompletedEvent] with the
@@ -9336,6 +9340,99 @@ class CompleteQuest(Command):
     [`QuestSpec.rewards`][osrlib.crawl.quests.QuestSpec.rewards], as the interpreter does after
     a completion it decides. `False`, the default, completes the quest with no rewards. The
     interpreter never sets it, because it issues the rewards as commands of their own."""
+
+
+class FailQuest(Command):
+    """Referee: fail an active quest, so it pays nothing and can't be completed.
+
+    The [`Interpreter`][osrlib.crawl.interpreter.Interpreter] issues this command when an event
+    matches the quest's [`failure`][osrlib.crawl.quests.QuestSpec.failure] clause. Issue it yourself
+    when you rule that the party has lost its chance in a way the clause doesn't cover, or for a
+    quest with no clause. An adventure document can't contain it as a consequence, because an
+    author writes the clause instead.
+
+    The quest must be active, and that's the only check. The quest's status becomes `failed`, which
+    is final: no quest command changes the quest or its objectives after that, and
+    [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest] is refused, `grant_rewards` or not. The
+    objectives stay as they were, and the session pays none of the quest's rewards. The players
+    still see the quest in [`PlayerView.quests`][osrlib.crawl.views.PlayerView.quests], with the
+    status `failed`.
+
+    When the quest's author wrote a `failure` text in its narrative, the failure adds that text to
+    the journal, and the event includes it. No
+    [`JournalEntryAddedEvent`][osrlib.crawl.events.JournalEntryAddedEvent] follows.
+
+    Failing a quest whose spec sets `concludes_adventure` doesn't end the session or change its
+    mode. The command draws no dice and spends no time. It's legal in every mode, `game_over` and
+    `victory` included.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
+
+    Rejections:
+        - `session.command.unknown_quest` - `quest_id` matches no quest of the
+          adventure.
+        - `session.command.quest_state` - the quest is inactive, completed, or already
+          failed. The rejection includes the quest id and its current state.
+
+    Events:
+        [`QuestFailedEvent`][osrlib.crawl.events.QuestFailedEvent] with the quest id, the
+        quest's name, and the failure text.
+
+    Examples:
+        The referee rules that the party took too long, and the quest is lost:
+
+        ```python
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+        from osrlib.core.events import Visibility
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import CompleteQuest, FailQuest
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+        from osrlib.crawl.narrative import NarrativeBlock
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
+        from osrlib.crawl.session import GameSession
+        from osrlib.crawl.triggers import ItemAcquiredPattern
+        from osrlib.messages import format_message
+
+        stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        hero = create_character(
+            name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=Ruleset(), stream=stream
+        ).character
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        find = ObjectiveSpec(id="find", when=TriggerClause(pattern=ItemAcquiredPattern(item_id="holy_water")))
+        relic = QuestSpec(
+            id="relic",
+            name="The Lost Relic",
+            objectives=(find,),
+            narrative=NarrativeBlock(
+                offer="The abbot wants the relic back.", failure="The abbot has buried his hopes with the relic."
+            ),
+        )
+        town = TownSpec(name="Startingdale")
+        adventure = Adventure(name="A First Delve", town=town, dungeons=(crypt,), quests=(relic,))
+        session = GameSession.new(Party(members=[hero]), adventure, seed=7)
+
+        result = session.execute(FailQuest(quest_id="relic"))
+        print([format_message(event) for event in result.events])
+        # ['Quest failed: The Lost Relic. The abbot has buried his hopes with the relic.']
+        print([(quest.name, quest.status) for quest in session.view(Visibility.PLAYER).quests])
+        # [('The Lost Relic', 'failed')]
+
+        # A failed quest can't be completed.
+        refused = session.execute(CompleteQuest(quest_id="relic", grant_rewards=True))
+        print(refused.rejections[0].code, refused.rejections[0].params["state"])
+        # session.command.quest_state failed
+        ```
+    """
+
+    command_type: Literal["fail_quest"] = "fail_quest"
+    quest_id: str = Field(min_length=1)
+    """Which quest to fail, by [`QuestSpec.id`][osrlib.crawl.quests.QuestSpec]. It has to be active."""
 
 
 class ResolveArea(Command):
@@ -9565,6 +9662,7 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     DismissRetainer,
     PromoteRetainer,
     ChooseClass,
+    FailQuest,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.
@@ -9640,8 +9738,9 @@ The other referee commands are left out for these reasons:
   [`RecordNote`][osrlib.crawl.commands.RecordNote],
   [`ActivateQuest`][osrlib.crawl.commands.ActivateQuest],
   [`RevealObjective`][osrlib.crawl.commands.RevealObjective],
-  [`CompleteObjective`][osrlib.crawl.commands.CompleteObjective], and
-  [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest] are the commands the trigger and
+  [`CompleteObjective`][osrlib.crawl.commands.CompleteObjective],
+  [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest], and
+  [`FailQuest`][osrlib.crawl.commands.FailQuest] are the commands the trigger and
   quest interpreter issues to record what it does. It marks triggers, adds journal entries,
   records notes, and changes quest state for the author, so an authored copy would record
   the same thing twice.

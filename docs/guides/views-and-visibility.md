@@ -254,18 +254,18 @@ assert referee_after.fired_triggers == ("lever-east",)
 
 - **Gate refusals**: When a gated door or transition blocks the party, `CommandResult.rejections` includes the authored `refusal` text in `params` (see [Gates, triggers, and quests](gates-triggers-quests.md)).
 - **Referee text**: Each place's `referee_notes`, [`Adventure.referee_sections`][osrlib.crawl.adventure.Adventure.referee_sections], and [`Adventure.roster`][osrlib.crawl.adventure.Adventure.roster] are for the referee alone. None of them appears in a player view or in any event, and neither does narrator `guidance`. A referee tool reads it from [`RefereeView.adventure`][osrlib.crawl.views.RefereeView.adventure]. [Putting a module's text in an adventure](module-text.md) lists which field each reader gets.
-- **Quests**: `PlayerView.quests` includes [`QuestView`][osrlib.crawl.views.QuestView] entries only for **active** quests in document order, omitting inactive quests (whose activation conditions remain hidden) and completed quests (whose history remains in `PlayerView.journal`). Within an active quest, only **revealed** objectives appear, with `ObjectiveView.state` set to `"incomplete"` or `"complete"`. Hidden objectives, trigger clauses, rewards, and narrator `guidance` fields never appear in `PlayerView`:
+- **Quests**: `PlayerView.quests` includes [`QuestView`][osrlib.crawl.views.QuestView] entries only for **active** and **failed** quests in document order, omitting inactive quests (whose activation conditions remain hidden) and completed quests (whose history remains in `PlayerView.journal`). Read `QuestView.status`, which is `"active"` or `"failed"`: a client that ignores it shows a failed quest as one the party can still complete. A quest fails only when its author wrote a [`failure` clause](gates-triggers-quests.md#when-a-quest-fails) or a referee sends `FailQuest`. Within a quest, only **revealed** objectives appear, with `ObjectiveView.state` set to `"incomplete"` or `"complete"`. Hidden objectives, trigger clauses, rewards, and narrator `guidance` fields never appear in `PlayerView`:
 
 ```{.python .no-run}
-# Active quests only, revealed objectives only, and none of the setup behind them.
+# Active and failed quests only, revealed objectives only, and none of the setup behind them.
 quest_view = journal_view.quests[0]
-assert (quest_view.id, quest_view.speaker) == ("the-lamps", "Sister Halda")
+assert (quest_view.id, quest_view.speaker, quest_view.status) == ("the-lamps", "Sister Halda", "active")
 assert [entry.id for entry in quest_view.objectives] == ["lift-the-curse"]
 assert quest_view.objectives[0].name == "Lift the curse"  # falls back to id when name is omitted
 assert "name-the-dead" not in journal_view.model_dump_json()
 ```
 
-When a quest activates, reveals an objective, completes an objective, or finishes, the session appends that beat to `session.journal` and reports it on the quest lifecycle event without emitting a separate [`JournalEntryAddedEvent`][osrlib.crawl.events.JournalEntryAddedEvent]. If you update a journal panel incrementally from events, watch `session.journal.entry_added`, `session.quest.activated`, `session.quest.objective_revealed`, `session.quest.objective_completed`, and `session.quest.completed`. Otherwise, render `PlayerView.journal` directly after each command.
+When a quest activates, reveals an objective, completes an objective, completes, or fails, the session appends that beat to `session.journal` and reports it on the quest lifecycle event without emitting a separate [`JournalEntryAddedEvent`][osrlib.crawl.events.JournalEntryAddedEvent]. If you update a journal panel incrementally from events, watch `session.journal.entry_added`, `session.quest.activated`, `session.quest.objective_revealed`, `session.quest.objective_completed`, `session.quest.completed`, and `session.quest.failed`. Otherwise, render `PlayerView.journal` directly after each command.
 
 ## Enforce visibility on the server
 

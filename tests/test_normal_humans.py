@@ -672,7 +672,8 @@ class TestTheCommand:
     def test_it_is_appended_to_the_command_classes_and_round_trips(self):
         from osrlib.crawl.commands import ALL_COMMAND_CLASSES
 
-        assert ALL_COMMAND_CLASSES[-1] is ChooseClass
+        names = [command_class.__name__ for command_class in ALL_COMMAND_CLASSES]
+        assert names[names.index("PromoteRetainer") + 1] == "ChooseClass", "later commands go after it"
         command = ChooseClass(character_id=PIP, class_id="magic_user", spell_ids=("sleep",))
         assert parse_command(json.loads(json.dumps(command.model_dump(mode="json")))) == command
         assert {mode.value for mode in ChooseClass.allowed_modes} == {"town", "exploring"}

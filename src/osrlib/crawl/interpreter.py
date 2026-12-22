@@ -20,6 +20,7 @@ it acted for. What it does appears in the command's events as
 [`ObjectiveRevealedEvent`][osrlib.crawl.events.ObjectiveRevealedEvent],
 [`ObjectiveCompletedEvent`][osrlib.crawl.events.ObjectiveCompletedEvent],
 [`QuestCompletedEvent`][osrlib.crawl.events.QuestCompletedEvent],
+[`QuestFailedEvent`][osrlib.crawl.events.QuestFailedEvent],
 [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent], and
 [`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent], plus the events that the
 consequences and rewards emit.
@@ -49,6 +50,7 @@ from osrlib.crawl.commands import (
     CommandResult,
     CompleteObjective,
     CompleteQuest,
+    FailQuest,
     MarkTriggerFired,
     RecordNote,
     RevealObjective,
@@ -441,16 +443,20 @@ class Interpreter:
 
     1. For an inactive quest whose activation clause matches, the interpreter executes
        [`ActivateQuest`][osrlib.crawl.commands.ActivateQuest], and the check goes on to the
-       objectives of the quest it just activated. The same event that starts a quest can
-       complete an objective in it.
-    2. The objectives of an active quest are checked in the order the quest lists them. For a
+       failure clause and the objectives of the quest it just activated. The same event that
+       starts a quest can fail it or complete an objective in it.
+    2. For an active quest whose failure clause matches, the interpreter executes
+       [`FailQuest`][osrlib.crawl.commands.FailQuest] and checks nothing more of the quest. The
+       failure clause comes before the objectives, so when one event matches both, the quest
+       fails and the objective doesn't complete, even when it was the last one.
+    3. The objectives of an active quest are checked in the order the quest lists them. For a
        hidden objective that hasn't been revealed or completed, the interpreter executes
        [`RevealObjective`][osrlib.crawl.commands.RevealObjective] when its `reveal_when`
        matches. For an incomplete objective, it executes
        [`CompleteObjective`][osrlib.crawl.commands.CompleteObjective] when its `when` matches.
        An objective that's completed before it's revealed doesn't need a reveal, because
        completing an objective reveals it.
-    3. As soon as an objective completes, the quest's completion rule (`all` or `any`) is
+    4. As soon as an objective completes, the quest's completion rule (`all` or `any`) is
        checked against the objectives' state. When the rule holds, the interpreter executes
        [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest], followed by the rewards in the
        order the quest lists them, with selectors replaced as they are for a trigger's
@@ -459,11 +465,12 @@ class Interpreter:
        dropped with a note.
 
     Each check runs against the state the earlier commands left. A flag an earlier firing set can
-    satisfy a later clause's condition for the same event, and a quest completed earlier in
-    the check stays completed for everything after it.
+    satisfy a later clause's condition for the same event, and a quest completed or failed earlier in
+    the check stays that way for everything after it. So when a command emits one event that completes
+    a quest and a later one that matches its failure clause, the quest is completed.
 
-    The interpreter doesn't check a completed quest again, so an objective that's still
-    incomplete when its quest completes stays incomplete.
+    The interpreter doesn't check a completed or failed quest again, so an objective that's still
+    incomplete when its quest completes or fails stays incomplete.
 
     The interpreter doesn't follow up on quest commands you execute yourself. It checks
     the completion rule only after a completion it issued, and no pattern matches the quest
@@ -690,16 +697,20 @@ class Interpreter:
     # ------------------------------------------------------------------ quests
 
     def _advance(self, quest: QuestSpec, event: Event, depth: int) -> None:
-        """Walk one quest against one event: activation, reveals, completions, the rule.
+        """Walk one quest against one event: activation, failure, reveals, completions, the rule.
 
         Everything the walk issues runs one level deeper than the event that caused it,
         exactly as a firing does. Past the bound, the walk still evaluates every clause of an
         active quest and records what it would have issued instead of issuing it. For a quest
         the event would have activated, it records one note for the activation and checks
-        none of the quest's objectives. A clause matches an event, not a state, so the event
+        nothing else of the quest. For a quest the event would have failed, it records one note
+        for the failure, as the walk would have stopped there. A clause matches an event, not a state, so the event
         the walk skipped doesn't match again later.
 
-        The walk stops at the completion it issues. The rewards go out, and the quest's
+        The failure clause is checked before the objectives, so an event that matches both fails the
+        quest whatever order its objectives are in, and the walk stops there.
+
+        The walk also stops at the completion it issues. The rewards go out, and the quest's
         remaining objectives aren't checked for this event, even if their clauses match it.
         Under the `any` rule that's the usual case. Under the `all` rule it can't happen,
         because the quest completes only after every objective has.
@@ -719,6 +730,12 @@ class Interpreter:
                     return
                 self._issue(ActivateQuest(quest_id=quest.id), owner)
             if state.status != "active":
+                return
+            if quest.failure is not None and self._clause_holds(quest.failure, event):
+                if depth > _MAX_MATCH_DEPTH:
+                    self._truncated(owner, "not failed", depth)
+                else:
+                    self._issue(FailQuest(quest_id=quest.id), owner)
                 return
             for objective in quest.objectives:
                 objective_state = state.objectives.get(objective.id)

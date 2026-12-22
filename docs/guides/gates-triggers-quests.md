@@ -4,7 +4,7 @@ Author conditional doors, reactive dungeon events, and quests as declarative dat
 
 - **Gates** ([`GateSpec`][osrlib.crawl.gates.GateSpec]) block a door, a level transition, or the use of a feature until a condition is met.
 - **Triggers** ([`TriggerSpec`][osrlib.crawl.triggers.TriggerSpec]) match emitted events and execute referee commands in response.
-- **Quests** ([`QuestSpec`][osrlib.crawl.quests.QuestSpec]) track objectives, issue rewards, and optionally conclude the adventure in `victory`.
+- **Quests** ([`QuestSpec`][osrlib.crawl.quests.QuestSpec]) track objectives, issue rewards, can fail, and optionally conclude the adventure in `victory`.
 
 Gates run automatically when the party opens a door, uses a transition, or works a feature (see [Building an adventure](../getting-started/building-an-adventure.md#the-grid-and-its-edges) for dungeon geometry). Triggers and quests run only when you register [`Interpreter`][osrlib.crawl.interpreter.Interpreter] on the session (see [Listeners and flags](listeners-and-flags.md)).
 
@@ -473,37 +473,101 @@ The party in an encounter or a battle is the one the fight started with, so nobo
 
 So a trigger on entering a room with a keyed encounter, or a `TimeElapsedPattern` whose mark passes during a fight, can send `JoinParty` or `LeaveParty` with no special handling. A referee who sends either command directly during an encounter is refused with `session.command.wrong_mode`.
 
-For an escort quest, set a flag when the person joins, clear it when they die, and make the objective need the flag. The quest then can't complete once the person is dead:
+For an escort quest, start the quest when the person joins, and give it a `failure` clause that matches their death. Here the party escorts Lady Orla to a shrine, and she dies on the way:
 
-```{.python .no-run}
-ward_joined = TriggerSpec(
-    id="ward-joined",
-    when=MemberJoinedPattern(character_ref="ward"),
-    consequences=(SetFlag(key="ward.alive", value=True),),
+```python
+from osrlib.core.alignment import Alignment
+from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+from osrlib.core.events import Visibility
+from osrlib.core.items import Coins
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import Adventure, CharacterSpec, TownSpec
+from osrlib.crawl.commands import DamageMember, EnterDungeon, GrantCoins, JoinParty, MoveParty
+from osrlib.crawl.dungeon import AreaSpec, Direction, DungeonSpec, Edge, EdgeKind, LevelSpec, WanderingSpec
+from osrlib.crawl.interpreter import Interpreter
+from osrlib.crawl.narrative import NarrativeBlock
+from osrlib.crawl.party import Party
+from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
+from osrlib.crawl.session import GameSession
+from osrlib.crawl.triggers import (
+    FIRST_LIVING_SELECTOR,
+    AreaEnteredPattern,
+    DungeonEnteredPattern,
+    MemberDiedPattern,
+    MemberJoinedPattern,
+    TriggerSpec,
 )
-ward_dies = TriggerSpec(
-    id="ward-dies",
-    when=MemberDiedPattern(character_ref="ward"),
-    consequences=(SetFlag(key="ward.alive", value=False),),
-    narrative=NarrativeBlock(journal="Lady Orla is dead, and the escort has failed."),
+from osrlib.messages import format_message
+
+orla = CharacterSpec(id="ward", name="Lady Orla", class_id="magic_user", level=1, item_ids=(), xp_share_pct=0)
+ward_waits = TriggerSpec(
+    id="ward-waits",
+    when=DungeonEnteredPattern(dungeon_id="hold"),
+    consequences=(JoinParty(character_ref="ward"),),
 )
 escort = QuestSpec(
     id="escort",
     name="The Lady's Road",
     activation=TriggerClause(pattern=MemberJoinedPattern(character_ref="ward")),
+    failure=TriggerClause(pattern=MemberDiedPattern(character_ref="ward")),
     objectives=(
         ObjectiveSpec(
             id="deliver",
-            when=TriggerClause(
-                pattern=AreaEnteredPattern(dungeon_id="hold", level_number=1, area_id="shrine"),
-                conditions=(FlagEqualsCondition(key="ward.alive", value=True),),
-            ),
+            name="Bring Lady Orla to the shrine",
+            when=TriggerClause(pattern=AreaEnteredPattern(dungeon_id="hold", level_number=1, area_id="shrine")),
         ),
     ),
+    rewards=(GrantCoins(character_id=FIRST_LIVING_SELECTOR, coins=Coins(gp=100)),),
+    narrative=NarrativeBlock(
+        offer="Lady Orla asks you to see her safely to the shrine.",
+        completion="Lady Orla kneels at the shrine, and pays what she promised.",
+        failure="Lady Orla is dead, and nobody is left to pay you.",
+    ),
 )
+
+level = LevelSpec(
+    number=1,
+    width=2,
+    height=1,
+    entrance=(0, 0),
+    edges={"1,0:west": Edge(kind=EdgeKind.OPEN)},
+    areas=(AreaSpec(id="shrine", name="Shrine", cells=((1, 0),)),),
+    wandering=WanderingSpec(chance_in_six=0),
+    light="daylight",
+)
+adventure = Adventure(
+    name="The Hold",
+    town=TownSpec(name="Startingdale", travel_turns={"hold": 1}),
+    dungeons=(DungeonSpec(id="hold", name="The Hold", levels=(level,)),),
+    characters=(orla,),
+    triggers=(ward_waits,),
+    quests=(escort,),
+)
+
+rules = Ruleset()
+creation = RngStreams(master_seed=21).get(CHARACTER_CREATION_STREAM)
+hero = create_character(name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=rules, stream=creation)
+session = GameSession.new(Party(members=[hero.character]), adventure, seed=21)
+session.register_listener(Interpreter(session))
+
+session.execute(EnterDungeon(dungeon_id="hold"))
+assert session.quests["escort"].status == "active"
+
+# A referee's ruling stands in for the arrow that kills her. Her death fails the quest in the same command.
+result = session.execute(DamageMember(character_id=session.joined_characters["ward"], amount=20))
+print(format_message(result.events[-1]))
+# Quest failed: The Lady's Road. Lady Orla is dead, and nobody is left to pay you.
+
+# Reaching the shrine without her completes nothing and pays nothing.
+session.execute(MoveParty(direction=Direction.EAST))
+assert session.quests["escort"].objectives["deliver"].complete is False
+(quest,) = session.view(Visibility.PLAYER).quests
+print(quest.name, quest.status)
+# The Lady's Road failed
 ```
 
-A pattern that names a character matches only the member that character joined as, so `ward-dies` doesn't fire for another member's death, and it matches nothing before the character joins.
+A pattern that names a character matches only the member that character joined as, so the quest doesn't fail when another member dies, and the pattern matches nothing before the character joins. [When a quest fails](#when-a-quest-fails) describes the clause and the order the interpreter checks it in.
 
 ### Pulling a lever
 
@@ -775,11 +839,27 @@ Set `completion` to `"all"` (the default, requiring every objective) or `"any"` 
 
 Set `concludes_adventure=True` on the main quest whose completion should end the adventure. When that quest finishes, the session closes any open encounter or battle, transitions to the terminal `victory` mode (rejecting further play commands while still accepting referee commands), and emits [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent] (`session.adventure.completed`) with the quest's completion beat. Completing a quest with `concludes_adventure=True` is the only way a session enters `victory`.
 
+### When a quest fails
+
+Set `failure` to a `TriggerClause` that matches the event that loses the quest: the death of the person the party escorts, a `TimeElapsedPattern` when time runs out, or a flag the adventure sets. When an event matches the clause while the quest is active, the interpreter issues [`FailQuest`][osrlib.crawl.commands.FailQuest], and the session emits a [`QuestFailedEvent`][osrlib.crawl.events.QuestFailedEvent] (`session.quest.failed`) that the players see. A quest without the clause never fails unless a referee sends `FailQuest`.
+
+A failed quest is final. Its rewards aren't paid, its objectives stay as they were, and the session refuses every later quest command for it with `session.command.quest_state`, including a referee's `CompleteQuest`. It stays in `PlayerView.quests` with the status `"failed"`. A quest with `concludes_adventure=True` that fails doesn't end the session, so play goes on, but completing that quest can no longer bring the session to `victory`.
+
+These rules decide what happens when the failure meets another clause:
+
+- **One event matches the failure and an objective:** The quest fails, and the objective doesn't complete, even if it's the last one. The interpreter checks `failure` before the objectives.
+- **One command leads to both a completion and a failure:** Whichever the interpreter reaches first stands, because both statuses are final. It takes the command's events in order, and finishes everything one event causes before it reads the next.
+- **A trigger, or a quest listed earlier, acts on the same event:** It acts before the interpreter checks this quest, and so does everything its commands cause. A flag it sets can fail this quest before the event reaches the quest's objectives. It can also complete this quest, and pay its rewards, before the event reaches `failure`. If a trigger on `boom` sets the flag `win` that completes the quest, a quest whose `failure` matches `boom` is completed, not failed.
+- **The event comes while the quest is inactive:** Nothing happens, and the interpreter doesn't look back at the event when the quest starts later. If the failure can come first, have a trigger record it in a flag, and test the flag in the conditions of `activation` with a negated `FlagEqualsCondition`.
+- **One event matches `activation` and `failure`:** The quest starts and fails at once, and the players see both events.
+
+A quest has one `failure` clause. When several things can lose the quest, write a trigger for each that sets the same flag, and match that flag with a `FlagSetPattern`. Conditions and patterns can't read a quest's status, so to change something else in the adventure when the quest fails, write a trigger with the same pattern as the clause.
+
 ### Rewards
 
 `QuestSpec.rewards` accepts the same [`ConsequenceCommand`][osrlib.crawl.commands.ConsequenceCommand] types and character selectors (`"@party"`, `"@first"`, `"@carrier"`, `"@retainers"`) as trigger consequences, executed in authored order *after* the quest completes with `source="quest:{id}"`. To remove a fetched quest item upon delivery, place `RemoveItem(character_id="@carrier", item_id=...)` first in `rewards`, with the item's catalog id or the valuable's authored id.
 
-The interpreter pays the rewards only after a completion it decides. When the party earns a quest in a way no objective watches, such as talking a creature into leaving, the referee completes it with `CompleteQuest(quest_id=..., grant_rewards=True)`, and the session pays the same rewards in the same order: authored order, with selectors expanded, and with the interpreter's note, a `NoteRecordedEvent`, for each reward it drops. The rewards' events follow the completion in that command's result, and a bag of holding that a reward fills is identified right after that reward. The command log records the completion alone, so a replay pays the rewards again from it. A trigger that reacts to a reward fires after all the rewards are paid, because the interpreter sees the completion's events only once the command is done. After the interpreter's own completion, the same trigger fires right after that reward, so a trigger that draws dice can draw different results on the two paths. Without `grant_rewards`, a referee's `CompleteQuest` pays nothing. A quest that's already completed refuses `CompleteQuest` with `session.command.quest_state`, so the rewards are never paid twice.
+The interpreter pays the rewards only after a completion it decides. When the party earns a quest in a way no objective watches, such as talking a creature into leaving, the referee completes it with `CompleteQuest(quest_id=..., grant_rewards=True)`, and the session pays the same rewards in the same order: authored order, with selectors expanded, and with the interpreter's note, a `NoteRecordedEvent`, for each reward it drops. The rewards' events follow the completion in that command's result, and a bag of holding that a reward fills is identified right after that reward. The command log records the completion alone, so a replay pays the rewards again from it. A trigger that reacts to a reward fires after all the rewards are paid, because the interpreter sees the completion's events only once the command is done. After the interpreter's own completion, the same trigger fires right after that reward, so a trigger that draws dice can draw different results on the two paths. Without `grant_rewards`, a referee's `CompleteQuest` pays nothing. A quest that's already completed or failed refuses `CompleteQuest` with `session.command.quest_state`, so the rewards are never paid twice, and never for a failed quest.
 
 Keep reward ordering in mind for concluding quests:
 
@@ -796,8 +876,9 @@ Quest and objective `NarrativeBlock` instances supply text for each player-visib
 | Hidden objective reveals | `ObjectiveSpec.narrative` | `offer` |
 | Objective completes | `ObjectiveSpec.narrative` | `progress` |
 | Quest completes | `QuestSpec.narrative` | `completion` |
+| Quest fails | `QuestSpec.narrative` | `failure` |
 
-Each beat appears on the corresponding quest event and is appended to `session.journal` automatically. Set `speaker` on the block to attribute its beats, such as `"Sister Halda"`. Each quest event includes the speaker of the block its beat came from in its `speaker` field, the quest's for the activation and the completion and the objective's for an objective's reveal and completion, and the journal entry records the speaker too. The quest's speaker is also [`QuestView.speaker`][osrlib.crawl.views.QuestView.speaker] in the player view. A trigger's speaker goes on its `TriggerFiredEvent`, its `JournalEntryAddedEvent`, and its journal entry, so the players see it with the trigger's `journal` line. Don't give a trigger a speaker whose name only the referee may know. A block with no speaker gives `None` on the events. Quest and objective blocks do not use `NarrativeBlock.journal` (and osrlib ignores `QuestSpec.narrative.progress` and `ObjectiveSpec.narrative.completion`).
+Each beat appears on the corresponding quest event and is appended to `session.journal` automatically. Set `speaker` on the block to attribute its beats, such as `"Sister Halda"`. Each quest event includes the speaker of the block its beat came from in its `speaker` field, the quest's for the activation, the completion, and the failure, and the objective's for an objective's reveal and completion, and the journal entry records the speaker too. The quest's speaker is also [`QuestView.speaker`][osrlib.crawl.views.QuestView.speaker] in the player view. A trigger's speaker goes on its `TriggerFiredEvent`, its `JournalEntryAddedEvent`, and its journal entry, so the players see it with the trigger's `journal` line. Don't give a trigger a speaker whose name only the referee may know. A block with no speaker gives `None` on the events. Quest and objective blocks do not use `NarrativeBlock.journal` (and osrlib ignores `QuestSpec.narrative.progress`, `ObjectiveSpec.narrative.completion`, and `ObjectiveSpec.narrative.failure`).
 
 ### Narrator guidance
 
@@ -973,4 +1054,4 @@ assert len(session.monsters) == 2
 - [The TUI crawler](../front-ends/tui-crawler.md) - the Jade Idol quest in a playable two-level barrow ending in `victory`.
 - [Sessions, commands, and events](sessions-commands-events.md) - lifecycle commands and terminal session modes.
 - [Determinism, saves, and replay](determinism-saves-replay.md) - how `fired_triggers`, `journal`, and `quests` persist across saves and replays.
-- [Views and visibility](views-and-visibility.md) - how active quests and revealed objectives appear on `PlayerView`.
+- [Views and visibility](views-and-visibility.md) - how active and failed quests and revealed objectives appear on `PlayerView`.

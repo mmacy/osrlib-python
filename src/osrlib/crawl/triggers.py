@@ -712,8 +712,9 @@ class MemberDiedPattern(_Model):
 
     It matches the [`DeathEvent`][osrlib.core.events.DeathEvent] of a party member, whatever killed them: a blow,
     a trap, poison, or a referee's [`DamageMember`][osrlib.crawl.commands.DamageMember]. A monster's death and an
-    NPC adventurer's never match. Use it to fail an escort quest when the person escorted dies, by setting a flag
-    that the quest's clauses test, or to bring the news of a guide's death to the town.
+    NPC adventurer's never match. Use it as an escort quest's
+    [`failure`][osrlib.crawl.quests.QuestSpec.failure] clause, so the quest fails when the person escorted dies, or
+    to bring the news of a guide's death to the town.
 
     With `character_ref`, it matches only the death of the member that one of the adventure's
     [`characters`][osrlib.crawl.adventure.Adventure.characters] became when they joined. A character who never

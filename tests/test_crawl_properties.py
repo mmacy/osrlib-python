@@ -1105,9 +1105,9 @@ def test_the_player_view_never_leaks(seed, commands, ruleset):
     )
     assert QUEST_GUIDANCE not in blob, "steering for a narrator is never shown to the table"
     assert LEVEL_GUIDANCE not in blob, "a level's ambient guidance is referee-side by construction"
-    # Only active quests, only revealed objectives, whatever the fuzz did to the block.
-    assert {entry["id"] for entry in parsed["quests"]} == {
-        quest_id for quest_id, state in session.quests.items() if state.status == "active"
+    # Only active and failed quests, only revealed objectives, whatever the fuzz did to the block.
+    assert {entry["id"]: entry["status"] for entry in parsed["quests"]} == {
+        quest_id: state.status for quest_id, state in session.quests.items() if state.status in ("active", "failed")
     }
     for quest_view in parsed["quests"]:
         state = session.quests[quest_view["id"]]
