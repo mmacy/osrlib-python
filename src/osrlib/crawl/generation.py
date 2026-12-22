@@ -5,12 +5,14 @@ Use this module when your game wants a new dungeon each time a game starts, with
 session, emits no events, and returns the same document types you would write by hand, so a generated
 dungeon validates, saves, and plays like any other.
 
-Most games need one call:
+Most games need one call, and a client that offers the sizes reads one table:
 
 - [`generate_adventure`][osrlib.crawl.generation.generate_adventure] takes a name, a town, a seed, and a
   size, and returns a [`GeneratedAdventure`][osrlib.crawl.generation.GeneratedAdventure]: a validated
   [`Adventure`][osrlib.crawl.adventure.Adventure] with a lair on each level and every room stocked, ready
   for [`GameSession.new`][osrlib.crawl.session.GameSession.new], and a report of what the dice gave.
+- [`ADVENTURE_SIZES`][osrlib.crawl.generation.ADVENTURE_SIZES] states what each size gives, as an
+  [`AdventureSize`][osrlib.crawl.generation.AdventureSize] with the number of levels and their layout.
 
 When you want the map alone, to fill the rooms yourself or with
 [`stock_level`][osrlib.crawl.stocking.stock_level], use the geometry members, in the order you use them:
@@ -88,14 +90,14 @@ print([level.areas[0].name for level in generated.dungeon.levels])
 ```
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Literal, Self
 
 from pydantic import ConfigDict, Field, StrictInt, model_validator
 
 from osrlib.core.dice import roll
 from osrlib.core.dungeon_design import DungeonSettingRow
-from osrlib.core.frozen import _Model
+from osrlib.core.frozen import FrozenMap, _Model
 from osrlib.core.monsters import MonsterCatalog
 from osrlib.core.rng import RngStream, StreamName
 from osrlib.core.tables import EncounterTable, EncounterTableRow, select_encounter_individuals
@@ -120,6 +122,8 @@ from osrlib.crawl.triggers import AreaEnteredPattern, TriggerSpec
 from osrlib.data import load_dungeon_design_tables, load_encounter_tables, load_equipment, load_monsters
 
 __all__ = [
+    "ADVENTURE_SIZES",
+    "AdventureSize",
     "GeneratedAdventure",
     "GeneratedDungeon",
     "GeneratedLevel",
@@ -506,12 +510,64 @@ def generate_dungeon(
     return GeneratedDungeon(dungeon=dungeon, hidden_room_ids=tuple(this.hidden_room_ids for this in laid))
 
 
-_SIZES: dict[str, tuple[LayoutSettings, int]] = {
-    "small": (LayoutSettings(width=30, height=30, room_count=13), 1),
-    "medium": (LayoutSettings(width=32, height=32, room_count=17), 2),
-    "large": (LayoutSettings(width=40, height=40, room_count=25), 3),
-}
-"""Each size's layout settings and level count. Every field not named keeps its default."""
+class AdventureSize(_Model):
+    """The levels and layout of one `size` of [`generate_adventure`][osrlib.crawl.generation.generate_adventure].
+
+    Read one from [`ADVENTURE_SIZES`][osrlib.crawl.generation.ADVENTURE_SIZES], such as to label a choice of
+    sizes with the number of levels and rooms. You don't pass one to `generate_adventure`, which takes the
+    size's name. For a map of another size, build a
+    [`LayoutSettings`][osrlib.crawl.generation.LayoutSettings] and call
+    [`generate_dungeon`][osrlib.crawl.generation.generate_dungeon].
+
+    The model is frozen.
+
+    Attributes:
+        size: The size's name.
+        level_count: How many levels the dungeon has.
+        layout: The layout settings every level gets.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    size: Literal["small", "medium", "large"]
+    """The size's name, to pass as the `size` of
+    [`generate_adventure`][osrlib.crawl.generation.generate_adventure]."""
+    level_count: int = Field(ge=1)
+    """How many levels the dungeon has, 1 or more. They're numbered from the `top_level` you pass."""
+    layout: LayoutSettings
+    """The settings every level is laid out with. Each level has exactly `layout.room_count` rooms on a grid of
+    `layout.width` by `layout.height` cells, so the dungeon has `level_count * layout.room_count` rooms."""
+
+
+ADVENTURE_SIZES: Mapping[Literal["small", "medium", "large"], AdventureSize] = FrozenMap(
+    {
+        "small": AdventureSize(size="small", level_count=1, layout=LayoutSettings(width=30, height=30, room_count=13)),
+        "medium": AdventureSize(
+            size="medium", level_count=2, layout=LayoutSettings(width=32, height=32, room_count=17)
+        ),
+        "large": AdventureSize(size="large", level_count=3, layout=LayoutSettings(width=40, height=40, room_count=25)),
+    }
+)
+"""Every size [`generate_adventure`][osrlib.crawl.generation.generate_adventure] takes, by name, smallest first.
+
+Read it to show a player what each size gives, or to check a size before you pass it. `generate_adventure` reads
+the same entries, so they always match what it builds, and the mapping can't be changed. The sizes are osrlib's
+own, and a later version can change them, so read the numbers from here instead of copying them.
+
+To get the map of a size without the monsters and treasure, pass the entry's `layout` to
+[`generate_dungeon`][osrlib.crawl.generation.generate_dungeon] with one stream for each level.
+
+```python
+from osrlib.crawl.generation import ADVENTURE_SIZES
+
+for name, entry in ADVENTURE_SIZES.items():
+    rooms = entry.level_count * entry.layout.room_count
+    print(f"{name}: {entry.level_count} x {entry.layout.width} by {entry.layout.height}, {rooms} rooms")
+# small: 1 x 30 by 30, 13 rooms
+# medium: 2 x 32 by 32, 34 rooms
+# large: 3 x 40 by 40, 75 rooms
+```
+"""
 
 _SEED_BOUND = 2**128
 
@@ -592,7 +648,8 @@ def generate_adventure(
        It's in the result for your own descriptions.
     2. **The map.** It lays out the dungeon with `generate_dungeon`, at the size you ask for: `"small"`
        is 1 level of 13 rooms on a 30 by 30 grid, `"medium"` is 2 levels of 17 rooms on 32 by 32, and
-       `"large"` is 3 levels of 25 rooms on 40 by 40. The levels are numbered from `top_level` down,
+       `"large"` is 3 levels of 25 rooms on 40 by 40. Read the numbers from
+       [`ADVENTURE_SIZES`][osrlib.crawl.generation.ADVENTURE_SIZES]. The levels are numbered from `top_level` down,
        joined by stairs, and the dungeon's name is `name`. Each level has its hidden rooms, each behind
        a secret door.
     3. **The lair.** Unless you pass `lairs=False`, each level gets one lair, in its highest-numbered
@@ -714,7 +771,7 @@ def generate_adventure(
         ```
     """
     _check_adventure_arguments(name, seed, size, top_level, setting, dungeon_id, town, contents_table, trap_examples)
-    settings, level_count = _SIZES[size]
+    level_count = ADVENTURE_SIZES[size].level_count
     tables = load_dungeon_design_tables()
     if setting is None:
         stream = RngStream.from_seed_material(seed, StreamName.GENERATION_SETTING)
@@ -726,7 +783,11 @@ def generate_adventure(
     numbers = range(top_level, top_level + level_count)
     layout_streams = [RngStream.from_seed_material(seed, f"{StreamName.GENERATION_LAYOUT}:{n}") for n in numbers]
     generated = generate_dungeon(
-        settings, dungeon_id=dungeon_id, streams=layout_streams, top_level=top_level, name=name
+        ADVENTURE_SIZES[size].layout,
+        dungeon_id=dungeon_id,
+        streams=layout_streams,
+        top_level=top_level,
+        name=name,
     )
 
     catalog = load_monsters()
@@ -786,8 +847,8 @@ def _check_adventure_arguments(
         raise ValueError(f"name must be a string, not {type(name).__name__}")
     if not isinstance(seed, int) or isinstance(seed, bool) or not 0 <= seed < _SEED_BOUND:
         raise ValueError(f"seed must be an int from 0 to 2**128 - 1, not {seed!r}")
-    if not isinstance(size, str) or size not in _SIZES:
-        raise ValueError(f"size must be one of {list(_SIZES)!r}, not {size!r}")
+    if not isinstance(size, str) or size not in ADVENTURE_SIZES:
+        raise ValueError(f"size must be one of {list(ADVENTURE_SIZES)!r}, not {size!r}")
     _check_number("top_level", top_level)
     setting_ids = [row.id for row in load_dungeon_design_tables().settings]
     if setting is not None and (not isinstance(setting, str) or setting not in setting_ids):

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- [`ADVENTURE_SIZES`][osrlib.crawl.generation.ADVENTURE_SIZES] gives the number of levels and the [`LayoutSettings`][osrlib.crawl.generation.LayoutSettings] of each `size` that [`generate_adventure`][osrlib.crawl.generation.generate_adventure] takes, so a client can show what each size builds without a copy of the numbers. Generated adventures are the same as before ([#891](https://github.com/mmacy/osrlib-python/pull/891)).
+
 ### Fixed
 
 - Turning undead at a group of NPC adventurers no longer raises an error, in an encounter, a battle, or a tactical battle, as it did in 2.35.0. The attempt fails as it did before, and undead who stand with NPC adventurers are turned as usual ([#888](https://github.com/mmacy/osrlib-python/pull/888)).

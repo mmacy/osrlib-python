@@ -10,9 +10,12 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import get_args, get_type_hints
 
 import pytest
+from pydantic import ValidationError
 
+from osrlib.core.frozen import FrozenMap
 from osrlib.core.rng import RngStream
 from osrlib.core.treasure import StockingRow, StockingTable, plan_treasure_ref
 from osrlib.crawl import generation
@@ -29,7 +32,14 @@ from osrlib.crawl.dungeon import (
     edge_ref,
     step,
 )
-from osrlib.crawl.generation import GeneratedAdventure, generate_adventure
+from osrlib.crawl.generation import (
+    ADVENTURE_SIZES,
+    AdventureSize,
+    GeneratedAdventure,
+    LayoutSettings,
+    generate_adventure,
+    generate_dungeon,
+)
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
@@ -216,6 +226,53 @@ def test_a_slide_springs_in_a_session_and_drops_the_party_on_the_up_stairs_below
     location = session.dungeon_state.location
     assert (location.level_number, location.position) == (below.number, up.position)
     assert session.mode is SessionMode.EXPLORING
+
+
+class TestTheSizes:
+    """`ADVENTURE_SIZES` is the table `generate_adventure` reads (#700)."""
+
+    def test_the_numbers(self) -> None:
+        assert [(name, entry.size, entry.level_count, entry.layout) for name, entry in ADVENTURE_SIZES.items()] == [
+            ("small", "small", 1, LayoutSettings(width=30, height=30, room_count=13)),
+            ("medium", "medium", 2, LayoutSettings(width=32, height=32, room_count=17)),
+            ("large", "large", 3, LayoutSettings(width=40, height=40, room_count=25)),
+        ]
+
+    def test_it_names_exactly_the_sizes_the_function_takes(self) -> None:
+        annotation = get_type_hints(generate_adventure)["size"]
+        assert get_args(annotation) == tuple(ADVENTURE_SIZES)
+        assert get_args(AdventureSize.model_fields["size"].annotation) == tuple(ADVENTURE_SIZES)
+
+    @pytest.mark.parametrize("size", ["small", "medium", "large"])
+    def test_an_entry_describes_the_adventure_and_its_layout_draws_the_same_map(self, size) -> None:
+        entry = ADVENTURE_SIZES[size]
+        generated = generate(12, size=size, top_level=2)
+        levels = generated.adventure.dungeons[0].levels
+        assert [(level.width, level.height, len(level.areas)) for level in levels] == [
+            (entry.layout.width, entry.layout.height, entry.layout.room_count)
+        ] * entry.level_count
+        # The keys the function makes its layout streams from, so a client can draw the map alone.
+        streams = [RngStream.from_seed_material(12, f"generation_layout:{level.number}") for level in levels]
+        alone = generate_dungeon(entry.layout, dungeon_id="dungeon", streams=streams, top_level=2, name="Depths")
+        assert [map_of(level) for level in alone.dungeon.levels] == [map_of(level) for level in levels]
+        assert alone.hidden_room_ids == generated.hidden_room_ids
+
+    def test_the_function_reads_the_table(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        tiny = AdventureSize(size="small", level_count=2, layout=LayoutSettings(width=20, height=20, room_count=5))
+        monkeypatch.setattr(generation, "ADVENTURE_SIZES", FrozenMap({"small": tiny}))
+        assert [len(level.areas) for level in generate(3).adventure.dungeons[0].levels] == [5, 5]
+        with pytest.raises(ValueError, match="size must be one of"):
+            generate(3, size="large")
+
+    def test_nobody_can_change_it(self) -> None:
+        with pytest.raises(TypeError):
+            ADVENTURE_SIZES["small"] = ADVENTURE_SIZES["large"]  # type: ignore[index]
+        with pytest.raises(ValidationError):
+            ADVENTURE_SIZES["small"].level_count = 4  # type: ignore[misc]
+
+    def test_it_round_trips_as_json(self) -> None:
+        for entry in ADVENTURE_SIZES.values():
+            assert AdventureSize.model_validate_json(entry.model_dump_json()) == entry
 
 
 class TestDeterminism:
