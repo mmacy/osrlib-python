@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- The players no longer see the [`intro`][osrlib.core.monsters.MonsterTemplate.intro] of a monster an adventure bundles, which authors write for the referee: they see its new [`player_intro`][osrlib.core.monsters.MonsterTemplate.player_intro], or no description when it has none, so if you wrote an `intro` for the players to read, copy its text to `player_intro`. Every built-in person, such as the bandit, and a few other monsters now have a description of what the party sees in place of rules text, and a group labelled as something else, such as bandits labelled "pilgrim", has none ([#886](https://github.com/mmacy/osrlib-python/pull/886)).
+
 ## [2.35.0] - 2026-12-21
 
 ### Changed
