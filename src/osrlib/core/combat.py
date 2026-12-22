@@ -4187,7 +4187,24 @@ def select_targets(
     _require_optional_int("hd_budget", hd_budget)
     if count_dice is not None:
         _require_dice("count_dice", count_dice)
-    selected: list[Creature]
+    return _select_from(mode, candidates, stream=stream, count=count, count_dice=count_dice, hd_budget=hd_budget)
+
+
+def _select_from(
+    mode: TargetingMode,
+    candidates: Sequence[Any],
+    *,
+    stream: RngStream,
+    count: int | None = None,
+    count_dice: str | None = None,
+    hd_budget: int | None = None,
+) -> tuple[list[Any], list[Event]]:
+    """Choose targets by `select_targets`'s rules, from candidates that can include location strings.
+
+    A cast in the `up_to_n` mode can reach a location, such as a cell a bundled spell lights. The event names a
+    location by its string. The caller has checked the arguments' types.
+    """
+    selected: list[Any]
     if mode in (TargetingMode.SELF, TargetingMode.SINGLE):
         selected = list(candidates[:1])
     elif mode is TargetingMode.UP_TO_N:
@@ -4217,7 +4234,8 @@ def select_targets(
                 remaining -= hd
     else:
         raise ValueError(f"unknown targeting mode {mode!r}")
-    event = TargetsSelectedEvent(mode=mode.value, target_ids=tuple(_entity_id(target) for target in selected))
+    target_ids = tuple(target if isinstance(target, str) else _entity_id(target) for target in selected)
+    event = TargetsSelectedEvent(mode=mode.value, target_ids=target_ids)
     return selected, [event]
 
 
