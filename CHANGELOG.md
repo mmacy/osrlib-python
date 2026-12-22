@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- *Confusion* now works in a tactical battle as it does in an abstract one: a confused member, monster, or NPC adventurer of 2+1 HD or more saves each round, and one that doesn't make the save has its turn decided by the spell's behaviour table. The session takes such a member's turn, leaves them out of [`TacticalView.acting`][osrlib.crawl.views.TacticalView.acting], and refuses their commands with `session.command.member_confused` ([#887](https://github.com/mmacy/osrlib-python/pull/887)).
+- A *neutralize poison* cast or read from a scroll in a tactical battle can now name a dead member, so it revives one whom poison killed in the last ten rounds, as it does in an abstract battle ([#887](https://github.com/mmacy/osrlib-python/pull/887)).
+
 ## [2.35.0] - 2026-12-21
 
 ### Changed
