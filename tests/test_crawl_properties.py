@@ -1799,3 +1799,21 @@ def test_fuzzed_tactical_battles_show_the_players_only_what_they_see(
             assert session_state(load_game(json.loads(json.dumps(save_game(session))))) == session_state(session)
     if session.mode is SessionMode.TACTICAL:
         check_tactical_view(session)
+
+
+def test_a_cleric_turns_undead_at_an_npc_party_on_the_grid():
+    """A battle the fuzz above found with this seed: the turning raised out of `execute`.
+
+    `@example` takes no `st.data()`, so this plays the one command that raised.
+    """
+    session = tactical_battle_session(332580, FUZZ_RULESETS[1], False, False, foes="npc")
+    session.battle.monsters_hold_rounds = 1
+    assert session.execute(DeclareTacticalRound()).accepted
+    cleric = MEMBER_IDS[2]
+    while cleric not in (acting := session.view(Visibility.PLAYER).encounter.tactical.acting):
+        assert session.execute(EndTacticalTurn(character_id=acting[0])).accepted
+
+    result = session.execute(TakeTacticalAction(action=TacticalAction(character_id=cleric, action="turn_undead")))
+
+    assert result.accepted, result.rejections
+    assert "magic.turning.failed" in [event.code for event in result.events]
