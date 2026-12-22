@@ -899,7 +899,7 @@ def _member_moved(
 
 
 def _handle_move(session, command: MoveCombatant) -> tuple[list[Rejection], list[Event]]:
-    from osrlib.crawl import _tactical_magic
+    from osrlib.crawl import _tactical_confusion, _tactical_magic
     from osrlib.crawl.battle import _release_concentration
 
     grid = _grid(session)
@@ -909,8 +909,10 @@ def _handle_move(session, command: MoveCombatant) -> tuple[list[Rejection], list
     if rejections:
         return rejections, []
     member_id = command.character_id
+    events, taken = _tactical_confusion._command_saves(session, grid, member_id)
+    if taken:
+        return [], [*events, *_advance(session)]
     round_ = _round(grid)
-    events: list[Event] = []
     if _by_combatants(session) and round_.acting is None:
         round_.acting = member_id
         events.extend(_start(session, grid, member_id))
@@ -992,15 +994,19 @@ def _end_turn_rejections(session, grid: TacticalBattle, command: EndTacticalTurn
 
 
 def _handle_end_turn(session, command: EndTacticalTurn) -> tuple[list[Rejection], list[Event]]:
+    from osrlib.crawl import _tactical_confusion
+
     grid = _grid(session)
     if grid is None or grid.round is None:
         return [Rejection(code="tactical.round.not_open")], []
     rejections = _end_turn_rejections(session, grid, command)
     if rejections:
         return rejections, []
-    round_ = _round(grid)
-    events: list[Event] = []
     member_id = command.character_id
+    events, taken = _tactical_confusion._command_saves(session, grid, member_id)
+    if taken:
+        return [], [*events, *_advance(session)]
+    round_ = _round(grid)
     if command.delay and member_id is not None:
         round_.order = [*(other for other in round_.order if other != member_id), member_id]
         round_.delayed = [*round_.delayed, member_id]

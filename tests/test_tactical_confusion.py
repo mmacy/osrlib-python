@@ -591,6 +591,52 @@ class TestSavesAndReplays:
         assert FIGHTER in acting(loaded)
         finish_round(loaded)
 
+    def old_round(self, ruleset):
+        """A round saved without the fields, in which the magic-user declared a spell and was confused before acting."""
+        session = battle(ruleset)
+        open_round(session, casting(spell_id="fire_ball"))
+        until_acting(session, MAGIC_USER)
+        confuse(session, MAGIC_USER, OWN)
+        document = json.loads(json.dumps(save_game(session)))
+        round_ = document["payload"]["battle"]["grid"]["round"]
+        del round_["confusion_checked"], round_["free_will"]
+        loaded = load_game(document)
+        assert MAGIC_USER in acting(loaded)
+        return loaded
+
+    @ordering
+    @pytest.mark.parametrize("order", ["cast", "end", "end_all"])
+    def test_an_older_rounds_confused_caster_drops_the_cast_and_acts_by_the_table(self, ruleset, order):
+        session = self.old_round(ruleset)
+        if order == "cast":
+            result = cast(session, "fire_ball", "damage", aim=(9, 0))
+        else:
+            result = session.execute(EndTacticalTurn(character_id=MAGIC_USER if order == "end" else None))
+        assert result.accepted, result.rejections
+        (dropped,) = [event for event in result.events if isinstance(event, DeclarationDroppedEvent)]
+        assert (dropped.character_id, dropped.cause) == (MAGIC_USER, "confused")
+        events = [*result.events, *finish_round(session)]
+        assert len(attacks(events, MAGIC_USER)) == 1
+        assert turn_order(events).count(MAGIC_USER) == 1
+        assert copies(session, MAGIC_USER, "fire_ball") == 2
+
+    @ordering
+    def test_an_older_rounds_confused_member_moves_only_with_the_save_made(self, ruleset):
+        outcomes = set()
+        for seed in range(6, 30):
+            session = battle(ruleset, seed=seed)
+            open_round(session)
+            until_acting(session, FIGHTER)
+            confuse(session, FIGHTER, NOTHING, saves=True)
+            result = session.execute(MoveCombatant(character_id=FIGHTER, path=((2, 0), (3, 0))))
+            assert result.accepted, result.rejections
+            (save,) = saves(result.events, FIGHTER)
+            passed = save.code.endswith("passed")
+            assert (where(session, FIGHTER) == (3, 0)) == passed
+            assert (FIGHTER in acting(session)) == passed
+            outcomes.add(passed)
+        assert outcomes == {True, False}
+
     @pytest.mark.parametrize(
         ("edit", "message"),
         [

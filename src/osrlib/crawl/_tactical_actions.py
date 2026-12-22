@@ -435,7 +435,7 @@ def _strike_at_body(session, grid: TacticalBattle, member, plan: _Plan) -> list[
 
 
 def _handle_take_action(session, command: TakeTacticalAction) -> tuple[list[Rejection], list[Event]]:
-    from osrlib.crawl import _tactical_magic
+    from osrlib.crawl import _tactical_confusion, _tactical_magic
     from osrlib.crawl.battle import _hides, _note_damage, _release_concentration, _split_off_shaken
 
     grid = _grid(session)
@@ -451,8 +451,10 @@ def _handle_take_action(session, command: TakeTacticalAction) -> tuple[list[Reje
     hidden: tuple[int, frozenset[str]] | None = None
     if rejections:
         return rejections, []
+    events, taken = _tactical_confusion._command_saves(session, grid, member_id)
+    if taken:
+        return [], [*events, *_advance(session)]
     round_ = _round(grid)
-    events: list[Event] = []
     if round_.acting is None and not _by_phases(session) and not session.ruleset.individual_initiative:
         round_.acting = member_id
     events.extend(_start(session, grid, member_id))

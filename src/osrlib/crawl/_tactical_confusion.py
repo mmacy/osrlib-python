@@ -44,6 +44,7 @@ from osrlib.crawl._tactical_battle import (
 from osrlib.crawl._tactical_monsters import _Special
 from osrlib.crawl._tactical_turns import (
     _approach,
+    _block,
     _blocked_event,
     _finish,
     _member_moved,
@@ -99,6 +100,17 @@ def _turn_saves(session, grid: TacticalBattle, combatant_ids: list[str]) -> list
     return events
 
 
+def _command_saves(session, grid: TacticalBattle, member_id: str | None) -> tuple[list[Event], bool]:
+    """Settle the saves outstanding as an accepted turn command comes up, and say if the table takes the member's turn.
+
+    Only a round saved by an osrlib with no confusion on the grid has any outstanding, because `_advance` settles them
+    before it offers a turn. In any other round the call changes and draws nothing. When the table takes the turn of
+    `member_id`, the member the command names, the command isn't carried out: call `_advance`, which plays that turn.
+    """
+    events = _turn_saves(session, grid, _block(session, _round(grid)))
+    return events, member_id is not None and _turn_is_taken(session, grid, member_id)
+
+
 def _saves(session, grid: TacticalBattle, combatant_ids: list[str]) -> list[Event]:
     """Make the saves, giving the referee alone those of a creature the party can't see."""
     from osrlib.crawl import _tactical_magic
@@ -113,8 +125,9 @@ def _turn_is_taken(session, grid: TacticalBattle, combatant_id: str) -> bool:
     """Whether the behaviour table takes the combatant's turn this round: it's confused, and its save didn't free it.
 
     A combatant whose save isn't settled yet still has its own will. The session settles every save before it asks a
-    player for an order, so a member is in that state on their turn only in a save made by an osrlib that had no
-    confusion on the grid, and there they play on until the next command settles it.
+    player for an order, so a member is in that state on their turn only in a round that was saved by an osrlib with
+    no confusion on the grid. Such a member is offered their turn, and the first turn command settles their save
+    before it does anything else (see `_command_saves`).
     """
     from osrlib.crawl.battle import _by_table, _confusion_settled
 
