@@ -123,6 +123,25 @@ else:
     raise AssertionError("expected ContentValidationError")
 ```
 
+To show a client which field was wrong, read pydantic's error from the exception's `__cause__`, or validate the payload with [`AnyCommand`][osrlib.crawl.commands.AnyCommand] and catch `ValidationError`. A dice expression the command can't use has the error `type` `dice_invalid` or `dice_out_of_range`, and the second one has the numbers in `ctx`, so a client can word the message without parsing `msg`:
+
+```{.python .no-run}
+# 100d100 can roll 10,000, and a span of turns is at most 28 days. 1d7 has a die osrlib doesn't roll.
+refusals = []
+for n_dice in ("100d100", "1d7"):
+    try:
+        parse_command({"command_type": "advance_time", "n_dice": n_dice, "unit": "turn"})
+    except ContentValidationError as error:
+        assert isinstance(error.__cause__, ValidationError)
+        refusals.extend(error.__cause__.errors())
+print([(refusal["type"], refusal["loc"]) for refusal in refusals])
+# [('dice_out_of_range', ('advance_time', 'n_dice')), ('dice_invalid', ('advance_time', 'n_dice'))]
+print(refusals[0]["ctx"])
+# {'highest': 10000, 'limit': 4032, 'minimum': 1}
+```
+
+[`osrlib.crawl.commands`][osrlib.crawl.commands] lists the dice fields and what each `type` means.
+
 `parse_any_event` handles both kernel and crawl events (and [`load_game`][osrlib.persistence.load_game] uses it when reading saved event logs). If your code uses only `osrlib.core`, call [`parse_event`][osrlib.core.events.parse_event] to parse kernel events.
 
 ## Attribution stamps and lifecycle commands
@@ -146,6 +165,8 @@ Authored content and custom listeners also use referee lifecycle commands to rec
 ## The complete program
 
 ```python
+from pydantic import ValidationError
+
 from osrlib.core.alignment import Alignment
 from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
 from osrlib.core.events import Visibility
@@ -226,6 +247,19 @@ except ContentValidationError:
     pass
 else:
     raise AssertionError("expected ContentValidationError")
+
+# 100d100 can roll 10,000, and a span of turns is at most 28 days. 1d7 has a die osrlib doesn't roll.
+refusals = []
+for n_dice in ("100d100", "1d7"):
+    try:
+        parse_command({"command_type": "advance_time", "n_dice": n_dice, "unit": "turn"})
+    except ContentValidationError as error:
+        assert isinstance(error.__cause__, ValidationError)
+        refusals.extend(error.__cause__.errors())
+print([(refusal["type"], refusal["loc"]) for refusal in refusals])
+# [('dice_out_of_range', ('advance_time', 'n_dice')), ('dice_invalid', ('advance_time', 'n_dice'))]
+print(refusals[0]["ctx"])
+# {'highest': 10000, 'limit': 4032, 'minimum': 1}
 
 # The source stamp annotates the log and changes nothing about execution.
 session.execute(AddJournalEntry(text="The lever grinds.", source="trigger:lever-east"))
