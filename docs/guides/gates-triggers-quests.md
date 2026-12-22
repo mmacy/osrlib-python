@@ -848,8 +848,8 @@ A failed quest is final. Its rewards aren't paid, its objectives stay as they we
 These rules decide what happens when the failure meets another clause:
 
 - **One event matches the failure and an objective:** The quest fails, and the objective doesn't complete, even if it's the last one. The interpreter checks `failure` before the objectives.
-- **One command emits an event that completes the quest and another that fails it:** The earlier event decides, because both statuses are final.
-- **A trigger matches the same event:** The trigger runs first, as it does for every quest clause, so a flag it sets can fail the quest before the event reaches the quest's objectives.
+- **One command leads to both a completion and a failure:** Whichever the interpreter reaches first stands, because both statuses are final. It takes the command's events in order, and finishes everything one event causes before it reads the next.
+- **A trigger, or a quest listed earlier, acts on the same event:** It acts before the interpreter checks this quest, and so does everything its commands cause. A flag it sets can fail this quest before the event reaches the quest's objectives. It can also complete this quest, and pay its rewards, before the event reaches `failure`. If a trigger on `boom` sets the flag `win` that completes the quest, a quest whose `failure` matches `boom` is completed, not failed.
 - **The event comes while the quest is inactive:** Nothing happens, and the interpreter doesn't look back at the event when the quest starts later. If the failure can come first, have a trigger record it in a flag, and test the flag in the conditions of `activation` with a negated `FlagEqualsCondition`.
 - **One event matches `activation` and `failure`:** The quest starts and fails at once, and the players see both events.
 

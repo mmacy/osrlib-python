@@ -4,11 +4,12 @@ An author writes a `failure` clause on a [`QuestSpec`][osrlib.crawl.quests.Quest
 `FailQuest` when an event matches it while the quest is active. The rules these tests state:
 
 - `failed` is final. The objectives stop changing, the rewards aren't paid, and every quest command is refused.
-- The failure clause is checked before the objectives, so one event that matches both fails the quest. Between two
-  events of one command, the earlier one decides.
+- The failure clause is checked before the objectives, so one event that matches both fails the quest. When one command
+  leads to a completion and a failure, whichever the interpreter reaches first stands.
 - The clause is read only while the quest is active. An event that matches it earlier does nothing, and an event that
   matches the activation and the failure starts the quest and fails it.
-- Triggers run before quests on the same event, as they do for every quest clause.
+- Triggers, and quests listed earlier, act on an event before the failure clause is checked, so what they do can fail
+  the quest or complete it first.
 - `FailQuest` is a referee command like the other quest commands: a refusal costs nothing, and a replay of the log
   rebuilds the state.
 - The players see a failed quest in `PlayerView.quests`, and never the clause.
@@ -202,6 +203,29 @@ class TestTheWalk:
         session = played(with_quests(quest, adventure=with_triggers(spoiler)))
         writes(session, "start", "done")
         assert session.quests["errand"].status == "failed"
+
+    def test_a_trigger_s_consequence_on_the_failure_s_event_can_complete_the_quest_first(self):
+        rescue = TriggerSpec(
+            id="rescue", when=FlagSetPattern(key="lost"), consequences=(SetFlag(key="won", value=True),)
+        )
+        quest = losing(objectives=(ObjectiveSpec(id="only", when=flag_clause("won")),))
+        session = played(with_quests(quest, adventure=with_triggers(rescue)))
+        writes(session, "start", "lost")
+        assert session.quests["errand"].status == "completed"
+        assert "award_xp" in issued(session, "quest:errand") and "fail_quest" not in issued(session, "quest:errand")
+
+    def test_an_earlier_quest_s_reward_on_the_failure_s_event_can_complete_the_quest_first(self):
+        first = errand(
+            id="first",
+            activation=None,
+            objectives=(ObjectiveSpec(id="only", when=flag_clause("lost")),),
+            rewards=(SetFlag(key="won", value=True),),
+        )
+        quest = losing(activation=None, objectives=(ObjectiveSpec(id="only", when=flag_clause("won")),))
+        for quests, status in (((first, quest), "completed"), ((quest, first), "failed")):
+            session = played(with_quests(*quests))
+            writes(session, "lost")
+            assert session.quests["errand"].status == status
 
     def test_a_match_while_inactive_does_nothing_then_or_later(self):
         session = played(with_quests(losing()))

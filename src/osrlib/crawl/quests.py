@@ -291,9 +291,12 @@ class QuestSpec(_Model):
     can't be completed afterwards.
 
     When one event matches both this clause and an objective, the quest fails and the objective
-    stays as it was. When one command emits several events, the first of them to complete or fail the
-    quest decides. An event that matches both `activation` and this clause starts the quest and fails
+    stays as it was. An event that matches both `activation` and this clause starts the quest and fails
     it at once.
+
+    Triggers, and quests the adventure lists earlier, act on an event before the interpreter checks this
+    clause against it. When what they do completes this quest, the quest is completed and pays its
+    rewards, even though the event matches this clause.
 
     An event that matches this clause before the quest starts does nothing, and the interpreter doesn't
     look back at it when the quest starts. When the failure can come first, have a trigger record it
