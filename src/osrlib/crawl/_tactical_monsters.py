@@ -48,8 +48,9 @@ _LINE = "line"
 class _Special(NamedTuple):
     """What a monster or an NPC adventurer does on its turn in place of the default walk and blow.
 
-    `kind` is `"breath"`, `"cast"`, `"drink"`, `"shoot"`, or `"hold"`. A breath has its `aim`, a shot its
-    `target_id`, and a drink the potion's `item_id`.
+    `kind` is `"breath"`, `"cast"`, `"drink"`, `"shoot"`, `"hold"`, or `"confused"`. A breath has its `aim`, a shot its
+    `target_id`, and a drink the potion's `item_id`. A `"confused"` creature acts by the *confusion* spell's behaviour
+    table (see `_tactical_confusion._behave`), and that walk and blow are its whole turn.
     """
 
     kind: str
@@ -962,7 +963,8 @@ def _plan(session, grid: TacticalBattle, monster_id: str) -> _Special | None:
 
     A creature whose group is running, or that can't act, has no such plan. An NPC follows `_npc_plan`. A monster with
     a breath weapon breathes when `_breath_choice` says so. The plan is made at the start of the creature's move, and
-    a creature with a plan stays where it stands.
+    a creature with a plan stays where it stands. A confused creature that didn't make the round's save has the
+    `"confused"` plan, unless its group is running, because a creature that flees harms nobody.
     """
     from osrlib.crawl._tactical_actions import _fleeing
     from osrlib.crawl.battle import _by_table
@@ -973,7 +975,7 @@ def _plan(session, grid: TacticalBattle, monster_id: str) -> _Special | None:
     if creature is None or group is None or _fleeing(session, group) or incapacitated(creature):
         return None
     if _by_table(session, creature):
-        return None
+        return _Special("confused")
     stream = session.streams.get(MONSTER_ACTION_STREAM)
     if _npc(creature):
         return _npc_plan(session, grid, creature, stream)
@@ -982,6 +984,8 @@ def _plan(session, grid: TacticalBattle, monster_id: str) -> _Special | None:
 
 def _carry_out(session, grid: TacticalBattle, monster_id: str, plan: _Special) -> list[Event]:
     """Resolve the plan `_plan` made for the creature's turn."""
+    from osrlib.crawl import _tactical_confusion
+
     creature = session.combatant(monster_id)
     if creature is None or incapacitated(creature) or monster_id not in _present(session, grid):
         return []
@@ -993,6 +997,8 @@ def _carry_out(session, grid: TacticalBattle, monster_id: str, plan: _Special) -
         return _npc_shoot(session, grid, creature, plan)
     if plan.kind == "drink":
         return _npc_drink(session, grid, creature, plan)
+    if plan.kind == "confused":
+        return _tactical_confusion._behave(session, grid, monster_id)
     return []
 
 

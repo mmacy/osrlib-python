@@ -38,6 +38,7 @@ from osrlib.crawl._tactical_battle import (
     _handle_set_battlefield,
     _is_member,
     _members_by_id,
+    _movement_left,
     _naming,
     _neighbours,
     _party_fled,
@@ -131,16 +132,27 @@ def _can_act(session, grid: TacticalBattle, combatant_id: str) -> bool:
     return not (round_ is not None and round_.monsters_held and not _is_member(session, combatant_id))
 
 
+def _takes_orders(session, grid: TacticalBattle, combatant_id: str) -> bool:
+    """Whether the combatant is a party member who can act and whose turn the players direct."""
+    from osrlib.crawl import _tactical_confusion
+
+    return (
+        _is_member(session, combatant_id)
+        and _can_act(session, grid, combatant_id)
+        and not _tactical_confusion._turn_is_taken(session, grid, combatant_id)
+    )
+
+
 def _acting_members(session, grid: TacticalBattle) -> tuple[str, ...]:
-    """The party members who may act now, in the order of the round. The view lists them."""
+    """The party members who may act now, in the order of the round. The view lists them.
+
+    A confused member who didn't make the round's save isn't one, because the session takes that member's turn (see
+    `_tactical_confusion._turn_is_taken`).
+    """
     round_ = grid.round
     if round_ is None:
         return ()
-    block = [
-        combatant_id
-        for combatant_id in _block(session, round_)
-        if _is_member(session, combatant_id) and _can_act(session, grid, combatant_id)
-    ]
+    block = [combatant_id for combatant_id in _block(session, round_) if _takes_orders(session, grid, combatant_id)]
     if _by_combatants(session) and round_.acting is not None:
         return (round_.acting,) if round_.acting in block else ()
     return tuple(block)
@@ -152,7 +164,8 @@ def _turn_enders(session, grid: TacticalBattle, member_id: str | None) -> tuple[
     A command that names a member ends or delays that member's turn. A command that names nobody ends the turn of
     every party member who may act now. Under side initiative by combatants, where one member acts at a time, that
     is the whole of the party's run: the member whose turn has started and every member of the run who can act and
-    whose turn hasn't. The run is empty when no round is open or when no member may act, which is when the handler
+    whose turn hasn't. A confused member whose turn the session takes isn't among them. The run is empty when no round
+    is open or when no member may act, which is when the handler
     refuses the command.
 
     The handler ends exactly these turns, and `GameSession.ordered_members` answers with them, so the two can't
@@ -167,9 +180,7 @@ def _turn_enders(session, grid: TacticalBattle, member_id: str | None) -> tuple[
     if not acting or not _by_combatants(session):
         return acting
     # The members who may act now are the one whose turn has started, but the whole party's run passes.
-    return tuple(
-        other for other in _block(session, round_) if _is_member(session, other) and _can_act(session, grid, other)
-    )
+    return tuple(other for other in _block(session, round_) if _takes_orders(session, grid, other))
 
 
 def _turn_event(session, grid: TacticalBattle, code: str, combatant_id: str) -> TacticalTurnEvent:
@@ -226,7 +237,13 @@ def _advance(session) -> list[Event]:
     Combatants who can't act lose their turns, the monsters whose turns come next take them, and the round ends when
     every turn is over. The call stops when a party member may act, or when the battle ends. When a member may act
     already, it changes nothing, so calling it twice is the same as calling it once.
+
+    A confused member who doesn't make the round's save has their turn taken here (see `_tactical_confusion`). It
+    comes at the member's own place in the order under individual initiative, and after the members the players direct
+    under side initiative, as the abstract battle resolves a confused member's blow at the end of the party's block.
     """
+    from osrlib.crawl import _tactical_confusion
+
     events: list[Event] = []
     while True:
         grid = _grid(session)
@@ -250,12 +267,22 @@ def _advance(session) -> list[Event]:
             if ended:
                 return events
             continue
-        # The party's part of the order. Under "phases" every member of the run starts together, at the movement
-        # phase.
+        # The party's part of the order. A member whom confusion caught since the round opened saves now.
+        events.extend(_tactical_confusion._turn_saves(session, grid, block))
+        directed = [member_id for member_id in block if _takes_orders(session, grid, member_id)]
+        if round_.acting is not None and round_.acting not in directed:
+            round_.acting = None
+        if not directed:
+            ran, ended = _tactical_confusion._member_turn(session, grid, block[0])
+            events.extend(ran)
+            if ended:
+                return events
+            continue
+        # Under "phases" every member of the run starts together, at the movement phase.
         if _by_phases(session):
-            if not all(member_id in round_.started for member_id in block):
+            if not any(member_id in round_.started for member_id in directed):
                 round_.phase = "movement"
-            for member_id in block:
+            for member_id in directed:
                 events.extend(_start(session, grid, member_id))
         elif _individual(session):
             events.extend(_start(session, grid, block[0]))
@@ -333,11 +360,20 @@ def _actor_rejection(session, grid: TacticalBattle, character_id: str) -> Reject
 
 
 def _turn_rejection(session, grid: TacticalBattle, member_id: str) -> Rejection | None:
-    """Why the member can't act now, or `None` when they may."""
+    """Why the member can't act now, or `None` when they may.
+
+    A confused member whose turn the session takes this round gets `session.command.member_confused`, the code a
+    confused member gets outside a battle, for as long as their side's run lasts.
+    """
+    from osrlib.crawl import _tactical_confusion
+
     round_ = _round(grid)
     if member_id in round_.finished:
         return Rejection(code="tactical.turn.finished", params={"character": member_id})
-    if member_id not in _block(session, round_) or (_by_combatants(session) and round_.acting not in (None, member_id)):
+    block = _block(session, round_)
+    if member_id in block and _tactical_confusion._turn_is_taken(session, grid, member_id):
+        return Rejection(code="session.command.member_confused", params={"character": member_id})
+    if member_id not in block or (_by_combatants(session) and round_.acting not in (None, member_id)):
         return Rejection(code="tactical.turn.not_yours", params={"character": member_id})
     return None
 
@@ -482,7 +518,7 @@ def _participants(session, grid: TacticalBattle, declarations: dict | None = Non
 
 
 def _handle_declare(session, command: DeclareTacticalRound) -> tuple[list[Rejection], list[Event]]:
-    from osrlib.crawl import _tactical_magic, _tactical_monsters
+    from osrlib.crawl import _tactical_confusion, _tactical_magic, _tactical_monsters
 
     grid = _grid(session)
     if grid is None or session.encounter is None:
@@ -494,14 +530,23 @@ def _handle_declare(session, command: DeclareTacticalRound) -> tuple[list[Reject
         return rejections, []
     state = session.battle
     state.round += 1
-    declarations = {declaration.character_id: declaration for declaration in command.declarations}
-    moves = {member_id: declaration.move for member_id, declaration in declarations.items() if declaration.move}
-    events: list[Event] = [TacticalRoundEvent(code="tactical.round.opened", round=state.round, moves=moves)]
-    events.extend(_tactical_magic._declared_events(session, command.declarations))
-    events.extend(_enter_waiting(session, grid))
     held = state.monsters_hold_rounds > 0
     if held:
         state.monsters_hold_rounds -= 1
+    # The round is open from here, without its order, because it records the confusion saves. They come before
+    # anything is announced: a member who acts by the behaviour table has declared nothing.
+    round_ = TacticalRound(
+        order=[],
+        declarations={declaration.character_id: declaration for declaration in command.declarations},
+        monsters_held=held,
+    )
+    grid.round = round_
+    saves = _tactical_confusion._round_saves(session, grid)
+    declarations = round_.declarations
+    moves = {member_id: declaration.move for member_id, declaration in declarations.items() if declaration.move}
+    events: list[Event] = [TacticalRoundEvent(code="tactical.round.opened", round=state.round, moves=moves), *saves]
+    events.extend(_tactical_magic._declared_events(session, declarations.values()))
+    events.extend(_enter_waiting(session, grid))
     npc_casts, declared = _tactical_monsters._npc_declarations(session, grid, held)
     events.extend(declared)
     initiative = roll_initiative(
@@ -515,17 +560,13 @@ def _handle_declare(session, command: DeclareTacticalRound) -> tuple[list[Reject
             if event.code == "combat.initiative.rolled"
             else event
         )
-    grid.round = TacticalRound(
-        order=list(initiative.order),
-        declarations=declarations,
-        monsters_held=held,
-        npc_casts=npc_casts,
-        npc_casts_seen=[
-            event.caster_id
-            for event in declared
-            if isinstance(event, SpellDeclaredEvent) and event.visibility is Visibility.PLAYER
-        ],
-    )
+    round_.order = list(initiative.order)
+    round_.npc_casts = npc_casts
+    round_.npc_casts_seen = [
+        event.caster_id
+        for event in declared
+        if isinstance(event, SpellDeclaredEvent) and event.visibility is Visibility.PLAYER
+    ]
     _tactical_monsters._open_averting(session, grid)
     events.extend(_advance(session))
     return [], events
@@ -537,6 +578,8 @@ def _free_round(session) -> list[Event]:
     Every monster on the field takes a turn in the encounter's order, group by group, and the party takes none, as
     the SRD's Encounters page says: "The surprised side cannot act that round." Nobody rolls initiative.
     """
+    from osrlib.crawl import _tactical_confusion
+
     state = session.battle
     grid = state.grid
     state.round += 1
@@ -549,7 +592,11 @@ def _free_round(session) -> list[Event]:
         if monster_id in present
     ]
     grid.round = TacticalRound(order=order, free=True)
-    return [TacticalRoundEvent(code="tactical.round.opened", round=state.round), *_advance(session)]
+    return [
+        TacticalRoundEvent(code="tactical.round.opened", round=state.round),
+        *_tactical_confusion._round_saves(session, grid),
+        *_advance(session),
+    ]
 
 
 # ---------------------------------------------------------------------- moving
@@ -827,6 +874,30 @@ def _blocked_event(
     )
 
 
+def _member_moved(
+    session, grid: TacticalBattle, member_id: str, walked: list[Square], cost: int, spent: int
+) -> list[Event]:
+    """Put a member at the end of a walk whose movement is spent, and return its event, or nothing for no step.
+
+    `cost` is the walk's movement points and `spent` the member's total for the round, the walk included.
+    """
+    if len(walked) < 2:
+        return []
+    declared = _declared_move(grid, member_id)
+    facing = _relocate(grid, member_id, walked)
+    _remember(session, grid, walked)
+    return [
+        CombatantMovedEvent(
+            combatant_id=member_id,
+            path=tuple(walked),
+            facing=facing.value,
+            cost=cost,
+            movement_left=max(0, _budget(session, member_id, declared) - spent),
+            move=declared,
+        )
+    ]
+
+
 def _handle_move(session, command: MoveCombatant) -> tuple[list[Rejection], list[Event]]:
     from osrlib.crawl import _tactical_magic
     from osrlib.crawl.battle import _release_concentration
@@ -861,19 +932,7 @@ def _handle_move(session, command: MoveCombatant) -> tuple[list[Rejection], list
     refused = terrain.step if blocked is None and terrain.problem is not None else None
     bump = _kernel.distance_points(caught[refused - 1], caught[refused]) if refused is not None else 0
     spent = _spend(grid, member_id, cost + bump)
-    if len(walked) > 1:
-        facing = _relocate(grid, member_id, walked)
-        _remember(session, grid, walked)
-        events.append(
-            CombatantMovedEvent(
-                combatant_id=member_id,
-                path=tuple(walked),
-                facing=facing.value,
-                cost=cost,
-                movement_left=max(0, _budget(session, member_id, declared) - spent),
-                move=declared,
-            )
-        )
+    events.extend(_member_moved(session, grid, member_id, walked, cost, spent))
     if blocked is not None:
         events.append(_blocked_event(session, grid, member_id, blocked))
     elif refused is not None and terrain.problem is not None:
@@ -974,27 +1033,48 @@ def _monster_path(
     the monster can open taken out of the walls, so the monster heads for a square it can strike from. With `whole`
     set, the path is the whole way to the goal, not cut to the monster's budget, and the caller cuts it.
     """
-    battlefield = grid.battlefield if battlefield is None else battlefield
     present = _present(session, grid)
     monster = session.combatant(monster_id)
-    start = present[monster_id]
     if monster is None or cannot_move(monster) or _engaged_with(session, grid, monster_id, present):
         return None
-    allies, _ = _sides(session, present, monster_id)
     enemies = _visible_enemies(session, grid, monster_id, present)
-    # A square where something unseen stopped the monster stays blocked in its plans (#724).
-    blocking = frozenset(enemies.values()) | frozenset(grid.blocked_memory.get(monster_id, []))
+    targets = [member.id for member in session.party.members if member.id in enemies]
+    return _approach(session, grid, monster_id, targets, battlefield=battlefield, whole=whole)
+
+
+def _approach(
+    session,
+    grid: TacticalBattle,
+    mover_id: str,
+    targets: list[str],
+    *,
+    battlefield: Battlefield | None = None,
+    whole: bool = False,
+) -> list[Square] | None:
+    """The cheapest walk to a square next to the nearest of `targets` in the mover's line of sight, or `None`.
+
+    The targets can be of either side. The walk goes around the enemies the mover's side can see, passes through its
+    allies' squares, ends beside an able enemy it sees, and covers no more than the movement the mover has left this
+    round. Equal walks go to the target that comes first in `targets`, then to the goal square with the smaller `y`,
+    then `x`. `battlefield` and `whole` are `_monster_path`'s. The call takes no draw.
+    """
+    battlefield = grid.battlefield if battlefield is None else battlefield
+    present = _present(session, grid)
+    start = present[mover_id]
+    allies, _ = _sides(session, present, mover_id)
+    enemies = _visible_enemies(session, grid, mover_id, present)
+    # A square where something unseen stopped a monster stays blocked in its plans (#724).
+    blocking = frozenset(enemies.values()) | frozenset(grid.blocked_memory.get(mover_id, []))
     pass_through = frozenset(allies.values())
     stopping = _stopping_squares(session, grid, enemies)
     taken = set(present.values())
-    order = [member.id for member in session.party.members]
-    # Each goal keeps the best place in marching order of the members it stands next to.
+    # Each goal keeps the best place in `targets` of the ones it stands next to.
     goals: dict[Square, int] = {}
-    for member_id, square in enemies.items():
+    for rank, target_id in enumerate(targets):
+        square = present[target_id]
         if not _kernel.has_line_of_sight(battlefield, start, square):
             continue
-        rank = order.index(member_id)
-        # A goal is a square the monster could strike from, across no wall or shut door.
+        # A goal is a square the mover could strike from, across no wall or shut door.
         for goal in _neighbours(grid.battlefield, square):
             if goal not in taken and rank < goals.get(goal, rank + 1):
                 goals[goal] = rank
@@ -1013,7 +1093,7 @@ def _monster_path(
         return None
     if whole:
         return list(route)
-    budget = _budget(session, monster_id, None)
+    budget = _movement_left(session, grid, mover_id)
     walked = [route[0]]
     spent = 0
     for square in route[1:]:

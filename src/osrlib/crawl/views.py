@@ -2251,7 +2251,8 @@ class EncounterView(_Model):
 
     - `session.command.member_incapacitated`, `session.command.member_confused`, `session.command.member_afraid`,
       and `session.command.member_deserting`, in the `encounter` mode, for a member who can't be told to act.
-    - `session.command.member_confused`, in a battle while `readying_takes_action` is `False`, for a confused member.
+    - `session.command.member_confused`, in an abstract battle while `readying_takes_action` is `False`, for a confused
+      member.
     - `battle.declaration.member_afraid`, in a battle, for a member who is afraid and fleeing.
     - `battle.declaration.member_deserting`, in a battle, for a retainer who is deserting and fleeing.
     - `items.equip.not_equippable` and `items.ready.not_weapon_or_shield`, never for an item listed here, which is
@@ -2522,7 +2523,10 @@ class TacticalView(_Model):
     """`True` while a round is active; when `False`, submit
     [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] to open the next round."""
     acting: tuple[str, ...] = ()
-    """Party member IDs eligible to act right now in round order (`()` between rounds or during monster turns)."""
+    """Party member IDs eligible to act right now in round order (`()` between rounds or during monster turns).
+
+    A confused member who didn't make the round's saving throw is left out, because the session takes their turn. A
+    command that names them gets `session.command.member_confused`."""
     movement_left: dict[str, int] = {}
     """Remaining movement points this round keyed by party member ID (or full round budget between rounds; cardinal
     steps cost `2`, diagonal steps cost `3`). A companion the referee controls has no entry, because the players

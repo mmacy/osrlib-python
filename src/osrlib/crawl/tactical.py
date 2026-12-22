@@ -1706,6 +1706,17 @@ class TacticalRound(_Model):
     [`TacticalView.npc_casting`][osrlib.crawl.views.TacticalView.npc_casting])."""
     free: bool = False
     """`True` during an automatic round-1 surprise turn for monsters, in which the party cannot act."""
+    confusion_checked: list[str] = []
+    """IDs of the confused combatants whose confusion saving throw for this round is settled, in the order they were
+    settled.
+
+    An ID is here whether the combatant made the save, failed it, or gets none, so nobody saves twice in a round. A
+    combatant that *confusion* catches after the round opens joins the list when its turn comes up."""
+    free_will: list[str] = []
+    """IDs in `confusion_checked` that made the save, so act with free will until the round ends.
+
+    A confused combatant in `confusion_checked` and not here acts by the *confusion* spell's behaviour table: the
+    session takes its turn, and [`TacticalView.acting`][osrlib.crawl.views.TacticalView.acting] leaves a member out."""
 
 
 class TacticalBattle(_Model):
@@ -1985,8 +1996,8 @@ class TacticalTurnPreview(_Model):
     """Party member ID that was previewed."""
     rejection: Rejection | None = None
     """Top-level [`Rejection`][osrlib.core.validation.Rejection] when the member cannot act right now (such as
-    `tactical.turn.not_yours` or `tactical.round.not_open`, leaving all option tuples empty), or `None` when able to
-    act."""
+    `tactical.turn.not_yours`, `tactical.round.not_open`, or `session.command.member_confused` for a member whose
+    turn the session takes, leaving all option tuples empty), or `None` when able to act."""
     move_rejection: Rejection | None = None
     """Reason the member cannot move right now (such as `tactical.move.in_melee` without a declared withdrawal), or
     `None` when movement is allowed."""
@@ -2136,7 +2147,7 @@ class TacticalMagicOption(_Model):
     targets: tuple[str, ...] = ()
     """Valid single-target IDs (party members in marching order, non-invisible living monsters in encounter order, and
     fallen corpses on the field for thrown flasks and damaging spells such as *magic missile*; dead party members
-    appear only for *raise dead*)."""
+    appear only for spells that can bring one back, *raise dead* and *neutralize poison*)."""
     aim: TacticalAimRule | None = None
     """Placement rule for aimed area spells and identified area devices, or `None` otherwise."""
     rejection: Rejection | None = None

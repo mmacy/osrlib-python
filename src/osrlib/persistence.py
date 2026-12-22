@@ -738,6 +738,10 @@ def _grid_problems(session: GameSession, encounter: EncounterState, grid: Tactic
         unknown("round fired", round_.fired)
         unknown("round averting", round_.averting)
         unknown("round disrupted", round_.disrupted)
+        unknown("round confusion_checked", round_.confusion_checked)
+        for combatant_id in round_.free_will:
+            if combatant_id not in round_.confusion_checked:
+                problems.append(f"battle grid round gives {combatant_id!r} free will, whose save isn't settled")
         problems.extend(_declared_cast_problems(session, grid))
         group_ids = {group.id for group in encounter.groups}
         for group_id in (*round_.fire_damaged, *round_.groups_attacked):

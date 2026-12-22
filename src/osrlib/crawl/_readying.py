@@ -253,9 +253,9 @@ def _ready_item_rejections(session, character_id: str, item_id: str) -> tuple[_R
     - In `tactical`, which also accepts the command only with the flag off, a round has to be open
       (`tactical.round.not_open`), and the member has to pass the actor and turn checks that a
       [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction] takes, which pass exactly for a member in
-      [`TacticalView.acting`][osrlib.crawl.views.TacticalView.acting]. A confused member gets
-      `session.command.member_confused`, and the checks of a `ready_item` action from the member that don't read the
-      turn's phase or a declared cast follow, from `battle._validate_declaration`.
+      [`TacticalView.acting`][osrlib.crawl.views.TacticalView.acting]. A confused member who hasn't made the round's
+      saving throw gets `session.command.member_confused`, and the checks of a `ready_item` action from the member
+      that don't read the turn's phase or a declared cast follow, from `battle._validate_declaration`.
 
     `_handle_ready_item` asks this for its one item, and the player view's `EncounterView.ready_items` for each item
     in each member's pack, so the view and the command can't disagree. The judgement is `None` only when the checks
@@ -320,9 +320,8 @@ def _tactical_rejections(session, character_id: str, item_id: str) -> tuple[_Rea
         return None, [refused]
     member = session.member(character_id)
     readying = _ready_rejections(member, item_id)
-    confused = _confused_rejection(member)
-    if confused:
-        return readying, confused
+    if battle._by_table(session, member):
+        return readying, _confused_rejection(member)
     declaration = BattleDeclaration(character_id=member.id, action="ready_item", item_id=item_id)
     return readying, battle._validate_declaration(session, declaration, member)
 

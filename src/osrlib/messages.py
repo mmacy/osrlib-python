@@ -499,13 +499,13 @@ def _deserting(event: Any) -> str:
 
 
 def _declaration_dropped(event: Any) -> str:
-    """The line for a dropped cast: who gave up which spell, or a scroll, and why they run."""
+    """The line for a dropped cast: who gave up which spell, or a scroll, and why."""
     if event.scroll:
         given_up = "reading a scroll"
     else:
         given_up = f"casting {event.spell_id}" + (" (reversed)" if event.reversed else "")
-    flight = "flees, deserting the party" if event.cause == "deserting" else "flees in fear"
-    return f"{event.character_id} gives up {given_up} and {flight}."
+    reasons = {"deserting": "and flees, deserting the party", "confused": "in confusion"}
+    return f"{event.character_id} gives up {given_up} {reasons.get(event.cause, 'and flees in fear')}."
 
 
 _LEAVE_VERBS = {
