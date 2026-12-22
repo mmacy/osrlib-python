@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Turning undead at a group of NPC adventurers no longer raises an error, in an encounter, a battle, or a tactical battle, as it did in 2.35.0. The attempt fails as it did before, and undead who stand with NPC adventurers are turned as usual ([#888](https://github.com/mmacy/osrlib-python/pull/888)).
 - Casting a bundled spell with `up_to_n` targeting at a cell no longer raises an error, as it did in 2.35.0, and the referee's [`TargetsSelectedEvent`][osrlib.core.events.TargetsSelectedEvent] now names the cell instead of `unknown` ([#888](https://github.com/mmacy/osrlib-python/pull/888)).
+- The players no longer see the [`intro`][osrlib.core.monsters.MonsterTemplate.intro] of a monster an adventure bundles, which authors write for the referee: they see its new [`player_intro`][osrlib.core.monsters.MonsterTemplate.player_intro], or no description when it has none, so if you wrote an `intro` for the players to read, copy its text to `player_intro`. Every built-in person, such as the bandit, and a few other monsters now have a description of what the party sees in place of rules text, and a group labelled as something else, such as bandits labelled "pilgrim", has none ([#886](https://github.com/mmacy/osrlib-python/pull/886)).
 
 ## [2.35.0] - 2026-12-21
 

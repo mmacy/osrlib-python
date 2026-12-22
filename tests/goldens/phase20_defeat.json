@@ -352,7 +352,7 @@
             2
           ],
           "group_intros": [
-            "Frightful humanoids, 8–10’ tall, dressed in animal hides. Often dwell in caves."
+            "Hulking, ugly humanoids, 8’ tall or more, wrapped in the skins of animals."
           ],
           "group_labels": [
             "ogre"
@@ -815,7 +815,7 @@
           "distance_feet": 30,
           "event_type": "encounter_group_joined",
           "group_id": "group-0002",
-          "intro": "Lazy, humanoid hyenas of low intelligence that live by intimidation and theft. Legends say that gnolls were magically created by a wizard who crossbred gnomes and trolls.",
+          "intro": "Tall, stooping humanoids with the heads and coarse fur of hyenas.",
           "label": "gnoll",
           "label_plural": "gnolls",
           "monster_ids": [
