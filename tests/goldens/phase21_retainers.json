@@ -1614,7 +1614,7 @@
         5
       ],
       "group_intros": [
-        "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground."
+        "Small, ugly humanoids with dull, earth-brown skin and red eyes that glow."
       ],
       "group_labels": [
         "goblin"
@@ -5805,6 +5805,7 @@
     "deprivation_penalties": false,
     "encumbrance": "basic",
     "failed_trap_removal_springs": true,
+    "forced_doors_stay_unstuck": false,
     "formation_width_limit": true,
     "hd5_counts_as_magical": false,
     "hp_reroll_at_first_level": false,

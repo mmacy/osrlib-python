@@ -1314,7 +1314,8 @@ class TargetsSelectedEvent(Event):
     `single`, `up_to_n`, `hd_budget`, `area`, or `gaze`."""
 
     target_ids: tuple[str, ...]
-    """The entity ids of the selected creatures, in the order they were chosen."""
+    """The entity ids of the selected creatures, in the order they were chosen. A location that a spell
+    reached is listed by its reference, such as `cell:crypt:1:0,0`."""
 
 
 class PreparedSpell(_Model):
