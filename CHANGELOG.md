@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- A quest can now fail: an author writes a [`QuestSpec.failure`][osrlib.crawl.quests.QuestSpec.failure] clause, such as the death of the person the party escorts, and the quest becomes `failed`, pays nothing, and can't be completed, or a referee sends the new [`FailQuest`][osrlib.crawl.commands.FailQuest]. [`PlayerView.quests`][osrlib.crawl.views.PlayerView.quests] now keeps failed quests beside the active ones, so a client should read the new [`QuestView.status`][osrlib.crawl.views.QuestView.status], because one that doesn't shows a failed quest as still active ([#884](https://github.com/mmacy/osrlib-python/pull/884)).
+
 ## [2.35.0] - 2026-12-21
 
 ### Changed
