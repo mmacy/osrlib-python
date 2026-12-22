@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- A dice expression that a command can't use now has the pydantic error `type` `dice_invalid` when osrlib can't read it, or `dice_out_of_range` when it rolls too high or never above 0, with the numbers in `ctx`, where both had `value_error` and a message that began "Value error, ". The error for [`AdvanceTime.n_dice`][osrlib.crawl.commands.AdvanceTime.n_dice] has a `loc` that ends in `n_dice` instead of naming only the command ([#890](https://github.com/mmacy/osrlib-python/pull/890)).
+
 ### Fixed
 
 - Turning undead at a group of NPC adventurers no longer raises an error, in an encounter, a battle, or a tactical battle, as it did in 2.35.0. The attempt fails as it did before, and undead who stand with NPC adventurers are turned as usual ([#888](https://github.com/mmacy/osrlib-python/pull/888)).

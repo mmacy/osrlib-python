@@ -71,6 +71,29 @@ lists the events it emits when it's accepted. The
 [command schema pages](https://mmacy.github.io/osrlib-python/reference/commands/) give each
 command's JSON Schema, and `commands.json` there is the whole union as one file.
 
+These fields take a dice expression: `amount_dice` on [`DamageMember`][osrlib.crawl.commands.DamageMember] and
+[`HealMember`][osrlib.crawl.commands.HealMember], `coins_dice` on [`GrantCoins`][osrlib.crawl.commands.GrantCoins],
+`n_dice` on [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime], `count_dice` on
+[`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] and [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty], and
+`expression` on [`RollDice`][osrlib.crawl.commands.RollDice]. When one of them can't be used, building the command
+raises pydantic's `ValidationError`, and the entry in its `errors()` has a `loc` that ends in the field's name and one
+of these values as its `type`. Compare `type` rather than reading `msg`, whose wording can change:
+
+- `dice_invalid`: [`parse`][osrlib.core.dice.parse] can't read the expression. The text isn't in the dice notation, the
+  die isn't one of [`ALLOWED_SIDES`][osrlib.core.dice.ALLOWED_SIDES], or a number is longer than the notation allows,
+  such as 1,000 dice or more. So `"1000d1000"` is invalid and not out of range: it has too many dice of a size osrlib
+  doesn't roll. The entry has no `ctx`, because an expression that can't be read has no total to state.
+- `dice_out_of_range`: the expression can be read, and the highest total it can roll is one the field doesn't accept.
+  The entry's `ctx` has that total as `highest`, the most it may be as `limit`, and the least it may be as `minimum`.
+  When `highest` is more than `limit`, the dice roll too high. Otherwise `highest` is less than `minimum`, which is 1,
+  and the dice can never roll above 0. `minimum` is `None` for a `count_dice`, which accepts such dice and creates one
+  creature. `RollDice` accepts any total, so it never has this error.
+
+A dice field in a consequence command inside an [`Adventure`][osrlib.crawl.adventure.Adventure] has the same errors, but
+the dice fields of the adventure's other models don't. `parse_command` raises
+[`ContentValidationError`][osrlib.errors.ContentValidationError] from pydantic's error, which you can read as the
+exception's `__cause__`.
+
 The commands, grouped by what the party is doing:
 
 - Moving in a dungeon (`exploring`):
@@ -228,7 +251,7 @@ assert parse_command({"command_type": "fly_party"}) is None
 
 from collections.abc import Mapping
 from functools import cache
-from typing import Annotated, ClassVar, Literal, Self, Union
+from typing import Annotated, ClassVar, Literal, LiteralString, Self, Union, cast
 
 from pydantic import (
     ConfigDict,
@@ -241,12 +264,12 @@ from pydantic import (
     model_validator,
 )
 from pydantic.json_schema import JsonSchemaValue
-from pydantic_core import CoreSchema
+from pydantic_core import CoreSchema, InitErrorDetails, PydanticCustomError
 
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core.character import Character
 from osrlib.core.clock import _ADVANCE_DAYS_LIMIT, ROUNDS_PER_DAY, ROUNDS_PER_TURN, TimeUnit
-from osrlib.core.dice import _highest_total, parse
+from osrlib.core.dice import DiceExpression, _highest_total, parse
 from osrlib.core.effects import Condition
 from osrlib.core.events import Event
 from osrlib.core.frozen import _Model
@@ -254,7 +277,7 @@ from osrlib.core.items import Coins
 from osrlib.core.monsters import Element
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import MemorizedSpell
-from osrlib.core.tables import ReactionResult, _spawn_count_dice
+from osrlib.core.tables import _SPAWN_LIMIT, ReactionResult
 from osrlib.core.tactical import Battlefield
 from osrlib.core.validation import Rejection
 from osrlib.crawl.dungeon import Direction, PartyLocation
@@ -471,19 +494,27 @@ _ROUNDS_PER_UNIT: dict[TimeUnit, int] = {
 }
 
 
-def _dice_that_parse(expression: str) -> str:
-    """Return a command's dice expression, or raise `ValueError` when it doesn't parse.
+def _dice_error(kind: str, message: str, numbers: dict[str, int | None] | None = None) -> PydanticCustomError:
+    """Build the pydantic error of a dice field, with its `type`, its `msg`, and the numbers for its `ctx`.
 
-    Pydantic turns a `ValueError` from a field validator into a `ValidationError`, so a web
-    framework that validates a request body returns a client error for a malformed expression.
-    [`parse`][osrlib.core.dice.parse] raises `ContentValidationError`, which pydantic would let
-    escape from validation.
+    pydantic takes the message as a template and annotates it `LiteralString`, but it replaces only the names of the
+    context's keys in braces. No message has one: an expression with a brace doesn't parse, and that error has no
+    context.
+    """
+    return PydanticCustomError(cast(LiteralString, kind), cast(LiteralString, message), numbers)
+
+
+def _command_dice(expression: str) -> DiceExpression:
+    """Parse a command's dice expression, or raise the pydantic error `dice_invalid` when `parse` refuses it.
+
+    Pydantic reports the error in its `ValidationError`, so a web framework that validates a request body returns a
+    client error for a malformed expression. [`parse`][osrlib.core.dice.parse] raises `ContentValidationError`, which
+    pydantic would let escape from validation.
     """
     try:
-        parse(expression)
+        return parse(expression)
     except ContentValidationError as error:
-        raise ValueError(str(error)) from error
-    return expression
+        raise _dice_error("dice_invalid", str(error)) from error
 
 
 _GRANT_COINS_LIMIT = 1_000_000
@@ -493,19 +524,26 @@ _HARM_LIMIT = 1_000
 """The most hit points a `DamageMember` or `HealMember` amount, or the `amount_dice` expression in its place, can be."""
 
 
-def _bounded_dice(expression: str, limit: int, what: str) -> str:
-    """Return a dice expression that parses and can roll from 1 to `limit`, or raise `ValueError`.
+def _bounded_dice(expression: str, limit: int, what: str, *, minimum: int | None = 1) -> str:
+    """Return a dice expression that parses and whose highest total is from `minimum` to `limit`.
 
     The parser caps the number of dice, the modifier, and the multiplier, so one roll is cheap, and this bound keeps
     the total within what the command's fixed amount allows. An expression whose highest total is below 1, such as
-    `"1d4-10"`, is refused too, because a roll below 1 counts as 1 and the dice would never matter.
+    `"1d4-10"`, is refused too, because a roll below 1 counts as 1 and the dice would never matter. A spawn passes
+    `None` for `minimum`, because it takes such an expression and creates one creature.
+
+    An expression that doesn't parse raises `dice_invalid`, and one out of range raises `dice_out_of_range`. The
+    module's docstring states what each means and what `ctx` has. `what` starts the message's statement of the limit,
+    like `"the damage is"`.
     """
-    highest = _highest_total(parse(_dice_that_parse(expression)))
+    highest = _highest_total(_command_dice(expression))
     if highest > limit:
-        raise ValueError(f"{expression!r} can roll {highest}, and {what} is at most {limit:,}")
-    if highest < 1:
-        raise ValueError(f"{expression!r} can roll at most {highest}, and {what} is at least 1")
-    return expression
+        message = f"{expression!r} can roll {highest}, and {what} at most {limit:,}"
+    elif minimum is not None and highest < minimum:
+        message = f"{expression!r} can roll at most {highest}, and {what} at least {minimum}"
+    else:
+        return expression
+    raise _dice_error("dice_out_of_range", message, {"highest": highest, "limit": limit, "minimum": minimum})
 
 
 class Command(_Model):
@@ -6336,7 +6374,7 @@ class GrantCoins(Command):
     @field_validator("coins_dice")
     @classmethod
     def _coins_dice_bounded(cls, value: str | None) -> str | None:
-        return value if value is None else _bounded_dice(value, _GRANT_COINS_LIMIT, "a grant of coins")
+        return value if value is None else _bounded_dice(value, _GRANT_COINS_LIMIT, "a grant of coins is")
 
     @model_validator(mode="after")
     def _coins_or_dice(self) -> GrantCoins:
@@ -6675,7 +6713,7 @@ class DamageMember(Command):
     @field_validator("amount_dice")
     @classmethod
     def _amount_dice_bounded(cls, value: str | None) -> str | None:
-        return value if value is None else _bounded_dice(value, _HARM_LIMIT, "the damage")
+        return value if value is None else _bounded_dice(value, _HARM_LIMIT, "the damage is")
 
     @model_validator(mode="after")
     def _amount_or_dice(self) -> DamageMember:
@@ -6758,7 +6796,7 @@ class HealMember(Command):
     @field_validator("amount_dice")
     @classmethod
     def _amount_dice_bounded(cls, value: str | None) -> str | None:
-        return value if value is None else _bounded_dice(value, _HARM_LIMIT, "the healing")
+        return value if value is None else _bounded_dice(value, _HARM_LIMIT, "the healing is")
 
     @model_validator(mode="after")
     def _amount_or_dice(self) -> HealMember:
@@ -8327,7 +8365,7 @@ class SpawnMonsters(Command):
     @field_validator("count_dice")
     @classmethod
     def _dice_must_parse(cls, value: str | None) -> str | None:
-        return value if value is None else _spawn_count_dice(_dice_that_parse(value))
+        return value if value is None else _bounded_dice(value, _SPAWN_LIMIT, "a spawn creates", minimum=None)
 
     @model_validator(mode="after")
     def _dice_or_fixed(self) -> SpawnMonsters:
@@ -8392,7 +8430,7 @@ class SpawnNpcParty(Command):
     @field_validator("count_dice")
     @classmethod
     def _dice_must_parse(cls, value: str | None) -> str | None:
-        return value if value is None else _spawn_count_dice(_dice_that_parse(value))
+        return value if value is None else _bounded_dice(value, _SPAWN_LIMIT, "a spawn creates", minimum=None)
 
     @model_validator(mode="after")
     def _dice_or_fixed(self) -> SpawnNpcParty:
@@ -8874,12 +8912,20 @@ class AdvanceTime(Command):
     """How many of `unit` to advance as a dice expression, such as `"1d4"` for "1d4 turns pass", or `None` when `n`
     states the span. The session rolls it when the command runs, and a roll below 1 counts as 1. A malformed
     expression, one that can roll more than 28 days of game time in `unit`, and one that can't roll above 0, such as
-    `"1d4-10"`, fail validation when the command is constructed. The players see what the time passing does, and
-    never the expression or the roll."""
+    `"1d4-10"`, fail validation when the command is constructed, with an error whose `loc` ends in `n_dice`. The
+    [module page][osrlib.crawl.commands] describes the errors every dice field shares. The players see what the time
+    passing does, and never the expression or the roll."""
     unit: TimeUnit
     """Which unit `n` or `n_dice` counts: rounds, turns, or days. A B/X turn is 10 minutes, or 60 rounds,
     and a day is 144 turns. Effects expire across the whole time whichever unit you pick, and
     the party eats provisions at each day boundary the time crosses."""
+
+    @field_validator("n_dice")
+    @classmethod
+    def _n_dice_must_parse(cls, value: str | None) -> str | None:
+        if value is not None:
+            _command_dice(value)
+        return value
 
     @model_validator(mode="after")
     def _within_limit(self) -> AdvanceTime:
@@ -8887,7 +8933,13 @@ class AdvanceTime(Command):
             raise ValueError("exactly one of n or n_dice is required")
         limit = _ADVANCE_DAYS_LIMIT * ROUNDS_PER_DAY // _ROUNDS_PER_UNIT[self.unit]
         if self.n_dice is not None:
-            _bounded_dice(self.n_dice, limit, f"a span of {self.unit.value}s")
+            # The limit depends on `unit`, so the check waits for both fields. An error raised here has the command's
+            # location, so it goes in a ValidationError of its own, whose location pydantic adds to the command's.
+            try:
+                _bounded_dice(self.n_dice, limit, f"a span of {self.unit.value}s is")
+            except PydanticCustomError as error:
+                line = InitErrorDetails(type=error, loc=("n_dice",), input=self.n_dice)
+                raise ValidationError.from_exception_data(type(self).__name__, [line]) from error
         elif self.n is not None and self.n > limit:
             raise ValueError(f"advance at most {_ADVANCE_DAYS_LIMIT} days of game time in one command")
         return self
@@ -8928,7 +8980,8 @@ class RollDice(Command):
     @field_validator("expression")
     @classmethod
     def _expression_must_parse(cls, value: str) -> str:
-        return _dice_that_parse(value)
+        _command_dice(value)
+        return value
 
 
 class MarkTriggerFired(Command):
