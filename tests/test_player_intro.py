@@ -223,19 +223,39 @@ def test_a_copy_of_a_built_in_template_shows_the_copied_text_only_under_the_buil
     assert intros(game) == ["", BANDITS, SEEN]
 
 
-def test_a_wandering_group_of_several_families_has_no_text():
-    row = EncounterTableRow(
-        roll=1, name="Pilgrims", entry=MonsterEncounterEntry(monster_ids=("bandit", "acolyte")), count_fixed=12
-    )
-    rows = tuple(row.model_copy(update={"roll": roll}) for roll in range(1, 21))
+def wandering_group(*monster_ids: str, name: str, seed: int) -> GameSession:
+    """An encounter with four creatures that a wandering table's only row, `name`, drew from `monster_ids`."""
+    entry = MonsterEncounterEntry(monster_ids=monster_ids)
+    rows = tuple(EncounterTableRow(roll=roll, name=name, entry=entry, count_fixed=4) for roll in range(1, 21))
     table = EncounterTable(id="always", label="Always", min_level=1, rows=rows)
     document = pf.corridor().model_dump()
     document["dungeons"][0]["levels"][0]["wandering"] = WanderingSpec(chance_in_six=6, table=table).model_dump()
-    game = pf.session(1, (pf.HILD, pf.WREN), light=True, adventure=Adventure.model_validate(document))
+    game = pf.session(seed, (pf.HILD, pf.WREN), light=True, adventure=Adventure.model_validate(document))
     if game.encounter is None:
         assert exploration.wandering_check(game)[1]
-    assert game.encounter.groups[0].label == "Pilgrims"
-    assert intros(game) == [""]
+    return game
+
+
+@pytest.mark.parametrize("name", ["Pilgrims", "Bandit", "Acolytes"])
+def test_a_wandering_group_of_several_families_has_no_text(name):
+    """The row's name can be one of the creatures' names, and whichever creature comes first, the text is empty."""
+    first = set()
+    for seed in range(1, 40):
+        game = wandering_group("bandit", "acolyte", name=name, seed=seed)
+        (group,) = game.encounter.groups
+        drawn = [game.combatant(monster_id).template.id for monster_id in group.monster_ids]
+        if len(set(drawn)) > 1:
+            assert group.label == name
+            assert intros(game) == [""], drawn
+            first.add(drawn[0])
+        if first == {"bandit", "acolyte"}:
+            return
+    pytest.fail(f"mixed groups began only with {first}")
+
+
+def test_a_wandering_group_of_one_family_keeps_its_text():
+    game = wandering_group("veteran_1", "veteran_2", "veteran_3", name="Pilgrims", seed=1)
+    assert intros(game) == [MONSTERS.get("veteran_1").player_intro]
 
 
 # ---------------------------------------------------------------------- a disguised creature
@@ -257,6 +277,18 @@ def test_a_disguised_creature_shows_the_text_of_what_it_appears_as_until_it_dies
     assert [group.label for group in game.encounter.groups] == ["clerk", "goblin"]
     assert intros(game) == [own, ""]
     assert SECRET not in player_text(game)
+
+
+@pytest.mark.parametrize("order", [("goblin", "masked"), ("masked", "goblin")])
+def test_a_disguised_creature_that_dies_leaves_the_others_their_text(order):
+    """The group was goblins to the players when it was labelled, so a death in it doesn't make it a mixed group."""
+    game = new_game(template("doppelganger", id="masked", appears_as="goblin", intro=SECRET))
+    creatures = [game.spawn(template_id, 1)[0] for template_id in order]
+    meet(game, creatures, "goblin")
+    goblins = MONSTERS.get("goblin").player_intro
+    assert intros(game) == [goblins]
+    kill(next(creature for creature in creatures if creature.template.id == "masked"))
+    assert intros(game) == [goblins if order[0] == "goblin" else ""]
 
 
 # ---------------------------------------------------------------------- the built-in text

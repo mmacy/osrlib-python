@@ -591,23 +591,33 @@ def _group_intro(session, group) -> str:
 
     It's the empty string for a party of NPC adventurers, for a template with no text for the players (see
     `_player_text`), and for a group whose label isn't one of the names of the creature the text describes, because
-    the text would then undo the label. So a group of bandits labelled "pilgrim" has none, and neither does a
-    wandering group of several families, whose label is its row's name. A disguised creature gives the text of the
-    template it appears as (see `_shown_template`). Once it has died, it gives its own, under the label that the
-    group got from the disguise.
+    the text would then undo the label. So a group of bandits labelled "pilgrim" has none. Neither does a group of
+    several families, whatever its label and its creatures' order, because the text would describe only some of them.
+    Each creature counts there as the family it was labelled by, so a disguised one that dies doesn't take the text
+    from the others. A disguised creature gives the text of the template it appears as (see `_shown_template`). Once it
+    has died, it gives its own, under the label that the group got from the disguise.
     [`EncounterGroupView.intro`][osrlib.crawl.views.EncounterGroupView.intro] and
     [`EncounterStartedEvent.group_intros`][osrlib.crawl.events.EncounterStartedEvent.group_intros], and
     [`EncounterGroupJoinedEvent.intro`][osrlib.crawl.events.EncounterGroupJoinedEvent.intro] read this function, so
     they never differ. The call reads state and takes no draw.
     """
-    creature = session.combatant(group.monster_ids[0])
+    creatures = [session.combatant(monster_id) for monster_id in group.monster_ids]
+    creature = creatures[0]
     template = _shown_template(session, creature)
-    if template is None:
+    if template is None or len({_labelled_family(session, member) for member in creatures}) > 1:
         return ""
     text, described = _player_text(template)
     if template is creature.template and template.appears_as is not None:
         described = (*described, _apparent_template(session, template))
     return text if any(group.label.casefold() in _names(candidate) for candidate in described) else ""
+
+
+def _labelled_family(session, combatant) -> str | None:
+    """Return the family a creature shows while any disguise holds, dead or alive. An NPC adventurer has none."""
+    if not isinstance(combatant, MonsterInstance):
+        return None
+    template = combatant.template
+    return (template if template.appears_as is None else _apparent_template(session, template)).family_id
 
 
 def _player_text(template: MonsterTemplate) -> tuple[str, tuple[MonsterTemplate, ...]]:

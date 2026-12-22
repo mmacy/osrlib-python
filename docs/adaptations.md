@@ -717,7 +717,8 @@ The SRD gives each monster one description and doesn't say who reads it. osrlib 
 
 - The `intro` of a template that an adventure bundles is for the referee, and the players are never shown it (#819). They're shown the template's `player_intro`, or nothing when the author wrote none.
 - A built-in template shows its `player_intro`, or its `intro` when it has none (see [Compiled monster data conventions](#compiled-monster-data-conventions)).
-- A group has no description when its label isn't one of the names of the creature the text describes, because the text would undo the label (#817). That covers a group that code opens under a label of its own, a wandering group of several families, whose label is its row's name, and a bundled copy of a built-in template that has another name and still has the built-in `player_intro`.
+- A group has no description when its label isn't one of the names of the creature the text describes, because the text would undo the label (#817). That covers a group that code opens under a label of its own, and a bundled copy of a built-in template that has another name and still has the built-in `player_intro`.
+- A group of several families has no description, whatever its label and its creatures' order, because the text would describe only some of them. A wandering table row that lists several kinds of creature makes such a group. Each creature counts as the family it was labelled by, so the death of a disguised creature doesn't take the description from the rest of its group.
 - A disguised creature shows the description of the template it appears as, until it dies.
 
 Locked by `test_player_intro.py`.

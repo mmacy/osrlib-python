@@ -1691,10 +1691,12 @@ class EncounterGroupView(_Model):
 
     - A party of NPC adventurers.
     - A bundled template with no `player_intro`.
+    - A group of creatures from more than one family, such as a wandering table row that lists several kinds of creature
+      can make, because the text would describe only some of them.
     - A group whose `label` isn't one of the names of the creature the text describes, because the text would undo the
       label. That's a group your code opens with [`start_encounter`][osrlib.crawl.encounter.start_encounter] under a
-      label of its own, such as bandits labelled `"pilgrim"`, a wandering group of several families, whose label is its
-      row's name, and a group of a bundled copy of a built-in template that has another name and the built-in text.
+      label of its own, such as bandits labelled `"pilgrim"`, or a group of a bundled copy of a built-in template that
+      has another name and the built-in text.
 
     A creature disguised with [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] gives the text of the
     template it appears as, so the text never tells the players what it is. Once a disguised first creature has died
