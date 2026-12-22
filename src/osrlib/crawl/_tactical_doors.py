@@ -435,6 +435,7 @@ def _monster_opens(session, grid: TacticalBattle, monster_id: str, ref: str) -> 
     """A monster opens a shut door as its action: the dungeon's door state, the field, and the door's event.
 
     The door opens as one the party didn't open, so it doesn't swing shut behind the party, whoever opened it before.
+    A stuck door is freed for good under the ruleset's `forced_doors_stay_unstuck`, as one the party forces is.
     A held door's hold ends, as when a pursuer breaks it, with a referee `exploration.door.hold_broken` event that
     names the monster. The events name the door from the cell its reference names, and the players get the
     `exploration.door.opened` one when they see the monster or a square beside the door. Opening a door springs no
@@ -462,6 +463,7 @@ def _monster_opens(session, grid: TacticalBattle, monster_id: str, ref: str) -> 
         )
     stored.open = True
     stored.opened_by_party = False
+    _doors._work_loose(session, _level(session).edge(cell, direction), stored)
     seen = _seen_squares(session, grid)
     shown = monster_id in _seen_monsters(session, grid) or (
         seen is None or any(square in seen for square in field.door_squares(ref))

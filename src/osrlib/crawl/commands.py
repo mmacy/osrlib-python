@@ -1073,6 +1073,10 @@ class ForceDoor(Command):
     party has found it. The trap springs on the member who forced the door, or on the next member standing
     if an earlier spring killed them.
 
+    A forced door swings shut behind the party, and it's then stuck again unless
+    [`Ruleset.forced_doors_stay_unstuck`][osrlib.core.ruleset.Ruleset.forced_doors_stay_unstuck] is on. With that flag
+    on, open the door with [`OpenDoor`][osrlib.crawl.commands.OpenDoor] from then on.
+
     Modes:
         `exploring`
 
@@ -1087,7 +1091,7 @@ class ForceDoor(Command):
           least 3 levels above its caster. A member who is breaks the hold in one round, with no roll. At a hold the
           party doesn't know of, the attempt is accepted and fails as at a stuck door, after the roll a stuck door
           gets, whose result it ignores.
-        - `exploration.door.not_stuck` - the door isn't stuck. Open it with
+        - `exploration.door.not_stuck` - the door isn't stuck, or has been freed for good. Open it with
           [`OpenDoor`][osrlib.crawl.commands.OpenDoor].
         - `exploration.door.gate_refused` - the door has an authored
           condition ([`GateSpec`][osrlib.crawl.gates.GateSpec]) the party doesn't
@@ -8486,9 +8490,9 @@ class SetDoorState(Command):
     Use it when your game logic opens, closes, reveals, or unlocks a door, like a
     lever that opens a portcullis, or holds it or locks it by magic. The door in the adventure document never changes.
     What changes is its state in play: whether it stands open, is wedged, has been found, has
-    been unlocked, and is held or wizard-locked. A field you leave `None` leaves the current value unchanged. The door
-    doesn't have to be next to the party. This command is legal in every mode, `game_over` and
-    `victory` included.
+    been unlocked, has been freed from sticking, and is held or wizard-locked. A field you leave
+    `None` leaves the current value unchanged. The door doesn't have to be next to the party. This
+    command is legal in every mode, `game_over` and `victory` included.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
@@ -8537,6 +8541,14 @@ class SetDoorState(Command):
     """Whether the lock has been undone. `None` leaves it as it is. Setting it to `True` lets
     [`OpenDoor`][osrlib.crawl.commands.OpenDoor] open a locked door without a thief picking the
     lock."""
+    unstuck: bool | None = None
+    """Whether a stuck door has been freed for good. `None` leaves it as it is. Setting it to `True` lets
+    [`OpenDoor`][osrlib.crawl.commands.OpenDoor] open a door whose
+    [`DoorSpec.stuck`][osrlib.crawl.dungeon.DoorSpec.stuck] is true, and `False` makes a freed door stick again once
+    it's shut. It works whether or not
+    [`Ruleset.forced_doors_stay_unstuck`][osrlib.core.ruleset.Ruleset.forced_doors_stay_unstuck] is on, and it can't
+    make a door stick that the adventure didn't write as stuck. Opening the door with `open` doesn't free it, so set
+    both for a door that stays free. Setting it emits no event."""
     held_turns: int | None = Field(default=None, ge=0, le=100_000)
     """Hold the door shut for this many turns from now, as *hold portal* does, or `0` to end a hold. `None` leaves it
     as it is. The party doesn't know of a hold you set on a door that isn't held already, so the door plays as a

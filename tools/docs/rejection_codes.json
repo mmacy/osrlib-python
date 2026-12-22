@@ -83,7 +83,7 @@
   "exploration.door.locked": "The party tried to open or force a door that is locked and hasn't yet been unlocked.",
   "exploration.door.no_door": "The party targeted a direction that has no known door. It's either solid wall or a secret door the party hasn't discovered yet. An `Evade` whose `through` names such a side gets it too, and so does a tactical door action whose `door_side` names a side of the member's square with no door of the battlefield on it.",
   "exploration.door.no_spike": "The party tried to wedge a door open, but no member is carrying an item, such as iron spikes, to wedge it with. An `Evade` with `spike` gets it too.",
-  "exploration.door.not_stuck": "The party tried to force open a door that isn't stuck, so forcing it isn't necessary.",
+  "exploration.door.not_stuck": "The party tried to force open a door that isn't stuck, or a stuck door that has been freed for good, as the first opening does under a ruleset with `forced_doors_stay_unstuck` on. Open it with `OpenDoor` instead.",
   "exploration.door.stuck": "The party tried to open a stuck door the normal way; it must be forced open instead.",
   "exploration.door.wedged": "The party tried to close or re-wedge a door that a spike or similar item is already holding open. An `Evade` whose `through` names a wedged door gets it too, because the party can't shut that door behind it.",
   "exploration.feature.emptied": "The party tried to take treasure from a cache that has already been emptied.",

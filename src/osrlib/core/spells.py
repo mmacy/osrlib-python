@@ -184,6 +184,7 @@ from osrlib.core.combat import (
     SaveCategory,
     TargetingMode,
     _absorbed,
+    _select_from,
     apply_healing,
     attack_roll,
     check_immunity,
@@ -223,7 +224,7 @@ from osrlib.core.events import (
     UndeadTurnedEvent,
 )
 from osrlib.core.frozen import FrozenMap, _Model
-from osrlib.core.monsters import MonsterInstance, MonsterTemplate, _id_words
+from osrlib.core.monsters import MonsterTemplate, _id_words
 from osrlib.core.rng import RngStream, StreamName
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import turning_column
@@ -3494,7 +3495,8 @@ def _select_cast_targets(
         budget = roll(str(targeting.hd_budget_dice), stream).total
         return select_targets(TargetingMode.HD_BUDGET, eligible, stream=stream, hd_budget=budget)
     if targeting.mode is TargetingMode.UP_TO_N:
-        return select_targets(
+        # A spell like this can reach a location, which the public `select_targets` refuses.
+        return _select_from(
             TargetingMode.UP_TO_N, eligible, stream=stream, count=targeting.count, count_dice=targeting.count_dice
         )
     # Area modes take every supplied candidate. A radius ward centered on the caster,
@@ -4616,7 +4618,7 @@ def _turns_undead(definition: ClassDefinition) -> bool:
 def turn_undead(
     cleric: Caster,
     definition: ClassDefinition,
-    candidates: Sequence[MonsterInstance],
+    candidates: Sequence[Creature],
     *,
     ledger: EffectsLedger,
     clock: GameClock,
@@ -4650,7 +4652,9 @@ def turn_undead(
 
     Pass any monsters as candidates. A candidate that isn't undead comes out `unaffected` rather
     than causing a refusal, so an attempt can't be used to find out what is undead. A candidate
-    that's already dead still counts toward its kind's result, but the Hit Dice pool skips it.
+    that's already dead still counts toward its kind's result, but the Hit Dice pool skips it. You can
+    pass a character too, such as an NPC adventurer standing with the monsters. A character has no
+    monster template, so it gets no outcome of its own and the turning never affects it.
 
     Args:
         cleric: The [`Caster`][osrlib.core.creature.Caster] turning, which a
@@ -4658,8 +4662,9 @@ def turn_undead(
             the turning table.
         definition: Their class, as a [`ClassDefinition`][osrlib.core.classes.ClassDefinition] from
             [`load_classes`][osrlib.data.load_classes]. It must have a `turn_undead` ability.
-        candidates: The monsters present, as
-            [`MonsterInstance`][osrlib.core.monsters.MonsterInstance] objects. When the pool runs
+        candidates: The creatures present, as
+            [`MonsterInstance`][osrlib.core.monsters.MonsterInstance] and
+            [`Character`][osrlib.core.character.Character] objects. When the pool runs
             out, monsters with the same Hit Dice are taken in this order, so pass them in the same
             order every time to get the same result on a replay.
         ledger: The [`EffectsLedger`][osrlib.core.effects.EffectsLedger] the `turned` effects
@@ -4683,7 +4688,7 @@ def turn_undead(
         ValueError: If [`validate_turn_undead`][osrlib.core.spells.validate_turn_undead] refuses the
             attempt, because the class can't turn undead, or the cleric is dead, petrified,
             paralysed, asleep, or weakened, or if `candidates` isn't a sequence of
-            `MonsterInstance` models. The message lists the rejection code. The function
+            [`Creature`][osrlib.core.creature.Creature] objects. The message lists the rejection code. The function
             rolls and changes nothing before it raises. Call `validate_turn_undead` first to get the reason
             as a rejection.
             Also if `ledger` isn't an `EffectsLedger`, `clock` isn't a `GameClock`, `allocator` isn't an
@@ -4732,7 +4737,7 @@ def turn_undead(
         ```
     """
     _require_collaborators(ledger=ledger, clock=clock, allocator=allocator, registry=registry, stream=stream)
-    _require_sequence("candidates", candidates, MonsterInstance)
+    _require_sequence("candidates", candidates, Creature)
     rejections = validate_turn_undead(cleric, definition)
     if rejections:
         raise ValueError(f"illegal turning: {[rejection.code for rejection in rejections]}")
@@ -4785,8 +4790,7 @@ def turn_undead(
     eligible = [
         candidate
         for candidate in candidates
-        if getattr(candidate, "template", None) is not None
-        and candidate.template.id in succeeded_types
+        if getattr(getattr(candidate, "template", None), "id", None) in succeeded_types
         and not has_condition(candidate, Condition.DEAD)
     ]
     ordered = sorted(enumerate(eligible), key=lambda pair: (effective_hd(pair[1]), pair[0]))

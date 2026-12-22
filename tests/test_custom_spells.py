@@ -19,6 +19,7 @@ from osrlib.core.monsters import spawn_monster
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import MemorizedSpell, SpellCatalog, SpellTemplate
+from osrlib.crawl._party_location import _cell_ref
 from osrlib.crawl.adventure import Adventure, validate_adventure
 from osrlib.crawl.commands import (
     CastSpell,
@@ -158,6 +159,26 @@ def test_a_bundled_spell_is_cast_in_a_battle():
     assert game.combatant(ogre).current_hp < before
     assert any(event.code == "magic.cast.cast" and event.spell_id == "frost_dart" for event in events)
     assert game.member(wren).memorized_spells == ()
+
+
+@pytest.mark.parametrize("size", [{"count": 2}, {"count_dice": "1d4"}])
+def test_a_bundled_spell_for_a_group_reaches_a_cell(size):
+    """A usage sized by a count, whose effect doesn't need a creature, takes a location as `light_mu` does."""
+    document = custom_spell("light_mu", "lanterns").model_dump()
+    for mode in document["modes"]:
+        mode["targeting"] = {"mode": "up_to_n", **size}
+    game = session(SpellTemplate.model_validate(document), book=("lanterns",))
+    wren = pf.named(game, "Wren")
+    game.member(wren).memorized_spells = (MemorizedSpell(spell_id="lanterns"),)
+    assert game.execute(EnterDungeon(dungeon_id="crypt")).accepted
+    cell = _cell_ref(game)
+
+    cast = game.execute(CastSpell(character_id=wren, spell_id="lanterns", mode="illuminate", targets=(cell,)))
+
+    assert cast.accepted, [rejection.code for rejection in cast.rejections]
+    [selected] = [event for event in cast.events if event.code == "combat.targeting.selected"]
+    assert selected.target_ids == (cell,)
+    assert [effect.definition.kind for effect in game.ledger.active_on(cell)] == ["light"]
 
 
 def test_a_save_keeps_the_adventures_spells():
