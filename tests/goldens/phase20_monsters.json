@@ -6730,7 +6730,7 @@
             6
           ],
           "group_intros": [
-            "Larger and nastier relatives of goblins. Dwell underground, but commonly seek prey above ground."
+            "Broad, hard-faced humanoids who look like goblins grown to the size of a human."
           ],
           "group_labels": [
             "hobgoblin"
@@ -11802,7 +11802,7 @@
           "distance_feet": 5,
           "event_type": "encounter_group_joined",
           "group_id": "group-0002",
-          "intro": "Listless, humanoid corpses, reanimated as guardians by powerful clerics or wizards.",
+          "intro": "Shambling corpses with slack, empty faces.",
           "label": "zombie",
           "label_plural": "zombies",
           "monster_ids": [
@@ -14242,7 +14242,7 @@
             6
           ],
           "group_intros": [
-            "1’ tall, winged humanoids, related to pixies and elves. They are shy, but driven by curiosity and their odd sense of humour."
+            "Winged humanoids only a foot tall, with bright eyes."
           ],
           "group_labels": [
             "sprite"

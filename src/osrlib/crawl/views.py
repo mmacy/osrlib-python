@@ -1680,12 +1680,24 @@ class EncounterGroupView(_Model):
     other half of offering a turning, and
     [`EncounterView.turn_undead_rejections`][osrlib.crawl.views.EncounterView.turn_undead_rejections] gives it."""
     intro: str = ""
-    """The group's description, to show the players what they meet: the
-    [`intro`][osrlib.core.monsters.MonsterTemplate.intro] of the template the players are shown for the group's first
-    creature, like the OSE SRD's description of a goblin. It's the empty string for a party of NPC adventurers and for
-    a template with no intro.
+    """The group's description, to show the players what they meet, or the empty string when there's none to show.
+    It comes from the template the players are shown for the group's first creature: the template's
+    [`player_intro`][osrlib.core.monsters.MonsterTemplate.player_intro], or, for a built-in template without one, its
+    [`intro`][osrlib.core.monsters.MonsterTemplate.intro], the OSE SRD's description. The `intro` of a template that
+    an adventure bundles is the referee's and is never shown here.
 
-    A creature disguised with [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] gives the intro of the
+    The string is empty for:
+
+    - A party of NPC adventurers.
+    - A bundled template with no `player_intro`.
+    - A group of creatures from more than one family, such as a wandering table row that lists several kinds of creature
+      can make, because the text would describe only some of them.
+    - A group whose `label` isn't one of the names of the creature the text describes, because the text would undo the
+      label. That's a group your code opens with [`start_encounter`][osrlib.crawl.encounter.start_encounter] under a
+      label of its own, such as bandits labelled `"pilgrim"`, or a group of a bundled copy of a built-in template that
+      has another name and the built-in text.
+
+    A creature disguised with [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] gives the text of the
     template it appears as, so the text never tells the players what it is. Once a disguised first creature has died
     and reverted, the text is its own template's, as `family_id` is. It's the text that
     [`EncounterStartedEvent.group_intros`][osrlib.crawl.events.EncounterStartedEvent.group_intros] gives the group

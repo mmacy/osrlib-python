@@ -859,7 +859,9 @@ class Adventure(_Model):
     of letting one template replace the other, because the template id in a
     session's events has to refer to one monster. Each treasure type letter in a bundled template's
     `treasure` has to be a B/X treasure type, `A` to `V`, and `validate_adventure` reports one that
-    isn't. The guide
+    isn't. The players are never shown a bundled template's
+    [`intro`][osrlib.core.monsters.MonsterTemplate.intro], which is for the referee. They're shown its
+    [`player_intro`][osrlib.core.monsters.MonsterTemplate.player_intro]. The guide
     [Authoring custom classes, spells, monsters, and items](https://mmacy.github.io/osrlib-python/guides/authoring-custom-content/)
     covers writing a monster template."""
     items: tuple[ItemTemplate, ...] = ()
