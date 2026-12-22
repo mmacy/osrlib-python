@@ -484,3 +484,26 @@ class Ruleset(_Model):
     quits. A game with no retainers makes no loyalty draw under either setting. See
     [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/).
     """
+
+    forced_doors_stay_unstuck: bool = False
+    """Keep a stuck door unstuck for good once it has been opened in play. An adaptation, off by default.
+
+    The SRD says that doors the adventurers open "are likely to swing shut after they pass", and doesn't say whether a
+    stuck door sticks again when it does. With the flag off, it does, so the party has to force it again each time it
+    comes back through, unless it wedges the door open with a spike.
+
+    Turn it on and the first opening frees the door. It still swings shut behind the party, and from then on
+    [`OpenDoor`][osrlib.crawl.commands.OpenDoor] opens it with no roll and no noise, and
+    [`ForceDoor`][osrlib.crawl.commands.ForceDoor] is refused with `exploration.door.not_stuck`, as at a door that was
+    never stuck. A `ForceDoor` that opens the door frees it, and so does a *knock*, or a monster that opens it in a
+    chase or a tactical battle. A referee or a trigger that opens it with
+    [`SetDoorState`][osrlib.crawl.commands.SetDoorState] doesn't, so a portcullis written as a stuck door is stuck
+    again once it drops, unless something else has freed it.
+
+    The session records a freed door in [`DoorState.unstuck`][osrlib.crawl.dungeon.DoorState.unstuck], and a referee
+    can free a door or make it stick again with
+    [`SetDoorState.unstuck`][osrlib.crawl.commands.SetDoorState.unstuck] under either setting. The flag changes only
+    whether a door sticks: a lock, a gate, or a *hold portal* still keeps a freed door shut, and pursuers open a stuck
+    door as easily as a free one. See
+    [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/).
+    """

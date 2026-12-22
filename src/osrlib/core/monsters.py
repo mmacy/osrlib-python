@@ -93,7 +93,16 @@ print(template.xp, template.ability("regeneration").params["per_round"])
 from collections.abc import Callable, Mapping
 from typing import Annotated, Any, Literal
 
-from pydantic import ConfigDict, Field, ValidationError, ValidationInfo, field_validator, model_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from osrlib.core._arguments import _require_collaborators, _require_optional_int, _require_str
 from osrlib.core._descriptions import _StrEnum
@@ -1426,13 +1435,39 @@ class MonsterTemplate(_Model):
     """
 
     intro: str = ""
-    """The SRD's description of the creature, for a referee or a narrator to read out.
+    """The description of the creature, for the referee. On a built-in template, it's the OSE SRD's.
 
-    A session gives it to the players when they meet the creature, in
+    On a template you write, a session never shows it to the players, so it can say what the creature really is and
+    what it wants. To describe the creature to the players, set `player_intro`.
+
+    On a built-in template with no `player_intro`, the players are shown this text when they meet the creature,
+    because the SRD's description says what they see.
+    """
+
+    player_intro: str = ""
+    """What the players are told they see when they meet the creature, or the empty string, the default, for a
+    template with no text for the players.
+
+    On a template you bundle in [`Adventure.monsters`][osrlib.crawl.adventure.Adventure.monsters], this is the only
+    description the players are shown. If you leave it empty, they're shown none. Write what a character would see,
+    such as `"A stooped clerk with ink on both cuffs."`, and keep the creature's secrets in `intro`.
+
+    Among the built-in templates, every creature with the `"person"` category sets it, and so does each creature whose
+    SRD description reads as rules text, such as the shadow's "incorporeal (but not undead)". The SRD calls bandits
+    "NPC thieves who live by robbery", for example, and this text says what they look like. The wording is osrlib's,
+    not the SRD's. For every other built-in template, the players are shown `intro`.
+
+    A session gives the players the text in
     [`EncounterStartedEvent.group_intros`][osrlib.crawl.events.EncounterStartedEvent.group_intros],
     [`EncounterGroupJoinedEvent.intro`][osrlib.crawl.events.EncounterGroupJoinedEvent.intro], and
     [`EncounterGroupView.intro`][osrlib.crawl.views.EncounterGroupView.intro]. For a creature disguised with
-    `appears_as`, they get the intro of the template it appears as.
+    `appears_as`, they get the text of the template it appears as. A group whose label isn't one of the creature's
+    names has no text, as `EncounterGroupView.intro` explains.
+
+    If you copy a built-in template and give the copy another `display_name`, write a `player_intro` for the copy too.
+    The text you copied describes the built-in creature, so the players are shown it only under that creature's name.
+
+    A template that leaves it empty serializes without the field, as osrlib 2.35.0 and earlier wrote it.
     """
 
     ac: int | None = None
@@ -1587,6 +1622,16 @@ class MonsterTemplate(_Model):
     Empty when the SRD page compiled without corrections. Read it when you check osrlib's data
     against the SRD. osrlib doesn't read it during play.
     """
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_player_intro(self, handler: SerializerFunctionWrapHandler):
+        # A template with no text for the players serializes as it did before the field existed, so an adventure or a
+        # save that bundles one doesn't change. The method has no return annotation on purpose: pydantic would build
+        # the serialization JSON schema from it, and with none it keeps the schema the fields give.
+        dumped = handler(self)
+        if not self.player_intro:
+            dumped.pop("player_intro", None)
+        return dumped
 
     @field_validator("display_name")
     @classmethod

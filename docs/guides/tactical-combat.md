@@ -232,7 +232,7 @@ door = TacticalAction(character_id=hild.id, action=door_opt.action, door_side=do
 session.execute(TakeTacticalAction(action=door))
 ```
 
-Door actions belong to the `"movement"` phase so allies acting afterward can walk through. Opening an interior door removes the wall edge, opening a boundary door creates an exit, and closing a door restores the wall. Keyed locks open only if the acting member carries the key, while stuck or unkeyed locked doors stay shut because combatants cannot force doors or pick locks during battle. Monsters also spend their action to open unlocked doors along their path and advance on their next turn.
+Door actions belong to the `"movement"` phase so allies acting afterward can walk through. Opening an interior door removes the wall edge, opening a boundary door creates an exit, and closing a door restores the wall. Keyed locks open only if the acting member carries the key, while doors that are still stuck and unkeyed locked doors stay shut because combatants cannot force doors or pick locks during battle. Monsters also spend their action to open unlocked doors along their path and advance on their next turn.
 
 ## Battlefields, monsters, and saves
 
