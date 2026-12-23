@@ -311,6 +311,9 @@ __all__ = [
     "CloseDoor",
     "CoinExchangeTarget",
     "Command",
+    "CommandKind",
+    "CommandOrder",
+    "CommandPermission",
     "CommandResult",
     "CompleteObjective",
     "CompleteQuest",
@@ -351,6 +354,7 @@ __all__ = [
     "MoveParty",
     "OfferRetainer",
     "OpenDoor",
+    "OrderedMember",
     "Parley",
     "PartWays",
     "PickLock",
@@ -500,6 +504,52 @@ class SessionMode(_StrEnum):
         return self in (SessionMode.GAME_OVER, SessionMode.VICTORY)
 
 
+class CommandKind(_StrEnum):
+    """Who a command comes from: a player, or the game's referee.
+
+    Read it from the class, as [`Command.command_kind`][osrlib.crawl.commands.Command.command_kind]. A server refuses
+    a referee command that a player sends, and
+    [`GameSession.command_permission`][osrlib.crawl.session.GameSession.command_permission] makes that check with the
+    others a server needs.
+
+    A value never changes within one `schema_version`.
+    """
+
+    PLAY = "play"
+    """An action the players choose, such as [`MoveParty`][osrlib.crawl.commands.MoveParty]."""
+    REFEREE = "referee"
+    """A ruling or an action of the game's referee, such as [`GrantItem`][osrlib.crawl.commands.GrantItem]. Game logic
+    sends it: the interpreter that runs an adventure's triggers, a listener, or a person or a model who referees. A
+    game with no referee uses these commands too, because its interpreter sends them."""
+
+
+class CommandOrder(_StrEnum):
+    """Whose order a play command is: the party's, one member's, or one that the command's fields decide.
+
+    Read it from the class, as [`Command.command_order`][osrlib.crawl.commands.Command.command_order]. It's a hint for
+    a client that builds a command, so it can ask the right player before the command exists. To authorize a command
+    that was sent, call [`GameSession.command_permission`][osrlib.crawl.session.GameSession.command_permission], which
+    reads the command and the session.
+
+    A value never changes within one `schema_version`.
+    """
+
+    PARTY = "party"
+    """The party's decision, such as [`MoveParty`][osrlib.crawl.commands.MoveParty] or
+    [`Rest`][osrlib.crawl.commands.Rest]. The command orders no one member, so how the players agree on it is up to
+    your game."""
+    MEMBER = "member"
+    """One member's order. The command's `character_id` is the member who does the work, as in
+    [`Search`][osrlib.crawl.commands.Search], [`Parley`][osrlib.crawl.commands.Parley], or
+    [`CastSpell`][osrlib.crawl.commands.CastSpell], so ask that member's player."""
+    VARIES = "varies"
+    """An order that depends on the command's fields, such as
+    [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound], which orders each member who declares, or
+    [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure], which orders one member when it names a `recipient_id` and
+    nobody when it doesn't. Build the command and pass it to
+    [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members] to get the members."""
+
+
 _ROUNDS_PER_UNIT: dict[TimeUnit, int] = {
     TimeUnit.ROUND: 1,
     TimeUnit.TURN: ROUNDS_PER_TURN,
@@ -631,6 +681,23 @@ class Command(_Model):
     command is legal in more modes under some rulesets, so to offer only the commands the session accepts
     now, call [`allowed_modes_under`][osrlib.crawl.commands.Command.allowed_modes_under] with the session's
     ruleset instead."""
+    command_kind: ClassVar[CommandKind]
+    """Whether the command is a play command or a referee command, as a
+    [`CommandKind`][osrlib.crawl.commands.CommandKind].
+
+    Read it from the class, like `MoveParty.command_kind`. It's a class attribute, not a field, so it never
+    serializes. Every class in [`ALL_COMMAND_CLASSES`][osrlib.crawl.commands.ALL_COMMAND_CLASSES] sets it, and this
+    base class has no value, so reading `Command.command_kind` raises `AttributeError`. To list the commands a
+    player's client can offer, keep the classes whose kind is
+    [`CommandKind.PLAY`][osrlib.crawl.commands.CommandKind.PLAY]."""
+    command_order: ClassVar[CommandOrder | None]
+    """Whose order the command is, as a [`CommandOrder`][osrlib.crawl.commands.CommandOrder], or `None` for a
+    referee command, which orders nobody.
+
+    Read it from the class, like `Search.command_order`, to find out which player a client asks before it builds the
+    command. It's a class attribute, not a field, so it never serializes. Every command class sets it, and this base
+    class has no value. It doesn't say who controls a member:
+    [`GameSession.command_permission`][osrlib.crawl.session.GameSession.command_permission] does, for one command."""
 
     @classmethod
     def allowed_modes_under(cls, ruleset: Ruleset) -> frozenset[SessionMode]:
@@ -719,6 +786,46 @@ class CommandResult(_Model):
     [`format_message`][osrlib.messages.format_message] for a default English line."""
 
 
+class OrderedMember(_Model):
+    """A member that a command gives an order to, with who controls them.
+
+    Read one from [`CommandPermission.members`][osrlib.crawl.commands.CommandPermission.members].
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    member_id: str
+    """The member's id, as in [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
+    controller_id: str | None
+    """The player character whose player gives the member's orders, or `None` when no player character controls the
+    member. It's what [`Party.controller_of`][osrlib.crawl.party.Party.controller_of] returns. `None` means the
+    referee controls the member, or, with [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee] set to `"absent"`,
+    that the party has no player character left. When the command is allowed, a member with `None` needs no particular
+    player."""
+
+
+class CommandPermission(_Model):
+    """Whether a player may send a command now, and whose orders it gives.
+
+    [`GameSession.command_permission`][osrlib.crawl.session.GameSession.command_permission] returns it, and describes
+    what "may" means and what the engine leaves for a server to check.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    allowed: bool
+    """Whether some player may send the command. `False` means no player may, whoever they are. `True` doesn't say
+    which player: compare each `controller_id` in `members` with the characters the sender plays."""
+    members: tuple[OrderedMember, ...] = ()
+    """The members the command gives orders to, in the order
+    [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members] returns them. It's empty for a
+    command that orders no one member, and it's filled in whether or not the command is allowed."""
+    rejections: tuple[Rejection, ...] = ()
+    """Why no player may send the command, one for each reason. It's empty when `allowed` is `True`. A
+    [`Rejection`][osrlib.core.validation.Rejection] here has the same form as one from
+    [`GameSession.execute`][osrlib.crawl.session.GameSession.execute], so a client can show both the same way."""
+
+
 class MoveParty(Command):
     """Move the party one cell, turning to face the way it goes.
 
@@ -800,6 +907,8 @@ class MoveParty(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["move_party"] = "move_party"
     direction: Direction
@@ -831,6 +940,8 @@ class TurnParty(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["turn_party"] = "turn_party"
     facing: Direction
@@ -870,6 +981,8 @@ class ReorderParty(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["reorder_party"] = "reorder_party"
     order: tuple[str, ...] = Field(min_length=1)
@@ -962,6 +1075,8 @@ class SetPartyColumns(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["set_party_columns"] = "set_party_columns"
     columns: int | None = None
@@ -1068,6 +1183,8 @@ class OpenDoor(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["open_door"] = "open_door"
     direction: Direction
@@ -1102,6 +1219,8 @@ class CloseDoor(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["close_door"] = "close_door"
     direction: Direction
@@ -1172,6 +1291,8 @@ class ForceDoor(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["force_door"] = "force_door"
     direction: Direction
@@ -1211,6 +1332,8 @@ class WedgeDoor(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["wedge_door"] = "wedge_door"
     direction: Direction
@@ -1251,6 +1374,8 @@ class ListenAtDoor(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["listen_at_door"] = "listen_at_door"
     direction: Direction
@@ -1312,6 +1437,8 @@ class PickLock(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["pick_lock"] = "pick_lock"
     direction: Direction
@@ -1381,6 +1508,8 @@ class Search(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["search"] = "search"
     character_id: str
@@ -1448,6 +1577,8 @@ class InspectTreasure(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["inspect_treasure"] = "inspect_treasure"
     character_id: str
@@ -1526,6 +1657,8 @@ class RemoveTreasureTrap(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["remove_treasure_trap"] = "remove_treasure_trap"
     character_id: str
@@ -1651,6 +1784,8 @@ class TakeTreasure(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.VARIES
 
     command_type: Literal["take_treasure"] = "take_treasure"
     feature_id: str
@@ -1804,6 +1939,8 @@ class UseFeature(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING, SessionMode.ENCOUNTER})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["use_feature"] = "use_feature"
     feature_id: str
@@ -1872,6 +2009,8 @@ class DropItems(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING, SessionMode.ENCOUNTER})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["drop_items"] = "drop_items"
     character_id: str
@@ -1946,6 +2085,8 @@ class GiveItems(Command):
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
         {SessionMode.TOWN, SessionMode.EXPLORING, SessionMode.ENCOUNTER}
     )
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["give_items"] = "give_items"
     character_id: str
@@ -2040,6 +2181,8 @@ class TakeItems(Command):
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
         {SessionMode.TOWN, SessionMode.EXPLORING, SessionMode.ENCOUNTER}
     )
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["take_items"] = "take_items"
     character_id: str
@@ -2124,6 +2267,8 @@ class WakeMember(Command):
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
         {SessionMode.TOWN, SessionMode.EXPLORING, SessionMode.ENCOUNTER}
     )
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["wake_member"] = "wake_member"
     character_id: str
@@ -2194,6 +2339,8 @@ class LightSource(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["light_source"] = "light_source"
     character_id: str
@@ -2263,6 +2410,8 @@ class ExtinguishSource(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["extinguish_source"] = "extinguish_source"
     character_id: str
@@ -2323,6 +2472,8 @@ class EquipItem(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["equip_item"] = "equip_item"
     character_id: str
@@ -2362,6 +2513,8 @@ class UnequipItem(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["unequip_item"] = "unequip_item"
     character_id: str
@@ -2421,6 +2574,8 @@ class Rest(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["rest"] = "rest"
     kind: Literal["turn", "night", "day"]
@@ -2487,6 +2642,8 @@ class PrepareSpells(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["prepare_spells"] = "prepare_spells"
     character_id: str
@@ -2543,6 +2700,8 @@ class LearnSpell(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["learn_spell"] = "learn_spell"
     character_id: str
@@ -2653,6 +2812,8 @@ class CastSpell(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["cast_spell"] = "cast_spell"
     character_id: str
@@ -2841,6 +3002,8 @@ class UseItem(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING, SessionMode.ENCOUNTER})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["use_item"] = "use_item"
     character_id: str
@@ -2925,6 +3088,9 @@ class IdentifyItem(Command):
         None for an item that's already identified and revealed.
     """
 
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
+
     command_type: Literal["identify_item"] = "identify_item"
     character_id: str
     """The member carrying the item, by
@@ -2992,6 +3158,8 @@ class UseStairs(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["use_stairs"] = "use_stairs"
 
@@ -3055,6 +3223,8 @@ class EnterDungeon(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["enter_dungeon"] = "enter_dungeon"
     dungeon_id: str
@@ -3108,6 +3278,8 @@ class TravelToTown(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["travel_to_town"] = "travel_to_town"
 
@@ -3177,6 +3349,8 @@ class PurchaseEquipment(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["purchase_equipment"] = "purchase_equipment"
     character_id: str
@@ -3218,6 +3392,8 @@ class SellTreasure(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["sell_treasure"] = "sell_treasure"
     item_ids: tuple[str, ...] = Field(min_length=1)
@@ -3304,6 +3480,8 @@ class ExchangeCoins(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["exchange_coins"] = "exchange_coins"
     character_id: str
@@ -3426,6 +3604,8 @@ class PurchaseHealing(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["purchase_healing"] = "purchase_healing"
     character_id: str
@@ -3566,6 +3746,8 @@ class SeekRetainers(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["seek_retainers"] = "seek_retainers"
 
@@ -3701,6 +3883,8 @@ class OfferRetainer(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["offer_retainer"] = "offer_retainer"
     character_id: str
@@ -3839,6 +4023,8 @@ class SettleRetainers(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["settle_retainers"] = "settle_retainers"
     bonuses: tuple[RetainerBonus, ...] = Field(default=(), max_length=100)
@@ -3904,6 +4090,8 @@ class DismissRetainer(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.VARIES
 
     command_type: Literal["dismiss_retainer"] = "dismiss_retainer"
     member_id: str
@@ -3960,6 +4148,8 @@ class PromoteRetainer(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.VARIES
 
     command_type: Literal["promote_retainer"] = "promote_retainer"
     member_id: str
@@ -4013,6 +4203,8 @@ class Parley(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["parley"] = "parley"
     character_id: str
@@ -4132,6 +4324,8 @@ class Evade(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.VARIES
 
     command_type: Literal["evade"] = "evade"
     drop: Literal["none", "treasure", "food"] = "none"
@@ -4250,6 +4444,8 @@ class EngageBattle(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["engage_battle"] = "engage_battle"
 
@@ -4309,6 +4505,8 @@ class Wait(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["wait"] = "wait"
 
@@ -4378,6 +4576,8 @@ class PartWays(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["part_ways"] = "part_ways"
 
@@ -4452,6 +4652,8 @@ class Approach(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["approach"] = "approach"
 
@@ -4512,6 +4714,8 @@ class TurnUndead(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["turn_undead"] = "turn_undead"
     character_id: str
@@ -4630,6 +4834,8 @@ class ReadyItem(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     @classmethod
     def allowed_modes_under(cls, ruleset: Ruleset) -> frozenset[SessionMode]:
@@ -5819,6 +6025,8 @@ class ResolveBattleRound(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.BATTLE})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.VARIES
 
     command_type: Literal["resolve_battle_round"] = "resolve_battle_round"
     declarations: tuple[BattleDeclaration, ...] = ()
@@ -6032,6 +6240,8 @@ class DeclareTacticalRound(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TACTICAL})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.VARIES
 
     command_type: Literal["declare_tactical_round"] = "declare_tactical_round"
     declarations: tuple[TacticalDeclaration, ...] = Field(default=(), max_length=64)
@@ -6120,6 +6330,8 @@ class MoveCombatant(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TACTICAL})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["move_combatant"] = "move_combatant"
     character_id: str = Field(min_length=1)
@@ -6180,6 +6392,8 @@ class EndTacticalTurn(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TACTICAL})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.VARIES
 
     command_type: Literal["end_tactical_turn"] = "end_tactical_turn"
     character_id: str | None = Field(default=None, min_length=1)
@@ -6400,6 +6614,8 @@ class TakeTacticalAction(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TACTICAL})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.VARIES
 
     command_type: Literal["take_tactical_action"] = "take_tactical_action"
     action: TacticalAction
@@ -6451,6 +6667,8 @@ class SetBattlefield(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER, SessionMode.TACTICAL})
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["set_battlefield"] = "set_battlefield"
     battlefield: Battlefield
@@ -6498,6 +6716,9 @@ class GrantItem(Command):
         `"grant"`. Its `item_ids` list a mundane item's catalog id once for each unit, and
         each new magic item's instance id.
     """
+
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["grant_item"] = "grant_item"
     character_id: str
@@ -6578,6 +6799,9 @@ class GrantCoins(Command):
         # None 1d6x100 gp
         ```
     """
+
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["grant_coins"] = "grant_coins"
     character_id: str
@@ -6661,6 +6885,9 @@ class GrantValuable(Command):
         # 100 None
         ```
     """
+
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["grant_valuable"] = "grant_valuable"
     character_id: str
@@ -6752,6 +6979,9 @@ class RemoveItem(Command):
         equipped magic item's effects end, their events come first.
     """
 
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
+
     command_type: Literal["remove_item"] = "remove_item"
     character_id: str
     """The member who loses the item, by
@@ -6836,6 +7066,9 @@ class RemoveCoins(Command):
         ```
     """
 
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
+
     command_type: Literal["remove_coins"] = "remove_coins"
     character_id: str
     """The member whose purse pays, by
@@ -6890,6 +7123,9 @@ class SetCarryingTreasure(Command):
     Events:
         [`CarryingTreasureSetEvent`][osrlib.crawl.events.CarryingTreasureSetEvent] when the judgment changes.
     """
+
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["set_carrying_treasure"] = "set_carrying_treasure"
     character_id: str
@@ -6966,6 +7202,9 @@ class DamageMember(Command):
         ```
     """
 
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
+
     command_type: Literal["damage_member"] = "damage_member"
     character_id: str
     """The member who takes the damage, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. A consequence or a
@@ -7040,6 +7279,9 @@ class HealMember(Command):
         [`HealingAppliedEvent`][osrlib.core.events.HealingAppliedEvent] with the hit points restored, then a
         player-visible [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent].
     """
+
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["heal_member"] = "heal_member"
     character_id: str
@@ -7219,6 +7461,9 @@ class SetMemberCondition(Command):
         ```
     """
 
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
+
     command_type: Literal["set_member_condition"] = "set_member_condition"
     character_id: str
     """The member who gains the condition, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
@@ -7269,6 +7514,9 @@ class ClearMemberCondition(Command):
         A referee-visible [`EffectReleasedEvent`][osrlib.core.events.EffectReleasedEvent], then a
         [`ConditionRemovedEvent`][osrlib.core.events.ConditionRemovedEvent] with the referee's effect's `effect_id`.
     """
+
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["clear_member_condition"] = "clear_member_condition"
     character_id: str
@@ -7350,6 +7598,8 @@ class AddMember(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["add_member"] = "add_member"
     character: Character
@@ -7498,6 +7748,8 @@ class RemoveMember(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["remove_member"] = "remove_member"
     character_id: str
@@ -7559,6 +7811,9 @@ class GrantControl(Command):
         ```
     """
 
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
+
     command_type: Literal["grant_control"] = "grant_control"
     member_id: str
     """The retainer or companion whose orders change hands, by
@@ -7607,6 +7862,9 @@ class RevokeControl(Command):
         [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members] has an example that
         executes one.
     """
+
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["revoke_control"] = "revoke_control"
     member_id: str
@@ -7727,6 +7985,9 @@ class SetRetainer(Command):
         ```
     """
 
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
+
     command_type: Literal["set_retainer"] = "set_retainer"
     member_id: str
     """The member who becomes a retainer, or the retainer whose record changes, by
@@ -7791,6 +8052,9 @@ class MakePlayerCharacter(Command):
         ```
     """
 
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
+
     command_type: Literal["make_player_character"] = "make_player_character"
     member_id: str
     """The retainer or companion who becomes a player character, by
@@ -7835,6 +8099,9 @@ class SetReputation(Command):
         ```
     """
 
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
+
     command_type: Literal["set_reputation"] = "set_reputation"
     character_id: str
     """The member whose reputation is set, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
@@ -7874,6 +8141,9 @@ class SetHiringIllWill(Command):
         # set_hiring_ill_will False
         ```
     """
+
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["set_hiring_ill_will"] = "set_hiring_ill_will"
     ill_will: bool
@@ -7982,6 +8252,8 @@ class CheckLoyalty(Command):
             SessionMode.TACTICAL,
         }
     )
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["check_loyalty"] = "check_loyalty"
     member_id: str = Field(min_length=1)
@@ -8059,6 +8331,8 @@ class JoinParty(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["join_party"] = "join_party"
     character_ref: str = Field(min_length=1)
@@ -8135,6 +8409,8 @@ class LeaveParty(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["leave_party"] = "leave_party"
     character_ref: str = Field(min_length=1)
@@ -8202,6 +8478,8 @@ class TakeControl(Command):
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
         {SessionMode.TOWN, SessionMode.EXPLORING, SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL}
     )
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["take_control"] = "take_control"
     character_id: str
@@ -8260,6 +8538,8 @@ class HoldUntilEncounterEnds(Command):
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
         {SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL}
     )
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["hold_until_encounter_ends"] = "hold_until_encounter_ends"
     command: Annotated[JoinParty | LeaveParty, Field(discriminator="command_type")]
@@ -8369,6 +8649,8 @@ class ChooseClass(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
 
     command_type: Literal["choose_class"] = "choose_class"
     character_id: str
@@ -8409,6 +8691,9 @@ class AwardXP(Command):
         [`CharacterLeveledUpEvent`][osrlib.crawl.events.CharacterLeveledUpEvent]
         follows with the levels, the hit points gained, and the new title.
     """
+
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["award_xp"] = "award_xp"
     character_id: str
@@ -8458,6 +8743,9 @@ class SetFlag(Command):
     Events:
         [`FlagSetEvent`][osrlib.crawl.events.FlagSetEvent] with the key and value.
     """
+
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["set_flag"] = "set_flag"
     key: str = Field(min_length=1)
@@ -8536,6 +8824,9 @@ class IncrementFlag(Command):
         ```
     """
 
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
+
     command_type: Literal["increment_flag"] = "increment_flag"
     key: str = Field(min_length=1)
     """The flag's name. The flag has to be unset or hold an `int`."""
@@ -8583,6 +8874,9 @@ class RollFlag(Command):
         # {'key': 'innkeeper.rumour', 'expression': '1d3'}
         ```
     """
+
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["roll_flag"] = "roll_flag"
     key: str = Field(min_length=1)
@@ -8663,6 +8957,8 @@ class SpawnMonsters(Command):
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
         {SessionMode.EXPLORING, SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL}
     )
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["spawn_monsters"] = "spawn_monsters"
     template_id: str
@@ -8779,6 +9075,8 @@ class SpawnNpcParty(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["spawn_npc_party"] = "spawn_npc_party"
     party_kind: Literal["basic", "expert"]
@@ -8880,6 +9178,8 @@ class EndEncounter(Command):
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
         {SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL}
     )
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["end_encounter"] = "end_encounter"
     outcome: Literal["parley", "departed"]
@@ -8919,6 +9219,9 @@ class SetDoorState(Command):
         A [`DoorEvent`][osrlib.crawl.events.DoorEvent] at referee visibility when the
         door opens or closes, and one for each hold or wizard lock it places or removes, and otherwise none.
     """
+
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["set_door_state"] = "set_door_state"
     dungeon_id: str
@@ -9070,6 +9373,9 @@ class SetTrapState(Command):
         the state changes, and otherwise none.
     """
 
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
+
     command_type: Literal["set_trap_state"] = "set_trap_state"
     dungeon_id: str
     """Which dungeon the trap is in, by [`DungeonSpec.id`][osrlib.crawl.dungeon.DungeonSpec]. It
@@ -9143,6 +9449,9 @@ class SetHiddenState(Command):
         # set_hidden_state None
         ```
     """
+
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["set_hidden_state"] = "set_hidden_state"
     dungeon_id: str
@@ -9230,6 +9539,8 @@ class PlaceParty(Command):
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
         {SessionMode.TOWN, SessionMode.EXPLORING, SessionMode.GAME_OVER}
     )
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["place_party"] = "place_party"
     location: PartyLocation
@@ -9290,6 +9601,9 @@ class AdvanceTime(Command):
         # None 1d4 turn
         ```
     """
+
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["advance_time"] = "advance_time"
     n: int | None = Field(default=None, ge=0)
@@ -9359,6 +9673,9 @@ class RollDice(Command):
         expression, the total, and each die's result. The event has referee visibility.
     """
 
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
+
     command_type: Literal["roll_dice"] = "roll_dice"
     expression: str
     """The roll, in the notation [`parse`][osrlib.core.dice.parse] accepts, like `"1d20"`,
@@ -9405,6 +9722,9 @@ class MarkTriggerFired(Command):
         trigger id and the `narrative` text, for every mark. The event has referee
         visibility.
     """
+
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["mark_trigger_fired"] = "mark_trigger_fired"
     trigger_id: str = Field(min_length=1)
@@ -9453,6 +9773,9 @@ class AddJournalEntry(Command):
         the text and the clock time.
     """
 
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
+
     command_type: Literal["add_journal_entry"] = "add_journal_entry"
     text: str = Field(min_length=1)
     """The line to add, as the players will read it. The session stamps it with the clock time,
@@ -9485,6 +9808,9 @@ class RecordNote(Command):
     Events:
         [`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent] with the text.
     """
+
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["record_note"] = "record_note"
     text: str = Field(min_length=1)
@@ -9599,6 +9925,9 @@ class ActivateQuest(Command):
         ```
     """
 
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
+
     command_type: Literal["activate_quest"] = "activate_quest"
     quest_id: str = Field(min_length=1)
     """Which quest to put into play, by
@@ -9637,6 +9966,9 @@ class RevealObjective(Command):
         [`ObjectiveRevealedEvent`][osrlib.crawl.events.ObjectiveRevealedEvent] with
         the quest id, the objective id, and the objective's offer text.
     """
+
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["reveal_objective"] = "reveal_objective"
     quest_id: str = Field(min_length=1)
@@ -9681,6 +10013,9 @@ class CompleteObjective(Command):
         [`ObjectiveCompletedEvent`][osrlib.crawl.events.ObjectiveCompletedEvent] with
         the quest id, the objective id, and the objective's progress text.
     """
+
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["complete_objective"] = "complete_objective"
     quest_id: str = Field(min_length=1)
@@ -9756,6 +10091,9 @@ class CompleteQuest(Command):
         session hadn't already ended. With `grant_rewards=True`, the events of the
         rewards follow, with a `NoteRecordedEvent` for each reward the session drops.
     """
+
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["complete_quest"] = "complete_quest"
     quest_id: str = Field(min_length=1)
@@ -9857,6 +10195,9 @@ class FailQuest(Command):
         ```
     """
 
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
+
     command_type: Literal["fail_quest"] = "fail_quest"
     quest_id: str = Field(min_length=1)
     """Which quest to fail, by [`QuestSpec.id`][osrlib.crawl.quests.QuestSpec]. It has to be active."""
@@ -9916,6 +10257,9 @@ class ResolveArea(Command):
         # resolve_area guardroom
         ```
     """
+
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["resolve_area"] = "resolve_area"
     dungeon_id: str
@@ -9981,6 +10325,8 @@ class SetGroupMorale(Command):
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
         {SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL}
     )
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["set_group_morale"] = "set_group_morale"
     group_id: str = Field(min_length=1)
