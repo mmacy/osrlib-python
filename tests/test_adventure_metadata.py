@@ -79,11 +79,18 @@ class TestFields:
             adventure(**{name: value})
         assert getattr(adventure(**{name: "x" * 500}), name) == "x" * 500
 
-    @pytest.mark.parametrize("value", ["a\0b", "\x1b[31m", "one\r\ntwo", "a\x0bb", "a\x9fb"])
+    @pytest.mark.parametrize(
+        "value", ["a\0b", "\x1b[31m", "one\rtwo", "one\n\rtwo", "one\r\r\ntwo", "end\r", "a\x0bb", "a\x9fb"]
+    )
     def test_a_license_notice_has_no_control_character_but_newline_and_tab(self, value):
         with pytest.raises(ValidationError, match="control character"):
             adventure(license_notice=value)
-        assert adventure(license_notice="one\n\ttwo\n").license_notice == "one\n\ttwo\n"
+
+    @pytest.mark.parametrize("value", ["one\n\ttwo\n", "one\r\n\ttwo\r\n\r\nthree"])
+    def test_a_license_notice_keeps_either_line_ending_as_written(self, value):
+        filled = adventure(license_notice=value)
+        assert filled.license_notice == value
+        assert Adventure.model_validate_json(filled.model_dump_json()).license_notice == value
 
 
 class TestCover:

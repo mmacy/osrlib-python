@@ -5,11 +5,15 @@ experience. The kernel's [`choose_class`][osrlib.core.character.choose_class] ma
 it in the session's checks and events.
 """
 
+from collections.abc import Mapping
+
+from osrlib.core.abilities import AbilityScore
 from osrlib.core.character import (
     ADVANCEMENT_STREAM,
     Character,
     choose_class,
     validate_chosen_class,
+    validate_class_choice,
     validate_starting_spells,
 )
 from osrlib.core.classes import ClassDefinition
@@ -26,6 +30,18 @@ from osrlib.data import load_classes
 def _adventuring_classes() -> list[ClassDefinition]:
     """The built-in classes a normal human can take, in the catalog's order: every class whose lowest level is 1."""
     return [definition for definition in load_classes().classes if definition.min_level >= 1]
+
+
+def _allowed_classes(scores: Mapping[AbilityScore, int], level: int = 1) -> list[ClassDefinition]:
+    """The built-in classes somebody with these scores can take at `level`, in the catalog's order.
+
+    They're the classes that reach the level and whose minimum scores `validate_class_choice` finds met.
+    """
+    return [
+        definition
+        for definition in _adventuring_classes()
+        if level <= definition.max_level and not validate_class_choice(dict(scores), definition)
+    ]
 
 
 def _choice_check(session, character_id: str, class_id: str) -> tuple[Character | None, ClassDefinition | None, list]:

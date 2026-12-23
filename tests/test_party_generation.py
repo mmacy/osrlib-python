@@ -200,7 +200,11 @@ def check_legal(party: GeneratedParty, level: int) -> None:
         assert all(spell.spell_list == spell_list for spell in memorized)
         assert not any(copy.reversed for copy in character.memorized_spells)
         arcane = character.class_id in ("elf", "magic_user")
-        assert character.spell_book == (tuple(dict.fromkeys(spell.id for spell in memorized)) if arcane else ())
+        book = [catalog.get(spell_id) for spell_id in character.spell_book]
+        assert len(set(character.spell_book)) == len(book) == (sum(slots) if arcane else 0)
+        if arcane:
+            assert Counter(spell.level for spell in book) == by_level
+            assert {spell.id for spell in memorized} <= set(character.spell_book)
 
 
 def applied(spell_list: str, spell_level: int) -> set[str]:
@@ -655,6 +659,10 @@ class TestAboveFirstLevel:
         assert any(c.class_id == "halfling" for seed in range(60) for c in roll(seed, 8, 8).characters)
 
 
+SHORT_FROM = 10
+"""The lowest level with more magic-user slots of one spell level than osrlib applies spells of it."""
+
+
 class TestSpells:
     def test_the_srd_says_nothing_of_a_new_character(self):
         page = (SRD / "Spells.md").read_text(encoding="utf-8")
@@ -678,6 +686,53 @@ class TestSpells:
                     if chosen:
                         fewest = min(chosen.values()) if len(chosen) == len(choices) else 0
                         assert max(chosen.values()) <= fewest + 1
+
+    def test_the_srd_sets_the_size_of_a_book(self):
+        page = (SRD / "Spell_Books.md").read_text(encoding="utf-8")
+        assert "contains exactly the number of spells that the character is capable of memorizing" in page
+        page = (SRD / "Spells.md").read_text(encoding="utf-8")
+        assert "may opt to memorize the same spell twice" in page
+
+    @pytest.mark.parametrize("level", range(1, 15))
+    def test_a_book_is_full_with_the_spells_osrlib_applies_first(self, level):
+        filled = 0
+        for seed in range(30):
+            for character in roll(seed, 7, level).characters:
+                if character.class_id not in ("magic_user", "elf"):
+                    assert character.spell_book == ()
+                    continue
+                for spell_level, slots in enumerate(srd_class(character.class_id).spells[level], start=1):
+                    known = [i for i in character.spell_book if load_spells().get(i).level == spell_level]
+                    choices = applied("magic_user", spell_level)
+                    assert len(known) == len(set(known)) == slots
+                    assert len(choices & set(known)) == min(slots, len(choices))
+                    filled += slots > len(choices)
+        rows = [srd_class(class_id).spells.get(level, ()) for class_id in ("magic_user", "elf")]
+        short = any(n > len(applied("magic_user", spell_level)) for row in rows for spell_level, n in enumerate(row, 1))
+        assert bool(filled) == short
+        assert short == (level >= SHORT_FROM)
+
+    @pytest.mark.parametrize(
+        ("class_id", "level"),
+        [("cleric", 14), ("magic_user", 14), ("elf", 10), ("elf", 9)],
+    )
+    def test_a_player_could_prepare_what_generation_memorized(self, class_id, level):
+        for seed in range(12):
+            party = roll(seed, 8, level)
+            caster = next((c for c in party.characters if c.class_id == class_id), None)
+            if caster is None:
+                continue
+            memorized = caster.memorized_spells
+            if level == 14:
+                assert max(Counter(memorized).values()) >= 2
+            session = GameSession.new(Party(members=list(party.characters)), build_adventure(0), seed=1)
+            assert session.execute(Rest(kind="night")).accepted
+            caster.memorized_spells = ()
+            result = session.execute(PrepareSpells(character_id=caster.id, selections=memorized))
+            assert result.accepted, result.rejections
+            assert caster.memorized_spells == memorized
+            return
+        pytest.fail(f"no {class_id} at level {level}")
 
     def test_a_first_level_caster_never_starts_with_only_a_narrated_spell(self):
         seen: set[str] = set()
@@ -751,6 +806,14 @@ class TestSpells:
             starting_spell_ids=["sleep"],
         ).character
         assert made.memorized_spells == ()
+
+
+class TestRuleset:
+    def test_a_missing_referee_changes_nothing(self):
+        for seed in range(10):
+            assert roll(seed, 7, 9, ruleset=Ruleset(referee="absent")) == roll(
+                seed, 7, 9, ruleset=Ruleset(referee="present")
+            )
 
 
 class TestDeterminism:

@@ -235,7 +235,7 @@ An [`Adventure`][osrlib.crawl.adventure.Adventure] has fields for what a person 
 | [`cover`][osrlib.crawl.adventure.Adventure.cover] | The relative file name of a cover picture beside the document, such as `"cover.png"`. The document never contains the picture. |
 | [`party`][osrlib.crawl.adventure.Adventure.party] | The number and levels of the characters the adventure is written for. |
 
-The document is refused when it's loaded if a line of credit or the version contains a line break, if one of those or the license notice contains a control character (the notice may have newlines and tabs), or if `cover` is an absolute path, a URL, or a path with a `..` segment, a backslash, or a drive letter.
+The document is refused when it's loaded if a line of credit or the version contains a line break, if one of those or the license notice contains a control character (the notice can have tabs and either kind of line ending), or if `cover` is an absolute path, a URL, or a path with a `..` segment, a backslash, or a drive letter.
 
 A client can show these texts to the players before play as well as during it:
 

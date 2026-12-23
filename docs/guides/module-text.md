@@ -82,7 +82,7 @@ A trigger runs only while an [`Interpreter`][osrlib.crawl.interpreter.Interprete
 
 ### What the model refuses
 
-A converter should check two models before it builds them, because each raises `ValueError` for text it can't take. The `Adventure` also refuses a line break in `author`, `based_on`, or `document_version`, a control character in those or in `license_notice` (a newline and a tab are allowed there, and a carriage return isn't), and a `cover` that isn't a plain relative path:
+A converter should check two models before it builds them, because each raises `ValueError` for text it can't take. The `Adventure` also refuses a line break in `author`, `based_on`, or `document_version`, a control character in those or in `license_notice` (which can have newlines, tabs, and Windows line endings), and a `cover` that isn't a plain relative path:
 
 - A [`RefereeSection`][osrlib.crawl.adventure.RefereeSection]'s `kind` is one of `"background"`, `"synopsis"`, `"running"`, `"approach"`, `"aftermath"`, or `"other"`, the default. Its `text` can't be empty, but its `title` can.
 - A [`RosterEntry`][osrlib.crawl.adventure.RosterEntry] needs an `id` and a `name` that aren't empty, and its `kind` is `"npc"`, the default, or `"faction"`. The `id` has to be unique in the roster, and an `Adventure` with two entries that share an id is refused.

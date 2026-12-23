@@ -3038,8 +3038,9 @@ The SRD's Spells page says "A spell caster can memorize new spells once a day, a
 
 - Every slot the character's level gives has a spell of its level, drawn from their class's list, in its normal form. A 1st-level cleric has no slots.
 - The draw at each spell level is among the spells osrlib applies: those with at least one mode that the catalog doesn't mark as manual. For a manual mode, osrlib spends the slot and leaves the result to a referee, and a table that rolls its party in one call may have no referee. Where osrlib applies no spell of a level, the draw is among all of them.
-- A caster gets a spell more than once only when they have more slots of its level than osrlib has spells to draw from. The Spells page says characters "may opt to memorize the same spell twice". A 14th-level cleric, for example, memorizes *raise dead*, the one 5th-level cleric spell osrlib applies, four times.
-- The spell book of a magic-user or an elf has each spell they memorized, once. When they memorized a spell more than once, the book has fewer spells than they can memorize, as an NPC caster's can, and they can add others in play.
+- A caster gets a spell more than once only when they have more slots of its level than osrlib has spells to draw from. The Spells page says characters "may opt to memorize the same spell twice", which osrlib reads as leave to repeat a spell and not as a limit of two, here and in [`PrepareSpells`][osrlib.crawl.commands.PrepareSpells]. A 14th-level cleric, for example, memorizes *raise dead*, the one 5th-level cleric spell osrlib applies, four times.
+- The spell book of a magic-user or an elf "contains exactly the number of spells that the character is capable of memorizing", as the Spell Books page says. At each level it has every spell they memorized, and when one of those repeats, the rest are drawn without repeats from the level's other spells, which osrlib doesn't apply.
+- The repeats, and the spells in a high-level book that osrlib doesn't apply, both come from how few high-level spells osrlib applies today. [Issue #913](https://github.com/mmacy/osrlib-python/issues/913) tracks applying more of them.
 
 Afterwards the rule applies as usual: a caster prepares a new selection after a night's sleep. A character from [`create_character`][osrlib.core.character.create_character] still starts with nothing memorized.
 

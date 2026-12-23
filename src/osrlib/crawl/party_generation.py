@@ -68,7 +68,6 @@ from osrlib.core.character import (
     roll_ability_scores,
     roll_hit_points,
     roll_starting_gold,
-    validate_class_choice,
 )
 from osrlib.core.classes import ClassDefinition, LevelUpResult, level_up
 from osrlib.core.dice import RollResult
@@ -78,6 +77,7 @@ from osrlib.core.items import ItemInstance, equip, purchase
 from osrlib.core.rng import RngStream
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import MemorizedSpell, SpellTemplate, caster_profile, memorize_spells
+from osrlib.crawl._class_choice import _allowed_classes
 from osrlib.crawl._hiring import _NAMES
 from osrlib.crawl.adventure import PartySpec
 from osrlib.data import load_ability_tables, load_classes, load_equipment, load_spells
@@ -251,12 +251,11 @@ def _assign_classes(
     """
     counts = Counter(present)
     catalog = load_classes()
-    definitions = [definition for definition in map(catalog.get, _CLASS_ORDER) if level <= definition.max_level]
+    definitions = [catalog.get(class_id) for class_id in _CLASS_ORDER]
+    choices = [{definition.id for definition in _allowed_classes(scores, level)} for scores in rolled]
     allowed = {
-        definition.id: [
-            index for index, scores in enumerate(rolled) if not validate_class_choice(dict(scores), definition)
-        ]
-        for definition in definitions
+        class_id: [index for index, class_ids in enumerate(choices) if class_id in class_ids]
+        for class_id in _CLASS_ORDER
     }
     assigned: dict[int, ClassDefinition] = {}
     while len(assigned) < len(rolled):
@@ -306,7 +305,8 @@ def _prepare_new_caster(character: Character, stream: RngStream) -> None:
 
     At each spell level the draw is among the spells the engine applies, or among all of them when it applies none.
     No spell is drawn again until every one has been, so a caster has a spell again only when they have more slots
-    than there are spells to draw from. An arcane caster's spell book has each spell they memorize, once. A
+    than there are spells to draw from. An arcane caster's spell book has as many different spells of each level as
+    they have slots: the ones they memorized, and then, when a spell repeats, others drawn from the level's list. A
     character with no slots, such as a fighter or a first-level cleric, draws nothing.
     """
     definition = character.definition
@@ -315,17 +315,25 @@ def _prepare_new_caster(character: Character, stream: RngStream) -> None:
         return
     catalog = load_spells()
     drawn: list[str] = []
+    book: list[str] = []
     for spell_level, slots in enumerate(definition.row(character.level).spell_slots, start=1):
         spells = catalog.by_list(profile.spell_list, spell_level)
         pool = [spell.id for spell in spells if _is_applied(spell)] or [spell.id for spell in spells]
+        copies: list[str] = []
         left: list[str] = []
         for _ in range(slots):
             left = left or list(pool)
-            drawn.append(left.pop(stream.randbelow(len(left))))
+            copies.append(left.pop(stream.randbelow(len(left))))
+        drawn.extend(copies)
+        if profile.kind == "arcane":
+            known = list(dict.fromkeys(copies))
+            others = [spell.id for spell in spells if spell.id not in known]
+            while len(known) < slots:
+                known.append(others.pop(stream.randbelow(len(others))))
+            book.extend(known)
     if not drawn:
         return
-    if profile.kind == "arcane":
-        character.spell_book = tuple(dict.fromkeys(drawn))
+    character.spell_book = tuple(book)
     memorize_spells(character, definition, catalog, [MemorizedSpell(spell_id=spell_id) for spell_id in drawn])
 
 
@@ -422,8 +430,10 @@ def generate_party(
     rest. Every slot has a spell drawn from the class's list. At each spell level the draw is among the spells osrlib
     applies: those with a [`SpellMode`][osrlib.core.spells.SpellMode] that isn't `manual`, or all of them when the
     level has none. A caster gets a spell more than once only when they have more slots of a level than it has such
-    spells, as a high-level caster can. A magic-user's or an elf's spell book has each spell they memorized, once. A
-    first-level cleric has no slots and no spells.
+    spells, as a high-level caster can. A magic-user's or an elf's spell book has as many different spells of each
+    level as they can memorize. It has every spell they memorized, and when one of those repeats, the rest of the book
+    is drawn from the level's other spells, which osrlib doesn't apply. A first-level cleric has no slots and no
+    spells.
 
     **Above first level.** A character has the experience their level starts at, a hit die for each level that adds
     one, the spells of their level, and the same kit from the same 3d6 × 10 gold pieces, with no magic items.

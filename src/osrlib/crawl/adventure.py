@@ -1008,9 +1008,10 @@ class Adventure(_Model):
     license_notice: str = ""
     """The license text or notice that has to travel with the document, as free text with line breaks and no
     limit on its length, such as the complete Section 15 copyright notice of the Open Game License. Anyone
-    may read it, so show it wherever you show the credit. A line break is a newline, and the notice can't contain a
-    control character other than a newline or a tab. Empty means the document gives none. osrlib never reads it, and
-    it doesn't check that a document has the notice its contents need."""
+    may read it, so show it wherever you show the credit. A line break is a newline, with or without a carriage
+    return before it. The model raises `ValueError` for any other control character but a tab, and for a carriage
+    return on its own, and keeps the text as you wrote it. Empty means the document gives none. osrlib never
+    reads it, and it doesn't check that a document has the notice its contents need."""
     document_version: str = Field(default="", max_length=500)
     """The author's version of this document, like `"1.2"` or `"2026-12-01"`, so a person can tell two
     editions of one adventure apart. Anyone may read it. It's one line in any form the author likes, up to
@@ -1185,10 +1186,10 @@ class Adventure(_Model):
     @field_validator("license_notice")
     @classmethod
     def _no_control_characters(cls, value: str) -> str:
-        if _has_control_character(value.replace("\n", "").replace("\t", "")):
+        if _has_control_character(value.replace("\r\n", "").replace("\n", "").replace("\t", "")):
             raise ValueError(
-                "must not contain a control character other than a newline or a tab, so write a line break as a "
-                "newline alone, with no carriage return"
+                "must not contain a control character other than a newline, a carriage return directly before a "
+                "newline, or a tab"
             )
         return value
 
