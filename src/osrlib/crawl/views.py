@@ -3271,7 +3271,10 @@ class PlayerView(_Model):
     `"valuable-0007"`. An empty tuple means that a [`SellTreasure`][osrlib.crawl.commands.SellTreasure] of it is
     accepted.
 
-    Read it before you offer to sell everything, because one refused piece refuses the whole command. The codes are
+    Read it before you offer to sell everything, because one refused piece refuses the whole command. Each entry answers
+    for a command that sells that piece alone. The session judges a command that sells several pieces on all of them
+    together, so its answer can differ from these when the author made the sale of one piece depend on whether the party
+    still has another, or on its coin. The codes are
     `town.sell.still_needed`, for a piece the adventure still depends on, and `town.service.not_offered`, for every
     piece in a town with no buyer of treasure. The map has an entry for each valuable of each member in
     [`party`][osrlib.crawl.views.PlayerView.party] while the session is in the `"town"` mode. In any other mode it's

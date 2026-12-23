@@ -3,6 +3,7 @@
 The temple's services and standard prices are `HEALING_SERVICES` in `osrlib.crawl.exploration`.
 """
 
+from collections.abc import Sequence
 from math import gcd
 from typing import Any
 
@@ -45,6 +46,7 @@ from osrlib.crawl.commands import (
     TownServiceKind,
 )
 from osrlib.crawl.events import CoinsExchangedEvent, HealingPurchasedEvent, ItemAcquiredEvent, TreasureSoldEvent
+from osrlib.crawl.gates import AnyOfCondition, ConditionSpec, HasItemCondition, PartyCoinCondition
 from osrlib.data import load_classes, load_equipment
 
 
@@ -117,38 +119,78 @@ def _service_refusal(session, kind: TownServiceKind | None) -> Rejection | None:
     return Rejection(code="town.service.not_offered", params={"kind": kind.value})
 
 
-def _kept_valuable_ids(session) -> set[str]:
-    """The authored ids of the valuables the party can't sell now.
+type _Sale = tuple[Any, ValuableInstance]
+"""One piece to sell and the member who carries it."""
 
-    They are the ones the adventure depends on, less the ones whose sale something can still hear. What it depends on is
-    what a deserter hands over and `RemoveMember` refuses to let go.
+
+def _holds_after_sale(session, condition: ConditionSpec, sales: Sequence[_Sale]) -> bool:
+    """Whether a condition will hold once the party has sold every piece in `sales`.
+
+    A sale takes the pieces from the party and adds their price to their carriers' purses, and changes nothing else that
+    a condition reads. So a `has_item` for a sold piece reads the valuables that stay, and a `party_coin` counts the
+    price, except what goes to a companion the referee controls, whose purse the party can't spend from. Every other
+    condition is read as it stands. A new kind of condition that reads what the party carries or its coin needs a branch
+    here.
     """
-    from osrlib.crawl.session import _heard_sale_ids, _quest_item_ids
+    if isinstance(condition, AnyOfCondition):
+        return any(_holds_after_sale(session, leaf, sales) for leaf in condition.conditions) != condition.negate
+    if isinstance(condition, HasItemCondition) and any(piece.authored_id == condition.item_id for _, piece in sales):
+        sold = {piece.instance_id for _, piece in sales}
+        kept = any(
+            piece.authored_id == condition.item_id and piece.instance_id not in sold
+            for member in session.party.members
+            for piece in member.inventory.valuables
+        )
+        return kept != condition.negate
+    if isinstance(condition, PartyCoinCondition):
+        paying = {member.id for member in _paying_members(session)}
+        price_gp = sum(piece.value_gp for member, piece in sales if member.id in paying)
+        coin_cp = session.spendable_coin_cp + price_gp * COIN_VALUES_CP["gp"]
+        return (coin_cp >= condition.value_cp) != condition.negate
+    return session._condition_holds(condition)
 
-    return (_quest_item_ids(session) & session.valuable_ids) - _heard_sale_ids(session)
+
+def _needed_valuable_ids(session) -> set[str]:
+    """The authored ids of the valuables the adventure depends on.
+
+    They are the ones a deserter hands over and `RemoveMember` refuses to let go.
+    """
+    from osrlib.crawl.session import _quest_item_ids
+
+    return _quest_item_ids(session) & session.valuable_ids
 
 
-def _keep_refusal(valuable: ValuableInstance, kept: set[str]) -> Rejection | None:
-    """The refusal to sell a valuable that is in `kept`, which names the piece by the id the command used for it."""
-    if valuable.authored_id and valuable.authored_id in kept:
-        return Rejection(code="town.sell.still_needed", params={"item": valuable.instance_id})
+def _sale_refusal(session, sales: Sequence[_Sale], needed: set[str]) -> Rejection | None:
+    """The refusal to sell the pieces in `sales` together, which names the first one the party has to keep, or `None`.
+
+    The party has to keep a piece in `needed`, unless a trigger or a quest clause would act on its sale.
+    """
+    from osrlib.crawl.session import _heard_sale_ids
+
+    wanted = [valuable for _, valuable in sales if valuable.authored_id and valuable.authored_id in needed]
+    if not wanted:
+        return None
+    heard = _heard_sale_ids(session, sales)
+    for valuable in wanted:
+        if valuable.authored_id not in heard:
+            return Rejection(code="town.sell.still_needed", params={"item": valuable.instance_id})
     return None
 
 
 def _sell_rejections(session, members: list[Character]) -> dict[str, tuple[Rejection, ...]]:
-    """What a `SellTreasure` of each valuable the members carry would answer, by the valuable's instance id."""
+    """What a `SellTreasure` of each valuable the members carry, sold alone, would answer, by its instance id."""
     missing = _service_refusal(session, SellTreasure.town_service)
-    kept = _kept_valuable_ids(session)
+    needed = _needed_valuable_ids(session)
     answers: dict[str, tuple[Rejection, ...]] = {}
     for member in members:
         for valuable in member.inventory.valuables:
-            refusal = missing or _keep_refusal(valuable, kept)
+            refusal = missing or _sale_refusal(session, [(member, valuable)], needed)
             answers[valuable.instance_id] = () if refusal is None else (refusal,)
     return answers
 
 
 def _handle_sell_treasure(session, command: SellTreasure) -> tuple[list[Rejection], list[Event]]:
-    sales: list[tuple[Any, Any]] = []  # (owner, valuable)
+    sales: list[_Sale] = []
     for item_id in command.item_ids:
         if any(member.inventory.magic_item(item_id) is not None for member in session.party.members):
             return [Rejection(code="town.sell.no_fixed_value", params={"item": item_id})], []
@@ -159,11 +201,9 @@ def _handle_sell_treasure(session, command: SellTreasure) -> tuple[list[Rejectio
         if found is None or any(sold is found[1] for _, sold in sales):
             return [Rejection(code="exploration.item.not_carried", params={"item": item_id})], []
         sales.append(found)
-    kept = _kept_valuable_ids(session)
-    for _, valuable in sales:
-        refusal = _keep_refusal(valuable, kept)
-        if refusal is not None:
-            return [refusal], []
+    refusal = _sale_refusal(session, sales, _needed_valuable_ids(session))
+    if refusal is not None:
+        return [refusal], []
     events: list[Event] = []
     by_seller: dict[str, tuple[Any, list]] = {}
     for member, valuable in sales:

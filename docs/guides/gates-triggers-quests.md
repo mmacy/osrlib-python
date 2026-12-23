@@ -1402,9 +1402,15 @@ The pattern lifts the refusal only while it can still match:
 - An inactive quest lifts it only with its `activation`.
 - An active quest lifts it with its `failure`, with an objective that isn't complete, and with the `reveal_when` of a hidden objective.
 
-The conditions beside the pattern also have to hold when the party tries to sell. To sell the idol only once a buyer has asked for it, put a [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition] beside the pattern, and the session refuses the sale until the flag is set.
+The conditions beside the pattern also have to hold once the sale is done, and the session works that out before it sells anything. To sell the idol only once a buyer has asked for it, put a [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition] beside the pattern, and the session refuses the sale until the flag is set.
 
-The sale itself changes what the party carries and its coin, so a [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] or a [`PartyCoinCondition`][osrlib.crawl.gates.PartyCoinCondition] never stops a sale. The interpreter reads it once the piece is gone and the party has been paid. A `has_item` condition for the piece itself no longer holds then, so negate it or leave it out.
+The sale itself changes what the party carries and its coin:
+
+- A [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] for the piece itself doesn't hold after the sale, so negate it or leave it out. One for something else, such as a letter of introduction, needs the party to carry it.
+- A [`PartyCoinCondition`][osrlib.crawl.gates.PartyCoinCondition] counts the price of the piece, unless a companion the referee controls sells it. The party can't spend from that companion's purse.
+- When one command sells several pieces, the conditions have to hold once all of them are sold.
+
+The roll of a trigger's `chance_in_six` comes after the sale, so a trigger that rolls can miss a sale that went through.
 
 A town that lists its places needs a `"treasure_buyer"` for the pattern to match, and [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports one without it. The players see which pieces the town won't buy in [`PlayerView.town_sell_rejections`][osrlib.crawl.views.PlayerView.town_sell_rejections].
 

@@ -3560,7 +3560,8 @@ class SellTreasure(Command):
     story writes a trigger or a quest clause with a [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern]
     that names the valuable, and then the party can sell it while that trigger or clause would act on the sale. Read
     [`PlayerView.town_sell_rejections`][osrlib.crawl.views.PlayerView.town_sell_rejections] to leave such a piece out of
-    a "sell everything" button, since one refused entry refuses the whole command.
+    a "sell everything" button, since one refused entry refuses the whole command. That map answers for each piece
+    alone, and the session judges a command on all its pieces together.
 
     Modes:
         `town`
@@ -7912,7 +7913,8 @@ class RemoveMember(Command):
     protects nothing. A trigger protects nothing once it has fired, which means its id is in
     `GameSession.fired_triggers`, unless it's `repeatable`. In a quest that is still open, the
     [`activation`][osrlib.crawl.quests.QuestSpec.activation] stops protecting its items once the quest is active, and
-    an objective stops once it's complete. A gate and a door's
+    an objective stops once it's complete, and so does its
+    [`reveal_when`][osrlib.crawl.quests.ObjectiveSpec.reveal_when] once it's revealed. A gate and a door's
     key always protect their item, because the party can come back to the door. An item named only
     in a keyed encounter's [`requires`][osrlib.crawl.dungeon.KeyedEncounter.requires] protects
     nothing, because it decides only whether the room's monsters are home. A quest that needs those

@@ -20,7 +20,8 @@ The contract these tests state:
 - An item that only a quest's `failure` clause names isn't protected, because the party never needs it.
 - A quest whose status is `completed` or `failed` stops protecting its items, and so does a trigger that
   has fired and isn't `repeatable`. An active quest's activation clause and an objective that is
-  complete stop protecting theirs. A gate always protects its item.
+  complete stop protecting theirs, and so does the `reveal_when` of an objective already revealed. A gate always
+  protects its item.
 - The check comes last, after every other `RemoveMember` refusal. Its params are the member's
   id as `character` and the catalog id of the first such item in `Inventory.all_instances`
   order as `item`.
@@ -45,6 +46,7 @@ from osrlib.crawl.commands import (
     GrantItem,
     MarkTriggerFired,
     RemoveMember,
+    RevealObjective,
     SessionMode,
 )
 from osrlib.crawl.dungeon import Direction, edge_key
@@ -333,6 +335,16 @@ class TestAllowed:
         assert_guarded(session, THIEF, "holy_water")
         assert session.execute(CompleteObjective(quest_id=QUEST, objective_id="find")).accepted
         assert session.quests[QUEST].status == "active"
+        remove(session, THIEF)
+        assert THIEF not in member_ids(session)
+
+    @pytest.mark.parametrize("site", ["reveal_pattern", "reveal_condition"])
+    def test_the_reveal_of_a_revealed_objective_protects_nothing(self, site):
+        session = session_naming((site, "holy_water"))
+        grant(session, THIEF, "holy_water")
+        assert_guarded(session, THIEF, "holy_water")
+        assert session.execute(RevealObjective(quest_id=QUEST, objective_id="find")).accepted
+        assert not session.quests[QUEST].objectives["find"].complete
         remove(session, THIEF)
         assert THIEF not in member_ids(session)
 

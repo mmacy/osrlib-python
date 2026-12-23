@@ -449,12 +449,18 @@ class TreasureSoldPattern(_Model):
     activation of an inactive quest, or, in an active quest, the failure clause, an objective that isn't complete, or
     the reveal of a hidden one.
 
-    The conditions beside the pattern also have to hold when the party tries to sell. So a trigger that waits for a flag
-    keeps the piece from being sold until the flag is set, as when a buyer has to ask for it first. A sale changes what
-    the party carries and its coin, so a [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] or a
-    [`PartyCoinCondition`][osrlib.crawl.gates.PartyCoinCondition], negated or not, never keeps a piece from being sold.
-    The trigger still reads it after the sale. A `HasItemCondition` for the piece itself therefore lets the sale
-    through and then doesn't hold, unless it's negated.
+    The conditions beside the pattern also have to hold once the sale is done, and the session works that out before it
+    sells anything. So a trigger that waits for a flag keeps the piece from being sold until the flag is set, as when a
+    buyer has to ask for it first.
+
+    A [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] for the piece itself doesn't hold after the sale, so
+    negate it or leave it out. One for something else, such as a letter of introduction, needs the party to carry it. A
+    [`PartyCoinCondition`][osrlib.crawl.gates.PartyCoinCondition] counts the price, unless a companion the referee
+    controls sells the piece. When one `SellTreasure` names several pieces, the conditions have to hold once all of them
+    are sold.
+
+    The roll of a trigger's [`chance_in_six`][osrlib.crawl.triggers.TriggerSpec.chance_in_six] comes after the sale, so
+    a trigger that rolls can miss a sale that went through.
 
     `validate_adventure` reports this pattern in an adventure whose town lists its
     [`offered_services`][osrlib.crawl.adventure.TownSpec.offered_services] without a `"treasure_buyer"`.

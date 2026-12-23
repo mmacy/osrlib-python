@@ -5,6 +5,7 @@ refuses to sell a valuable the adventure still depends on, unless something hear
 """
 
 import json
+from typing import get_args
 
 import pytest
 from pydantic import ValidationError
@@ -29,6 +30,7 @@ from osrlib.crawl.commands import (
     DismissRetainer,
     EnterDungeon,
     ExchangeCoins,
+    GiveItems,
     GrantCoins,
     GrantItem,
     GrantValuable,
@@ -66,7 +68,14 @@ from osrlib.crawl.dungeon import (
     WanderingSpec,
 )
 from osrlib.crawl.events import FeatureUsedEvent, TreasureSoldEvent, player_copy
-from osrlib.crawl.gates import AnyOfCondition, FlagEqualsCondition, GateSpec, HasItemCondition, PartyCoinCondition
+from osrlib.crawl.gates import (
+    AnyOfCondition,
+    ConditionSpec,
+    FlagEqualsCondition,
+    GateSpec,
+    HasItemCondition,
+    PartyCoinCondition,
+)
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.narrative import NarrativeBlock
 from osrlib.crawl.party import Party
@@ -648,6 +657,7 @@ class TestAValuableStillNeeded:
         for fields in (
             {"objectives": (find, report)},
             {"activation": TriggerClause(pattern=ItemAcquiredPattern(item_id="idol")), "objectives": (report,)},
+            {"objectives": (report.model_copy(update={"hidden": True, "reveal_when": find.when}),)},
         ):
             session = start(build(quests=(QuestSpec(id="q", name="Q", **fields),)))
             pieces = fetch(session)
@@ -659,7 +669,7 @@ class TestAValuableStillNeeded:
 ASKED_FOR = FlagEqualsCondition(key="buyer.asked", value=True)
 UNRELATED = FlagEqualsCondition(key="buyer.left", value=True)
 CARRIED = HasItemCondition(item_id="idol")
-RICH = PartyCoinCondition(value_cp=1_000_000)
+LETTER_HELD = HasItemCondition(item_id="letter")
 
 
 def negated(condition):
@@ -676,7 +686,7 @@ def naming_the_sale(site: str, *conditions, waits: bool = False) -> Adventure:
     go = TriggerClause(pattern=FlagSetPattern(key="go")) if waits else None
     if site == "trigger":
         trigger = TriggerSpec(id="t", when=sale.pattern, conditions=conditions, consequences=(HEARD,))
-        return build(quests=(RETURN_THE_IDOL,), triggers=(trigger,))
+        return build(quests=(RETURN_THE_IDOL,), triggers=(trigger,), items=(LETTER,))
     objective = ObjectiveSpec(id="o", when=sale if site == "objective" else later)
     if site == "reveal":
         objective = ObjectiveSpec(id="o", when=later, hidden=True, reveal_when=sale)
@@ -749,41 +759,115 @@ class TestASaleThatIsHeard:
         assert codes(sell_idol(session, pieces)) == ["town.sell.still_needed"]
 
     @pytest.mark.parametrize(
-        "condition",
+        ("condition", "accepted"),
         [
-            negated(CARRIED),
-            negated(RICH),
-            AnyOfCondition(conditions=(ASKED_FOR, negated(CARRIED))),
-            AnyOfCondition(conditions=(ASKED_FOR, CARRIED), negate=True),
+            (CARRIED, False),
+            (negated(CARRIED), True),
+            (HasItemCondition(item_id="pearl"), True),
+            (negated(HasItemCondition(item_id="pearl")), False),
+            (LETTER_HELD, False),
+            (negated(LETTER_HELD), True),
+            (PartyCoinCondition(value_cp=50_000), True),
+            (PartyCoinCondition(value_cp=50_001), False),
+            (negated(PartyCoinCondition(value_cp=50_000)), False),
+            (negated(PartyCoinCondition(value_cp=50_001)), True),
+            (negated(ASKED_FOR), True),
+            (AnyOfCondition(conditions=(ASKED_FOR, UNRELATED)), False),
+            (AnyOfCondition(conditions=(ASKED_FOR, CARRIED)), False),
+            (AnyOfCondition(conditions=(ASKED_FOR, negated(CARRIED))), True),
+            (AnyOfCondition(conditions=(ASKED_FOR, PartyCoinCondition(value_cp=50_000))), True),
+            (AnyOfCondition(conditions=(ASKED_FOR, CARRIED), negate=True), True),
+            (AnyOfCondition(conditions=(ASKED_FOR, negated(CARRIED)), negate=True), False),
+            (AnyOfCondition(conditions=(negated(ASKED_FOR), CARRIED), negate=True), False),
         ],
     )
-    def test_a_condition_the_sale_changes_is_taken_to_hold(self, condition):
+    def test_a_condition_is_judged_as_it_will_be_after_the_sale(self, condition, accepted):
+        """The party has no coin and no letter, and sells the idol for 500 gp. It keeps the pearl."""
         session = start(naming_the_sale("trigger", condition))
         pieces = fetch(session)
-        assert sell_idol(session, pieces).accepted
-        assert was_heard(session, "trigger")
-
-    def test_a_coin_condition_that_the_sale_itself_meets(self):
-        session = start(naming_the_sale("trigger", PartyCoinCondition(value_cp=50_000)))
-        pieces = fetch(session)
-        assert session.spendable_coin_cp < 50_000
-        assert sell_idol(session, pieces).accepted
-        assert was_heard(session, "trigger")
-
-    @pytest.mark.parametrize(
-        ("conditions", "accepted"),
-        [
-            ((negated(CARRIED), ASKED_FOR), False),
-            ((AnyOfCondition(conditions=(ASKED_FOR, UNRELATED)),), False),
-            ((AnyOfCondition(conditions=(negated(ASKED_FOR), CARRIED), negate=True),), False),
-            ((negated(ASKED_FOR),), True),
-        ],
-    )
-    def test_every_other_condition_is_read_as_it_stands(self, conditions, accepted):
-        session = start(naming_the_sale("trigger", *conditions))
-        pieces = fetch(session)
+        assert session.spendable_coin_cp == 0
         assert sell_idol(session, pieces).accepted is accepted
         assert was_heard(session, "trigger") is accepted
+
+    def test_one_false_condition_among_several_refuses(self):
+        session = start(naming_the_sale("trigger", negated(CARRIED), ASKED_FOR))
+        pieces = fetch(session)
+        assert codes(sell_idol(session, pieces)) == ["town.sell.still_needed"]
+
+    def test_a_buyer_who_wants_a_letter_buys_from_a_party_that_has_it(self):
+        """A sale can't give the party a letter it lacks, so nothing would hear a sale without one."""
+        session = start(naming_the_sale("trigger", LETTER_HELD))
+        pieces = fetch(session)
+        refused_untouched(session, SellTreasure(item_ids=(pieces["idol"],)), "town.sell.still_needed")
+        loaded = load_game(json.loads(json.dumps(save_game(session))))
+        loaded.register_listener(Interpreter(loaded))
+        assert loaded.execute(EnterDungeon(dungeon_id="d")).accepted
+        for _ in range(3):
+            loaded.execute(MoveParty(direction=Direction.EAST))
+        assert loaded.quests["return"].status == "completed"
+        member = session.party.members[0].id
+        assert session.execute(GrantItem(character_id=member, item_id="letter")).accepted
+        assert sell_idol(session, pieces).accepted
+        assert was_heard(session, "trigger")
+
+    @pytest.mark.parametrize("negate", [False, True])
+    def test_the_price_a_referee_s_companion_gets_is_not_the_party_s_to_spend(self, negate):
+        condition = PartyCoinCondition(value_cp=50_000, negate=negate)
+        guide = CharacterSpec(id="guide", name="Brenna", class_id="fighter", level=1, item_ids=())
+        adventure = naming_the_sale("trigger", condition).model_copy(update={"characters": (guide,)})
+        session = start(adventure)
+        pieces = fetch(session)
+        assert session.execute(JoinParty(character_ref="guide")).accepted
+        companion = session.party.members[-1].id
+        carrier = next(
+            member
+            for member in session.party.members
+            if any(piece.authored_id == "idol" for piece in member.inventory.valuables)
+        )
+        gift = GiveItems(character_id=carrier.id, recipient_id=companion, item_ids=(pieces["idol"],))
+        assert session.execute(gift).accepted
+        result = session.execute(SellTreasure(item_ids=(pieces["idol"],)))
+        assert result.accepted is negate
+        assert session.spendable_coin_cp == 0
+        assert was_heard(session, "trigger") is negate
+
+    @pytest.mark.parametrize(
+        ("condition", "alone", "together"),
+        [
+            (HasItemCondition(item_id="pearl"), True, False),
+            (negated(HasItemCondition(item_id="pearl")), False, True),
+            (PartyCoinCondition(value_cp=55_000), False, True),
+            (negated(PartyCoinCondition(value_cp=55_000)), True, False),
+        ],
+    )
+    def test_a_batch_is_judged_on_all_its_pieces(self, condition, alone, together):
+        """The view answers for the idol alone, and the command for the idol with the pearl."""
+        session = start(naming_the_sale("trigger", condition))
+        pieces = fetch(session)
+        rejections = build_player_view(session).town_sell_rejections
+        assert (rejections[pieces["idol"]] == ()) is alone
+        both = SellTreasure(item_ids=(pieces["pearl"], pieces["idol"]))
+        if together:
+            assert session.execute(both).accepted
+        else:
+            rejection = refused_untouched(session, both, "town.sell.still_needed")
+            assert rejection.params["item"] in pieces.values()
+        assert was_heard(session, "trigger") is together
+
+    def test_every_condition_type_states_what_a_sale_does_to_it(self):
+        """A new type is read as it stands. If a sale changes what it reads, give it a branch in `_holds_after_sale`."""
+        after_a_sale = {
+            "has_item": "false for a piece being sold, and as it stands for anything else",
+            "party_coin": "counts the price that goes to a purse the party can spend from",
+            "any_of": "reads each alternative as it will be after the sale",
+            "flag_equals": "as it stands",
+            "flag_at_least": "as it stands",
+            "effect_active": "as it stands",
+            "time_of_day": "as it stands, because a sale takes no time",
+            "member": "as it stands, because a sale gives no experience",
+        }
+        union, *_ = get_args(ConditionSpec)
+        assert {cls.model_fields["condition_type"].default for cls in get_args(union)} == set(after_a_sale)
 
     def test_a_completed_objective_no_longer_hears(self):
         session = start(naming_the_sale("objective"))

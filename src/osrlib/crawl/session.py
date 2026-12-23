@@ -167,7 +167,7 @@ from osrlib.crawl._feature_handles import _parse_cell_location
 from osrlib.crawl._light import _CELL_FEET
 from osrlib.crawl._player_effect_ids import _forget_ended_effects, _stamp_player_effect_ids
 from osrlib.crawl._stated_hit_points import _referee_companion_ids, _show_stated_hit_points
-from osrlib.crawl._town import _service_refusal
+from osrlib.crawl._town import _holds_after_sale, _Sale, _service_refusal
 from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.adventure import (
     _INSTANCE_ID_SHAPE,
@@ -284,7 +284,6 @@ from osrlib.crawl.gates import (
     GateSpec,
     HasItemCondition,
     _carried_valuable,
-    _holds_whatever_is_sold,
     _leaf_conditions,
     condition_holds,
 )
@@ -4195,12 +4194,12 @@ def _quest_item_ids(session: GameSession) -> set[str]:
     names it in a door or transition gate, in the gate, the price, or the `shown_when` of a feature's use, in a dungeon
     or in town, in a feature's `shown_when`, in a trigger that can still fire, or in a clause that starts or advances a
     quest that hasn't completed or failed, and when it is the key of a door's lock. A trigger that has fired and isn't
-    repeatable can't matter again, and neither can a completed or failed quest, the activation of an active one, or a
-    completed objective. A gate, a use, and a key always count, because the party
-    can come back to them. An item that only a quest's failure clause names doesn't count, because the party never needs
-    it to finish the quest. Neither does an item in a price that's in the built-in equipment catalog, such as a torch,
-    because the party can buy another in town, and a member who carries one could otherwise not leave with it. In a
-    town with no outfitter, it counts.
+    repeatable can't matter again, and neither can a completed or failed quest, the activation of an active one, a
+    completed objective, or the reveal of an objective that's already revealed. A gate, a use, and a key always count,
+    because the party can come back to them. An item that only a quest's failure clause names doesn't count, because the
+    party never needs it to finish the quest. Neither does an item in a price that's in the built-in equipment catalog,
+    such as a torch, because the party can buy another in town, and a member who carries one could otherwise not leave
+    with it. In a town with no outfitter, it counts.
     """
     adventure = session.adventure
     has_shop = TownServiceKind.OUTFITTER in adventure.town.service_kinds
@@ -4237,7 +4236,8 @@ def _quest_item_ids(session: GameSession) -> set[str]:
         # A save can lack a quest's state. The interpreter skips such a quest, so nothing can complete it.
         if state is None or state.status in ("completed", "failed"):
             continue
-        # What starts a quest can't matter once it's active, and neither can the clauses of an objective that's done.
+        # What starts a quest can't matter once it's active, and neither can the clauses of an objective that's done
+        # or what reveals one that's already revealed.
         if state.status == "inactive" and quest.activation is not None:
             clauses.append((quest.activation.pattern, quest.activation.conditions))
         for objective in quest.objectives:
@@ -4245,7 +4245,7 @@ def _quest_item_ids(session: GameSession) -> set[str]:
             if progress is not None and progress.complete:
                 continue
             clauses.append((objective.when.pattern, objective.when.conditions))
-            if objective.reveal_when is not None:
+            if objective.reveal_when is not None and not (progress is not None and progress.revealed):
                 clauses.append((objective.reveal_when.pattern, objective.reveal_when.conditions))
     item_ids: set[str] = set(keys)
     for pattern, clause_conditions in clauses:
@@ -4261,13 +4261,13 @@ def _quest_item_ids(session: GameSession) -> set[str]:
     return item_ids
 
 
-def _heard_sale_ids(session: GameSession) -> set[str]:
-    """Return the authored id of each valuable whose sale now a trigger or a quest clause would hear.
+def _heard_sale_ids(session: GameSession, sales: Sequence[_Sale]) -> set[str]:
+    """Return the authored id of each valuable whose sale, among `sales`, a trigger or a quest clause would hear.
 
     A trigger can act while it's repeatable or hasn't fired. An inactive quest reads only its activation clause. An
     active one reads its failure clause, each objective that isn't complete, and the reveal of each hidden one. The
-    conditions beside the pattern have to hold too, as `_holds_whatever_is_sold` reads them. A trigger's
-    `chance_in_six` isn't read, because the roll comes after the sale.
+    conditions beside the pattern have to hold once all of `sales` is done, as `_holds_after_sale` reads them. A
+    trigger's `chance_in_six` isn't read, because the roll comes after the sale.
     """
     adventure = session.adventure
     clauses: list[tuple[TriggerPattern, tuple[ConditionSpec, ...]]] = [
@@ -4292,11 +4292,13 @@ def _heard_sale_ids(session: GameSession) -> set[str]:
             clauses.append((objective.when.pattern, objective.when.conditions))
             if objective.hidden and not progress.revealed and objective.reveal_when is not None:
                 clauses.append((objective.reveal_when.pattern, objective.reveal_when.conditions))
+    sold = {valuable.authored_id for _, valuable in sales if valuable.authored_id}
     return {
         pattern.item_id
         for pattern, conditions in clauses
         if isinstance(pattern, TreasureSoldPattern)
-        and all(_holds_whatever_is_sold(condition, session._condition_holds) for condition in conditions)
+        and pattern.item_id in sold
+        and all(_holds_after_sale(session, condition, sales) for condition in conditions)
     }
 
 
