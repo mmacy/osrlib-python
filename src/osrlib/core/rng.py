@@ -125,7 +125,8 @@ class StreamName(_StrEnum):
     """
 
     CHARACTER_CREATION = "character_creation"
-    """Creation draws: ability scores, the first-level hit die, and starting gold. Its constant is
+    """Creation draws: ability scores, the first-level hit die, and starting gold, and usually everything
+    [`generate_party`][osrlib.crawl.party_generation.generate_party] rolls. Its constant is
     [`CHARACTER_CREATION_STREAM`][osrlib.core.character.CHARACTER_CREATION_STREAM]."""
 
     ADVANCEMENT = "advancement"

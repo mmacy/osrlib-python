@@ -27,6 +27,28 @@ cleric = create_character(name="Osric", class_id="cleric", alignment=Alignment.L
 party = Party(members=[fighter.character, cleric.character])
 ```
 
+### Start with a ready-made party
+
+To play at once with a full party, call [`generate_party`][osrlib.crawl.party_generation.generate_party] instead. It rolls six characters of mixed classes, buys each one's gear with their starting gold, and memorizes their spells, so a magic-user can cast on the first day. Pass an adventure's [`party`][osrlib.crawl.adventure.Adventure.party] as `party_spec` to get the number and level of characters the adventure is written for:
+
+```python
+from osrlib.core.character import CHARACTER_CREATION_STREAM
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import PartySpec
+from osrlib.crawl.party import Party
+from osrlib.crawl.party_generation import generate_party
+
+rules = Ruleset()
+creation = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+rolled = generate_party(ruleset=rules, stream=creation, party_spec=PartySpec(min_level=1, max_level=3))
+party = Party(members=list(rolled.characters))
+print([member.class_id for member in party.members])
+# ['fighter', 'cleric', 'magic_user', 'thief', 'dwarf', 'elf']
+```
+
+When some players bring a character, pass those characters as `members`, and the function rolls only the rest, of the classes the party lacks. Pass `count` and `level` to choose them yourself, and `names` to name the characters.
+
 ## Build the adventure
 
 Combine a [`TownSpec`][osrlib.crawl.adventure.TownSpec] and one or more [`DungeonSpec`][osrlib.crawl.dungeon.DungeonSpec] instances into an [`Adventure`][osrlib.crawl.adventure.Adventure]. In [`LevelSpec`][osrlib.crawl.dungeon.LevelSpec], cell boundaries default to solid walls unless listed in `edges`: setting `"1,0:west"` to `Edge(kind=EdgeKind.OPEN)` opens the west boundary of cell `(1, 0)`, connecting `entrance=(0, 0)` to `(1, 0)` (see [Building an adventure](building-an-adventure.md)):

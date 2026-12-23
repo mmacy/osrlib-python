@@ -25,8 +25,13 @@ A client finds each kind of text in a different place:
 | --- | --- | --- | --- |
 | The title | [`Adventure.name`][osrlib.crawl.adventure.Adventure.name] | Players | `PlayerView.adventure_name` |
 | The cover blurb, or an introduction for the players | [`Adventure.description`][osrlib.crawl.adventure.Adventure.description] | Players | `PlayerView.adventure_description` |
-| The hooks, and rumours that give the party a reason to go | [`Adventure.hooks`][osrlib.crawl.adventure.Adventure.hooks], one string each | Your front end decides | The adventure document |
+| The hooks, and rumours that give the party a reason to go | [`Adventure.hooks`][osrlib.crawl.adventure.Adventure.hooks], one string each | Players, before play as well | The adventure document |
 | The party the module is written for, such as "4 to 6 characters of levels 1 to 3" | [`Adventure.party`][osrlib.crawl.adventure.Adventure.party], a [`PartySpec`][osrlib.crawl.adventure.PartySpec] | Whoever picks the party | The adventure document |
+| The line that credits the author or publisher | [`Adventure.author`][osrlib.crawl.adventure.Adventure.author] | Anyone | The adventure document |
+| What the module is adapted from | [`Adventure.based_on`][osrlib.crawl.adventure.Adventure.based_on] | Anyone | The adventure document |
+| The license page or copyright notice | [`Adventure.license_notice`][osrlib.crawl.adventure.Adventure.license_notice] | Anyone | The adventure document |
+| The edition or printing | [`Adventure.document_version`][osrlib.crawl.adventure.Adventure.document_version] | Anyone | The adventure document |
+| The cover picture | [`Adventure.cover`][osrlib.crawl.adventure.Adventure.cover], the relative name of a file beside the document | Anyone | The adventure document has the name, and your client finds the file |
 | The referee's headed sections: background, synopsis, notes on running the adventure (scaling advice included), the approach to the site, the aftermath, and any other | [`Adventure.referee_sections`][osrlib.crawl.adventure.Adventure.referee_sections], one [`RefereeSection`][osrlib.crawl.adventure.RefereeSection] each, in the author's order | Referee | The adventure document, or `RefereeView.adventure` |
 | The roster of NPCs, factions, or rival groups, with what each one wants and knows | [`Adventure.roster`][osrlib.crawl.adventure.Adventure.roster], one [`RosterEntry`][osrlib.crawl.adventure.RosterEntry] each | Referee | The adventure document, or `RefereeView.adventure` |
 | The town as the party sees it | [`TownSpec.name`][osrlib.crawl.adventure.TownSpec.name] and [`TownSpec.description`][osrlib.crawl.adventure.TownSpec.description] | Players | `PlayerView.town_name` and `PlayerView.town_description` |
@@ -66,10 +71,10 @@ A check frequency in hours converts to turns: a turn is 10 minutes, so "every ho
 
 Some parts of a module have no field of their own. Handle each one this way:
 
-- **A rumour table**: list each rumour in `Adventure.hooks`. Your front end decides who reads `hooks`, so write which rumours are false in a `RefereeSection`, such as one of kind `"running"` or `"other"`.
+- **A rumour table**: list each rumour in `Adventure.hooks`. The players may read `hooks`, so write which rumours are false in a `RefereeSection`, such as one of kind `"running"` or `"other"`.
 - **What an NPC knows**: write it in the roster entry's `referee_notes`.
-- **A handout the players read**: give it to them as the `journal` beat of a trigger that fires when they find it. The document contains no images.
-- **Pregenerated characters**: the adventure document has no field for characters. A session takes its party separately, in [`GameSession.new`][osrlib.crawl.session.GameSession.new].
+- **A handout the players read**: give it to them as the `journal` beat of a trigger that fires when they find it. The document contains no images, and `cover` is the name of a file.
+- **Pregenerated characters**: the adventure document has no field for characters. A session takes its party separately, in [`GameSession.new`][osrlib.crawl.session.GameSession.new], and [`generate_party`][osrlib.crawl.party_generation.generate_party] rolls one that suits `Adventure.party`.
 - **New magic items**: an adventure can't bundle magic items. [`Adventure.items`][osrlib.crawl.adventure.Adventure.items] takes weapons, armour, gear, and ammunition. A cache's `magic_item_ids` takes built-in magic items, and its [`magic_items`][osrlib.crawl.dungeon.FeatureSpec.magic_items] takes a built-in item with details you state, such as a scroll's spells.
 - **Wandering monsters by distance travelled or by room entered**: the session checks by time alone. For a check each time the party enters a room, write a repeatable trigger with an [`AreaEnteredPattern`][osrlib.crawl.triggers.AreaEnteredPattern], a [`chance_in_six`][osrlib.crawl.triggers.TriggerSpec.chance_in_six], and a [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] consequence.
 
@@ -77,7 +82,7 @@ A trigger runs only while an [`Interpreter`][osrlib.crawl.interpreter.Interprete
 
 ### What the model refuses
 
-A converter should check two models before it builds them, because each raises `ValueError` for text it can't take:
+A converter should check two models before it builds them, because each raises `ValueError` for text it can't take. The `Adventure` also refuses a line break in `author`, `based_on`, or `document_version`, and a `cover` that isn't a plain relative path:
 
 - A [`RefereeSection`][osrlib.crawl.adventure.RefereeSection]'s `kind` is one of `"background"`, `"synopsis"`, `"running"`, `"approach"`, `"aftermath"`, or `"other"`, the default. Its `text` can't be empty, but its `title` can.
 - A [`RosterEntry`][osrlib.crawl.adventure.RosterEntry] needs an `id` and a `name` that aren't empty, and its `kind` is `"npc"`, the default, or `"faction"`. The `id` has to be unique in the roster, and an `Adventure` with two entries that share an id is refused.

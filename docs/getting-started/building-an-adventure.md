@@ -222,6 +222,56 @@ assert session.mode is SessionMode.ENCOUNTER
 assert len(session.monsters) == 2
 ```
 
+## Credit the author and list the adventure
+
+An [`Adventure`][osrlib.crawl.adventure.Adventure] has fields for what a person reads before they choose to play it. Each one is optional, and a session ignores them all:
+
+| Field | What to write |
+| --- | --- |
+| [`author`][osrlib.crawl.adventure.Adventure.author] | One line of credit for whoever wrote or produced the adventure. |
+| [`based_on`][osrlib.crawl.adventure.Adventure.based_on] | One line that says what the adventure is based on. |
+| [`license_notice`][osrlib.crawl.adventure.Adventure.license_notice] | The license text or notice that has to travel with the document, such as the Section 15 notice of the Open Game License. It can have many lines. |
+| [`document_version`][osrlib.crawl.adventure.Adventure.document_version] | Your version of the document, such as `"1.2"`, so a person can tell two editions apart. |
+| [`cover`][osrlib.crawl.adventure.Adventure.cover] | The relative file name of a cover picture beside the document, such as `"cover.png"`. The document never contains the picture. |
+| [`party`][osrlib.crawl.adventure.Adventure.party] | The number and levels of the characters the adventure is written for. |
+
+The document is refused when it's loaded if a line of credit or the version contains a line break, or if `cover` is an absolute path, a URL, or a path with a `..` segment, a backslash, or a drive letter.
+
+A client can show these texts to the players before play as well as during it:
+
+- The adventure's `name`, `description`, and `hooks`. The `description` is the text to show in a list of adventures.
+- The town's `name` and `description`.
+
+So never put a secret in one of them, such as how the adventure ends. The `referee_sections`, the `roster`, and every `referee_notes` are for the referee alone.
+
+Call [`measure_adventure`][osrlib.crawl.adventure.measure_adventure] to find out how long an adventure is. Its `size` is `"small"`, `"medium"`, or `"large"`, and a player may see it. Its counts of levels, areas, and keyed encounters are for you and the referee, because the players find out how deep a dungeon goes by playing:
+
+```python
+from osrlib.crawl.adventure import Adventure, PartySpec, TownSpec, measure_adventure
+from osrlib.crawl.dungeon import AreaSpec, DungeonSpec, LevelSpec
+
+tomb = AreaSpec(id="tomb", name="The tomb", cells=((0, 0),))
+level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), areas=(tomb,))
+adventure = Adventure(
+    name="The Barrow",
+    description="Lights have been seen on the old hill above Startingdale.",
+    hooks=("The reeve pays 20 gp to anyone who finds out who lights them.",),
+    author="Written by Orla Finch",
+    based_on="Based on the author's own campaign",
+    document_version="1.2",
+    cover="cover.png",
+    party=PartySpec(min_level=1, max_level=2),
+    town=TownSpec(name="Startingdale", description="A walled market town."),
+    dungeons=(DungeonSpec(id="barrow", name="The Barrow", levels=(level,)),),
+)
+
+length = measure_adventure(adventure)
+print(length.size)  # what a player may see
+# small
+print(length.level_count, length.area_count, length.keyed_encounter_count)  # what the author and the referee may see
+# 1 1 0
+```
+
 ## Where next
 
 - [Gates, triggers, and quests](../guides/gates-triggers-quests.md) - gating doors and transitions, scripting triggers, and defining quests.
