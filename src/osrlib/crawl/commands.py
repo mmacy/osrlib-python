@@ -264,10 +264,12 @@ from pydantic import (
     ConfigDict,
     Field,
     GetJsonSchemaHandler,
+    SerializerFunctionWrapHandler,
     StrictInt,
     TypeAdapter,
     ValidationError,
     field_validator,
+    model_serializer,
     model_validator,
 )
 from pydantic.json_schema import JsonSchemaValue
@@ -287,7 +289,7 @@ from osrlib.core.spells import MemorizedSpell
 from osrlib.core.tables import _SPAWN_LIMIT, ReactionResult
 from osrlib.core.tactical import Battlefield
 from osrlib.core.validation import Rejection
-from osrlib.crawl.dungeon import Direction, PartyLocation
+from osrlib.crawl.dungeon import _MAX_STATED_HIT_POINTS, Direction, PartyLocation
 from osrlib.errors import ContentValidationError
 
 __all__ = [
@@ -2414,7 +2416,8 @@ class Rest(Command):
         [`FatigueEvent`][osrlib.crawl.events.FatigueEvent] or an
         [`ExhaustionEvent`][osrlib.crawl.events.ExhaustionEvent], and a full day's natural
         healing adds a [`HealingAppliedEvent`][osrlib.core.events.HealingAppliedEvent]
-        for each member it heals.
+        for each member it heals, and for each hurt member whom a condition keeps from healing.
+        A member at full hit points gets no healing event.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
@@ -6504,7 +6507,11 @@ class GrantItem(Command):
     A consequence or a reward in an adventure document has a party selector instead,
     `"@party"` for every living member or `"@first"` for the first living member, because the
     session assigns member ids when it starts. The trigger and quest interpreter replaces the selector
-    with member ids before it issues the command."""
+    with member ids before it issues the command.
+
+    A consequence or a reward can also name one of the adventure's characters by
+    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], for a companion, as
+    [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] describes."""
     item_id: str
     """Which item to create, by id. The session looks first in its
     [`effective_equipment`][osrlib.crawl.session.GameSession.effective_equipment] catalog. That
@@ -6580,7 +6587,11 @@ class GrantCoins(Command):
     A consequence or a reward in an adventure document has a party selector instead,
     `"@party"` for every living member or `"@first"` for the first living member, because the
     session assigns member ids when it starts. The trigger and quest interpreter replaces the selector
-    with member ids before it issues the command."""
+    with member ids before it issues the command.
+
+    A consequence or a reward can also name one of the adventure's characters by
+    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], for a companion, as
+    [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] describes."""
     coins: Coins | None = None
     """The coins to add to the member's purse, by denomination, or `None` when `coins_dice` rolls them. The session
     doesn't check weight, so a large grant can overload the member. An overloaded member slows the whole
@@ -6630,11 +6641,14 @@ class GrantValuable(Command):
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
+        - `session.command.valuable_id` - `id` can't name a valuable. The `reason` param is `item_id` when an item in
+          the equipment or magic-item catalog has it, and `instance_id` when it's shaped like an instance id the
+          session gives out, such as `"valuable-0002"`.
 
     Events:
         [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent] with `origin` `"grant"`, the piece's instance id
-        in `item_ids`, its kind in `item_names`, and, when it has a name of its own, that name and its phrase in
-        `valuable_names` and `valuable_phrases`.
+        in `item_ids`, its kind in `item_names`, its `id` in `valuable_authored_ids` when the command has one, and,
+        when the piece has a name of its own, that name and its phrase in `valuable_names` and `valuable_phrases`.
 
     Examples:
         ```python
@@ -6652,7 +6666,11 @@ class GrantValuable(Command):
     character_id: str
     """The member who receives the piece, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. A consequence or a
     reward in an adventure document has a party selector instead, `"@party"` for every living member, each of whom
-    gets a piece of their own, or `"@first"` for the first living member."""
+    gets a piece of their own, or `"@first"` for the first living member.
+
+    A consequence or a reward can also name one of the adventure's characters by
+    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], for a companion, as
+    [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] describes."""
     kind: Literal["gem", "jewellery"]
     """Whether the piece is a gem or jewellery. It picks the table a rolled value comes from and the weight a piece
     with no `weight_coins` has, and the players see it as the piece's name in `item_names`."""
@@ -6672,6 +6690,29 @@ class GrantValuable(Command):
     weight_coins: StrictInt | None = Field(default=None, ge=0, le=10_000)
     """What the piece weighs in coins, a whole number from 0 to 10,000, or `None`, the default, for the weight the
     treasure encumbrance rows give its kind: 1 coin for a gem and 10 for a piece of jewellery, as for a rolled piece."""
+    id: str = Field(default="", max_length=200)
+    """The id you give the piece, like `"signet_ring"`, at most 200 characters, so a trigger, a condition, or a removal
+    can name it, as [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] names a piece placed in a cache. Empty,
+    the default, for a piece nothing names. The member's piece has it in
+    [`authored_id`][osrlib.core.items.ValuableInstance.authored_id].
+
+    In a consequence or a reward, [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] holds it to the
+    rules of `ValuableSpec.id`, so two grants need two ids, even when only one of them can ever run: no cache valuable
+    and no other `GrantValuable` in the adventure has it, no item in the
+    equipment or magic-item catalog has it, and it isn't shaped like an instance id. One command can still make several
+    pieces with one id: `"@party"` gives each member one, and a repeatable trigger grants another each time. Then a
+    condition holds while any member carries one of them, and a removal takes one.
+
+    The serialized command has the key only when it's set."""
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_id(self, handler: SerializerFunctionWrapHandler):
+        # A grant with no id serializes as it did before the field existed, so command logs, saves, adventure
+        # documents, and golden files don't change. No return annotation, so pydantic keeps the fields' schema.
+        dumped = handler(self)
+        if not self.id:
+            dumped.pop("id", None)
+        return dumped
 
 
 class RemoveItem(Command):
@@ -6686,10 +6727,11 @@ class RemoveItem(Command):
     Name the item in `item_id`, by one of three kinds of id. A mundane item, like a torch, has a
     catalog id, and a member can carry several units of it. Set `quantity` to the number of units
     to take. A magic item or a valuable has an instance id, which names one item, so `quantity`
-    stays 1. A gem or piece of jewellery that the adventure placed with an
-    [`id`][osrlib.crawl.dungeon.ValuableSpec.id] can also be named by that authored id, which is how a trigger or a
-    quest in the adventure document takes it, since the document can't know its instance id. A valuable is one object,
-    so `quantity` stays 1 for an authored id too.
+    stays 1. A gem or piece of jewellery that the adventure placed or granted with an
+    authored id, a [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] or a
+    [`GrantValuable.id`][osrlib.crawl.commands.GrantValuable.id], can also be named by that id, which is how a
+    trigger or a quest in the adventure document takes it, since the document can't know its instance id. A valuable is
+    one object, so `quantity` stays 1 for an authored id too.
 
     The session takes an equipped item off before it removes it. Any effect the item attached
     ends, as it would with [`UnequipItem`][osrlib.crawl.commands.UnequipItem]. A revealed
@@ -6719,19 +6761,30 @@ class RemoveItem(Command):
     session assigns member ids when it starts. `"@party"` takes the item from every living
     member, `"@first"` from the first living member, and `"@carrier"` from the first living
     member in marching order who carries it. The trigger and quest interpreter replaces the
-    selector with member ids before it issues the command."""
+    selector with member ids before it issues the command.
+
+    With `"@carrier"`, `item_id` can also be a magic item's catalog id. The interpreter then replaces
+    it, too, with the instance id of the item it takes, as
+    [`CARRIER_SELECTOR`][osrlib.crawl.triggers.CARRIER_SELECTOR] describes.
+
+    A consequence or a reward can also name one of the adventure's characters by
+    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], for a companion, as
+    [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] describes."""
     item_id: str
     """Which item to take. A mundane item's catalog id, like `"torch"`, takes units from the
     member's pack first and then from what the member has equipped. A magic item's or a
     valuable's instance id, like `"magic-item-0003"` or `"valuable-0002"`, takes that one
     item. The session refuses a magic item's catalog id with `items.remove.not_carried`,
     because two copies of a magic item can differ. Read instance ids from the member's
-    inventory in the referee view.
+    inventory in the referee view. In a trigger's consequences or a quest's rewards, write the
+    catalog id with `"@carrier"`, or with a companion's [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id],
+    which picks the instance.
 
-    A valuable's authored id, the [`id`][osrlib.crawl.dungeon.ValuableSpec.id] the adventure gave it, like
-    `"abbot_seal_ring"`, takes the piece the member carries with that
-    [`authored_id`][osrlib.core.items.ValuableInstance.authored_id]. Write it this way in a trigger's consequences or
-    a quest's rewards, with `"@carrier"` to take the piece from whoever has it."""
+    A valuable's authored id, the [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] or
+    [`GrantValuable.id`][osrlib.crawl.commands.GrantValuable.id] the adventure gave it, like `"abbot_seal_ring"`, takes
+    the piece the member carries with that [`authored_id`][osrlib.core.items.ValuableInstance.authored_id]. Write it
+    this way in a trigger's consequences or a quest's rewards, with `"@carrier"` to take the piece from whoever has
+    it."""
     quantity: int = Field(default=1, ge=1)
     """How many units of a mundane item to take. It has to be 1 for an instance id and for a valuable's authored id,
     because each names one object. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] refuses an
@@ -6791,7 +6844,11 @@ class RemoveCoins(Command):
     A consequence or a reward in an adventure document has a party selector instead,
     `"@party"` for every living member or `"@first"` for the first living member, because the
     session assigns member ids when it starts. The trigger and quest interpreter replaces the selector
-    with member ids before it issues the command."""
+    with member ids before it issues the command.
+
+    A consequence or a reward can also name one of the adventure's characters by
+    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], for a companion, as
+    [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] describes."""
     coins: Coins | None = None
     """The coins to take, by denomination, or `None` when `value_cp` sets the price. The purse must have at least
     this many coins of each denomination."""
@@ -6914,7 +6971,11 @@ class DamageMember(Command):
     """The member who takes the damage, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. A consequence or a
     reward in an adventure document has a party selector instead, `"@party"` for every living member or `"@first"`
     for the first living member, as a grant has. With `"@party"`, the interpreter issues one command for each living
-    member, in marching order, and each rolls its own `amount_dice`."""
+    member, in marching order, and each rolls its own `amount_dice`.
+
+    A consequence or a reward can also name one of the adventure's characters by
+    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], for a companion, as
+    [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] describes."""
     amount: int | None = Field(default=None, ge=1, le=1_000)
     """The damage, from 1 to 1,000 hit points, or `None` when `amount_dice` rolls it. A member whose hit points it
     takes to 0 dies. Set exactly one of `amount` and `amount_dice`."""
@@ -6985,7 +7046,11 @@ class HealMember(Command):
     """The member who heals, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. A consequence or a reward in an
     adventure document has a party selector instead, `"@party"` for every living member or `"@first"` for the first
     living member. With `"@party"`, the interpreter issues one command for each living member, in marching order, and
-    each rolls its own `amount_dice`."""
+    each rolls its own `amount_dice`.
+
+    A consequence or a reward can also name one of the adventure's characters by
+    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], for a companion, as
+    [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] describes."""
     amount: int | None = Field(default=None, ge=1, le=1_000)
     """The hit points to restore, from 1 to 1,000, or `None` when `amount_dice` rolls them. Healing past the member's
     maximum stops at the maximum. Set exactly one of `amount` and `amount_dice`."""
@@ -8353,7 +8418,11 @@ class AwardXP(Command):
     A consequence or a reward in an adventure document has a party selector instead,
     `"@party"` for every living member or `"@first"` for the first living member, because the
     session assigns member ids when it starts. The trigger and quest interpreter replaces the selector
-    with member ids before it issues the command."""
+    with member ids before it issues the command.
+
+    A consequence or a reward can also name one of the adventure's characters by
+    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], for a companion, as
+    [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] describes."""
     amount: int = Field(ge=0)
     """The award before the member's share and the class's prime-requisite adjustment. B/X grants at most one level
     per award. XP that would raise the character two levels stops one point short of the
@@ -8540,6 +8609,9 @@ class SpawnMonsters(Command):
     legal once the session has ended either, because it would start new play. Set exactly one of
     `count_dice` and `count_fixed`, or constructing the command fails validation.
 
+    The monsters roll their hit points. For a creature the adventure states hit points for, such as
+    a named villain who comes to a noise, set `hit_points` as well as `count_fixed`.
+
     When no encounter is open, the command opens one with the monsters. When an encounter
     or a battle is open, the monsters join it as one new group at `distance_feet`, or nearer
     when the encounter's space is smaller:
@@ -8642,6 +8714,13 @@ class SpawnMonsters(Command):
     """Whether `stance` holds for the whole encounter, as
     [`KeyedEncounter.stance_fixed`][osrlib.crawl.dungeon.KeyedEncounter.stance_fixed] sets it. It
     requires `stance`, and it applies when the command opens an encounter."""
+    hit_points: tuple[Annotated[int, Field(ge=1, le=_MAX_STATED_HIT_POINTS)], ...] | None = None
+    """Each monster's hit points, in spawn order, as
+    [`KeyedMonster.hit_points`][osrlib.crawl.dungeon.KeyedMonster.hit_points] gives a keyed line's. Each value is
+    from 1 to 999 and can be more than the Hit Dice could roll. Nothing is rolled for them. It requires
+    `count_fixed` and has one value for each monster, or constructing the command fails validation. It applies
+    both when the command opens an encounter and when the group joins an open one. `None`, the default, rolls
+    the hit points, or takes the template's fixed number. The serialized command has the key only when it's set."""
 
     @field_validator("count_dice")
     @classmethod
@@ -8654,7 +8733,24 @@ class SpawnMonsters(Command):
             raise ValueError("exactly one of count_dice or count_fixed is required")
         if self.stance_fixed and self.stance is None:
             raise ValueError("stance_fixed needs a stance to keep")
+        if self.hit_points is not None:
+            if self.count_fixed is None:
+                raise ValueError("hit_points needs count_fixed, because the number of monsters has to be known")
+            if len(self.hit_points) != self.count_fixed:
+                raise ValueError(
+                    f"hit_points has {len(self.hit_points)} values for count_fixed={self.count_fixed} monsters"
+                )
         return self
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_hit_points(self, handler: SerializerFunctionWrapHandler):
+        # A spawn with no stated hit points serializes as it did before the field existed, so command logs, saves,
+        # adventure documents, and golden files don't change. No return annotation, so pydantic keeps the schema
+        # the fields give.
+        dumped = handler(self)
+        if self.hit_points is None:
+            dumped.pop("hit_points", None)
+        return dumped
 
 
 class SpawnNpcParty(Command):

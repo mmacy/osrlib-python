@@ -22,7 +22,7 @@ means that nothing is there.
 import json
 
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from companion_fixtures import (
@@ -74,11 +74,13 @@ from osrlib.crawl.commands import (
     MakePlayerCharacter,
     MoveCombatant,
     MoveParty,
+    OfferRetainer,
     PurchaseHealing,
     RemoveItem,
     ReorderParty,
     ResolveBattleRound,
     RevokeControl,
+    SeekRetainers,
     SessionMode,
     SetBattlefield,
     SetMemberCondition,
@@ -1221,11 +1223,40 @@ def still_hidden(session: GameSession) -> bool:
     return any(record.member_id == FIRST_JOINED and record.controller_id is None for record in session.party.companions)
 
 
+def without_others_alignment(document: dict, session: GameSession) -> dict:
+    """The document less the alignment on each other member's own sheet, when that member is chaotic too.
+
+    The players read those sheets, and a retainer the fuzz hires can share the hidden one's alignment (issue 944).
+    Only the rows of `PlayerView.party` under other members' ids change, and only the two values that state the
+    alignment: everything else in them, and everything that names the companion, is still searched.
+    """
+    if "party" not in document:
+        return document
+    chaotic = {
+        member.id for member in session.party.members if member.id != FIRST_JOINED and member.alignment == "chaotic"
+    }
+    rows = [
+        {**row, "alignment": None, "languages": [name for name in row["languages"] if name != "alignment_chaotic"]}
+        if row["id"] in chaotic
+        else row
+        for row in document["party"]
+    ]
+    return {**document, "party": rows}
+
+
 @settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(
     seed=st.integers(min_value=0, max_value=2**32),
     commands=st.lists(command_strategy(), min_size=1, max_size=25),
     ruleset=st.sampled_from(SWEEP_RULESETS),
+)
+@example(
+    seed=25784,
+    commands=[
+        SeekRetainers(),
+        OfferRetainer(character_id=LEAD, applicant_id="applicant-0001", wage_cp_per_day=0, treasure_share_pct=100),
+    ],
+    ruleset=SWEEP_RULESETS[0],
 )
 def test_fuzzed_commands_never_show_the_players_the_hidden_sheet(seed, commands, ruleset):
     session = hidden_session(ruleset, seed=seed)
@@ -1250,7 +1281,7 @@ def test_fuzzed_commands_never_show_the_players_the_hidden_sheet(seed, commands,
                 document for document in players_get(session, result)[1:] if document["event_type"] != "items_given"
             ]
         for document in documents:
-            found = leaks(document, text=FUZZ_TEXT)
+            found = leaks(without_others_alignment(document, session), text=FUZZ_TEXT)
             assert not found, (found, document.get("event_type", "the player view"), command)
     # A save and a load keep the form and the record.
     restored = load_game(json.loads(json.dumps(save_game(session))))

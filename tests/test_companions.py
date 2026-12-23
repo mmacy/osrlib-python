@@ -229,8 +229,6 @@ class TestValidateAdventure:
             ((spec(class_id="normal_human"),), "character 'stranger' has level 1, and normal_human levels are 0-0"),
             ((spec(appears_as="bard"),), "character 'stranger' appears as unknown class 'bard'"),
             ((spec(item_ids=("sword", "vorpal_spoon")),), "character 'stranger' carries unknown item 'vorpal_spoon'"),
-            # A magic item isn't in the equipment catalog, so gear is mundane.
-            ((spec(item_ids=("sword_plus_1",)),), "character 'stranger' carries unknown item 'sword_plus_1'"),
         ],
         ids=[
             "duplicate",
@@ -241,7 +239,6 @@ class TestValidateAdventure:
             "normal human above level 0",
             "appears as",
             "item",
-            "magic item",
         ],
     )
     def test_a_character_the_session_could_not_play_is_refused(self, characters, line):

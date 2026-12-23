@@ -1046,7 +1046,12 @@ def _handle_rest(session, command: Rest) -> tuple[list[Rejection], list[Event]]:
         session.sleep_count += 1
     if command.kind == "day":
         for member in session.party.living_members():
-            events.extend(natural_healing(member, session.streams.get(EFFECTS_STREAM), ledger=session.ledger))
+            hurt = member.current_hp < member.max_hp
+            healing = natural_healing(member, session.streams.get(EFFECTS_STREAM), ledger=session.ledger)
+            # A member at full hit points has nothing to report. The roll still happens, so a rest draws the same
+            # numbers whatever the party's hit points are.
+            if hurt:
+                events.extend(healing)
     events.append(RestedEvent(code="exploration.rest.rested", kind=command.kind))
     return [], events
 

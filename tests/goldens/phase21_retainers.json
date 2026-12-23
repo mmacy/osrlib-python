@@ -4201,70 +4201,6 @@
       "visibility": "referee"
     },
     {
-      "amount": 0,
-      "code": "combat.healing.applied",
-      "event_type": "healing_applied",
-      "source": "natural",
-      "target_id": "character-0002",
-      "visibility": "player"
-    },
-    {
-      "code": "combat.state.hit_points",
-      "current_hp": 8,
-      "event_type": "hit_points_reported",
-      "max_hp": 8,
-      "target_id": "character-0002",
-      "visibility": "player"
-    },
-    {
-      "amount": 0,
-      "code": "combat.healing.applied",
-      "event_type": "healing_applied",
-      "source": "natural",
-      "target_id": "character-0003",
-      "visibility": "player"
-    },
-    {
-      "code": "combat.state.hit_points",
-      "current_hp": 4,
-      "event_type": "hit_points_reported",
-      "max_hp": 4,
-      "target_id": "character-0003",
-      "visibility": "player"
-    },
-    {
-      "amount": 0,
-      "code": "combat.healing.applied",
-      "event_type": "healing_applied",
-      "source": "natural",
-      "target_id": "character-0005",
-      "visibility": "player"
-    },
-    {
-      "code": "combat.state.hit_points",
-      "current_hp": 8,
-      "event_type": "hit_points_reported",
-      "max_hp": 8,
-      "target_id": "character-0005",
-      "visibility": "player"
-    },
-    {
-      "amount": 0,
-      "code": "combat.healing.applied",
-      "event_type": "healing_applied",
-      "source": "natural",
-      "target_id": "character-0006",
-      "visibility": "player"
-    },
-    {
-      "code": "combat.state.hit_points",
-      "current_hp": 17,
-      "event_type": "hit_points_reported",
-      "max_hp": 17,
-      "target_id": "character-0006",
-      "visibility": "referee"
-    },
-    {
       "code": "exploration.rest.rested",
       "event_type": "rested",
       "kind": "day",
@@ -6064,14 +6000,6 @@
     "character-0005 is paid a day's wage of 100 cp from character-0001's purse.",
     "Wandering check: skipped vs 0-in-6. Nothing comes.",
     "Wandering check: skipped vs 0-in-6. Nothing comes.",
-    "character-0002 regains 0 hit points (natural).",
-    "character-0002 is at 8/8 hit points.",
-    "character-0003 regains 0 hit points (natural).",
-    "character-0003 is at 4/4 hit points.",
-    "character-0005 regains 0 hit points (natural).",
-    "character-0005 is at 8/8 hit points.",
-    "character-0006 regains 0 hit points (natural).",
-    "character-0006 is at 17/17 hit points.",
     "The party rests (day).",
     "The party moves to (0, 0), facing west.",
     "Corwin parts from the party, and character-0002 takes their coins and treasure.",

@@ -354,6 +354,10 @@ class AttackRolledEvent(Event):
     any attack hits a monster with no armour class, like green slime. On an automatic hit, `roll`, `total`,
     `required`, and `defender_ac` are `None`.
 
+    A blow that lands and does nothing, because the target can't be harmed by what hit it, is still a hit here: the
+    [`DamageAbsorbedEvent`][osrlib.core.events.DamageAbsorbedEvent] with the code `combat.damage.absorbed` that
+    follows reports that it did nothing.
+
     A [`GameSession`][osrlib.crawl.session.GameSession] marks an attack by or on a companion the referee controls,
     whose sheet the players don't see, with `attacker_sheet_hidden` or `defender_sheet_hidden`. The players' copy
     from [`player_copy`][osrlib.crawl.events.player_copy] then leaves out the numbers that state that sheet, and
@@ -1412,7 +1416,21 @@ class SpellCastEvent(Event):
 
     manual: bool = False
     """True when osrlib didn't resolve the spell's effect, because the rules leave that mode to the referee. The
-    copy is used up, and you play out the outcome from the spell's text."""
+    copy is used up, and you play out the outcome from the spell's text. A session reports False for a
+    *remove curse* that lifts a curse from one of its targets, because the session resolves it. It's always False in
+    the players' copy of a cast with `target_sheet_hidden`."""
+
+    target_sheet_hidden: bool = False
+    """True for a *remove curse* cast at a companion the referee controls, whose sheet the players don't see.
+
+    A [`GameSession`][osrlib.crawl.session.GameSession] sets it whether or not there's a curse to lift. The players'
+    copy from [`player_copy`][osrlib.crawl.events.player_copy] has False in `manual`, so it doesn't say whether the
+    companion carried a cursed item. The serialized event has the key only when it's true."""
+
+    @model_serializer(mode="wrap")
+    def _omit_an_open_sheet(self, handler: SerializerFunctionWrapHandler):
+        # See `AttackRolledEvent._omit_open_sheets`.
+        return _without_false_flags(handler(self), ("target_sheet_hidden",), self)
 
 
 class SpellDisruptedEvent(Event):

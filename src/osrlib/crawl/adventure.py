@@ -649,7 +649,7 @@ class CharacterSpec(_Model):
         scores: The six ability scores, or `None` to roll them.
         hit_points: The hit points, or `None` for the ones the hit dice roll.
         alignment: The alignment, or `None` to roll it.
-        item_ids: The gear, or `None` for the class's standard kit.
+        item_ids: The gear, mundane and magic, or `None` for the class's standard kit.
         xp_share_pct: The percentage of each experience award the companion keeps.
         appears_as: The class the players see while the referee controls the companion, or `None` for the true one.
 
@@ -681,9 +681,10 @@ class CharacterSpec(_Model):
 
     id: str = Field(min_length=1)
     """The character's id, like `"marsh-guide"`. It can't be empty, and it has to be unique among the adventure's
-    characters. [`JoinParty`][osrlib.crawl.commands.JoinParty], [`LeaveParty`][osrlib.crawl.commands.LeaveParty],
-    and the member patterns name the character by it. The players never see it: they know the companion by the
-    `character-NNNN` id the session gives them when they join."""
+    characters. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] refuses one that starts with `@`,
+    which marks a party selector. [`JoinParty`][osrlib.crawl.commands.JoinParty],
+    [`LeaveParty`][osrlib.crawl.commands.LeaveParty], and the member patterns name the character by it. The players
+    never see it: they know the companion by the `character-NNNN` id the session gives them when they join."""
     name: str
     """The character's name, like `"Brenna"`, which the players read once the character has joined. It can't be
     blank."""
@@ -711,18 +712,29 @@ class CharacterSpec(_Model):
     """The character's alignment, or `None`, the default, to roll it on the SRD's NPC Adventurer Alignment table
     when the character joins."""
     item_ids: tuple[str, ...] | None = None
-    """The gear the character joins with, as ids of mundane equipment: the built-in equipment and the items the
-    adventure bundles. `None`, the default, gives them their class's standard kit, which is the weapons, armour,
-    rations, waterskin, and torches that `generate_npc_adventurer` gives an NPC adventurer. An empty tuple gives
-    them nothing.
+    """The gear the character joins with, as ids of mundane equipment (the built-in equipment and the items the
+    adventure bundles) and of magic items from [`load_magic_items`][osrlib.data.load_magic_items]. `None`, the
+    default, gives them their class's standard kit, which is the weapons, armour, rations, waterskin, and torches
+    that `generate_npc_adventurer` gives an NPC adventurer. An empty tuple gives them nothing.
 
-    Each id adds one lot of the item, so `"arrows"` adds a quiver of 20 and `"torch"` adds 6 torches, and an id
-    you list twice adds two lots. Then, in the order you list them, the character wears the first suit of armour and
-    the first shield their class allows, and takes in hand each weapon their class allows while their two hands
-    have room: a two-handed weapon takes both hands, any other weapon one, and a shield one. They carry the rest, so
-    a shield listed after a two-handed weapon goes in the pack, and so does a second suit of armour. A
-    magic item can't be listed here, and `validate_adventure` reports one, as it reports an id that names no
-    item. To give a companion a magic item, grant it after they join."""
+    Each id adds one lot of a mundane item, so `"arrows"` adds a quiver of 20 and `"torch"` adds 6 torches, and an
+    id you list twice adds two lots. A magic item's id adds one item. The session makes it when the character
+    joins, rolling what the item leaves to chance, such as a wand's charges, on
+    [`TREASURE_STREAM`][osrlib.core.treasure.TREASURE_STREAM], as for a
+    [`GrantItem`][osrlib.crawl.commands.GrantItem]. It arrives identified, so a cursed one has its curse revealed. A
+    character with no magic items draws nothing on that stream.
+
+    Then, in the order you list them, the character wears the first suit of armour and the first shield their class
+    allows, and takes in hand each weapon their class allows while their two hands have room: a two-handed weapon
+    takes both hands, any other weapon one, and a shield one. Magic armour, shields, weapons, and staves follow the
+    same rules as the mundane item underneath them. They carry the rest, so a shield listed after a two-handed
+    weapon goes in the pack, and so do a second suit of armour, a magic ring, and a wand.
+
+    Because a magic item arrives identified, the players see the true name of one that a companion the referee
+    controls wears or holds, such as `"Sword -1, Cursed"`. That companion's pack stays hidden.
+
+    A companion who leaves keeps their mundane gear only. Their magic items, the ones you listed here included, pass to
+    the party, so a [`LeaveParty`][osrlib.crawl.commands.LeaveParty] gives the party the sword you gave them."""
     xp_share_pct: StrictInt = Field(default=50, ge=0, le=100)
     """The percentage of each experience award the companion keeps, from 0 to 100, which becomes the
     [`xp_share_pct`][osrlib.crawl.party.CompanionRecord.xp_share_pct] of their record. The default is 50, a
@@ -1448,8 +1460,8 @@ def _dangling_condition_item(
 ) -> str | None:
     """Return the condition's item id when no item the party could carry has that id, else `None`.
 
-    The domain is the composed equipment catalog, the magic-item catalog, and `valuables`, the authored ids of the
-    adventure's placed valuables, which is exactly what `has_item` evaluates against, so a condition on an id in none
+    The domain is the composed equipment catalog, the magic-item catalog, and `valuables`, the adventure's
+    authored valuable ids, which is exactly what `has_item` evaluates against, so a condition on an id in none
     of them can never be satisfied and is a dangling reference. A caller whose id can't name a valuable, a door's key or
     a granted item, passes an empty set. It returns `None` for every other condition kind: flag keys and
     effect kinds are open domains and get no check, because a flag that is never written is
@@ -1563,12 +1575,34 @@ def _placed_valuables(adventure: Adventure) -> list[tuple[str, str, ValuableSpec
     return placed
 
 
-def _valuable_ids(adventure: Adventure) -> frozenset[str]:
-    """Return the authored ids of the adventure's placed valuables, the ids a pattern, a condition, or a removal names.
+def _authored_valuables(adventure: Adventure) -> list[tuple[str, str]]:
+    """Return each authored valuable id with the place that states it, as an error line names it, in order.
 
-    A valuable with no id has none to name, so the empty string is never in the set.
+    The places are the valuables in caches, then each `GrantValuable` in a trigger's consequences, then each in a
+    quest's rewards. A valuable or a grant with no id is left out.
     """
-    return frozenset(valuable.id for _, _, valuable in _placed_valuables(adventure) if valuable.id)
+    stated = [
+        (f"{owner}: feature {feature_id!r} valuable {valuable.id!r}", valuable.id)
+        for owner, feature_id, valuable in _placed_valuables(adventure)
+        if valuable.id
+    ]
+    sequences = [(f"trigger {trigger.id!r}: consequence", trigger.consequences) for trigger in adventure.triggers]
+    sequences.extend((f"quest {quest.id!r}: reward", quest.rewards) for quest in adventure.quests)
+    stated.extend(
+        (f"{owner} {position} valuable {command.id!r}", command.id)
+        for owner, commands in sequences
+        for position, command in enumerate(commands)
+        if isinstance(command, GrantValuable) and command.id
+    )
+    return stated
+
+
+def _valuable_ids(adventure: Adventure) -> frozenset[str]:
+    """Return the adventure's authored valuable ids, the ids a pattern, a condition, or a removal names.
+
+    They're the ids of the valuables it places and of the valuables it grants.
+    """
+    return frozenset(valuable_id for _, valuable_id in _authored_valuables(adventure))
 
 
 def _validate_valuable_ids(
@@ -1581,20 +1615,17 @@ def _validate_valuable_ids(
     `item_acquired` pattern, and a `remove_item` can each read it one way.
     """
     seen: set[str] = set()
-    for owner, feature_id, valuable in _placed_valuables(adventure):
-        if not valuable.id:
-            continue
-        site = f"{owner}: feature {feature_id!r} valuable {valuable.id!r}"
-        if valuable.id in seen:
+    for site, valuable_id in _authored_valuables(adventure):
+        if valuable_id in seen:
             errors.append(f"{site}: id is not unique among the adventure's valuables")
-        seen.add(valuable.id)
+        seen.add(valuable_id)
         for catalog, name in ((equipment, "the equipment catalog"), (magic, "the magic-item catalog")):
             try:
-                catalog.get(valuable.id)
+                catalog.get(valuable_id)
             except ValueError:
                 continue
             errors.append(f"{site}: id is also an item id in {name}")
-        if _INSTANCE_ID_SHAPE.fullmatch(valuable.id):
+        if _INSTANCE_ID_SHAPE.fullmatch(valuable_id):
             errors.append(f"{site}: id has the form of an instance id the session gives out")
 
 
@@ -1624,7 +1655,7 @@ def _resolve_level(adventure: Adventure, dungeon_id: str, level_number: int) -> 
 
 
 def _creature_id_resolves(template_id: str, monsters: MonsterCatalog) -> bool:
-    """Whether an encounter pattern's `template_id` names a creature a session can hold.
+    """Whether an encounter or defeat pattern's `template_id` names a creature a session can hold.
 
     That's a template of the effective monster catalog, or `npc:<class_id>` for an NPC adventurer of a class in
     [`load_classes`][osrlib.data.load_classes], the classes an NPC party is rolled from.
@@ -1702,9 +1733,7 @@ def _validate_clause(
         if _dangling_condition_item(acquired, equipment, magic, _valuable_ids(adventure)) is not None:
             errors.append(f"{owner}: pattern references unknown item {pattern.item_id!r}")
     elif isinstance(pattern, MonsterDefeatedPattern):
-        try:
-            monsters.get(pattern.template_id)
-        except ValueError:
+        if not _creature_id_resolves(pattern.template_id, monsters):
             errors.append(f"{owner}: pattern references unknown monster {pattern.template_id!r}")
     elif isinstance(
         pattern, EncounterStartedPattern | ParleyAnsweredPattern | StanceChangedPattern | EncounterEndedPattern
@@ -1743,10 +1772,11 @@ def _validate_consequence(
         selectors = (PARTY_SELECTOR, FIRST_LIVING_SELECTOR)
         if isinstance(consequence, RemoveItem):
             selectors = (*selectors, CARRIER_SELECTOR)
-        if consequence.character_id not in selectors:
+        if consequence.character_id not in selectors and not _character_defined(adventure, consequence.character_id):
             errors.append(
                 f"{site} names character {consequence.character_id!r}; an authored "
-                f"{consequence.command_type} addresses {' or '.join(repr(selector) for selector in selectors)}"
+                f"{consequence.command_type} addresses {' or '.join(repr(selector) for selector in selectors)}, "
+                "or one of the adventure's characters by id"
             )
     if isinstance(consequence, CheckLoyalty) and consequence.member_id != RETAINERS_SELECTOR:
         # A document can't know who a party will have hired, so an authored check is for every retainer.
@@ -1755,8 +1785,8 @@ def _validate_consequence(
             f"{consequence.command_type} addresses {RETAINERS_SELECTOR!r}"
         )
     if isinstance(consequence, GrantItem | RemoveItem):
-        # A removal can name a placed valuable by its authored id. A grant can't, because a grant makes an item from
-        # the catalogs.
+        # A removal can name a placed or granted valuable by its authored id. A grant can't, because a grant makes an
+        # item from the catalogs.
         valuables = _valuable_ids(adventure) if isinstance(consequence, RemoveItem) else frozenset()
         named = HasItemCondition(item_id=consequence.item_id)
         if _dangling_condition_item(named, equipment, magic, valuables) is not None:
@@ -1942,6 +1972,13 @@ def _validate_bundled_treasure(adventure: Adventure, errors: list[str]) -> None:
             errors.append(f"bundled monster {template.id!r} has unknown treasure type {letter!r}")
 
 
+def _validate_bundled_ids(adventure: Adventure, errors: list[str]) -> None:
+    """Refuse a bundled monster whose id starts with `npc:`, the prefix the session records an NPC adventurer under."""
+    for template in adventure.monsters:
+        if template.id.startswith("npc:"):
+            errors.append(f"bundled monster {template.id!r}: an id that starts with 'npc:' names an NPC adventurer")
+
+
 def _validate_disguises(monsters: MonsterCatalog, errors: list[str]) -> None:
     """Check that each template's `appears_as` names another template of the catalog that isn't disguised itself.
 
@@ -2047,12 +2084,24 @@ def _character_defined(adventure: Adventure, character_ref: str) -> bool:
     return any(character.id == character_ref for character in adventure.characters)
 
 
-def _validate_characters(adventure: Adventure, equipment: EquipmentCatalog, errors: list[str]) -> None:
+def _validate_character_ids(adventure: Adventure, errors: list[str]) -> None:
+    """Report each character id that starts with `@`, which a consequence would read as a party selector.
+
+    Only [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] checks this, so a saved game still loads.
+    """
+    for character in adventure.characters:
+        if character.id.startswith("@"):
+            errors.append(f"character {character.id!r} has an id that starts with '@', which marks a party selector")
+
+
+def _validate_characters(
+    adventure: Adventure, equipment: EquipmentCatalog, magic: MagicItemCatalog, errors: list[str]
+) -> None:
     """Report each of the adventure's characters whom the session couldn't build: a class, a level, or gear it lacks.
 
     A character's class has to be one that [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer]
-    builds, their level one the class reaches, each item of their gear a mundane item of `equipment`, the session's
-    effective catalog, and the class the players see a class the session has. A
+    builds, their level one the class reaches, each item of their gear an item of `equipment`, the session's
+    effective catalog, or of `magic`, and the class the players see a class the session has. A
     [`JoinParty`][osrlib.crawl.commands.JoinParty] builds the character, and the player view names the class the
     players see, so a character who fails here would make the command or the view raise.
     """
@@ -2074,9 +2123,7 @@ def _validate_characters(adventure: Adventure, equipment: EquipmentCatalog, erro
             except ValueError:
                 errors.append(f"{subject} appears as unknown class {character.appears_as!r}")
         for item_id in dict.fromkeys(character.item_ids or ()):
-            try:
-                equipment.get(item_id)
-            except ValueError:
+            if _dangling_condition_item(HasItemCondition(item_id=item_id), equipment, magic, frozenset()) is not None:
                 errors.append(f"{subject} carries unknown item {item_id!r}")
 
 
@@ -2106,7 +2153,7 @@ def _play_reference_problems(
     _validate_bundled_treasure(adventure, errors)
     _validate_disguises(monsters, errors)
     _validate_town_retainers(adventure.town, equipment, errors)
-    _validate_characters(adventure, equipment, errors)
+    _validate_characters(adventure, equipment, magic, errors)
     valuables = _valuable_ids(adventure)
     for dungeon in adventure.dungeons:
         for level in dungeon.levels:
@@ -2227,6 +2274,7 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     - Bundled spell ids are unique and aren't in the built-in spell catalog.
       For a bundled monster, item, or spell, the message says whether its id repeats within the
       bundle or is already a built-in id.
+    - No bundled monster's id starts with `npc:`, which is how patterns and defeat records name an NPC adventurer.
     - Each treasure type letter in a bundled monster's `treasure` is the letter of a treasure type
       in [`load_treasure_tables`][osrlib.data.load_treasure_tables]`()`.
     - Each dungeon id in the town's `travel_turns` is a dungeon of the adventure.
@@ -2235,8 +2283,9 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
       `equipment` or among the bundled items.
     - Each dungeon has at least one level whose `entrance` is set.
     - Each of the adventure's [`characters`][osrlib.crawl.adventure.Adventure.characters] has a unique id, a
-      `class_id` that is one of the seven built-in classes, a `level` the class reaches, gear whose every id is a
-      mundane item of the equipment catalog, and, when it has an `appears_as`, a class in
+      `class_id` that is one of the seven built-in classes, a `level` the class reaches, gear whose every id is an
+      item of the equipment catalog or the magic-item catalog, an id that doesn't start with `@`, which marks a party
+      selector, and, when it has an `appears_as`, a class in
       [`load_classes`][osrlib.data.load_classes]`()`.
 
     For each level, it checks the parts you lay out on the level's grid:
@@ -2273,13 +2322,13 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     - No passage leads to the cell it stands on, or to any passage's far cell.
     - No two passages share a cell and side.
     - What each condition of a gate on a door, a transition, or a feature's use names resolves: the item id of a
-      `has_item` condition to an item or a placed valuable's `id`, the class of a `member` condition to a built-in
+      `has_item` condition to an item or an authored valuable id, the class of a `member` condition to a built-in
       class that reaches its `min_level`, its `character_ref` to one of the adventure's `characters`, and the area of
       a `keyed_group` condition to an area with a keyed encounter. The
       alternatives of an `any_of` condition get the same checks.
     - Each door's `key_item_id` resolves to an item.
-    - Each item in the [`price`][osrlib.crawl.dungeon.FeatureUseSpec.price] of a use resolves to an item or a placed
-      valuable's `id`, and a price asks for a valuable once.
+    - Each item in the [`price`][osrlib.crawl.dungeon.FeatureUseSpec.price] of a use resolves to an item or an
+      authored valuable id, and a price asks for a valuable once.
 
     Every other condition in the document gets the checks a gate's conditions get: those of the description variants
     of the town, each area, each keyed encounter, and each feature, the `shown_when` of each feature and use, the
@@ -2302,9 +2351,10 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     - The monster ids in the level's `wandering.table`, when it has one, resolve.
     - The ids in each feature's `item_ids` and `magic_item_ids` resolve, and so does the `template_id` of each of
       its `magic_items`.
-    - Each placed valuable's [`id`][osrlib.crawl.dungeon.ValuableSpec.id], when it's set, is unique among the
-      adventure's valuables, isn't an id in the equipment catalog or the magic-item catalog, and doesn't have the form
-      of an instance id the session gives out, like `"valuable-0002"`.
+    - Each authored valuable id, the [`id`][osrlib.crawl.dungeon.ValuableSpec.id] of a placed valuable or the
+      [`id`][osrlib.crawl.commands.GrantValuable.id] of a `GrantValuable` in a trigger or a quest, when it's set,
+      is unique among the adventure's valuables, isn't an id in the equipment catalog or the magic-item catalog,
+      and doesn't have the form of an instance id the session gives out, like `"valuable-0002"`.
     - Each placed item that states `spell_ids` is a spell scroll, the number of spells is the number the scroll
       holds, every spell is in the spell catalog (the built-in spells and the adventure's bundled ones), and the
       spells are all on the magic-user list or all on the cleric list.
@@ -2314,14 +2364,14 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern] names also has to have a
     [`use`][osrlib.crawl.dungeon.FeatureSpec.use] or [`uses`][osrlib.crawl.dungeon.FeatureSpec.uses], because the
     party can't use any other, and a pattern's `use_id` has to be the id of one of them. The `template_id`
-    of an encounter pattern, such as a
-    [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern], can also be
+    of a [`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern] or of an encounter pattern, such
+    as a [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern], can also be
     `npc:<class_id>` for an NPC adventurer, and then the class has to be in
-    [`load_classes`][osrlib.data.load_classes]`()`. An item a pattern or a condition names can be a placed valuable's
-    `id`. For each of the trigger's consequences, it checks that:
+    [`load_classes`][osrlib.data.load_classes]`()`. An item a pattern or a condition names can be an authored
+    valuable id. For each of the trigger's consequences, it checks that:
 
     - A granted item is in the equipment catalog or the magic item catalog.
-    - A removed item is in one of those catalogs or is a placed valuable's `id`, and a removal of a valuable has a
+    - A removed item is in one of those catalogs or is an authored valuable id, and a removal of a valuable has a
       `quantity` of 1.
     - A grant that states `spell_ids` grants a spell scroll, and the spells fit it as a placed scroll's do.
     - A spawned monster resolves.
@@ -2335,8 +2385,9 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     reveal) and over each reward.
 
     A consequence or reward that gives a character something, or takes something away, has to
-    address the party with a selector, not a character id. A selector is a placeholder that the
-    interpreter replaces with real character ids during play.
+    address the party with a selector, or name one of the adventure's `characters` by
+    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], not a character id. A selector is a placeholder
+    that the interpreter replaces with real character ids during play.
     [`GameSession.new`][osrlib.crawl.session.GameSession.new] gives out character ids, so a
     character id written in an adventure can't refer to a character. Every such command accepts
     [`"@party"`][osrlib.crawl.triggers.PARTY_SELECTOR] and
@@ -2409,6 +2460,8 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     errors.extend(spell_conflicts.lines("spell"))
     _validate_canonical_references(adventure, errors)
     _validate_bundled_treasure(adventure, errors)
+    _validate_character_ids(adventure, errors)
+    _validate_bundled_ids(adventure, errors)
     _validate_disguises(effective, errors)
     _validate_valuable_ids(adventure, effective_items, magic, errors)
     seen_characters: set[str] = set()
@@ -2416,7 +2469,7 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
         if character.id in seen_characters:
             errors.append(f"character {character.id!r}: id is not unique")
         seen_characters.add(character.id)
-    _validate_characters(adventure, effective_items, errors)
+    _validate_characters(adventure, effective_items, magic, errors)
     valuables = _valuable_ids(adventure)
     for dungeon_id in adventure.town.travel_turns:
         if not any(dungeon.id == dungeon_id for dungeon in adventure.dungeons):

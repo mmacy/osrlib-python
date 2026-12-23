@@ -784,7 +784,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "combat.save.failed": lambda event: _save(event, "fails"),
     "combat.save.auto": lambda event: f"{event.target_id} automatically saves versus {event.category}.",
     "combat.morale.held": lambda event: _morale(event, "they fight on"),
-    "combat.morale.broke": lambda event: _morale(event, "they flee or surrender"),
+    "combat.morale.broke": lambda event: _morale(event, "they flee"),
     "combat.morale.exempt": lambda event: (
         f"Morale check for {event.subject} (ML {event.score}): no roll, because "
         + ("they never check morale." if _morale_held(event) else "they never fight.")

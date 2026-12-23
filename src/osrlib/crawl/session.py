@@ -169,7 +169,10 @@ from osrlib.crawl._player_effect_ids import _forget_ended_effects, _stamp_player
 from osrlib.crawl._stated_hit_points import _referee_companion_ids, _show_stated_hit_points
 from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.adventure import (
+    _INSTANCE_ID_SHAPE,
     Adventure,
+    _character_defined,
+    _dangling_condition_item,
     _effective_equipment,
     _effective_monsters,
     _effective_spells,
@@ -1487,10 +1490,12 @@ class GameSession:
 
     @property
     def valuable_ids(self) -> frozenset[str]:
-        """Return the authored ids of the gems and jewellery the adventure places in its caches.
+        """Return the authored ids of the gems and jewellery the adventure places in its caches or grants.
 
         Each is the [`id`][osrlib.crawl.dungeon.ValuableSpec.id] of a
-        [`ValuableSpec`][osrlib.crawl.dungeon.ValuableSpec], and the set leaves out pieces with none. In this session
+        [`ValuableSpec`][osrlib.crawl.dungeon.ValuableSpec], or the
+        [`id`][osrlib.crawl.commands.GrantValuable.id] of a `GrantValuable` in a trigger's consequences or a quest's
+        rewards, and the set leaves out pieces with none. In this session
         such an id names the valuable and nothing else: a
         [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition], an
         [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern], and a
@@ -3442,6 +3447,16 @@ def _handle_grant_valuable(session: GameSession, command: GrantValuable) -> tupl
         member = session.member(command.character_id)
     except ValueError:
         return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
+    if command.id:
+        # An id a catalog item or an instance also has would make a removal by it take the wrong thing.
+        named = HasItemCondition(item_id=command.id)
+        reason = None
+        if _INSTANCE_ID_SHAPE.fullmatch(command.id):
+            reason = "instance_id"
+        elif _dangling_condition_item(named, session.effective_equipment, load_magic_items(), frozenset()) is None:
+            reason = "item_id"
+        if reason is not None:
+            return [Rejection(code="session.command.valuable_id", params={"id": command.id, "reason": reason})], []
     if command.value_gp is None:
         # A rolled piece is made as the treasure tables make one, on the treasure stream, and then takes the
         # command's name, phrase, and weight.
@@ -3450,7 +3465,8 @@ def _handle_grant_valuable(session: GameSession, command: GrantValuable) -> tupl
         )
         name = command.name or piece.name
         weight = piece.weight_coins if command.weight_coins is None else command.weight_coins
-        piece = piece.model_copy(update={"name": name, "phrase": command.phrase, "weight_coins": weight})
+        update = {"name": name, "phrase": command.phrase, "weight_coins": weight, "authored_id": command.id}
+        piece = piece.model_copy(update=update)
     else:
         weight = command.weight_coins
         if weight is None:
@@ -3460,6 +3476,7 @@ def _handle_grant_valuable(session: GameSession, command: GrantValuable) -> tupl
             kind=command.kind,
             name=command.name,
             phrase=command.phrase,
+            authored_id=command.id,
             value_gp=command.value_gp,
             weight_coins=weight,
         )
@@ -3471,6 +3488,7 @@ def _handle_grant_valuable(session: GameSession, command: GrantValuable) -> tupl
             item_ids=(piece.instance_id,),
             item_quantities={piece.instance_id: 1},
             origin="grant",
+            valuable_authored_ids={piece.instance_id: piece.authored_id} if piece.authored_id else {},
             **_goods_name_fields([piece]),
         )
     ]
@@ -4436,6 +4454,9 @@ def _expand_selectors(
 ) -> list[Command]:
     """Resolve an authored command's party selector into the commands it stands for.
 
+    The id of one of the adventure's characters stands for that companion, whether the players or the referee
+    control them, and the command is dropped with a note when they aren't in the party.
+
     A literal character id isn't a selector, so it passes through unchanged. The session rejects it like any other
     bad id, and the caller drops the command with a note. The carrier selector on any command but a `RemoveItem` goes
     the same way. A `CheckLoyalty` takes the retainers selector, which stands for the retainers who can check, so a
@@ -4455,6 +4476,20 @@ def _expand_selectors(
         command, GrantItem | GrantCoins | AwardXP | RemoveItem | RemoveCoins | DamageMember | HealMember | GrantValuable
     ):
         return [command]
+    selectors = (PARTY_SELECTOR, FIRST_LIVING_SELECTOR, CARRIER_SELECTOR)
+    if command.character_id not in selectors and _character_defined(session.adventure, command.character_id):
+        # One of the adventure's characters, named by the id the document knows them by.
+        member_id = session.joined_characters.get(command.character_id)
+        member = next((member for member in session.party.members if member.id == member_id), None)
+        if member is None:
+            _note_drop(label, site, command, f"{command.character_id} is not in the party", issue)
+            return []
+        update = {"character_id": member.id}
+        if isinstance(command, RemoveItem) and command.quantity == 1:
+            # A magic item named by its catalog id resolves as `@carrier` resolves it, among this companion's items.
+            if (found := _carried_magic_item([member], command.item_id)) is not None:
+                update["item_id"] = found[1].instance_id
+        return [command.model_copy(update=update)]
     living = session.party.living_members()
     if isinstance(command, _PACK_COMMANDS) and command.character_id in (PARTY_SELECTOR, FIRST_LIVING_SELECTOR):
         hidden = _referee_companion_ids(session)
@@ -4467,6 +4502,11 @@ def _expand_selectors(
             return []
         return [command.model_copy(update={"character_id": living[0].id})]
     if command.character_id == CARRIER_SELECTOR and isinstance(command, RemoveItem):
+        # A magic item is removed by its instance id, which a document can't know, so a catalog id resolves here
+        # to the carrier and the instance together. The log records the instance id.
+        if command.quantity == 1 and (found := _carried_magic_item(living, command.item_id)) is not None:
+            holder, instance = found
+            return [command.model_copy(update={"character_id": holder.id, "item_id": instance.instance_id})]
         # The carrier is the first living member the removal would succeed against. The check
         # is the one the session runs, so the session never refuses the expanded command.
         carrier = next(
@@ -4482,6 +4522,21 @@ def _expand_selectors(
             return []
         return [command.model_copy(update={"character_id": carrier.id})]
     return [command]
+
+
+def _carried_magic_item(members: Sequence[Character], item_id: str) -> tuple[Character, MagicItemInstance] | None:
+    """Return the magic item with the catalog id `item_id` that a `@carrier` removal takes, and who carries it.
+
+    The members are searched in marching order. A member's pack is searched before what they have equipped, in
+    the order [`Inventory.items`][osrlib.core.items.Inventory.items] and
+    [`equipped_instances`][osrlib.core.items.Inventory.equipped_instances] list them, so a spare goes before the
+    one in use, as a mundane removal takes it. A spent stack doesn't count. Returns `None` when nobody carries one.
+    """
+    for member in members:
+        for instance in (*member.inventory.items, *member.inventory.equipped_instances()):
+            if isinstance(instance, MagicItemInstance) and instance.template_id == item_id and instance.quantity > 0:
+                return member, instance
+    return None
 
 
 def _note_drop(label: str, site: str, command: Command, reason: str, issue: Callable[[Command], CommandResult]) -> None:
@@ -4608,7 +4663,7 @@ def _handle_spawn_monsters(session: GameSession, command: SpawnMonsters) -> tupl
     else:  # unreachable: the command model requires exactly one of the two
         raise ValueError("SpawnMonsters carries neither count_dice nor count_fixed")
     count = max(1, count)
-    instances = session.spawn(command.template_id, count)
+    instances = session.spawn(command.template_id, count, hit_points=command.hit_points)
     events: list[Event] = [
         MonstersSpawnedEvent(
             template_id=command.template_id,

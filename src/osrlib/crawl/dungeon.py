@@ -1063,9 +1063,10 @@ class ValuableSpec(_Model):
     the piece, a removal, or a gate that takes it as its toll ends that.
 
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] checks that no other valuable in the adventure has
-    the same id, that no item in the equipment catalog (the built-in items plus the adventure's bundled ones) or the
-    magic-item catalog has it, and that it isn't shaped like an instance id the session gives out, such as
-    `"valuable-0002"`, so one id names one thing. In play the id names the valuable and nothing else: a condition, a
+    the same id, placed or granted by a [`GrantValuable`][osrlib.crawl.commands.GrantValuable], that no item in the
+    equipment catalog (the built-in items plus the adventure's bundled ones) or the magic-item catalog has it, and
+    that it isn't shaped like an instance id the session gives out, such as `"valuable-0002"`, so one id names one
+    thing. In play the id names the valuable and nothing else: a condition, a
     pattern, or a removal that names it looks only at valuables, so an item with the same catalog id that a member
     brings in, such as gear another adventure bundled, doesn't satisfy the condition, isn't taken as a toll or by the
     removal, and doesn't match the pattern. A piece in a [`ContentPack`][osrlib.crawl.content_pack.ContentPack]
@@ -1379,8 +1380,10 @@ class PriceItemSpec(_Model):
 
     item_id: str = Field(min_length=1)
     """The item: a catalog id of the equipment catalog (the built-in items plus the adventure's bundled ones), an id
-    of the magic-item catalog, or the [`id`][osrlib.crawl.dungeon.ValuableSpec.id] of a gem or piece of jewellery the
-    adventure places, as a [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] names one.
+    of the magic-item catalog, or the authored id of a gem or piece of jewellery the adventure places or grants (a
+    [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] or a
+    [`GrantValuable.id`][osrlib.crawl.commands.GrantValuable.id]), as a
+    [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] names one.
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports an id that is none of these."""
     quantity: Annotated[StrictInt, Field(ge=1, le=100)] = 1
     """How many of the item, from 1 to 100. A valuable is one object, so `validate_adventure` reports any quantity but

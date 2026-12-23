@@ -17,23 +17,31 @@ from osrlib.core.events import (
     LevelDrainedEvent,
     SavingThrowRolledEvent,
     SpellBookUpdatedEvent,
+    SpellCastEvent,
     SpellForgottenEvent,
     SpellsMemorizedEvent,
     Visibility,
 )
 from osrlib.core.items import (
+    _ARMS_CATEGORIES,
     ArmourTemplate,
     ItemInstance,
+    MagicItemInstance,
     WeaponQuality,
     WeaponTemplate,
+    _magic_base_item_id,
     equip,
+    magic_item_template,
     validate_equip,
 )
 from osrlib.core.npc import NPC_PARTY_STREAM, generate_npc_adventurer
+from osrlib.core.treasure import TREASURE_STREAM, _instantiate_magic_item
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _control
 from osrlib.crawl._party_members import _grant_mundane
+from osrlib.crawl._spells import _REMOVE_CURSE_SPELL_IDS
 from osrlib.crawl._stated_hit_points import _referee_companion_ids
+from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.commands import (
     CommandResult,
     HoldUntilEncounterEnds,
@@ -54,6 +62,7 @@ from osrlib.crawl.events import (
     XpAwardedEvent,
 )
 from osrlib.crawl.party import MemberKind, MemberLeaveReason, Party, _stands
+from osrlib.data import load_equipment, load_magic_items
 
 __all__ = []
 
@@ -61,31 +70,55 @@ __all__ = []
 # ---------------------------------------------------------------------------- joining
 
 
-def _outfit(character: Character, item_ids: Iterable[str], equipment) -> None:
+def _outfit(session, character: Character, item_ids: Iterable[str]) -> None:
     """Give a new character the gear an adventure lists for them, and put on what they can wear and wield.
 
-    Each id adds one lot of the item, so a second listing of an id adds a second lot. Then, going through the ids
-    in the order they're listed, each listing once, the character wears the first suit of armour and the first
-    shield their class allows, and takes in hand each weapon their class allows while their two hands have room: a
-    two-handed weapon takes both, any other weapon one, and a shield one. What doesn't fit stays in the pack, so a
-    shield listed after a two-handed weapon is carried, and so is a third weapon. The caller has checked every id
-    against `equipment`.
+    Each id adds one lot of the item, so a second listing of an id adds a second lot. A magic item is made as a grant
+    makes one, with its rolls drawn on the treasure stream in the order listed, and it arrives identified, with the
+    curse of a cursed one revealed. Then, going through the ids in the order they're listed, each listing once, the
+    character wears the first suit of armour and the first shield their class allows, and takes in hand each weapon
+    their class allows while their two hands have room: a two-handed weapon takes both, any other weapon one, and a
+    shield one. A magic suit, shield, weapon, or staff goes by the mundane item underneath it. What doesn't fit
+    stays in the pack, so a shield listed after a two-handed weapon is carried, and so is a third weapon, and so is
+    every other magic item, such as a ring or a wand. The caller has checked every id against the session's
+    equipment and the magic-item catalog.
     """
     listed = list(item_ids)
-    for item_id in listed:
-        template = equipment.get(item_id)
-        _grant_mundane(character, template, getattr(template, "lot_size", 1))
     definition = character.definition
     inventory = character.inventory
-    hands = 2
+    magic_ids = {template.id for template in load_magic_items().items}
+    arrivals: list[MagicItemInstance | None] = []
     for item_id in listed:
-        instance = next(
+        if item_id not in magic_ids:
+            template = session.effective_equipment.get(item_id)
+            _grant_mundane(character, template, getattr(template, "lot_size", 1))
+            arrivals.append(None)
+            continue
+        instance = _instantiate_magic_item(
+            item_id,
+            tier=_treasure_tier(session),
+            stream=session.streams.get(TREASURE_STREAM),
+            allocator=session.allocator,
+        )
+        instance.identified = True
+        instance.cursed_revealed = magic_item_template(instance).cursed
+        inventory.items.append(instance)
+        arrivals.append(instance)
+    hands = 2
+    for item_id, arrived in zip(listed, arrivals, strict=True):
+        instance = arrived or next(
             (held for held in inventory.items if isinstance(held, ItemInstance) and held.template.id == item_id),
             None,
         )
         if instance is None:
             continue
-        template = instance.template
+        if isinstance(instance, ItemInstance):
+            template = instance.template
+        else:
+            base_id = _magic_base_item_id(instance)
+            if magic_item_template(instance).category not in _ARMS_CATEGORIES or base_id is None:
+                continue
+            template = load_equipment().get(base_id)
         if isinstance(template, ArmourTemplate):
             if template.is_shield:
                 wanted = inventory.shield is None and hands >= 1
@@ -96,7 +129,7 @@ def _outfit(character: Character, item_ids: Iterable[str], equipment) -> None:
         else:
             continue
         if wanted and not validate_equip(definition, instance, inventory):
-            if instance.quantity > 1:
+            if isinstance(instance, ItemInstance) and instance.quantity > 1:
                 # Two of an item listed make one stack, and the kernel's `equip` takes up the whole stack, so one comes
                 # off it to be worn or held.
                 instance.quantity -= 1
@@ -159,7 +192,7 @@ def _handle_join_party(session, command: JoinParty) -> tuple[list[Rejection], li
         kit=spec.item_ids is None,
     )
     if spec.item_ids is not None:
-        _outfit(member, spec.item_ids, session.effective_equipment)
+        _outfit(session, member, spec.item_ids)
     if spec.hit_points is not None:
         # A character refuses an assignment that leaves `current_hp` above `max_hp`, so the order matters.
         member.current_hp = min(member.current_hp, spec.hit_points)
@@ -373,8 +406,9 @@ def _sheet_flags(event: Event, hidden: frozenset[str]) -> dict[str, bool]:
     state the attacker's level and Strength, the defender's armour class and the total needed state a defender's
     armour, a save's modifier and target state class, level, and Wisdom, and the movement left states the load. The
     event keeps every number for the referee and carries a flag, and `player_copy` blanks the numbers the flag names.
-    A member's meal from a hidden companion's pack is the same kind of event: the party sees the member fed, and the
-    flag keeps the giver out of the copy.
+    A *remove curse* cast at such a companion is another: whether the session resolved it states whether they carried
+    a cursed item. A member's meal from a hidden companion's pack is the same kind of event: the party sees the member
+    fed, and the flag keeps the giver out of the copy.
     """
     if isinstance(event, AttackRolledEvent):
         flags = {
@@ -383,6 +417,11 @@ def _sheet_flags(event: Event, hidden: frozenset[str]) -> dict[str, bool]:
         }
     elif isinstance(event, SavingThrowRolledEvent):
         flags = {"target_sheet_hidden": event.target_id in hidden}
+    elif isinstance(event, SpellCastEvent):
+        # The session clears `manual` when *remove curse* finds a curse, which would tell the players what is in the
+        # pack. The flag goes on every such cast at a hidden companion, cursed or not.
+        removes = event.spell_id in _REMOVE_CURSE_SPELL_IDS and not event.reversed
+        flags = {"target_sheet_hidden": removes and not hidden.isdisjoint(event.target_ids)}
     elif isinstance(event, CombatantMovedEvent):
         flags = {"sheet_hidden": event.combatant_id in hidden}
     elif isinstance(event, ProvisionsEvent):

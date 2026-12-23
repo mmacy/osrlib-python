@@ -20,6 +20,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An author can tell the players what a keyed encounter's creatures are doing, with [`KeyedEncounter.description`][osrlib.crawl.dungeon.KeyedEncounter.description] and variants by condition in [`description_when`][osrlib.crawl.dungeon.KeyedEncounter.description_when]. The players read it in the [`EncounterStartedEvent`][osrlib.crawl.events.EncounterStartedEvent] and the [`EncounterView`][osrlib.crawl.views.EncounterView] ([#925](https://github.com/mmacy/osrlib-python/pull/925)).
 - The new [`KeyedGroupCondition`][osrlib.crawl.gates.KeyedGroupCondition] holds while an area's monsters are calm, present, or gone, so a gate, a trigger, or a description can depend on them with no flag ([#925](https://github.com/mmacy/osrlib-python/pull/925)).
 - [`UseFeature`][osrlib.crawl.commands.UseFeature] now also works in an encounter with monsters that are indifferent or friendly, so the party can pull a lever or help with a task in front of them. Any others refuse it with `exploration.feature.not_calm` ([#925](https://github.com/mmacy/osrlib-python/pull/925)).
+- [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] takes [`hit_points`][osrlib.crawl.commands.SpawnMonsters.hit_points], one value for each monster, so a named creature that a trigger brings to the party has the hit points the adventure states for it in place of a roll ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
+- [`GrantValuable`][osrlib.crawl.commands.GrantValuable] takes an optional [`id`][osrlib.crawl.commands.GrantValuable.id], so a trigger, a condition, or a removal can name a gem or piece of jewellery that a trigger or a quest gave the party ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
+- A companion can join with magic items: [`CharacterSpec.item_ids`][osrlib.crawl.adventure.CharacterSpec.item_ids] takes their ids, and the companion wears or holds magic armour, shields, and weapons ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
+- A consequence or a reward can name a companion by [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], such as to give them an item or to hurt them. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] now refuses a character id that starts with `@`, which marks a party selector ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
 
 ### Changed
 
@@ -34,6 +38,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - A parley with monsters whose stance is fixed now emits a [`ParleyAnsweredEvent`][osrlib.crawl.events.ParleyAnsweredEvent] with that stance, so a trigger on [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern] fires. It emitted a `ParleyUnansweredEvent`, which no trigger could match ([#925](https://github.com/mmacy/osrlib-python/pull/925)).
+- A [`RemoveItem`][osrlib.crawl.commands.RemoveItem] in a trigger or a quest that names a magic item by its catalog id with [`"@carrier"`][osrlib.crawl.triggers.CARRIER_SELECTOR] now takes one from whoever carries it, where it was always dropped ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
+- A [`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern] can name an NPC adventurer as `npc:<class_id>`, so an adventure can react to the party defeating one, where validation refused it ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
+- A full day's [`Rest`][osrlib.crawl.commands.Rest] no longer reports healing for members at full hit points, which read as "regains 0 hit points" for each of them ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
+- A *remove curse* that lifts a curse, at the temple or cast by a character, is no longer marked [`manual`][osrlib.core.events.SpellCastEvent.manual], so the default text stops saying its effect wasn't automated ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
+- The default text for a failed morale check says the group flees, where it said they flee or surrender, and no surrender happens ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
+
+### Changed
+
+- [`validate_adventure`][osrlib.crawl.adventure.validate_adventure], and so [`GameSession.new`][osrlib.crawl.session.GameSession.new], refuses a bundled monster whose id starts with `npc:`, which would be recorded as an NPC adventurer when the party defeats it ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
 
 ## [2.36.0] - 2026-12-21
 

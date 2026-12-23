@@ -6325,7 +6325,7 @@ def _resolve_scroll_cast(
         stream=session.streams.get(MAGIC_STREAM),
         effects_stream=session.streams.get(EFFECTS_STREAM),
     )
-    events.extend(result.events)
+    events.extend(_spells._kernel_events(session, spell, result, targets))
     events.extend(_spells._cast_outcomes(session, spell, result, targets))
     return events
 
@@ -8715,7 +8715,7 @@ def _member_magic(session, member, declaration, placement: _Geometry, disrupted,
         stream=session.streams.get(MAGIC_STREAM),
         effects_stream=session.streams.get(EFFECTS_STREAM),
     )
-    events.extend(result.events)
+    events.extend(_spells._kernel_events(session, spell, result, targets))
     # What the session adds to a cast, as on every other path a cast takes. The stationary
     # *silence* form anchors in battle too: the battle's location is the party's position
     # (see the adaptations register).
@@ -9817,7 +9817,10 @@ def _resolve_npc_cast(
     )
     # What the session adds to a cast, as on the party's cast paths. A member's save against an NPC's *silence*
     # leaves the stationary area in the party's cell (see the adaptations register).
-    return [*result.events, *_spells._cast_outcomes(session, spell, result, targets)]
+    return [
+        *_spells._kernel_events(session, spell, result, targets),
+        *_spells._cast_outcomes(session, spell, result, targets),
+    ]
 
 
 def _group_all_shaken(session, group) -> bool:
