@@ -264,10 +264,12 @@ from pydantic import (
     ConfigDict,
     Field,
     GetJsonSchemaHandler,
+    SerializerFunctionWrapHandler,
     StrictInt,
     TypeAdapter,
     ValidationError,
     field_validator,
+    model_serializer,
     model_validator,
 )
 from pydantic.json_schema import JsonSchemaValue
@@ -287,7 +289,7 @@ from osrlib.core.spells import MemorizedSpell
 from osrlib.core.tables import _SPAWN_LIMIT, ReactionResult
 from osrlib.core.tactical import Battlefield
 from osrlib.core.validation import Rejection
-from osrlib.crawl.dungeon import Direction, PartyLocation
+from osrlib.crawl.dungeon import _MAX_STATED_HIT_POINTS, Direction, PartyLocation
 from osrlib.errors import ContentValidationError
 
 __all__ = [
@@ -8540,6 +8542,9 @@ class SpawnMonsters(Command):
     legal once the session has ended either, because it would start new play. Set exactly one of
     `count_dice` and `count_fixed`, or constructing the command fails validation.
 
+    The monsters roll their hit points. For a creature the adventure states hit points for, such as
+    a named villain who comes to a noise, set `hit_points` as well as `count_fixed`.
+
     When no encounter is open, the command opens one with the monsters. When an encounter
     or a battle is open, the monsters join it as one new group at `distance_feet`, or nearer
     when the encounter's space is smaller:
@@ -8642,6 +8647,13 @@ class SpawnMonsters(Command):
     """Whether `stance` holds for the whole encounter, as
     [`KeyedEncounter.stance_fixed`][osrlib.crawl.dungeon.KeyedEncounter.stance_fixed] sets it. It
     requires `stance`, and it applies when the command opens an encounter."""
+    hit_points: tuple[Annotated[int, Field(ge=1, le=_MAX_STATED_HIT_POINTS)], ...] | None = None
+    """Each monster's hit points, in spawn order, as
+    [`KeyedMonster.hit_points`][osrlib.crawl.dungeon.KeyedMonster.hit_points] gives a keyed line's. Each value is
+    from 1 to 999 and can be more than the Hit Dice could roll. Nothing is rolled for them. It requires
+    `count_fixed` and has one value for each monster, or constructing the command fails validation. It applies
+    both when the command opens an encounter and when the group joins an open one. `None`, the default, rolls
+    the hit points, or takes the template's fixed number. The serialized command has the key only when it's set."""
 
     @field_validator("count_dice")
     @classmethod
@@ -8654,7 +8666,24 @@ class SpawnMonsters(Command):
             raise ValueError("exactly one of count_dice or count_fixed is required")
         if self.stance_fixed and self.stance is None:
             raise ValueError("stance_fixed needs a stance to keep")
+        if self.hit_points is not None:
+            if self.count_fixed is None:
+                raise ValueError("hit_points needs count_fixed, because the number of monsters has to be known")
+            if len(self.hit_points) != self.count_fixed:
+                raise ValueError(
+                    f"hit_points has {len(self.hit_points)} values for count_fixed={self.count_fixed} monsters"
+                )
         return self
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_hit_points(self, handler: SerializerFunctionWrapHandler):
+        # A spawn with no stated hit points serializes as it did before the field existed, so command logs, saves,
+        # adventure documents, and golden files don't change. No return annotation, so pydantic keeps the schema
+        # the fields give.
+        dumped = handler(self)
+        if self.hit_points is None:
+            dumped.pop("hit_points", None)
+        return dumped
 
 
 class SpawnNpcParty(Command):

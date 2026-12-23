@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An author can tell the players what a keyed encounter's creatures are doing, with [`KeyedEncounter.description`][osrlib.crawl.dungeon.KeyedEncounter.description] and variants by condition in [`description_when`][osrlib.crawl.dungeon.KeyedEncounter.description_when]. The players read it in the [`EncounterStartedEvent`][osrlib.crawl.events.EncounterStartedEvent] and the [`EncounterView`][osrlib.crawl.views.EncounterView] ([#925](https://github.com/mmacy/osrlib-python/pull/925)).
 - The new [`KeyedGroupCondition`][osrlib.crawl.gates.KeyedGroupCondition] holds while an area's monsters are calm, present, or gone, so a gate, a trigger, or a description can depend on them with no flag ([#925](https://github.com/mmacy/osrlib-python/pull/925)).
 - [`UseFeature`][osrlib.crawl.commands.UseFeature] now also works in an encounter with monsters that are indifferent or friendly, so the party can pull a lever or help with a task in front of them. Any others refuse it with `exploration.feature.not_calm` ([#925](https://github.com/mmacy/osrlib-python/pull/925)).
+- [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] takes [`hit_points`][osrlib.crawl.commands.SpawnMonsters.hit_points], one value for each monster, so a named creature that a trigger brings to the party has the hit points the adventure states for it in place of a roll ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
 
 ### Changed
 

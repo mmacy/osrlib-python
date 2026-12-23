@@ -4608,7 +4608,7 @@ def _handle_spawn_monsters(session: GameSession, command: SpawnMonsters) -> tupl
     else:  # unreachable: the command model requires exactly one of the two
         raise ValueError("SpawnMonsters carries neither count_dice nor count_fixed")
     count = max(1, count)
-    instances = session.spawn(command.template_id, count)
+    instances = session.spawn(command.template_id, count, hit_points=command.hit_points)
     events: list[Event] = [
         MonstersSpawnedEvent(
             template_id=command.template_id,
