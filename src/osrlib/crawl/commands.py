@@ -1802,7 +1802,9 @@ class UseFeature(Command):
     [`FeatureUseView.id`][osrlib.crawl.views.FeatureUseView.id] in the current player view, or the use's authored
     [`FeatureUseSpec.id`][osrlib.crawl.dungeon.FeatureUseSpec.id]. A player client sends the handle, because the
     player view lists only handles. `None`, the default, means the one use the feature has on offer, and the session
-    refuses it with `exploration.feature.use_required` when the feature has more than one on offer."""
+    refuses it with `exploration.feature.use_required` when the feature has more than one on offer. When the one use on
+    offer changes between the view and the command, a command with no `use_id` does the new act, so a client should
+    always send the handle of the act the player chose."""
 
 
 class DropItems(Command):

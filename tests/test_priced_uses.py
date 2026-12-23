@@ -27,16 +27,20 @@ from osrlib.crawl.commands import (
     EquipItem,
     GrantCoins,
     GrantItem,
+    GrantValuable,
     JoinParty,
     LeaveParty,
     MoveParty,
     OpenDoor,
+    RemoveCoins,
+    RemoveMember,
     RollDice,
     RollFlag,
     SessionMode,
     SetFlag,
     SetMemberCondition,
     TakeTreasure,
+    UnequipItem,
     UseFeature,
 )
 from osrlib.crawl.dungeon import (
@@ -70,10 +74,10 @@ from osrlib.crawl.gates import (
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.narrative import NarrativeBlock
 from osrlib.crawl.quests import TriggerClause
-from osrlib.crawl.session import ADJUDICATION_STREAM, GameSession, _quest_item_ids
+from osrlib.crawl.session import ADJUDICATION_STREAM, GameSession
 from osrlib.crawl.triggers import FeatureUsedPattern, FlagSetPattern, TriggerSpec
 from osrlib.crawl.views import build_player_view
-from osrlib.data import load_equipment, load_monsters
+from osrlib.data import load_equipment, load_magic_items, load_monsters
 from osrlib.errors import ContentValidationError, SaveVersionError
 from osrlib.messages import format_message
 from osrlib.persistence import load_game, replay_game, save_game
@@ -179,6 +183,14 @@ class TestTheModels:
     def test_use_and_uses_together_are_refused(self):
         with pytest.raises(ValidationError, match="use"):
             FeatureSpec(id="x", kind="custom", use=WELL, uses=(POTION,))
+
+    def test_a_use_id_that_reads_as_a_handle_never_loads(self):
+        with pytest.raises(ValidationError, match="use:ask"):
+            FeatureUseSpec(id="use:ask", label="Ask")
+        document = json.loads(build(HERMIT).model_dump_json().replace('"ask_well"', '"use:ask"'))
+        with pytest.raises(ValidationError, match="use:ask"):
+            Adventure.model_validate(document)
+        assert FeatureUseSpec(id="use_ask", label="Ask").id == "use_ask"
 
     def test_uses_need_distinct_ids(self):
         with pytest.raises(ValidationError):
@@ -462,6 +474,71 @@ class TestThePrice:
         assert session.treasure_snapshot_cp == snapshot
         assert session.treasure_baselines_cp == {**baseline, first: baseline[first] - 400}
 
+    def test_a_spare_item_pays_before_one_in_use(self):
+        act = FeatureUseSpec(label="Give", price=PriceSpec(items=(PriceItemSpec(item_id="sword"),)))
+        session = start(build(FeatureSpec(id="hermit", kind="custom", use=act)))
+        member = session.party.members[0]
+        give(session, 0, item="sword")
+        assert session.execute(EquipItem(character_id=member.id, item_id="sword")).accepted
+        give(session, 0, item="sword")
+        assert held(session, 0, "sword") == 2
+        assert use(session).accepted
+        assert [_template(item) for item in member.inventory.wielded] == ["sword"]
+        assert "sword" not in [_template(item) for item in member.inventory.items]
+        assert use(session).accepted, "the sword in hand pays when it's the last one"
+        assert held(session, 0, "sword") == 0
+
+    def test_a_cursed_item_in_use_can_be_given(self):
+        act = FeatureUseSpec(label="Give", price=PriceSpec(items=(PriceItemSpec(item_id="ring_of_weakness"),)))
+        session = start(build(FeatureSpec(id="hermit", kind="custom", use=act)))
+        member = session.party.members[0]
+        give(session, 0, item="ring_of_weakness")
+        ring = next(item for item in member.inventory.items if _template(item) == "ring_of_weakness")
+        assert session.execute(EquipItem(character_id=member.id, item_id=ring.instance_id)).accepted
+        assert not session.execute(UnequipItem(character_id=member.id, item_id=ring.instance_id)).accepted
+        assert use(session).accepted
+        assert member.inventory.rings == []
+
+    def test_an_unidentified_item_shows_its_true_name_in_the_price(self):
+        act = FeatureUseSpec(label="Give", price=PriceSpec(items=(PriceItemSpec(item_id="ring_of_weakness"),)))
+        session = start(build(FeatureSpec(id="hermit", kind="custom", use=act)))
+        assert codes(features(session)[0].uses[0]) == ["exploration.feature.cannot_pay"]
+        give(session, 0, item="ring_of_weakness")
+        ring = next(item for item in session.party.members[0].inventory.items if _template(item) == "ring_of_weakness")
+        assert not ring.identified
+        offer = features(session)[0].uses[0]
+        assert offer.price.items[0].name == load_magic_items().get("ring_of_weakness").display_name
+        assert offer.rejections == ()
+
+    def test_a_valuable_given_lowers_its_payers_baseline_by_its_value(self):
+        ring = ValuableSpec(id="abbots_ring", kind="jewellery", name="Ring", value_gp=90)
+        chest = FeatureSpec(id="chest", kind="treasure_cache", valuables=(ring,))
+        act = FeatureUseSpec(label="Give", price=PriceSpec(value_cp=300, items=(RING,)))
+        party = build_party()
+        party.members[1].inventory.purse = CoinPurse(gp=200)
+        session = GameSession.new(party, build(chest, FeatureSpec(id="hermit", kind="custom", use=act)), seed=SEED)
+        session.execute(EnterDungeon(dungeon_id="hut"))
+        payer = session.party.members[1].id
+        assert session.execute(TakeTreasure(feature_id="chest", recipient_id=payer)).accepted
+        assert session.treasure_baselines_cp[payer] == 20_000
+        assert use(session).accepted
+        assert session.treasure_baselines_cp[payer] == 20_000 - 300 - 9_000
+
+    @pytest.mark.parametrize(("by_price", "treasure_xp"), [(True, 400), (False, 500)])
+    def test_a_payer_who_leaves_takes_only_unspent_brought_coin_off_the_award(self, by_price, treasure_xp):
+        fee = FeatureSpec(id="hermit", kind="custom", use=FeatureUseSpec(label="Pay", price=PriceSpec(value_cp=10_000)))
+        party = build_party()
+        party.members[0].inventory.purse = CoinPurse(gp=100)
+        session = GameSession.new(party, build(fee), seed=SEED)
+        session.execute(EnterDungeon(dungeon_id="hut"))
+        payer = session.party.members[0].id
+        give(session, 0, coins=Coins(gp=100))
+        give(session, 1, coins=Coins(gp=500))
+        paid = use(session) if by_price else session.execute(RemoveCoins(character_id=payer, value_cp=10_000))
+        assert paid.accepted
+        assert session.execute(RemoveMember(character_id=payer)).accepted
+        assert session.award_adventure_xp()[0].treasure_xp == treasure_xp
+
     def test_a_price_survives_save_load_and_replay(self):
         party = build_party()
         starting = copy.deepcopy(party_to_document(party.members))
@@ -506,6 +583,10 @@ class TestConditions:
         assert self.ask(session, PartyCoinCondition(value_cp=250))
         assert not self.ask(session, PartyCoinCondition(value_cp=251))
         assert self.ask(session, PartyCoinCondition(value_cp=251, negate=True))
+        gem = GrantValuable(character_id=session.party.members[0].id, kind="gem", value_gp=500)
+        assert session.execute(gem).accepted
+        assert session.execute(DamageMember(character_id=session.party.members[3].id, amount=500)).accepted
+        assert session.spendable_coin_cp == 250, "a gem doesn't count, and a dead member's purse does"
 
     def test_member_matches_one_living_member_on_every_field(self):
         session = start(build(HERMIT, characters=(GUIDE,)))
@@ -523,6 +604,13 @@ class TestConditions:
         for member in session.party.members:
             session.execute(DamageMember(character_id=member.id, amount=500))
         assert not self.ask(session, here)
+
+    @pytest.mark.parametrize("state", ["asleep", "paralysed", "petrified"])
+    def test_a_helpless_member_counts_as_living(self, state):
+        session = start(build(HERMIT))
+        cleric = next(member for member in session.party.members if member.class_id == "cleric")
+        assert session.execute(SetMemberCondition(character_id=cleric.id, condition=state)).accepted
+        assert self.ask(session, MemberCondition(class_id="cleric"))
 
     def test_a_missing_argument_raises(self):
         for condition in (PartyCoinCondition(value_cp=1), MemberCondition(character_ref="x")):
@@ -683,17 +771,55 @@ def test_a_toll_on_a_door_is_a_use_that_sets_the_flag_the_gate_reads():
     assert session.execute(OpenDoor(direction=Direction.EAST)).accepted
 
 
-def test_a_member_cant_leave_with_what_a_use_needs_unless_town_sells_it():
-    ring = ValuableSpec(id="abbots_ring", kind="jewellery", name="Ring", value_gp=90)
-    chest = FeatureSpec(id="chest", kind="treasure_cache", valuables=(ring,))
-    trade = FeatureUseSpec(
-        id="trade",
-        label="Trade",
-        requires=GateSpec(condition=HasItemCondition(item_id="crowbar")),
-        price=PriceSpec(items=(RING, PriceItemSpec(item_id="torch"))),
-    )
-    session = start(build(chest, FeatureSpec(id="hermit", kind="custom", uses=(trade,))))
-    assert _quest_item_ids(session) == {"abbots_ring", "crowbar"}
+def leaving(session: GameSession, index: int) -> list[tuple[str, str | None]]:
+    """What stops a member who takes everything along from leaving: each refusal's code and item."""
+    result = session.execute(RemoveMember(character_id=session.party.members[index].id))
+    return [(rejection.code, rejection.params.get("item")) for rejection in result.rejections]
+
+
+class TestLeavingWithWhatAUseNeeds:
+    @pytest.mark.parametrize("item_id", ["crowbar", "potion_of_healing"])
+    @pytest.mark.parametrize("place", ["gate", "use_shown_when", "feature_shown_when"])
+    def test_an_item_in_a_gate_or_a_shown_when_stays(self, place, item_id):
+        condition = HasItemCondition(item_id=item_id)
+        use_fields = {
+            "gate": {"requires": GateSpec(condition=condition)},
+            "use_shown_when": {"shown_when": (condition,)},
+        }.get(place, {})
+        shown_when = (condition,) if place == "feature_shown_when" else ()
+        act = FeatureUseSpec(label="Trade", **use_fields)
+        session = start(build(FeatureSpec(id="hermit", kind="custom", use=act, shown_when=shown_when)))
+        give(session, 1, item=item_id)
+        assert leaving(session, 1) == [("party.remove.carries_quest_item", item_id)]
+        assert leaving(session, 2) == [], "a member without the item goes"
+
+    def test_an_item_a_negated_shown_when_names_doesnt_stay(self):
+        condition = HasItemCondition(item_id="crowbar", negate=True)
+        session = start(build(FeatureSpec(id="hermit", kind="custom", use=WELL, shown_when=(condition,))))
+        give(session, 1, item="crowbar")
+        assert leaving(session, 1) == []
+
+    def test_every_copy_of_a_priced_magic_item_stays(self):
+        act = FeatureUseSpec(label="Trade", price=PriceSpec(items=(PriceItemSpec(item_id="potion_of_healing"),)))
+        session = start(build(FeatureSpec(id="hermit", kind="custom", use=act)))
+        for index in (0, 1):
+            give(session, index, item="potion_of_healing")
+        for index in (0, 1):
+            assert leaving(session, index) == [("party.remove.carries_quest_item", "potion_of_healing")]
+
+    def test_a_priced_valuable_stays(self):
+        ring = ValuableSpec(id="abbots_ring", kind="jewellery", name="Ring", value_gp=90)
+        chest = FeatureSpec(id="chest", kind="treasure_cache", valuables=(ring,))
+        act = FeatureUseSpec(label="Trade", price=PriceSpec(items=(RING,)))
+        session = start(build(chest, FeatureSpec(id="hermit", kind="custom", use=act)))
+        taker = session.party.members[1].id
+        assert session.execute(TakeTreasure(feature_id="chest", recipient_id=taker)).accepted
+        assert leaving(session, 1) == [("party.remove.carries_quest_item", "abbots_ring")]
+
+    def test_priced_gear_that_town_sells_doesnt_stay(self):
+        session = start(build(HERMIT))
+        give(session, 1, item="torch")
+        assert leaving(session, 1) == []
 
 
 def test_an_unable_party_is_refused_after_the_use_is_named():

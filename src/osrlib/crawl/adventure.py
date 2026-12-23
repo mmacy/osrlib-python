@@ -726,8 +726,9 @@ class CharacterSpec(_Model):
     """The class the players see while the referee controls the companion, as a class id from
     [`load_classes`][osrlib.data.load_classes]`()`, like `"fighter"` for a thief who poses as one. `None`, the
     default, shows the character's own class. The players see the true class once a player controls the
-    companion, because that player sees the whole sheet. `validate_adventure` reports an id that names no
-    class."""
+    companion, because that player sees the whole sheet. A
+    [`MemberCondition`][osrlib.crawl.gates.MemberCondition] on a class reads the true class, so a gate or an act that
+    opens for the companion can give the disguise away. `validate_adventure` reports an id that names no class."""
 
     @field_validator("name")
     @classmethod

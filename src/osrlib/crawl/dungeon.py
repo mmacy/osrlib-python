@@ -1357,6 +1357,11 @@ class DescriptionVariant(_Model):
         return value
 
 
+_USE_HANDLE_PREFIX = "use:"
+"""What the player view's handle for a use starts with. An authored use id can't start with it, because `UseFeature`
+reads an id that does as a handle."""
+
+
 class PriceItemSpec(_Model):
     """One kind of item in a [`PriceSpec`][osrlib.crawl.dungeon.PriceSpec], and how many of it the party gives.
 
@@ -1392,6 +1397,10 @@ class PriceSpec(_Model):
     The party pays from the packs and purses of its members in marching order, the dead included. A companion the
     referee controls pays nothing, because the players don't see their pack. Coin is a value and not a set of coins:
     each purse pays its smallest coins first and gets change as the fewest coins.
+
+    The players see the price, and a magic item in it has its true name there. A party that carries that item
+    unidentified can learn what it is, because the view stops listing `exploration.feature.cannot_pay` for the use once
+    the party can pay. Ask for a magic item only where the players may know that.
 
     Raises:
         ValueError: If neither `value_cp` nor `items` is set, or if two entries of `items` name the same item.
@@ -1455,8 +1464,8 @@ class FeatureUseSpec(_Model):
         narrative: The text for doing it, and for not being able to pay.
 
     Raises:
-        ValueError: If a condition of `shown_when` sets `consumes=True`, or if `price` names an item that a condition
-            of `requires` consumes.
+        ValueError: If `id` starts with `use:`, if a condition of `shown_when` sets `consumes=True`, or if `price` names
+            an item that a condition of `requires` consumes.
 
     Examples:
         A lever that needs a crowbar, and takes a turn to heave down:
@@ -1517,7 +1526,8 @@ class FeatureUseSpec(_Model):
     [`FeatureUsedPattern.use_id`][osrlib.crawl.triggers.FeatureUsedPattern.use_id] matches and
     [`UseFeature.use_id`][osrlib.crawl.commands.UseFeature.use_id] accepts. Each use in a feature's
     [`uses`][osrlib.crawl.dungeon.FeatureSpec.uses] needs one, unique within the feature. A use in `use` can leave it
-    empty, the default, because the feature's id is enough to name it. Keep the id the same between versions of the
+    empty, the default, because the feature's id is enough to name it. It can't start with `use:`, which marks a handle
+    from the player view. Keep the id the same between versions of the
     adventure, since anything that chooses an act for the players chooses it by this id.
 
     The players never see it. The player view lists the use under an opaque `use:` handle, so the id can say what the
@@ -1543,6 +1553,13 @@ class FeatureUseSpec(_Model):
     text too, the event has the gate's text, a space, and then this one. `refusal` is what the players read when they
     can't pay the `price`, such as "The ferryman shakes his head and holds out a palm."
     """
+
+    @field_validator("id")
+    @classmethod
+    def _id_is_not_a_handle(cls, value: str) -> str:
+        if value.startswith(_USE_HANDLE_PREFIX):
+            raise ValueError(f"use id {value!r} starts with {_USE_HANDLE_PREFIX!r}, which marks a player view's handle")
+        return value
 
     @model_validator(mode="after")
     def _conditions_agree(self) -> FeatureUseSpec:

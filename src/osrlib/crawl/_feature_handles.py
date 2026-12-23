@@ -6,7 +6,7 @@ from hashlib import sha256
 
 from osrlib.crawl._hidden import _cache_unfound
 from osrlib.crawl._party_location import _area_ref, _cell_ref, _feature_ref, _features_here, _level, _position
-from osrlib.crawl.dungeon import FeatureSpec, FeatureUseSpec, GeneratedCache, Position, cell_ref
+from osrlib.crawl.dungeon import _USE_HANDLE_PREFIX, FeatureSpec, FeatureUseSpec, GeneratedCache, Position, cell_ref
 
 __all__ = []
 
@@ -15,7 +15,6 @@ _GENERATED_DOMAIN = b"osrlib:player-feature-handle:generated:v1\0"
 _SEED_KEY_DOMAIN = b"osrlib:player-feature-handle-key:v1\0"
 _HANDLE_PREFIX = "feature:"
 _USE_DOMAIN = b"osrlib:player-use-handle:v1\0"
-_USE_HANDLE_PREFIX = "use:"
 _AREA_DOMAIN = b"osrlib:player-area-handle:v1\0"
 _AREA_HANDLE_PREFIX = "area:"
 

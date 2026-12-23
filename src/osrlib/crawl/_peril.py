@@ -338,13 +338,19 @@ def _sync_treasure_baselines(session) -> None:
 
 
 def _lower_treasure_baseline(session, member_id: str, amount_cp: int) -> None:
-    """Lower a member's treasure baseline by coin that left their purse for a reason other than lost treasure.
+    """Lower a member's treasure baseline by what they paid, because what they brought is spent before what they found.
 
-    The baseline, the member's entry in `GameSession.treasure_baselines_cp`, is what they brought on the adventure.
-    The wage that the pay rules take at a day boundary is the case this exists for: when a wage comes out of a
-    member's purse, the coin they brought has left with it, and the award counts the wage apart, in
-    `GameSession.adventure_wages_cp`. Without the call, a member who later leaves would take the wage off the
-    snapshot a second time.
+    The baseline, the member's entry in `GameSession.treasure_baselines_cp`, is what they brought on the adventure, and
+    a member who leaves takes no more than that off the treasure snapshot. This function changes only the baseline.
+    The caller decides whether the payment lowers the return award. Two callers use it:
+
+    - `_pay._pay`, for a retainer's wage. A wage isn't treasure lost: the caller adds it to
+      `GameSession.adventure_wages_cp`, which the award adds back. Without the lower baseline, a payer who leaves
+      later would take the wage off the snapshot a second time.
+    - `_feature_use._pay_price`, for the coin and the valuables a member gives as the price of a use. A price is
+      treasure lost: nothing adds it back, so the award is smaller by it. Without the lower baseline, a payer who
+      leaves later would take brought value they had already spent off the snapshot, and the award would get the price
+      back.
 
     The baseline stops at zero. With no adventure under way, or for a member with no baseline, nothing changes.
     """
