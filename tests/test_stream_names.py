@@ -28,6 +28,7 @@ STREAM_KEYS = {
     "exploration",
     "monster_action",
     "adjudication",
+    "recruit",
     "generation_setting",
     "generation_layout",
     "generation_stocking",
@@ -92,6 +93,7 @@ def test_the_enum_names_every_stream_and_the_constants_take_their_values_from_it
         session.EXPLORATION_STREAM: "exploration",
         session.MONSTER_ACTION_STREAM: "monster_action",
         session.ADJUDICATION_STREAM: "adjudication",
+        session.RECRUIT_STREAM: "recruit",
     }
     for constant, key in constants.items():
         assert isinstance(constant, StreamName)

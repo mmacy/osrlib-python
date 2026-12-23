@@ -31,6 +31,7 @@ from osrlib.core.spells import MemorizedSpell
 from osrlib.crawl.adventure import PartySpec
 from osrlib.crawl.battle import preview_battle_round
 from osrlib.crawl.commands import (
+    ApplyHazard,
     BattleDeclaration,
     CastSpell,
     CheckLoyalty,
@@ -51,8 +52,11 @@ from osrlib.crawl.commands import (
     MakePlayerCharacter,
     MoveParty,
     Parley,
+    PlaceParty,
     PromoteRetainer,
     PurchaseEquipment,
+    RemoveMember,
+    ReorderParty,
     ResolveBattleRound,
     Rest,
     RollRecruit,
@@ -61,26 +65,37 @@ from osrlib.crawl.commands import (
     SetFlag,
     SetMemberCondition,
     SetRetainer,
+    SettleRetainers,
+    SpawnMonsters,
     TacticalAction,
     TakeControl,
     TakeItems,
     TakeTacticalAction,
     TravelToTown,
+    UseFeature,
 )
-from osrlib.crawl.dungeon import Direction
-from osrlib.crawl.events import ItemsGivenEvent, MemberAddedEvent, MemberRemovedEvent, RecruitRolledEvent, player_copy
+from osrlib.crawl.dungeon import Direction, PartyLocation, TrapEffect
+from osrlib.crawl.events import (
+    GameOverEvent,
+    ItemsGivenEvent,
+    MemberAddedEvent,
+    MemberRemovedEvent,
+    RecruitRolledEvent,
+    player_copy,
+)
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.party import MemberKind, Party
-from osrlib.crawl.session import GameSession
+from osrlib.crawl.session import RECRUIT_STREAM, GameSession, _hand_over_needed
 from osrlib.crawl.tactical import preview_tactical_declaration, preview_tactical_turn
 from osrlib.crawl.triggers import MemberJoinedPattern, MemberLeftPattern, TriggerSpec
 from osrlib.messages import format_message
 from osrlib.persistence import load_game, save_game, session_state
 from test_add_member import SEED, session_in, stream_states
 from test_battle import battle_session, group_id
+from test_hazards import CURSE, build, idol
 from test_member_control import assert_refused
 from test_party_records import CLERIC, LEAD, MAGE, THIEF
-from test_remove_member_quest_items import grant, session_naming
+from test_remove_member_quest_items import adventure_naming, grant, session_naming
 from test_tactical_battle import ALL_RULESETS, RULESET_IDS, park, put, tactical_session
 
 STOCK = (LEAD, THIEF, CLERIC, MAGE)
@@ -341,6 +356,21 @@ class TestWhoCanBePromoted:
 # ---------------------------------------------------------------------- a deserter who fights
 
 
+def test_a_lone_deserter_uses_a_feature_in_an_encounter():
+    session = GameSession.new(build_party(), build(idol()), seed=SEED)
+    hire(session)
+    run(session, EnterDungeon(dungeon_id="hut"))
+    run(session, SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=20, stance="friendly"))
+    fell(session, THIEF, CLERIC)
+    petrify(session, LEAD)
+    desert(session)
+    touch = UseFeature(feature_id="idol", character_id=MAGE)
+    assert session.mode is SessionMode.ENCOUNTER
+    assert run(session, touch)[0].character_id == MAGE
+    run(session, ClearMemberCondition(character_id=LEAD, condition="petrified"))
+    assert_refused(session, touch, "session.command.member_deserting", character=MAGE)
+
+
 def test_a_lone_deserter_parleys():
     session = lone_deserter(session_in("encounter"))
     run(session, Parley(character_id=MAGE))
@@ -566,18 +596,45 @@ class TestLeaveBehind:
         )
         assert_maps_agree(session)
 
-    @pytest.mark.parametrize("condition", ["dead", "petrified"])
+    @pytest.mark.parametrize("condition", ["dead", "petrified", "retiring"])
     def test_what_the_adventure_needs_passes_to_a_member_who_stands(self, condition):
         session = session_naming(("carried_item", "rope"))
         grant(session, THIEF, "rope")
         grant(session, THIEF, "sword")
-        fell(session, THIEF) if condition == "dead" else petrify(session, THIEF)
+        if condition == "dead":
+            fell(session, THIEF)
+        elif condition == "petrified":
+            petrify(session, THIEF)
         given, removed = run(session, LeaveBehind(character_id=THIEF))
         assert isinstance(given, ItemsGivenEvent)
         assert (given.character_id, given.recipient_id, given.item_ids) == (THIEF, LEAD, ("rope",))
         assert removed.given_to is None
         held_items = [item.template.id for item in session.member(LEAD).inventory.items]
         assert "rope" in held_items and "sword" not in held_items
+
+    def test_a_lasting_modifier_goes_with_the_member(self):
+        session = town()
+        run(session, ApplyHazard(character_ids=STOCK, effect=TrapEffect(modifier=CURSE)))
+        fell(session, THIEF)
+        run(session, LeaveBehind(character_id=THIEF))
+        run(session, LeaveBehind(character_id=LEAD))
+        assert session.ledger.active_on(THIEF) == session.ledger.active_on(LEAD) == []
+        assert {effect.target_ref for effect in session.ledger.effects} == {CLERIC, MAGE}
+        run(session, RollRecruit())
+        recruit_class = next(iter(player(session).town_enrol_recruit_rejections))
+        run(
+            session,
+            EnrolRecruit(name="Ysolde", class_id=recruit_class, alignment="lawful"),
+        )
+        assert session.ledger.active_on(ids(session)[-1]) == []
+
+    def test_a_refusal_leaves_the_recruit_waiting(self):
+        session = held(lone_deserter(town()))
+        waiting = session.town_recruit
+        assert_refused(
+            session, LeaveBehind(character_id=THIEF), "party.leave_behind.last_player_character", character=THIEF
+        )
+        assert session.town_recruit == waiting is not None
 
     def test_the_table_takes_what_it_wants_first(self):
         session = town()
@@ -608,11 +665,112 @@ class TestLeaveBehind:
         assert session.party.controller_of(FIRST_JOINED) == LEAD
 
 
+# ---------------------------------------------------------------------- what the adventure needs
+
+
+class TestTheHandOverStaysInThePlayersSight:
+    """A companion the referee controls has a pack the players can't see, so they receive last."""
+
+    def session(self, leaver: str) -> GameSession:
+        """The prisoner, whom the referee controls, walks first, and `leaver` has the rope the adventure needs."""
+        adventure = with_people(adventure_naming(("carried_item", "rope")), PRISONER)
+        session = GameSession.new(build_party(), adventure, seed=SEED)
+        run(session, JoinParty(character_ref="prisoner"))
+        run(session, ReorderParty(order=(FIRST_JOINED, *STOCK)))
+        grant(session, leaver, "rope")
+        assert [companion.id for companion in player(session).companions] == [FIRST_JOINED]
+        return session
+
+    def recipients(self, events) -> list[str]:
+        return [event.recipient_id for event in events if isinstance(event, ItemsGivenEvent)]
+
+    def test_a_deserter_s_rope_goes_to_a_member_the_players_see(self):
+        session = self.session(MAGE)
+        hire(session)
+        assert self.recipients(run(session, CheckLoyalty(member_id=MAGE, modifier=-12))) == [LEAD]
+
+    def test_a_member_left_behind_passes_theirs_to_a_member_the_players_see(self):
+        session = self.session(THIEF)
+        fell(session, THIEF)
+        assert self.recipients(run(session, LeaveBehind(character_id=THIEF))) == [LEAD]
+
+    def test_a_member_who_can_t_act_comes_before_a_companion_the_players_don_t_see(self):
+        session = self.session(THIEF)
+        fell(session, THIEF, CLERIC, MAGE)
+        run(session, SetMemberCondition(character_id=LEAD, condition="paralysed"))
+        assert self.recipients(run(session, LeaveBehind(character_id=THIEF))) == [LEAD]
+
+    def test_that_companion_receives_when_nobody_else_can(self):
+        session = self.session(THIEF)
+        fell(session, LEAD, CLERIC, MAGE)
+        # Every play command leaves a player character standing, and that one receives, so ask the helper itself.
+        events = _hand_over_needed(session, session.member(THIEF))
+        assert self.recipients(events) == [FIRST_JOINED]
+
+
+# ---------------------------------------------------------------------- the last member standing leaves
+
+
+class TestTheLastMemberStandingLeaves:
+    """A party with nobody standing has lost, whatever play removed the last one who stood (#953)."""
+
+    def home_with_a_disloyal_retainer(self, ruleset: Ruleset, *others: str) -> GameSession:
+        session = town(ruleset)
+        hire(session)
+        run(session, EnterDungeon(dungeon_id="delve"))
+        run(session, TravelToTown())
+        for member_id in others:
+            petrify(session, member_id) if member_id == LEAD else fell(session, member_id)
+        assert session.mode is SessionMode.TOWN
+        # The score drops only now, so no check in peril fails before the settlement. Its 2d6 roll is over 2.
+        run(session, SetRetainer(member_id=MAGE, loyalty=2))
+        return session
+
+    @pytest.mark.parametrize("ruleset", TABLES)
+    def test_a_retainer_who_quits_ends_the_game(self, ruleset):
+        session = self.home_with_a_disloyal_retainer(ruleset, LEAD, THIEF, CLERIC)
+
+        events = run(session, SettleRetainers())
+
+        assert departed(events) == [(MAGE, "quit")]
+        assert isinstance(events[-1], GameOverEvent) and events[-1].cause == "party_fallen"
+        assert session.mode is SessionMode.GAME_OVER
+        for command in (RollRecruit(), EnrolRecruit(**FIGHTER)):
+            assert codes(session.execute(command).rejections) == ["session.command.wrong_mode"]
+        loaded = load_game(json.loads(json.dumps(save_game(session))))
+        assert loaded.mode is SessionMode.GAME_OVER
+
+    def test_the_game_goes_on_while_anybody_stands(self):
+        session = self.home_with_a_disloyal_retainer(Ruleset(), LEAD, THIEF)
+        assert departed(run(session, SettleRetainers())) == [(MAGE, "quit")]
+        assert session.mode is SessionMode.TOWN
+
+    def test_a_promotion_before_the_settlement_keeps_the_game_going(self):
+        session = self.home_with_a_disloyal_retainer(Ruleset(), LEAD, THIEF, CLERIC)
+        run(session, PromoteRetainer(member_id=MAGE))
+        assert session.mode is SessionMode.TOWN and MAGE in ids(session)
+
+    def test_a_dismissal_of_the_last_one_standing_is_refused(self):
+        session = self.home_with_a_disloyal_retainer(Ruleset(), LEAD, THIEF, CLERIC)
+        assert_refused(session, DismissRetainer(member_id=MAGE), "party.remove.last_standing", character=MAGE)
+        assert session.mode is SessionMode.TOWN
+
+    def test_a_referee_s_removal_keeps_its_own_rule(self):
+        session = town()
+        fell(session, *STOCK)
+        assert session.mode is SessionMode.GAME_OVER
+        run(session, PlaceParty(location=PartyLocation(kind="town")))
+        assert_refused(session, RemoveMember(character_id=THIEF), "party.remove.last_standing", character=THIEF)
+        # The referee put the party back into play, so it may enrol somebody.
+        run(session, RollRecruit())
+        assert session.mode is SessionMode.TOWN
+
+
 # ---------------------------------------------------------------------- the recruit
 
 
 class TestRollRecruit:
-    def test_it_takes_a_day_and_rolls_on_the_creation_stream_by_the_ruleset(self):
+    def test_it_takes_a_day_and_rolls_on_its_own_stream_by_the_ruleset(self):
         for method in ("3d6", "4d6_drop_lowest"):
             session = town(Ruleset(ability_score_method=method))
             before = stream_states(session)
@@ -622,7 +780,7 @@ class TestRollRecruit:
             assert isinstance(rolled, RecruitRolledEvent)
             assert rolled.ability_rolls == session.town_recruit == player(session).town_recruit.ability_rolls
             assert bool(rolled.ability_rolls.dropped) == (method == "4d6_drop_lowest")
-            assert set(stream_states(session)) - set(before) >= {CHARACTER_CREATION_STREAM}
+            assert set(stream_states(session)) - set(before) >= {RECRUIT_STREAM}
             assert player_copy(rolled) == rolled
             scores = rolled.ability_rolls.scores
             assert f"STR {scores[AbilityScore.STR]}, INT {scores[AbilityScore.INT]}" in format_message(rolled)
@@ -638,18 +796,19 @@ class TestRollRecruit:
         run(session, RollRecruit())
         assert session.town_recruit is not None and session.town_recruit != first
 
-    def test_the_same_seed_gives_the_first_starting_character_s_scores(self):
-        # The command's docstring warns of it, and tells the caller to create the characters from another seed.
-        hero = create_character(
-            name="Hild",
-            class_id="fighter",
-            alignment="lawful",
-            ruleset=Ruleset(),
-            stream=RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM),
-        )
-        session = GameSession.new(Party(members=[hero.character]), build_adventure(wandering_chance=0), seed=7)
-        run(session, RollRecruit())
-        assert session.town_recruit == hero.ability_rolls
+    def test_a_recruit_isn_t_a_copy_of_a_character_made_from_the_session_s_seed(self):
+        creation = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        heroes = [
+            create_character(name=name, class_id="fighter", alignment="lawful", ruleset=Ruleset(), stream=creation)
+            for name in ("Hild", "Orm")
+        ]
+        party = Party(members=[hero.character for hero in heroes])
+        session = GameSession.new(party, build_adventure(wandering_chance=0), seed=7)
+        for hero in heroes:
+            run(session, RollRecruit())
+            assert session.town_recruit is not None
+            assert session.town_recruit.scores != hero.ability_rolls.scores
+        assert CHARACTER_CREATION_STREAM not in stream_states(session)
 
 
 class TestEnrolRecruit:
@@ -660,7 +819,7 @@ class TestEnrolRecruit:
         run(session, RollRecruit())
         events = run(session, EnrolRecruit(**choices))
 
-        stream = RngStreams(master_seed=SEED).get(CHARACTER_CREATION_STREAM)
+        stream = RngStreams(master_seed=SEED).get(RECRUIT_STREAM)
         expected = create_character(**choices, ruleset=rules, stream=stream).character
 
         assert events == [
@@ -738,7 +897,7 @@ class TestEnrolRecruit:
     def test_each_illegal_choice_is_refused_and_the_recruit_keeps_waiting(self, fields, code, params):
         session = held(town(), con=8)
         assert_refused(session, EnrolRecruit(**{**FIGHTER, **fields}), code, **params)
-        assert CHARACTER_CREATION_STREAM not in stream_states(session)
+        assert RECRUIT_STREAM not in stream_states(session)
         assert session.town_recruit is not None
 
     def test_the_languages_go_by_the_int_the_trade_leaves(self):
@@ -903,7 +1062,12 @@ class TestSaves:
         assert_maps_agree(session)
         run(session, PromoteRetainer(member_id=MAGE))
         run(session, TravelToTown())
+        assert RECRUIT_STREAM not in stream_states(session)
         run(session, RollRecruit())
+        # The save has no state for the stream, so it starts where a new session with that seed starts it.
+        fresh = GameSession.new(build_party(), session.adventure, seed=session.streams.master_seed)
+        run(fresh, RollRecruit())
+        assert session.town_recruit == fresh.town_recruit
         run(session, LeaveBehind(character_id=LEAD))
 
 

@@ -3761,7 +3761,8 @@ class GameOverEvent(Event):
     A member stands while they are neither dead nor turned to stone. Emitted by the command
     during which the last standing member died or was petrified, whatever felled them: a
     lost battle, a trap, a fall down a chute, starvation, a poison that took effect
-    while the referee moved the clock, or a basilisk's gaze. It comes after that command's other
+    while the referee moved the clock, or a basilisk's gaze. The last standing member can also be a retainer who
+    quits at a [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers]. It comes after that command's other
     events, and the session mode becomes `game_over`.
 
     A battle is lost too when a round ends with no living member able to act, because each is paralysed, asleep,
@@ -4321,10 +4322,10 @@ class MemberRemovedEvent(Event):
     the member the command named comes first, and one follows for each retainer, in marching
     order, with the employer's id in `removed_with`.
 
-    A deserter leaves at the end of the command after which no encounter is open, so this event can follow the
-    events of any command, such as the round that won a battle. The deserter takes everything they carry. An
-    item the adventure depends on passes to the first member still standing first, with an `ItemsGivenEvent`
-    just before this event, and `given_to` stays `None`, because the rest left with the deserter. A member whom a
+    A deserter leaves at the end of the command after which no encounter is open and a player character stands, so this
+    event can follow the events of any command, such as the round that won a battle. The deserter takes everything they
+    carry. An item the adventure depends on passes first to a member who still stands, with an `ItemsGivenEvent` just
+    before this event, and `given_to` stays `None`, because the rest left with the deserter. A member whom a
     `LeaveBehind` takes out goes the same way.
     """
 
@@ -4378,16 +4379,16 @@ class ControlChangedEvent(Event):
     [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee] set to `"absent"`, the session also emits it at the end
     of a command that brings in a player character for a companion who had no controller.
 
-    The session emits it with the code `session.retainer.deserting` when a retainer fails a loyalty check and
-    deserts: the retainer's orders pass from the employer to the referee, and `cause` says what called for the
-    check. The players never see the roll or the loyalty score, which are in the referee's
-    [`LoyaltyCheckedEvent`][osrlib.core.events.LoyaltyCheckedEvent] just before. From then on the session accepts
-    only a retreat for the retainer in a battle, and the retainer leaves when the encounter ends, or at once when
-    none is open, with a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent]. A retainer the referee
-    already ran when they failed has no orders to change hands, and neither does any deserter at a table with no
+    The session emits it with the code `session.retainer.deserting` when a retainer fails a loyalty check and deserts:
+    the retainer's orders pass from the employer to the referee, and `cause` says what called for the check. The players
+    never see the roll or the loyalty score, which are in the referee's
+    [`LoyaltyCheckedEvent`][osrlib.core.events.LoyaltyCheckedEvent] just before. While a player character stands, the
+    session accepts only a retreat for the retainer in a battle, and the retainer leaves when the encounter ends, or at
+    once when none is open, with a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent]. A retainer the
+    referee already ran when they failed has no orders to change hands, and neither does any deserter at a table with no
     referee, whose employer keeps the orders. The players learn of such a desertion and its cause from the
-    [`RetainerSetEvent`][osrlib.crawl.events.RetainerSetEvent], which every desertion has. A client that shows
-    desertions reads that event.
+    [`RetainerSetEvent`][osrlib.crawl.events.RetainerSetEvent], which every desertion has. While no player character
+    stands, the retainer stays and takes any order. A client that shows desertions reads that event.
 
     osrlib has no model of players, so a controller is a player character, and that character's player gives the
     orders. A client that seats players moves the member to the seat of `controller_id`, or to the referee's when
@@ -5460,17 +5461,17 @@ class DeclarationDroppedEvent(Event):
     """A party member who declared a spell or a scroll read for a tactical round fled or was confused before casting it.
 
     A member who is afraid flees, and so does a retainer who is deserting
-    ([`RetainerView.deserting`][osrlib.crawl.views.RetainerView.deserting]). A member who declared a cast in
-    [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] can't move, so a member who began to flee
-    after the round opened would be stuck, unable to cast or run. The session drops the declaration instead, at the
-    end of the command that frightened the member or set them deserting, and reports it with this event. The member
-    then moves on their turn as a member who declared nothing and never casts the spell, so a spell they declared
-    from memory stays memorized. A member whom *confusion* catches after the round opened drops the declaration too,
-    as soon as their side is acting, unless they make the round's saving throw. The session takes that member's turn,
-    and the spell stays memorized. The session doesn't restore a spell that a disruption already took this round. A
-    `gaze_defense` the member declared with the cast still holds for the round. When you receive this event, call
-    [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn] again for the member, whose moves and
-    exits now show if they flee, and drop them from any casting marker you drew from
+    ([`RetainerView.deserting`][osrlib.crawl.views.RetainerView.deserting]) while a player character stands. A member
+    who declared a cast in [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] can't move, so a member
+    who began to flee after the round opened would be stuck, unable to cast or run. The session drops the declaration
+    instead, at the end of the command that frightened the member or set them deserting, and reports it with this event.
+    The member then moves on their turn as a member who declared nothing and never casts the spell, so a spell they
+    declared from memory stays memorized. A member whom *confusion* catches after the round opened drops the declaration
+    too, as soon as their side is acting, unless they make the round's saving throw. The session takes that member's
+    turn, and the spell stays memorized. The session doesn't restore a spell that a disruption already took this round.
+    A `gaze_defense` the member declared with the cast still holds for the round. When you receive this event, call
+    [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn] again for the member, whose moves and exits
+    now show if they flee, and drop them from any casting marker you drew from
     [`TacticalView.casting`][osrlib.crawl.views.TacticalView.casting].
 
     The party saw the member begin the cast, so the players see it dropped. The event includes the spell only when
@@ -5502,8 +5503,8 @@ class DeclarationDroppedEvent(Event):
     """Session ID of the party member who dropped the declaration."""
     cause: Literal["afraid", "deserting", "confused"]
     """Why the member gave up the cast: `afraid` for a member with the `afraid` condition, `deserting` for a retainer
-    who is deserting, or `confused` for a member who acts by the *confusion* spell's behaviour table this round. A
-    deserter who is also afraid has `afraid`, as the refusals of their orders do."""
+    who is deserting while a player character stands, or `confused` for a member who acts by the *confusion* spell's
+    behaviour table this round. A deserter who is also afraid has `afraid`, as the refusals of their orders do."""
     spell_id: str | None = None
     """Catalog ID of the spell the member declared from memory, or `None` when the declaration was a scroll read."""
     reversed: bool = False

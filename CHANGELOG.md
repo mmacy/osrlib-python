@@ -72,6 +72,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A game no longer gets stuck when the last player character dies and only a deserting retainer is left. The retainer stays, takes orders in and out of battle, and can be promoted ([#952](https://github.com/mmacy/osrlib-python/pull/952)).
 - While no player character stands, [`PromoteRetainer`][osrlib.crawl.commands.PromoteRetainer] accepts any retainer or companion who stands, and [`PlayerView.promote_rejections`][osrlib.crawl.views.PlayerView.promote_rejections] has an entry for every member, companions included ([#952](https://github.com/mmacy/osrlib-python/pull/952)).
 - An adventure's [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec.max_size] now limits how many player characters the players can enrol during play. It limits nothing else ([#952](https://github.com/mmacy/osrlib-python/pull/952)).
+- The game now ends in defeat when the last member standing is a retainer who quits at a [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers], where a party of bodies and statues used to stay in town. To play on, promote the retainer before you settle ([#952](https://github.com/mmacy/osrlib-python/pull/952)).
+- When a deserting retainer leaves with an item the adventure depends on, it now passes to a member whose pack the players can see, not to a companion the referee controls. That companion receives it only when nobody else stands ([#952](https://github.com/mmacy/osrlib-python/pull/952)).
 
 ### Fixed
 

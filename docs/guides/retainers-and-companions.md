@@ -548,7 +548,7 @@ Give the players these four choices when a member dies. All of them are play com
 - **Find somebody new.** In town, [`RollRecruit`][osrlib.crawl.commands.RollRecruit] spends a day and rolls a new character's ability scores, and [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit] adds that character to the party at 1st level.
 - **Leave the body behind.** In town, [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] takes a dead or petrified member out of the party. It also retires a living player character.
 
-The game is over only when nobody stands. While a retainer or a companion still does, the party plays on. A retainer who was deserting doesn't leave while no player character stands. They can take orders as any retainer does, so they can win the fight, or find the way back to town.
+The game is over only when nobody stands. While a retainer or a companion still does, the party plays on. If the last one standing is a retainer, promote them before you send `SettleRetainers`: a retainer who fails the check after an adventure quits, and with nobody left standing, that ends the game. A retainer who was deserting doesn't leave while no player character stands. They can take orders as any retainer does, so they can win the fight, or find the way back to town.
 
 Two things surprise players, so tell them:
 
@@ -615,21 +615,21 @@ print([(event.code, event.reason.value) for event in parted.events])
 session.execute(RollRecruit())
 recruit = session.view(Visibility.PLAYER).town_recruit
 print({ability.value: score for ability, score in recruit.ability_rolls.scores.items()})
-# {'str': 14, 'int': 6, 'wis': 9, 'dex': 10, 'con': 11, 'cha': 11}
+# {'str': 11, 'int': 16, 'wis': 9, 'dex': 13, 'con': 6, 'cha': 15}
 print([option.class_id for option in recruit.classes if not option.rejections])
-# ['cleric', 'dwarf', 'fighter', 'halfling', 'magic_user', 'thief']
+# ['cleric', 'elf', 'fighter', 'magic_user', 'thief']
 
 # Osric's player chooses, and the event has the new member's id.
 enrolled = session.execute(EnrolRecruit(name="Wren", class_id="thief", alignment=Alignment.NEUTRAL))
 wren_id = enrolled.events[0].character_id
 wren = session.party.member(wren_id)
 print(wren_id, wren.level, wren.max_hp, wren.inventory.purse.gp)
-# character-0003 1 2 100
+# character-0003 1 3 90
 
 # Wren spends the starting gold like any other member, and the party is full again.
 bought = session.execute(PurchaseEquipment(character_id=wren_id, item_ids=("sword",)))
 print(bought.accepted, wren.inventory.purse.gp)
-# True 90
+# True 80
 print([rejection.code for rejection in session.view(Visibility.PLAYER).town_roll_recruit_rejections])
 # ['town.recruit.party_full']
 ```
@@ -643,8 +643,6 @@ To say beforehand what the session would refuse, read [`PlayerView.promote_rejec
 - `town.recruit.party_full`: the party has as many living player characters as the adventure's [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec.max_size] allows.
 
 Neither recruit command says which player asked, because the session knows no players. The [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent] has the new member's id, so a server that seats players connects that id to the player who sent the command. At a table with a referee, `command_permission` refuses a player's `PromoteRetainer` or `LeaveBehind` for a member the referee controls, such as a deserter or a hidden companion, so the referee sends it.
-
-If you create the starting characters from the same seed as the session, the first recruit repeats the first character's ability scores, because both rolls start the `character_creation` stream. Create the party from another seed.
 
 The adaptations register has the rulings: [a deserter with no player character left](../adaptations.md#when-no-player-character-stands-a-deserter-stays), [leaving a member behind](../adaptations.md#when-characters-die-leaving-a-member-behind), and [a new player character](../adaptations.md#when-characters-die-a-new-player-character-in-town).
 

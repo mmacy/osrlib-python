@@ -2106,8 +2106,9 @@ class DropItems(Command):
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
         - `session.command.member_confused` - the member is confused and can't be told to act.
-        - `session.command.member_deserting` - during an encounter, the member is a retainer who is deserting, and
-          a deserter keeps what they carry. A member who is afraid can still drop.
+        - `session.command.member_deserting` - during an encounter, the member is a retainer who is deserting
+          while a player character stands, and such a deserter keeps what they carry. A member who is afraid can still
+          drop.
         - `exploration.item.nothing_named` - `item_ids` is empty and `coins` has no coins.
         - `items.curse.stuck` - a cursed item whose curse has been revealed can't be
           dropped.
@@ -2182,7 +2183,7 @@ class GiveItems(Command):
         - `session.command.member_confused` - the giver or the recipient is confused and can't be told to act.
         - `session.command.member_afraid` - during an encounter, the giver or the recipient is afraid and fleeing.
         - `session.command.member_deserting` - during an encounter, the giver or the recipient is a retainer who is
-          deserting.
+          deserting while a player character stands.
         - `exploration.give.same_member` - the giver and the recipient are the same member.
         - `exploration.item.nothing_named` - `item_ids` is empty and `coins` has no coins.
         - `items.curse.stuck` - a cursed item whose curse has been revealed can't be
@@ -2270,7 +2271,8 @@ class TakeItems(Command):
         - `session.command.member_incapacitated` - the taker can't act.
         - `session.command.member_confused` - the taker is confused and can't be told to act.
         - `session.command.member_afraid` - during an encounter, the taker is afraid and fleeing.
-        - `session.command.member_deserting` - during an encounter, the taker is a retainer who is deserting.
+        - `session.command.member_deserting` - during an encounter, the taker is a retainer who is deserting while a
+          player character stands.
         - `exploration.take.source_petrified` - the member in `from_id` has been turned to stone.
         - `exploration.take.source_able` - the member in `from_id` can act, or is the taker.
         - `exploration.item.nothing_named` - `item_ids` is empty and `coins` has no coins.
@@ -2358,7 +2360,7 @@ class WakeMember(Command):
         - `session.command.member_confused` - the member who acts is confused and can't be told to act.
         - `session.command.member_afraid` - during an encounter, the member who acts is afraid and fleeing.
         - `session.command.member_deserting` - during an encounter, the member who acts is a retainer who is
-          deserting.
+          deserting while a player character stands.
         - `party.member.dead` - the member in `target_id` is dead.
         - `exploration.wake.target_petrified` - the member in `target_id` has been turned to stone.
         - `exploration.wake.not_asleep` - the member in `target_id` isn't asleep, or is the member who acts.
@@ -3129,7 +3131,8 @@ class UseItem(Command):
         - `session.command.member_incapacitated` - the member can't act.
         - `session.command.member_confused` - the member is confused and can't be told to act.
         - `session.command.member_afraid` - during an encounter, the member is afraid and fleeing.
-        - `session.command.member_deserting` - during an encounter, the member is a retainer who is deserting.
+        - `session.command.member_deserting` - during an encounter, the member is a retainer who is deserting while a
+          player character stands.
         - `exploration.item.not_carried` - the member carries no magic item with
           that instance id.
         - `items.use.not_usable` - the item is identified and has no use, or the member's class
@@ -4209,7 +4212,9 @@ class SettleRetainers(Command):
     A retainer who fails the check quits. They leave the party in town with their mundane gear, and the coins,
     gems, jewellery, and magic items they carry pass to their employer, as does an item the adventure depends on.
     The employer gets a worse reputation when the retainer leaves still owed pay. Every unsettled retainer is
-    settled afterwards, whether or not the check ran.
+    settled afterwards, whether or not the check ran. When the last member standing quits, because every player
+    character is dead or turned to stone, the party has lost, and the session ends in `game_over`. To avoid it, make the
+    retainer a player character with [`PromoteRetainer`][osrlib.crawl.commands.PromoteRetainer] before you settle.
 
     A retainer in service is one who is neither dead, turned to stone, nor deserting. The others take no pay and
     make no check, and the settlement clears their unsettled flag: a statue keeps its pack and can't quit, and a
@@ -4241,14 +4246,14 @@ class SettleRetainers(Command):
 
     Events:
         A [`RetainerPaidEvent`][osrlib.crawl.events.RetainerPaidEvent] for each retainer in service who was owed
-        anything or got a bonus, in marching order. Then, for each unsettled retainer in service, the
-        referee-visible [`LoyaltyChangedEvent`][osrlib.crawl.events.LoyaltyChangedEvent] of a change to their
-        loyalty and the referee-visible [`LoyaltyCheckedEvent`][osrlib.core.events.LoyaltyCheckedEvent] of the
-        check. For a retainer who fails, an [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] for what
-        passes to the employer, a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with the reason
-        `quit`, and a [`ReputationChangedEvent`][osrlib.crawl.events.ReputationChangedEvent] when the employer's
-        reputation falls. Last, a [`RetainersSettledEvent`][osrlib.crawl.events.RetainersSettledEvent] that names the
-        retainers who were settled and stay.
+        anything or got a bonus, in marching order. Then, for each unsettled retainer in service, the referee-visible
+        [`LoyaltyChangedEvent`][osrlib.crawl.events.LoyaltyChangedEvent] of a change to their loyalty and the
+        referee-visible [`LoyaltyCheckedEvent`][osrlib.core.events.LoyaltyCheckedEvent] of the check. For a retainer who
+        fails, an [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] for what passes to the employer, a
+        [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with the reason `quit`, and a
+        [`ReputationChangedEvent`][osrlib.crawl.events.ReputationChangedEvent] when the employer's reputation falls.
+        Last, a [`RetainersSettledEvent`][osrlib.crawl.events.RetainersSettledEvent] that names the retainers who were
+        settled and stay, and a [`GameOverEvent`][osrlib.crawl.events.GameOverEvent] when nobody is left standing.
 
     Examples:
         ```python
@@ -4423,10 +4428,10 @@ class LeaveBehind(Command):
     a living companion parts from the party.
 
     The member leaves the game with everything they carry, except that anything the adventure still depends on passes
-    first to a member who stands. So take what the party wants before you send this: a
-    [`TakeItems`][osrlib.crawl.commands.TakeItems] takes gear and coins from a dead member. It refuses to take
-    anything from a member turned to stone, and a player character who is retiring hands things over with
-    [`GiveItems`][osrlib.crawl.commands.GiveItems].
+    first to a member who stands, and to a companion the referee controls only when nobody else does. So take what the
+    party wants before you send this: a [`TakeItems`][osrlib.crawl.commands.TakeItems] takes gear and coins from a dead
+    member. It refuses to take anything from a member turned to stone, and a player character who is retiring hands
+    things over with [`GiveItems`][osrlib.crawl.commands.GiveItems].
 
     A dead retainer's record goes with them. The session pays nothing they were owed, and nobody's reputation changes.
     A companion the member controlled passes to another player character. The command takes no game time and draws
@@ -4506,7 +4511,7 @@ class RollRecruit(Command):
 
     Use it when a player needs a new character, because theirs died or because somebody joins the game. The session
     rolls six ability scores by the ruleset's
-    [`ability_score_method`][osrlib.core.ruleset.Ruleset.ability_score_method], on the `character_creation` stream.
+    [`ability_score_method`][osrlib.core.ruleset.Ruleset.ability_score_method], on the `recruit` stream.
     The recruit then waits in [`PlayerView.town_recruit`][osrlib.crawl.views.PlayerView.town_recruit], which lists the
     classes the scores allow and what each one asks the player to choose. Send the player's choices in an
     [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit], which adds the character to the party.
@@ -4517,9 +4522,6 @@ class RollRecruit(Command):
     The day is 144 turns, as it is for a [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers], and costs no fee. Food,
     water, wages, and every effect with a duration run as they do for any day in town, and nobody heals. The command is
     open to a party with no player character standing. A refused command takes no time and rolls nothing.
-
-    The session's `character_creation` stream starts from the session's seed. If you created the starting characters
-    from the same seed, the first recruit has the first character's ability scores, so create them from another seed.
 
     Modes:
         `town`
@@ -4557,7 +4559,7 @@ class RollRecruit(Command):
         session.execute(RollRecruit())
         recruit = session.view(Visibility.PLAYER).town_recruit
         print([option.class_id for option in recruit.classes if not option.rejections])
-        # ['cleric', 'dwarf', 'fighter', 'halfling', 'magic_user', 'thief']
+        # ['cleric', 'elf', 'fighter', 'magic_user', 'thief']
 
         enrolled = session.execute(EnrolRecruit(name="Wren", class_id="thief", alignment=Alignment.NEUTRAL))
         print([(event.character_id, event.name) for event in enrolled.events])
@@ -4580,7 +4582,7 @@ class EnrolRecruit(Command):
     chooses: the name, the class, the alignment, and the choices that go with the class. The choices follow the rules
     of [`create_character`][osrlib.core.character.create_character].
 
-    The session rolls the hit points and then the starting gold on the `character_creation` stream, by the ruleset's
+    The session rolls the hit points and then the starting gold on the `recruit` stream, by the ruleset's
     [`hp_reroll_at_first_level`][osrlib.core.ruleset.Ruleset.hp_reroll_at_first_level] and
     [`max_hp_at_first_level`][osrlib.core.ruleset.Ruleset.max_hp_at_first_level]. The new member goes to the back of the
     marching order with the gold and no gear, so buy some with
@@ -4701,7 +4703,8 @@ class Parley(Command):
         - `session.command.member_incapacitated` - the speaker can't act.
         - `session.command.member_confused` - the speaker is confused and can't be told to act.
         - `session.command.member_afraid` - during an encounter, the speaker is afraid and fleeing.
-        - `session.command.member_deserting` - during an encounter, the speaker is a retainer who is deserting.
+        - `session.command.member_deserting` - during an encounter, the speaker is a retainer who is deserting while a
+          player character stands.
 
     Events:
         [`ReactionRolledEvent`][osrlib.core.events.ReactionRolledEvent], a
@@ -4778,7 +4781,8 @@ class Evade(Command):
           [`CastSpell`][osrlib.crawl.commands.CastSpell] of that spell at the door gets from its caster and its
           spell, in its order: `session.command.unknown_member`, `session.command.member_incapacitated`,
           `session.command.member_confused`, `session.command.member_afraid`, or
-          `session.command.member_deserting` for a `caster_id` who can't act
+          `session.command.member_deserting` for a `caster_id` who can't act, or who is deserting while a
+          player character stands
           (a member whose class casts nothing skips these and gets `magic.cast.not_memorized`),
           `magic.cast.unknown_spell` for a spell id the session doesn't know, `magic.cast.silenced_area` for a party
           in a *silence*, and the refusals of [`validate_cast`][osrlib.core.spells.validate_cast], such as
@@ -5242,7 +5246,8 @@ class TurnUndead(Command):
         - `session.command.member_incapacitated` - the member can't act.
         - `session.command.member_confused` - the member is confused and can't be told to act.
         - `session.command.member_afraid` - during an encounter, the member is afraid and fleeing.
-        - `session.command.member_deserting` - during an encounter, the member is a retainer who is deserting.
+        - `session.command.member_deserting` - during an encounter, the member is a retainer who is deserting while a
+          player character stands.
         - `magic.turning.caster_incapacitated` - a condition on the member prevents
           the attempt.
 
@@ -5340,8 +5345,10 @@ class ReadyItem(Command):
           confused member who made the round's saving throw can ready.
         - `session.command.member_afraid` - the member is afraid and fleeing, in an encounter.
         - `battle.declaration.member_afraid` - the member is afraid and fleeing, in a battle.
-        - `session.command.member_deserting` - the member is a retainer who is deserting, in an encounter.
-        - `battle.declaration.member_deserting` - the member is a retainer who is deserting, in a battle.
+        - `session.command.member_deserting` - the member is a retainer who is deserting while a player character
+          stands, in an encounter.
+        - `battle.declaration.member_deserting` - the member is a retainer who is deserting while a player character
+          stands, in a battle.
         - `tactical.round.not_open` - no round of the tactical battle is open.
         - `tactical.actor.unknown`, `tactical.actor.monster`, `tactical.actor.cannot_act`,
           `tactical.actor.left_field`, `tactical.actor.waiting`, `tactical.actor.not_on_field` - on a grid, the id
@@ -8354,14 +8361,14 @@ class AddMember(Command):
 class RemoveMember(Command):
     """Referee: take a member out of the party for good.
 
-    Use it when a character leaves play: one who died too long ago for *raise dead*, or a
-    character the player retires. A retainer who quits or is dismissed, and a companion the
-    story takes away, leave by their own commands: [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers],
-    [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer], and
-    [`LeaveParty`][osrlib.crawl.commands.LeaveParty]. A deserting retainer leaves by themselves once no
-    encounter is open, after a failed [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty] or a check the
-    session rolls in great danger. To bring in a replacement, send
-    [`AddMember`][osrlib.crawl.commands.AddMember] as well. The member can be in any state:
+    Use it when a character leaves play: one who died too long ago for *raise dead*, or a character the player retires.
+    A retainer who quits or is dismissed, and a companion the story takes away, leave by their own commands:
+    [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers],
+    [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer], and [`LeaveParty`][osrlib.crawl.commands.LeaveParty]. A
+    deserting retainer leaves by themselves once no encounter is open and a player character stands, after a failed
+    [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty] or a check the session rolls in great danger. The players take
+    out a dead member, or retire a character, with [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] in town. To bring
+    in a replacement, send [`AddMember`][osrlib.crawl.commands.AddMember] as well. The member can be in any state:
     alive, dead, turned to stone, or asleep. The other members keep their marching order.
 
     Name another member in `give_to` to keep what the leaving member carries in the party.
@@ -8655,9 +8662,10 @@ class SetRetainer(Command):
 
     The session acts on `deserting`, as
     [`RetainerRecord.deserting`][osrlib.crawl.party.RetainerRecord.deserting] describes. Setting it has the
-    retainer flee: in a battle they declare only a retreat, and they leave the party, with what they carry, at the
-    end of the first command after which no encounter is open. With no encounter open, that's this command, so
-    send `deserting=True` in town or while exploring only to have the retainer walk out now. Clearing it during an
+    retainer flee while a player character stands: in a battle they declare only a retreat, and they leave the party,
+    with what they carry, at the end of the first command after which no encounter is open. With no encounter open,
+    that's this command. While no player character stands, they stay and take orders as before, still deserting. So
+    send `deserting=True` in town or while exploring only to have the retainer walk out. Clearing it during an
     encounter keeps a retainer who failed a loyalty check. The command leaves the controller as it is, so give a
     kept retainer's orders back to the employer with `GrantControl`.
 
@@ -8755,8 +8763,9 @@ class SetRetainer(Command):
     """Pay that has come due and hasn't been paid, in copper pieces, from 0 to 100,000,000. `None`, the default,
     keeps what a retainer is owed, and a new retainer is owed 0."""
     deserting: bool | None = None
-    """Whether the retainer is deserting. Send `True` to rule that they flee and leave, and `False` to rule that
-    they stay. `None`, the default, keeps a retainer's state, and a new retainer isn't deserting."""
+    """Whether the retainer is deserting. Send `True` to rule that they flee and leave, which they do while a player
+    character stands, and `False` to rule that they stay. `None`, the default, keeps a retainer's state, and a new
+    retainer isn't deserting."""
 
 
 class MakePlayerCharacter(Command):
@@ -8902,15 +8911,16 @@ class CheckLoyalty(Command):
     score with [`check_loyalty`][osrlib.core.retainers.check_loyalty], on the `"loyalty"` stream, and the check
     passes on a roll at or under the score plus `modifier`.
 
-    A retainer who passes carries on, and the players learn nothing. A retainer who fails deserts, exactly as one
-    who fails a check the session rolls itself: the session sets
-    [`RetainerRecord.deserting`][osrlib.crawl.party.RetainerRecord.deserting] and gives the retainer's orders to
-    the referee, or leaves them with the employer when [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee] is
-    `"absent"`. From then on the only declaration it accepts from the retainer in a battle is a retreat, and the
-    retainer leaves the party, with what they carry, at the end of the first command after which no encounter is
-    open. With no encounter open, that's this command. To keep a retainer who failed, clear `deserting` with
-    [`SetRetainer`][osrlib.crawl.commands.SetRetainer] before the encounter ends, and give the orders back with
-    [`GrantControl`][osrlib.crawl.commands.GrantControl].
+    A retainer who passes carries on, and the players learn nothing. A retainer who fails deserts, exactly as one who
+    fails a check the session rolls itself: the session sets
+    [`RetainerRecord.deserting`][osrlib.crawl.party.RetainerRecord.deserting] and gives the retainer's orders to the
+    referee, or leaves them with the employer when [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee] is
+    `"absent"`. While a player character stands, the only declaration it accepts from the retainer in a battle is a
+    retreat, and the retainer leaves the party, with what they carry, at the end of the first command after which no
+    encounter is open. With no encounter open, that's this command. While every player character is dead or turned to
+    stone, the retainer stays and takes orders as before, so the players can go on. To keep a retainer who failed, clear
+    `deserting` with [`SetRetainer`][osrlib.crawl.commands.SetRetainer] before the encounter ends, and give the orders
+    back with [`GrantControl`][osrlib.crawl.commands.GrantControl].
 
     The session rolls its own checks when a retainer's employer falls and when half the party has fallen in a
     battle, while [`Ruleset.retainer_peril_checks`][osrlib.core.ruleset.Ruleset.retainer_peril_checks] is on.
@@ -8920,7 +8930,7 @@ class CheckLoyalty(Command):
     this command.
 
     A retainer who is asleep, paralysed, or turned to stone can check, because the ruling is yours, and one who
-    fails leaves once they can walk. The command takes no time.
+    fails leaves once they can walk and a player character stands. The command takes no time.
 
     An adventure can issue the command as a trigger's consequence or a quest's reward, with
     [`RETAINERS_SELECTOR`][osrlib.crawl.triggers.RETAINERS_SELECTOR] as the `member_id`. Each retainer who is
@@ -8940,13 +8950,13 @@ class CheckLoyalty(Command):
         The session checks in this order and reports the first that fails. A refused command rolls nothing.
 
     Events:
-        A referee-only [`LoyaltyCheckedEvent`][osrlib.core.events.LoyaltyCheckedEvent] with the roll, the score,
-        the modifier, and the cause `ruling`. After a failed check, a
-        [`RetainerSetEvent`][osrlib.crawl.events.RetainerSetEvent] with `deserting` set, and then, when a
-        player had the retainer's orders, a [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] with
-        the code `session.retainer.deserting`. With no encounter open, the events of the retainer's departure
-        follow, ending in a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with the reason
-        `deserted`.
+        A referee-only [`LoyaltyCheckedEvent`][osrlib.core.events.LoyaltyCheckedEvent] with the roll, the score, the
+        modifier, and the cause `ruling`. After a failed check, a
+        [`RetainerSetEvent`][osrlib.crawl.events.RetainerSetEvent] with `deserting` set, and then, when a player had the
+        retainer's orders, a [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] with the code
+        `session.retainer.deserting`. With no encounter open and a player character standing, the events of the
+        retainer's departure follow, ending in a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with the
+        reason `deserted`.
 
     Examples:
         ```python

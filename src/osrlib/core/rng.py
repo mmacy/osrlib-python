@@ -186,6 +186,10 @@ class StreamName(_StrEnum):
     """The referee's freeform dice rolls, separate from the streams rules functions draw from. Its constant is
     [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM]."""
 
+    RECRUIT = "recruit"
+    """A new player character found in town: ability scores, the first-level hit die, and starting gold. Its constant is
+    [`RECRUIT_STREAM`][osrlib.crawl.session.RECRUIT_STREAM]."""
+
     GENERATION_SETTING = "generation_setting"
     """The dungeon setting d6 that [`generate_adventure`][osrlib.crawl.generation.generate_adventure] rolls
     when you pass it no setting. The stream's key is this name alone."""

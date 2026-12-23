@@ -326,6 +326,7 @@ __all__ = [
     "MONSTER_ACTION_STREAM",
     "ObjectiveState",
     "QuestState",
+    "RECRUIT_STREAM",
     "WANDERING_STREAM",
 ]
 
@@ -376,6 +377,15 @@ ADJUDICATION_STREAM = StreamName.ADJUDICATION
 
 [`RollDice`][osrlib.crawl.commands.RollDice] and [`RollFlag`][osrlib.crawl.commands.RollFlag] draw from it. It's
 separate from the streams the rules use, so a roll for weather or a rumour never shifts a later attack or save.
+"""
+
+RECRUIT_STREAM = StreamName.RECRUIT
+"""The name of the stream for a new player character the players find in town.
+
+[`RollRecruit`][osrlib.crawl.commands.RollRecruit] draws the ability scores from it, and
+[`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit] the hit points and the starting gold. It's separate from
+[`CHARACTER_CREATION_STREAM`][osrlib.core.character.CHARACTER_CREATION_STREAM], which usually rolls the starting
+characters, so a recruit isn't a copy of one of them when the party and the session have the same seed.
 """
 
 LIGHT_EFFECT_KINDS = frozenset({"light", "continual_light"})
@@ -1604,8 +1614,8 @@ class GameSession:
         600 coins and taking treasure is the bag's first use, and
         an [`ItemIdentifiedEvent`][osrlib.crawl.events.ItemIdentifiedEvent] follows the handler's
         events for each one. Then the session records each party member's death with what
-        killed them. If the command's events killed or petrified a member and left no member
-        standing, which means neither dead nor turned to stone, the session ends in `game_over`,
+        killed them. If the command's events killed or petrified a member, or a retainer quit, and that
+        left no member standing, which means neither dead nor turned to stone, the session ends in `game_over`,
         and a [`GameOverEvent`][osrlib.crawl.events.GameOverEvent] closes the result. A session
         that has already ended stays in its mode.
 
@@ -1774,7 +1784,7 @@ class GameSession:
         events.extend(_carry_sword_flames(self))
         events = self._reveal_disguises(events)
         self._record_deaths(events)
-        if self._felled_a_member(events):
+        if self._party_lost_a_member(events):
             events.extend(self._end_on_party_wipe())
         # A held `LeaveParty` can take out a companion the referee controls, and everything this command did before it
         # ran still happened while the players couldn't see that companion's sheet, so their events are withheld too.
@@ -3416,10 +3426,13 @@ class GameSession:
                 cause = "poison" if event.poison else causes.get(event.target_id, "unknown")
                 self.death_records[event.target_id] = DeathRecord(round=self.clock.rounds, cause=cause)
 
-    def _felled_a_member(self, events: Sequence[Event]) -> bool:
-        """Whether these events felled a party member or ended a battle in defeat, when the session checks for a wipe.
+    def _party_lost_a_member(self, events: Sequence[Event]) -> bool:
+        """Whether these events can have left nobody standing, which is when the session checks for a wipe.
 
-        Monsters and NPC adventurers have ids that aren't members', so their deaths and statues never count.
+        They felled a party member, ended a battle in defeat, or took a member out of the party by a play command or by
+        the member's own choice, such as a retainer who quits. A referee's removal doesn't count, because the referee
+        decides what comes next. Monsters and NPC adventurers have ids that aren't members', so their deaths and
+        statues never count either.
         """
         member_ids = {member.id for member in self.party.members}
         return any(
@@ -3428,6 +3441,7 @@ class GameSession:
             # in `battle` mode with neither open.
             (isinstance(event, BattleEndedEvent) and event.code == "battle.ended.defeat")
             or (isinstance(event, DeathEvent) and event.target_id in member_ids)
+            or (isinstance(event, MemberRemovedEvent) and event.reason is not MemberLeaveReason.REMOVED)
             or (
                 isinstance(event, ConditionGainedEvent)
                 and event.condition == Condition.PETRIFIED.value
@@ -3449,20 +3463,19 @@ class GameSession:
         return any(isinstance(event, DeathEvent) and event.target_id not in member_ids for event in events)
 
     def _end_on_party_wipe(self) -> list[Event]:
-        """End the session when the death or petrification just resolved left nobody standing.
+        """End the session when the death, petrification, or departure just resolved left nobody standing.
 
-        A member stands while they are neither dead nor petrified. A party turned wholly to stone
-        has fallen, as a dead party has, though a statue still counts among
-        [`Party.living_members`][osrlib.crawl.party.Party.living_members] for every other rule.
-        This is the only path into `game_over`, whatever felled the party: a lost battle, a trap, a fall,
-        starvation, a poison that finished the last member while the referee moved the clock, a
-        basilisk's gaze, a cockatrice's beak. Any open encounter or battle clears, because a session
-        that has ended has no live play state. The effects on the encounter's monsters end with it, and a keyed area
-        keeps the monsters still standing, so a referee who resumes play finds them there. The session reports the
+        A member stands while they are neither dead nor petrified. A party turned wholly to stone has fallen, as a dead
+        party has, though a statue still counts among [`Party.living_members`][osrlib.crawl.party.Party.living_members]
+        for every other rule. This is the only path into `game_over`, whatever felled the party: a lost battle, a trap,
+        a fall, starvation, a poison that finished the last member while the referee moved the clock, a basilisk's gaze,
+        a cockatrice's beak, or the last retainer standing who quit. Any open encounter or battle clears, because a
+        session that has ended has no live play state. The effects on the encounter's monsters end with it, and a keyed
+        area keeps the monsters still standing, so a referee who resumes play finds them there. The session reports the
         ending as one [`GameOverEvent`][osrlib.crawl.events.GameOverEvent], after the events of those effects ending.
 
         This runs because of an event, not because of the party's state: it runs only for a command whose
-        events killed or petrified a member, so carrying an already-fallen party to town, which is the first
+        events felled a member or took one out, so carrying an already-fallen party to town, which is the first
         step of a revival, never re-enters game over. That holds for statues as it does for the dead,
         so a stone party placed in town stays in `town`, where *stone to flesh* from a magic-user who
         joins with [`AddMember`][osrlib.crawl.commands.AddMember] can bring it back. A session already
@@ -4114,8 +4127,8 @@ def _remove_one_member(
     `reason`:
 
     - A `RemoveMember`, the reason `removed`, was refused if the member carried something the adventure depends
-      on. For any other reason nothing refused the departure, so `_hand_over_needed` gives those things to the
-      first member still standing before the member goes. That's how a deserter, the reason `deserted`, leaves, and
+      on. For any other reason nothing refused the departure, so `_hand_over_needed` gives those things to a
+      member who still stands before the member goes. That's how a deserter, the reason `deserted`, leaves, and
       how `LeaveBehind`, the reasons `left_behind` and `retired`, takes a member out.
 
     Whatever the reason, and with a recipient or without, the treasure snapshot then drops by the smaller of what
@@ -4174,13 +4187,14 @@ def _remove_one_member(
 
 
 def _hand_over_needed(session: GameSession, member: Character) -> list[Event]:
-    """Give the first member still standing each thing `member` carries that the adventure depends on.
+    """Give a member who still stands each thing `member` carries that the adventure depends on.
 
     `_remove_one_member` calls this for every departure that a command didn't validate: a deserter's, and any
     other with a reason other than `removed`. The things are the ones `RemoveMember` refuses to let leave the game:
     `_quest_item_ids` lists them, and they're matched as `_quest_item_carried` matches them. The first other
     member in marching order who can act takes them, or the first who is neither dead nor turned to stone when
-    nobody can act. With nobody standing, nothing is handed over.
+    nobody can act. A companion the referee controls takes them only when nobody else stands, because the players
+    don't see that pack, and the item would vanish from their sight. With nobody standing, nothing is handed over.
 
     The hand-over is a `GiveItems` of them all, so a worn magic item's effects end with events and a burning
     lantern arrives burning. A cursed item moves too, with its curse hidden again, because the curse held only its
@@ -4195,6 +4209,8 @@ def _hand_over_needed(session: GameSession, member: Character) -> list[Event]:
     staying = [other for other in session.party.members if other is not member and _stands(other)]
     if not staying:
         return []
+    hidden = _referee_companion_ids(session)
+    staying = [other for other in staying if other.id not in hidden] or staying
     recipient = next((other for other in staying if not incapacitated(other)), staying[0])
     item_ids: list[str] = []
     for instance in member.inventory.all_instances():

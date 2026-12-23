@@ -2319,9 +2319,9 @@ class EncounterView(_Model):
     last round (`combat.attack.reload`). Empty when the ruleset's `weapon_reload` flag is
     off, so you can combine this list with the weapon's qualities and never read the flag."""
     can_hide: tuple[str, ...] = ()
-    """The declarers who can declare `hide` this round, in marching order: those whose class has
-    thief skills, as the thief's does, who aren't afraid or deserting, and who don't stand in the party's front
-    rank, the first row of the ranks toward any group that hasn't fled and has a living member. Empty
+    """The declarers who can declare `hide` this round, in marching order: those whose class has thief skills, as the
+    thief's does, who aren't afraid, who aren't deserting while a player character stands, and who don't stand in the
+    party's front rank, the first row of the ranks toward any group that hasn't fled and has a living member. Empty
     outside a battle, and in a tactical battle, while `tactical` is set. It comes from the checks the round runs on a
     `hide`.
 
@@ -2350,9 +2350,9 @@ class EncounterView(_Model):
     `BattleDeclaration.back_stab` describes."""
     can_back_stab: tuple[str, ...] = ()
     """The declarers who can declare an `attack` with
-    [`BattleDeclaration.back_stab`][osrlib.crawl.commands.BattleDeclaration.back_stab] this round, in
-    marching order: those whose class has the `back_stab` ability, as the thief's does, who aren't
-    afraid or deserting, in the party's free round (see `party_free_round`) or while they're in `hiding`. Empty
+    [`BattleDeclaration.back_stab`][osrlib.crawl.commands.BattleDeclaration.back_stab] this round, in marching order:
+    those whose class has the `back_stab` ability, as the thief's does, who aren't afraid, and aren't deserting while a
+    player character stands, in the party's free round (see `party_free_round`) or while they're in `hiding`. Empty
     outside a battle, and in a tactical battle, while `tactical` is set.
 
     The session refuses a back-stab by any other declarer with `battle.declaration.member_afraid`,
@@ -2566,10 +2566,12 @@ class EncounterView(_Model):
 
     - `session.command.member_incapacitated`, `session.command.member_confused`, `session.command.member_afraid`,
       and `session.command.member_deserting`, in the `encounter` mode, for a member who can't be told to act.
+      A deserter gets the last code only while a player character stands.
     - `session.command.member_confused`, in an abstract battle while `readying_takes_action` is `False`, for a confused
       member.
     - `battle.declaration.member_afraid`, in a battle, for a member who is afraid and fleeing.
-    - `battle.declaration.member_deserting`, in a battle, for a retainer who is deserting and fleeing.
+    - `battle.declaration.member_deserting`, in a battle, for a retainer who is deserting while a player
+      character stands.
     - `items.equip.not_equippable` and `items.ready.not_weapon_or_shield`, never for an item listed here, which is
       always a weapon, gear with a combat use, or a shield.
     - `items.equip.shield_forbidden`, `items.equip.weapon_not_allowed`, and `items.equip.weapon_forbidden`, for an

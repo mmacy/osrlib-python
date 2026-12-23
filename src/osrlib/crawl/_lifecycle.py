@@ -10,7 +10,6 @@ session module at its top: the handlers that need its helpers import them when t
 
 from osrlib.core.abilities import AbilityScore, apply_adjustment, validate_adjustment
 from osrlib.core.character import (
-    CHARACTER_CREATION_STREAM,
     create_character,
     roll_ability_scores,
     validate_class_choice,
@@ -114,12 +113,14 @@ def _town_roll_recruit_rejections(session) -> tuple[Rejection, ...]:
 
 
 def _handle_roll_recruit(session, command: RollRecruit) -> tuple[list[Rejection], list[Event]]:
+    from osrlib.crawl.session import RECRUIT_STREAM
+
     rejections = _roll_recruit_rejections(session)
     if rejections:
         return rejections, []
     events, _ = session.advance_turns(TURNS_PER_DAY)
     # Every refusal is behind us, so a refused roll doesn't create the stream.
-    stream = session.streams.get(CHARACTER_CREATION_STREAM)
+    stream = session.streams.get(RECRUIT_STREAM)
     session.town_recruit = roll_ability_scores(stream, method=session.ruleset.ability_score_method)
     events.append(RecruitRolledEvent(ability_rolls=session.town_recruit))
     return [], events
@@ -175,7 +176,7 @@ def _enrol_choice_rejections(session, command: EnrolRecruit, definition: ClassDe
 
 
 def _handle_enrol_recruit(session, command: EnrolRecruit) -> tuple[list[Rejection], list[Event]]:
-    from osrlib.crawl.session import _join_party
+    from osrlib.crawl.session import RECRUIT_STREAM, _join_party
 
     definition, rejections = _enrol_class_check(session, command.class_id)
     if definition is None:
@@ -189,7 +190,7 @@ def _handle_enrol_recruit(session, command: EnrolRecruit) -> tuple[list[Rejectio
         class_id=command.class_id,
         alignment=command.alignment,
         ruleset=session.ruleset,
-        stream=session.streams.get(CHARACTER_CREATION_STREAM),
+        stream=session.streams.get(RECRUIT_STREAM),
         adjustment=command.adjustment,
         starting_spell_ids=command.starting_spell_ids,
         spell_catalog=session.effective_spells,
