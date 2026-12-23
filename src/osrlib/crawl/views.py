@@ -3274,12 +3274,19 @@ class PlayerView(_Model):
     Read it before you offer to sell everything, because one refused piece refuses the whole command. Each entry answers
     for a command that sells that piece alone. The session judges a command that sells several pieces on all of them
     together, so its answer can differ from these when the author made the sale of one piece depend on whether the party
-    still has another, or on its coin. The codes are
-    `town.sell.still_needed`, for a piece the adventure still depends on, and `town.service.not_offered`, for every
-    piece in a town with no buyer of treasure. The map has an entry for each valuable of each member in
+    still has another, or on its coin.
+
+    The codes are `town.sell.still_needed`, for a piece the adventure still depends on, and `town.service.not_offered`,
+    for every piece in a town with no buyer of treasure. The map has an entry for each valuable of each member in
     [`party`][osrlib.crawl.views.PlayerView.party] while the session is in the `"town"` mode. In any other mode it's
-    empty, because the session refuses every `SellTreasure` there with `session.command.wrong_mode`. A `PlayerView` that
-    osrlib 2.36.0 or earlier built validates with it empty."""
+    empty, because the session refuses every `SellTreasure` there with `session.command.wrong_mode`.
+
+    An entry says what the session answers, and not who may send the sale. A `SellTreasure` orders the member who
+    carries the piece, so offer it to the player that
+    [`MemberView.ordered_by`][osrlib.crawl.views.MemberView.ordered_by] names, and check it on a server with
+    [`GameSession.command_permission`][osrlib.crawl.session.GameSession.command_permission]. What a companion the
+    referee controls carries isn't in the map, because the players don't see it. A `PlayerView` that osrlib 2.36.0 or
+    earlier built validates with it empty."""
     town_healing_prices: dict[str, int] = {}
     """What the town's temple charges for each of its services, in gold pieces, keyed by the
     [`HealingService`][osrlib.crawl.commands.HealingService] name, like `"raise_dead"`. Every

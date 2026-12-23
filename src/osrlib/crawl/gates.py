@@ -82,7 +82,7 @@ A gate, a trigger, a quest clause, and a `shown_when` each take a list of condit
 write "or", put the alternatives in one `AnyOfCondition` in that list.
 """
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Set
 from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, StrictBool, StrictInt, model_validator

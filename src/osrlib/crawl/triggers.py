@@ -483,7 +483,8 @@ class TreasureSoldPattern(_Model):
     """The discriminator value, `treasure_sold`. It appears in the document, and you
     never set it yourself."""
     item_id: str = Field(min_length=1)
-    """The [`id`][osrlib.crawl.dungeon.ValuableSpec.id] of a gem or piece of jewellery the adventure places in a cache.
+    """The authored id of a gem or piece of jewellery: the [`id`][osrlib.crawl.dungeon.ValuableSpec.id] of one the
+    adventure places in a cache, or the [`id`][osrlib.crawl.commands.GrantValuable.id] of one a `GrantValuable` gives.
     A town buys nothing else, so [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports any other
     id, that of an item in a catalog included."""
 

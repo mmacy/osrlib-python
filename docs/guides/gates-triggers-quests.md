@@ -1000,7 +1000,7 @@ The players never see an act's `id`, so it can say what the act is for. Keep eac
 The party pays all of a price or the session refuses the act with `exploration.feature.cannot_pay`. A refusal takes nothing, passes no time, and fires no trigger. The session checks the price last, after the gate.
 
 - **Coin** comes from the members' purses in marching order. Each purse pays as much of what's owed as it can, smallest coins first, and gets its change back as the fewest coins.
-- **Items** come from the members' packs in the same order, spare ones before any that a member has in use. An item's id is a catalog id, the id of an item in `Adventure.items`, or the `ValuableSpec.id` of a gem or piece of jewellery. A price can ask for a valuable once, because it's one object.
+- **Items** come from the members' packs in the same order, spare ones before any that a member has in use. An item's id is a catalog id, the id of an item in `Adventure.items`, or the authored id (`ValuableSpec.id` or `GrantValuable.id`) of a gem or piece of jewellery. A price can ask for a valuable once, because it's one object.
 - **Who pays**: every member, a dead one included, except a companion the referee controls, whose pack the players don't see.
 
 Each member who pays gets an [`ItemsRemovedEvent`][osrlib.crawl.events.ItemsRemovedEvent], before the `FeatureUsedEvent`. The coin and valuables count as treasure lost, so they lower the experience the party earns for treasure on its return, as a referee's `RemoveCoins` does.
@@ -1361,7 +1361,7 @@ A party that comes home without the idol, because it left the idol in a pile or 
 
 #### Selling a quest object
 
-The party can sell a valuable but can't buy it back, so the session refuses to sell one that the adventure still depends on, with `town.sell.still_needed`. The adventure depends on a valuable that a gate, a price, a trigger that can still fire, or a clause of an unfinished quest names, whether in a condition, an [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern], or a [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern]. A quest's `failure`, its `activation` once the quest is active, and an objective that's complete don't count. You write nothing to get that protection.
+The party can sell a valuable but can't buy it back, so the session refuses to sell one that the adventure still depends on, with `town.sell.still_needed`. The adventure depends on a valuable that a gate, a price, a trigger that can still fire, or a clause of an unfinished quest names, whether in a condition, an [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern], or a [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern]. A quest's `failure`, its `activation` once the quest is active, an objective that's complete, and the `reveal_when` of an objective that's already revealed don't count. You write nothing to get that protection.
 
 To let the party sell the piece, say what the sale does. Write a [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern] with its id in a trigger, a quest's `failure`, or an objective:
 

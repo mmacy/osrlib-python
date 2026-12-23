@@ -3420,7 +3420,8 @@ class TreasureSoldEvent(Event):
     of office for 600 gp". It's empty on an event that osrlib 2.36.0 or earlier wrote."""
     valuable_authored_ids: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
     """The authored id of each valuable in `instance_ids` that has one, keyed by the same instance id, such as
-    `{"valuable-0007": "jade_idol"}`: the [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] that a
+    `{"valuable-0007": "jade_idol"}`: the [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] or the
+    [`GrantValuable.id`][osrlib.crawl.commands.GrantValuable.id] that a
     [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern] matches. The players' copy keeps it. They
     already have the id: the player view's inventory shows it for a piece a member carries, and
     [`ItemAcquiredEvent.valuable_authored_ids`][osrlib.crawl.events.ItemAcquiredEvent.valuable_authored_ids] has it

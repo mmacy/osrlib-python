@@ -113,12 +113,13 @@ The commands, grouped by what the party is doing:
   [`PickLock`][osrlib.crawl.commands.PickLock],
   [`WedgeDoor`][osrlib.crawl.commands.WedgeDoor], and
   [`ListenAtDoor`][osrlib.crawl.commands.ListenAtDoor].
-- Searching, treasure, and features (`exploring`, and `UseFeature` in `town` too):
+- Searching, treasure, and features (`exploring`):
   [`Search`][osrlib.crawl.commands.Search],
   [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure],
   [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap],
   [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure], and
-  [`UseFeature`][osrlib.crawl.commands.UseFeature], which also works in an `encounter` with calm monsters.
+  [`UseFeature`][osrlib.crawl.commands.UseFeature], which also works in `town` and in an `encounter` with calm
+  monsters.
 - Party, gear, and light (`town` and `exploring`):
   [`ReorderParty`][osrlib.crawl.commands.ReorderParty],
   [`PromoteRetainer`][osrlib.crawl.commands.PromoteRetainer],

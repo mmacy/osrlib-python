@@ -1024,7 +1024,7 @@ The SRD's base town is a place a referee describes. An adventure for osrlib puts
 - A town takes only `custom` features, with no cell, no trap, and no treasure. The town has no map, nothing there springs a trap, and what the party is given is a trigger's consequence.
 - The player view lists the town's features in every mode, and says whether the session would accept an act only in town.
 
-Locked by `test_town_features.py::TestTownFeatures`.
+Locked by `test_town_features.py::TestTownFeatures`, and by `TestAnActInEveryMode` for one feature in town, while exploring, and in an encounter.
 
 ### The places a town lists
 
@@ -1054,7 +1054,7 @@ In the SRD a character sells what they like. A party in osrlib can't buy a sold 
 - The players' copy of the sale keeps the authored id of each piece, because the players already have it. The player view's inventory shows it for a piece that a member they see carries. The view never shows the inventory of a companion the referee controls, but the players' copy of `ItemAcquiredEvent` has the id when such a companion takes the piece.
 - Only valuables can be sold, so `validate_adventure` reports a pattern with any other id. It also reports the pattern when the town lists its places and has no `treasure_buyer`, because no sale could match it.
 
-Locked by `test_town_features.py::TestSales`, `TestAValuableStillNeeded`, and `TestASaleThatIsHeard`, and by `test_remove_member_quest_items.py`, which has the test of the failure clause.
+Locked by `test_town_features.py::TestSales`, `TestAGrantedValuable`, `TestWhoMaySell`, `TestAValuableStillNeeded`, and `TestASaleThatIsHeard`, and by `test_remove_member_quest_items.py`, which has the test of the failure clause.
 
 ### Conditions on the party's coin and members
 

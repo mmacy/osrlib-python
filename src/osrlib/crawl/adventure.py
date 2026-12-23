@@ -1863,7 +1863,7 @@ def _validate_clause(
     elif isinstance(pattern, TreasureSoldPattern):
         if pattern.item_id not in _valuable_ids(adventure):
             errors.append(
-                f"{owner}: pattern references {pattern.item_id!r}, which is no placed valuable's id, "
+                f"{owner}: pattern references {pattern.item_id!r}, which is no placed or granted valuable's id, "
                 "and a town buys only valuables"
             )
         if TownServiceKind.TREASURE_BUYER not in adventure.town.service_kinds:
