@@ -1002,6 +1002,7 @@ The SRD leaves what a lever, a shrine, or a hermit does to the referee. An adven
 - A use or a feature whose `shown_when` doesn't hold gets the answer that one which doesn't exist gets, `exploration.feature.use_unknown` or `exploration.feature.unknown`, and the player view leaves it out. A refusal never shows the players that the author is withholding something.
 - `UseFeature` needs a `use_id` when more than one use is on offer, not when the author wrote more than one. A demand for an id while the players see one act would tell them that another exists.
 - The session checks the gate before the price, so a party that fails both reads the gate's refusal.
+- While an encounter is open, the session finds the use the command names before it checks that the monsters are calm, and it checks that before the gate and the price. A use that isn't on offer therefore answers `exploration.feature.use_unknown` in front of any monsters, as an id that names nothing does, and only a use the player view lists answers `exploration.feature.not_calm`. The monsters come before the gate and the price, because no gate opened or price paid would let the party act.
 - A price is paid whole or the use is refused, and a refusal takes nothing, draws nothing, passes no time, and fires no trigger.
 - Coin comes from the members' purses in marching order. Each purse pays as much of what's owed as it's worth, smallest coins first, and takes its change as the fewest coins, as a [`RemoveCoins`][osrlib.crawl.commands.RemoveCoins] with `value_cp` does. Items come from the members' packs in the same order, spare ones before any in use. A dead member's purse and pack pay, because the party carries them.
 - A companion the referee controls pays nothing, in coin or items, as at the temple ([Companions: treasure and the temple](#companions-treasure-and-the-temple)).
@@ -1012,7 +1013,7 @@ The SRD leaves what a lever, a shrine, or a hermit does to the referee. An adven
 - The player view shows a price with each magic item's true name, because the author chose to ask for it by name. A party that carries the item unidentified can work out what it is, because the view stops reporting that the party can't pay. A `has_item` gate gives the same hint when it opens. An author who wants the item to stay a mystery doesn't ask for it in a price.
 - On an accepted use, the players read the gate's success text and then the use's own, with a space between.
 
-Locked by `test_priced_uses.py::TestSeveralUses`, `TestShownWhen`, `TestThePrice`, and `TestLeavingWithWhatAUseNeeds`.
+Locked by `test_priced_uses.py::TestSeveralUses`, `TestShownWhen`, `TestThePrice`, and `TestLeavingWithWhatAUseNeeds`, and, for an open encounter, by `test_calm_encounters.py::TestSeveralUsesInAnEncounter`.
 
 ### Conditions on the party's coin and members
 

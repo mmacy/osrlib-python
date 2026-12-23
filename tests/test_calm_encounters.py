@@ -26,7 +26,7 @@ from crawl_fixtures import DEN_REF, build_den_adventure, build_party
 from osrlib.core.character import party_to_document
 from osrlib.core.effects import Condition, EffectDefinition, EffectsLedger, has_condition, kill
 from osrlib.core.events import Visibility
-from osrlib.core.items import MagicItemInstance
+from osrlib.core.items import CoinPurse, Coins, MagicItemInstance
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import MonsterEncounterEntry, ReactionResult
 from osrlib.crawl.adventure import validate_adventure
@@ -38,6 +38,7 @@ from osrlib.crawl.commands import (
     EngageBattle,
     EnterDungeon,
     Evade,
+    GrantCoins,
     GrantItem,
     LightSource,
     MoveParty,
@@ -62,13 +63,16 @@ from osrlib.crawl.dungeon import (
     KeyedEncounter,
     KeyedGroupState,
     KeyedMonster,
+    PriceItemSpec,
+    PriceSpec,
     WanderingRow,
     WanderingTable,
 )
 from osrlib.crawl.encounter import _parleyed_stance
 from osrlib.crawl.events import EncounterRoundPassedEvent, EncounterStartedEvent, ParleyAnsweredEvent
-from osrlib.crawl.gates import FlagEqualsCondition, GateSpec, KeyedGroupCondition, condition_holds
+from osrlib.crawl.gates import AnyOfCondition, FlagEqualsCondition, GateSpec, KeyedGroupCondition, condition_holds
 from osrlib.crawl.interpreter import Interpreter
+from osrlib.crawl.narrative import NarrativeBlock
 from osrlib.crawl.session import ENCOUNTER_STREAM, GameSession
 from osrlib.crawl.triggers import FeatureUsedPattern, ParleyAnsweredPattern, TriggerSpec
 from osrlib.errors import ContentValidationError
@@ -832,6 +836,160 @@ class TestUseFeature:
         assert lever_view(game).use_rejections == ()
 
 
+PASSWORD = FlagEqualsCondition(key="password", value=True)
+FOUND = FlagEqualsCondition(key="grave", value="found")
+FOREMAN = FeatureSpec(
+    id="foreman",
+    kind="custom",
+    description="The foreman of the diggers.",
+    uses=(
+        FeatureUseSpec(id="ask_mine", label="Ask about the mine", narrative=NarrativeBlock(success="It's deep.")),
+        FeatureUseSpec(id="ask_grave", label="Ask about the grave", shown_when=(FOUND,)),
+        FeatureUseSpec(
+            id="hire",
+            label="Hire a digger",
+            requires=GateSpec(
+                condition=PASSWORD, narrative=NarrativeBlock(success="The foreman nods.", refusal="Who sent you?")
+            ),
+            price=PriceSpec(value_cp=500, items=(PriceItemSpec(item_id="crowbar"),)),
+            narrative=NarrativeBlock(success="A digger joins you.", refusal="Come back with the money."),
+        ),
+    ),
+)
+
+
+class TestSeveralUsesInAnEncounter:
+    """Uses with ids, gates, prices, and `shown_when`, while an encounter is open."""
+
+    def _game(self, stance: ReactionResult = ReactionResult.INDIFFERENT, *, met: bool = True, **use) -> GameSession:
+        """A party with no coin and no crowbar, in front of the foreman, and with `met` false, exploring there."""
+        hire = FOREMAN.uses[2].model_copy(update=use)
+        foreman = FOREMAN.model_copy(update={"uses": (*FOREMAN.uses[:2], hire)})
+        hired = TriggerSpec(
+            id="hired",
+            when=FeatureUsedPattern(dungeon_id="den", level_number=1, feature_id="foreman", use_id="hire"),
+            consequences=(SetFlag(key="hired", value=True),),
+        )
+        game = in_the_den(den(goblins(stance), features=(foreman,), triggers=(hired,)), interpreter=True)
+        for member in game.party.members:
+            member.inventory.purse = CoinPurse()
+            for item in [item for item in member.inventory.items if _catalog_id(item) == "crowbar"]:
+                member.inventory.items.remove(item)
+        if not met:
+            assert game.execute(PartWays()).accepted
+        assert (game.mode is SessionMode.ENCOUNTER) is met
+        return game
+
+    def _offers(self, game: GameSession) -> dict:
+        level = next(entry for entry in game.view(Visibility.PLAYER).explored if entry.level_number == 1)
+        (foreman,) = [feature for feature in level.features if feature.kind == "custom"]
+        assert foreman.use_label == "" and foreman.use_rejections == ()
+        return {use.label: use for use in foreman.uses}
+
+    def _refused(self, game: GameSession, code: str, use_id: str | None):
+        """Check that a use is refused and that nothing moves: no coin, item, draw, trigger, or encounter round."""
+        before = json.dumps(save_game(game), sort_keys=True, default=str)
+        result = game.execute(UseFeature(feature_id="foreman", use_id=use_id))
+        assert rejected(result) == [code] and result.events == ()
+        assert json.dumps(save_game(game), sort_keys=True, default=str) == before
+        return result.rejections[0]
+
+    def _fund(self, game: GameSession) -> None:
+        first, second = game.party.members[:2]
+        assert game.execute(GrantCoins(character_id=first.id, coins=Coins(gp=2))).accepted
+        assert game.execute(GrantCoins(character_id=second.id, coins=Coins(gp=4))).accepted
+        assert game.execute(GrantItem(character_id=second.id, item_id="crowbar")).accepted
+
+    @pytest.mark.parametrize("met", [True, False])
+    def test_the_gate_the_price_and_the_text_work_as_they_do_while_exploring(self, met):
+        game = self._game(met=met)
+        for code, refusal in (("gate_refused", "Who sent you?"), ("cannot_pay", "Come back with the money.")):
+            hire = self._offers(game)["Hire a digger"]
+            assert (hire.price.value_cp, [item.name for item in hire.price.items]) == (500, ["crowbar"])
+            refused = self._refused(game, f"exploration.feature.{code}", hire.id)
+            (shown,) = hire.rejections
+            assert shown.code == refused.code
+            assert shown.params["refusal"] == refused.params["refusal"] == refusal
+            self._refused(game, f"exploration.feature.{code}", "hire")
+            game.execute(SetFlag(key="password", value=True))
+        self._fund(game)
+        hire = self._offers(game)["Hire a digger"]
+        assert hire.rejections == ()
+        rounds = game.clock.rounds
+        result = game.execute(UseFeature(feature_id="foreman", use_id=hire.id))
+        assert result.accepted and game.flags["hired"] is True
+        assert codes(result)[:3] == ["session.items.removed"] * 2 + ["exploration.feature.used"]
+        assert result.events[2].narrative == "The foreman nods. A digger joins you."
+        assert [member.inventory.purse.value_cp for member in game.party.members[:2]] == [0, 100]
+        assert game.clock.rounds - rounds == (1 if met else 0), "an act in an encounter takes its round"
+        assert self._offers(game)["Hire a digger"].rejections != (), "the crowbar is gone"
+        assert (game.mode is SessionMode.ENCOUNTER) is met
+
+    def test_a_priced_use_with_turns_spends_them(self):
+        game = self._game(turns=2)
+        game.execute(SetFlag(key="password", value=True))
+        self._refused(game, "exploration.feature.cannot_pay", "hire")
+        self._fund(game)
+        rounds = game.clock.rounds
+        assert game.execute(UseFeature(feature_id="foreman", use_id="hire")).accepted
+        assert game.clock.rounds - rounds == 120 and game.mode is SessionMode.ENCOUNTER
+
+    def test_shown_when_decides_what_is_on_offer(self):
+        game = self._game()
+        assert list(self._offers(game)) == ["Ask about the mine", "Hire a digger"]
+        self._refused(game, "exploration.feature.use_unknown", "ask_grave")
+        game.execute(SetFlag(key="grave", value="found"))
+        grave = self._offers(game)["Ask about the grave"]
+        assert grave.rejections == ()
+        assert game.execute(UseFeature(feature_id="foreman", use_id=grave.id)).accepted
+
+    @pytest.mark.parametrize("stance", NOT_CALM)
+    def test_a_hidden_use_answers_as_a_missing_one_before_not_calm(self, stance):
+        """The stance is checked after the use is found, and before the gate and the price."""
+        game = self._game(stance)
+        for use_id in ("ask_grave", "nothing"):
+            hidden = self._refused(game, "exploration.feature.use_unknown", use_id)
+            assert hidden.params == {"feature": "foreman", "use": use_id}
+        self._refused(game, "exploration.feature.use_required", None)
+        for use in self._offers(game).values():
+            by_view = self._refused(game, "exploration.feature.not_calm", use.id)
+            assert use.rejections == (by_view,) and by_view.params == {"stance": stance.value}
+
+    def test_a_keyed_group_condition_shows_and_hides_uses_and_features(self):
+        calm = group_is("calm")
+        either = AnyOfCondition(conditions=(group_is("gone"), PASSWORD))
+        gate = GateSpec(conditions=(calm, group_is("present")))
+        foreman = FeatureSpec(
+            id="foreman",
+            kind="custom",
+            shown_when=(group_is("present"),),
+            uses=(
+                FeatureUseSpec(id="chat", label="Chat", shown_when=(calm,)),
+                FeatureUseSpec(id="help", label="Help", requires=gate),
+                FeatureUseSpec(id="loot", label="Loot", shown_when=(either,)),
+            ),
+        )
+        game = in_the_den(den(goblins(), features=(foreman,)))
+        assert list(self._offers(game)) == ["Chat", "Help"]
+        assert game.execute(UseFeature(feature_id="foreman", use_id="help")).accepted
+        game.execute(SetFlag(key="password", value=True))
+        assert list(self._offers(game)) == ["Chat", "Help", "Loot"]
+        game.encounter.stance = "uncertain"
+        assert list(self._offers(game)) == ["Help", "Loot"]
+        self._refused(game, "exploration.feature.use_unknown", "chat")
+        game.encounter.stance = "indifferent"
+        assert game.execute(PartWays()).accepted
+        assert list(self._offers(game)) == ["Chat", "Help", "Loot"]
+        assert game.execute(ResolveArea(dungeon_id="den", level_number=1, area_id="den")).accepted
+        level = next(entry for entry in game.view(Visibility.PLAYER).explored if entry.level_number == 1)
+        assert all(feature.kind != "custom" for feature in level.features)
+        self._refused(game, "exploration.feature.unknown", "chat")
+
+
+def _catalog_id(item) -> str:
+    return getattr(item, "template_id", None) or item.template.id
+
+
 def group_is(state: str, **fields) -> KeyedGroupCondition:
     return KeyedGroupCondition(**{"dungeon_id": "den", "level_number": 1, "area_id": "den", "state": state, **fields})
 
@@ -887,6 +1045,7 @@ class TestTheKeyedGroupCondition:
     def test_validation_reports_a_condition_on_no_keyed_area_at_every_site(self, condition, line):
         variant = DescriptionVariant(condition=condition, text="Quiet.")
         gate = GateSpec(condition=condition)
+        either = AnyOfCondition(conditions=(PASSWORD, condition))
         trigger = TriggerSpec(
             id="t",
             when=ParleyAnsweredPattern(),
@@ -895,7 +1054,19 @@ class TestTheKeyedGroupCondition:
         )
         adventure = den(
             goblins(requires=condition, description_when=(variant,)),
-            features=(lever(requires=gate).model_copy(update={"description_when": (variant,)}),),
+            features=(
+                lever(requires=gate, shown_when=(condition,)).model_copy(
+                    update={"description_when": (variant,), "shown_when": (condition,)}
+                ),
+                FeatureSpec(
+                    id="bell",
+                    kind="custom",
+                    uses=(
+                        FeatureUseSpec(id="ring", label="Ring", requires=GateSpec(conditions=(PASSWORD, condition))),
+                        FeatureUseSpec(id="look", label="Look", shown_when=(either,)),
+                    ),
+                ),
+            ),
             area={"description_when": (variant,)},
             triggers=(trigger,),
         )
@@ -933,9 +1104,9 @@ class TestTheKeyedGroupCondition:
         with pytest.raises(ContentValidationError) as caught:
             self._validate(adventure)
         lines = [entry for entry in str(caught.value).splitlines() if line in entry]
-        # The town, the area, the encounter's text, its requires, the feature's text and gate, the stair, the
-        # trigger, the wandering row.
-        assert len(lines) == 9, "\n".join(lines[6:])
+        # The town, the area, the encounter's text, its requires, the lever's text, its shown_when, its use's gate and
+        # shown_when, the bell's list of conditions and its any_of, the stair, the trigger, the wandering row.
+        assert len(lines) == 13, "\n".join(lines)
 
     def _validate(self, adventure) -> None:
         from osrlib.data import load_equipment, load_monsters
