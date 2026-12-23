@@ -2977,24 +2977,26 @@ Locked by the phase 5 goldens and `test_treasure_kernel.py`.
 [`generate_party`][osrlib.crawl.party_generation.generate_party] rolls a party of player characters for someone who wants to start at once. When the caller gives no size or level, both come from the adventure's [`PartySpec`][osrlib.crawl.adventure.PartySpec]:
 
 - **Size.** The party has `min_size` characters when the spec gives one. Otherwise it has 6, or `max_size` when that's below 6. An adventure with no spec gets 6. The SRD's Party Organisation page says "The ideal size of a group is between 6 and 8 characters", and osrlib takes the low end, because it's the fewest characters for one person to run, and retainers can add to them.
-- **Level.** Every new character is of `min_level`, or level 1 for an adventure with no spec.
-- **A party some players started.** The new characters bring the characters already in the party up to that size, and there are none when the party is already that large.
+- **Level.** Every new character is of `min_level`, or level 1 for an adventure with no spec. A `min_level` above 14, the highest level any class reaches, gives characters of level 14.
+- **A party some players started.** The new characters bring the living characters already in the party up to that size, and there are none when that many are living. A dead one doesn't count.
 
-One call adds at most 100 characters, the limit an NPC party has.
+One call adds at most 100 characters, the limit an NPC party has. A larger `min_size` gives 100, and a larger count from the caller is refused.
 
 Locked by `test_party_generation.py::TestSizeAndLevel`.
 
 ### Generated parties: classes, alignment, and names
 
-The SRD has a player choose a class, an alignment, and a name. `generate_party` chooses them:
+The SRD has a player choose a class, an alignment, and a name. `generate_party` chooses them, and puts the characters in marching order:
 
-- **Class.** The Party Organisation page says "It is wise for a party to consist of a mix of characters of different adventuring classes." Each new character takes a class whose minimum scores they meet and that reaches the party's level. Among those, they take the class with the fewest characters in the party so far, and a tie goes to the first of fighter, cleric, magic-user, thief, dwarf, elf, and halfling. The first four have no minimum scores, so every party of four has one of each. The characters already in the party count, and one of a custom class counts as none of the seven.
+- **Class.** The Party Organisation page says "It is wise for a party to consist of a mix of characters of different adventuring classes." The function gives out one class at a time until every new character has one. It takes the class with the fewest living characters in the party so far, among the classes that at least one character without a class can take: their scores meet its minimums, and it reaches the party's level. A tie goes to the first of fighter, cleric, magic-user, thief, dwarf, elf, and halfling. The class goes to the character who can take it and has the highest prime requisite for it. For a class with two prime requisites, the elf and the halfling, the lower of the two is compared. A tie goes to the character rolled first. The first four classes have no minimum scores, so every new party of four or more has one of each. A living character of a custom class counts as none of the seven.
 - **Scores.** The scores stay as rolled, in order, with no ability adjustment. A character with sub-par scores isn't rolled again, because the Creating a Character page leaves that to the referee.
-- **Alignment.** The new characters share one alignment, from one d6 on the SRD's NPC Adventurer Alignment table, as an NPC party does, unless the caller gives one. The die is rolled either way.
+- **Alignment.** The Creating a Character page has the player "Decide whether your character is Lawful, Neutral, or Chaotic". When the caller doesn't decide, every new character is lawful. The default is osrlib's, and it takes no roll.
 - **Languages.** A character with a high INT has no extra languages, because the page says they "may" choose them.
-- **Names.** The names come from the list of 40 that osrlib gives rolled applicants for hire, without repeats. Names the caller gives replace them and change no roll.
+- **Names.** The names come from the list of 40 that osrlib gives rolled applicants for hire, without repeats. Names the caller gives replace them and change no roll. A drawn name that somebody in the party has, alive or dead, is replaced by the first free name on the list.
+- **Marching order.** The new characters are listed with the best armour class first. A tie goes to the character with the most hit points, and then to the one rolled first.
+- **Order of the dice.** Each character's scores, gold, and name are rolled together, before any class is chosen. So they're the same for a given seed, ability score method, and place in the order of rolling, whatever the number of new characters, their level, the characters already in the party, and the hit point options. A name is the exception when somebody has it already.
 
-Locked by `test_party_generation.py::TestClasses`, `TestAlignment`, `TestScores`, `TestNames`, and `TestMembersAlreadyInTheParty`.
+Locked by `test_party_generation.py::TestClasses`, `TestAlignment`, `TestScores`, `TestNames`, `TestMarchingOrder`, `TestIndependence`, and `TestMembersAlreadyInTheParty`.
 
 ### Generated parties: the equipment kits
 
@@ -3034,8 +3036,10 @@ Locked by `test_party_generation.py::TestAboveFirstLevel`.
 
 The SRD's Spells page says "A spell caster can memorize new spells once a day, after an uninterrupted night’s sleep", and says nothing of what a new character has in mind. Under that rule alone, a new magic-user enters the dungeon with no spell. A character that `generate_party` rolls therefore arrives with their spells memorized, and can cast on the first day:
 
-- A magic-user or an elf has a spell book with as many spells of each level as they can memorize, drawn from their class's list without repeats, and has memorized the whole book, each spell in its normal form.
-- A cleric with slots has filled every one with a different spell of its level, drawn from the cleric's list. A 1st-level cleric has no slots.
+- Every slot the character's level gives has a spell of its level, drawn from their class's list, in its normal form. A 1st-level cleric has no slots.
+- The draw at each spell level is among the spells osrlib applies: those with at least one mode that the catalog doesn't mark as manual. For a manual mode, osrlib spends the slot and leaves the result to a referee, and a table that rolls its party in one call may have no referee. Where osrlib applies no spell of a level, the draw is among all of them.
+- A caster gets a spell twice only when they have more slots of its level than osrlib has spells to draw from, because the Spells page says characters "may opt to memorize the same spell twice". A 14th-level cleric, for example, memorizes *raise dead*, the one 5th-level cleric spell osrlib applies, four times.
+- The spell book of a magic-user or an elf has each spell they memorized, once. It has fewer spells than they can memorize when a spell is there twice, as an NPC caster's can, and they can learn more in play.
 
 Afterwards the rule applies as usual: a caster prepares a new selection after a night's sleep. A character from [`create_character`][osrlib.core.character.create_character] still starts with nothing memorized.
 

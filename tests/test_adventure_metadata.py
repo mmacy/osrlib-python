@@ -70,11 +70,20 @@ class TestFields:
         assert not any(value in view for value in ("Orla Finch", "own campaign", "art/cover.png", "Wizards"))
 
     @pytest.mark.parametrize("name", ["author", "based_on", "document_version"])
-    @pytest.mark.parametrize("value", ["two\nlines", "one\r", "\n", "a\u2028b", "x" * 501, None, 3])
+    @pytest.mark.parametrize(
+        "value",
+        ["two\nlines", "one\r", "\n", "a\u2028b", "a\0b", "a\x1b[31mb", "a\tb", "a\x7f", "a\x9fb", "x" * 501, None, 3],
+    )
     def test_a_credit_is_one_line(self, name, value):
         with pytest.raises(ValidationError):
             adventure(**{name: value})
         assert getattr(adventure(**{name: "x" * 500}), name) == "x" * 500
+
+    @pytest.mark.parametrize("value", ["a\0b", "\x1b[31m", "one\r\ntwo", "a\x0bb", "a\x9fb"])
+    def test_a_license_notice_has_no_control_character_but_newline_and_tab(self, value):
+        with pytest.raises(ValidationError, match="control character"):
+            adventure(license_notice=value)
+        assert adventure(license_notice="one\n\ttwo\n").license_notice == "one\n\ttwo\n"
 
 
 class TestCover:

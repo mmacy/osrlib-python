@@ -12,11 +12,13 @@ The members, in the order you use them:
   [`GeneratedParty`][osrlib.crawl.party_generation.GeneratedParty]. Pass it the adventure's
   [`party`][osrlib.crawl.adventure.Adventure.party] for a party of the size and level the adventure is written for,
   and pass it the characters you already have to roll only the rest.
-- [`GeneratedParty`][osrlib.crawl.party_generation.GeneratedParty]: the new characters and the alignment they share.
+- [`GeneratedParty`][osrlib.crawl.party_generation.GeneratedParty]: the new characters in marching order, and the
+  alignment they share.
 - [`GeneratedCharacter`][osrlib.crawl.party_generation.GeneratedCharacter]: one new character and the dice behind it.
 
-The rules leave a player's choices to the player, so the order the classes are chosen in, the equipment each class
-buys, and the spells a new character has memorized are osrlib's. Each one is stated in
+The rules leave a player's choices to the player, so the class each character takes, the equipment they buy, the
+alignment they have when you don't choose one, and the spells they have memorized are osrlib's choices. Each one is
+stated in
 [`generate_party`][osrlib.crawl.party_generation.generate_party] and in
 [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/), the site page that lists every place
 osrlib commits to one reading of the rules.
@@ -70,13 +72,13 @@ from osrlib.core.character import (
 )
 from osrlib.core.classes import ClassDefinition, LevelUpResult, level_up
 from osrlib.core.dice import RollResult
+from osrlib.core.effects import Condition, has_condition
 from osrlib.core.frozen import _Model
 from osrlib.core.items import ItemInstance, equip, purchase
-from osrlib.core.npc import _roll_alignment
 from osrlib.core.rng import RngStream
 from osrlib.core.ruleset import Ruleset
-from osrlib.core.spells import MemorizedSpell, caster_profile, memorize_spells
-from osrlib.crawl._hiring import _NAMES, _free_name
+from osrlib.core.spells import MemorizedSpell, SpellTemplate, caster_profile, memorize_spells
+from osrlib.crawl._hiring import _NAMES
 from osrlib.crawl.adventure import PartySpec
 from osrlib.data import load_ability_tables, load_classes, load_equipment, load_spells
 
@@ -89,7 +91,7 @@ _MAX_COUNT = 100
 """The most characters one call adds, the limit an NPC party and a keyed encounter have."""
 
 _CLASS_ORDER = ("fighter", "cleric", "magic_user", "thief", "dwarf", "elf", "halfling")
-"""The order classes are chosen in. The four classes with no minimum scores come first, so any rolls can fill them."""
+"""How a tie between classes is broken. The four with no minimum scores come first, so any rolls can fill them."""
 
 type _Purchases = tuple[tuple[str, int], ...]
 """What one choice on a kit line buys, as `(item id, lots)` pairs."""
@@ -204,45 +206,71 @@ class GeneratedCharacter(_Model):
 class GeneratedParty(_Model):
     """What [`generate_party`][osrlib.crawl.party_generation.generate_party] returns: the new characters and their dice.
 
-    It contains only the new characters. If you passed the function characters who are already in the party, put the
-    two lists together in the marching order you want: `Party(members=[*friends, *rolled.characters])`. Frozen.
+    It contains only the new characters, in marching order: the best armour class first, then the most hit points.
+    If you passed the function characters who are already in the party, put the two lists together in the order you
+    want them to march: `Party(members=[*friends, *rolled.characters])`. Frozen.
     """
 
     model_config = ConfigDict(frozen=True)
 
     members: tuple[GeneratedCharacter, ...]
-    """Each new character with their rolls, in the order they were generated. Empty when the party already had
-    enough characters."""
+    """Each new character with their rolls, in marching order, front first. Empty when the party already had enough
+    characters."""
 
     alignment: Alignment
     """The alignment every new character has."""
 
     @property
     def characters(self) -> tuple[Character, ...]:
-        """The new characters, in the order they were generated.
+        """The new characters, in marching order, front first.
 
-        Pass them to a [`Party`][osrlib.crawl.party.Party], which marches in the order you give it. In a new party
-        the first two are the fighter and the cleric, so the front rank of a two-column march wears the armour.
+        Pass them to a [`Party`][osrlib.crawl.party.Party], which marches in the order you give it, so the
+        characters who are hardest to hit walk in front.
         """
         return tuple(member.character for member in self.members)
 
 
-def _choose_party_class(scores: dict[AbilityScore, int], level: int, present: Iterable[str]) -> ClassDefinition:
-    """Choose the class that a character with these scores adds to a party with the classes in `present`.
+def _living(members: Iterable[Character]) -> list[Character]:
+    """The characters who aren't dead. One who is petrified is living, as in `Party.living_members`."""
+    return [member for member in members if not has_condition(member, Condition.DEAD)]
 
-    The classes open to the character are those whose minimum scores they meet and that reach `level`. Among those,
-    the choice is the class with the fewest members in `present`, and `_CLASS_ORDER` breaks a tie. The fighter, the
-    cleric, the magic-user, and the thief have no minimum score and reach the highest level any class has, so there's
-    always a choice. An id in `present` that isn't a built-in class counts for nothing.
+
+def _assign_classes(
+    rolled: Sequence[Mapping[AbilityScore, int]], level: int, present: Iterable[str]
+) -> list[ClassDefinition]:
+    """Choose a class for each set of scores in `rolled`, for a party whose living members' classes are `present`.
+
+    Each round takes the class with the fewest characters in the party so far, among those that somebody without a
+    class may take at `level`, and `_CLASS_ORDER` breaks a tie. The class goes to whoever may take it and has the
+    highest prime requisite for it, the lower one for a class with two, and to the first rolled in a tie. The
+    fighter, the cleric, the magic-user, and the thief have no minimum score and reach the highest level any class
+    has, so there's always a class to give. An id in `present` that isn't a built-in class counts for nothing.
+
+    Returns:
+        A class for each set of scores, in the order of `rolled`.
     """
     counts = Counter(present)
     catalog = load_classes()
-    open_classes = [
-        definition
-        for definition in map(catalog.get, _CLASS_ORDER)
-        if level <= definition.max_level and not validate_class_choice(scores, definition)
-    ]
-    return min(open_classes, key=lambda definition: counts[definition.id])
+    definitions = [definition for definition in map(catalog.get, _CLASS_ORDER) if level <= definition.max_level]
+    allowed = {
+        definition.id: [
+            index for index, scores in enumerate(rolled) if not validate_class_choice(dict(scores), definition)
+        ]
+        for definition in definitions
+    }
+    assigned: dict[int, ClassDefinition] = {}
+    while len(assigned) < len(rolled):
+        open_classes = [
+            definition for definition in definitions if any(index not in assigned for index in allowed[definition.id])
+        ]
+        chosen = min(open_classes, key=lambda definition: counts[definition.id])
+        best = max(
+            (index for index in allowed[chosen.id] if index not in assigned),
+            key=lambda index: min(rolled[index][ability] for ability in chosen.prime_requisites),
+        )
+        assigned[best] = chosen
+        counts[chosen.id] += 1
+    return [assigned[index] for index in range(len(rolled))]
 
 
 def _buy_kit(character: Character) -> None:
@@ -268,11 +296,18 @@ def _buy_kit(character: Character) -> None:
             equip(inventory, character.definition, bought)
 
 
-def _prepare_new_caster(character: Character, stream: RngStream) -> None:
-    """Fill a new caster's slots with different spells drawn from their class's list, and memorize them.
+def _is_applied(spell: SpellTemplate) -> bool:
+    """Whether the engine applies the spell's normal form in at least one of its modes, so casting it does something."""
+    return any(not mode.manual for mode in spell.modes)
 
-    An arcane caster's spells also go in their spell book, which holds as many spells of each level as they can
-    memorize. A character with no slots, such as a fighter or a first-level cleric, draws nothing.
+
+def _prepare_new_caster(character: Character, stream: RngStream) -> None:
+    """Fill a new caster's slots with spells drawn from their class's list, and memorize them.
+
+    At each spell level the draw is among the spells the engine applies, or among all of them when it applies none.
+    No spell is drawn again until every one has been, so a caster has a spell twice only when they have more slots
+    than there are spells to draw from. An arcane caster's spell book has each spell they memorize, once. A
+    character with no slots, such as a fighter or a first-level cleric, draws nothing.
     """
     definition = character.definition
     profile = caster_profile(definition)
@@ -281,33 +316,44 @@ def _prepare_new_caster(character: Character, stream: RngStream) -> None:
     catalog = load_spells()
     drawn: list[str] = []
     for spell_level, slots in enumerate(definition.row(character.level).spell_slots, start=1):
-        # Every built-in list has at least as many spells of a level as its class ever has slots for that level.
-        left = [template.id for template in catalog.by_list(profile.spell_list, spell_level)]
-        drawn.extend(left.pop(stream.randbelow(len(left))) for _ in range(slots))
+        spells = catalog.by_list(profile.spell_list, spell_level)
+        pool = [spell.id for spell in spells if _is_applied(spell)] or [spell.id for spell in spells]
+        left: list[str] = []
+        for _ in range(slots):
+            left = left or list(pool)
+            drawn.append(left.pop(stream.randbelow(len(left))))
     if not drawn:
         return
     if profile.kind == "arcane":
-        character.spell_book = tuple(drawn)
+        character.spell_book = tuple(dict.fromkeys(drawn))
     memorize_spells(character, definition, catalog, [MemorizedSpell(spell_id=spell_id) for spell_id in drawn])
 
 
-def _name_characters(count: int, members: Sequence[Character], names: Sequence[str], stream: RngStream) -> list[str]:
-    """Name `count` new characters: the given names first, and a name from the engine's list for each one left.
+def _draw_name(drawn: Sequence[str], stream: RngStream) -> str:
+    """Draw a name that isn't in `drawn`, the names of the characters rolled before this one.
 
-    The function draws a name for every character, whether or not one was given, so `names` never changes a draw.
+    The draw is one `randbelow` over the names left in osrlib's list. It doesn't look at the party's names or at the
+    names the caller gives, so neither can change a later draw. Once the list runs out, no draw is made.
     """
-    taken = {member.name for member in members}
-    drawn: list[str] = []
-    for number in range(1, count + 1):
-        fallback = next(name for n in numbers_from(number) if (name := f"Adventurer {n}") not in taken)
-        name = _free_name(taken, fallback, stream)
+    left = [name for name in _NAMES if name not in drawn]
+    return left[stream.randbelow(len(left))] if left else f"Adventurer {len(drawn) + 1}"
+
+
+def _settle_names(drawn: Sequence[str], members: Iterable[Character], names: Sequence[str]) -> list[str]:
+    """Return each new character's name: a given name while there are any, and then the drawn name.
+
+    A drawn name that a member, a given name, or a character before this one has is replaced by the first name of
+    osrlib's list that's free, with no draw.
+    """
+    settled = list(names[: len(drawn)])
+    taken = {member.name for member in members} | set(settled)
+    for name in drawn[len(settled) :]:
+        if name in taken:
+            spare = chain(_NAMES, (f"Adventurer {number}" for number in numbers_from(len(_NAMES) + 1)))
+            name = next(candidate for candidate in spare if candidate not in taken)
         taken.add(name)
-        drawn.append(name)
-    given = list(names[:count])
-    # A given name can be one the engine drew for somebody else, who then gets a free name without a new draw.
-    used = {member.name for member in members} | set(given) | set(drawn[len(given) :])
-    spare = (name for name in chain(_NAMES, (f"Adventurer {number}" for number in numbers_from(1))) if name not in used)
-    return given + [next(spare) if name in given else name for name in drawn[len(given) :]]
+        settled.append(name)
+    return settled
 
 
 def _party_size(party_spec: PartySpec | None) -> int:
@@ -327,7 +373,7 @@ def generate_party(
     stream: RngStream,
     party_spec: PartySpec | None = None,
     members: Sequence[Character] = (),
-    alignment: Alignment | None = None,
+    alignment: Alignment = Alignment.LAWFUL,
     names: Sequence[str] = (),
 ) -> GeneratedParty:
     """Roll a party of player characters who are ready to play: classes chosen, gear bought, and spells memorized.
@@ -341,21 +387,24 @@ def generate_party(
     [`Adventure.party`][osrlib.crawl.adventure.Adventure.party] of the adventure to be played:
 
     - The party's size is `party_spec.min_size` when that's set. Otherwise it's 6, or `party_spec.max_size` when
-      that's below 6. With no `party_spec` it's 6. The function adds enough characters to bring `members` up to
-      that size, and none when `members` has that many.
-    - The level is `party_spec.min_level`, or 1 with no `party_spec`.
+      that's below 6. With no `party_spec` it's 6. The function adds enough characters to bring the living `members`
+      up to that size, none when that many are living, and never more than 100.
+    - The level is `party_spec.min_level`, or 14 when that's higher, because no class goes past 14. With no
+      `party_spec` it's 1.
 
     The 6 is the low end of the OSE SRD's "The ideal size of a group is between 6 and 8 characters".
 
-    **The characters already in the party.** The function returns `members` unchanged and leaves them out of the
-    result. They never change the new characters' ability scores, starting gold, or alignment. They do change which
-    classes the new characters take, and so the hit points and spells that follow from a class, and the new
-    characters take no name a member has. Every character you pass counts, whether alive or dead.
+    **The characters already in the party.** The function doesn't change `members`, and the result has only the new
+    characters. The living members count toward the party's size and decide which classes it lacks, and so the hit
+    points and spells that follow from a class. A dead member counts for neither, but no new character gets a
+    drawn name that any member has, alive or dead.
 
-    **Class.** Each new character takes a class their scores allow, and one that reaches the level, as the dwarf,
-    the elf, and the halfling don't reach the highest. Among those, they take the class with the fewest characters in
-    the party so far. A tie goes to the first of fighter, cleric, magic-user, thief, dwarf, elf, and halfling. So a
-    new party of four has one each of the first four, whatever the dice.
+    **Class.** The function gives out the classes one at a time. It takes the class with the fewest living characters
+    in the party so far, among those that somebody without a class can take: their scores meet its minimums, and it
+    reaches the level. A tie goes to the first of fighter, cleric, magic-user, thief, dwarf, elf, and halfling. The
+    class goes to the character without one who has the highest prime requisite for it, or the highest lower one of
+    the two for the elf and the halfling, and a tie goes to the character rolled first. So a new party of four or
+    more has a fighter, a cleric, a magic-user, and a thief, and the fighter is the strongest of them all.
 
     **Equipment.** Each character rolls 3d6 × 10 gold pieces and buys their class's kit from top to bottom. At a
     choice they buy the first item the gold covers, and they skip a line it doesn't cover. What's left stays in their
@@ -370,8 +419,11 @@ def generate_party(
     - Thief: dagger, thieves' tools, supplies, leather, sword, sling with 20 stones.
 
     **Spells.** A character arrives with their spells memorized, so they can cast on the first day without a night's
-    rest. The spells are different ones drawn from the class's list, one for every slot at the character's level. A
-    magic-user's or an elf's are the spells in their spell book. A first-level cleric has no slots and no spells.
+    rest. Every slot has a spell drawn from the class's list. At each spell level the draw is among the spells osrlib
+    applies: those with a [`SpellMode`][osrlib.core.spells.SpellMode] that isn't `manual`. A caster gets a spell
+    twice only when they have more slots of a level than it has such spells, as a high-level cleric does. A
+    magic-user's or an elf's spell book has each spell they memorized. A first-level cleric has no slots and no
+    spells.
 
     **Above first level.** A character has the experience their level starts at, a hit die for each level that adds
     one, the spells of their level, and the same kit from the same 3d6 × 10 gold pieces, with no magic items.
@@ -380,9 +432,20 @@ def generate_party(
     character with poor scores isn't rolled again. Check
     [`sub_par`][osrlib.core.character.AbilityScoreRolls.sub_par] on their `ability_rolls`.
 
-    The dice come from `stream` in a fixed order, so the same seed and arguments give the same party. A d6 for the
-    alignment comes first, then each character's ability scores, then each one's gold, then each one's hit dice and
-    spells, and then a name for each.
+    **Marching order.** The result lists the new characters in the order a party should walk, because
+    [`GameSession.new`][osrlib.crawl.session.GameSession.new] takes the order of the party's members as its marching
+    order. The best armour class comes first, a tie goes to the most hit points, and then to the character rolled
+    first. Each [`GeneratedCharacter`][osrlib.crawl.party_generation.GeneratedCharacter] has the dice rolled for that
+    character.
+
+    **Dice.** The dice come from `stream` in a fixed order, so the same seed and arguments give the same party:
+
+    1. For each new character in turn: their ability scores, their gold, and their name.
+    2. For each character in the same order: a hit die for each level that has one, and then their spells. The classes
+       are chosen before this step, with no draw.
+
+    So the scores, the gold, and the name drawn for the third character, say, are the same however many characters
+    you ask for, at any level, with any `members`, and under either hit point option.
 
     Args:
         count: How many characters to add, from 0 to 100, or `None` for as many as `party_spec` calls for. It can't
@@ -396,20 +459,22 @@ def generate_party(
         party_spec: The party the adventure is written for, or `None` for an adventure that doesn't say. Only
             `count` and `level` left as `None` read it.
         members: The characters already in the party.
-        alignment: The alignment of every new character, or `None` to use the d6, read on the SRD's NPC Adventurer
-            Alignment table as for an NPC party. The die is rolled either way, so this changes no other roll.
-        names: Names for the new characters, in order. When there are fewer names than characters, the rest get
-            names from osrlib's list, and names past the last character aren't used. A name you give can repeat one
-            in the party. The names never change a roll. With no names, each character's is drawn from osrlib's list of
-            40, without repeats, and once the list runs out they're called `"Adventurer 41"` and so on.
+        alignment: The alignment of every new character. The default, lawful, is osrlib's choice for a player who
+            doesn't choose. It changes no roll.
+        names: Names for the new characters, given out in the order the characters are rolled, which isn't the
+            marching order. When there are fewer names than characters, the rest get names from osrlib's list, and
+            names past the last character aren't used. A name you give can repeat one in the party. The names never
+            change a roll. With no names, each character's is drawn from osrlib's list of 40, without repeats, and
+            once the list runs out they're called `"Adventurer 41"` and so on. A drawn name that's taken is replaced
+            by the first free one in the list.
 
     Returns:
-        The new characters with the dice rolled for each, and the alignment they share.
+        The new characters in marching order, with the dice rolled for each, and the alignment they share.
 
     Raises:
         ValueError: If `count` isn't an integer from 0 to 100, or is 0 with no `members`, or `level` isn't an integer
-            from 1 to 14. A size or a level that comes from `party_spec` has the same limits, so pass `count` or
-            `level` for an adventure outside them. Also if `party_spec` isn't a
+            from 1 to 14. A `party_spec` never causes this error, because the function lowers a size or a level that's
+            too high. Also if `party_spec` isn't a
             [`PartySpec`][osrlib.crawl.adventure.PartySpec], `members` isn't a sequence of characters, `alignment`
             isn't an alignment, `names` isn't a sequence of strings that aren't blank, `ruleset` isn't a `Ruleset`, or
             `stream` isn't an `RngStream`. The stream doesn't advance.
@@ -432,10 +497,10 @@ def generate_party(
         rolled = generate_party(ruleset=rules, stream=stream, party_spec=spec)
         for hero in rolled.characters:
             print(hero.name, hero.class_id, hero.level, hero.max_hp, hero.armour_class, len(hero.memorized_spells))
-        # Garrick fighter 3 16 2 0
-        # Gisela cleric 3 7 8 2
-        # Petra magic_user 3 6 10 3
-        # Halvar thief 3 12 8 0
+        # Kell cleric 3 11 2 2
+        # Ivo fighter 3 9 4 0
+        # Aldith magic_user 3 11 7 3
+        # Maren thief 3 8 7 0
 
         # Hild's player brings a fighter, so the three characters rolled to join her are of other classes.
         hild = create_character(
@@ -444,7 +509,7 @@ def generate_party(
         others = generate_party(3, ruleset=rules, stream=stream, members=[hild], names=["Osric", "Miri", "Wat"])
         party = Party(members=[hild, *others.characters])
         print([(member.name, member.class_id) for member in party.members])
-        # [('Hild', 'fighter'), ('Osric', 'cleric'), ('Miri', 'magic_user'), ('Wat', 'thief')]
+        # [('Hild', 'fighter'), ('Miri', 'thief'), ('Osric', 'magic_user'), ('Wat', 'cleric')]
         ```
     """
     _require_collaborators(ruleset=ruleset, stream=stream)
@@ -454,38 +519,44 @@ def generate_party(
     _require_sequence("names", names, str)
     if any(not name.strip() for name in names):
         raise ValueError("names has a blank name")
-    given_alignment = None if alignment is None else _require_enum("alignment", alignment, Alignment)
+    alignment = _require_enum("alignment", alignment, Alignment)
+    living = _living(members)
     if count is None:
-        count = max(0, _party_size(party_spec) - len(members))
+        count = min(_MAX_COUNT, max(0, _party_size(party_spec) - len(living)))
     _require_int("count", count, 0, _MAX_COUNT)
     if count == 0 and not members:
         raise ValueError("count must be 1 or more when the party has no members")
-    if level is None:
-        level = 1 if party_spec is None else party_spec.min_level
     classes = load_classes()
-    _require_int("level", level, 1, max(classes.get(class_id).max_level for class_id in _CLASS_ORDER))
+    highest_level = max(classes.get(class_id).max_level for class_id in _CLASS_ORDER)
+    if level is None:
+        level = 1 if party_spec is None else min(highest_level, party_spec.min_level)
+    _require_int("level", level, 1, highest_level)
 
     # Every argument is checked by here, so a refused call has made no draw.
-    rolled_alignment = _roll_alignment(stream)
-    shared = rolled_alignment if given_alignment is None else given_alignment
-    # The rolls that don't depend on a class come first, so the characters in `members` can't change them.
-    scores = [roll_ability_scores(stream, method=ruleset.ability_score_method) for _ in range(count)]
-    gold = [roll_starting_gold(stream) for _ in range(count)]
-    present = [member.class_id for member in members]
+    # Each character's scores, gold, and name are drawn together, before anything that depends on a class, so they
+    # depend on nothing but the stream, the ability score method, and the character's place in this loop.
+    scores: list[AbilityScoreRolls] = []
+    gold: list[RollResult] = []
+    drawn_names: list[str] = []
+    for _ in range(count):
+        scores.append(roll_ability_scores(stream, method=ruleset.ability_score_method))
+        gold.append(roll_starting_gold(stream))
+        drawn_names.append(_draw_name(drawn_names, stream))
+    settled_names = _settle_names(drawn_names, members, names)
+    definitions = _assign_classes([rolls.scores for rolls in scores], level, [member.class_id for member in living])
+
     created: list[GeneratedCharacter] = []
-    for ability_rolls, gold_roll in zip(scores, gold, strict=True):
-        definition = _choose_party_class(ability_rolls.scores, level, present)
-        present.append(definition.id)
+    for name, definition, ability_rolls, gold_roll in zip(settled_names, definitions, scores, gold, strict=True):
         con_modifier = load_ability_tables().hit_point_modifier(ability_rolls.scores[AbilityScore.CON])
         hit_point_roll = roll_hit_points(definition, con_modifier, ruleset, stream)
         character = Character(
-            name=definition.name,
+            name=name,
             class_id=definition.id,
             race=definition.race,
             level=definition.min_level,
             xp=0,
             scores=dict(ability_rolls.scores),
-            alignment=shared,
+            alignment=alignment,
             max_hp=hit_point_roll.hit_points,
             current_hp=hit_point_roll.hit_points,
         )
@@ -503,6 +574,6 @@ def generate_party(
                 gold_roll=gold_roll,
             )
         )
-    for member, name in zip(created, _name_characters(count, members, names, stream), strict=True):
-        member.character.name = name
-    return GeneratedParty(members=tuple(created), alignment=shared)
+    # The sort is stable, so characters who tie stay in the order they were rolled.
+    created.sort(key=lambda member: (member.character.armour_class, -member.character.max_hp))
+    return GeneratedParty(members=tuple(created), alignment=alignment)

@@ -29,7 +29,7 @@ party = Party(members=[fighter.character, cleric.character])
 
 ### Start with a ready-made party
 
-To play at once with a full party, call [`generate_party`][osrlib.crawl.party_generation.generate_party] instead. It rolls six characters of mixed classes, buys each one's gear with their starting gold, and memorizes their spells, so a magic-user can cast on the first day. Pass an adventure's [`party`][osrlib.crawl.adventure.Adventure.party] as `party_spec` to get the number and level of characters the adventure is written for:
+To play at once with a full party, call [`generate_party`][osrlib.crawl.party_generation.generate_party] instead. It rolls six characters of mixed classes, buys each one's gear with their starting gold, and lists them in marching order. Their spells are already memorized, so a magic-user can cast on the first day. Pass an adventure's [`party`][osrlib.crawl.adventure.Adventure.party] as `party_spec` to get the number and level of characters the adventure is written for. First-level hit points follow the [`Ruleset`][osrlib.core.ruleset.Ruleset]: `max_hp_at_first_level` gives every character the most their hit die can, and `hp_reroll_at_first_level` rolls a 1 or a 2 again. Turn one of them on to make a new party harder to kill:
 
 ```python
 from osrlib.core.character import CHARACTER_CREATION_STREAM
@@ -39,13 +39,15 @@ from osrlib.crawl.adventure import PartySpec
 from osrlib.crawl.party import Party
 from osrlib.crawl.party_generation import generate_party
 
-rules = Ruleset()
+rules = Ruleset(max_hp_at_first_level=True)
 creation = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
 rolled = generate_party(ruleset=rules, stream=creation, party_spec=PartySpec(min_level=1, max_level=3))
 party = Party(members=list(rolled.characters))
-print([member.class_id for member in party.members])
-# ['fighter', 'cleric', 'magic_user', 'thief', 'dwarf', 'elf']
+print([(member.class_id, member.max_hp) for member in party.members])
+# [('cleric', 4), ('dwarf', 8), ('halfling', 6), ('fighter', 5), ('thief', 5), ('magic_user', 5)]
 ```
+
+Pass the same `rules` to [`GameSession.new`][osrlib.crawl.session.GameSession.new] when you start the session.
 
 When some players bring a character, pass those characters as `members`, and the function rolls only the rest, of the classes the party lacks. Pass `count` and `level` to choose them yourself, and `names` to name the characters.
 

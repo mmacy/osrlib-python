@@ -73,6 +73,7 @@ walks through a complete program you can run.
 """
 
 import re
+import unicodedata
 from collections.abc import Iterable, Mapping, Set
 from typing import Annotated, Literal, NamedTuple
 
@@ -206,6 +207,11 @@ _SMALL_AREAS_LIMIT = 23
 _MEDIUM_AREAS_LIMIT = 54
 """The most areas that a small and a medium adventure have in `measure_adventure`. They're
 halfway between the numbers of rooms that the sizes in `ADVENTURE_SIZES` give."""
+
+
+def _has_control_character(text: str) -> bool:
+    """Whether the text has a control character: one in the Unicode category `Cc`, such as NUL, tab, or ESC."""
+    return any(unicodedata.category(character) == "Cc" for character in text)
 
 
 class RetainerCandidate(_Model):
@@ -990,24 +996,26 @@ class Adventure(_Model):
     a client finds them in the adventure document."""
     author: str = Field(default="", max_length=500)
     """One line of credit for whoever wrote or produced the adventure, like `"Written by Orla Finch"`.
-    Anyone may read it. It can't contain a line break or be longer than 500 characters. Empty means the
-    document gives none. osrlib never reads it."""
+    Anyone may read it. It can't contain a line break or a control character, or be longer than 500
+    characters. Empty means the document gives none. osrlib never reads it."""
     based_on: str = Field(default="", max_length=500)
     """One line that says what the adventure is based on, like `"Adapted from the author's 2019 zine"`. Anyone may
-    read it. It can't contain a line break or be longer than 500 characters. Empty means the document gives none.
-    osrlib never reads it.
+    read it. It can't contain a line break or a control character, or be longer than 500 characters. Empty means
+    the document gives none. osrlib never reads it.
 
     If the source is published under a license, check what the license lets you say about it. The Open
     Game License, for one, restricts the use of a publisher's trademarks and other product identity."""
     license_notice: str = ""
     """The license text or notice that has to travel with the document, as free text with line breaks and no
     limit on its length, such as the complete Section 15 copyright notice of the Open Game License. Anyone
-    may read it, so show it wherever you show the credit. Empty means the document gives none. osrlib never reads
-    it, and it doesn't check that a document has the notice its contents need."""
+    may read it, so show it wherever you show the credit. A line break is a newline, and the notice can't contain a
+    control character other than a newline or a tab. Empty means the document gives none. osrlib never reads it, and
+    it doesn't check that a document has the notice its contents need."""
     document_version: str = Field(default="", max_length=500)
     """The author's version of this document, like `"1.2"` or `"2026-12-01"`, so a person can tell two
     editions of one adventure apart. Anyone may read it. It's one line in any form the author likes, up to
-    500 characters, and osrlib never reads or compares it. Empty means the document gives none.
+    500 characters with no control character, and osrlib never reads or compares it. Empty means the document gives
+    none.
 
     It isn't the `schema_version` or the `engine_version` that
     [`stamp_document`][osrlib.versioning.stamp_document] writes around a document, which say how to read
@@ -1170,6 +1178,18 @@ class Adventure(_Model):
     def _one_line(cls, value: str) -> str:
         if value.splitlines() not in ([], [value]):
             raise ValueError("must be one line, with no line break")
+        if _has_control_character(value):
+            raise ValueError("must not contain a control character, such as a tab or an escape")
+        return value
+
+    @field_validator("license_notice")
+    @classmethod
+    def _no_control_characters(cls, value: str) -> str:
+        if _has_control_character(value.replace("\n", "").replace("\t", "")):
+            raise ValueError(
+                "must not contain a control character other than a newline or a tab, so write a line break as a "
+                "newline alone, with no carriage return"
+            )
         return value
 
     @field_validator("cover")

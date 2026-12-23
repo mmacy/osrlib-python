@@ -35,7 +35,12 @@ Character creation and in-play advancement are split into two separate streams s
 
 The [`CHARACTER_CREATION_STREAM`][osrlib.core.character.CHARACTER_CREATION_STREAM] (key `"character_creation"`) covers one-time creation draws: rolling ability scores, first-level hit points, and starting gold. The ability scores take 18 d6 draws with the default `"3d6"` method and 24 with the `"4d6_drop_lowest"` house rule of `Ruleset.ability_score_method`, so the hit die and the gold that follow come from different draws under the two methods. The `max_hp_at_first_level` house rule changes no draw.
 
-[`generate_party`][osrlib.crawl.party_generation.generate_party] takes one stream for everything it rolls, usually this one: a d6 for the alignment, every character's ability scores, every character's gold, each character's hit dice (those above first level included) and spells, and then the names.
+[`generate_party`][osrlib.crawl.party_generation.generate_party] takes one stream for everything it rolls, usually this one, and draws from it in this order:
+
+1. For each new character in turn, their ability scores, their gold, and one draw for their name. Once the 40 names run out, there's no draw for a name.
+2. For each character in the same order, a hit die for each level that has one, and then one draw for each spell.
+
+A character's first three rolls therefore don't depend on how many characters you ask for, their level, the characters already in the party, or the hit point options.
 
 The [`ADVANCEMENT_STREAM`][osrlib.core.character.ADVANCEMENT_STREAM] (key `"advancement"`) covers hit point rolls when a character levels up during play, and the hit point rolls for the levels or Hit Dice that energy drain takes away.
 

@@ -30,12 +30,19 @@ from osrlib.core.rng import RngStream
 from osrlib.core.ruleset import EncumbranceMode, Ruleset
 from osrlib.core.spells import MemorizedSpell
 from osrlib.crawl._hiring import _NAMES
-from osrlib.crawl.adventure import PartySpec
+from osrlib.crawl.adventure import PartySpec, TownSpec
 from osrlib.crawl.commands import CastSpell, EnterDungeon, PrepareSpells, Rest
+from osrlib.crawl.generation import generate_adventure
 from osrlib.crawl.party import Party
-from osrlib.crawl.party_generation import _CLASS_ORDER, _PARTY_KITS, GeneratedParty, generate_party
+from osrlib.crawl.party_generation import (
+    _CLASS_ORDER,
+    _PARTY_KITS,
+    GeneratedCharacter,
+    GeneratedParty,
+    generate_party,
+)
 from osrlib.crawl.session import GameSession
-from osrlib.data import load_equipment, load_spells
+from osrlib.data import load_classes, load_equipment, load_spells
 from osrlib.persistence import load_game, save_game
 
 SRD = Path(__file__).resolve().parents[1] / "srd"
@@ -65,6 +72,12 @@ def friend(name: str, class_id: str, seed: int = 99) -> Character:
     return create_character(
         name=name, class_id=class_id, alignment=Alignment.LAWFUL, ruleset=RULES, stream=stream(seed)
     ).character
+
+
+def dead(character: Character) -> Character:
+    character.current_hp = 0
+    grant_condition(character, Condition.DEAD, None)
+    return character
 
 
 class SrdClass:
@@ -179,15 +192,30 @@ def check_legal(party: GeneratedParty, level: int) -> None:
             assert character.movement_rate(Ruleset(encumbrance=mode)) > 0
         catalog = load_spells()
         memorized = [catalog.get(copy.spell_id) for copy in character.memorized_spells]
-        by_level = Counter(spell.level for spell in memorized)
         slots = page.spells[level]
+        by_level = Counter(spell.level for spell in memorized)
         assert tuple(by_level[spell_level] for spell_level in range(1, len(slots) + 1)) == slots
         assert len(memorized) == sum(slots)
         spell_list = "cleric" if character.class_id == "cleric" else "magic_user"
         assert all(spell.spell_list == spell_list for spell in memorized)
         assert not any(copy.reversed for copy in character.memorized_spells)
         arcane = character.class_id in ("elf", "magic_user")
-        assert character.spell_book == (tuple(spell.id for spell in memorized) if arcane else ())
+        assert character.spell_book == (tuple(dict.fromkeys(spell.id for spell in memorized)) if arcane else ())
+
+
+def applied(spell_list: str, spell_level: int) -> set[str]:
+    """The spells of a level that have a mode the catalog doesn't mark as manual."""
+    spells = load_spells().by_list(spell_list, spell_level)
+    return {spell.id for spell in spells if not all(mode.manual for mode in spell.modes)}
+
+
+def in_rolled_order(party: GeneratedParty, count: int) -> list[GeneratedCharacter]:
+    """The members in the order they were rolled, for a party that was given the names "0", "1", and so on."""
+    by_name = {member.character.name: member for member in party.members}
+    return [by_name[str(number)] for number in range(count)]
+
+
+NUMBERS = [str(number) for number in range(100)]
 
 
 @pytest.mark.parametrize("level", range(1, 15))
@@ -241,6 +269,23 @@ class TestSizeAndLevel:
         assert len(roll(3, members=friends).characters) == 4
         assert len(roll(3, 5, members=friends).characters) == 5
 
+    def test_the_dead_dont_count_toward_the_size(self):
+        friends = [friend("Hild", "fighter"), dead(friend("Osric", "cleric"))]
+        assert len(roll(3, members=friends).characters) == 5
+        assert len(roll(3, members=[dead(friend("Osric", "cleric"))]).characters) == 6
+
+    def test_a_spec_never_makes_the_call_raise(self):
+        generated = generate_adventure(name="Pit", town=TownSpec(name="Hollin"), seed=1, top_level=15).adventure
+        assert generated.party is not None and generated.party.min_level == 15
+        assert [c.level for c in roll(3, party_spec=generated.party).characters] == [14] * 6
+        vast = PartySpec(min_level=10**9, max_level=10**9, min_size=10**12)
+        assert [c.level for c in roll(3, party_spec=vast).characters] == [14] * 100
+
+    def test_one_call_adds_up_to_a_hundred(self):
+        assert len(roll(3, 100).characters) == 100
+        with pytest.raises(ValueError, match="count"):
+            roll(3, 101)
+
     def test_a_full_party_gets_nobody(self):
         friends = [friend(f"Friend {number}", "fighter") for number in range(7)]
         assert roll(3, members=friends).characters == ()
@@ -251,63 +296,176 @@ class TestClasses:
     def test_the_order(self):
         assert _CLASS_ORDER == ("fighter", "cleric", "magic_user", "thief", "dwarf", "elf", "halfling")
 
-    @pytest.mark.parametrize("seed", range(60))
-    def test_each_takes_the_scarcest_class_open_to_them(self, seed):
-        counts = dict.fromkeys(_CLASS_ORDER, 0)
-        for character in roll(seed, 12, 9).characters:
-            allowed = [
-                class_id
-                for class_id in _CLASS_ORDER
-                if srd_class(class_id).max_level >= 9
-                and all(character.scores[ability] >= low for ability, low in srd_class(class_id).minimums.items())
-            ]
-            fewest = min(counts[class_id] for class_id in allowed)
-            assert character.class_id == next(class_id for class_id in allowed if counts[class_id] == fewest)
-            counts[character.class_id] += 1
+    def test_the_prime_requisites_are_the_srds(self):
+        for class_id, page in PAGES.items():
+            text = (SRD / f"{page}.md").read_text(encoding="utf-8")
+            printed = re.search(r"^\| Prime requisite \| (.*) \|$", text, re.MULTILINE)
+            assert printed
+            assert tuple(AbilityScore(name.lower()) for name in printed[1].split(" and ")) == PRIMES[class_id]
+            assert set(load_classes().get(class_id).prime_requisites) == set(PRIMES[class_id])
 
-    def test_a_party_of_four_always_has_the_four_open_classes(self):
+    @pytest.mark.parametrize("level", [1, 9, 11])
+    @pytest.mark.parametrize("count", [1, 3, 4, 7, 12])
+    def test_the_scarcest_class_goes_to_whoever_suits_it_best(self, count, level):
+        friends = [friend("Hild", "fighter"), friend("Wat", "dwarf"), dead(friend("Osric", "cleric"))]
+        for seed in range(25):
+            for members in ([], friends):
+                party = in_rolled_order(roll(seed, count, level, names=NUMBERS, members=members), count)
+                scores = [member.character.scores for member in party]
+                counts = Counter(member.class_id for member in members if member.current_hp > 0)
+                waiting = list(range(count))
+                expected: dict[int, str] = {}
+                while waiting:
+                    choices = [
+                        (counts[class_id], _CLASS_ORDER.index(class_id), -suits(scores[index], class_id), index)
+                        for class_id in _CLASS_ORDER
+                        for index in waiting
+                        if srd_class(class_id).max_level >= level
+                        and all(scores[index][ability] >= low for ability, low in srd_class(class_id).minimums.items())
+                    ]
+                    _, order, _, index = min(choices)
+                    expected[index] = _CLASS_ORDER[order]
+                    counts[_CLASS_ORDER[order]] += 1
+                    waiting.remove(index)
+                assert [member.character.class_id for member in party] == [expected[n] for n in range(count)]
+
+    def test_a_party_of_four_always_has_the_four_open_classes_and_the_strongest_fights(self):
         for seed in range(100):
-            assert [c.class_id for c in roll(seed, 4).characters] == ["fighter", "cleric", "magic_user", "thief"]
+            for count in (4, 6):
+                characters = roll(seed, count).characters
+                assert set(_CLASS_ORDER[:4]) <= {character.class_id for character in characters}
+                strongest = max(character.scores[AbilityScore.STR] for character in characters)
+                fighters = [character for character in characters if character.class_id == "fighter"]
+                assert max(fighter.scores[AbilityScore.STR] for fighter in fighters) == strongest
+
+    def test_a_custom_class_counts_as_none_of_the_seven(self):
+        warden = load_classes().get("fighter").model_copy(update={"id": "warden", "name": "Warden"})
+        custom = friend("Hild", "fighter").model_copy(update={"class_id": "warden", "custom_class": warden})
+        assert custom.definition.id == "warden"
+        for seed in range(10):
+            party = roll(seed, members=[custom])
+            assert len(party.characters) == 5
+            assert Counter(c.class_id for c in party.characters) == Counter(
+                c.class_id for c in roll(seed, 5).characters
+            )
+
+
+PRIMES = {
+    "cleric": (AbilityScore.WIS,),
+    "dwarf": (AbilityScore.STR,),
+    "elf": (AbilityScore.INT, AbilityScore.STR),
+    "fighter": (AbilityScore.STR,),
+    "halfling": (AbilityScore.DEX, AbilityScore.STR),
+    "magic_user": (AbilityScore.INT,),
+    "thief": (AbilityScore.DEX,),
+}
+
+
+def suits(scores, class_id: str) -> int:
+    return min(scores[ability] for ability in PRIMES[class_id])
+
+
+class TestMarchingOrder:
+    @pytest.mark.parametrize("level", [1, 5])
+    def test_best_armour_then_most_hit_points_then_first_rolled(self, level):
+        ties = 0
+        for seed in range(100):
+            party = roll(seed, 10, level, names=NUMBERS)
+            keys = [(c.armour_class, -c.max_hp, int(c.name)) for c in party.characters]
+            assert keys == sorted(keys)
+            ties += len({key[:2] for key in keys}) < len(keys)
+        assert ties
+
+    def test_each_entry_has_its_own_characters_dice(self):
+        for member in roll(2, 8, 4).members:
+            assert member.character.scores == member.ability_rolls.scores
+            assert spent(member.character) + member.character.inventory.purse.gp == member.gold_roll.total
+            assert member.character.max_hp == member.hit_point_roll.hit_points + sum(
+                gain.hp_gained for gain in member.level_ups
+            )
+
+    def test_the_session_marches_in_that_order(self):
+        party = roll(2)
+        session = GameSession.new(Party(members=list(party.characters)), build_adventure(0), seed=1)
+        assert [member.name for member in session.party.members] == [c.name for c in party.characters]
+
+
+def rolled_first(party: GeneratedParty) -> dict[str, tuple]:
+    """Each character's scores and gold by the name drawn with them."""
+    return {member.character.name: (member.ability_rolls, member.gold_roll) for member in party.members}
+
+
+class TestIndependence:
+    """A character's scores, gold, and name depend on the seed, the score method, and the place in the rolling order."""
+
+    @pytest.mark.parametrize("seed", range(20))
+    @pytest.mark.parametrize("method", ["3d6", "4d6_drop_lowest"])
+    def test_the_count(self, seed, method):
+        rules = Ruleset(ability_score_method=method)
+        dice = stream(seed)
+        expected = {}
+        for _ in range(9):
+            scores, gold = roll_ability_scores(dice, method=method), roll_starting_gold(dice)
+            free = [name for name in _NAMES if name not in expected]
+            expected[free[dice.randbelow(len(free))]] = (scores, gold)
+        for count in range(1, 10):
+            assert rolled_first(roll(seed, count, ruleset=rules)) == dict(list(expected.items())[:count])
+
+    @pytest.mark.parametrize("seed", range(20))
+    def test_the_level(self, seed):
+        assert rolled_first(roll(seed, 6)) == rolled_first(roll(seed, 6, 5)) == rolled_first(roll(seed, 6, 14))
+
+    @pytest.mark.parametrize("seed", range(20))
+    def test_the_hit_point_options(self, seed):
+        plain = rolled_first(roll(seed, 6))
+        for options in ({"max_hp_at_first_level": True}, {"hp_reroll_at_first_level": True}):
+            assert rolled_first(roll(seed, 6, ruleset=Ruleset(**options))) == plain
+
+    @pytest.mark.parametrize("seed", range(30))
+    @pytest.mark.parametrize("count", [None, 4])
+    def test_the_members(self, seed, count):
+        alone = list(rolled_first(roll(seed, count, names=NUMBERS)).items())
+        friends = [friend("Hild", "fighter"), friend("Wat", "thief"), dead(friend("Osric", "cleric"))]
+        joined = rolled_first(roll(seed, count, names=NUMBERS, members=friends))
+        assert len(joined) == 4
+        assert joined == {name: rolls for name, rolls in alone if int(name) < 4}
+        # The friends' names aren't on osrlib's list of 40 here, so the drawn names stay too.
+        strangers = [friend("Zed", "fighter"), friend("Yan", "thief")]
+        drawn = rolled_first(roll(seed, count, members=strangers))
+        assert drawn.items() <= rolled_first(roll(seed, 6)).items()
+
+    def test_gold_with_one_member_and_no_count(self):
+        alone = in_rolled_order(roll(4, names=NUMBERS), 6)
+        joined = in_rolled_order(roll(4, names=NUMBERS, members=[friend("Zed", "fighter")]), 5)
+        assert [m.gold_roll.total for m in joined] == [m.gold_roll.total for m in alone][:5]
 
 
 class TestMembersAlreadyInTheParty:
     def test_the_spread_starts_from_their_classes(self):
         friends = [friend("Hild", "fighter"), friend("Wat", "thief")]
-        assert [c.class_id for c in roll(4, 2, members=friends).characters] == ["cleric", "magic_user"]
+        for seed in range(20):
+            assert {c.class_id for c in roll(seed, 2, members=friends).characters} == {"cleric", "magic_user"}
 
     def test_they_are_unchanged_and_left_out_of_the_result(self):
         friends = [friend("Hild", "fighter"), friend("Wat", "thief")]
         before = party_to_document(friends)
         party = roll(4, members=friends)
         assert party_to_document(friends) == before
+        assert len(party.characters) == 4
         assert not any(character is member for character in party.characters for member in friends)
 
-    @pytest.mark.parametrize("seed", range(30))
-    def test_they_change_no_score_gold_or_alignment(self, seed):
-        alone = roll(seed, 4, 3)
-        joined = roll(seed, 4, 3, members=[friend("Hild", "fighter"), friend("Wat", "thief")])
-        assert [m.ability_rolls for m in alone.members] == [m.ability_rolls for m in joined.members]
-        assert [m.gold_roll for m in alone.members] == [m.gold_roll for m in joined.members]
-        assert alone.alignment == joined.alignment
-
-    def test_a_dead_member_counts(self):
-        fallen = friend("Hild", "fighter")
-        fallen.current_hp = 0
-        grant_condition(fallen, Condition.DEAD, None)
-        assert roll(4, 1, members=[fallen]).characters[0].class_id == "cleric"
+    def test_a_dead_member_leaves_their_class_open_and_keeps_their_name(self):
+        assert roll(4, 1, members=[friend("Hild", "fighter")]).characters[0].class_id == "cleric"
+        for seed in range(40):
+            drawn = roll(seed, 1).characters[0].name
+            (new,) = roll(seed, 1, members=[dead(friend(drawn, "fighter"))]).characters
+            assert new.class_id == "fighter"
+            assert new.name != drawn
 
 
 class TestScores:
-    @pytest.mark.parametrize("method", ["3d6", "4d6_drop_lowest"])
-    def test_they_stay_as_rolled_by_the_rulesets_method(self, method):
-        rules = Ruleset(ability_score_method=method)
-        party = roll(5, 3, ruleset=rules)
-        dice = stream(5)
-        dice.randbelow(6)  # the alignment
-        expected = [roll_ability_scores(dice, method=method) for _ in range(3)]
-        assert [member.ability_rolls for member in party.members] == expected
-        assert [roll_starting_gold(dice) for _ in range(3)] == [member.gold_roll for member in party.members]
-        assert all(member.character.scores == member.ability_rolls.scores for member in party.members)
+    def test_they_are_the_scores_of_the_character(self):
+        assert all(member.character.scores == member.ability_rolls.scores for member in roll(5, 9).members)
 
     def test_sub_par_scores_stand_and_a_high_int_brings_no_languages(self):
         members = [member for seed in range(100) for member in roll(seed).members]
@@ -327,29 +485,23 @@ class TestScores:
 
 
 class TestAlignment:
-    def test_the_d6_is_the_npc_table(self):
-        page = (SRD / "Adventuring_Parties.md").read_text(encoding="utf-8")
-        table = page[page.index("## NPC Adventurer Alignment") :]
-        rows: dict[int, str] = {}
-        for low, high, name in re.findall(r"^\| (\d)[–-](\d) \| (\w+) \|", table, re.MULTILINE):
-            rows |= dict.fromkeys(range(int(low), int(high) + 1), name.lower())
-        assert sorted(rows) == [1, 2, 3, 4, 5, 6]
-        seen = set()
-        for seed in range(30):
-            die = stream(seed).randbelow(6) + 1
-            party = roll(seed)
-            assert party.alignment.value == rows[die]
-            assert {character.alignment for character in party.characters} == {party.alignment}
-            seen.add(die)
-        assert seen == set(rows)
+    def test_the_srd_leaves_it_to_the_player(self):
+        page = (SRD / "Creating_a_Character.md").read_text(encoding="utf-8")
+        assert "Decide whether your character is Lawful, Neutral, or Chaotic" in page
 
-    def test_a_given_alignment_changes_nothing_else(self):
-        drawn, given = roll(8), roll(8, alignment=Alignment.LAWFUL)
-        assert drawn.alignment is not Alignment.LAWFUL
-        assert given.alignment is Alignment.LAWFUL
-        for one, other in zip(drawn.characters, given.characters, strict=True):
+    def test_the_default_is_lawful(self):
+        for seed in range(30):
+            party = roll(seed)
+            assert party.alignment is Alignment.LAWFUL
+            assert {character.alignment for character in party.characters} == {Alignment.LAWFUL}
+
+    @pytest.mark.parametrize("alignment", Alignment)
+    def test_a_given_alignment_changes_nothing_else(self, alignment):
+        plain, given = roll(8, level=3), roll(8, level=3, alignment=alignment)
+        assert given.alignment is alignment
+        for one, other in zip(plain.characters, given.characters, strict=True):
             assert one.model_dump(exclude={"alignment"}) == other.model_dump(exclude={"alignment"})
-            assert other.alignment is Alignment.LAWFUL
+            assert other.alignment is alignment
 
 
 class TestNames:
@@ -370,20 +522,27 @@ class TestNames:
                     exclude={"character": {"name"}}
                 )
             assert plain_stream.export_state() == named_stream.export_state()
-            assert [character.name for character in named.characters][: len(names)] == names[:3]
+            assert set(names[:3]) <= {character.name for character in named.characters}
 
-    def test_a_short_list_names_the_first_and_never_doubles_a_drawn_name(self):
+    def test_they_go_out_in_the_order_of_rolling(self):
+        party = roll(6, 5, names=NUMBERS)
+        dice = stream(6)
+        for place, member in enumerate(in_rolled_order(party, 5)):
+            assert member.ability_rolls == roll_ability_scores(dice)
+            roll_starting_gold(dice)
+            dice.randbelow(40 - place)  # the name, which is drawn and not used
+
+    def test_a_short_list_never_doubles_a_drawn_name(self):
         for seed in range(100):
-            drawn = [character.name for character in roll(seed, 4).characters]
-            names = [character.name for character in roll(seed, 4, names=[drawn[3]]).characters]
-            assert names[0] == drawn[3]
-            assert names[1:3] == drawn[1:3]
-            assert len(set(names)) == 4
+            drawn = [name for name in rolled_first(roll(seed, 4))]
+            for given in drawn:
+                names = [character.name for character in roll(seed, 4, names=[given]).characters]
+                assert given in names
+                assert len(set(names)) == 4
 
     def test_a_party_larger_than_the_list(self):
         names = [character.name for character in roll(1, 45, members=[friend("Adventurer 41", "thief")]).characters]
-        assert set(names[:40]) == set(_NAMES)
-        assert names[40:] == [f"Adventurer {number}" for number in range(42, 47)]
+        assert set(names) == set(_NAMES) | {f"Adventurer {number}" for number in range(42, 47)}
 
 
 class TestKits:
@@ -501,25 +660,56 @@ class TestSpells:
         page = (SRD / "Spells.md").read_text(encoding="utf-8")
         assert "A spell caster can memorize new spells once a day, after an uninterrupted night’s sleep." in page
 
-    def test_different_spells_fill_every_slot(self):
-        for level in (1, 2, 6, 14):
-            for seed in range(30):
-                for character in roll(seed, 6, level).characters:
-                    ids = [copy.spell_id for copy in character.memorized_spells]
-                    assert len(ids) == len(set(ids))
-                    slots = srd_class(character.class_id).spells[level]
-                    assert len(ids) == sum(slots)
+    @pytest.mark.parametrize("level", range(1, 15))
+    def test_every_spell_is_one_osrlib_applies_and_repeats_only_when_they_run_out(self, level):
+        catalog = load_spells()
+        for seed in range(30):
+            for character in roll(seed, 7, level).characters:
+                copies = Counter(copy.spell_id for copy in character.memorized_spells)
+                for spell_level, slots in enumerate(srd_class(character.class_id).spells[level], start=1):
+                    spell_list = "cleric" if character.class_id == "cleric" else "magic_user"
+                    choices = applied(spell_list, spell_level)
+                    assert choices, "osrlib applies no spell of this level, so the draw is among all of them"
+                    chosen = {
+                        spell_id: n for spell_id, n in copies.items() if catalog.get(spell_id).level == spell_level
+                    }
+                    assert set(chosen) <= choices
+                    assert sum(chosen.values()) == slots
+                    if chosen:
+                        fewest = min(chosen.values()) if len(chosen) == len(choices) else 0
+                        assert max(chosen.values()) <= fewest + 1
 
-    def test_the_draw_reaches_every_first_level_spell(self):
-        for class_id, spell_list, level in (("magic_user", "magic_user", 1), ("cleric", "cleric", 2)):
-            seen = {
-                copy.spell_id
-                for seed in range(200)
-                for character in roll(seed, 3, level).characters
-                if character.class_id == class_id
-                for copy in character.memorized_spells
-            }
-            assert seen == {spell.id for spell in load_spells().by_list(spell_list, 1)}
+    def test_a_first_level_caster_never_starts_with_only_a_narrated_spell(self):
+        seen: set[str] = set()
+        for seed in range(300):
+            for character in roll(seed).characters:
+                if character.class_id in ("magic_user", "elf"):
+                    (copy,) = character.memorized_spells
+                    assert any(not mode.manual for mode in load_spells().get(copy.spell_id).modes)
+                    assert character.spell_book == (copy.spell_id,)
+                    seen.add(copy.spell_id)
+        assert seen == applied("magic_user", 1)
+        assert "read_magic" not in seen
+
+    def test_the_cleric_draw_reaches_every_first_level_spell_osrlib_applies(self):
+        seen = {
+            copy.spell_id
+            for seed in range(200)
+            for character in roll(seed, 4, 2).characters
+            if character.class_id == "cleric"
+            for copy in character.memorized_spells
+        }
+        assert seen == applied("cleric", 1)
+
+    def test_a_level_osrlib_applies_nothing_of_draws_from_them_all(self, monkeypatch):
+        monkeypatch.setattr("osrlib.crawl.party_generation._is_applied", lambda spell: False)
+        seen = {
+            copy.spell_id
+            for seed in range(200)
+            for character in roll(seed, 4).characters
+            for copy in character.memorized_spells
+        }
+        assert seen == {spell.id for spell in load_spells().by_list("magic_user", 1)}
 
     @pytest.mark.parametrize(
         ("class_id", "level", "spell_id", "mode"),
@@ -527,7 +717,7 @@ class TestSpells:
     )
     def test_a_caster_casts_with_no_rest_first(self, class_id, level, spell_id, mode):
         for seed in range(200):
-            party = roll(seed, 3, level)
+            party = roll(seed, 4, level)
             caster = next(character for character in party.characters if character.class_id == class_id)
             if MemorizedSpell(spell_id=spell_id) in caster.memorized_spells:
                 break
@@ -543,8 +733,8 @@ class TestSpells:
         assert [r.code for r in session.execute(cast).rejections] == ["magic.cast.not_memorized"]
 
     def test_preparing_again_still_takes_a_nights_sleep(self):
-        party = roll(1, 3)
-        mage = party.characters[2]
+        party = roll(1, 4)
+        mage = next(character for character in party.characters if character.class_id == "magic_user")
         session = GameSession.new(Party(members=list(party.characters)), build_adventure(0), seed=1)
         prepare = PrepareSpells(character_id=mage.id, selections=(MemorizedSpell(spell_id=mage.spell_book[0]),))
         assert [r.code for r in session.execute(prepare).rejections] == ["magic.memorize.needs_sleep"]
@@ -577,12 +767,12 @@ class TestDeterminism:
 
 # A party that changes here is a party that every client's seeds change with.
 PINNED = [
-    ("Kell", "fighter", 15, 0, []),
-    ("Runa", "cleric", 7, 0, ["purify_food_and_water"]),
-    ("Berold", "magic_user", 5, 94, ["floating_disc", "read_magic"]),
-    ("Alaric", "thief", 7, 43, []),
-    ("Ivo", "dwarf", 7, 11, []),
-    ("Lysa", "elf", 5, 3, ["floating_disc", "charm_person"]),
+    ("Fenn", "cleric", 2, 0, ["resist_cold"]),
+    ("Kell", "halfling", 10, 24, []),
+    ("Maren", "dwarf", 8, 11, []),
+    ("Ivo", "fighter", 7, 1, []),
+    ("Aldith", "thief", 5, 13, []),
+    ("Kestrel", "magic_user", 9, 124, ["charm_person", "protection_from_evil_mu"]),
 ]
 
 
@@ -600,13 +790,12 @@ class TestRefusals:
             {"level": 15},
             {"level": True},
             {"level": "1"},
-            {"party_spec": PartySpec(min_level=15, max_level=20)},
-            {"party_spec": PartySpec(min_level=1, max_level=1, min_size=10**12)},
             {"party_spec": {"min_level": 1, "max_level": 1}},
             {"members": "Hild"},
             {"members": ["Hild"]},
             {"members": None},
             {"alignment": "good"},
+            {"alignment": None},
             {"names": "Hild"},
             {"names": [""]},
             {"names": ["Hild", "  "]},

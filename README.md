@@ -107,7 +107,7 @@ For a step-by-step walkthrough of this program, see the [Quickstart guide](https
 
 ## Start with a ready-made party
 
-To start with a full party instead of building each character, replace the two `create_character` calls in the quickstart with one call to `generate_party` from `osrlib.crawl.party_generation`. It rolls six characters of mixed classes, buys their gear, and memorizes their spells:
+To start with a full party instead of building each character, replace the two `create_character` calls in the quickstart with one call to `generate_party` from `osrlib.crawl.party_generation`. It rolls six characters of mixed classes, buys their gear, memorizes their spells, and lists them in marching order:
 
 ```python
 from osrlib.core.character import CHARACTER_CREATION_STREAM
@@ -120,7 +120,7 @@ creation = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
 rolled = generate_party(ruleset=Ruleset(), stream=creation)
 party = Party(members=list(rolled.characters))
 print([member.class_id for member in party.members])
-# ['fighter', 'cleric', 'magic_user', 'thief', 'dwarf', 'elf']
+# ['cleric', 'dwarf', 'halfling', 'fighter', 'thief', 'magic_user']
 ```
 
 ## Determinism, saves, and replay
