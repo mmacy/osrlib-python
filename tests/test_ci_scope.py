@@ -17,6 +17,7 @@ The map says which checks each prose file needs. These tests keep it honest in f
 """
 
 import ast
+import functools
 import importlib.util
 import os
 import re
@@ -38,7 +39,12 @@ SCOPE = ci_scope.load_scope()
 RULES: list[dict] = SCOPE["prose"]
 
 
-def _constants(path: Path) -> set[str]:
+# The scans below parse every test source and everything a job reaches, and several tests ask for the same
+# file, so each helper that reads the tree keeps its answer for the rest of the run.
+
+
+@functools.cache
+def _constants(path: Path) -> frozenset[str]:
     """Every string constant in a Python file except docstrings."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
     docstrings = set()
@@ -47,11 +53,11 @@ def _constants(path: Path) -> set[str]:
             first = node.body[0]
             if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
                 docstrings.add(id(first.value))
-    return {
+    return frozenset(
         node.value
         for node in ast.walk(tree)
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings
-    }
+    )
 
 
 def _tokens(rule: dict) -> list[str]:
@@ -67,13 +73,24 @@ def _tokens(rule: dict) -> list[str]:
     return tokens
 
 
-def _reads(constants: set[str], token: str) -> bool:
+@functools.cache
+def _names(constants: frozenset[str]) -> frozenset[str]:
+    """The last path segment of every one-line constant."""
+    return frozenset(value.rsplit("/", 1)[-1] for value in constants if "\n" not in value)
+
+
+def _reads(constants: frozenset[str], token: str) -> bool:
     if token.endswith("/"):
         return any(value == token[:-1] or value.startswith(token) for value in constants)
-    return any(ci_scope.matches(value.rsplit("/", 1)[-1], [token]) for value in constants if "\n" not in value)
+    names = _names(constants)
+    if "*" not in token and not token.startswith("!"):
+        # A token with no wildcard matches one name alone, so the lookup needs no pattern.
+        return token in names
+    return any(ci_scope.matches(name, [token]) for name in names)
 
 
-def _scanned() -> dict[str, set[str]]:
+@functools.cache
+def _scanned() -> dict[str, frozenset[str]]:
     """The constants of every test source and every mapped script, keyed by repository path."""
     files = [path for path in sorted((REPO / "tests").rglob("*.py"))]
     files += [REPO / script["path"] for script in SCOPE.get("script", [])]
@@ -133,7 +150,7 @@ def test_every_listed_test_still_reads_its_file():
         f"{test} is listed for {rule['paths']} but reads none of {_tokens(rule)}"
         for rule in RULES
         for test in rule.get("tests", [])
-        if test != THIS_FILE and not any(_reads(scanned.get(test, set()), token) for token in _tokens(rule))
+        if test != THIS_FILE and not any(_reads(scanned.get(test, frozenset()), token) for token in _tokens(rule))
     ]
     assert stale == []
 
@@ -306,7 +323,8 @@ def _package_of(path: str) -> list[str]:
     return list(parts[:-1])
 
 
-def _python_imports(path: str) -> set[str]:
+@functools.cache
+def _python_imports(path: str) -> frozenset[str]:
     """Every repository file that one Python file imports, including each package `__init__` on the way."""
     tree = ast.parse((REPO / path).read_text(encoding="utf-8"))
     names: set[str] = set()
@@ -334,7 +352,7 @@ def _python_imports(path: str) -> set[str]:
         sibling = (REPO / path).parent / f"{name.split('.')[0]}.py"
         if sibling.is_file():
             resolved.add(str(sibling.relative_to(REPO)))
-    return resolved
+    return frozenset(resolved)
 
 
 def _ts_imports(path: str) -> set[str]:
