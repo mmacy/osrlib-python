@@ -463,7 +463,13 @@ def test_the_refusal_of_a_save_takes_little_memory(build, monkeypatch):
     # The load copies the document, so the bound leaves room for the id a few times over. Once for each area or
     # objective would come to 120 MB.
     saved = _save_from_before(monkeypatch, build(400_000, 300))
-    assert _peak(lambda: _load_refusal(saved)) < 20_000_000
+
+    def refuse() -> None:
+        # The state of the quest has the quest's id as its key, so the check of the keys refuses that save first.
+        with pytest.raises(ContentValidationError, match="adventure validation failed|too many values under them"):
+            load_game(saved)
+
+    assert _peak(refuse) < 20_000_000
 
 
 def test_what_a_command_or_a_character_brings_has_no_limit():

@@ -116,6 +116,7 @@ from osrlib.core.character import AbilityScoreRolls, Character
 from osrlib.core.clock import GameClock
 from osrlib.core.effects import Condition, EffectsLedger, has_condition
 from osrlib.core.frozen import _Model
+from osrlib.core.items import ItemInstance, MagicItemInstance
 from osrlib.core.monsters import IdAllocator, MonsterInstance
 from osrlib.core.rng import RngStreams, RngStreamState
 from osrlib.core.ruleset import Ruleset
@@ -129,7 +130,7 @@ from osrlib.crawl._ref_lists import _RefList
 from osrlib.crawl.adventure import Adventure, _disguise_problem, _validate_canonical_references
 from osrlib.crawl.battle import BattleState
 from osrlib.crawl.commands import Command, JoinParty, LeaveParty, SessionMode, parse_command
-from osrlib.crawl.dungeon import DungeonState
+from osrlib.crawl.dungeon import DroppedItem, DungeonState
 from osrlib.crawl.encounter import EncounterState, _restore_chase_distances
 from osrlib.crawl.events import parse_any_event
 from osrlib.crawl.hiring import HiringState
@@ -1007,12 +1008,18 @@ _NUMBER_LIMIT = 10**1000
 """Past this, a whole number in a save's state is refused. Python refuses to write a number of more than 4,300 digits as
 text, and play adds and multiplies what a save holds, so the limit leaves the results room."""
 
+_MOST_ITEMS = 1_000_000
+"""The most items a save can hold, with each item of a stack counted. An event lists an id for each item that changes
+hands, so a stack of any size would let one command use all the memory there is. A grant gives at most 1,000 items."""
+
 _UNREAD_NUMBERS = frozenset({"master_seed", "adventure", "flags", "listener_state", "command_log", "event_log"})
 """The fields of a save whose numbers play never computes with. A flag and a listener's state can hold any number."""
 
 
-def _long_number_problem(saved: _SavePayload) -> str | None:
-    """Return what's wrong when a whole number in a save's state is past `_NUMBER_LIMIT`, or `None`.
+def _number_problem(saved: _SavePayload) -> str | None:
+    """Return what's wrong when a whole number in a save's state is past `_NUMBER_LIMIT`, or its stacks hold too much.
+
+    A stack is an item in a pack, a pile, or a cache, and it counts for its `quantity`.
 
     It reads the validated payload, because a number can also arrive as text. The walk keeps its own stack, so it
     doesn't matter how deep the payload nests.
@@ -1020,8 +1027,13 @@ def _long_number_problem(saved: _SavePayload) -> str | None:
     waiting: list[tuple[str, object]] = [
         (name, getattr(saved, name)) for name in type(saved).model_fields if name not in _UNREAD_NUMBERS
     ]
+    items = 0
     while waiting:
         path, value = waiting.pop()
+        if isinstance(value, ItemInstance | MagicItemInstance | DroppedItem):
+            items += value.quantity
+            if items > _MOST_ITEMS:
+                return f"its stacks hold more than {_MOST_ITEMS:,} items, counting {path}"
         if isinstance(value, int):
             if not -_NUMBER_LIMIT <= value <= _NUMBER_LIMIT:
                 return f"{path} is a number of more than 1,000 digits"
@@ -1235,6 +1247,8 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             - A counter of the [`IdAllocator`][osrlib.core.monsters.IdAllocator] below 0 or above 10**12, or one lower
               than the number in an id the session has given to a monster, an NPC adventurer, an encounter group, or an
               effect. The session would give that id out again.
+            - More than 1,000,000 items in the stacks that the party, the NPC adventurers, the applicants, and the
+              dungeons hold together.
             - A whole number of more than 1,000 digits in the state of the party, the dungeons, or play. The
               adventure, the flags, the listeners' state, and the logs can contain one.
 
@@ -1310,7 +1324,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         if problem := _costly_keys_problem({key: payload[key] for key in payload if key not in _OPAQUE_BLOCKS}):
             raise ContentValidationError(f"save payload failed validation: {problem}")
         saved = _SavePayload.model_validate(payload)
-        problem = _long_number_problem(saved)
+        problem = _number_problem(saved)
         if problem is not None:
             raise ContentValidationError(f"save failed validation: {problem}")
         player_handle_key = bytes.fromhex(saved.player_handle_key) if saved.player_handle_key is not None else None

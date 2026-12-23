@@ -104,6 +104,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A small save, adventure, or other document with one very long key can no longer use gigabytes of memory as osrlib refuses it. `load_game`, `Adventure.model_validate`, and the other functions that parse a document refuse a key of more than 200 characters with many values under it.
 - The message of a document that doesn't parse is now short: it has the number of problems and the first 20 of them, each on one line, in place of all of pydantic's report.
 - `load_game` now refuses a save in which a party member, a monster, an NPC adventurer, or an encounter group has an empty id, which made a battle raise `ValueError`.
+- [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] no longer raises `ValueError` at a pile with an item that only another adventure defines, such as a letter a character brought along and dropped. The item stays in the pile, and the party takes the rest.
+- `load_game` now refuses a save whose stacks hold more than 1,000,000 items in all, and an effect whose `attacks_multiplier` is above 100. Either could use all of a server's memory or time in one command.
 - Treasure that a game places in [`DungeonState.generated_caches`][osrlib.crawl.dungeon.DungeonState.generated_caches] under an id such as `cache-0001` is no longer replaced when the session rolls a cache and gives it the same id.
 
 ## [2.36.0] - 2026-12-21

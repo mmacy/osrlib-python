@@ -415,7 +415,14 @@ def _distribute_haul(session, carriers, haul: DropPile) -> tuple[list[Event], Dr
         taken_ids[holder].append(magic_item.instance_id)
         taken_goods[holder].append(magic_item)
     for dropped in haul.items:
-        instance = ItemInstance(template=equipment.get(dropped.item_id), quantity=dropped.quantity)
+        try:
+            template = equipment.get(dropped.item_id)
+        except ValueError:
+            # A character can bring an item that only another adventure defines, and a pile keeps the id alone. With no
+            # template to make the item from, it stays in the pile.
+            leftovers.items.append(dropped)
+            continue
+        instance = ItemInstance(template=template, quantity=dropped.quantity)
         holder = _hand_item(packs, instance)
         if holder is None:
             leftovers.items.append(dropped)

@@ -558,7 +558,7 @@ def _npc_targets(session, grid: TacticalBattle, npc, mode, cast: NpcCast) -> tup
     An area takes the creatures on its squares that its scope names (see `_npc_scope`). A spell with one target is
     measured to that creature (see `_apart`), and *magic missile*'s missiles all go to it, as in an abstract battle.
     """
-    from osrlib.core.spells import _missile_count
+    from osrlib.crawl.battle import _npc_missiles
 
     present = _present(session, grid)
     if _area_usage(mode):
@@ -573,16 +573,7 @@ def _npc_targets(session, grid: TacticalBattle, npc, mode, cast: NpcCast) -> tup
     if target is None:
         return [], _FAR
     distance = _apart(grid, present, npc.id, cast.target_id)
-    targeting = mode.targeting
-    count = 1
-    if (
-        targeting is not None
-        and targeting.mode is TargetingMode.UP_TO_N
-        and mode.effect is not None
-        and "missiles_base" in mode.effect.params
-    ):
-        count = _missile_count(mode.effect, npc.level)
-    return [target] * count, distance
+    return [target] * _npc_missiles(mode, npc.level), distance
 
 
 def _npc_cast_refused(session, grid: TacticalBattle, npc, spell, mode, cast: NpcCast) -> bool:

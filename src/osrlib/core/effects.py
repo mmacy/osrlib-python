@@ -1203,9 +1203,9 @@ class EffectDefinition(_Model):
     A flag is read by its meaning: `True`, `1`, and `"true"` in any letter case are true, and `False`, `0`, and
     `"false"` in any letter case are false, and any other value is refused. The checked params:
 
-    - On any effect: `attacks_multiplier` and `movement_multiplier` are whole numbers, `movement_multiplier_pct` is a
-      whole number from 1 to 100, `bars_melee_from` is a list of creature categories or one category as a string,
-      `cannot_carry_heavy` is a flag, and `healing_rest_days` is as above.
+    - On any effect: `attacks_multiplier` is a whole number of 100 or less, `movement_multiplier` is a whole number,
+      `movement_multiplier_pct` is a whole number from 1 to 100, `bars_melee_from` is a list of creature categories or
+      one category as a string, `cannot_carry_heavy` is a flag, and `healing_rest_days` is as above.
     - On an effect whose `condition` is `confused`: `resave_category` is a
       [`SaveCategory`][osrlib.core.combat.SaveCategory] value, `behaviour_dice` is a dice expression,
       `resave_hd_min_count` is a whole number, `resave_at_hd_count_2_with_bonus` is a flag, and each entry of
@@ -1370,13 +1370,19 @@ def _movement_pct_param(params: Mapping[str, Any]) -> int | None:
     return value
 
 
+_MOST_ATTACKS = 100
+"""The highest `attacks_multiplier`. A creature makes its attacks one at a time, and *haste* gives it two."""
+
+
 def _check_any_effect_params(params: Mapping[str, Any]) -> None:
     """Check the params that the crawl reads from an effect of any kind.
 
     They're *haste*'s multipliers, the slowing share in `movement_multiplier_pct`, the melee bar, and the
     `cannot_carry_heavy` flag.
     """
-    _optional_whole_number_param(params, "attacks_multiplier")
+    attacks = _optional_whole_number_param(params, "attacks_multiplier")
+    if attacks is not None and attacks > _MOST_ATTACKS:
+        raise ValueError(f"the attacks_multiplier param can't be above {_MOST_ATTACKS}")
     _optional_whole_number_param(params, "movement_multiplier")
     _movement_pct_param(params)
     _melee_bar_categories(params)

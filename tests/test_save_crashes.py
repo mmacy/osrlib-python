@@ -8,17 +8,22 @@ import copy
 import functools
 
 import pytest
+from pydantic import ValidationError
 
 from crawl_fixtures import build_party
-from osrlib.core.items import Coins
+from osrlib.core.effects import EffectDefinition
+from osrlib.core.items import Coins, ItemInstance
 from osrlib.crawl.adventure import Adventure, TownSpec
+from osrlib.crawl.battle import _npc_missiles
 from osrlib.crawl.commands import (
     AddMember,
+    DropItems,
     EngageBattle,
     EnterDungeon,
     MoveParty,
     ResolveBattleRound,
     SpawnMonsters,
+    TakeTreasure,
 )
 from osrlib.crawl.dungeon import (
     AreaSpec,
@@ -33,7 +38,9 @@ from osrlib.crawl.dungeon import (
     TrapSpec,
     edge_key,
 )
+from osrlib.crawl.events import ItemsLeftBehindEvent
 from osrlib.crawl.session import GameSession
+from osrlib.data import load_equipment, load_spells
 from osrlib.errors import ContentValidationError
 from osrlib.persistence import _MOST_IDS, load_game, save_game
 
@@ -144,11 +151,23 @@ REFUSED = {
         lambda p: p["party"]["members"][0]["inventory"]["purse"].update(gp=HUGE),
         "more than 1,000 digits",
     ),
+    # An event lists an id for each item of a stack, so a dropped stack used all the memory there is.
+    "a stack of a trillion": (
+        "exploring",
+        lambda p: p["dungeon_state"].update(
+            piles={"cell:d:1:0,0": {"items": [{"item_id": "torch", "quantity": 10**12}]}}
+        ),
+        "its stacks hold more than 1,000,000 items, counting dungeon_state.piles.cell:d:1:0,0.items.0",
+    ),
     "a number written as text": (
         "exploring",
         lambda p: p.update(treasure_snapshot_cp="9" * 4000),
         "treasure_snapshot_cp is a number of more than 1,000 digits",
     ),
+    # A battle raised `ValueError`, because a combatant needs an id.
+    "a monster with an empty id": ("encounter", lambda p: p["monsters"][0].update(id=""), "a monster in the save"),
+    "a member with an empty id": ("exploring", lambda p: p["party"]["members"][0].update(id=""), "has no id"),
+    "a group with an empty id": ("encounter", lambda p: _group(p).update(id=""), "an encounter group has an empty id"),
     # The next member raised `ValueError`, because the number of the id has too many digits (#968).
     "a huge id counter": ("exploring", _count("character", HUGE), "allocator.counters.character is a number"),
     "an id counter past the limit": ("exploring", _count("monster", _MOST_IDS + 1), "'monster' ids is out of range"),
@@ -216,3 +235,41 @@ def test_a_message_about_each_monster_of_a_group_cuts_the_groups_long_id():
     with pytest.raises(ContentValidationError, match="which is no monster or NPC in the save") as caught:
         load_game(_edited("encounter", edit))
     assert len(str(caught.value)) < 400 * 900
+
+
+def test_an_item_that_only_another_adventure_defines_stays_in_the_pile():
+    """A character can bring such an item, and `TakeTreasure` raised `ValueError` once they had dropped it."""
+    party = build_party()
+    letter = load_equipment().get("torch").model_copy(update={"id": "reeves_letter", "name": "Letter"})
+    leader = party.members[0]
+    leader.inventory.items[:] = [
+        ItemInstance(template=letter, quantity=1),
+        ItemInstance(template=load_equipment().get("rope"), quantity=1),
+    ]
+    session = GameSession.new(party, _keep(), seed=1)
+    assert session.execute(EnterDungeon(dungeon_id="d")).accepted
+    assert leader.id is not None
+    assert session.execute(DropItems(character_id=leader.id, item_ids=("reeves_letter", "rope"))).accepted
+    session = load_game(save_game(session))
+    events = session.execute(TakeTreasure(feature_id="pile")).events
+    (left,) = [event for event in events if isinstance(event, ItemsLeftBehindEvent)]
+    assert left.item_ids == ("reeves_letter",)
+    (pile,) = session.dungeon_state.piles.values()
+    assert [(entry.item_id, entry.quantity) for entry in pile.items] == [("reeves_letter", 1)]
+    assert session.view("player")
+
+
+def test_a_creature_attacks_at_most_a_hundred_times_a_round():
+    """Each attack is resolved on its own, so a battle round with a trillion of them never ended."""
+    assert EffectDefinition(kind="haste", params={"attacks_multiplier": 100})
+    with pytest.raises(ValidationError, match="attacks_multiplier param can't be above 100"):
+        EffectDefinition(kind="haste", params={"attacks_multiplier": 10**12})
+
+
+def test_an_npcs_cast_lists_at_most_a_hundred_targets():
+    """The cast names the target once for each missile, so a bundled spell's count used all the memory there is."""
+    mode = load_spells().get("magic_missile").modes[0]
+    assert [_npc_missiles(mode, level) for level in (1, 6, 36)] == [1, 3, 15]
+    assert mode.effect is not None
+    storm = mode.effect.model_copy(update={"params": {**mode.effect.params, "missiles_base": 10**20}})
+    assert _npc_missiles(mode.model_copy(update={"effect": storm}), 1) == 100
