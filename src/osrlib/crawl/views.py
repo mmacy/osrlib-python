@@ -172,6 +172,7 @@ from osrlib.core.spells import (
 from osrlib.core.tables import ReactionResult
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _control, _lifecycle, _pay
+from osrlib.crawl._adventure_index import _adventure_index
 from osrlib.crawl._arrival import _calm_group_here, _cannot_move_rejection
 from osrlib.crawl._class_choice import _adventuring_classes, _class_choice_rejections
 from osrlib.crawl._descriptions import _current_description
@@ -250,6 +251,7 @@ from osrlib.crawl.dungeon import (
     DungeonState,
     EdgeKind,
     FeatureSpec,
+    GeneratedCache,
     PartyLocation,
     Position,
     PriceSpec,
@@ -5578,6 +5580,12 @@ def _door_trap_states(
     return doors, cells
 
 
+def _first_area(areas_by_cell: dict[Position, list[AreaSpec]], cell: Position) -> AreaSpec | None:
+    """The area that `LevelSpec.area_at` gives for a cell, from what `_AdventureIndex.areas_by_cell` collected."""
+    areas = areas_by_cell.get(cell)
+    return areas[0] if areas else None
+
+
 def _threshold_trap_cells(
     session, dungeon_id: str, level_number: int, level, walked_by_area: dict[str, tuple[Position, ...]]
 ) -> dict[Position, tuple[AreaSpec, _TrapState]]:
@@ -5590,6 +5598,7 @@ def _threshold_trap_cells(
     the area stay out and the map doesn't show the room's extent. A trap the party knows nothing about has no cell.
     """
     cells: dict[Position, tuple[AreaSpec, _TrapState]] = {}
+    areas_by_cell = _adventure_index(session).areas_by_cell(level)
     prefix = f"{dungeon_id}:{level_number}:"
     for area in level.areas:
         if area.trap is None or area.trap.trigger != "enter":
@@ -5600,7 +5609,8 @@ def _threshold_trap_cells(
         known = list(walked_by_area.get(area.id, ()))
         for ref in session.dungeon_state.trap_doors.get(prefix + area.id, ()):
             _, _, position, side = _edge_ref_parts(ref)
-            known.extend(cell for cell in (position, step(position, Direction(side))) if level.area_at(cell) is area)
+            sides = (position, step(position, Direction(side)))
+            known.extend(cell for cell in sides if _first_area(areas_by_cell, cell) is area)
         for cell in known:
             current = cells.get(cell)
             if current is None or _TRAP_STATE_RANK[trap_state] > _TRAP_STATE_RANK[current[1]]:
@@ -5609,7 +5619,7 @@ def _threshold_trap_cells(
 
 
 def _threshold_trap_state(
-    level,
+    areas_by_cell: dict[Position, list[AreaSpec]],
     threshold_cells: dict[Position, tuple[AreaSpec, _TrapState]],
     walked: set[Position],
     cell: Position,
@@ -5625,7 +5635,7 @@ def _threshold_trap_state(
     strongest: dict[str, _TrapState] = {}
     for near, far in ((cell, step(cell, direction)), (step(cell, direction), cell)):
         known = threshold_cells.get(far)
-        if known is not None and near in walked and level.area_at(near) is not known[0]:
+        if known is not None and near in walked and _first_area(areas_by_cell, near) is not known[0]:
             _merge_trap_state(strongest, "edge", known[1])
     return strongest.get("edge")
 
@@ -5680,6 +5690,7 @@ def _authored_feature_views(
         *((None, feature) for feature in level.features),
         *((area, feature) for area in level.areas for feature in area.features),
     ]
+    areas_by_cell = _adventure_index(session).areas_by_cell(level)
     for area, feature in visible_features:
         if feature.cell is None:
             if area is None or area.id not in entered_area_ids:
@@ -5687,7 +5698,7 @@ def _authored_feature_views(
         else:
             if feature.cell not in known:
                 continue
-            if area is not None and level.area_at(feature.cell) is not area:
+            if area is not None and _first_area(areas_by_cell, feature.cell) is not area:
                 continue
         ref = f"{dungeon_id}:{level_number}:{feature.id}"
         if feature.kind == "construction_trick" and ref not in session.dungeon_state.found_tricks:
@@ -5804,22 +5815,31 @@ def _price_view(session, price: PriceSpec) -> PriceView:
     return PriceView(value_cp=price.value_cp, items=tuple(items))
 
 
-def _generated_feature_views(session, dungeon_id, level_number, level, known, entered_area_ids, caches):
-    features = []
+def _generated_caches_by_level(session) -> dict[tuple[str, int], list[tuple[str, GeneratedCache, Position]]]:
+    """The generated caches of each level, by dungeon id and level number, each with its id and its cell."""
+    levels: dict[tuple[str, int], list[tuple[str, GeneratedCache, Position]]] = {}
     for cache_id, cache in session.dungeon_state.generated_caches.items():
         location = _parse_cell_location(session, cache.cell_ref)
-        if location is None or location[:2] != (dungeon_id, level_number):
+        if location is not None:
+            levels.setdefault(location[:2], []).append((cache_id, cache, location[2]))
+    return levels
+
+
+def _generated_feature_views(session, dungeon_id, level_number, level, generated, known, entered_area_ids, caches):
+    """The caches among `generated`, the ones `_generated_caches_by_level` gives for the level, that the party knows."""
+    features = []
+    areas_by_cell = _adventure_index(session).areas_by_cell(level)
+    for cache_id, cache, cell in generated:
+        if cell not in known or not _cache_available(session, cache):
             continue
-        if location[2] not in known or not _cache_available(session, cache):
-            continue
-        area = level.area_at(location[2])
+        area = _first_area(areas_by_cell, cell)
         handle = _generated_feature_id(session, dungeon_id, level_number, cache_id)
         features.append(
             MapFeatureView(
                 id=handle,
                 kind="generated_cache",
                 description="",
-                cell=location[2],
+                cell=cell,
                 area_id=area.id if area is not None and area.id in entered_area_ids else None,
                 trap_state=None,
                 **caches.get(handle, {}),
@@ -5882,12 +5902,13 @@ def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
     location = session.dungeon_state.location
     dungeon_state = session.dungeon_state
     calm = _calm_area_groups(session)
+    generated = _generated_caches_by_level(session)
     keys = list(dungeon_state.explored)
     keys.extend(key for key in dungeon_state.seen if key not in dungeon_state.explored)
     for key in keys:
         dungeon_id, level_number = _level_key_parts(key)
         try:
-            level = session.adventure.dungeon(dungeon_id).level(level_number)
+            level = _adventure_index(session).level(dungeon_id, level_number)
         except ValueError:
             continue
         # Visible equals walked cells, plus the persisted seen cells the party's
@@ -5938,7 +5959,16 @@ def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
             *_authored_feature_views(
                 session, dungeon_id, level_number, level, known, entered_area_ids, caches, attempts.candidates
             ),
-            *_generated_feature_views(session, dungeon_id, level_number, level, known, entered_area_ids, caches),
+            *_generated_feature_views(
+                session,
+                dungeon_id,
+                level_number,
+                level,
+                generated.get((dungeon_id, level_number), ()),
+                known,
+                entered_area_ids,
+                caches,
+            ),
         ]
         # A hidden transition the party hasn't found isn't on the map, and a hidden passage's side stays the wall
         # it is in the level's edges.
@@ -5960,6 +5990,7 @@ def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
             for transition in shown
             if transition.kind == "passage" and transition.side is not None
         }
+        areas_by_cell = _adventure_index(session).areas_by_cell(level)
         door_traps = _door_trap_states(session, dungeon_id, level_number, level, walked_by_area)
         threshold_cells = _threshold_trap_cells(session, dungeon_id, level_number, level, walked_by_area)
         edges: dict[str, EdgeView] = {}
@@ -5972,7 +6003,7 @@ def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
                     edges[key_text] = _PLAIN_EDGE_VIEWS["open"]
                     continue
                 edge = level._edge_at(cell, direction, key_text)
-                if edge.kind is EdgeKind.DOOR:
+                if edge.kind is EdgeKind.DOOR and edge.door is not None:
                     ref = edge_ref(dungeon_id, level_number, cell, direction)
                     state = session.dungeon_state.doors.get(ref)
                     if edge.door.kind == "secret" and (state is None or not state.discovered):
@@ -5981,7 +6012,7 @@ def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
                     door_open = bool(state.open) if state is not None else edge.door.starts_open
                     trap_state = _door_trap_state(door_traps, key_text, cell, direction)
                     if door_open and threshold_cells:
-                        beyond = _threshold_trap_state(level, threshold_cells, walked, cell, direction)
+                        beyond = _threshold_trap_state(areas_by_cell, threshold_cells, walked, cell, direction)
                         if beyond is not None:
                             strongest: dict[str, _TrapState] = {} if trap_state is None else {"edge": trap_state}
                             _merge_trap_state(strongest, "edge", beyond)
@@ -5998,7 +6029,7 @@ def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
                         **doors.get(key_text, {}),
                     )
                 elif edge.kind is EdgeKind.OPEN and threshold_cells:
-                    trap_state = _threshold_trap_state(level, threshold_cells, walked, cell, direction)
+                    trap_state = _threshold_trap_state(areas_by_cell, threshold_cells, walked, cell, direction)
                     edges[key_text] = (
                         _PLAIN_EDGE_VIEWS["open"]
                         if trap_state is None

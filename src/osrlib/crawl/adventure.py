@@ -75,6 +75,7 @@ walks through a complete program you can run.
 import re
 import unicodedata
 from collections.abc import Iterable, Mapping, Sequence, Set
+from functools import cached_property
 from typing import Annotated, Literal, NamedTuple
 
 from pydantic import (
@@ -100,12 +101,13 @@ from osrlib.core.items import (
     GearTemplate,
     ItemTemplate,
     MagicItemCatalog,
+    MagicItemTemplate,
     WeaponTemplate,
 )
 from osrlib.core.monsters import MonsterCatalog, MonsterTemplate
 from osrlib.core.npc import _KITS
 from osrlib.core.spells import SpellCatalog, SpellTemplate
-from osrlib.crawl._authored_scrolls import _authored_scroll_state, _scroll_problem_line
+from osrlib.crawl._authored_scrolls import _authored_scroll_state, _Lookup, _scroll_problem_line
 from osrlib.crawl._unknown_fields import _location, _unknown_fields
 from osrlib.crawl.commands import (
     ApplyHazard,
@@ -1371,15 +1373,14 @@ def _sort_bundle[Template: MonsterTemplate | ItemTemplate | SpellTemplate](
     """
     accepted: list[Template] = []
     bundled: set[str] = set()
-    clashes: list[str] = []
-    repeats: list[str] = []
+    # Dictionaries rather than lists, so a bundle with many skipped ids still takes one look at each template.
+    clashes: dict[str, None] = {}
+    repeats: dict[str, None] = {}
     for template in bundle:
         if template.id in built_in:
-            if template.id not in clashes:
-                clashes.append(template.id)
+            clashes[template.id] = None
         elif template.id in bundled:
-            if template.id not in repeats:
-                repeats.append(template.id)
+            repeats[template.id] = None
         else:
             bundled.add(template.id)
             accepted.append(template)
@@ -1451,6 +1452,150 @@ def _effective_spells(adventure: Adventure, base: SpellCatalog) -> tuple[SpellCa
     return SpellCatalog(spells=(*base.spells, *accepted)), conflicts
 
 
+class _ById[Entry]:
+    """What a catalog's `get` answers, from one look at the catalog.
+
+    A catalog's own `get` goes through its entries each time. That suits a command, and not a document that names as
+    many templates as it bundles.
+    """
+
+    def __init__(self, entries: Iterable[tuple[str, Entry]]) -> None:
+        self._entries = _first_by_id(entries)
+
+    def __contains__(self, entry_id: str) -> bool:
+        return entry_id in self._entries
+
+    def get(self, entry_id: str, /) -> Entry:
+        """Return the entry with the id. Raises `ValueError` when no entry has it, as a catalog does."""
+        entry = self._entries.get(entry_id)
+        if entry is None:
+            raise ValueError(f"unknown id {entry_id!r}")
+        return entry
+
+
+def _first_by_id[Key, Entry](entries: Iterable[tuple[Key, Entry]]) -> dict[Key, Entry]:
+    """Return a dictionary in which the first entry with a key wins, as it does in a search from the start."""
+    found: dict[Key, Entry] = {}
+    for key, entry in entries:
+        found.setdefault(key, entry)
+    return found
+
+
+class _LevelReferences:
+    """What the rest of a document can name on one level, each collected the first time something asks for it."""
+
+    def __init__(self, level: LevelSpec) -> None:
+        self.level = level
+
+    @cached_property
+    def areas(self) -> dict[str, AreaSpec]:
+        return _first_by_id((area.id, area) for area in self.level.areas)
+
+    @cached_property
+    def features(self) -> dict[str, FeatureSpec]:
+        """The level's own features and then its areas', which is the order that settles a repeated id."""
+        return _first_by_id((feature.id, feature) for feature in _features_on(self.level))
+
+    @cached_property
+    def _areas_by_cell(self) -> dict[Position, AreaSpec]:
+        return _first_by_id((cell, area) for area in self.level.areas for cell in area.cells)
+
+    def area_at(self, cell: Position) -> AreaSpec | None:
+        """Answer as [`LevelSpec.area_at`][osrlib.crawl.dungeon.LevelSpec.area_at] does."""
+        return self._areas_by_cell.get(cell)
+
+    @cached_property
+    def transitions_hidden(self) -> dict[tuple[tuple[int | None, int | None], bool, Direction | None], bool]:
+        """Whether any transition at a place is hidden, by its cell, whether it's a passage, and its side.
+
+        A cell is typed as [`SetHiddenState`][osrlib.crawl.commands.SetHiddenState] states one.
+        """
+        hidden: dict[tuple[tuple[int | None, int | None], bool, Direction | None], bool] = {}
+        for transition in self.level.transitions:
+            place = (transition.position, transition.kind == "passage", transition.side)
+            hidden[place] = hidden.get(place, False) or transition.hidden
+        return hidden
+
+
+class _References:
+    """Everything that a reference in an adventure can name, for the checks of one validation.
+
+    Build one for each validation and pass it to every check. Each set is collected the first time a check asks for it,
+    and once however many references the document has, so that the time of a validation grows with the size of the
+    document. A check that goes through the adventure for each reference makes it grow with the square instead, so give
+    this class a member for whatever a new check needs.
+    """
+
+    def __init__(
+        self,
+        adventure: Adventure,
+        monsters: MonsterCatalog,
+        equipment: EquipmentCatalog,
+        magic: MagicItemCatalog,
+        spells: SpellCatalog,
+    ) -> None:
+        """Take the adventure and the effective catalogs, the built-in entries plus the adventure's bundled ones."""
+        self.adventure = adventure
+        self.monsters = _ById((template.id, template) for template in monsters.monsters)
+        self.equipment = _ById(
+            (template.id, template)
+            for template in (*equipment.weapons, *equipment.armour, *equipment.gear, *equipment.ammunition)
+        )
+        self.magic = _ById((template.id, template) for template in magic.items)
+        self.spells = _ById((template.id, template) for template in spells.spells)
+
+    @cached_property
+    def valuable_sites(self) -> list[tuple[str, str]]:
+        return _authored_valuables(self.adventure)
+
+    @cached_property
+    def valuables(self) -> frozenset[str]:
+        """The authored valuable ids, as `_valuable_ids` returns them."""
+        return frozenset(valuable_id for _, valuable_id in self.valuable_sites)
+
+    @cached_property
+    def laid_modifiers(self) -> set[str]:
+        return _laid_modifier_ids(self.adventure)
+
+    @cached_property
+    def characters(self) -> frozenset[str]:
+        return frozenset(character.id for character in self.adventure.characters)
+
+    @cached_property
+    def town_features(self) -> dict[str, FeatureSpec]:
+        return _first_by_id((feature.id, feature) for feature in self.adventure.town.features)
+
+    @cached_property
+    def town_buys_treasure(self) -> bool:
+        return TownServiceKind.TREASURE_BUYER in self.adventure.town.service_kinds
+
+    @cached_property
+    def dungeons(self) -> dict[str, dict[int, _LevelReferences]]:
+        """The levels of each dungeon by number, by the dungeon's id."""
+        dungeons = _first_by_id((dungeon.id, dungeon) for dungeon in self.adventure.dungeons)
+        return {
+            dungeon_id: _first_by_id((level.number, _LevelReferences(level)) for level in dungeon.levels)
+            for dungeon_id, dungeon in dungeons.items()
+        }
+
+    def has_catalog_item(self, item_id: str) -> bool:
+        """Whether the equipment catalog or the magic-item catalog has an item with the id."""
+        return item_id in self.equipment or item_id in self.magic
+
+    def has_item(self, item_id: str) -> bool:
+        """Whether an item the party could carry has the id: an item of the catalogs or an authored valuable."""
+        return item_id in self.valuables or self.has_catalog_item(item_id)
+
+    def level(self, dungeon_id: str, level_number: int) -> _LevelReferences | None:
+        """Return the level that a dungeon id and level number refer to, or `None` when either doesn't resolve."""
+        return self.dungeons.get(dungeon_id, {}).get(level_number)
+
+
+def _features_on(level: LevelSpec) -> list[FeatureSpec]:
+    """Return every feature of a level: the level's own, then each area's."""
+    return [*level.features, *(feature for area in level.areas for feature in area.features)]
+
+
 def _unknown_treasure_types(letters: tuple[str, ...]) -> list[str]:
     """Return each of `letters` that isn't the letter of a treasure type, in order.
 
@@ -1494,7 +1639,7 @@ def _edge_key_on_grid(key: str, level: LevelSpec) -> bool:
 
 
 def _validate_transition(
-    transition: TransitionSpec, level: LevelSpec, site: str, adventure: Adventure, errors: list[str]
+    transition: TransitionSpec, level: LevelSpec, site: str, refs: _References, errors: list[str]
 ) -> None:
     """Check that a transition stands on `level`'s grid and leads to a cell on the grid of a level that exists.
 
@@ -1503,25 +1648,23 @@ def _validate_transition(
     """
     if not level.in_bounds(transition.position):
         errors.append(f"{site} is out of bounds")
-    _validate_transition_target(transition, site, adventure, errors)
+    _validate_transition_target(transition, site, refs, errors)
 
 
-def _validate_transition_target(transition: TransitionSpec, site: str, adventure: Adventure, errors: list[str]) -> None:
+def _validate_transition_target(transition: TransitionSpec, site: str, refs: _References, errors: list[str]) -> None:
     """Check that a transition leads to a cell on the grid of a level that exists.
 
     Taking the transition looks the level up, which raises for one that doesn't exist, and puts the party on the
     target cell, so [`load_game`][osrlib.persistence.load_game] runs this check too.
     """
-    target = _resolve_level(adventure, transition.to_dungeon_id, transition.to_level_number)
+    target = refs.level(transition.to_dungeon_id, transition.to_level_number)
     if target is None:
         errors.append(f"{site} targets unknown {transition.to_dungeon_id!r} level {transition.to_level_number}")
-    elif not target.in_bounds(transition.to_position):
+    elif not target.level.in_bounds(transition.to_position):
         errors.append(f"{site} has its target cell {transition.to_position} out of bounds")
 
 
-def _validate_trap(
-    trap: TrapSpec | None, level: LevelSpec, subject: str, adventure: Adventure, errors: list[str]
-) -> None:
+def _validate_trap(trap: TrapSpec | None, level: LevelSpec, subject: str, refs: _References, errors: list[str]) -> None:
     """Check the transition in a trap's effect, for a trap on an area or on a feature.
 
     A trap's transition is a forced relocation, and a passage is something the party walks through
@@ -1533,19 +1676,19 @@ def _validate_trap(
     transition = trap.effect.transition
     if transition.kind == "passage":
         errors.append(f"{subject} has a trap whose transition is a passage")
-    _validate_transition(transition, level, _trap_transition_site(subject, transition), adventure, errors)
+    _validate_transition(transition, level, _trap_transition_site(subject, transition), refs, errors)
 
 
 def _trap_transition_site(subject: str, transition: TransitionSpec) -> str:
     return f"{subject} trap transition at {transition.position}"
 
 
-def _validate_trap_target(trap: TrapSpec | None, subject: str, adventure: Adventure, errors: list[str]) -> None:
+def _validate_trap_target(trap: TrapSpec | None, subject: str, refs: _References, errors: list[str]) -> None:
     """Check that the transition in a trap's effect, when it has one, leads to a cell on the grid of a level."""
     if trap is None or trap.effect.transition is None:
         return
     transition = trap.effect.transition
-    _validate_transition_target(transition, _trap_transition_site(subject, transition), adventure, errors)
+    _validate_transition_target(transition, _trap_transition_site(subject, transition), refs, errors)
 
 
 def _passage_far_cells(adventure: Adventure) -> set[tuple[str, int, Position]]:
@@ -1570,7 +1713,7 @@ def _validate_passage(
     passage: TransitionSpec,
     side: Direction,
     dungeon_id: str,
-    level: LevelSpec,
+    on_level: _LevelReferences,
     owner: str,
     far_cells: set[tuple[str, int, Position]],
     errors: list[str],
@@ -1583,6 +1726,7 @@ def _validate_passage(
     already been refused for that. The destination can't be the cell the passage stands on, and it can't be
     any passage's far cell, which is walled in on every side.
     """
+    level = on_level.level
     site = f"{owner}: passage at {passage.position} {side.value}"
     if level.in_bounds(passage.position):
         if level.edge(passage.position, side).kind is not EdgeKind.WALL:
@@ -1591,7 +1735,7 @@ def _validate_passage(
         if not level.in_bounds(far):
             errors.append(f"{site} has its far cell {far} off the grid")
         else:
-            area = level.area_at(far)
+            area = on_level.area_at(far)
             if area is not None:
                 errors.append(f"{site} has its far cell {far} in area {area.id!r}")
             for direction in Direction:
@@ -1610,29 +1754,28 @@ def _validate_passage(
 def _validate_feature(
     feature: FeatureSpec,
     area: AreaSpec | None,
-    level: LevelSpec,
+    area_cells: Set[Position],
+    on_level: _LevelReferences,
     owner: str,
-    adventure: Adventure,
-    equipment: EquipmentCatalog,
-    magic: MagicItemCatalog,
-    spells: SpellCatalog,
+    refs: _References,
     errors: list[str],
 ) -> None:
-    """Check one feature, listed on `area`, or on the level itself when `area` is `None`."""
+    """Check one feature, listed on `area`, whose cells are `area_cells`, or on the level when `area` is `None`."""
+    level = on_level.level
     subject = f"{owner}: feature {feature.id!r}"
     if feature.cell is None:
         if area is None:
             errors.append(f"{owner}: level-scope feature {feature.id!r} needs a cell")
     elif not level.in_bounds(feature.cell):
         errors.append(f"{subject} cell {feature.cell} is out of bounds")
-    elif area is not None and feature.cell not in area.cells:
+    elif area is not None and feature.cell not in area_cells:
         errors.append(f"{subject} cell {feature.cell} is not a cell of area {area.id!r}")
-    elif area is not None and (holder := level.area_at(feature.cell)) is not None and holder is not area:
+    elif area is not None and (holder := on_level.area_at(feature.cell)) is not None and holder is not area:
         errors.append(
             f"{subject} cell {feature.cell} belongs to area {holder.id!r}, "
             f"which is listed before area {area.id!r}, so the party can't reach the feature"
         )
-    _validate_trap(feature.trap, level, subject, adventure, errors)
+    _validate_trap(feature.trap, level, subject, refs, errors)
     if feature.trap is not None and feature.kind == "construction_trick":
         errors.append(f"{subject} has a trap, and nothing springs a trap on a construction trick")
     if feature.trap is not None and feature.kind == "custom":
@@ -1640,40 +1783,25 @@ def _validate_feature(
             errors.append(f"{subject} has a trap and no use to spring it")
         if feature.trap.found_text:
             errors.append(f"{subject} trap has a found_text, and nobody can find a trap on a custom feature")
-    _validate_feature_items(feature, owner, equipment, magic, spells, errors)
-    _validate_feature_acts(feature, owner, adventure, equipment, magic, errors)
+    _validate_feature_items(feature, owner, refs, errors)
+    _validate_feature_acts(feature, owner, refs, errors)
 
 
-def _validate_feature_acts(
-    feature: FeatureSpec,
-    owner: str,
-    adventure: Adventure,
-    equipment: EquipmentCatalog,
-    magic: MagicItemCatalog,
-    errors: list[str],
-) -> None:
+def _validate_feature_acts(feature: FeatureSpec, owner: str, refs: _References, errors: list[str]) -> None:
     """Resolve what a feature's conditions, gates, and prices name, for a feature of a dungeon or of the town."""
     subject = f"{owner}: feature {feature.id!r}"
-    valuables = _valuable_ids(adventure)
-    _validate_description_variants(feature.description_when, subject, adventure, equipment, magic, valuables, errors)
-    for problem in _condition_problems(feature.shown_when, adventure, equipment, magic, valuables):
+    _validate_description_variants(feature.description_when, subject, refs, errors)
+    for problem in _condition_problems(feature.shown_when, refs):
         errors.append(f"{subject} shown_when references {problem}")
     for use in feature.all_uses:
         site = f"feature {feature.id!r} use" + (f" {use.id!r}" if use.id else "")
-        _validate_gate(use.requires, owner, site, adventure, equipment, magic, valuables, errors)
-        for problem in _condition_problems(use.shown_when, adventure, equipment, magic, valuables):
+        _validate_gate(use.requires, owner, site, refs, errors)
+        for problem in _condition_problems(use.shown_when, refs):
             errors.append(f"{owner}: {site} shown_when references {problem}")
-    _validate_feature_prices(feature, owner, equipment, magic, valuables, errors)
+    _validate_feature_prices(feature, owner, refs, errors)
 
 
-def _validate_feature_prices(
-    feature: FeatureSpec,
-    owner: str,
-    equipment: EquipmentCatalog,
-    magic: MagicItemCatalog,
-    valuables: Set[str],
-    errors: list[str],
-) -> None:
+def _validate_feature_prices(feature: FeatureSpec, owner: str, refs: _References, errors: list[str]) -> None:
     """Check that each item of the feature's prices resolves, and that a valuable, one object, is asked for once.
 
     The player view looks each item up to name it, so an item in no catalog would make the view raise.
@@ -1681,48 +1809,44 @@ def _validate_feature_prices(
     items = [(use, item) for use in feature.all_uses if use.price is not None for item in use.price.items]
     for use, item in items:
         subject = f"{owner}: feature {feature.id!r} use" + (f" {use.id!r}" if use.id else "")
-        if _dangling_condition_item(HasItemCondition(item_id=item.item_id), equipment, magic, valuables) is not None:
+        if not refs.has_item(item.item_id):
             errors.append(f"{subject} price references unknown item {item.item_id!r}")
-        elif item.item_id in valuables and item.quantity != 1:
+        elif item.item_id in refs.valuables and item.quantity != 1:
             errors.append(f"{subject} price asks for {item.quantity} of valuable {item.item_id!r}, which is one object")
 
 
-def _validate_feature_items(
-    feature: FeatureSpec,
-    owner: str,
-    equipment: EquipmentCatalog,
-    magic: MagicItemCatalog,
-    spells: SpellCatalog,
-    errors: list[str],
-) -> None:
+def _validate_feature_items(feature: FeatureSpec, owner: str, refs: _References, errors: list[str]) -> None:
     """Check that a feature's item and magic item ids resolve, and that a placed scroll's stated spells fit it.
 
-    Taking the treasure looks the ids up and puts the stated spells on the scroll. `spells` is the effective spell
-    catalog, the built-in spells plus the adventure's bundled ones.
+    Taking the treasure looks the ids up and puts the stated spells on the scroll. The spells are looked up in the
+    effective catalog, the built-in spells plus the adventure's bundled ones.
     """
     for item_id in feature.item_ids:
         try:
-            equipment.get(item_id)
+            refs.equipment.get(item_id)
         except ValueError:
             errors.append(f"{owner}: feature {feature.id!r} references unknown item {item_id!r}")
     for item_id in feature.magic_item_ids:
         try:
-            magic.get(item_id)
+            refs.magic.get(item_id)
         except ValueError:
             errors.append(f"{owner}: feature {feature.id!r} references unknown magic item {item_id!r}")
     for spec in feature.magic_items:
         try:
-            template = magic.get(spec.template_id)
+            template = refs.magic.get(spec.template_id)
         except ValueError:
             errors.append(f"{owner}: feature {feature.id!r} references unknown magic item {spec.template_id!r}")
             continue
-        _, reason = _authored_scroll_state(template, spec.spell_ids, spells)
+        _, reason = _authored_scroll_state(template, spec.spell_ids, refs.spells)
         if reason is not None:
             errors.append(f"{owner}: feature {feature.id!r} {_scroll_problem_line(template, spec.spell_ids, reason)}")
 
 
 def _dangling_condition_item(
-    condition: ConditionSpec, equipment: EquipmentCatalog, magic: MagicItemCatalog, valuables: Set[str]
+    condition: ConditionSpec,
+    equipment: _Lookup[ItemTemplate],
+    magic: _Lookup[MagicItemTemplate],
+    valuables: Set[str],
 ) -> str | None:
     """Return the condition's item id when no item the party could carry has that id, else `None`.
 
@@ -1749,21 +1873,21 @@ def _dangling_condition_item(
 
 
 def _trap_reference_problem(
-    adventure: Adventure, reference: SetTrapState | TrapStateCondition
+    refs: _References, reference: SetTrapState | TrapStateCondition
 ) -> tuple[Literal["references", "names"], str] | None:
     """Return what is wrong with a reference to a trap, as a verb and what it names, or `None` when it resolves.
 
     The verb is `references` for a level, an area, or a feature that doesn't exist, and `names` for one with no trap.
     """
-    level = _resolve_level(adventure, reference.dungeon_id, reference.level_number)
+    level = refs.level(reference.dungeon_id, reference.level_number)
     if level is None:
         return "references", f"unknown {reference.dungeon_id!r} level {reference.level_number}"
     if reference.area_id is not None:
-        kind, place_id, places = "area", reference.area_id, level.areas
+        kind, place_id = "area", reference.area_id
+        place = level.areas.get(reference.area_id)
     else:
         kind, place_id = "feature", reference.feature_id
-        places = (*level.features, *(feature for area in level.areas for feature in area.features))
-    place = next((place for place in places if place.id == place_id), None)
+        place = level.features.get(reference.feature_id) if reference.feature_id is not None else None
     if place is None:
         return "references", f"unknown {kind} {place_id!r}"
     if place.trap is None:
@@ -1779,8 +1903,9 @@ def _laid_modifier_ids(adventure: Adventure) -> set[str]:
     effects = [consequence.effect for consequence in _authored_hazards(adventure)]
     for dungeon in adventure.dungeons:
         for level in dungeon.levels:
-            features = (*level.features, *(feature for area in level.areas for feature in area.features))
-            effects.extend(place.trap.effect for place in (*level.areas, *features) if place.trap is not None)
+            effects.extend(
+                place.trap.effect for place in (*level.areas, *_features_on(level)) if place.trap is not None
+            )
     return {effect.modifier.id for effect in effects if effect.modifier is not None}
 
 
@@ -1796,19 +1921,13 @@ def _authored_hazards(adventure: Adventure) -> list[ApplyHazard]:
     ]
 
 
-def _validate_hazard_target(hazard: ApplyHazard, site: str, adventure: Adventure, errors: list[str]) -> None:
+def _validate_hazard_target(hazard: ApplyHazard, site: str, refs: _References, errors: list[str]) -> None:
     """Check that the transition in a hazard's effect, when it has one, leads to a cell on the grid of a level."""
     if hazard.effect.transition is not None:
-        _validate_transition_target(hazard.effect.transition, f"{site} transition", adventure, errors)
+        _validate_transition_target(hazard.effect.transition, f"{site} transition", refs, errors)
 
 
-def _condition_problems(
-    conditions: Iterable[ConditionSpec],
-    adventure: Adventure,
-    equipment: EquipmentCatalog,
-    magic: MagicItemCatalog,
-    valuables: Set[str],
-) -> list[str]:
+def _condition_problems(conditions: Iterable[ConditionSpec], refs: _References) -> list[str]:
     """Return what each condition names that doesn't exist, like `unknown item 'grue'`, for the caller to report.
 
     Every condition a document can hold goes through here, the alternatives of an `any_of` included. An item resolves
@@ -1818,14 +1937,14 @@ def _condition_problems(
     """
     problems: list[str] = []
     for condition, _ in _leaf_conditions(conditions):
-        item_id = _dangling_condition_item(condition, equipment, magic, valuables)
+        item_id = _dangling_condition_item(condition, refs.equipment, refs.magic, refs.valuables)
         if item_id is not None:
             problems.append(f"unknown item {item_id!r}")
-        misplaced = _dangling_condition_area(condition, adventure)
+        misplaced = _dangling_condition_area(condition, refs)
         if misplaced is not None:
             problems.append(misplaced)
         if isinstance(condition, TrapStateCondition):
-            problem = _trap_reference_problem(adventure, condition)
+            problem = _trap_reference_problem(refs, condition)
             if problem is not None:
                 problems.append(problem[1])
         if not isinstance(condition, MemberCondition):
@@ -1841,12 +1960,12 @@ def _condition_problems(
                         f"level {condition.min_level} of {condition.class_id}, "
                         f"whose highest level is {definition.max_level}"
                     )
-        if condition.character_ref is not None and not _character_defined(adventure, condition.character_ref):
+        if condition.character_ref is not None and condition.character_ref not in refs.characters:
             problems.append(f"unknown character {condition.character_ref!r}")
     return problems
 
 
-def _dangling_condition_area(condition: ConditionSpec, adventure: Adventure) -> str | None:
+def _dangling_condition_area(condition: ConditionSpec, refs: _References) -> str | None:
     """Return what's wrong with the area a `keyed_group` condition names, for `_condition_problems`, else `None`.
 
     The area has to exist and have a keyed encounter, because the condition reads that encounter's monsters. It
@@ -1854,11 +1973,11 @@ def _dangling_condition_area(condition: ConditionSpec, adventure: Adventure) -> 
     """
     if not isinstance(condition, KeyedGroupCondition):
         return None
-    level = _resolve_level(adventure, condition.dungeon_id, condition.level_number)
+    level = refs.level(condition.dungeon_id, condition.level_number)
     if level is None:
         return f"unknown {condition.dungeon_id!r} level {condition.level_number}"
     where = f"area {condition.area_id!r} on {condition.dungeon_id!r} level {condition.level_number}"
-    area = next((area for area in level.areas if area.id == condition.area_id), None)
+    area = level.areas.get(condition.area_id)
     if area is None:
         return f"unknown {where}"
     if area.encounter is None:
@@ -1867,17 +1986,11 @@ def _dangling_condition_area(condition: ConditionSpec, adventure: Adventure) -> 
 
 
 def _validate_description_variants(
-    variants: tuple[DescriptionVariant, ...],
-    subject: str,
-    adventure: Adventure,
-    equipment: EquipmentCatalog,
-    magic: MagicItemCatalog,
-    valuables: Set[str],
-    errors: list[str],
+    variants: tuple[DescriptionVariant, ...], subject: str, refs: _References, errors: list[str]
 ) -> None:
     """Resolve what each variant's condition names."""
     for index, variant in enumerate(variants):
-        for problem in _condition_problems((variant.condition,), adventure, equipment, magic, valuables):
+        for problem in _condition_problems((variant.condition,), refs):
             errors.append(f"{subject} description_when[{index}] condition references {problem}")
 
 
@@ -1929,9 +2042,7 @@ def _valuable_ids(adventure: Adventure) -> frozenset[str]:
     return frozenset(valuable_id for _, valuable_id in _authored_valuables(adventure))
 
 
-def _validate_valuable_ids(
-    adventure: Adventure, equipment: EquipmentCatalog, magic: MagicItemCatalog, errors: list[str]
-) -> None:
+def _validate_valuable_ids(refs: _References, errors: list[str]) -> None:
     """Check that each authored valuable id names one thing.
 
     The id is unique among the adventure's valuables, isn't an id in the effective equipment catalog or the magic-item
@@ -1939,11 +2050,11 @@ def _validate_valuable_ids(
     `item_acquired` pattern, and a `remove_item` can each read it one way.
     """
     seen: set[str] = set()
-    for site, valuable_id in _authored_valuables(adventure):
+    for site, valuable_id in refs.valuable_sites:
         if valuable_id in seen:
             errors.append(f"{site}: id is not unique among the adventure's valuables")
         seen.add(valuable_id)
-        for catalog, name in ((equipment, "the equipment catalog"), (magic, "the magic-item catalog")):
+        for catalog, name in ((refs.equipment, "the equipment catalog"), (refs.magic, "the magic-item catalog")):
             try:
                 catalog.get(valuable_id)
             except ValueError:
@@ -1953,32 +2064,15 @@ def _validate_valuable_ids(
             errors.append(f"{site}: id has the form of an instance id the session gives out")
 
 
-def _validate_gate(
-    gate: GateSpec | None,
-    owner: str,
-    site: str,
-    adventure: Adventure,
-    equipment: EquipmentCatalog,
-    magic: MagicItemCatalog,
-    valuables: Set[str],
-    errors: list[str],
-) -> None:
+def _validate_gate(gate: GateSpec | None, owner: str, site: str, refs: _References, errors: list[str]) -> None:
     """Resolve what a gate's conditions name."""
     if gate is None:
         return
-    for problem in _condition_problems(gate.all_conditions, adventure, equipment, magic, valuables):
+    for problem in _condition_problems(gate.all_conditions, refs):
         errors.append(f"{owner}: {site} gate references {problem}")
 
 
-def _resolve_level(adventure: Adventure, dungeon_id: str, level_number: int) -> LevelSpec | None:
-    """Return the level that a dungeon id and level number refer to, or `None` when either doesn't resolve."""
-    try:
-        return adventure.dungeon(dungeon_id).level(level_number)
-    except ValueError:
-        return None
-
-
-def _creature_id_resolves(template_id: str, monsters: MonsterCatalog) -> bool:
+def _creature_id_resolves(template_id: str, monsters: _Lookup[MonsterTemplate]) -> bool:
     """Whether an encounter or defeat pattern's `template_id` names a creature a session can hold.
 
     That's a template of the effective monster catalog, or `npc:<class_id>` for an NPC adventurer of a class in
@@ -2007,14 +2101,7 @@ def _use_pattern_problems(pattern: FeatureUsedPattern, feature: FeatureSpec, own
 
 
 def _validate_clause(
-    pattern: TriggerPattern,
-    conditions: tuple[ConditionSpec, ...],
-    owner: str,
-    adventure: Adventure,
-    monsters: MonsterCatalog,
-    equipment: EquipmentCatalog,
-    magic: MagicItemCatalog,
-    errors: list[str],
+    pattern: TriggerPattern, conditions: tuple[ConditionSpec, ...], owner: str, refs: _References, errors: list[str]
 ) -> None:
     """Resolve one matching clause's pattern and condition references.
 
@@ -2027,16 +2114,16 @@ def _validate_clause(
     never written is something an authoring tool warns about rather than a broken document.
     """
     if isinstance(pattern, AreaEnteredPattern | LevelEnteredPattern):
-        level = _resolve_level(adventure, pattern.dungeon_id, pattern.level_number)
+        level = refs.level(pattern.dungeon_id, pattern.level_number)
         if level is None:
             errors.append(f"{owner}: pattern references unknown {pattern.dungeon_id!r} level {pattern.level_number}")
-        elif isinstance(pattern, AreaEnteredPattern) and not any(area.id == pattern.area_id for area in level.areas):
+        elif isinstance(pattern, AreaEnteredPattern) and pattern.area_id not in level.areas:
             errors.append(
                 f"{owner}: pattern references unknown area {pattern.area_id!r} "
                 f"on {pattern.dungeon_id!r} level {pattern.level_number}"
             )
     elif isinstance(pattern, FeatureUsedPattern) and pattern.dungeon_id is None:
-        feature = next((feature for feature in adventure.town.features if feature.id == pattern.feature_id), None)
+        feature = refs.town_features.get(pattern.feature_id)
         if feature is None:
             errors.append(f"{owner}: pattern references unknown feature {pattern.feature_id!r} in the town")
         else:
@@ -2044,9 +2131,8 @@ def _validate_clause(
     elif (
         isinstance(pattern, FeatureUsedPattern) and pattern.dungeon_id is not None and pattern.level_number is not None
     ):
-        level = _resolve_level(adventure, pattern.dungeon_id, pattern.level_number)
-        features = () if level is None else (*level.features, *(f for area in level.areas for f in area.features))
-        feature = next((feature for feature in features if feature.id == pattern.feature_id), None)
+        level = refs.level(pattern.dungeon_id, pattern.level_number)
+        feature = None if level is None else level.features.get(pattern.feature_id)
         if level is None:
             errors.append(f"{owner}: pattern references unknown {pattern.dungeon_id!r} level {pattern.level_number}")
         elif feature is None:
@@ -2058,49 +2144,39 @@ def _validate_clause(
             where = f"on {pattern.dungeon_id!r} level {pattern.level_number}"
             errors.extend(_use_pattern_problems(pattern, feature, owner, where))
     elif isinstance(pattern, TreasureSoldPattern):
-        if pattern.item_id not in _valuable_ids(adventure):
+        if pattern.item_id not in refs.valuables:
             errors.append(
                 f"{owner}: pattern references {pattern.item_id!r}, which is no placed or granted valuable's id, "
                 "and a town buys only valuables"
             )
-        if TownServiceKind.TREASURE_BUYER not in adventure.town.service_kinds:
+        if not refs.town_buys_treasure:
             errors.append(
                 f"{owner}: pattern waits for the sale of {pattern.item_id!r}, "
                 "and the town's offered_services list no treasure_buyer"
             )
     elif isinstance(pattern, DungeonEnteredPattern):
-        try:
-            adventure.dungeon(pattern.dungeon_id)
-        except ValueError:
+        if pattern.dungeon_id not in refs.dungeons:
             errors.append(f"{owner}: pattern references unknown dungeon {pattern.dungeon_id!r}")
     elif isinstance(pattern, ItemAcquiredPattern):
-        acquired = HasItemCondition(item_id=pattern.item_id)
-        if _dangling_condition_item(acquired, equipment, magic, _valuable_ids(adventure)) is not None:
+        if not refs.has_item(pattern.item_id):
             errors.append(f"{owner}: pattern references unknown item {pattern.item_id!r}")
     elif isinstance(pattern, MonsterDefeatedPattern):
-        if not _creature_id_resolves(pattern.template_id, monsters):
+        if not _creature_id_resolves(pattern.template_id, refs.monsters):
             errors.append(f"{owner}: pattern references unknown monster {pattern.template_id!r}")
     elif isinstance(
         pattern, EncounterStartedPattern | ParleyAnsweredPattern | StanceChangedPattern | EncounterEndedPattern
     ):
-        if pattern.template_id is not None and not _creature_id_resolves(pattern.template_id, monsters):
+        if pattern.template_id is not None and not _creature_id_resolves(pattern.template_id, refs.monsters):
             errors.append(f"{owner}: pattern references unknown monster {pattern.template_id!r}")
     elif isinstance(pattern, MemberJoinedPattern | MemberLeftPattern | MemberDiedPattern):
-        if pattern.character_ref is not None and not _character_defined(adventure, pattern.character_ref):
+        if pattern.character_ref is not None and pattern.character_ref not in refs.characters:
             errors.append(f"{owner}: pattern references unknown character {pattern.character_ref!r}")
-    for problem in _condition_problems(conditions, adventure, equipment, magic, _valuable_ids(adventure)):
+    for problem in _condition_problems(conditions, refs):
         errors.append(f"{owner}: condition references {problem}")
 
 
 def _validate_consequence(
-    consequence: ConsequenceCommand,
-    site: str,
-    adventure: Adventure,
-    monsters: MonsterCatalog,
-    equipment: EquipmentCatalog,
-    magic: MagicItemCatalog,
-    errors: list[str],
-    no_actor: str | None,
+    consequence: ConsequenceCommand, site: str, refs: _References, errors: list[str], no_actor: str | None
 ) -> None:
     """Resolve one authored consequence's references and its character addressing.
 
@@ -2122,7 +2198,7 @@ def _validate_consequence(
         if consequence.character_id == ACTOR_SELECTOR:
             if no_actor is not None:
                 errors.append(f"{site} addresses {ACTOR_SELECTOR!r}, but {no_actor}")
-        elif consequence.character_id not in selectors and not _character_defined(adventure, consequence.character_id):
+        elif consequence.character_id not in selectors and consequence.character_id not in refs.characters:
             errors.append(
                 f"{site} names character {consequence.character_id!r}; an authored "
                 f"{consequence.command_type} addresses {' or '.join(repr(selector) for selector in selectors)}, "
@@ -2133,9 +2209,7 @@ def _validate_consequence(
             if character_id == ACTOR_SELECTOR:
                 if no_actor is not None:
                     errors.append(f"{site} addresses {ACTOR_SELECTOR!r}, but {no_actor}")
-            elif character_id not in (PARTY_SELECTOR, FIRST_LIVING_SELECTOR) and not _character_defined(
-                adventure, character_id
-            ):
+            elif character_id not in (PARTY_SELECTOR, FIRST_LIVING_SELECTOR) and character_id not in refs.characters:
                 errors.append(
                     f"{site} names character {character_id!r}; an authored {consequence.command_type} addresses "
                     f"{PARTY_SELECTOR!r}, {FIRST_LIVING_SELECTOR!r}, {ACTOR_SELECTOR!r}, or one of the adventure's "
@@ -2150,9 +2224,8 @@ def _validate_consequence(
     if isinstance(consequence, GrantItem | RemoveItem):
         # A removal can name a placed or granted valuable by its authored id. A grant can't, because a grant makes an
         # item from the catalogs.
-        valuables = _valuable_ids(adventure) if isinstance(consequence, RemoveItem) else frozenset()
-        named = HasItemCondition(item_id=consequence.item_id)
-        if _dangling_condition_item(named, equipment, magic, valuables) is not None:
+        valuables = refs.valuables if isinstance(consequence, RemoveItem) else frozenset()
+        if consequence.item_id not in valuables and not refs.has_catalog_item(consequence.item_id):
             errors.append(f"{site} references unknown item {consequence.item_id!r}")
         elif consequence.item_id in valuables and consequence.quantity != 1:
             errors.append(
@@ -2160,63 +2233,56 @@ def _validate_consequence(
                 "a valuable is one object, so its removal has quantity 1"
             )
         elif isinstance(consequence, GrantItem) and consequence.spell_ids:
-            errors.extend(f"{site} {line}" for line in _grant_scroll_problems(consequence, adventure, equipment, magic))
+            errors.extend(f"{site} {line}" for line in _grant_scroll_problems(consequence, refs))
     elif isinstance(consequence, SpawnMonsters):
         try:
-            monsters.get(consequence.template_id)
+            refs.monsters.get(consequence.template_id)
         except ValueError:
             errors.append(f"{site} references unknown monster {consequence.template_id!r}")
     elif isinstance(consequence, SetDoorState):
-        level = _resolve_level(adventure, consequence.dungeon_id, consequence.level_number)
+        level = refs.level(consequence.dungeon_id, consequence.level_number)
         if level is None:
             errors.append(f"{site} references unknown {consequence.dungeon_id!r} level {consequence.level_number}")
-        elif level.edge((consequence.x, consequence.y), consequence.direction).kind is not EdgeKind.DOOR:
+        elif level.level.edge((consequence.x, consequence.y), consequence.direction).kind is not EdgeKind.DOOR:
             errors.append(f"{site} names no door at ({consequence.x}, {consequence.y}) {consequence.direction.value}")
     elif isinstance(consequence, SetTrapState):
-        problem = _trap_reference_problem(adventure, consequence)
+        problem = _trap_reference_problem(refs, consequence)
         if problem is not None:
             errors.append(f"{site} {problem[0]} {problem[1]}")
     elif isinstance(consequence, ApplyHazard):
         transition = consequence.effect.transition
         if transition is not None and transition.kind == "passage":
             errors.append(f"{site} has a transition that is a passage")
-        _validate_hazard_target(consequence, site, adventure, errors)
+        _validate_hazard_target(consequence, site, refs, errors)
     elif isinstance(consequence, LiftModifier):
-        if consequence.modifier_id not in _laid_modifier_ids(adventure):
+        if consequence.modifier_id not in refs.laid_modifiers:
             errors.append(f"{site} lifts modifier {consequence.modifier_id!r}, which nothing in the adventure lays")
     elif isinstance(consequence, SetHiddenState):
-        level = _resolve_level(adventure, consequence.dungeon_id, consequence.level_number)
+        level = refs.level(consequence.dungeon_id, consequence.level_number)
         if level is None:
             errors.append(f"{site} references unknown {consequence.dungeon_id!r} level {consequence.level_number}")
         elif consequence.feature_id is not None:
-            features = (*level.features, *(feature for area in level.areas for feature in area.features))
-            feature = next((feature for feature in features if feature.id == consequence.feature_id), None)
+            feature = level.features.get(consequence.feature_id)
             if feature is None:
                 errors.append(f"{site} references unknown feature {consequence.feature_id!r}")
             elif not feature.hidden:
                 errors.append(f"{site} names feature {consequence.feature_id!r}, which isn't hidden")
         else:
-            position = (consequence.x, consequence.y)
-            transitions = [
-                transition
-                for transition in level.transitions
-                if transition.position == position
-                and (transition.kind == "passage") == (consequence.side is not None)
-                and transition.side == consequence.side
-            ]
+            place = ((consequence.x, consequence.y), consequence.side is not None, consequence.side)
+            hidden = level.transitions_hidden.get(place)
             where = f"({consequence.x}, {consequence.y})" + (
                 f" {consequence.side.value}" if consequence.side is not None else ""
             )
-            if not transitions:
+            if hidden is None:
                 errors.append(f"{site} names no transition at {where}")
-            elif not any(transition.hidden for transition in transitions):
+            elif not hidden:
                 errors.append(f"{site} names the transition at {where}, which isn't hidden")
     elif isinstance(consequence, ResolveArea):
-        level = _resolve_level(adventure, consequence.dungeon_id, consequence.level_number)
+        level = refs.level(consequence.dungeon_id, consequence.level_number)
         if level is None:
             errors.append(f"{site} references unknown {consequence.dungeon_id!r} level {consequence.level_number}")
         else:
-            area = next((area for area in level.areas if area.id == consequence.area_id), None)
+            area = level.areas.get(consequence.area_id)
             if area is None:
                 errors.append(f"{site} references unknown area {consequence.area_id!r}")
             elif area.encounter is None:
@@ -2227,44 +2293,34 @@ def _validate_consequence(
         location = consequence.location
         if location.dungeon_id is None or location.level_number is None:
             return
-        level = _resolve_level(adventure, location.dungeon_id, location.level_number)
+        level = refs.level(location.dungeon_id, location.level_number)
         if level is None:
             errors.append(f"{site} references unknown {location.dungeon_id!r} level {location.level_number}")
-        elif location.position is not None and not level.in_bounds(location.position):
+        elif location.position is not None and not level.level.in_bounds(location.position):
             errors.append(f"{site} places the party out of bounds at {location.position}")
     elif isinstance(consequence, JoinParty | LeaveParty):
-        if not _character_defined(adventure, consequence.character_ref):
+        if consequence.character_ref not in refs.characters:
             errors.append(f"{site} references unknown character {consequence.character_ref!r}")
 
 
-def _grant_scroll_problems(
-    grant: GrantItem, adventure: Adventure, equipment: EquipmentCatalog, magic: MagicItemCatalog
-) -> list[str]:
+def _grant_scroll_problems(grant: GrantItem, refs: _References) -> list[str]:
     """Return the line for a grant whose stated spells can't go on the item it grants, or no lines.
 
     The grant's item resolves, because the caller checked it first. A mundane item is never a spell scroll.
     """
     try:
-        equipment.get(grant.item_id)
+        refs.equipment.get(grant.item_id)
     except ValueError:
-        template = magic.get(grant.item_id)
-        spells, _ = _effective_spells(adventure, load_spells())
-        _, reason = _authored_scroll_state(template, grant.spell_ids, spells)
+        template = refs.magic.get(grant.item_id)
+        _, reason = _authored_scroll_state(template, grant.spell_ids, refs.spells)
         return [] if reason is None else [_scroll_problem_line(template, grant.spell_ids, reason)]
     return [f"states spells for {grant.item_id!r}, which is not a spell scroll"]
 
 
-def _validate_trigger(
-    trigger: TriggerSpec,
-    adventure: Adventure,
-    monsters: MonsterCatalog,
-    equipment: EquipmentCatalog,
-    magic: MagicItemCatalog,
-    errors: list[str],
-) -> None:
+def _validate_trigger(trigger: TriggerSpec, refs: _References, errors: list[str]) -> None:
     """Resolve one trigger's pattern, condition, and consequence references."""
     owner = f"trigger {trigger.id!r}"
-    _validate_clause(trigger.when, trigger.conditions, owner, adventure, monsters, equipment, magic, errors)
+    _validate_clause(trigger.when, trigger.conditions, owner, refs, errors)
     no_actor = None
     if not isinstance(
         trigger.when, FeatureUsedPattern | ItemAcquiredPattern | ParleyAnsweredPattern | MemberJoinedPattern
@@ -2272,7 +2328,7 @@ def _validate_trigger(
         no_actor = f"its {trigger.when.pattern_type} pattern names no member who acted"
     for position, consequence in enumerate(trigger.consequences):
         site = f"{owner}: consequence {position}"
-        _validate_consequence(consequence, site, adventure, monsters, equipment, magic, errors, no_actor)
+        _validate_consequence(consequence, site, refs, errors, no_actor)
     _validate_hazard_modes(trigger.consequences, _starting_mode(trigger.when), f"{owner}: consequence", errors)
 
 
@@ -2320,14 +2376,7 @@ def _validate_hazard_modes(
                 errors.append(f"{site} {position} moves the party with a hazard {reasons[mode]}")
 
 
-def _validate_quest(
-    quest: QuestSpec,
-    adventure: Adventure,
-    monsters: MonsterCatalog,
-    equipment: EquipmentCatalog,
-    magic: MagicItemCatalog,
-    errors: list[str],
-) -> None:
+def _validate_quest(quest: QuestSpec, refs: _References, errors: list[str]) -> None:
     """Resolve one quest's clause and reward references, clause by clause.
 
     Every clause in a quest goes through the shared clause check: the activation, the failure, each objective's
@@ -2338,40 +2387,19 @@ def _validate_quest(
     """
     owner = f"quest {quest.id!r}"
     if quest.activation is not None:
-        _validate_clause(
-            quest.activation.pattern, quest.activation.conditions, owner, adventure, monsters, equipment, magic, errors
-        )
+        _validate_clause(quest.activation.pattern, quest.activation.conditions, owner, refs, errors)
     if quest.failure is not None:
-        _validate_clause(
-            quest.failure.pattern,
-            quest.failure.conditions,
-            f"{owner} failure",
-            adventure,
-            monsters,
-            equipment,
-            magic,
-            errors,
-        )
+        _validate_clause(quest.failure.pattern, quest.failure.conditions, f"{owner} failure", refs, errors)
     for objective in quest.objectives:
         site = f"{owner} objective {objective.id!r}"
-        _validate_clause(
-            objective.when.pattern, objective.when.conditions, site, adventure, monsters, equipment, magic, errors
-        )
-        if objective.reveal_when is not None:
-            _validate_clause(
-                objective.reveal_when.pattern,
-                objective.reveal_when.conditions,
-                f"{site} reveal",
-                adventure,
-                monsters,
-                equipment,
-                magic,
-                errors,
-            )
+        _validate_clause(objective.when.pattern, objective.when.conditions, site, refs, errors)
+        reveal = objective.reveal_when
+        if reveal is not None:
+            _validate_clause(reveal.pattern, reveal.conditions, f"{site} reveal", refs, errors)
     for position, reward in enumerate(quest.rewards):
         site = f"{owner}: reward {position}"
         no_actor = "a quest's rewards have no member who acted"
-        _validate_consequence(reward, site, adventure, monsters, equipment, magic, errors, no_actor)
+        _validate_consequence(reward, site, refs, errors, no_actor)
     # A quest can complete in any mode.
     _validate_hazard_modes(quest.rewards, None, f"{owner}: reward", errors)
 
@@ -2427,7 +2455,7 @@ def _validate_entrance(level: LevelSpec, owner: str, errors: list[str]) -> None:
         errors.append(f"{owner}: entrance {level.entrance} is out of bounds")
 
 
-def _validate_area_contents(area: AreaSpec, owner: str, monsters: MonsterCatalog, errors: list[str]) -> None:
+def _validate_area_contents(area: AreaSpec, owner: str, refs: _References, errors: list[str]) -> None:
     """Check what entering an area rolls: its treasure type letters and its keyed encounter's monsters and alignment."""
     if area.treasure is not None:
         for letter in _unknown_treasure_types(area.treasure.letters):
@@ -2436,7 +2464,7 @@ def _validate_area_contents(area: AreaSpec, owner: str, monsters: MonsterCatalog
         return
     for keyed in area.encounter.monsters:
         try:
-            template = monsters.get(keyed.template_id)
+            template = refs.monsters.get(keyed.template_id)
         except ValueError:
             errors.append(f"{owner}: area {area.id!r} references unknown monster {keyed.template_id!r}")
             continue
@@ -2447,7 +2475,7 @@ def _validate_area_contents(area: AreaSpec, owner: str, monsters: MonsterCatalog
             )
 
 
-def _validate_wandering(level: LevelSpec, owner: str, monsters: MonsterCatalog, errors: list[str]) -> None:
+def _validate_wandering(level: LevelSpec, owner: str, refs: _References, errors: list[str]) -> None:
     """Check that the monster ids in a level's wandering table, when it has one, resolve."""
     if level.wandering.table is None:
         return
@@ -2456,19 +2484,20 @@ def _validate_wandering(level: LevelSpec, owner: str, monsters: MonsterCatalog, 
             continue
         for monster_id in row.entry.monster_ids:
             try:
-                monsters.get(monster_id)
+                refs.monsters.get(monster_id)
             except ValueError:
                 errors.append(f"{owner}: wandering row {row.name!r} references unknown monster {monster_id!r}")
 
 
-def _validate_town_retainers(town: TownSpec, equipment: EquipmentCatalog, errors: list[str]) -> None:
+def _validate_town_retainers(refs: _References, errors: list[str]) -> None:
     """Report each named candidate of the town whom the session couldn't build: a class, a level, or gear it lacks.
 
     A candidate's class has to be one that [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer]
-    builds, their level one the class reaches, and each item of their gear a mundane item of `equipment`, the
-    session's effective catalog. A [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] builds each candidate, so
+    builds, their level one the class reaches, and each item of their gear a mundane item of the session's
+    effective catalog. A [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] builds each candidate, so
     one that fails here would make the command raise.
     """
+    town = refs.adventure.town
     if town.retainers is None:
         return
     classes = load_classes()
@@ -2485,7 +2514,7 @@ def _validate_town_retainers(town: TownSpec, equipment: EquipmentCatalog, errors
                 )
         for item_id in dict.fromkeys(candidate.item_ids or ()):
             try:
-                equipment.get(item_id)
+                refs.equipment.get(item_id)
             except ValueError:
                 errors.append(f"{subject} carries unknown item {item_id!r}")
 
@@ -2514,19 +2543,17 @@ def _validate_character_ids(adventure: Adventure, errors: list[str]) -> None:
             errors.append(f"character {character.id!r} has an id that starts with '@', which marks a party selector")
 
 
-def _validate_characters(
-    adventure: Adventure, equipment: EquipmentCatalog, magic: MagicItemCatalog, errors: list[str]
-) -> None:
+def _validate_characters(refs: _References, errors: list[str]) -> None:
     """Report each of the adventure's characters whom the session couldn't build: a class, a level, or gear it lacks.
 
     A character's class has to be one that [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer]
-    builds, their level one the class reaches, each item of their gear an item of `equipment`, the session's
-    effective catalog, or of `magic`, and the class the players see a class the session has. A
+    builds, their level one the class reaches, each item of their gear an item of the session's
+    effective equipment catalog or of the magic-item catalog, and the class the players see a class the session has. A
     [`JoinParty`][osrlib.crawl.commands.JoinParty] builds the character, and the player view names the class the
     players see, so a character who fails here would make the command or the view raise.
     """
     classes = load_classes()
-    for character in adventure.characters:
+    for character in refs.adventure.characters:
         subject = f"character {character.id!r}"
         if character.class_id not in _KITS:
             errors.append(f"{subject} has unknown class {character.class_id!r}")
@@ -2543,7 +2570,7 @@ def _validate_characters(
             except ValueError:
                 errors.append(f"{subject} appears as unknown class {character.appears_as!r}")
         for item_id in dict.fromkeys(character.item_ids or ()):
-            if _dangling_condition_item(HasItemCondition(item_id=item_id), equipment, magic, frozenset()) is not None:
+            if not refs.has_catalog_item(item_id):
                 errors.append(f"{subject} carries unknown item {item_id!r}")
 
 
@@ -2573,34 +2600,32 @@ def _play_reference_problems(
     errors: list[str] = []
     _validate_bundled_treasure(adventure, errors)
     _validate_disguises(monsters, errors)
-    _validate_town_retainers(adventure.town, equipment, errors)
-    _validate_characters(adventure, equipment, magic, errors)
-    valuables = _valuable_ids(adventure)
+    refs = _References(adventure, monsters, equipment, magic, spells)
+    _validate_town_retainers(refs, errors)
+    _validate_characters(refs, errors)
     for feature in adventure.town.features:
-        _validate_feature_prices(feature, _TOWN_REF, equipment, magic, valuables, errors)
+        _validate_feature_prices(feature, _TOWN_REF, refs, errors)
     for dungeon in adventure.dungeons:
         for level in dungeon.levels:
             owner = f"{dungeon.id} level {level.number}"
             _validate_entrance(level, owner, errors)
             for area in level.areas:
-                _validate_trap_target(area.trap, f"{owner}: area {area.id!r}", adventure, errors)
-                _validate_area_contents(area, owner, monsters, errors)
+                _validate_trap_target(area.trap, f"{owner}: area {area.id!r}", refs, errors)
+                _validate_area_contents(area, owner, refs, errors)
                 for feature in area.features:
-                    _validate_trap_target(feature.trap, f"{owner}: feature {feature.id!r}", adventure, errors)
-                    _validate_feature_items(feature, owner, equipment, magic, spells, errors)
-                    _validate_feature_prices(feature, owner, equipment, magic, valuables, errors)
+                    _validate_trap_target(feature.trap, f"{owner}: feature {feature.id!r}", refs, errors)
+                    _validate_feature_items(feature, owner, refs, errors)
+                    _validate_feature_prices(feature, owner, refs, errors)
             for feature in level.features:
-                _validate_trap_target(feature.trap, f"{owner}: feature {feature.id!r}", adventure, errors)
-                _validate_feature_items(feature, owner, equipment, magic, spells, errors)
-                _validate_feature_prices(feature, owner, equipment, magic, valuables, errors)
-            _validate_wandering(level, owner, monsters, errors)
+                _validate_trap_target(feature.trap, f"{owner}: feature {feature.id!r}", refs, errors)
+                _validate_feature_items(feature, owner, refs, errors)
+                _validate_feature_prices(feature, owner, refs, errors)
+            _validate_wandering(level, owner, refs, errors)
             for transition in level.transitions:
-                _validate_transition_target(
-                    transition, f"{owner}: transition at {transition.position}", adventure, errors
-                )
+                _validate_transition_target(transition, f"{owner}: transition at {transition.position}", refs, errors)
             _validate_hidden_transitions(level, owner, errors)
     for hazard in _authored_hazards(adventure):
-        _validate_hazard_target(hazard, "apply_hazard", adventure, errors)
+        _validate_hazard_target(hazard, "apply_hazard", refs, errors)
     return errors
 
 
@@ -2611,15 +2636,13 @@ def _validate_hidden_transitions(level: LevelSpec, owner: str, errors: list[str]
     hidden one has to be the only stairs, trapdoor, or chute there. A passage is named by its side as well, and two
     passages on one side are reported already.
     """
+    # By identity, so two transitions that state the same thing still count as two.
+    on_cell: dict[Position, set[int]] = {}
     for transition in level.transitions:
-        if not transition.hidden or transition.kind == "passage":
-            continue
-        sharing = [
-            other
-            for other in level.transitions
-            if other is not transition and other.kind != "passage" and other.position == transition.position
-        ]
-        if sharing:
+        if transition.kind != "passage":
+            on_cell.setdefault(transition.position, set()).add(id(transition))
+    for transition in level.transitions:
+        if transition.hidden and transition.kind != "passage" and len(on_cell[transition.position]) > 1:
             errors.append(
                 f"{owner}: hidden transition at {transition.position} shares its cell with another stairs, "
                 "trapdoor, or chute"
@@ -2859,6 +2882,12 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
 
     It checks quest ids and trigger ids separately, so a quest can have the same id as a trigger.
 
+    The time grows with the number of entries in the document. On a laptop, a document of 8 MB with 20,000 triggers and
+    600 dungeons takes about a fifth of a second, so a server that limits the size of an upload can validate it inside a
+    request. Ids have no maximum length, and the function writes the ids of the dungeon and the area or feature into a
+    label for each entry it checks, so a server that takes uploads from strangers should also refuse a document with an
+    id thousands of characters long.
+
     Args:
         adventure: The adventure to check.
         monsters: The base monster catalog, usually [`load_monsters`][osrlib.data.load_monsters]`()`.
@@ -2909,35 +2938,34 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     errors.extend(item_conflicts.lines("item"))
     effective_spells, spell_conflicts = _effective_spells(adventure, load_spells())
     errors.extend(spell_conflicts.lines("spell"))
+    refs = _References(adventure, effective, effective_items, magic, effective_spells)
     _validate_canonical_references(adventure, errors)
     _validate_bundled_treasure(adventure, errors)
     _validate_character_ids(adventure, errors)
     _validate_bundled_ids(adventure, errors)
     _validate_disguises(effective, errors)
-    _validate_valuable_ids(adventure, effective_items, magic, errors)
+    _validate_valuable_ids(refs, errors)
     seen_characters: set[str] = set()
     for character in adventure.characters:
         if character.id in seen_characters:
             errors.append(f"character {character.id!r}: id is not unique")
         seen_characters.add(character.id)
-    _validate_characters(adventure, effective_items, magic, errors)
-    valuables = _valuable_ids(adventure)
+    _validate_characters(refs, errors)
     for dungeon_id in adventure.town.travel_turns:
-        if not any(dungeon.id == dungeon_id for dungeon in adventure.dungeons):
+        if dungeon_id not in refs.dungeons:
             errors.append(f"town travel names unknown dungeon {dungeon_id!r}")
-    _validate_description_variants(
-        adventure.town.description_when, "town", adventure, effective_items, magic, valuables, errors
-    )
-    _validate_town_retainers(adventure.town, effective_items, errors)
+    _validate_description_variants(adventure.town.description_when, "town", refs, errors)
+    _validate_town_retainers(refs, errors)
     _validate_town_services(adventure.town, errors)
     for feature in adventure.town.features:
-        _validate_feature_acts(feature, _TOWN_REF, adventure, effective_items, magic, errors)
+        _validate_feature_acts(feature, _TOWN_REF, refs, errors)
     far_cells = _passage_far_cells(adventure)
     for dungeon in adventure.dungeons:
         if not any(level.entrance is not None for level in dungeon.levels):
             errors.append(f"dungeon {dungeon.id!r} has no entrance on any level")
         for level in dungeon.levels:
             owner = f"{dungeon.id} level {level.number}"
+            on_level = _LevelReferences(level)
             feature_ids = [feature.id for feature in level.features]
             for area in level.areas:
                 feature_ids.extend(feature.id for feature in area.features)
@@ -2971,72 +2999,49 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
                     claimed.setdefault(cell, area)
                 if area.trap is not None and area.trap.trigger == "open" and not _area_has_boundary_door(area, level):
                     errors.append(f"{owner}: area {area.id!r} has an open-trigger trap and no door on its boundary")
-                _validate_trap(area.trap, level, f"{owner}: area {area.id!r}", adventure, errors)
-                _validate_area_contents(area, owner, effective, errors)
+                _validate_trap(area.trap, level, f"{owner}: area {area.id!r}", refs, errors)
+                _validate_area_contents(area, owner, refs, errors)
                 subject = f"{owner}: area {area.id!r}"
-                _validate_description_variants(
-                    area.description_when, subject, adventure, effective_items, magic, valuables, errors
-                )
+                _validate_description_variants(area.description_when, subject, refs, errors)
                 if area.encounter is not None:
                     _validate_description_variants(
-                        area.encounter.description_when,
-                        f"{subject} encounter",
-                        adventure,
-                        effective_items,
-                        magic,
-                        valuables,
-                        errors,
+                        area.encounter.description_when, f"{subject} encounter", refs, errors
                     )
                 if area.encounter is not None and area.encounter.requires is not None:
-                    for problem in _condition_problems(
-                        (area.encounter.requires,), adventure, effective_items, magic, valuables
-                    ):
+                    for problem in _condition_problems((area.encounter.requires,), refs):
                         errors.append(f"{owner}: area {area.id!r} encounter requires {problem}")
+                area_cells = frozenset(area.cells)
                 for feature in area.features:
-                    _validate_feature(
-                        feature, area, level, owner, adventure, effective_items, magic, effective_spells, errors
-                    )
+                    _validate_feature(feature, area, area_cells, on_level, owner, refs, errors)
                     if not feature.guarded and area.encounter is None:
                         errors.append(f"{owner}: feature {feature.id!r} sets guarded=False in an area with no monsters")
             for feature in level.features:
-                _validate_feature(
-                    feature, None, level, owner, adventure, effective_items, magic, effective_spells, errors
-                )
-                covering = None if feature.cell is None else level.area_at(feature.cell)
+                _validate_feature(feature, None, frozenset(), on_level, owner, refs, errors)
+                covering = None if feature.cell is None else on_level.area_at(feature.cell)
                 if not feature.guarded and (covering is None or covering.encounter is None):
                     errors.append(f"{owner}: feature {feature.id!r} sets guarded=False on a cell with no monsters")
-            _validate_wandering(level, owner, effective, errors)
+            _validate_wandering(level, owner, refs, errors)
             if level.wandering.table is not None:
                 for row in level.wandering.table.rows:
                     if row.requires is not None:
-                        for problem in _condition_problems(
-                            (row.requires,), adventure, effective_items, magic, valuables
-                        ):
+                        for problem in _condition_problems((row.requires,), refs):
                             errors.append(f"{owner}: wandering row {row.name!r} requires {problem}")
             for key, edge in level.edges.items():
                 if not _edge_key_on_grid(key, level):
                     errors.append(f"{owner}: edge key {key!r} is not the edge_key of a side of a cell on the grid")
                 if edge.door is not None:
-                    _validate_gate(
-                        edge.door.requires, owner, f"door {key}", adventure, effective_items, magic, valuables, errors
-                    )
-                    if (
-                        edge.door.key_item_id is not None
-                        and _dangling_condition_item(
-                            HasItemCondition(item_id=edge.door.key_item_id), effective_items, magic, frozenset()
-                        )
-                        is not None
-                    ):
+                    _validate_gate(edge.door.requires, owner, f"door {key}", refs, errors)
+                    if edge.door.key_item_id is not None and not refs.has_catalog_item(edge.door.key_item_id):
                         errors.append(f"{owner}: door {key} key references unknown item {edge.door.key_item_id!r}")
             passage_sides: set[tuple[Position, Direction]] = set()
             doubled_sides: set[tuple[Position, Direction]] = set()
             for transition in level.transitions:
                 site = f"transition at {transition.position}"
-                _validate_gate(transition.requires, owner, site, adventure, effective_items, magic, valuables, errors)
-                _validate_transition(transition, level, f"{owner}: {site}", adventure, errors)
+                _validate_gate(transition.requires, owner, site, refs, errors)
+                _validate_transition(transition, level, f"{owner}: {site}", refs, errors)
                 if transition.kind != "passage" or transition.side is None:
                     continue
-                _validate_passage(transition, transition.side, dungeon.id, level, owner, far_cells, errors)
+                _validate_passage(transition, transition.side, dungeon.id, on_level, owner, far_cells, errors)
                 cell_side = (transition.position, transition.side)
                 if cell_side in passage_sides and cell_side not in doubled_sides:
                     doubled_sides.add(cell_side)
@@ -3048,13 +3053,13 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
         if trigger.id in seen_triggers:
             errors.append(f"trigger {trigger.id!r}: id is not unique")
         seen_triggers.add(trigger.id)
-        _validate_trigger(trigger, adventure, effective, effective_items, magic, errors)
+        _validate_trigger(trigger, refs, errors)
     seen_quests: set[str] = set()
     for quest in adventure.quests:
         if quest.id in seen_quests:
             errors.append(f"quest {quest.id!r}: id is not unique")
         seen_quests.add(quest.id)
-        _validate_quest(quest, adventure, effective, effective_items, magic, errors)
+        _validate_quest(quest, refs, errors)
     if errors:
         raise ContentValidationError("adventure validation failed:\n" + "\n".join(errors))
 

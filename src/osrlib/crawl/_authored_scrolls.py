@@ -7,9 +7,9 @@ same answer for the same spells.
 """
 
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Protocol
 
-from osrlib.core.spells import SpellCatalog
+from osrlib.core.spells import SpellTemplate
 
 __all__ = []
 
@@ -19,15 +19,21 @@ and a scroll of a spell on another list can't be read by any class (#450), so a 
 refused."""
 
 
+class _Lookup[Entry](Protocol):
+    """A catalog, or anything else that finds its entries by id and raises `ValueError` for an id it lacks."""
+
+    def get(self, entry_id: str, /) -> Entry: ...
+
+
 def _authored_scroll_state(
-    template: Any, spell_ids: Sequence[str], spells: SpellCatalog
+    template: Any, spell_ids: Sequence[str], spells: _Lookup[SpellTemplate]
 ) -> tuple[dict[str, Any] | None, str | None]:
     """Check the spells stated for a scroll and return the instance state they give it.
 
     Args:
         template: The magic item's template, from the magic-item catalog.
         spell_ids: The stated spell ids, in the order the scroll lists them. Empty means the scroll rolls its spells.
-        spells: The session's effective spell catalog, the built-in spells plus the adventure's bundled ones.
+        spells: A lookup of the session's effective spell catalog, the built-in and bundled spells.
 
     Returns:
         `(state, None)` with the `spell_list` and `spells` entries the scroll's state takes, `(None, None)` when no
