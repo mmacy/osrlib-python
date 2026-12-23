@@ -122,7 +122,7 @@ Call [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] with the 
 validate_adventure(adventure, load_monsters(), load_equipment())
 ```
 
-`validate_adventure` does not pathfind from `entrance` to verify that every room can be reached on foot. Drive a test session through your doors and corridors, as in the complete program, to verify traversal.
+`validate_adventure` does not pathfind from `entrance` to verify that every room can be reached on foot. [Review the adventure](#review-the-adventure) to find a last quest the party can't reach or complete, and drive a test session through your doors and corridors, as in the complete program, to verify the rest.
 
 ### Find misspelled fields
 
@@ -142,6 +142,88 @@ adventure = Adventure.model_validate(document)
 ```
 
 `find_unknown_fields` reports the fields and refuses nothing. The document still loads and plays as it did, so a document written for a newer osrlib still loads in an older one, and the older osrlib reports the fields it doesn't know. The function checks the whole document, including the commands that triggers and quests run. It skips a part of the document with the wrong structure, such as a string where a model is expected, and validating the document reports that part as an error.
+
+### Review the adventure
+
+An adventure can pass `validate_adventure` and still have a last quest nobody can complete, a trigger that waits for a flag nothing sets, or notes that nobody at the table would ever read. Call [`review_adventure`][osrlib.crawl.review.review_adventure] to find those problems before play. Pass it the ruleset the table will use, because most of the answers depend on [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee]. It returns one [`ReviewFinding`][osrlib.crawl.review.ReviewFinding] for each problem, and [`format_finding`][osrlib.messages.format_finding] turns a finding into a sentence:
+
+```python
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import Adventure, TownSpec
+from osrlib.crawl.dungeon import AreaSpec, Direction, DoorSpec, DungeonSpec, Edge, EdgeKind, LevelSpec, edge_key
+from osrlib.crawl.gates import FlagEqualsCondition, GateSpec
+from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
+from osrlib.crawl.review import review_adventure
+from osrlib.crawl.triggers import AreaEnteredPattern
+from osrlib.data import load_equipment, load_monsters
+from osrlib.messages import format_finding
+
+rung = GateSpec(condition=FlagEqualsCondition(key="bell", value="rung"))
+barrow = LevelSpec(
+    number=1,
+    width=2,
+    height=1,
+    entrance=(0, 0),
+    edges={edge_key((0, 0), Direction.EAST): Edge(kind=EdgeKind.DOOR, door=DoorSpec(requires=rung))},
+    areas=(AreaSpec(id="tomb", cells=((1, 0),), referee_notes="The king wakes at dusk."),),
+)
+last_quest = QuestSpec(
+    id="find-the-king",
+    name="Find the king",
+    objectives=(
+        ObjectiveSpec(
+            id="enter-the-tomb",
+            when=TriggerClause(pattern=AreaEnteredPattern(dungeon_id="barrow", level_number=1, area_id="tomb")),
+        ),
+    ),
+    concludes_adventure=True,
+)
+adventure = Adventure(
+    name="The Barrow",
+    town=TownSpec(name="Ford"),
+    dungeons=(DungeonSpec(id="barrow", levels=(barrow,)),),
+    quests=(last_quest,),
+)
+
+for finding in review_adventure(adventure, load_monsters(), load_equipment(), Ruleset(referee="absent")):
+    print(f"{finding.severity}: {format_finding(finding)}")
+# unfinishable: Nothing in the adventure can open this gate, and something the quest find-the-king needs lies behind it.
+# never_happens: This reads the flag bell, and nothing in the adventure sets it.
+# needs_referee: This note is for a referee, and the players have nothing to read in its place.
+```
+
+A trigger that sets `bell` to `"rung"` clears the first two findings, and a `description` on the tomb clears the third.
+
+Each finding has a [`severity`][osrlib.crawl.review.ReviewSeverity]:
+
+- `unfinishable`: the party can't complete any quest that concludes the adventure, and this is a reason.
+- `not_checked`: the adventure is too large for the review to work out whether it can be finished.
+- `never_happens`: this part of the adventure can't happen in play, but the adventure might still be finishable.
+- `needs_referee`: the adventure leaves this to a referee, and the table has none.
+
+With a referee at the table (`Ruleset(referee="present")`, the default), the same adventure gets no findings, because a referee can open the door, set the flag, and read the notes. The review then reports only what no referee can make happen, such as a pattern that matches no event of the game.
+
+What to show depends on who's looking:
+
+- **An author** needs every finding, with its [`location`][osrlib.crawl.review.ReviewFinding.location] in the document, such as `dungeons[0].levels[0].areas[0].referee_notes`.
+- **Players choosing an adventure** need the answer and not the details, which can give the adventure away. With `referee="absent"`, show the first of these that applies: an `unfinishable` finding means "This adventure can't be finished without a referee", a `not_checked` one means "This adventure is too large to check", and three `needs_referee` ones mean "Needs a referee for three things". Say "Plays with no referee" only when it has none of the three. A `never_happens` finding doesn't change the answer.
+- **A shelf of adventures** can store the answer for each kind of table beside the adventure. Review it again when the document changes or when you upgrade osrlib, because a later version can check more.
+
+An empty result isn't a promise that the adventure is sound. When the review can't tell whether something might happen, it assumes that it does, so what it reports is a real problem, and it can miss others. For example, it doesn't check:
+
+- Whether the party is strong enough, or has the right class, level, or coin.
+- Conditions that get in each other's way, such as a quest that needs one flag to have two values, a key that another door uses up first, or a deadline that comes too soon.
+- Whether the trigger that sets a flag can fire, when it reports flags. It does check that for the last quest.
+- A quest that doesn't conclude the adventure, or an adventure with no quest that does.
+- The abilities of a monster that osrlib leaves to a referee, such as a dragon's spells.
+- Whether a chain of triggers that set each other off is longer than the [`Interpreter`][osrlib.crawl.interpreter.Interpreter] follows.
+- Whether the session refuses a consequence where its trigger fires, such as a [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] when the party enters the town.
+- Whether what completes an objective also matches the quest's own [`failure`][osrlib.crawl.quests.QuestSpec.failure].
+- Whether an [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern] waits for an item that only a companion brings. The item arrives with the companion, and the pattern never matches it.
+- Whether a condition can hold, when it waits for a room's trap to be `removed`, for an effect that nothing in the adventure causes, or for a group that always attacks to be `calm`.
+- Whether a [`MemberJoinedPattern`][osrlib.crawl.triggers.MemberJoinedPattern] waits for a retainer in a town with no hiring hall.
+
+A server can review an adventure inside a request: one with 75 rooms on three levels takes about 30 milliseconds. A search for a way to finish the adventure stops after [`ROUTE_SEARCH_LIMIT`][osrlib.crawl.review.ROUTE_SEARCH_LIMIT] steps, which takes up to about two seconds on a laptop. If the review can't tell by then whether the adventure can be finished, you get the `not_checked` finding. The rest of the time grows with the document, so limit the size of the documents a server accepts.
 
 ## The complete program
 
