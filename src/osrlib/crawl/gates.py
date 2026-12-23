@@ -55,6 +55,8 @@ conditions.
   [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] and test the count with this condition.
 - [`TimeOfDayCondition`][osrlib.crawl.gates.TimeOfDayCondition]: it's day, or it's night, by the hours of the
   adventure.
+- [`KeyedGroupCondition`][osrlib.crawl.gates.KeyedGroupCondition]: the monsters of a keyed area are calm toward the
+  party, are there in any mood, or are gone for good.
 - [`PartyCoinCondition`][osrlib.crawl.gates.PartyCoinCondition]: the coins the party can spend are worth at least
   a given value.
 - [`MemberCondition`][osrlib.crawl.gates.MemberCondition]: a living member has a given class, level, or alignment,
@@ -80,7 +82,7 @@ A gate, a trigger, a quest clause, and a `shown_when` each take a list of condit
 write "or", put the alternatives in one `AnyOfCondition` in that list.
 """
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Set
 from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, StrictBool, StrictInt, model_validator
@@ -104,6 +106,7 @@ __all__ = [
     "FlagEqualsCondition",
     "GateSpec",
     "HasItemCondition",
+    "KeyedGroupCondition",
     "MemberCondition",
     "PartyCoinCondition",
     "SingleConditionSpec",
@@ -330,6 +333,64 @@ class TimeOfDayCondition(_Model):
     """Whether the condition holds outside `period` instead of during it."""
 
 
+class KeyedGroupCondition(_Model):
+    """A condition that holds while a keyed area's monsters are calm toward the party, are there, or are gone.
+
+    Use it where the adventure depends on how the party stands with the creatures of a room: a feature the creatures
+    let the party work only while they're friendly, a description that changes once they've gone, or a door whose
+    keeper bars it while the guards still stand. You don't have to set a flag for each way a meeting can end, because
+    the session already remembers it.
+
+    The three states, from [`GameSession.keyed_group_state`][osrlib.crawl.session.GameSession.keyed_group_state]:
+
+    - `"calm"`: some of the monsters stand, and their stance is `indifferent` or `friendly`. While the area's encounter
+      is open, it's the stance now, and it isn't calm once a battle has opened. After the encounter, it's the stance
+      they were left in, as [`KeyedGroupState.stance`][osrlib.crawl.dungeon.KeyedGroupState.stance] records it.
+    - `"present"`: the area isn't resolved, so its monsters are there to meet, whatever their stance. A calm group is
+      present too, and so are monsters the party hasn't met.
+    - `"gone"`: the area is resolved. Every monster was slain or routed, or a
+      [`ResolveArea`][osrlib.crawl.commands.ResolveArea] or an
+      [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with `resolve_area=True` cleared it.
+
+    An area is always either `"present"` or `"gone"`. The condition doesn't read the encounter's
+    [`requires`][osrlib.crawl.dungeon.KeyedEncounter.requires], so monsters that are only away for now are still
+    `"present"`.
+
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] checks that the three ids name an area that has a
+    keyed encounter. In a session, an area that doesn't exist or has no encounter reads as `"gone"`.
+
+    Examples:
+        ```python
+        from osrlib.core.effects import EffectsLedger
+        from osrlib.crawl.gates import KeyedGroupCondition, condition_holds
+
+        friends = KeyedGroupCondition(dungeon_id="crypt", level_number=1, area_id="shrine", state="calm")
+        left = {"crypt:1:shrine": "calm"}
+        ledger = EffectsLedger()
+        print(condition_holds(friends, members=[], flags={}, ledger=ledger, keyed_group_state=left.__getitem__))
+        # True
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    condition_type: Literal["keyed_group"] = "keyed_group"
+    """The discriminator value, `keyed_group`. It appears in every document that
+    includes this condition, and you never set it yourself."""
+    dungeon_id: str = Field(min_length=1)
+    """The id of the dungeon the area is in."""
+    level_number: int = Field(ge=1)
+    """The area's level in that dungeon, counting from 1."""
+    area_id: str = Field(min_length=1)
+    """The id of the area whose keyed encounter the condition reads, as in
+    [`AreaSpec.id`][osrlib.crawl.dungeon.AreaSpec.id]. The party doesn't have to be there."""
+    state: Literal["calm", "present", "gone"]
+    """The state the condition holds in: `"calm"`, `"present"`, or `"gone"`."""
+    negate: StrictBool = False
+    """Whether the condition holds outside `state` instead of in it. A negated `"calm"` holds for monsters that are
+    there in another stance and for monsters that are gone."""
+
+
 class PartyCoinCondition(_Model):
     """A condition that holds when the coins the party can spend are worth at least `value_cp`.
 
@@ -441,6 +502,7 @@ SingleConditionSpec = Annotated[
     | EffectActiveCondition
     | FlagAtLeastCondition
     | TimeOfDayCondition
+    | KeyedGroupCondition
     | PartyCoinCondition
     | MemberCondition,
     Field(discriminator="condition_type"),
@@ -502,6 +564,7 @@ ConditionSpec = Annotated[
     | EffectActiveCondition
     | FlagAtLeastCondition
     | TimeOfDayCondition
+    | KeyedGroupCondition
     | PartyCoinCondition
     | MemberCondition
     | AnyOfCondition,
@@ -515,6 +578,7 @@ Its members are [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition]
 [`EffectActiveCondition`][osrlib.crawl.gates.EffectActiveCondition] (`effect_active`),
 [`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition] (`flag_at_least`),
 [`TimeOfDayCondition`][osrlib.crawl.gates.TimeOfDayCondition] (`time_of_day`),
+[`KeyedGroupCondition`][osrlib.crawl.gates.KeyedGroupCondition] (`keyed_group`),
 [`PartyCoinCondition`][osrlib.crawl.gates.PartyCoinCondition] (`party_coin`),
 [`MemberCondition`][osrlib.crawl.gates.MemberCondition] (`member`), and
 [`AnyOfCondition`][osrlib.crawl.gates.AnyOfCondition] (`any_of`).
@@ -676,6 +740,7 @@ def condition_holds(
     valuable_ids: Set[str] = frozenset(),
     coin_cp: int | None = None,
     joined_characters: Mapping[str, str] | None = None,
+    keyed_group_state: Callable[[str], str] | None = None,
 ) -> bool:
     """Evaluate one condition against live session state.
 
@@ -717,14 +782,19 @@ def condition_holds(
         joined_characters: The member id of each of the adventure's characters who has joined, from
             [`GameSession.joined_characters`][osrlib.crawl.session.GameSession.joined_characters]. Only a
             `MemberCondition` with a `character_ref` reads it, and the other conditions accept `None`, the default.
+        keyed_group_state: A function that takes an area reference, `"<dungeon>:<level>:<area>"`, and returns
+            `"calm"`, `"present"`, or `"gone"`, from
+            [`GameSession.keyed_group_state`][osrlib.crawl.session.GameSession.keyed_group_state]. Only a
+            [`KeyedGroupCondition`][osrlib.crawl.gates.KeyedGroupCondition] calls it, and the other conditions accept
+            `None`, the default.
 
     Returns:
         True when the condition holds right now.
 
     Raises:
         ValueError: If `condition`, or a condition an `AnyOfCondition` lists, needs an argument that is `None`:
-            `daytime` for a `TimeOfDayCondition`, `coin_cp` for a `PartyCoinCondition`, or `joined_characters` for a
-            `MemberCondition` with a `character_ref`.
+            `daytime` for a `TimeOfDayCondition`, `coin_cp` for a `PartyCoinCondition`, `keyed_group_state` for a
+            `KeyedGroupCondition`, or `joined_characters` for a `MemberCondition` with a `character_ref`.
 
     Examples:
         ```python
@@ -750,6 +820,7 @@ def condition_holds(
                 valuable_ids=valuable_ids,
                 coin_cp=coin_cp,
                 joined_characters=joined_characters,
+                keyed_group_state=keyed_group_state,
             )
             for alternative in condition.conditions
         ]
@@ -758,6 +829,12 @@ def condition_holds(
         if daytime is None:
             raise ValueError("a time_of_day condition needs daytime, from session.daytime")
         return ((condition.period == "day") == daytime) != condition.negate
+    if isinstance(condition, KeyedGroupCondition):
+        if keyed_group_state is None:
+            raise ValueError("a keyed_group condition needs keyed_group_state, from session.keyed_group_state")
+        found = keyed_group_state(f"{condition.dungeon_id}:{condition.level_number}:{condition.area_id}")
+        # Calm monsters are there, so they satisfy `present` as well.
+        return (found == condition.state or (condition.state == "present" and found == "calm")) != condition.negate
     if isinstance(condition, PartyCoinCondition):
         if coin_cp is None:
             raise ValueError("a party_coin condition needs coin_cp, from session.spendable_coin_cp")

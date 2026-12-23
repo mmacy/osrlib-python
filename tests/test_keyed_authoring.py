@@ -151,6 +151,7 @@ class TestRequires:
         game = new_game(goblins(requires=flag_is()))
         set_flag(game)
         enter_den(game)
+        game.encounter.stance = "uncertain"  # goblins that part calm would open no encounter
         first = list(game.encounter.groups[0].monster_ids)
         assert game.execute(EndEncounter(outcome="departed")).accepted
         set_flag(game, "away")
@@ -459,7 +460,7 @@ class TestFixedStance:
         return game.execute(Parley(character_id="character-0001"))
 
     def test_a_parley_is_accepted_rolls_nothing_and_changes_nothing(self):
-        from osrlib.crawl.events import ParleyUnansweredEvent
+        from osrlib.crawl.events import ParleyAnsweredEvent
         from osrlib.crawl.session import ENCOUNTER_STREAM
 
         game = new_game(goblins(stance=ReactionResult.INDIFFERENT, stance_fixed=True))
@@ -467,7 +468,8 @@ class TestFixedStance:
         before, rounds, encounter_round = stream_state(game, ENCOUNTER_STREAM), game.clock.rounds, game.encounter.round
         result = self.parley(game)
         assert result.accepted
-        assert isinstance(result.events[0], ParleyUnansweredEvent)
+        assert isinstance(result.events[0], ParleyAnsweredEvent)
+        assert (result.events[0].stance, result.events[0].changed) == ("indifferent", False)
         assert result.events[0].visibility is Visibility.PLAYER
         assert stream_state(game, ENCOUNTER_STREAM) == before
         assert game.encounter.stance == "indifferent"
@@ -502,7 +504,7 @@ class TestFixedStance:
         walk_to(game, 3)
         spawn(game, stance=ReactionResult.FRIENDLY, stance_fixed=True)
         result = self.parley(game)
-        assert result.events[0].code == "encounter.parley.unanswered"
+        assert result.events[0].code == "encounter.parley.answered"
         assert game.encounter.stance == "friendly"
 
     def test_a_save_from_the_middle_of_a_fixed_encounter_keeps_it(self):
@@ -513,7 +515,7 @@ class TestFixedStance:
         game = new_game(goblins(stance=ReactionResult.INDIFFERENT, stance_fixed=True))
         enter_den(game)
         restored = load_game(json.loads(json.dumps(save_game(game))))
-        assert self.parley(restored).events[0].code == "encounter.parley.unanswered"
+        assert self.parley(restored).events[0].code == "encounter.parley.answered"
 
 
 # ---------------------------------------------------------------------- #553: monsters that always attack

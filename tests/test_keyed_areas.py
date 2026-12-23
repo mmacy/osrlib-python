@@ -75,7 +75,7 @@ TURN_SEED = 3
 """A seed on which the cleric's first `TurnUndead` turns both skeletons."""
 
 
-def goblins(stance: ReactionResult = ReactionResult.INDIFFERENT, count: int = 6) -> KeyedEncounter:
+def goblins(stance: ReactionResult = ReactionResult.UNCERTAIN, count: int = 6) -> KeyedEncounter:
     return KeyedEncounter(monsters=(KeyedMonster(template_id="goblin", count_fixed=count),), stance=stance, aware=True)
 
 
@@ -305,6 +305,7 @@ class TestSurvivors:
     def test_a_reopening_rolls_no_count_hit_points_or_treasure(self):
         game = new_game(KeyedEncounter(monsters=(KeyedMonster(template_id="goblin", count_dice="2d4"),), aware=True))
         enter_den(game)
+        game.encounter.stance = "uncertain"  # goblins that part calm would open no encounter
         leave_after_slaying(game, slain=1)
         assert game.execute(MoveParty(direction=WEST)).accepted
         before = stream_states(game)
@@ -325,7 +326,7 @@ class TestSurvivors:
 
     def test_farming_is_closed(self):
         """Slay some, leave, save and load, come back: the same survivors, no experience or loot twice."""
-        game = new_game(seed=FARM_SEED)
+        game = new_game(goblins(ReactionResult.INDIFFERENT), seed=FARM_SEED)
         enter_den(game)
         assert game.execute(EngageBattle()).accepted
         group = game.encounter.groups[0]

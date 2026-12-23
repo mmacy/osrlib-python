@@ -41,6 +41,7 @@ from osrlib.crawl.commands import (
     ALL_COMMAND_CLASSES,
     CONSEQUENCE_COMMAND_CLASSES,
     AnyCommand,
+    Approach,
     BattleDeclaration,
     ConsequenceCommand,
     EngageBattle,
@@ -476,6 +477,7 @@ class TestResolvingTheArea:
         game = new_game()
         guardroom_in(game, mode)
         first_guards = list(game.encounter.groups[0].monster_ids)
+        game.encounter.stance = "uncertain"  # guards that part calm would open no encounter
         assert game.execute(end(outcome)).accepted
         assert game.dungeon_state.resolved_encounters == []
         result = step_out_and_back(game)
@@ -528,6 +530,7 @@ class TestResolvingTheArea:
         # from the area, so closing it with the flag leaves the area alone.
         game = new_game()
         walk_into_guardroom(game)
+        game.encounter.stance = "uncertain"  # guards that part calm would open no encounter
         assert game.execute(end("parley")).accepted
         spawn_goblins(game)
         assert game.execute(end("departed", resolve_area=True)).accepted
@@ -665,6 +668,7 @@ class TestReplay:
         walk_into_guardroom(game)
         assert game.execute(end("departed")).accepted
         step_out_and_back(game)
+        assert game.execute(Approach()).accepted  # the guards parted calm, so the party goes up to them
         assert game.mode is SessionMode.ENCOUNTER
         replayed = replay_game(SEED, party_document(), toll_adventure(), Ruleset(), game.command_log)
         assert replayed.mode is SessionMode.ENCOUNTER

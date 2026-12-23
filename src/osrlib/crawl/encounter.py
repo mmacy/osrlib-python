@@ -25,16 +25,21 @@ session in `encounter` mode. From there, you drive it with the encounter command
   turned or destroyed, and otherwise starts a battle.
 - [`ReadyItem`][osrlib.crawl.commands.ReadyItem] readies a weapon or a shield from a member's pack,
   and takes one encounter round, a round of the chase during one.
+- [`PartWays`][osrlib.crawl.commands.PartWays] takes one encounter round and ends the encounter
+  with calm monsters, those whose stance is `"indifferent"` or `"friendly"`.
+- [`UseFeature`][osrlib.crawl.commands.UseFeature] works a feature, such as a lever, in front of calm
+  monsters. It takes one encounter round, or the feature's own turns.
 - [`EngageBattle`][osrlib.crawl.commands.EngageBattle] starts a battle.
 - [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield], a referee command, stores a battlefield
   of your own in [`EncounterState.supplied_field`][osrlib.crawl.encounter.EncounterState.supplied_field]
   for a tactical battle that follows.
-- [`EndEncounter`][osrlib.crawl.commands.EndEncounter] ends the encounter when the party talks
-  its way past or walks away. It's a referee command, one your game logic issues rather than a
-  player.
+- [`EndEncounter`][osrlib.crawl.commands.EndEncounter] ends the encounter whatever the stance, with
+  the outcome you give it. It's a referee command, one your game logic issues rather than a player.
 
 [`end_encounter`][osrlib.crawl.encounter.end_encounter] closes the encounter and puts the session
-back in `exploring` mode.
+back in `exploring` mode. A keyed group that the party leaves calm stays calm in its area. It opens no
+encounter the next time the party walks in, and [`Approach`][osrlib.crawl.commands.Approach] opens one
+when the party goes up to it.
 
 You rarely call `start_encounter` yourself. The session opens an encounter the same way for the
 [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] and
@@ -59,9 +64,9 @@ You follow the encounter through events from
 - A [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent] with the opening stance, and
   again each time the stance changes, with its `cause`.
 - A [`ParleyAnsweredEvent`][osrlib.crawl.events.ParleyAnsweredEvent] for each
-  [`Parley`][osrlib.crawl.commands.Parley] that rolls a reaction, whether or not the stance changes,
-  or a [`ParleyUnansweredEvent`][osrlib.crawl.events.ParleyUnansweredEvent] for one in an encounter
-  whose stance is fixed.
+  [`Parley`][osrlib.crawl.commands.Parley], whether or not the stance changes.
+- An [`EncounterRoundPassedEvent`][osrlib.crawl.events.EncounterRoundPassedEvent] for each round the
+  party spends on a [`Wait`][osrlib.crawl.commands.Wait] outside a chase, unless the encounter ends there.
 - An [`EncounterGroupJoinedEvent`][osrlib.crawl.events.EncounterGroupJoinedEvent] each time a
   `SpawnMonsters` adds a group to the open encounter.
 - [`EvasionEvent`][osrlib.crawl.events.EvasionEvent] and
@@ -83,18 +88,21 @@ The reaction roll is reported as a
 `start_encounter` also reports an [`EffectAttachedEvent`][osrlib.core.events.EffectAttachedEvent]
 for each monster that regenerates, like a troll. Only the referee sees those too.
 
-The stance is the monsters' current attitude toward the party, set by the reaction roll on 2d6.
-The OSE SRD leaves what each result means in play to a human referee, so osrlib applies these
-rules:
+The stance is the monsters' current attitude toward the party, set by the reaction roll on 2d6 as the
+encounter opens. The OSE SRD leaves what each result means in play to a human referee, so osrlib
+applies these rules:
 
 - 2 or less: the monsters attack at once.
 - 3 to 5, hostile: the monsters attack at the end of the next encounter round, unless the party
   has started to evade or a parley has improved the stance.
 - 6 to 8, uncertain: the monsters wait. At the end of each encounter round, osrlib rolls the
-  reaction again with no modifier. A [`Parley`][osrlib.crawl.commands.Parley] also rolls it,
-  once, with the speaker's CHA modifier, before its round ends.
-- 9 to 11, indifferent: the party can pass, parley, or leave.
-- 12 or more: the monsters are friendly.
+  reaction again with no modifier, except in a round in which they answered a parley.
+- 9 to 11, indifferent: the monsters let the party be. It can part from them, parley, or work a feature.
+- 12 or more: the monsters are friendly, and the party has the same choices.
+
+A [`Parley`][osrlib.crawl.commands.Parley] rolls the reaction with the speaker's CHA modifier, and the
+stance moves one step toward the result. It never takes a stance below uncertain, so talk alone turns no
+group hostile. An act that hurts one outside a battle, as with a wand of fire balls, turns the monsters hostile.
 
 Only attacking and hostile monsters pursue a party that evades. The OSE SRD leaves pursuit to the
 referee, so basing it on the reaction is an adaptation: a place where osrlib chooses one
@@ -184,12 +192,23 @@ from osrlib.crawl import _party_location, _party_members
 from osrlib.crawl._arrival import _walkers
 from osrlib.crawl._group_fields import _group_fields
 from osrlib.crawl._stated_hit_points import _referee_companion_ids
-from osrlib.crawl.commands import DropItems, EngageBattle, Evade, Parley, SessionMode, TurnUndead, Wait
+from osrlib.crawl.commands import (
+    Approach,
+    DropItems,
+    EngageBattle,
+    Evade,
+    Parley,
+    PartWays,
+    SessionMode,
+    TurnUndead,
+    Wait,
+)
 from osrlib.crawl.dungeon import Direction, Position, TreasureBundle, _pile_goods
 from osrlib.crawl.events import (
     BattleEndedEvent,
     EncounterEndedEvent,
     EncounterGroupJoinedEvent,
+    EncounterRoundPassedEvent,
     EncounterStartedEvent,
     EvasionEvent,
     ExhaustionEvent,
@@ -198,7 +217,6 @@ from osrlib.crawl.events import (
     MonsterDefeatedEvent,
     MonsterEscapedEvent,
     ParleyAnsweredEvent,
-    ParleyUnansweredEvent,
     PursuitEvent,
     StanceChangedEvent,
     SurpriseRolledEvent,
@@ -438,8 +456,8 @@ class EncounterState(_Model):
     `"uncertain"`, `"indifferent"`, or `"friendly"`. It's None only while the encounter opens,
     before the reaction is rolled."""
     round: int = 0
-    """The number of encounter rounds run so far. [`Wait`][osrlib.crawl.commands.Wait] and
-    [`Parley`][osrlib.crawl.commands.Parley] each add one when the encounter goes on. A chase counts
+    """The number of encounter rounds run so far. [`Wait`][osrlib.crawl.commands.Wait],
+    [`Parley`][osrlib.crawl.commands.Parley], and the other commands that take a round each add one. A chase counts
     its rounds in `pursuit` instead."""
     started_round: int
     """The session clock's round count when the encounter opened.
@@ -456,7 +474,8 @@ class EncounterState(_Model):
     hostile_deadline: int | None = None
     """The encounter round at which hostile monsters attack. The session sets it each time the stance
     becomes hostile, and it's None until then. It applies only while the stance is hostile, so once a
-    parley improves the stance, the deadline no longer applies."""
+    parley improves the stance, the deadline no longer applies. A parley that leaves the monsters hostile
+    doesn't move it."""
     evading: bool = False
     """True once the party has tried to evade. While it's True, hostile monsters don't attack at
     `hostile_deadline`."""
@@ -464,10 +483,24 @@ class EncounterState(_Model):
     """The [`PursuitState`][osrlib.crawl.encounter.PursuitState] while a chase is on, or None."""
     stance_fixed: bool = False
     """True when the stance holds for the whole encounter, so a [`Parley`][osrlib.crawl.commands.Parley]
-    rolls no reaction and changes nothing. The session sets it from
+    rolls no reaction and the monsters answer with the stance they keep. The session sets it from
     [`KeyedEncounter.stance_fixed`][osrlib.crawl.dungeon.KeyedEncounter.stance_fixed] or
     [`SpawnMonsters.stance_fixed`][osrlib.crawl.commands.SpawnMonsters.stance_fixed]. The player view
     doesn't show it. An encounter saved by osrlib 2.17.0 or earlier has it False."""
+    description: str = ""
+    """What the players read about what the creatures are doing as the party meets them, or the empty string.
+
+    It's the text that [`KeyedEncounter.description`][osrlib.crawl.dungeon.KeyedEncounter.description] and its variants
+    gave as the encounter opened, and it stays the same until the encounter ends. It's empty for a wandering or
+    spawned encounter, and in an encounter saved before the field existed."""
+    fought: bool = False
+    """True once blows have been struck in this encounter: a battle has opened, whichever side started it.
+
+    An attack outside a battle, as with a wand, sets it too. `stance` can stay what it was when the party starts a
+    battle, so this field is what tells a group that is still calm from one
+    that the party has fought. When a keyed encounter ends after a fight, the area remembers its survivors as hostile
+    in [`KeyedGroupState.stance`][osrlib.crawl.dungeon.KeyedGroupState.stance], whatever `stance` says. It's False in an
+    encounter saved before the field existed."""
     entered_from: Position | None = None
     """The cell the party stepped in from when a keyed encounter opened, or None.
 
@@ -495,6 +528,19 @@ class EncounterState(_Model):
     While it's set, a tactical battle the encounter opens is fought on it instead of on a battlefield built from the
     dungeon map, and a battle that opens again after a pursuit catches the party is fought on it too. It ends with the
     encounter. An encounter saved before tactical battles existed loads with it None."""
+
+
+_CALM_STANCES = frozenset({ReactionResult.INDIFFERENT, ReactionResult.FRIENDLY})
+"""The stances of a group that lets the party be: it doesn't attack, and it doesn't pursue."""
+
+
+def _calm(state: EncounterState) -> bool:
+    """Whether the open encounter's monsters are calm: indifferent or friendly, never fought, and not in pursuit.
+
+    `PartWays`, `Wait`, `UseFeature`, and the `keyed_group` condition all ask this, so they can't disagree. The call
+    reads state and takes no draw.
+    """
+    return state.pursuit is None and not state.fought and state.stance in _CALM_STANCES
 
 
 def _monsters(session, state: EncounterState | None = None) -> list:
@@ -954,6 +1000,7 @@ def _open_encounter(
     party_aware: bool = False,
     pinned_stance: ReactionResult | None = None,
     stance_fixed: bool = False,
+    description: str = "",
 ) -> list[Event]:
     """Open an encounter as `start_encounter` describes, with each group given as `(label, plural, instances)`.
 
@@ -1027,6 +1074,7 @@ def _open_encounter(
         party_surprised=party_surprised,
         monsters_surprised=monsters_surprised,
         stance_fixed=stance_fixed,
+        description=description,
     )
     # Both sides surprised is momentary confusion, with no advantage either way (rules as written).
     both = party_surprised and monsters_surprised
@@ -1046,6 +1094,7 @@ def _open_encounter(
             group_labels_plural=tuple(group.label_plural for group in group_models),
             group_counts=tuple(len(group.monster_ids) for group in group_models),
             group_intros=tuple(_group_intro(session, group) for group in group_models),
+            description=description,
             **_encounter_facts(state),
         )
     )
@@ -1260,7 +1309,9 @@ def _run_off(session) -> list[Event]:
     return events
 
 
-def _end_of_round(session, *, party_lost_beat: bool = False) -> list[Event]:
+def _end_of_round(
+    session, *, party_lost_beat: bool = False, waited: bool = False, answered: bool = False
+) -> list[Event]:
     """Close one encounter round: the clock advances and the monsters act according to their stance.
 
     A round that leaves nobody alive, like a poison killing the last member as
@@ -1277,6 +1328,10 @@ def _end_of_round(session, *, party_lost_beat: bool = False) -> list[Event]:
         session (osrlib.crawl.session.GameSession): The running session.
         party_lost_beat: True when this is the round the surprised party loses.
             A battle opening here starts with the monsters' free round.
+        waited: True when the party spent the round on a `Wait`. The round then reports itself to the players with
+            an `EncounterRoundPassedEvent`, before the monsters act on their stance.
+        answered: True when the monsters answered a parley this round. The answer is their reaction for the round, so
+            an uncertain group rolls no second one, and talk alone never opens a battle with it.
     """
     state = session.encounter
     if state is None or session.battle is not None:
@@ -1288,6 +1343,9 @@ def _end_of_round(session, *, party_lost_beat: bool = False) -> list[Event]:
     if session.encounter is None or not session.party.living_members():
         # The round ended the encounter, as when sunlight destroys the last monster, or left nobody alive.
         return events
+    if waited:
+        assert state.stance is not None, "an open encounter has a stance once its opening is done"
+        events.append(EncounterRoundPassedEvent(round=state.round, stance=state.stance, **_encounter_facts(state)))
     if state.monsters_skip_rounds > 0:
         state.monsters_skip_rounds -= 1
         return events
@@ -1303,7 +1361,7 @@ def _end_of_round(session, *, party_lost_beat: bool = False) -> list[Event]:
     elif state.stance == ReactionResult.HOSTILE.value:
         if not state.evading and state.hostile_deadline is not None and state.round >= state.hostile_deadline:
             events.extend(battle_module.start_battle(session, monsters_free_round=party_lost_beat))
-    elif state.stance == ReactionResult.UNCERTAIN.value:
+    elif state.stance == ReactionResult.UNCERTAIN.value and not answered:
         reaction = roll_reaction(stream=session.streams.get(ENCOUNTER_STREAM))
         events.extend(reaction.events)
         if reaction.result.value != state.stance:
@@ -1316,12 +1374,13 @@ def _end_of_round(session, *, party_lost_beat: bool = False) -> list[Event]:
     return events
 
 
-def _pass_round(session, *, bait: str | None = None) -> list[Event]:
+def _pass_round(session, *, bait: str | None = None, waited: bool = False) -> list[Event]:
     """Spend the round a party command took in an encounter: a pursuit round in a pursuit, an encounter round otherwise.
 
     [`Wait`][osrlib.crawl.commands.Wait], [`DropItems`][osrlib.crawl.commands.DropItems],
     [`GiveItems`][osrlib.crawl.commands.GiveItems], [`TakeItems`][osrlib.crawl.commands.TakeItems],
-    [`WakeMember`][osrlib.crawl.commands.WakeMember], [`ReadyItem`][osrlib.crawl.commands.ReadyItem], and
+    [`WakeMember`][osrlib.crawl.commands.WakeMember], [`ReadyItem`][osrlib.crawl.commands.ReadyItem], a
+    [`UseFeature`][osrlib.crawl.commands.UseFeature] that takes no turns, and
     [`UseItem`][osrlib.crawl.commands.UseItem] each take one round in an encounter. While monsters pursue the party,
     that round is a round of the chase, so the party keeps running and the gap changes as `_pursuit_round` works it
     out. When the command closed the encounter, no round is left to spend, and the call returns no events. When the
@@ -1333,6 +1392,8 @@ def _pass_round(session, *, bait: str | None = None) -> list[Event]:
         session (osrlib.crawl.session.GameSession): The running session, in `encounter` mode.
         bait: What a drop scattered for the pursuers, `"treasure"` or `"food"`, or None. It matters only during
             a pursuit.
+        waited: True for a `Wait`, whose encounter round reports itself (see `_end_of_round`). A round of a pursuit
+            reports itself with its `PursuitEvent`.
     """
     if session.encounter is None:
         return []
@@ -1347,7 +1408,7 @@ def _pass_round(session, *, bait: str | None = None) -> list[Event]:
     events = _split_off_shaken(session)
     if session.encounter.pursuit is not None:
         return [*events, *_pursuit_round(session, dropped_kind=bait)]
-    return [*events, *_end_of_round(session)]
+    return [*events, *_end_of_round(session, waited=waited)]
 
 
 # ---------------------------------------------------------------------- command handlers
@@ -1357,7 +1418,107 @@ def _handle_wait(session, command: Wait) -> tuple[list[Rejection], list[Event]]:
     state = session.encounter
     if state is None:
         return [Rejection(code="encounter.none_active")], []
-    return [], _pass_round(session)
+    if state.kind == "wandering" and _calm(state) and not _none_left(session):
+        # Wandering monsters are on their way somewhere, so calm ones go when the party lets them.
+        return [], _part(session)
+    return [], _pass_round(session, waited=True)
+
+
+def _part(session) -> list[Event]:
+    """Pass one round, and then end the encounter as `departed`: the party and calm monsters leave each other be.
+
+    The party stays where it is, a wandering or spawned group is gone, and a keyed group stays in its area, as
+    `end_encounter` leaves them. When the round itself ends the encounter, as when sunlight destroys the last monster,
+    or leaves nobody in the party alive, the call stops there.
+    """
+    from osrlib.crawl import battle as battle_module
+
+    session.encounter.round += 1
+    events = battle_module._round_passes(session)
+    if session.encounter is None or not session.party.living_members():
+        return events
+    return [*events, *end_encounter(session, "departed")]
+
+
+def _handle_part_ways(session, command: PartWays) -> tuple[list[Rejection], list[Event]]:
+    state = session.encounter
+    if state is None:
+        return [Rejection(code="encounter.none_active")], []
+    if state.pursuit is not None:
+        return [Rejection(code="encounter.part_ways.mid_pursuit")], []
+    if not _calm(state):
+        return [Rejection(code="encounter.part_ways.not_calm", params={"stance": state.stance or ""})], []
+    return [], _part(session)
+
+
+def _handle_approach(session, command: Approach) -> tuple[list[Rejection], list[Event]]:
+    from osrlib.crawl import _arrival
+
+    calm = _arrival._calm_group_here(session)
+    if calm is None:
+        return [Rejection(code="encounter.approach.no_calm_group")], []
+    if _nobody_able_to_act(session):
+        return [Rejection(code="encounter.approach.nobody_able_to_act")], []
+    return [], _arrival._approach_keyed(session, *calm)
+
+
+def _take_as_attack(session) -> list[Event]:
+    """Turn the monsters hostile because the party attacked them outside a battle, as with a wand.
+
+    They attack at the end of this encounter round, or when their surprise ends, as after any answer that turns them
+    hostile. An attack moves a fixed stance too, as a failed turning does. Monsters that are hostile already, in a
+    chase, or all dead or gone only have the fight noted.
+    """
+    state = session.encounter
+    state.fought = True
+    if (
+        state.pursuit is not None
+        or state.stance in (ReactionResult.ATTACKS.value, ReactionResult.HOSTILE.value)
+        or _none_left(session)
+    ):
+        return []
+    state.stance = ReactionResult.HOSTILE.value
+    state.hostile_deadline = state.round + 1 + state.monsters_skip_rounds
+    return [StanceChangedEvent(stance=state.stance, cause="attacked", **_encounter_facts(state))]
+
+
+def _spend_act_turns(session, turns: int) -> list[Event]:
+    """Pass the turns of an act the party takes in front of calm monsters, with no wandering-monster check.
+
+    The checks stop while an encounter is open, and any surprise is long over by the end. A monster that sunlight
+    threatens saves each round, as it does in every round of an encounter. The clock stops where the turns end, unless
+    the encounter closes on the way and its own minimum time runs past that, and at the turn in which the last member
+    dies.
+    """
+    from osrlib.core.clock import ROUNDS_PER_TURN
+    from osrlib.crawl import battle as battle_module
+
+    end = session.clock.rounds + turns * ROUNDS_PER_TURN
+    session.encounter.monsters_skip_rounds = 0
+    events, _ = battle_module._sunlit_rounds(session, turns * ROUNDS_PER_TURN)
+    while session.clock.rounds < end and session.party.living_members():
+        step = min(end - session.clock.rounds, ROUNDS_PER_TURN - session.clock.rounds % ROUNDS_PER_TURN)
+        events.extend(session.advance_rounds(step))
+    return [*events, *_end_if_none_left(session)]
+
+
+_STANCE_ORDER: tuple[ReactionResult, ...] = tuple(ReactionResult)
+"""The rows of the reaction table from worst to best, the scale a parley moves the stance along."""
+
+
+def _parleyed_stance(stance: str, rolled: ReactionResult) -> str:
+    """Return the stance after a parley whose roll names the row `rolled`: one step from `stance` toward that row.
+
+    A parley never takes a stance below `uncertain`, so an uncertain group stays uncertain, and a hostile one stays
+    hostile, whatever lower row the roll names.
+    """
+    now = _STANCE_ORDER.index(ReactionResult(stance))
+    target = _STANCE_ORDER.index(rolled)
+    if target > now:
+        return _STANCE_ORDER[now + 1].value
+    if target < now and now > _STANCE_ORDER.index(ReactionResult.UNCERTAIN):
+        return _STANCE_ORDER[now - 1].value
+    return stance
 
 
 def _handle_parley(session, command: Parley) -> tuple[list[Rejection], list[Event]]:
@@ -1371,33 +1532,24 @@ def _handle_parley(session, command: Parley) -> tuple[list[Rejection], list[Even
     member, rejections = _party_members._member_able(session, command.character_id)
     if rejections:
         return rejections, []
-    if state.stance_fixed:
-        # The monsters keep their stance whatever the party says: the attempt takes its round and rolls nothing.
-        unanswered: list[Event] = [ParleyUnansweredEvent(character_id=member.id)]
-        unanswered.extend(_end_of_round(session))
-        return [], unanswered
-    # Any number of re-rolls, each a fresh roll with the speaker's CHA. The rules as
-    # written invite negotiation and give no cap, and a hostile result self-limits (see the
-    # adaptations register).
-    reaction = roll_reaction(modifier=member.npc_reaction_modifier, stream=session.streams.get(ENCOUNTER_STREAM))
-    events = list(reaction.events)
-    changed = reaction.result.value != state.stance
+    events: list[Event] = []
+    before = state.stance
+    assert before is not None, "an open encounter has a stance once its opening is done"
+    if not state.stance_fixed:
+        # Any number of parleys, each a fresh roll with the speaker's CHA, and each moves the stance at most one step
+        # (see the adaptations register). A fixed stance rolls nothing, and the monsters answer with the stance they
+        # keep.
+        reaction = roll_reaction(modifier=member.npc_reaction_modifier, stream=session.streams.get(ENCOUNTER_STREAM))
+        events.extend(reaction.events)
+        state.stance = _parleyed_stance(before, reaction.result)
+    changed = state.stance != before
     events.append(
-        ParleyAnsweredEvent(
-            character_id=member.id, stance=reaction.result.value, changed=changed, **_encounter_facts(state)
-        )
+        ParleyAnsweredEvent(character_id=member.id, stance=state.stance, changed=changed, **_encounter_facts(state))
     )
     if changed:
-        state.stance = reaction.result.value
         events.append(StanceChangedEvent(stance=state.stance, cause="parley", **_encounter_facts(state)))
-        if reaction.result is ReactionResult.HOSTILE:
-            state.hostile_deadline = state.round + 1
-    if reaction.result is ReactionResult.ATTACKS:
-        from osrlib.crawl import battle as battle_module
-
-        events.extend(battle_module.start_battle(session))
-        return [], events
-    events.extend(_end_of_round(session))
+    # A group that stays hostile keeps the deadline it had: talk neither puts its attack off nor brings it on.
+    events.extend(_end_of_round(session, answered=True))
     return [], events
 
 
@@ -2619,6 +2771,10 @@ def _record_keyed_survivors(session, state: EncounterState, standing: set[str], 
         if all_defeated and area_ref not in dungeon_state.resolved_encounters:
             dungeon_state.resolved_encounters.append(area_ref)
         return
+    # A fight makes the survivors hostile, whatever stance the party attacked them in.
+    stance = ReactionResult(state.stance) if state.stance is not None else None
+    if state.fought and stance is not ReactionResult.ATTACKS:
+        stance = ReactionResult.HOSTILE
     # A group keeps the line its monsters came from. Groups only split, never merge, so its monsters share one line.
     ours = {monster_id: kept.line for kept in record for monster_id in kept.monster_ids}
     kept_groups = []
@@ -2637,6 +2793,7 @@ def _record_keyed_survivors(session, state: EncounterState, standing: set[str], 
                 group_treasure=group.group_treasure,
                 ended_round=session.clock.rounds,
                 line=ours[survivors[0]],
+                stance=stance,
             )
         )
     if kept_groups:
@@ -2808,6 +2965,8 @@ def _leave_through_door(session, direction: Direction) -> list[Event]:
 
 
 _HANDLERS = {
+    Approach: _handle_approach,
+    PartWays: _handle_part_ways,
     Parley: _handle_parley,
     Evade: _handle_evade,
     EngageBattle: _handle_engage_battle,

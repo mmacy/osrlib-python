@@ -1021,6 +1021,7 @@
       "area_ref": "barrow:1:guard_room",
       "code": "encounter.started",
       "count": 2,
+      "description": "",
       "distance_feet": 10,
       "event_type": "encounter_started",
       "group_counts": [
@@ -2005,6 +2006,7 @@
       "area_ref": null,
       "code": "encounter.started",
       "count": 2,
+      "description": "",
       "distance_feet": 20,
       "event_type": "encounter_started",
       "group_counts": [
@@ -3029,6 +3031,7 @@
       "area_ref": null,
       "code": "encounter.started",
       "count": 2,
+      "description": "",
       "distance_feet": 20,
       "event_type": "encounter_started",
       "group_counts": [

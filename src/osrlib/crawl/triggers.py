@@ -484,23 +484,24 @@ class ParleyAnsweredPattern(_Model):
     """A pattern that matches the monsters answering a parley, optionally with `stance`.
 
     It matches a [`ParleyAnsweredEvent`][osrlib.crawl.events.ParleyAnsweredEvent], which
-    [`Parley`][osrlib.crawl.commands.Parley] emits for every parley that rolls a reaction. It's the pattern for
+    [`Parley`][osrlib.crawl.commands.Parley] emits for every parley. It's the pattern for
     "the party talked to the creatures and they're friendly": set `stance="friendly"`. A
-    [`StanceChangedPattern`][osrlib.crawl.triggers.StanceChangedPattern] can't say that, because a parley that rolls
-    the stance the monsters already had emits no
+    [`StanceChangedPattern`][osrlib.crawl.triggers.StanceChangedPattern] can't say that, because a parley that leaves
+    the stance as it was emits no
     [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent], so a group that met the party friendly and
-    stays friendly would never match it. A parley in an encounter whose stance is fixed rolls nothing and doesn't
-    match.
+    stays friendly would never match it. A parley in an encounter whose stance is fixed matches too, with the stance
+    the monsters keep.
+
+    A parley moves the stance at most one step, so an uncertain group answers `"indifferent"` before it can answer
+    `"friendly"`. A trigger with `stance="friendly"` can therefore need more than one parley.
 
     The interpreter reads a command's events after the command is done, so the trigger fires after the parley's
-    encounter round has ended, and after any battle that the answer or the round opened. An `"attacks"` answer opens
-    a battle at once. A `"hostile"` answer opens one at the end of the same round, because that round reaches the
-    hostile monsters' deadline. An `"uncertain"` answer is rolled again at the end of the round, and a roll of
-    `"attacks"` opens a battle. Neither happens while the monsters are still surprised. When a battle has opened, a
-    consequence that ends the encounter, an [`EndEncounter`][osrlib.crawl.commands.EndEncounter], ends that battle
-    with the outcome the trigger gives. So to end a talk peacefully, match `stance="friendly"` or
-    `stance="indifferent"`, the answers that open no battle, and know that a trigger that ends the encounter on a
-    `"hostile"` or `"uncertain"` answer calls off a fight that may have begun.
+    encounter round has ended, and after any battle that the round opened. A parley opens a battle only with a group
+    that was hostile already, that it didn't talk round, and whose deadline the round reaches. When a battle has
+    opened, a consequence that ends the encounter, an [`EndEncounter`][osrlib.crawl.commands.EndEncounter], ends that
+    battle with the outcome the trigger gives. So to end a talk peacefully, match `stance="friendly"` or
+    `stance="indifferent"`, and know that a trigger that ends the encounter on a `"hostile"` answer calls off a fight
+    that may have begun.
 
     An `EndEncounter` runs only when the encounter is still open when the trigger fires. When the round has already
     closed it, or the session refuses the command for any other reason, the interpreter drops it and records a note,
@@ -538,7 +539,7 @@ class ParleyAnsweredPattern(_Model):
     encounter holds a creature of this template, written as a monster catalog id or as `npc:<class_id>`."""
     stance: Literal["attacks", "hostile", "uncertain", "indifferent", "friendly"] | None = None
     """The answer to match, as a [`ReactionResult`][osrlib.core.tables.ReactionResult] value, or `None`, the
-    default, for any answer. It matches the stance after the roll, whether or not the roll changed it."""
+    default, for any answer. It matches the stance after the parley, whether or not the parley changed it."""
 
 
 class StanceChangedPattern(_Model):
@@ -548,17 +549,19 @@ class StanceChangedPattern(_Model):
     encounter opens, with the first stance, so with `cause=None` the pattern also matches the stance an encounter
     opens with. Set `cause` to narrow it: `"opened"` for the opening stance, `"parley"` for a
     [`Parley`][osrlib.crawl.commands.Parley] that changed it, `"reroll"` for an uncertain stance rolled again at the
-    end of an encounter round, and `"turn_failed"` for undead that a
-    [`TurnUndead`][osrlib.crawl.commands.TurnUndead] didn't turn, which attack.
+    end of an encounter round, `"turn_failed"` for undead that a
+    [`TurnUndead`][osrlib.crawl.commands.TurnUndead] didn't turn, which attack, and `"attacked"` for monsters that the
+    party hurt outside a battle, as with a wand of fire balls, which turn hostile.
 
     The event comes only when the stance changes. To react to the party talking the creatures round, whether or
     not their stance moved, use a [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern].
 
     The interpreter reads a command's events after the command is done, so the trigger fires after that command's
     encounter round has ended, and after any battle the command opened. An `"attacks"` stance opens a battle at
-    once. A `"hostile"` stance that a parley set opens one at the end of the same round, because that round reaches
-    the hostile monsters' deadline. An `"uncertain"` stance is rolled again at the end of the round, and a roll of
-    `"attacks"` opens a battle. Neither happens while the monsters are still surprised. When a battle has opened, a
+    once. A `"hostile"` stance that an attack set opens one at the end of the same round, because that round reaches
+    the hostile monsters' deadline. An `"uncertain"` stance is rolled again at the end of a round in which the
+    monsters answered no parley, and a roll of `"attacks"` opens a battle. Neither happens while the monsters are
+    still surprised. When a battle has opened, a
     consequence that ends the encounter, an [`EndEncounter`][osrlib.crawl.commands.EndEncounter], ends that battle
     with the outcome the trigger gives, so a trigger that ends the encounter on `stance="hostile"` or
     `stance="uncertain"` calls off a fight that may have begun. To end a talk peacefully, match `"friendly"` or
@@ -572,9 +575,9 @@ class StanceChangedPattern(_Model):
         ```python
         from osrlib.crawl.triggers import StanceChangedPattern
 
-        turned_hostile = StanceChangedPattern(template_id="bandit", stance="hostile", cause="parley")
+        turned_hostile = StanceChangedPattern(template_id="bandit", stance="hostile", cause="attacked")
         print(turned_hostile.model_dump(mode="json"))
-        # {'pattern_type': 'stance_changed', 'template_id': 'bandit', 'stance': 'hostile', 'cause': 'parley'}
+        # {'pattern_type': 'stance_changed', 'template_id': 'bandit', 'stance': 'hostile', 'cause': 'attacked'}
         ```
     """
 
@@ -590,7 +593,7 @@ class StanceChangedPattern(_Model):
     stance: Literal["attacks", "hostile", "uncertain", "indifferent", "friendly"] | None = None
     """The new stance to match, as a [`ReactionResult`][osrlib.core.tables.ReactionResult] value, or `None`, the
     default, for any stance."""
-    cause: Literal["opened", "parley", "reroll", "turn_failed"] | None = None
+    cause: Literal["opened", "parley", "reroll", "turn_failed", "attacked"] | None = None
     """What set the stance, as [`StanceChangedEvent.cause`][osrlib.crawl.events.StanceChangedEvent.cause] gives it,
     or `None`, the default, for any cause, the opening stance included."""
 

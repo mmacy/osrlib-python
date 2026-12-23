@@ -113,7 +113,7 @@ The commands, grouped by what the party is doing:
   [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure],
   [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap],
   [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure], and
-  [`UseFeature`][osrlib.crawl.commands.UseFeature].
+  [`UseFeature`][osrlib.crawl.commands.UseFeature], which also works in an `encounter` with calm monsters.
 - Party, gear, and light (`town` and `exploring`):
   [`ReorderParty`][osrlib.crawl.commands.ReorderParty],
   [`PromoteRetainer`][osrlib.crawl.commands.PromoteRetainer],
@@ -139,8 +139,11 @@ The commands, grouped by what the party is doing:
   [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer],
   [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers], and
   [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer].
+- Meeting monsters again (`exploring`): [`Approach`][osrlib.crawl.commands.Approach], for a group the
+  party left calm.
 - Meeting monsters (`encounter`): [`Parley`][osrlib.crawl.commands.Parley],
   [`Evade`][osrlib.crawl.commands.Evade], [`Wait`][osrlib.crawl.commands.Wait],
+  [`PartWays`][osrlib.crawl.commands.PartWays],
   [`TurnUndead`][osrlib.crawl.commands.TurnUndead],
   [`ReadyItem`][osrlib.crawl.commands.ReadyItem], and
   [`EngageBattle`][osrlib.crawl.commands.EngageBattle].
@@ -296,6 +299,7 @@ __all__ = [
     "AddMember",
     "AdvanceTime",
     "AnyCommand",
+    "Approach",
     "AwardXP",
     "BattleDeclaration",
     "CastSpell",
@@ -346,6 +350,7 @@ __all__ = [
     "OfferRetainer",
     "OpenDoor",
     "Parley",
+    "PartWays",
     "PickLock",
     "PlaceParty",
     "PrepareSpells",
@@ -1671,7 +1676,8 @@ class TakeTreasure(Command):
 class UseFeature(Command):
     """Work a feature where the party stands: pull the lever, ring the bell, turn the wheel.
 
-    The party must be exploring a dungeon (see [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]). The feature
+    The party must be in a dungeon (see [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]), exploring it or in an
+    encounter with calm monsters, ones whose stance is `indifferent` or `friendly`. The feature
     is a `custom` [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec] with a
     [`use`][osrlib.crawl.dungeon.FeatureSpec.use] or several [`uses`][osrlib.crawl.dungeon.FeatureSpec.uses], and the
     party reaches it as [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] reaches a cache: from the feature's cell,
@@ -1695,11 +1701,15 @@ class UseFeature(Command):
     [`Interpreter`][osrlib.crawl.interpreter.Interpreter] fires after the command. The party can use a feature any
     number of times.
 
+    In an encounter, the calm monsters let the party act, and the encounter stays open. A use with `turns` spends
+    them with no wandering-monster check, because the session makes none during an encounter. A use with none takes
+    one encounter round.
+
     Modes:
-        `exploring`
+        `exploring`, `encounter`
 
     Rejections:
-        - `session.command.wrong_mode` - the session is not exploring a dungeon.
+        - `session.command.wrong_mode` - the session is neither exploring a dungeon nor in an encounter.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, or ambiguous, or names no feature that
           the party can reach where it stands. A feature elsewhere on the level, a construction trick the party
           hasn't found, and an id that no feature has all get this code, so the refusal never tells the players
@@ -1711,6 +1721,9 @@ class UseFeature(Command):
         - `exploration.feature.use_unknown` - `use_id` names no use that the feature has on offer. A use whose
           [`shown_when`][osrlib.crawl.dungeon.FeatureUseSpec.shown_when] doesn't hold gets this code, as an id that
           no use has does.
+        - `exploration.feature.not_calm` - an encounter is open, and its monsters aren't calm: their stance isn't
+          `indifferent` or `friendly`, the party has attacked them, or they're chasing the party. The `stance` param
+          is their stance.
         - `exploration.feature.nobody_able_to_act` - no living member can act, because each one is paralysed,
           petrified, asleep, or confused. The session checks the feature first, so a feature the party can't reach
           gets `exploration.feature.unknown` whatever state the party is in.
@@ -1729,7 +1742,8 @@ class UseFeature(Command):
         toll, then an [`ItemsRemovedEvent`][osrlib.crawl.events.ItemsRemovedEvent] for each member who pays part of the
         price, then the [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent], which includes the success texts of
         the gate and of the use when their author wrote them. Then the use's turns pass, with the turns' usual events,
-        and a wandering check that opens an encounter stops them there with the encounter's events.
+        and a wandering check that opens an encounter stops them there with the encounter's events. In an encounter,
+        the turns bring no wandering check, and a use with no turns brings the events of one encounter round.
 
     Examples:
         ```python
@@ -1787,7 +1801,7 @@ class UseFeature(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING, SessionMode.ENCOUNTER})
 
     command_type: Literal["use_feature"] = "use_feature"
     feature_id: str
@@ -3950,14 +3964,21 @@ class PromoteRetainer(Command):
 
 
 class Parley(Command):
-    """Talk to the monsters: roll their reaction again, with the speaker's CHA modifier.
+    """Talk to the monsters, to move their stance one step toward a new reaction roll.
 
     An encounter must be open. An encounter opens when a wandering-monster check turns up
     monsters, when the party enters an area with monsters keyed to it in the adventure, or when
     the referee spawns them. The monsters' reaction to the party is their stance:
-    `attacks`, `hostile`, `uncertain`, `indifferent`, or `friendly`. The party can parley
-    any number of times. A result of `attacks` opens battle at once, and a `hostile` result
-    can open battle when the round ends.
+    `attacks`, `hostile`, `uncertain`, `indifferent`, or `friendly`. The session rolls their
+    reaction with the speaker's CHA modifier, and the stance moves one step toward the row the
+    roll names. An `indifferent` group whose roll says `friendly` becomes friendly, and one whose
+    roll says `attacks` becomes only `uncertain`. The party can parley any number of times.
+
+    Talking is never what starts a fight. A parley doesn't take the stance below `uncertain`, and an
+    `uncertain` group that answered a parley doesn't roll again at the end of that round. A
+    `hostile` group becomes `uncertain` when the roll names a better row than its own, and
+    otherwise stays hostile: it still attacks when its patience runs out, which can be at the end
+    of the parley's own round.
 
     An adventure reacts to the answer with a
     [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern], such as a trigger that ends
@@ -3982,12 +4003,10 @@ class Parley(Command):
         [`ReactionRolledEvent`][osrlib.core.events.ReactionRolledEvent], a
         [`ParleyAnsweredEvent`][osrlib.crawl.events.ParleyAnsweredEvent] with the answer, and a
         [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent] with `cause="parley"` when the
-        stance changes. A result of `attacks` opens battle at once
-        ([`BattleStartedEvent`][osrlib.crawl.events.BattleStartedEvent] and what
-        follows). Otherwise the encounter round ends, and the monsters act on their
-        stance, as for [`Wait`][osrlib.crawl.commands.Wait]. An encounter whose stance is fixed rolls
-        nothing, and emits a [`ParleyUnansweredEvent`][osrlib.crawl.events.ParleyUnansweredEvent] and the
-        events of the round's end.
+        stance changes. Then the encounter round ends, and `hostile` monsters whose patience has run
+        out attack ([`BattleStartedEvent`][osrlib.crawl.events.BattleStartedEvent] and what
+        follows). An encounter whose stance is fixed rolls nothing: the `ParleyAnsweredEvent` has the
+        fixed stance and `changed` false, and the events of the round's end follow.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER})
@@ -3996,7 +4015,7 @@ class Parley(Command):
     character_id: str
     """The member who does the talking, by
     [`MemberView.id`][osrlib.crawl.views.MemberView.id]. The member's CHA modifier applies to
-    the new reaction roll, so send the member with the best CHA."""
+    the reaction roll, so send the member with the best CHA."""
 
 
 class Evade(Command):
@@ -4238,7 +4257,10 @@ class Wait(Command):
     An encounter must be open. The monsters' stance is their reaction to the party:
     `attacks`, `hostile`, `uncertain`, `indifferent`, or `friendly`. Waiting spends a round
     to see what the monsters do. Monsters whose stance is `uncertain` roll a new reaction,
-    and `hostile` monsters attack once their patience runs out. During a pursuit after an
+    and `hostile` monsters attack once their patience runs out. Wandering monsters whose stance is
+    `indifferent` or `friendly` go their way when the party waits, so the encounter ends as `departed`.
+    Calm monsters of any other kind stay, and [`PartWays`][osrlib.crawl.commands.PartWays] ends the
+    encounter with them. During a pursuit after an
     [`Evade`][osrlib.crawl.commands.Evade], waiting runs one round of the pursuit instead.
 
     Modes:
@@ -4250,7 +4272,10 @@ class Wait(Command):
           play never reaches.
 
     Events:
-        The encounter round's events. Monsters whose stance is `uncertain` roll a new
+        The encounter round's events, with an
+        [`EncounterRoundPassedEvent`][osrlib.crawl.events.EncounterRoundPassedEvent] that tells the
+        players the round passed and the monsters' stance. Calm wandering monsters leave
+        instead, and the encounter ends. Monsters whose stance is `uncertain` roll a new
         reaction ([`ReactionRolledEvent`][osrlib.core.events.ReactionRolledEvent], and a
         [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent] when it changes).
         Battle opens when the monsters attack, or when `hostile` monsters run out of
@@ -4282,6 +4307,149 @@ class Wait(Command):
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER})
 
     command_type: Literal["wait"] = "wait"
+
+
+class PartWays(Command):
+    """Leave calm monsters be, and end the encounter with them.
+
+    An encounter must be open, and the monsters' stance must be `indifferent` or `friendly`. Send it when the party has
+    nothing more to say or do: the party stays where it is and can go on through the room. Leaving takes one encounter
+    round. A wandering or spawned group goes its way. A keyed group stays in its area and remembers that it's calm, so
+    the party can walk past it from then on, and [`Approach`][osrlib.crawl.commands.Approach] meets it again.
+
+    To get away from monsters that aren't calm, use [`Evade`][osrlib.crawl.commands.Evade]. It's the players' own form
+    of the referee's [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with the outcome `departed`. To know when to
+    offer it, read [`EncounterView.stance`][osrlib.crawl.views.EncounterView.stance] and
+    [`EncounterView.pursuit_gap_feet`][osrlib.crawl.views.EncounterView.pursuit_gap_feet] in the player view.
+
+    Modes:
+        `encounter`
+
+    Rejections:
+        - `session.command.wrong_mode` - no encounter is open, or it has become a battle.
+        - `encounter.none_active` - a second check behind the mode gate, which normal play never reaches.
+        - `encounter.part_ways.mid_pursuit` - the monsters are chasing the party.
+        - `encounter.part_ways.not_calm` - the monsters' stance is `attacks`, `hostile`, or `uncertain`, or the
+          party has attacked them. The `stance` param is their stance.
+
+        A refused command takes no draw, spends no time, and changes nothing. A party with nobody able to act isn't
+        refused, because calm monsters let it be.
+
+    Events:
+        The round's usual events, then an [`EncounterEndedEvent`][osrlib.crawl.events.EncounterEndedEvent] with the
+        outcome `departed`. An encounter takes at least a turn, so the rest of the turn passes, with its usual events.
+
+    Examples:
+        ```python
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.core.tables import ReactionResult
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import EnterDungeon, PartWays
+        from osrlib.crawl.dungeon import AreaSpec, DungeonSpec, KeyedEncounter, KeyedMonster, LevelSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+
+        stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        hero = create_character(
+            name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=Ruleset(), stream=stream
+        ).character
+        pickers = KeyedEncounter(
+            monsters=(KeyedMonster(template_id="goblin", count_fixed=2),), stance=ReactionResult.INDIFFERENT
+        )
+        grove = AreaSpec(id="grove", cells=((0, 0),), encounter=pickers)
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), areas=(grove,))
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
+        session = GameSession.new(Party(members=[hero]), adventure, seed=7)
+        session.execute(EnterDungeon(dungeon_id="crypt"))
+        print(session.mode.value, session.encounter.stance)
+        # encounter indifferent
+        result = session.execute(PartWays())
+        print(session.mode.value, [event.outcome for event in result.events if event.code == "encounter.ended"])
+        # exploring ['departed']
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER})
+
+    command_type: Literal["part_ways"] = "part_ways"
+
+
+class Approach(Command):
+    """Go up to a calm group in the party's area, and open the encounter with it again.
+
+    The party must be exploring, in an area whose keyed monsters it left `indifferent` or `friendly`. Such a group
+    opens no encounter when the party walks in, so this is how the players choose to talk to it, trade with it, or
+    attack it. The player view lists the groups the party can approach in the area's
+    [`EnteredAreaView.groups`][osrlib.crawl.views.EnteredAreaView.groups], so offer the command when that isn't empty.
+
+    The encounter opens at the stance the group was left in. Neither side can be surprised, so the session rolls
+    neither surprise nor a reaction. The monsters have healed for the days since, and the distance is the author's or a
+    roll, as whenever a keyed encounter opens. From there the encounter goes on as any other:
+    [`Parley`][osrlib.crawl.commands.Parley], [`EngageBattle`][osrlib.crawl.commands.EngageBattle], or
+    [`PartWays`][osrlib.crawl.commands.PartWays] to leave the group be again.
+
+    Modes:
+        `exploring`
+
+    Rejections:
+        - `session.command.wrong_mode` - the party isn't exploring a dungeon.
+        - `encounter.approach.no_calm_group` - no calm keyed group stands in the party's area. The answer is the same
+          for an empty room, for monsters the party hasn't met, and for monsters that aren't calm.
+        - `encounter.approach.nobody_able_to_act` - no living member can act, because each one is paralysed,
+          petrified, asleep, or confused.
+
+        A refused command takes no draw, spends no time, and changes nothing.
+
+    Events:
+        The events of an encounter opening: a [`SurpriseRolledEvent`][osrlib.crawl.events.SurpriseRolledEvent] with no
+        roll for each side, the [`EncounterStartedEvent`][osrlib.crawl.events.EncounterStartedEvent], and a
+        [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent] with `cause="opened"`. The command takes no
+        time by itself.
+
+    Examples:
+        ```python
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.core.tables import ReactionResult
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import Approach, EnterDungeon, PartWays
+        from osrlib.crawl.dungeon import AreaSpec, DungeonSpec, KeyedEncounter, KeyedMonster, LevelSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+        from osrlib.crawl.views import build_player_view
+
+        stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        hero = create_character(
+            name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=Ruleset(), stream=stream
+        ).character
+        goblins = KeyedMonster(template_id="goblin", count_fixed=2)
+        pickers = KeyedEncounter(monsters=(goblins,), stance=ReactionResult.FRIENDLY)
+        grove = AreaSpec(id="grove", cells=((0, 0),), encounter=pickers)
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), areas=(grove,))
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
+        session = GameSession.new(Party(members=[hero]), adventure, seed=7)
+        session.execute(EnterDungeon(dungeon_id="crypt"))
+        session.execute(PartWays())
+
+        (area,) = build_player_view(session).explored[0].areas
+        print([(group.count, group.label_plural, group.stance) for group in area.groups])
+        # [(2, 'goblins', 'friendly')]
+        session.execute(Approach())
+        print(session.mode.value, session.encounter.stance)
+        # encounter friendly
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
+
+    command_type: Literal["approach"] = "approach"
 
 
 class TurnUndead(Command):
@@ -9822,6 +9990,8 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     ChooseClass,
     FailQuest,
     RollFlag,
+    PartWays,
+    Approach,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.

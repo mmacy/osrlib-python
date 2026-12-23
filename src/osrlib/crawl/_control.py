@@ -418,6 +418,8 @@ _PARTY_COMMANDS: tuple[str, ...] = (
     "PurchaseHealing",
     "EngageBattle",
     "Wait",
+    "PartWays",
+    "Approach",
     "SeekRetainers",
     "SettleRetainers",
 )

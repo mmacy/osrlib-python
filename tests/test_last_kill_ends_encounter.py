@@ -231,7 +231,8 @@ def test_a_poison_that_fells_the_party_in_the_closing_advance_ends_the_game():
     assert sorted(session.death_records) == list(MEMBERS)
 
 
-def test_a_kill_that_leaves_a_monster_alive_keeps_the_encounter_open():
+def test_a_kill_that_leaves_a_monster_alive_keeps_the_encounter_open_and_the_survivor_fights():
+    """The survivor turns hostile at the attack (issue #898), so its deadline opens a battle as the round ends."""
     session = _goblins(count=2)
     _scroll(session, "magic_missile")
     group = session.encounter.groups[0]
@@ -241,7 +242,8 @@ def test_a_kill_that_leaves_a_monster_alive_keeps_the_encounter_open():
 
     assert result.accepted, result.rejections
     assert _all_dead(session, [first]) and not _all_dead(session, [second])
-    assert session.mode is SessionMode.ENCOUNTER and session.encounter is not None
+    assert session.encounter is not None and session.encounter.stance == "hostile"
+    assert session.mode is SessionMode.BATTLE
     assert not any(isinstance(event, EncounterEndedEvent) for event in result.events)
     assert session.defeated_monsters == []
 

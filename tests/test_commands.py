@@ -170,6 +170,8 @@ def sample_command(command_class):
         "Evade": dict(drop="treasure"),
         "EngageBattle": dict(),
         "Wait": dict(),
+        "PartWays": dict(),
+        "Approach": dict(),
         "TurnUndead": dict(character_id="pc-1"),
         "ResolveBattleRound": dict(
             declarations=(BattleDeclaration(character_id="pc-1", action="attack", target_group_id="group-1"),)

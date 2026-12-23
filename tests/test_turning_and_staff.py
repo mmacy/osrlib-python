@@ -776,6 +776,7 @@ class TestATurningOutsideBattleSkipsTheDead:
         )
         zombie_id = session.encounter.groups[0].monster_ids[0]
         session.combatant(zombie_id).current_hp = 1
+        session.encounter.monsters_skip_rounds = 2  # still surprised, so the wand's victims don't attack yet
         wand = MagicItemInstance(instance_id="magic-item-9001", template_id="wand_of_cold", charges_remaining=5)
         session.member("character-0004").inventory.items.append(wand)
         used = session.execute(

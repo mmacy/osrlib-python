@@ -145,6 +145,7 @@ __all__ = [
     "DoorEvent",
     "EncounterEndedEvent",
     "EncounterGroupJoinedEvent",
+    "EncounterRoundPassedEvent",
     "EncounterStartedEvent",
     "EvasionEvent",
     "ExhaustionEvent",
@@ -1642,6 +1643,13 @@ class EncounterStartedEvent(Event):
     [`EncounterState.area_ref`][osrlib.crawl.encounter.EncounterState.area_ref] spells it, like `"crypt:1:guardroom"`,
     or `None` for a wandering or spawned encounter. The party stands in the area, so the players know it already. It's
     `None` on an event that osrlib 2.28.0 or earlier wrote."""
+    description: str = ""
+    """What the creatures are doing as the party meets them, from the keyed encounter's
+    [`KeyedEncounter.description`][osrlib.crawl.dungeon.KeyedEncounter.description] or the first of its
+    [`description_when`][osrlib.crawl.dungeon.KeyedEncounter.description_when] whose condition held. It's one text for
+    the whole encounter, to show before or after each group's entry in `group_intros`. The player view shows the same
+    text as [`EncounterView.description`][osrlib.crawl.views.EncounterView.description]. It's the empty string when
+    the author wrote none, for a wandering or spawned encounter, and on an event written before the field existed."""
 
     @field_validator("monster_name_plural")
     @classmethod
@@ -1756,11 +1764,12 @@ class StanceChangedEvent(Event):
 
     Emitted when an encounter opens, with the first stance. Also emitted when
     [`Parley`][osrlib.crawl.commands.Parley] changes the monsters' mood, when an
-    uncertain stance is rolled again on a later encounter round and changes, and when
-    undead that [`TurnUndead`][osrlib.crawl.commands.TurnUndead] failed to turn attack.
-    `cause` says which. A parley or a later roll that gives the stance the monsters already had emits no
-    `StanceChangedEvent`. A [`ParleyAnsweredEvent`][osrlib.crawl.events.ParleyAnsweredEvent] reports every parley
-    that rolls a reaction, whether the stance changed or not.
+    uncertain stance is rolled again on a later encounter round and changes, when
+    undead that [`TurnUndead`][osrlib.crawl.commands.TurnUndead] failed to turn attack, and when
+    the party attacks the monsters outside a battle.
+    `cause` says which. A parley or a later roll that leaves the stance as it was emits no
+    `StanceChangedEvent`. A [`ParleyAnsweredEvent`][osrlib.crawl.events.ParleyAnsweredEvent] reports every parley,
+    whether the stance changed or not.
 
     The 2d6 reaction roll behind a stance is a kernel event at referee visibility. An
     encounter whose stance the adventure's author fixed has no roll. What reaches the
@@ -1785,14 +1794,15 @@ class StanceChangedEvent(Event):
     [`ReactionResult`][osrlib.core.combat.ReactionResult] value: `"attacks"`, `"hostile"`,
     `"uncertain"`, `"indifferent"`, or `"friendly"`. An attacking stance opens battle in the same
     result."""
-    cause: Literal["opened", "parley", "reroll", "turn_failed"] | None = None
+    cause: Literal["opened", "parley", "reroll", "turn_failed", "attacked"] | None = None
     """What set the stance:
 
     - `"opened"`: the encounter opened with it, from the reaction roll or from the stance the adventure's author
       wrote.
-    - `"parley"`: a [`Parley`][osrlib.crawl.commands.Parley] rolled it.
+    - `"parley"`: a [`Parley`][osrlib.crawl.commands.Parley] moved it one step.
     - `"reroll"`: an uncertain stance was rolled again at the end of an encounter round.
     - `"turn_failed"`: undead that a [`TurnUndead`][osrlib.crawl.commands.TurnUndead] didn't turn attack.
+    - `"attacked"`: the party hurt the monsters outside a battle, as with a wand of fire balls, and they turn hostile.
 
     It's `None` on an event that osrlib 2.28.0 or earlier wrote."""
     monster_ids: tuple[str, ...] = ()
@@ -1810,12 +1820,12 @@ class StanceChangedEvent(Event):
 class ParleyAnsweredEvent(Event):
     """The party parleyed, and the monsters answered with the stance in `stance`.
 
-    Emitted by [`Parley`][osrlib.crawl.commands.Parley] for every parley that rolls a reaction, right after the
+    Emitted by [`Parley`][osrlib.crawl.commands.Parley] for every parley, right after the
     reaction roll's kernel event and before the
-    [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent] that follows when the stance changed. A parley
-    in an encounter whose stance is fixed rolls no reaction and emits a
-    [`ParleyUnansweredEvent`][osrlib.crawl.events.ParleyUnansweredEvent] instead. When the answer is `"attacks"`, the
-    battle's events follow. Otherwise the events of the round's end follow.
+    [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent] that follows when the stance changed. The events of
+    the round's end come after them. A parley moves the stance at most one step, so `stance` isn't always the row the
+    dice named. In an encounter whose stance is fixed, a parley rolls nothing, and the event has the fixed stance with
+    `changed` false. The event doesn't say the stance is fixed.
 
     It's the event to react to when the party talks to monsters, because it comes whether or not the stance changed.
     A group that met the party friendly and is parleyed friendly again emits no `StanceChangedEvent`, and emits this.
@@ -1836,10 +1846,11 @@ class ParleyAnsweredEvent(Event):
     character_id: str
     """The member who spoke, as [`Parley.character_id`][osrlib.crawl.commands.Parley.character_id] named them."""
     stance: str
-    """The stance after the roll, as a [`ReactionResult`][osrlib.core.tables.ReactionResult] value: `"attacks"`,
-    `"hostile"`, `"uncertain"`, `"indifferent"`, or `"friendly"`."""
+    """The stance after the parley, as a [`ReactionResult`][osrlib.core.tables.ReactionResult] value: `"attacks"`,
+    `"hostile"`, `"uncertain"`, `"indifferent"`, or `"friendly"`. A parley never gives `"attacks"` or `"hostile"` to
+    monsters that had a better stance. An event in a log from before parleys moved the stance by steps can."""
     changed: bool
-    """Whether the roll changed the stance. When it did, a `StanceChangedEvent` with `cause="parley"` follows."""
+    """Whether the parley changed the stance. When it did, a `StanceChangedEvent` with `cause="parley"` follows."""
     monster_ids: tuple[str, ...] = ()
     """The session ids of every creature in the encounter's groups when the monsters answered, as
     [`StanceChangedEvent.monster_ids`][osrlib.crawl.events.StanceChangedEvent.monster_ids] lists them."""
@@ -1849,14 +1860,51 @@ class ParleyAnsweredEvent(Event):
     or spawned encounter."""
 
 
-class ParleyUnansweredEvent(Event):
-    """The party tried to parley, and the monsters didn't respond.
+class EncounterRoundPassedEvent(Event):
+    """The party waited, and an encounter round passed with the monsters in the stance that `stance` gives.
 
-    Emitted by [`Parley`][osrlib.crawl.commands.Parley] in an encounter whose stance is fixed, from
-    [`KeyedEncounter.stance_fixed`][osrlib.crawl.dungeon.KeyedEncounter.stance_fixed] or
-    [`SpawnMonsters.stance_fixed`][osrlib.crawl.commands.SpawnMonsters.stance_fixed]. The session rolls
-    no reaction and the stance stays as it was. The attempt takes its encounter round, so the events of
-    the round's end follow it. The players see it, because the party saw its words go unanswered.
+    Emitted by [`Wait`][osrlib.crawl.commands.Wait] in an encounter that goes on, so a wait always tells the players
+    something. It comes after the round's time has passed and before the monsters act on their stance, so when they do,
+    the [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent] or the
+    [`BattleStartedEvent`][osrlib.crawl.events.BattleStartedEvent] follows it. A wait that calm wandering monsters use
+    to go their way ends the encounter instead, with an
+    [`EncounterEndedEvent`][osrlib.crawl.events.EncounterEndedEvent], and a wait during a pursuit emits a
+    [`PursuitEvent`][osrlib.crawl.events.PursuitEvent]. The other commands that take an encounter round, such as
+    [`Parley`][osrlib.crawl.commands.Parley], have events of their own and don't emit it.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"encounter.round.passed"})
+    """The only message code this event uses."""
+
+    event_type: Literal["encounter_round_passed"] = "encounter_round_passed"
+    """The event type, `encounter_round_passed`, which identifies this class in serialized form."""
+    code: str = "encounter.round.passed"
+    """The message code, always `encounter.round.passed`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party watched the round go by."""
+    round: int
+    """The encounter round that passed, counting from 1, as
+    [`EncounterState.round`][osrlib.crawl.encounter.EncounterState.round] counts them."""
+    stance: str
+    """How the monsters were acting while the round passed, as a
+    [`ReactionResult`][osrlib.core.tables.ReactionResult] value: `"attacks"`, `"hostile"`, `"uncertain"`,
+    `"indifferent"`, or `"friendly"`."""
+    monster_ids: tuple[str, ...] = ()
+    """The session ids of every creature in the encounter's groups, as
+    [`StanceChangedEvent.monster_ids`][osrlib.crawl.events.StanceChangedEvent.monster_ids] lists them."""
+    area_ref: str | None = None
+    """The keyed area of the encounter, as
+    [`EncounterState.area_ref`][osrlib.crawl.encounter.EncounterState.area_ref] spells it, or `None` for a wandering
+    or spawned encounter."""
+
+
+class ParleyUnansweredEvent(Event):
+    """The party tried to parley, and the monsters didn't respond. The session no longer emits this event.
+
+    A [`Parley`][osrlib.crawl.commands.Parley] in an encounter whose stance is fixed emitted it in earlier versions of
+    osrlib. Such a parley now emits a [`ParleyAnsweredEvent`][osrlib.crawl.events.ParleyAnsweredEvent] with the fixed
+    stance, as every parley does. The class stays so that a saved event log that contains one still loads. Read it only
+    if you show old logs.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"encounter.parley.unanswered"})
@@ -5688,6 +5736,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     RetainersSettledEvent,
     ClassChosenEvent,
     DeclarationDroppedEvent,
+    EncounterRoundPassedEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

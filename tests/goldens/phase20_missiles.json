@@ -1854,6 +1854,7 @@
           "area_ref": null,
           "code": "encounter.started",
           "count": 6,
+          "description": "",
           "distance_feet": 140,
           "event_type": "encounter_started",
           "group_counts": [

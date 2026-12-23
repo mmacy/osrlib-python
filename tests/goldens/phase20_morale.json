@@ -590,6 +590,7 @@
           "area_ref": null,
           "code": "encounter.started",
           "count": 8,
+          "description": "",
           "distance_feet": 30,
           "event_type": "encounter_started",
           "group_counts": [
@@ -3334,6 +3335,7 @@
           "area_ref": null,
           "code": "encounter.started",
           "count": 4,
+          "description": "",
           "distance_feet": 5,
           "event_type": "encounter_started",
           "group_counts": [
@@ -5750,6 +5752,7 @@
           "area_ref": null,
           "code": "encounter.started",
           "count": 3,
+          "description": "",
           "distance_feet": 40,
           "event_type": "encounter_started",
           "group_counts": [
@@ -8036,6 +8039,7 @@
           "area_ref": null,
           "code": "encounter.started",
           "count": 2,
+          "description": "",
           "distance_feet": 5,
           "event_type": "encounter_started",
           "group_counts": [

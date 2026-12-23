@@ -4091,6 +4091,7 @@ def start_battle(session, *, party_free_round: bool = False, monsters_free_round
 
     state = BattleState(started_round=session.clock.rounds, monsters_hold_rounds=1 if party_free_round else 0)
     session.battle = state
+    session.encounter.fought = True
     # The members who begin the battle are counted before anyone falls in it, for the retainers' loyalty checks.
     _peril._open_battle(session)
     tactical = _tactical_battle._fights_on_grid(session)

@@ -30,6 +30,7 @@ The engine evaluates the gate's condition against live session state each time t
 - [`EffectActiveCondition`][osrlib.crawl.gates.EffectActiveCondition]: checks whether any party member currently has an active effect of the specified kind (useful when an item or spell must be active rather than in a pack).
 - [`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition]: checks whether `session.flags[key]` holds an `int` of at least `value`. A missing key, a string, and a `bool` never satisfy it. Use it to test a count that [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] keeps, as [Counting with a flag](#counting-with-a-flag) shows.
 - [`TimeOfDayCondition`][osrlib.crawl.gates.TimeOfDayCondition]: checks whether it's day or night, with `period` set to `"day"` or `"night"`. Day runs from the adventure's [`dawn_hour`][osrlib.crawl.adventure.Adventure.dawn_hour] up to its [`dusk_hour`][osrlib.crawl.adventure.Adventure.dusk_hour], 6 and 18 by default, and the clock reads the hour from the adventure's [`start_hour`][osrlib.crawl.adventure.Adventure.start_hour], 8 by default. Use it for a gate that shuts at dusk, a trigger that fires only after dark, or a keyed encounter whose monsters are home only by night.
+- [`KeyedGroupCondition`][osrlib.crawl.gates.KeyedGroupCondition]: checks the monsters keyed to an area (`dungeon_id`, `level_number`, and `area_id`), with `state` set to `"calm"`, `"present"`, or `"gone"`. A group is calm while it's indifferent or friendly, present while any of it still stands, met or not, and gone once the area is resolved. A calm group is present too. Use it for a guard who opens the gate only to friends, or a room that reads differently once its monsters are gone. `validate_adventure` reports a condition that names an area with no keyed encounter.
 - [`PartyCoinCondition`][osrlib.crawl.gates.PartyCoinCondition]: checks whether the coins the party can spend are worth at least `value_cp` copper pieces. It takes nothing.
 - [`MemberCondition`][osrlib.crawl.gates.MemberCondition]: checks whether one living member matches every field you set of `class_id`, `min_level`, `alignment`, and `character_ref`, the id of a character in the adventure's [`characters`][osrlib.crawl.adventure.Adventure.characters].
 - [`AnyOfCondition`][osrlib.crawl.gates.AnyOfCondition]: holds when at least one of the conditions in its `conditions` does. It can't contain another `AnyOfCondition`, or a `HasItemCondition` with `consumes=True`.
@@ -100,8 +101,8 @@ Set `TriggerSpec.when` to one of the event patterns:
 - [`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern]: matches dawn or dusk (`moment="dawn"` or `moment="dusk"`), wherever the party is. See [Dawn and dusk](#dawn-and-dusk).
 - [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern]: matches the clock reaching `turns` turns after the start of play, or after the most recent write of `since_flag`, wherever the party is. With `repeats=True`, it matches every `turns` turns. See [After a number of turns](#after-a-number-of-turns).
 - [`EncounterStartedPattern`][osrlib.crawl.triggers.EncounterStartedPattern]: matches an encounter opening, however it opened: a keyed area, a wandering check, or a `SpawnMonsters` or `SpawnNpcParty`. Use a trigger that fires once for the line the players read on first meeting a creature.
-- [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern]: matches the monsters answering a [`Parley`][osrlib.crawl.commands.Parley], with an optional `stance` for the answer. It's the pattern for "the party talked and the creatures are friendly". See [Talking past a group](#talking-past-a-group).
-- [`StanceChangedPattern`][osrlib.crawl.triggers.StanceChangedPattern]: matches the monsters' stance changing, with an optional `stance` and `cause` (`"opened"`, `"parley"`, `"reroll"`, or `"turn_failed"`). Without a `cause`, it also matches the stance an encounter opens with.
+- [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern]: matches the monsters answering a [`Parley`][osrlib.crawl.commands.Parley], with an optional `stance` for the answer. A group whose stance is fixed answers too, with the stance it keeps. It's the pattern for "the party talked and the creatures are friendly". See [Talking past a group](#talking-past-a-group).
+- [`StanceChangedPattern`][osrlib.crawl.triggers.StanceChangedPattern]: matches the monsters' stance changing, with an optional `stance` and `cause` (`"opened"`, `"parley"`, `"reroll"`, `"turn_failed"`, or `"attacked"`). Without a `cause`, it also matches the stance an encounter opens with.
 - [`EncounterEndedPattern`][osrlib.crawl.triggers.EncounterEndedPattern]: matches an encounter ending, with an optional `outcome`, such as a journal line when the party backs away from a group with `outcome="evaded"`.
 - [`MemberJoinedPattern`][osrlib.crawl.triggers.MemberJoinedPattern]: matches a member joining the party, with an optional `character_ref` for a character in the adventure's `characters` and an optional `kind` (`"player_character"`, `"retainer"`, or `"companion"`). See [People who join the party](#people-who-join-the-party).
 - [`MemberLeftPattern`][osrlib.crawl.triggers.MemberLeftPattern]: matches a member leaving the party, with an optional `character_ref` and an optional `reason`: `"left"` for a companion's [`LeaveParty`][osrlib.crawl.commands.LeaveParty], `"removed"` for a referee's [`RemoveMember`][osrlib.crawl.commands.RemoveMember], `"deserted"` for a retainer who fled after a failed loyalty check, `"quit"` for a retainer who failed the check after an adventure, and `"dismissed"` for a retainer let go with [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer].
@@ -111,7 +112,7 @@ Each encounter pattern takes an optional `template_id`, which matches when the e
 
 A referee's [`PlaceParty`][osrlib.crawl.commands.PlaceParty] matches the entry patterns only when it crosses into what they name, as a walk does. A placement to another cell of the level the party is on matches no level or dungeon pattern, a placement to another level of the same dungeon matches the level pattern and not the dungeon pattern, and a placement in town while the party is in town matches nothing. A placement into an area the party wasn't in matches `AreaEnteredPattern`, but it opens no keyed encounter.
 
-Add optional `conditions` using the same condition classes as [gates](#gating-a-door-or-a-stair) (`HasItemCondition`, `FlagEqualsCondition`, `EffectActiveCondition`, `FlagAtLeastCondition`, `TimeOfDayCondition`, `PartyCoinCondition`, `MemberCondition`, and `AnyOfCondition`, each with an optional `negate`) to require live state checks at the moment `when` matches. All of them have to hold. For a state where either of two things is enough, use one `AnyOfCondition`. Trigger conditions cannot set `consumes=True`. A trigger has one pattern, so to fire on either of two events, write one trigger for each.
+Add optional `conditions` using the same condition classes as [gates](#gating-a-door-or-a-stair) (`HasItemCondition`, `FlagEqualsCondition`, `EffectActiveCondition`, `FlagAtLeastCondition`, `TimeOfDayCondition`, `KeyedGroupCondition`, `PartyCoinCondition`, `MemberCondition`, and `AnyOfCondition`, each with an optional `negate`) to require live state checks at the moment `when` matches. All of them have to hold. For a state where either of two things is enough, use one `AnyOfCondition`. Trigger conditions cannot set `consumes=True`. A trigger has one pattern, so to fire on either of two events, write one trigger for each.
 
 ### Firing on a chance
 
@@ -285,7 +286,7 @@ from osrlib.crawl.session import GameSession
 from osrlib.crawl.triggers import ParleyAnsweredPattern, TriggerSpec
 
 # The gnomes keep the burrow's middle cell. They expect the party, the party expects them, and they
-# meet it indifferent, so the first parley rolls the first reaction.
+# meet it indifferent, one step from friendly, so one good answer wins them over.
 den = AreaSpec(
     id="den",
     name="Gnome den",
@@ -357,9 +358,132 @@ for direction in (Direction.EAST, Direction.WEST, Direction.WEST):
     assert session.mode is SessionMode.EXPLORING
 ```
 
-The interpreter reads a command's events after the command is done, so the trigger acts after the parley's encounter round has ended, and after any battle that the answer or the round opened. An `"attacks"` answer opens a battle at once. A `"hostile"` answer opens one at the end of the same round, because that round reaches the hostile monsters' deadline. An `"uncertain"` answer is rolled again at the end of the round, and a roll of `"attacks"` opens a battle. Neither happens while the monsters are still surprised. When a battle has opened, the trigger's `EndEncounter` ends that battle with the trigger's outcome. To end a talk peacefully, as this trigger does, match `"friendly"` or `"indifferent"`, the answers that open no battle. A trigger that ends the encounter on a `"hostile"` or `"uncertain"` answer calls off a fight that may have begun.
+A parley moves the stance one step toward the result it rolls: from uncertain to indifferent, and from indifferent to friendly. An uncertain group therefore needs at least two good answers before it's friendly, so match `"indifferent"` when a civil answer is enough. Talk alone never takes a stance below uncertain.
 
-When the parley's round already closed the encounter, or the session refuses the `EndEncounter` for another reason, the interpreter drops it with a note, as [When a consequence fails](#when-a-consequence-fails) describes, and runs the trigger's other consequences. Match `ParleyAnsweredPattern` rather than `StanceChangedPattern(stance="friendly")`, because a parley that rolls the stance the group already had emits no `StanceChangedEvent`, so a group that met the party friendly and stays friendly would never fire the trigger.
+The interpreter reads a command's events after the command is done, so the trigger acts after the parley's encounter round has ended, and after any battle that the round opened. A parley's round opens a battle only with a group that was already hostile, that the party didn't talk round, and whose attack is due. The trigger's `EndEncounter` then ends that battle with the trigger's outcome, so a trigger that ends the encounter on a `"hostile"` answer calls off a fight that may have begun.
+
+When the parley's round already closed the encounter, or the session refuses the `EndEncounter` for another reason, the interpreter drops it with a note, as [When a consequence fails](#when-a-consequence-fails) describes, and runs the trigger's other consequences. Match `ParleyAnsweredPattern` rather than `StanceChangedPattern(stance="friendly")`, because a parley that leaves the stance as it was emits no `StanceChangedEvent`, so a group that met the party friendly and stays friendly would never fire the trigger.
+
+### Acting in front of a calm group
+
+A group is calm while its stance is `"indifferent"` or `"friendly"`, and it lets the party act in front of it. In an encounter with a calm group, the players can work a feature in the area with [`UseFeature`][osrlib.crawl.commands.UseFeature], and leave with [`PartWays`][osrlib.crawl.commands.PartWays]. The group stays calm in its area after the party leaves, so it opens no encounter when the party walks back in, and the players go up to it again with [`Approach`][osrlib.crawl.commands.Approach].
+
+Tell the players what the group is doing with [`KeyedEncounter.description`][osrlib.crawl.dungeon.KeyedEncounter.description], and put the act on a feature. Here two goblins are digging out a cart. The party walks away, comes back, helps, and hears what the goblins know:
+
+```python
+from osrlib.core.alignment import Alignment
+from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.core.tables import ReactionResult
+from osrlib.crawl.adventure import Adventure, TownSpec
+from osrlib.crawl.commands import (
+    Approach,
+    EndEncounter,
+    EnterDungeon,
+    MoveParty,
+    PartWays,
+    SessionMode,
+    SetFlag,
+    UseFeature,
+)
+from osrlib.crawl.dungeon import (
+    AreaSpec,
+    DescriptionVariant,
+    Direction,
+    DungeonSpec,
+    Edge,
+    EdgeKind,
+    FeatureSpec,
+    FeatureUseSpec,
+    KeyedEncounter,
+    KeyedMonster,
+    LevelSpec,
+    WanderingSpec,
+)
+from osrlib.crawl.gates import KeyedGroupCondition
+from osrlib.crawl.interpreter import Interpreter
+from osrlib.crawl.narrative import NarrativeBlock
+from osrlib.crawl.party import Party
+from osrlib.crawl.session import GameSession
+from osrlib.crawl.triggers import FeatureUsedPattern, TriggerSpec
+
+carters_gone = KeyedGroupCondition(dungeon_id="mine", level_number=1, area_id="tunnel", state="gone")
+tunnel = AreaSpec(
+    id="tunnel",
+    name="Muddy tunnel",
+    cells=((1, 0),),
+    description="Deep ruts fill with water where a cart has stuck.",
+    description_when=(DescriptionVariant(condition=carters_gone, text="Deep ruts lead away into the dark."),),
+    encounter=KeyedEncounter(
+        monsters=(KeyedMonster(template_id="goblin", count_fixed=2),),
+        aware=True,
+        party_aware=True,
+        stance=ReactionResult.INDIFFERENT,
+        description="Two mud-caked goblins heave at a cart and glare at you between pulls.",
+        hoard=False,
+    ),
+    features=(
+        FeatureSpec(
+            id="cart",
+            kind="custom",
+            description="A cart sunk to its axles.",
+            cell=(1, 0),
+            use=FeatureUseSpec(label="Push the cart"),
+        ),
+    ),
+)
+level = LevelSpec(
+    number=1,
+    width=2,
+    height=1,
+    entrance=(0, 0),
+    edges={"1,0:west": Edge(kind=EdgeKind.OPEN)},
+    areas=(tunnel,),
+    wandering=WanderingSpec(chance_in_six=0),
+)
+cart_freed = TriggerSpec(
+    id="cart-freed",
+    when=FeatureUsedPattern(dungeon_id="mine", level_number=1, feature_id="cart"),
+    consequences=(SetFlag(key="mine.cart_freed", value=True), EndEncounter(outcome="parley", resolve_area=True)),
+    narrative=NarrativeBlock(journal="The goblins say the east stair is trapped, and trundle off."),
+)
+adventure = Adventure(
+    name="The Mud Mine",
+    town=TownSpec(name="Startingdale", travel_turns={"mine": 1}),
+    dungeons=(DungeonSpec(id="mine", name="The Mine", levels=(level,)),),
+    triggers=(cart_freed,),
+)
+
+rules = Ruleset()
+creation = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+hero = create_character(name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=rules, stream=creation)
+session = GameSession.new(Party(members=[hero.character]), adventure, seed=7)
+session.register_listener(Interpreter(session))
+session.execute(EnterDungeon(dungeon_id="mine"))
+session.execute(MoveParty(direction=Direction.EAST))
+print(session.view("player").encounter.description)
+# Two mud-caked goblins heave at a cart and glare at you between pulls.
+
+# The party leaves them to it, and the goblins stay calm when it comes back.
+assert session.execute(PartWays()).accepted
+session.execute(MoveParty(direction=Direction.WEST))
+session.execute(MoveParty(direction=Direction.EAST))
+assert session.mode is SessionMode.EXPLORING
+(area,) = session.view("player").explored[0].areas
+print([(group.count, group.label_plural, group.stance) for group in area.groups])
+# [(2, 'goblins', 'indifferent')]
+
+# The party goes up to them and pushes the cart, and the trigger sends them on their way.
+assert session.execute(Approach()).accepted
+handle = next(feature.id for feature in session.view("player").explored[0].features if feature.use_label)
+assert session.execute(UseFeature(feature_id=handle)).accepted
+assert session.mode is SessionMode.EXPLORING
+print(session.view("player").explored[0].areas[0].description)
+# Deep ruts lead away into the dark.
+```
+
+A group that isn't calm refuses `UseFeature` with `exploration.feature.not_calm` and `PartWays` with `encounter.part_ways.not_calm`. A calm group still guards the area's treasure caches, because the treasure is theirs. When the creatures mean the party to have it, send a [`ResolveArea`][osrlib.crawl.commands.ResolveArea], or an `EndEncounter` with `resolve_area=True`, from the trigger.
 
 ### People who join the party
 
@@ -576,7 +700,7 @@ A pattern that names a character matches only the member that character joined a
 
 ### Pulling a lever
 
-A lever, a bell, a wheel, or anything else the players choose to work is a `custom` [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec] with a [`FeatureUseSpec`][osrlib.crawl.dungeon.FeatureUseSpec] in its `use`. osrlib calls the act a use. The use's `label` is the text a client puts on the button, `requires` is an optional gate, and `turns` is the time the act takes. The players work the feature with [`UseFeature`][osrlib.crawl.commands.UseFeature] while the session is exploring, and the session emits a [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent]. The use does nothing else by itself: what the lever does is a trigger on a [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern]. Here a lever needs a crowbar to shift, takes a turn to heave down, and raises the portcullis:
+A lever, a bell, a wheel, or anything else the players choose to work is a `custom` [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec] with a [`FeatureUseSpec`][osrlib.crawl.dungeon.FeatureUseSpec] in its `use`. osrlib calls the act a use. The use's `label` is the text a client puts on the button, `requires` is an optional gate, and `turns` is the time the act takes. The players work the feature with [`UseFeature`][osrlib.crawl.commands.UseFeature] while the session is exploring, or in an encounter with a calm group, as [Acting in front of a calm group](#acting-in-front-of-a-calm-group) shows, and the session emits a [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent]. The use does nothing else by itself: what the lever does is a trigger on a [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern]. Here a lever needs a crowbar to shift, takes a turn to heave down, and raises the portcullis:
 
 ```python
 from osrlib.core.alignment import Alignment
@@ -686,13 +810,13 @@ print(session.clock.rounds - rounds)
 assert session.execute(MoveParty(direction=Direction.EAST)).accepted
 ```
 
-The party reaches a feature listed on an area without a `cell` from every cell of the area, a feature listed on an area with a `cell` only from that cell, and a feature listed on the level itself, which always has a cell, only from its cell. The session refuses a feature that isn't where the party stands, or doesn't exist, with `exploration.feature.unknown`, so the refusal never shows whether the feature is somewhere else. The session checks in this order: it refuses a feature out of reach with `exploration.feature.unknown`, a treasure cache, a construction trick, or a custom feature with no use on offer with `exploration.feature.not_usable`, a missing or unknown `use_id` with `exploration.feature.use_required` or `exploration.feature.use_unknown`, a party in which no living member can act, because each is paralysed, petrified, asleep, or confused, with `exploration.feature.nobody_able_to_act`, a use whose gate fails with `exploration.feature.gate_refused`, and last a use whose price the party can't pay with `exploration.feature.cannot_pay`. The feature comes first, so a feature out of reach answers `unknown` whatever state the party is in. A dead or petrified member doesn't stop the others, and the party needs no light, because a lever can be found by feel. A refused use draws no dice, passes no time, and changes nothing.
+The party reaches a feature listed on an area without a `cell` from every cell of the area, a feature listed on an area with a `cell` only from that cell, and a feature listed on the level itself, which always has a cell, only from its cell. The session refuses a feature that isn't where the party stands, or doesn't exist, with `exploration.feature.unknown`, so the refusal never shows whether the feature is somewhere else. The session checks in this order: it refuses a feature out of reach with `exploration.feature.unknown`, a treasure cache, a construction trick, or a custom feature with no use on offer with `exploration.feature.not_usable`, a missing or unknown `use_id` with `exploration.feature.use_required` or `exploration.feature.use_unknown`, any act while an encounter is open whose monsters aren't calm with `exploration.feature.not_calm`, a party in which no living member can act, because each is paralysed, petrified, asleep, or confused, with `exploration.feature.nobody_able_to_act`, a use whose gate fails with `exploration.feature.gate_refused`, and last a use whose price the party can't pay with `exploration.feature.cannot_pay`. The feature comes first, so a feature out of reach answers `unknown` whatever state the party is in. A dead or petrified member doesn't stop the others, and the party needs no light, because a lever can be found by feel. A refused use draws no dice, passes no time, and changes nothing.
 
 On an accepted use, the session takes the gate's toll first, from the first member in marching order who carries the item, a dead member included, as at a door, and then the use's price. Then it emits the `FeatureUsedEvent`, with the gate's `success` text and then the use's own in its `narrative`, and passes the use's `turns` as [`Search`][osrlib.crawl.commands.Search] passes its turn: the wandering checks run and the party's light burns down as the time passes, and a wandering encounter that opens stops the time that's left. The interpreter reads the command's events after all of that, so the trigger acts last, even when the time opened an encounter. A trigger's consequences can do anything a consequence does, including moving the party with `PlaceParty` or opening an encounter with `SpawnMonsters`.
 
 The party can use a feature any number of times, and each use emits its event. A trigger fires once unless it's `repeatable`. For a lever that works once, give the use a gate on a flag the trigger sets, such as a negated `FlagEqualsCondition` whose refusal reads "The lever is already down." To take the act off the players' list instead, put the same condition in the use's `shown_when`.
 
-The player view lists the feature by the same rules as any other feature, so the party sees it once it has entered the area, or seen the cell of a level feature. A [`MapFeatureView`][osrlib.crawl.views.MapFeatureView] of a feature lists each act on offer in its `uses`, with the label and the price, and while the session is exploring, each act's `rejections` hold what `UseFeature` would answer now. The view never shows the gate itself, only the refusal a client gets when it asks.
+The player view lists the feature by the same rules as any other feature, so the party sees it once it has entered the area, or seen the cell of a level feature. A [`MapFeatureView`][osrlib.crawl.views.MapFeatureView] of a feature lists each act on offer in its `uses`, with the label and the price, and while the session is exploring or in an encounter, each act's `rejections` hold what `UseFeature` would answer now. The view never shows the gate itself, only the refusal a client gets when it asks.
 
 ### Offering several acts
 

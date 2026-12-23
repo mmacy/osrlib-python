@@ -864,6 +864,7 @@ _allow(
     "ProvisionsEvent.kind",
     "StanceChangedEvent.stance",
     "ParleyAnsweredEvent.stance",
+    "EncounterRoundPassedEvent.stance",
     "EncounterEndedEvent.outcome",
     "MemberMovedEvent.move",
     "CombatantMovedEvent.move",
@@ -1169,6 +1170,7 @@ _allow(
     "EncounterStartedEvent.monster_ids",
     "StanceChangedEvent.monster_ids",
     "ParleyAnsweredEvent.monster_ids",
+    "EncounterRoundPassedEvent.monster_ids",
     "EncounterEndedEvent.monster_ids",
 )
 _allow(
@@ -1177,7 +1179,13 @@ _allow(
     "EncounterStartedEvent.area_ref",
     "StanceChangedEvent.area_ref",
     "ParleyAnsweredEvent.area_ref",
+    "EncounterRoundPassedEvent.area_ref",
     "EncounterEndedEvent.area_ref",
+)
+_allow(
+    "the author's text for the players about what the creatures are doing, which the player view gives the encounter"
+    " (issue #918)",
+    "EncounterStartedEvent.description",
 )
 _allow(
     "the description of the template the players are shown for a group, never a disguised creature's own, the text"

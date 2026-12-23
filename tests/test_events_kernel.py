@@ -223,6 +223,7 @@ def sample_event(event_class, code):
         "HiddenStateSetEvent": dict(ref="delve:1:flagstone", kind="treasure_cache", found=True),
         "AreaResolvedEvent": dict(area_ref="delve:1:room_a", forgotten_monster_ids=("monster-0001",)),
         "ParleyUnansweredEvent": dict(character_id="character-0001"),
+        "EncounterRoundPassedEvent": dict(round=1, stance="hostile"),
         "ParleyAnsweredEvent": dict(
             character_id="character-0001",
             stance="friendly",

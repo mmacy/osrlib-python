@@ -168,9 +168,10 @@ from osrlib.core.spells import (
     caster_profile,
     minimum_caster_level,
 )
+from osrlib.core.tables import ReactionResult
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _pay
-from osrlib.crawl._arrival import _cannot_move_rejection
+from osrlib.crawl._arrival import _calm_group_here, _cannot_move_rejection
 from osrlib.crawl._class_choice import _class_choice_rejections
 from osrlib.crawl._descriptions import _current_description
 from osrlib.crawl._doors import _door_reading, _held, _known_doors_here, _listen_rejections, _pick_lock_rejections
@@ -179,6 +180,7 @@ from osrlib.crawl._feature_handles import (
     _authored_feature_id,
     _cache_available,
     _current_cache_handles,
+    _current_feature_candidates,
     _feature_shown,
     _generated_feature_id,
     _parse_cell_location,
@@ -255,6 +257,7 @@ from osrlib.crawl.encounter import (
     _evade_rejections,
     _group_intro,
     _group_kind,
+    _group_labels,
     _turn_undead_rejections,
 )
 from osrlib.crawl.exploration import (
@@ -293,6 +296,7 @@ __all__ = [
     "EdgeView",
     "EncumbranceBandView",
     "EncumbranceView",
+    "AreaGroupView",
     "EnteredAreaView",
     "EncounterGroupView",
     "EncounterMemberView",
@@ -1333,6 +1337,36 @@ class DungeonNameView(_Model):
     earlier built validates with this field empty."""
 
 
+class AreaGroupView(_Model):
+    """A calm monster group standing in the party's area, as the players see it with no encounter open.
+
+    You get these from [`EnteredAreaView.groups`][osrlib.crawl.views.EnteredAreaView.groups]. The party has met the
+    group before and left it `indifferent` or `friendly`, so it doesn't stop the party. Show it in the room, and
+    offer an [`Approach`][osrlib.crawl.commands.Approach], which opens the encounter with every group of the area.
+    The fields that an [`EncounterGroupView`][osrlib.crawl.views.EncounterGroupView] has too mean the same here. There
+    is no group id, because the session gives the group a new one when an encounter opens.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    label: str
+    """What to call one member of the group, like `"goblin"`."""
+    label_plural: str
+    """What to call two or more, like `"goblins"`."""
+    family_id: str | None = None
+    """What kind of creature the group shows, as
+    [`EncounterGroupView.family_id`][osrlib.crawl.views.EncounterGroupView.family_id] gives it."""
+    categories: tuple[str, ...] = ()
+    """The categories every member of the group shows, like `("person",)`."""
+    intro: str = ""
+    """The group's description, as [`EncounterGroupView.intro`][osrlib.crawl.views.EncounterGroupView.intro] gives
+    it."""
+    count: int
+    """How many of the group are there."""
+    stance: Literal["indifferent", "friendly"]
+    """How the group regards the party, as it was left. An `Approach` opens the encounter at this stance."""
+
+
 class EnteredAreaView(_Model):
     """An authored area after the party has entered at least one of its cells."""
 
@@ -1380,6 +1414,18 @@ class EnteredAreaView(_Model):
 
     It's the state the party last learned, so a `SetTrapState` with `witnessed=False` doesn't change it until the
     party meets the trap again. The same holds for `EdgeView.trap_state`."""
+    groups: tuple[AreaGroupView, ...] = ()
+    """The calm monster groups the party can [`Approach`][osrlib.crawl.commands.Approach] here, in the order of the
+    area's keyed encounter. It's filled only for the area the party stands in, when its monsters were left `indifferent`
+    or `friendly` and are there now, and it's empty in every other area. While an encounter with the area's own monsters
+    is open, [`EncounterView.groups`][osrlib.crawl.views.EncounterView.groups] lists them instead. An empty tuple
+    doesn't tell the players that a room is empty: monsters the party hasn't met yet aren't listed. A `PlayerView` built
+    before the field existed validates with it empty."""
+    groups_description: str = ""
+    """What those groups are doing, from the encounter's
+    [`KeyedEncounter.description`][osrlib.crawl.dungeon.KeyedEncounter.description], or from the first of its
+    [`description_when`][osrlib.crawl.dungeon.KeyedEncounter.description_when] whose condition holds when the view is
+    built. It's empty when `groups` is empty and when the author wrote none."""
 
 
 class PriceItemView(_Model):
@@ -1438,8 +1484,8 @@ class FeatureUseView(_Model):
     """What the act costs, or `None` for an act that's free."""
     rejections: tuple[Rejection, ...] = ()
     """Why the session would refuse a `UseFeature` of this act now, from the check the command makes, with the `code`
-    and `params` the command's rejection would have. While the session is exploring, an empty tuple means that the
-    session accepts it. In every other mode the tuple is empty, and the session refuses the command with
+    and `params` the command's rejection would have. While the session is exploring or in an encounter, an empty tuple
+    means that the session accepts it. In every other mode the tuple is empty, and the session refuses the command with
     `session.command.wrong_mode`. The party acts together, so the answer is the same for every member.
 
     Read it to grey out the button, or to show the reason. The codes you'll meet are these:
@@ -1447,6 +1493,8 @@ class FeatureUseView(_Model):
     - `exploration.feature.unknown`, for a feature the party can't reach where it stands: one on another cell, or
       in an area the party has left. Show the button only where the tuple doesn't hold this code, or show it greyed
       out as out of reach.
+    - `exploration.feature.not_calm`, for every act the party can reach while an encounter is open whose monsters
+      aren't `indifferent` or `friendly`, or are chasing the party.
     - `exploration.feature.nobody_able_to_act`, for every act the party can reach when no living member can act,
       because each one is paralysed, petrified, asleep, or confused.
     - `exploration.feature.gate_refused`, for an act whose gate the party doesn't meet. Its `refusal` param has the
@@ -2056,7 +2104,13 @@ class EncounterView(_Model):
     stance: str | None
     """How the monsters are behaving, as a [`ReactionResult`][osrlib.core.tables.ReactionResult]
     serialized value: `"attacks"`, `"hostile"`, `"uncertain"`, `"indifferent"`, or `"friendly"`.
-    `None` before the reaction roll has settled it."""
+    `None` before the reaction roll has settled it. While it's `"indifferent"` or `"friendly"`, with no battle and no
+    pursuit, the party can end the encounter with [`PartWays`][osrlib.crawl.commands.PartWays]."""
+    description: str = ""
+    """What the creatures are doing, for the players to read, or the empty string when the encounter's author wrote
+    nothing. It's the text of the [`EncounterStartedEvent.description`][osrlib.crawl.events.EncounterStartedEvent]
+    that opened the encounter, and it stays the same until the encounter ends. Each group's own description is its
+    [`intro`][osrlib.crawl.views.EncounterGroupView.intro]."""
     in_battle: bool
     """Whether the encounter has become a battle with rounds and declarations."""
     battle_round: int | None = None
@@ -4419,8 +4473,8 @@ class _AttemptRejections(NamedTuple):
     """The handles `_current_cache_handles` gives, which `features_here` lists in the map's order."""
     candidates: list[_ResolvedFeature] | None = None
     """The features the feature commands resolve against where the party stands, for the `UseFeature` check that
-    `_authored_feature_views` makes of each usable feature, or `None` outside the `exploring` mode, where the view
-    gives no answers."""
+    `_authored_feature_views` makes of each usable feature, or `None` outside the modes that accept a `UseFeature`,
+    where the view gives no answers."""
 
 
 _NO_ATTEMPTS = _AttemptRejections(doors={}, caches={}, searches={}, handles=frozenset())
@@ -4437,10 +4491,13 @@ def _attempt_rejections(session) -> _AttemptRejections:
     players that a door has no lock before play has. The function checks only the party's cell and its edges, so
     the cost doesn't grow with the map. An undiscovered secret door, which the map shows as a wall, gets no entry,
     and `_explored_levels` sets the door fields only on an edge it shows as a door. Outside the `exploring` mode
-    there are no answers, because the commands are legal only then. The call draws nothing and changes nothing.
+    there are no answers, because the commands are legal only then, except for `UseFeature`, which an encounter with
+    calm monsters accepts too. The call draws nothing and changes nothing.
     """
     location = session.dungeon_state.location
     position = location.position
+    if session.mode is SessionMode.ENCOUNTER and position is not None:
+        return _NO_ATTEMPTS._replace(candidates=_current_feature_candidates(session))
     if session.mode is not SessionMode.EXPLORING or position is None:
         return _NO_ATTEMPTS
     # Each answer is for a member the players give orders to, so a companion the referee controls gets none, and
@@ -5123,7 +5180,7 @@ def _authored_feature_views(
 
     A usable feature lists its uses on offer, and their `rejections` come from the check `UseFeature` makes, against
     `use_candidates`, the features the commands resolve against where the party stands. It's `None` outside the
-    `exploring` mode, where the view gives no answers.
+    modes that accept a `UseFeature`, where the view gives no answers.
     """
     features = []
     visible_features = [
@@ -5165,7 +5222,7 @@ def _authored_feature_views(
 
 
 def _only_use_rejections(session, handle: str, use_candidates) -> tuple[Rejection, ...]:
-    """The answer a `UseFeature` with no `use_id` gets for a feature with one use on offer, or none outside exploring.
+    """The answer a `UseFeature` with no `use_id` gets for a feature with one use on offer, or none in other modes.
 
     It differs from the use's own `rejections` only in the params, which echo no `use`.
     """
@@ -5245,11 +5302,56 @@ _PLAIN_EDGE_VIEWS = {kind.value: EdgeView(kind=kind.value) for kind in EdgeKind}
 """The view of an edge that isn't a door, for each edge kind. `EdgeView` is frozen, so every level's map shares them."""
 
 
+class _StandingGroup(NamedTuple):
+    """The living monsters of a recorded keyed group under its label, for `_group_kind` and `_group_intro` to read."""
+
+    monster_ids: list[str]
+    label: str
+
+
+def _calm_area_groups(session) -> tuple[AreaSpec, dict[str, Any]] | None:
+    """The party's area and its `EnteredAreaView` fields for the calm group there, or `None` with no such group.
+
+    `_calm_group_here` decides, as it does for `Approach`, so the view lists a group exactly where the command accepts
+    one. The labels, kinds, and texts come from the functions an encounter's groups use. The call draws nothing.
+    """
+    calm = _calm_group_here(session)
+    if calm is None:
+        return None
+    area, area_ref, stance = calm
+    assert area.encounter is not None, "_calm_group_here gives an area with a keyed encounter"
+    groups = []
+    for record in session.dungeon_state.keyed_groups[area_ref]:
+        standing = [
+            monster
+            for monster_id in record.monster_ids
+            if (monster := session.monsters.get(monster_id)) is not None and not has_condition(monster, Condition.DEAD)
+        ]
+        if not standing:
+            continue
+        label, label_plural = _group_labels(session, standing)
+        group = _StandingGroup(monster_ids=[monster.id for monster in standing], label=label)
+        family_id, categories = _group_kind(session, group)
+        groups.append(
+            AreaGroupView(
+                label=label,
+                label_plural=label_plural,
+                family_id=family_id,
+                categories=categories,
+                intro=_group_intro(session, group),
+                count=len(standing),
+                stance="friendly" if stance is ReactionResult.FRIENDLY else "indifferent",
+            )
+        )
+    return area, {"groups": tuple(groups), "groups_description": _current_description(session, area.encounter)}
+
+
 def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
     """Yield the map of each level the party knows, with `attempts` on the party's cell and the caches there."""
     reveal_key, reveal_cells = _light_reveal(session)
     location = session.dungeon_state.location
     dungeon_state = session.dungeon_state
+    calm = _calm_area_groups(session)
     keys = list(dungeon_state.explored)
     keys.extend(key for key in dungeon_state.seen if key not in dungeon_state.explored)
     for key in keys:
@@ -5296,6 +5398,7 @@ def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
                     cells=walked_cells,
                     handle=_area_handle(session, dungeon_id, level_number, area.id),
                     trap_state=_trap_state(session, f"{dungeon_id}:{level_number}:{area.id}", area.trap is not None),
+                    **(calm[1] if calm is not None and calm[0] is area else {}),
                 )
             )
         current = (dungeon_id, level_number) == (location.dungeon_id, location.level_number)
@@ -5731,6 +5834,7 @@ def _encounter_view(session) -> EncounterView | None:
     return EncounterView(
         groups=tuple(groups),
         stance=state.stance,
+        description=state.description,
         in_battle=battle is not None,
         battle_round=battle.round if battle is not None else None,
         pursuit_gap_feet=state.pursuit.gap_feet if state.pursuit is not None else None,

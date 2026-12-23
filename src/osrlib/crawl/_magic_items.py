@@ -15,7 +15,7 @@ from osrlib.core.combat import SaveCategory, saving_throw
 from osrlib.core.creature import Creature
 from osrlib.core.dice import roll
 from osrlib.core.effects import EFFECTS_STREAM, Condition, EffectDefinition, ModifierSpec, has_condition
-from osrlib.core.events import Event
+from osrlib.core.events import DamageDealtEvent, Event
 from osrlib.core.items import (
     MagicItemCategory,
     MagicItemInstance,
@@ -1225,7 +1225,21 @@ def _handle_use_item(session, command: UseItem) -> tuple[list[Rejection], list[E
     if session.mode is SessionMode.ENCOUNTER:
         from osrlib.crawl import encounter as encounter_module
 
+        if _attacked_monsters(session, events):
+            events.extend(encounter_module._take_as_attack(session))
         events.extend(encounter_module._pass_round(session))
     else:
         events.extend(session.advance_rounds(1))
     return [], events
+
+
+def _attacked_monsters(session, events: list[Event]) -> bool:
+    """Whether an item use outside a battle, which produced `events`, attacked the open encounter's monsters.
+
+    A use that dealt a monster damage did. One that deals no damage, such as a wand of fear or a scroll of *charm
+    person*, didn't, because what the creatures make of it is the referee's to say. The call draws nothing.
+    """
+    if session.encounter is None:
+        return False
+    monster_ids = {monster_id for group in session.encounter.groups for monster_id in group.monster_ids}
+    return any(isinstance(event, DamageDealtEvent) and event.target_id in monster_ids for event in events)
