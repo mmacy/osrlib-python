@@ -508,7 +508,8 @@ class TownSpec(_Model):
     [`PlayerView.town_offered_services`][osrlib.crawl.views.PlayerView.town_offered_services], and the kinds on offer
     in [`PlayerView.town_service_kinds`][osrlib.crawl.views.PlayerView.town_service_kinds].
 
-    Resting, paying retainers, and leaving for a dungeon need no place, so the party can do them in any town.
+    Resting, paying retainers, replacing a character who died, and leaving for a dungeon need no place, so the party
+    can do them in any town.
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports `healing_prices` in a town that lists its
     services without a `"temple"`, `retainers` in one without a `"hiring_hall"`, and a
     [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern] in the triggers or quests of an adventure whose
