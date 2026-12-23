@@ -128,7 +128,14 @@ from osrlib.crawl.dungeon import (
     edge_key,
     step,
 )
-from osrlib.crawl.gates import ConditionSpec, GateSpec, HasItemCondition, MemberCondition, _leaf_conditions
+from osrlib.crawl.gates import (
+    ConditionSpec,
+    GateSpec,
+    HasItemCondition,
+    KeyedGroupCondition,
+    MemberCondition,
+    _leaf_conditions,
+)
 from osrlib.crawl.quests import QuestSpec
 from osrlib.crawl.triggers import (
     CARRIER_SELECTOR,
@@ -1473,15 +1480,18 @@ def _condition_problems(
     """Return what each condition names that doesn't exist, like `unknown item 'grue'`, for the caller to report.
 
     Every condition a document can hold goes through here, the alternatives of an `any_of` included. An item resolves
-    as `_dangling_condition_item` has it, a class against the built-in classes, and a character against the
-    adventure's `characters`. A level above the most a named class reaches is reported too, because no member can
-    match it.
+    as `_dangling_condition_item` has it, an area as `_dangling_condition_area` has it, a class against the built-in
+    classes, and a character against the adventure's `characters`. A level above the most a named class reaches is
+    reported too, because no member can match it.
     """
     problems: list[str] = []
     for condition, _ in _leaf_conditions(conditions):
         item_id = _dangling_condition_item(condition, equipment, magic, valuables)
         if item_id is not None:
             problems.append(f"unknown item {item_id!r}")
+        misplaced = _dangling_condition_area(condition, adventure)
+        if misplaced is not None:
+            problems.append(misplaced)
         if not isinstance(condition, MemberCondition):
             continue
         if condition.class_id is not None:
@@ -1498,6 +1508,26 @@ def _condition_problems(
         if condition.character_ref is not None and not _character_defined(adventure, condition.character_ref):
             problems.append(f"unknown character {condition.character_ref!r}")
     return problems
+
+
+def _dangling_condition_area(condition: ConditionSpec, adventure: Adventure) -> str | None:
+    """Return what's wrong with the area a `keyed_group` condition names, for `_condition_problems`, else `None`.
+
+    The area has to exist and have a keyed encounter, because the condition reads that encounter's monsters. It
+    returns `None` for every other condition kind.
+    """
+    if not isinstance(condition, KeyedGroupCondition):
+        return None
+    level = _resolve_level(adventure, condition.dungeon_id, condition.level_number)
+    if level is None:
+        return f"unknown {condition.dungeon_id!r} level {condition.level_number}"
+    where = f"area {condition.area_id!r} on {condition.dungeon_id!r} level {condition.level_number}"
+    area = next((area for area in level.areas if area.id == condition.area_id), None)
+    if area is None:
+        return f"unknown {where}"
+    if area.encounter is None:
+        return f"{where}, which has no keyed encounter"
+    return None
 
 
 def _validate_description_variants(
@@ -2244,15 +2274,16 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     - No two passages share a cell and side.
     - What each condition of a gate on a door, a transition, or a feature's use names resolves: the item id of a
       `has_item` condition to an item or a placed valuable's `id`, the class of a `member` condition to a built-in
-      class that reaches its `min_level`, and its `character_ref` to one of the adventure's `characters`. The
+      class that reaches its `min_level`, its `character_ref` to one of the adventure's `characters`, and the area of
+      a `keyed_group` condition to an area with a keyed encounter. The
       alternatives of an `any_of` condition get the same checks.
     - Each door's `key_item_id` resolves to an item.
     - Each item in the [`price`][osrlib.crawl.dungeon.FeatureUseSpec.price] of a use resolves to an item or a placed
       valuable's `id`, and a price asks for a valuable once.
 
     Every other condition in the document gets the checks a gate's conditions get: those of the description variants
-    of the town, each area, and each feature, the `shown_when` of each feature and use, the `requires` of each keyed
-    encounter and wandering row, and the conditions of each trigger and quest clause.
+    of the town, each area, each keyed encounter, and each feature, the `shown_when` of each feature and use, the
+    `requires` of each keyed encounter and wandering row, and the conditions of each trigger and quest clause.
 
     It checks traps:
 
@@ -2435,15 +2466,20 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
                     errors.append(f"{owner}: area {area.id!r} has an open-trigger trap and no door on its boundary")
                 _validate_trap(area.trap, level, f"{owner}: area {area.id!r}", adventure, errors)
                 _validate_area_contents(area, owner, effective, errors)
+                subject = f"{owner}: area {area.id!r}"
                 _validate_description_variants(
-                    area.description_when,
-                    f"{owner}: area {area.id!r}",
-                    adventure,
-                    effective_items,
-                    magic,
-                    valuables,
-                    errors,
+                    area.description_when, subject, adventure, effective_items, magic, valuables, errors
                 )
+                if area.encounter is not None:
+                    _validate_description_variants(
+                        area.encounter.description_when,
+                        f"{subject} encounter",
+                        adventure,
+                        effective_items,
+                        magic,
+                        valuables,
+                        errors,
+                    )
                 if area.encounter is not None and area.encounter.requires is not None:
                     for problem in _condition_problems(
                         (area.encounter.requires,), adventure, effective_items, magic, valuables
@@ -2475,14 +2511,7 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
                     errors.append(f"{owner}: edge key {key!r} is not the edge_key of a side of a cell on the grid")
                 if edge.door is not None:
                     _validate_gate(
-                        edge.door.requires,
-                        owner,
-                        f"door {key}",
-                        adventure,
-                        effective_items,
-                        magic,
-                        valuables,
-                        errors,
+                        edge.door.requires, owner, f"door {key}", adventure, effective_items, magic, valuables, errors
                     )
                     if (
                         edge.door.key_item_id is not None

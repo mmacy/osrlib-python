@@ -431,14 +431,8 @@ class TestWhoCanAct:
             view = shown(session, feature_id)
             assert session.execute(UseFeature(feature_id=view.id)).rejections == view.use_rejections
 
-    @pytest.mark.parametrize("mode", ["town", "encounter"])
-    def test_only_exploring_accepts_it(self, mode):
+    def test_the_town_refuses_it(self):
         session = GameSession.new(build_party(), build_vault(), seed=SEED)
-        if mode == "encounter":
-            session.execute(EnterDungeon(dungeon_id="vault"))
-            walk(session, Direction.EAST)
-            assert session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=30)).accepted
-            assert session.mode is SessionMode.ENCOUNTER
         before = frozen(session)
         result = session.execute(UseFeature(feature_id="lever"))
         assert codes(result) == ["session.command.wrong_mode"]
@@ -618,7 +612,7 @@ class TestTriggers:
         assert result.accepted
         assert session.mode is SessionMode.ENCOUNTER
         assert "encounter.started" in [event.code for event in result.events]
-        assert codes(session.execute(UseFeature(feature_id="lever"))) == ["session.command.wrong_mode"]
+        assert codes(session.execute(UseFeature(feature_id="lever"))) == ["exploration.feature.not_calm"]
 
     def test_the_pattern_reads_the_events_facts(self):
         from osrlib.crawl.interpreter import _matches

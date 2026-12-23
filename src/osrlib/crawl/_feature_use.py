@@ -2,9 +2,10 @@
 
 A `custom` feature with a use is something the players choose to do, such as pulling a lever or asking the hermit
 about the well. The command checks that the feature is one the party reaches where it stands, that the use is one the
-players are offered, that someone can act, the use's gate, and the use's price, in that order, and the player view's
-`MapFeatureView.uses` reads the same checks. An accepted use takes the gate's tolls and the price, reports the act,
-and spends the use's turns. What the act does is the adventure's trigger.
+players are offered, that any creatures the party has met are calm, that someone can act, the use's gate, and the use's
+price, in that order, and the player view's `MapFeatureView.uses` reads the same checks. An accepted use takes the
+gate's tolls and the price, reports the act, and spends the use's turns, or a round when it has none and an encounter
+is open. What the act does is the adventure's trigger.
 """
 
 import hmac
@@ -33,9 +34,9 @@ from osrlib.crawl._odometer import _spend_turn
 from osrlib.crawl._party_location import _dungeon_coords, _level
 from osrlib.crawl._party_members import _consumed_item_id, _remove_instance
 from osrlib.crawl._pay import _party_coin_cp, _paying_members
-from osrlib.crawl.commands import UseFeature
+from osrlib.crawl.commands import SessionMode, UseFeature
 from osrlib.crawl.dungeon import FeatureSpec, FeatureUseSpec, PriceSpec
-from osrlib.crawl.encounter import _nobody_able_to_act
+from osrlib.crawl.encounter import _calm, _nobody_able_to_act, _pass_round, _spend_act_turns
 from osrlib.crawl.events import FeatureUsedEvent, ItemsRemovedEvent
 
 
@@ -56,9 +57,10 @@ def _use_feature_rejections(
 
     1. `exploration.feature.unknown` for an id that names no feature the party reaches where it stands.
     2. The use, among those on offer now (see `_resolve_use`).
-    3. `exploration.feature.nobody_able_to_act` when no living member can act.
-    4. `exploration.feature.gate_refused` for a use whose gate the party doesn't meet, as a door checks its gate.
-    5. `exploration.feature.cannot_pay` for a use whose price the party can't pay in full.
+    3. `exploration.feature.not_calm` while an encounter is open whose monsters aren't calm (see `encounter._calm`).
+    4. `exploration.feature.nobody_able_to_act` when no living member can act.
+    5. `exploration.feature.gate_refused` for a use whose gate the party doesn't meet, as a door checks its gate.
+    6. `exploration.feature.cannot_pay` for a use whose price the party can't pay in full.
 
     The feature comes first, so a feature the party can't reach answers `unknown` whatever state the party is in, and
     the view offers no button for it. A construction trick the party hasn't found, and a feature or a use whose
@@ -82,6 +84,8 @@ def _use_feature_rejections(
     use = _resolve_use(session, feature, use_id, params)
     if isinstance(use, Rejection):
         return [use], None
+    if session.encounter is not None and not _calm(session.encounter):
+        return [Rejection(code="exploration.feature.not_calm", params={"stance": session.encounter.stance or ""})], None
     if use_id is not None:
         params["use"] = use_id
     if _nobody_able_to_act(session):
@@ -153,7 +157,10 @@ def _handle_use_feature(session, command: UseFeature) -> tuple[list[Rejection], 
             narrative=_use_narrative(use),
         )
     )
-    if use.turns:
+    if session.mode is SessionMode.ENCOUNTER:
+        # An act in front of calm creatures takes its turns, with no wandering check, or else the encounter's round.
+        events.extend(_spend_act_turns(session, use.turns) if use.turns else _pass_round(session))
+    elif use.turns:
         turn_events, _ = _spend_turn(session, turns=use.turns)
         events.extend(turn_events)
     return [], events

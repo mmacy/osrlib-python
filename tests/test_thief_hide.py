@@ -720,7 +720,8 @@ def _digest(game: GameSession) -> str:
     and dispel events (#612). It reads every `HitPointsReportedEvent` at referee visibility, which each had before the
     session began to show the players the ones about party members (#787). It leaves out the encounter events'
     `monster_ids`, `area_ref`, `cause`, and `group_intros` (#791, #797). It leaves out
-    `ItemAcquiredEvent.valuable_authored_ids` when it's empty (#795).
+    `ItemAcquiredEvent.valuable_authored_ids` when it's empty (#795), and `EncounterStartedEvent.description` when it's
+    empty (#918).
     """
     events = [event.model_dump(mode="json") for event in game.event_log]
     # The rule above leaves out a new field only while it has its default value. The rank fields, the battle start's
@@ -779,6 +780,9 @@ def _digest(game: GameSession) -> str:
         if event["event_type"] in ("encounter_started", "stance_changed", "encounter_ended"):
             for key in ("monster_ids", "area_ref", "cause", "group_intros"):
                 event.pop(key, None)
+            # The author's text for a keyed encounter takes no draw (#918).
+            if event.get("description") == "":
+                del event["description"]
         # The visibility of a member's hit points event restates whose event it is and takes no draw (#787).
         if event["event_type"] == "hit_points_reported":
             event["visibility"] = "referee"

@@ -421,7 +421,7 @@ def defeat_the_orcs(session: GameSession) -> None:
 class TestWorldKnownCaches:
     def test_authored_and_generated_area_caches_remain_independently_actionable(self):
         session, authored_id, area_cache_id, lair_cache_id = shared_cache_session()
-        encounter_module.end_encounter(session, "parley")
+        encounter_module.end_encounter(session, "departed")
         # The orcs still guard the authored coffer and the area's rolled treasure.
         for cache_id in (authored_id, area_cache_id):
             guarded = session.execute(TakeTreasure(feature_id=cache_id))
@@ -438,7 +438,7 @@ class TestWorldKnownCaches:
 
     def test_public_generated_handle_takes_only_its_cache(self):
         session, _, area_cache_id, lair_cache_id = shared_cache_session()
-        encounter_module.end_encounter(session, "parley")
+        encounter_module.end_encounter(session, "departed")
         handle = next(
             feature.id for feature in shared_cache_features(session).values() if feature.kind == "generated_cache"
         )
@@ -465,7 +465,7 @@ class TestWorldKnownCaches:
 
     def test_projecting_generated_caches_is_read_only_and_deterministic(self):
         session, _, _, _ = shared_cache_session()
-        encounter_module.end_encounter(session, "parley")
+        encounter_module.end_encounter(session, "departed")
         before = copy.deepcopy(session_state(session))
         first = session.view(Visibility.PLAYER)
         second = session.view(Visibility.PLAYER)
@@ -488,7 +488,7 @@ class TestWorldKnownCaches:
         assert "pile" not in {feature.id for feature in unresolved_features}
         assert "piles" not in next(entry for entry in unresolved.explored if entry.level_number == 1).model_dump()
 
-        encounter_module.end_encounter(session, "parley")
+        encounter_module.end_encounter(session, "departed")
         assert len(shared_cache_features(session)) == 2
         restored_parleyed = load_game(json.loads(json.dumps(save_game(session))))
         assert shared_cache_features(restored_parleyed) == shared_cache_features(session)
@@ -535,7 +535,7 @@ class TestWorldKnownCaches:
 
     def test_take_treasure_rejects_an_unresolved_lair_cache_after_evasion_without_mutation(self):
         session, _, _, lair_cache_id = shared_cache_session()
-        encounter_module.end_encounter(session, "parley")
+        encounter_module.end_encounter(session, "departed")
         before = copy.deepcopy(session_state(session))
 
         result = session.execute(TakeTreasure(feature_id=lair_cache_id))
@@ -546,7 +546,7 @@ class TestWorldKnownCaches:
 
     def test_inspect_rejects_an_unresolved_lair_cache_without_a_roll_or_mutation(self):
         session, _, _, lair_cache_id = shared_cache_session()
-        encounter_module.end_encounter(session, "parley")
+        encounter_module.end_encounter(session, "departed")
         before = copy.deepcopy(session_state(session))
 
         result = session.execute(InspectTreasure(character_id="character-0001", feature_id=lair_cache_id))
@@ -557,7 +557,7 @@ class TestWorldKnownCaches:
 
     def test_ambiguous_raw_id_rejects_while_each_handle_resolves(self):
         session, authored_id, area_cache_id, lair_cache_id = shared_cache_session()
-        encounter_module.end_encounter(session, "parley")
+        encounter_module.end_encounter(session, "departed")
         defeat_the_orcs(session)
         cache = session.dungeon_state.generated_caches.pop(area_cache_id)
         session.dungeon_state.generated_caches[authored_id] = cache
@@ -617,7 +617,7 @@ class TestWorldKnownCaches:
             caches[cache_id].pop("origin")
             caches[cache_id].pop("lair_area_ref")
         restored = load_game(document)
-        encounter_module.end_encounter(restored, "parley")
+        encounter_module.end_encounter(restored, "departed")
 
         visible = shared_cache_features(restored)
         assert [feature.kind for feature in visible.values()] == ["treasure_cache"]

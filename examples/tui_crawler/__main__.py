@@ -18,6 +18,7 @@ from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.battle import MELEE_RANGE_FEET, preview_battle_round
 from osrlib.crawl.commands import (
+    Approach,
     BattleDeclaration,
     EngageBattle,
     EnterDungeon,
@@ -25,6 +26,7 @@ from osrlib.crawl.commands import (
     GiveItems,
     MoveParty,
     Parley,
+    PartWays,
     PurchaseEquipment,
     PurchaseHealing,
     ResolveBattleRound,
@@ -220,6 +222,10 @@ def _dispatch_command(session, line: str, verb: str, args: list[str]) -> bool:
         command = Rest.model_validate({"kind": args[0] if args else "turn"})
     elif verb == "wait":
         command = Wait()
+    elif verb == "part":
+        command = PartWays()
+    elif verb == "approach":
+        command = Approach()
     elif verb == "parley" and args:
         command = Parley(character_id=args[0])
     elif verb == "evade":

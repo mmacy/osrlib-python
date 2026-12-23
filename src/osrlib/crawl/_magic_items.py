@@ -15,7 +15,7 @@ from osrlib.core.combat import SaveCategory, saving_throw
 from osrlib.core.creature import Creature
 from osrlib.core.dice import roll
 from osrlib.core.effects import EFFECTS_STREAM, Condition, EffectDefinition, ModifierSpec, has_condition
-from osrlib.core.events import Event
+from osrlib.core.events import ConditionGainedEvent, DamageDealtEvent, DeathEvent, Event, SavingThrowRolledEvent
 from osrlib.core.items import (
     MagicItemCategory,
     MagicItemInstance,
@@ -1225,7 +1225,26 @@ def _handle_use_item(session, command: UseItem) -> tuple[list[Rejection], list[E
     if session.mode is SessionMode.ENCOUNTER:
         from osrlib.crawl import encounter as encounter_module
 
+        if _attacked_monsters(session, events):
+            events.extend(encounter_module._take_as_attack(session))
         events.extend(encounter_module._pass_round(session))
     else:
         events.extend(session.advance_rounds(1))
     return [], events
+
+
+_ATTACK_EVENTS = (DamageDealtEvent, DeathEvent, ConditionGainedEvent, SavingThrowRolledEvent)
+"""The events about a monster that make the item use behind them an attack on it. A *disintegrate* or a *death spell*
+kills with no damage event, and a save that holds leaves nothing but its roll."""
+
+
+def _attacked_monsters(session, events: list[Event]) -> bool:
+    """Whether an item use outside a battle, which produced `events`, attacked the open encounter's monsters.
+
+    A use that damaged a monster, killed it, put a condition on it, or made it roll a saving throw did, whether or not
+    the save held (see the adaptations register). The call draws nothing.
+    """
+    if session.encounter is None:
+        return False
+    monster_ids = {monster_id for group in session.encounter.groups for monster_id in group.monster_ids}
+    return any(isinstance(event, _ATTACK_EVENTS) and event.target_id in monster_ids for event in events)

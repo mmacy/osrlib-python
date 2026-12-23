@@ -225,7 +225,7 @@ class TestKeyedAreas:
         _place(session, (1, 0), level_number=2)
         session.execute(MoveParty(direction=Direction.EAST))
         assert session.encounter is not None, "precondition: the crypt's encounter opened"
-        assert session.execute(EndEncounter(outcome="parley")).accepted
+        assert session.execute(EndEncounter(outcome="departed")).accepted
         _place(session, (1, 0), level_number=2)
         session.execute(MoveParty(direction=Direction.EAST))
         assert session.encounter is not None

@@ -2356,7 +2356,65 @@ class GameSession:
             valuable_ids=self._valuable_ids,
             coin_cp=self.spendable_coin_cp,
             joined_characters=self.joined_characters,
+            keyed_group_state=self.keyed_group_state,
         )
+
+    def keyed_group_state(self, area_ref: str) -> Literal["calm", "present", "gone"]:
+        """Return how the monsters of a keyed area stand with the party: calm, there in another mood, or gone.
+
+        A [`KeyedGroupCondition`][osrlib.crawl.gates.KeyedGroupCondition] reads it, and you can call it to show a
+        referee how each room was left. Pass the method itself as the `keyed_group_state` of
+        [`condition_holds`][osrlib.crawl.gates.condition_holds] to judge a condition as the session does. The call
+        draws no dice and changes nothing.
+
+        Args:
+            area_ref: The area's reference, `"<dungeon>:<level>:<area>"`, like `"crypt:1:guardroom"`, as
+                [`DungeonState.keyed_groups`][osrlib.crawl.dungeon.DungeonState.keyed_groups] spells it.
+
+        Returns:
+            `"calm"` when some of the monsters stand and are indifferent or friendly: in the open encounter, when it's
+            this area's and no battle has opened in it, or as the last encounter left them. `"present"` when the area
+            isn't resolved and its monsters aren't calm, which includes monsters the party hasn't met. `"gone"` when
+            the area is resolved, or the reference names no area with a keyed encounter. Monsters that the encounter's
+            [`requires`][osrlib.crawl.dungeon.KeyedEncounter.requires] keeps away for now still count.
+
+        Examples:
+            ```python
+            from osrlib.core.alignment import Alignment
+            from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+            from osrlib.core.rng import RngStreams
+            from osrlib.core.ruleset import Ruleset
+            from osrlib.core.tables import ReactionResult
+            from osrlib.crawl.adventure import Adventure, TownSpec
+            from osrlib.crawl.commands import EnterDungeon, PartWays
+            from osrlib.crawl.dungeon import AreaSpec, DungeonSpec, KeyedEncounter, KeyedMonster, LevelSpec
+            from osrlib.crawl.party import Party
+            from osrlib.crawl.session import GameSession
+
+            stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+            hero = create_character(
+                name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=Ruleset(), stream=stream
+            ).character
+            guards = KeyedEncounter(
+                monsters=(KeyedMonster(template_id="goblin", count_fixed=2),), stance=ReactionResult.INDIFFERENT
+            )
+            guardroom = AreaSpec(id="guardroom", cells=((0, 0),), encounter=guards)
+            level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), areas=(guardroom,))
+            crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+            adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
+            session = GameSession.new(Party(members=[hero]), adventure, seed=7)
+
+            print(session.keyed_group_state("crypt:1:guardroom"))
+            # present
+            session.execute(EnterDungeon(dungeon_id="crypt"))
+            session.execute(PartWays())
+            print(session.keyed_group_state("crypt:1:guardroom"))
+            # calm
+            ```
+        """
+        from osrlib.crawl._arrival import _keyed_group_state
+
+        return _keyed_group_state(self, area_ref)
 
     @property
     def spendable_coin_cp(self) -> int:

@@ -1296,9 +1296,10 @@ class MagicItemSpec(_Model):
 class DescriptionVariant(_Model):
     """A text the players read in place of a description, while a condition holds.
 
-    An area, a feature, and the town each have one `description`, and a tuple of these in `description_when`
-    ([`AreaSpec.description_when`][osrlib.crawl.dungeon.AreaSpec.description_when],
-    [`FeatureSpec.description_when`][osrlib.crawl.dungeon.FeatureSpec.description_when], and
+    An area, a feature, a keyed encounter, and the town each have one `description`, and a tuple of these in
+    `description_when` ([`AreaSpec.description_when`][osrlib.crawl.dungeon.AreaSpec.description_when],
+    [`FeatureSpec.description_when`][osrlib.crawl.dungeon.FeatureSpec.description_when],
+    [`KeyedEncounter.description_when`][osrlib.crawl.dungeon.KeyedEncounter.description_when], and
     [`TownSpec.description_when`][osrlib.crawl.adventure.TownSpec.description_when]) lets that text follow the
     adventure's state, so a guardroom reads as empty once its guards have fled. The text that players read is the
     `text` of the first variant, in the order you wrote them, whose `condition` holds at the moment something reads
@@ -1973,6 +1974,16 @@ class KeyedEncounter(_Model):
     [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure], and
     [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] on them with
     `exploration.feature.guarded`, whatever the monsters' stance.
+
+    A group the party left calm, `indifferent` or `friendly`, doesn't stop it again. The session remembers the stance
+    in [`KeyedGroupState.stance`][osrlib.crawl.dungeon.KeyedGroupState.stance], and the party walks in and out with no
+    encounter. The player view lists the group in the room
+    ([`EnteredAreaView.groups`][osrlib.crawl.views.EnteredAreaView.groups]), and an
+    [`Approach`][osrlib.crawl.commands.Approach] meets it again at that stance. A group the party left hostile, as after
+    a fight, meets it hostile on the next visit, whatever `stance` says. An
+    [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with the outcome `"parley"` leaves the group at least
+    indifferent.
+
     When every one of the area's monsters is slain or routed, the area is clear, and no monsters spawn when
     the party enters it again. A referee's [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with
     `resolve_area=True` clears it too.
@@ -1989,6 +2000,8 @@ class KeyedEncounter(_Model):
         stance_fixed: Whether `stance` holds for the whole encounter, whatever the party says.
         distance_feet: A fixed distance at which the encounter opens, instead of a roll.
         in_lair: Whether the monsters are met in their lair.
+        description: What the players read about what the monsters are doing as the party meets them.
+        description_when: Texts the players read in place of `description` while a condition holds.
 
     Raises:
         ValueError: If the lines can create more than 100 monsters together, counting each line at
@@ -2079,10 +2092,12 @@ class KeyedEncounter(_Model):
     stance_fixed: bool = False
     """Whether `stance` holds for the whole encounter. It requires `stance`. With it `True`, a
     [`Parley`][osrlib.crawl.commands.Parley] is accepted and takes its round, but the session rolls no
-    reaction, the stance doesn't change, and a
-    [`ParleyUnansweredEvent`][osrlib.crawl.events.ParleyUnansweredEvent] says the monsters don't respond.
-    Set it for mindless guardians, or for monsters that can't be talked round. The stance holds on every
-    visit, because each meeting takes it from this encounter. The players learn it only by parleying: no
+    reaction and the stance doesn't change. The monsters answer with the stance they keep, in a
+    [`ParleyAnsweredEvent`][osrlib.crawl.events.ParleyAnsweredEvent], so a
+    [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern] matches every parley with them.
+    Set it for mindless guardians, for monsters that can't be talked round, or for a creature whose answer
+    the adventure's triggers write. The stance holds on every visit, until the party attacks: a group left
+    hostile meets the party hostile from then on. The players learn it only by parleying: no
     rejection and no view field shows it beforehand."""
 
     distance_feet: int | None = Field(default=None, ge=0, le=120)
@@ -2102,6 +2117,22 @@ class KeyedEncounter(_Model):
     adds to the encounter isn't the area's, so it checks at its usual score. It's a separate fact from `hoard`,
     because a lair can have no hoard and a room can hold treasure that isn't a lair's. The players never see this
     field: they see the monsters stand or run."""
+
+    description: str = ""
+    """What the players read about what the monsters are doing as the party meets them, like "Four gnomes are hauling
+    a cart out of the mud", or the empty string, the default, for none. Write it for the players: the
+    [`EncounterStartedEvent.description`][osrlib.crawl.events.EncounterStartedEvent.description] of the meeting and the
+    [`EncounterView.description`][osrlib.crawl.views.EncounterView.description] of the open encounter show it. It
+    describes the whole encounter, and each group's own description of its kind of creature is separate, in
+    [`EncounterStartedEvent.group_intros`][osrlib.crawl.events.EncounterStartedEvent.group_intros]. The room's
+    [`AreaSpec.description`][osrlib.crawl.dungeon.AreaSpec.description] is what the players read whether or not the
+    monsters are there, so put what the monsters do here."""
+    description_when: tuple[DescriptionVariant, ...] = ()
+    """Texts the players read in place of `description` while a condition holds. The text is the first variant's, in
+    this order, whose condition holds as the encounter opens, or `description` when none does. The encounter then keeps
+    its text until it ends, so a flag that a trigger sets on the meeting itself changes the text from the next meeting
+    on. While a calm group stands in the party's area with no encounter open, the player view reads the conditions
+    each time it's built. A `has_item` condition can't consume its item."""
 
     @field_validator("requires")
     @classmethod
@@ -3186,6 +3217,7 @@ class KeyedGroupState(_Model):
         group_treasure: The treasure the group shares, or `None`.
         ended_round: The round the area's encounter last ended, or `None`.
         line: The keyed encounter line the group's monsters came from, or `None`.
+        stance: How the group regarded the party when the encounter ended, or `None`.
     """
 
     model_config = ConfigDict(validate_assignment=True)
@@ -3216,6 +3248,17 @@ class KeyedGroupState(_Model):
     [`leader_line`][osrlib.crawl.dungeon.KeyedMonster.leader_line]. `None` for a record that a save from osrlib
     2.18.0 or earlier contains. That save's adventure has no `leader_line`, because the save contains the adventure it
     started with. Loading a save refuses a line that isn't one of the area's."""
+    stance: ReactionResult | None = None
+    """The stance the area's encounter ended with, or `None` while the encounter is open, before it first ends, and in a
+    record from a save made before the field existed. An encounter in which the party fought the group leaves it
+    `"hostile"`, or `"attacks"` when that was its stance. One that ended with the outcome `"parley"` leaves it at
+    least `"indifferent"`, even after a fight.
+
+    A group left `"indifferent"` or `"friendly"` lets the party be: no encounter opens when the party walks in, and an
+    [`Approach`][osrlib.crawl.commands.Approach] opens one at this stance. A group left `"hostile"` or `"attacks"` opens
+    the next encounter `"hostile"`, with no reaction roll and whatever the author's stance, except that monsters of a
+    kind that always attacks, with no stance from the author, attack at once again. After `"uncertain"`, and with
+    `None`, the next entry opens the encounter with the author's stance or a new reaction roll."""
 
 
 def _pile_goods(

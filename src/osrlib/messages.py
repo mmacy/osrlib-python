@@ -280,6 +280,7 @@ def _encounter_started(event: Any) -> str:
         + ("; the party is surprised" if event.party_surprised else "")
         + ("; the monsters are surprised" if event.monsters_surprised else "")
         + "."
+        + (f" {event.description}" if event.description else "")
     )
 
 
@@ -1039,6 +1040,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         + ("Surprised." if event.surprised else "Not surprised.")
     ),
     "encounter.stance.changed": lambda event: f"The monsters' bearing: {event.stance}.",
+    "encounter.round.passed": lambda event: f"A round passes, and the monsters stay {event.stance}.",
     "encounter.evasion.succeeded": lambda event: "The party slips away and evades the encounter.",
     "encounter.evasion.pursuit": lambda event: "The monsters give chase!",
     "encounter.pursuit.round": lambda event: f"Pursuit round {event.round}: the gap is {event.gap_feet}'.",

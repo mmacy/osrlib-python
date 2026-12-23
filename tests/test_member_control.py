@@ -407,6 +407,8 @@ PARTY_COMMANDS = {
     "CloseDoor",
     "WedgeDoor",
     "UseFeature",
+    "Approach",
+    "PartWays",
     "UseStairs",
     "EnterDungeon",
     "TravelToTown",

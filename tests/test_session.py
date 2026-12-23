@@ -902,6 +902,8 @@ class TestPlayerWorldKnowledge:
             "cells",
             "handle",
             "trap_state",
+            "groups",
+            "groups_description",
         }
         assert views.DungeonNameView.model_fields.keys() == {"id", "name", "description"}
         assert views.TransitionView.model_fields.keys() == {"position", "kind", "side"}

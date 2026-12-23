@@ -25,6 +25,7 @@ from osrlib.core.events import Visibility
 from osrlib.crawl.adventure import TownSpec
 from osrlib.crawl.commands import (
     AddMember,
+    Approach,
     BattleDeclaration,
     EndEncounter,
     EngageBattle,
@@ -295,6 +296,12 @@ class Walker:
         for handle, cell in caches:
             assert cell is not None
             self.go(level.number, cell)
+            explored = self.session.view(Visibility.PLAYER).explored
+            if any(area.groups for entry in explored for area in entry.areas):
+                # The party fled from a calm group, which stays calm and guards the room's treasure.
+                assert self.execute(Approach()).accepted
+                self.execute(EngageBattle())
+                self.settle()
             self.run(TakeTreasure(feature_id=handle))
             self.stats["treasure"] += 1
 

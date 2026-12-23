@@ -6,6 +6,8 @@ order. A slide can drop the party into another trapped area, so the trap functio
 Opening a door and opening a treasure cache spring their traps through the same `_spring_check`.
 """
 
+from typing import Literal
+
 from osrlib.core.classes import detection_check
 from osrlib.core.combat import DamageSource, SaveCategory, cannot_move, deal_damage, falling_damage, saving_throw
 from osrlib.core.dice import roll
@@ -18,7 +20,9 @@ from osrlib.core.effects import (
     has_condition,
 )
 from osrlib.core.events import Event
+from osrlib.core.tables import ReactionResult
 from osrlib.core.validation import Rejection
+from osrlib.crawl._descriptions import _current_description
 from osrlib.crawl._feature_handles import _area_handle
 from osrlib.crawl._light import _CELL_FEET
 from osrlib.crawl._party_location import _area_ref, _cell_ref, _dungeon_coords, _level, _location, _position
@@ -42,6 +46,9 @@ from osrlib.crawl.dungeon import (
 )
 from osrlib.crawl.events import DetectionRolledEvent, DoorEvent, LocationEnteredEvent, PartyMovedEvent, TrapEvent
 from osrlib.crawl.party import _stands
+
+_CALM_STANCES = frozenset({ReactionResult.INDIFFERENT, ReactionResult.FRIENDLY})
+"""The stances of a group that lets the party be: it doesn't attack, and it doesn't pursue."""
 
 
 def _boundary_events(session, old_area, new_position) -> list[Event]:
@@ -605,7 +612,9 @@ def _keyed_encounter_check(session, *, entered_from: Position | None = None) -> 
     The first opening spawns the area's monsters and records their groups in
     `DungeonState.keyed_groups`. A later opening spawns nothing: it brings back the recorded
     survivors, healed for the days since the last encounter with them ended. When no survivor is
-    left, the area is resolved and no encounter opens.
+    left, the area is resolved and no encounter opens. When the group was left calm, indifferent or friendly, no
+    encounter opens either: the group lets the party be, and `Approach` opens the encounter when the players choose
+    to.
 
     After a wipe earlier in the same command, like a chute that killed everyone on
     the way down, the engine spawns no monsters and opens no encounter for the
@@ -622,6 +631,12 @@ def _keyed_encounter_check(session, *, entered_from: Position | None = None) -> 
         return []
     assert area is not None and area.encounter is not None, "_set_entry_checked opens only a keyed area"
     area_ref = _area_ref(session, area.id)
+    recorded = _recorded_stance(session, area_ref)
+    if recorded in _CALM_STANCES:
+        # The party knows this group, and it lets the party be, so walking in opens nothing. `Approach` does.
+        return []
+    # The text reads the state before the meeting, so a variant can tell a first meeting from a later one.
+    description = _current_description(session, area.encounter)
     events: list[Event] = []
     if area_ref in state.keyed_groups:
         healing, groups, carried = _keyed_survivors(session, area_ref)
@@ -632,9 +647,94 @@ def _keyed_encounter_check(session, *, entered_from: Position | None = None) -> 
         events.extend(healing)
     else:
         groups, carried = _spawn_keyed(session, area, area_ref, events)
-    events.extend(_open_keyed(session, area, area_ref, groups, entered_from))
+    if recorded in (ReactionResult.HOSTILE, ReactionResult.ATTACKS) and not _attacks_on_sight(area, groups):
+        # The group remembers the party as an enemy, whatever the author's stance for their first meeting.
+        resumed = ReactionResult.HOSTILE
+    else:
+        resumed = None
+    events.extend(_open_keyed(session, area, area_ref, groups, entered_from, description=description, resumed=resumed))
     _assign_carried(session, carried)
     return events
+
+
+def _attacks_on_sight(area: AreaSpec, groups) -> bool:
+    """Whether the area's monsters are of kinds that always attack, with no stance from the author to overrule it.
+
+    Such monsters open every encounter by attacking, so a remembered fight doesn't slow them down.
+    """
+    from osrlib.crawl.encounter import _always_attacks
+
+    assert area.encounter is not None, "only a keyed area has a record"
+    return area.encounter.stance is None and all(
+        _always_attacks(instance) for _, _, instances in groups for instance in instances
+    )
+
+
+def _recorded_stance(session, area_ref: str) -> ReactionResult | None:
+    """Return the stance the area's group was left in, when some of the group still stands.
+
+    It's `None` for an area whose monsters the party hasn't met or is meeting now, because the record holds no stance
+    while the area's encounter is open. A group from a save that recorded no stance has none either. The call draws
+    nothing.
+    """
+    from osrlib.core.effects import Condition, has_condition
+
+    for group in session.dungeon_state.keyed_groups.get(area_ref, ()):
+        for monster_id in group.monster_ids:
+            monster = session.monsters.get(monster_id)
+            if monster is not None and not has_condition(monster, Condition.DEAD):
+                return group.stance
+    return None
+
+
+def _calm_group_here(session) -> tuple[AreaSpec, str, ReactionResult] | None:
+    """Return the party's area, its reference, and its group's stance, when a calm keyed group stands there.
+
+    `Approach` and the player view both ask this, so the view lists a group exactly where the command accepts one. A
+    group the entry check found away under `requires` isn't here. The call draws nothing.
+    """
+    location = _location(session)
+    if location.kind != "dungeon":
+        return None
+    area = _level(session).area_at(_position(session))
+    if area is None or area.encounter is None:
+        return None
+    area_ref = _area_ref(session, area.id)
+    if area_ref in session.dungeon_state.resolved_encounters or not _monsters_home(session, area):
+        return None
+    stance = _recorded_stance(session, area_ref)
+    return (area, area_ref, stance) if stance is not None and stance in _CALM_STANCES else None
+
+
+def _approach_keyed(session, area: AreaSpec, area_ref: str, stance: ReactionResult) -> list[Event]:
+    """Open the encounter with the calm group of the party's area at the stance it was left in.
+
+    Neither side is surprised, because each knows the other is there, and the stance is known, so the session rolls
+    neither. The survivors heal for the days since they were last met, and the distance is set, as at any later opening.
+    """
+    assert area.encounter is not None, "_calm_group_here gives an area with a keyed encounter"
+    description = _current_description(session, area.encounter)
+    events, groups, carried = _keyed_survivors(session, area_ref)
+    events.extend(_open_keyed(session, area, area_ref, groups, None, description=description, resumed=stance))
+    _assign_carried(session, carried)
+    return events
+
+
+def _keyed_group_state(session, area_ref: str) -> Literal["calm", "present", "gone"]:
+    """Return whether an area's keyed group is calm, present in another stance or unmet, or gone.
+
+    [`GameSession.keyed_group_state`][osrlib.crawl.session.GameSession.keyed_group_state] documents the answers. A
+    reference that names no keyed area gives `"gone"`, because nothing is there. The call draws nothing.
+    """
+    from osrlib.crawl._feature_handles import _area_at_ref
+    from osrlib.crawl.encounter import _calm
+
+    parsed = _area_at_ref(session, area_ref)
+    if parsed is None or parsed[2].encounter is None or area_ref in session.dungeon_state.resolved_encounters:
+        return "gone"
+    if session.encounter is not None and session.encounter.area_ref == area_ref:
+        return "calm" if _calm(session.encounter) else "present"
+    return "calm" if _recorded_stance(session, area_ref) in _CALM_STANCES else "present"
 
 
 def _monsters_home(session, area: AreaSpec) -> bool:
@@ -805,10 +905,25 @@ def _keyed_survivors(session, area_ref: str):
     return healing, groups, carried
 
 
-def _open_keyed(session, area: AreaSpec, area_ref: str, groups, entered_from: Position | None) -> list[Event]:
-    """Open the encounter of a keyed area with `groups`, and record the cell the party came in from."""
+def _open_keyed(
+    session,
+    area: AreaSpec,
+    area_ref: str,
+    groups,
+    entered_from: Position | None,
+    *,
+    description: str,
+    resumed: ReactionResult | None = None,
+) -> list[Event]:
+    """Open the encounter of a keyed area with `groups`, and record the cell the party came in from.
+
+    `description` is the encounter's text for the players. `resumed` is the stance the group remembers, which it takes
+    with no reaction roll, or `None` for a meeting that rolls what the author left open. A calm group that the party
+    approaches rolls no surprise either, because each side knows the other is there.
+    """
     from osrlib.crawl import encounter as encounter_module
 
+    approached = resumed in _CALM_STANCES
     encounter = area.encounter
     assert encounter is not None, "the caller checks that the area has a keyed encounter"
     events = encounter_module._open_encounter(
@@ -816,11 +931,12 @@ def _open_keyed(session, area: AreaSpec, area_ref: str, groups, entered_from: Po
         groups=groups,
         kind="keyed",
         area_ref=area_ref,
-        monsters_aware=encounter.aware or area_ref in session.alerted_areas,
-        party_aware=encounter.party_aware or area_ref in session.heard_areas,
-        pinned_stance=encounter.stance,
+        monsters_aware=approached or encounter.aware or area_ref in session.alerted_areas,
+        party_aware=approached or encounter.party_aware or area_ref in session.heard_areas,
+        pinned_stance=encounter.stance if resumed is None else resumed,
         stance_fixed=encounter.stance_fixed,
         distance_feet=encounter.distance_feet,
+        description=description,
     )
     if session.encounter is not None and entered_from is not None and _level(session).area_at(entered_from) is not area:
         # Only a step from outside the area leads back out of it. A step inside the area that opens the encounter,
