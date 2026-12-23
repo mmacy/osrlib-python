@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.38.0] - 2026-12-23
+
 ### Changed
 
 - A party now has at most [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, counting retainers, companions, and the dead, and a member's id has at most 200 characters, because the player view's size and time grow with the square of the party. In a full party every command that adds a member, and a [`RollRecruit`][osrlib.crawl.commands.RollRecruit], is refused with `party.full`, and **a saved game or a new session with a party over either limit is refused** ([#977](https://github.com/mmacy/osrlib-python/pull/977)).
@@ -1536,7 +1538,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.37.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.38.0...HEAD
+[2.38.0]: https://github.com/mmacy/osrlib-python/compare/v2.37.0...v2.38.0
 [2.37.0]: https://github.com/mmacy/osrlib-python/compare/v2.36.0...v2.37.0
 [2.36.0]: https://github.com/mmacy/osrlib-python/compare/v2.35.0...v2.36.0
 [2.35.0]: https://github.com/mmacy/osrlib-python/compare/v2.34.0...v2.35.0
