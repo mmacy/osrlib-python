@@ -72,7 +72,7 @@ from osrlib.crawl.dungeon import (
     ValuableSpec,
     WanderingSpec,
 )
-from osrlib.crawl.events import FeatureUsedEvent, TreasureSoldEvent, player_copy
+from osrlib.crawl.events import FeatureUsedEvent, RestEndedEvent, TreasureSoldEvent, player_copy
 from osrlib.crawl.gates import (
     AnyOfCondition,
     ConditionSpec,
@@ -624,6 +624,35 @@ class TestServices:
         session = start(build(town={"offered_services": (SHOP,)}))
         assert session.execute(Rest(kind="turn")).accepted
         assert session.execute(EnterDungeon(dungeon_id="d")).accepted
+
+    def test_a_long_rest_needs_no_place(self):
+        """A rest of several days is no service of the town, so one that lists a shop and no temple allows it."""
+        session = start(build(town={"offered_services": (SHOP,)}))
+        assert [rest.kind for rest in build_player_view(session).rests] == ["turn", "night", "day"]
+        rounds = session.clock.rounds
+        result = session.execute(Rest(kind="day", days=3))
+        ended = result.events[-1]
+        assert isinstance(ended, RestEndedEvent) and (ended.reason, ended.days) == ("completed", 3)
+        assert session.clock.rounds - rounds == 3 * 8640
+        logged = [command.command_type for command in session.command_log]
+        assert logged[-4:] == ["rest", "rest", "rest", "conclude_rest"]
+
+    @pytest.mark.parametrize("gp", [0, 30], ids=["nobody can pay", "another member can pay"])
+    def test_a_missing_shop_is_refused_before_anyone_pays(self, gp):
+        session = start(build(town={"offered_services": (TownServiceSpec(kind="temple", name="Chapel"),)}))
+        if gp:
+            pay(session, gp)
+        buy = PurchaseEquipment(character_id=session.party.members[1].id, item_ids=("sword",))
+        rejection = refused_untouched(session, buy, "town.service.not_offered")
+        assert rejection.params == {"kind": "outfitter"}
+
+    def test_the_party_shares_the_cost_in_a_town_with_a_shop_and_no_temple(self):
+        session = start(build(town={"offered_services": (SHOP,)}))
+        pay(session, 30)
+        payer, buyer = session.party.members[0].id, session.party.members[1].id
+        assert build_player_view(session).town_healing_funds_gp == 30, "a client reads the limit of a purchase from it"
+        (event,) = session.execute(PurchaseEquipment(character_id=buyer, item_ids=("sword",))).events
+        assert (event.payers, event.payments_gp) == ((payer,), (10,))
 
     def test_validation_reports_what_the_list_puts_out_of_reach(self):
         town = {"offered_services": (SHOP,), "healing_prices": {"cure_disease": 5}, "retainers": TownRetainers()}
