@@ -407,9 +407,10 @@ def review_adventure(
     size of the document, plus the search. [`ROUTE_SEARCH_LIMIT`][osrlib.crawl.review.ROUTE_SEARCH_LIMIT] caps the
     search whatever the document has in it, and on a laptop a search that reaches the cap takes up to about two seconds.
     A large generated adventure of 75 areas takes about 30 milliseconds in all, so a server can call the review inside
-    a request. A server that accepts uploads should limit their size, which bounds the rest. When the search reaches the
-    cap before it can tell whether the adventure can be finished, the review returns a `review.search.incomplete`
-    finding.
+    a request. A server that accepts uploads should limit their size and the length of their ids, as
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] describes, which bounds the rest: a document of
+    8 MB with 20,000 triggers takes under a second. When the search reaches the cap before it can tell whether the
+    adventure can be finished, the review returns a `review.search.incomplete` finding.
 
     Args:
         adventure: The adventure to review.

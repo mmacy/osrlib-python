@@ -223,7 +223,7 @@ An empty result isn't a promise that the adventure is sound. When the review can
 - Whether a condition can hold, when it waits for a room's trap to be `removed`, for an effect that nothing in the adventure causes, or for a group that always attacks to be `calm`.
 - Whether a [`MemberJoinedPattern`][osrlib.crawl.triggers.MemberJoinedPattern] waits for a retainer in a town with no hiring hall.
 
-A server can review an adventure inside a request: one with 75 rooms on three levels takes about 30 milliseconds. A search for a way to finish the adventure stops after [`ROUTE_SEARCH_LIMIT`][osrlib.crawl.review.ROUTE_SEARCH_LIMIT] steps, which takes up to about two seconds on a laptop. If the review can't tell by then whether the adventure can be finished, you get the `not_checked` finding. The rest of the time grows with the document, so limit the size of the documents a server accepts.
+A server can review an adventure inside a request: one with 75 rooms on three levels takes about 30 milliseconds. A search for a way to finish the adventure stops after [`ROUTE_SEARCH_LIMIT`][osrlib.crawl.review.ROUTE_SEARCH_LIMIT] steps, which takes up to about two seconds on a laptop. If the review can't tell by then whether the adventure can be finished, you get the `not_checked` finding. The rest of the time, validation included, grows in step with the document: one of 8 MB with 20,000 triggers takes under a second. Limit the size of the documents a server accepts, and refuse one with an id thousands of characters long, because validation repeats the ids for each entry it checks.
 
 ## The complete program
 
