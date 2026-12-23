@@ -1482,7 +1482,7 @@ _FINDINGS: dict[FindingCode, Callable[[Mapping[str, str | int | bool]], str]] = 
         f"{_REFEREE_FIELDS.get(str(params['field']), 'This text is for a referee')}, and the players have nothing to "
         "read in its place."
     ),
-    "review.trap.needs_ruling": lambda params: "A referee has to decide what this trap does.",
+    "review.trap.needs_ruling": lambda params: "A referee has to decide what this trap or hazard does.",
     "review.spell.not_applied": lambda params: (
         f"The {params['item_id']} has the spell {params['spell_id']}, whose effect a referee has to apply."
     ),

@@ -91,6 +91,7 @@ from osrlib.crawl.adventure import (
 )
 from osrlib.crawl.commands import (
     AdvanceTime,
+    ApplyHazard,
     AwardXP,
     CheckLoyalty,
     ConsequenceCommand,
@@ -103,6 +104,7 @@ from osrlib.crawl.commands import (
     IncrementFlag,
     JoinParty,
     LeaveParty,
+    LiftModifier,
     PlaceParty,
     RemoveCoins,
     RemoveItem,
@@ -144,6 +146,7 @@ from osrlib.crawl.gates import (
     PartyCoinCondition,
     SingleConditionSpec,
     TimeOfDayCondition,
+    TrapStateCondition,
     _leaf_conditions,
 )
 from osrlib.crawl.party import MemberKind
@@ -279,8 +282,9 @@ class ReviewFinding(_Model):
       no referee the players see every member's whole sheet.
     - `review.text.referee_only`: the text in `field` is for a referee, and the same part of the adventure gives the
       players nothing to read.
-    - `review.trap.needs_ruling`: a referee has to decide what the trap does, because its effect is described in
-      [`TrapEffect.manual`][osrlib.crawl.dungeon.TrapEffect.manual] and the players have nothing to read about it.
+    - `review.trap.needs_ruling`: a referee has to decide what a trap or an
+      [`ApplyHazard`][osrlib.crawl.commands.ApplyHazard] does, because its effect is described in
+      [`TrapEffect.manual`][osrlib.crawl.dungeon.TrapEffect.manual], and it has no text for the players.
     - `review.spell.not_applied`: the scroll `item_id` has the spell `spell_id`, and osrlib applies no part of that
       spell's effect.
     - `review.monster.no_player_text`: the adventure places its own monster `monster_id` somewhere, and gives the
@@ -343,7 +347,9 @@ def review_adventure(
     - A text for the referee where the players have nothing to read: the `referee_notes` of the town, a dungeon, a
       level, an area, or a feature, the adventure's `referee_sections`, or a trigger's `fired` line. It doesn't report
       the notes on a [`RosterEntry`][osrlib.crawl.adventure.RosterEntry], which has no text for the players at all.
-    - A trap whose effect is a referee's ruling.
+    - A trap or an [`ApplyHazard`][osrlib.crawl.commands.ApplyHazard] whose effect is a referee's ruling, with no
+      `sprung_text` or `text` for the players. A trap that osrlib resolves needs no text, because its events tell the
+      players what it did.
     - A placed or granted scroll with a spell that osrlib doesn't apply. It doesn't report a monster's manual abilities,
       its spells included.
     - A monster of the adventure's own that has no
@@ -556,6 +562,7 @@ class _Review:
                     and narrative.fired.strip()
                     and not narrative.journal.strip()
                     and not (isinstance(model.when, FeatureUsedPattern) and _use_key(model.when) in told_uses)
+                    and not any(isinstance(item, ApplyHazard) and item.text.strip() for item in model.consequences)
                 ):
                     self._referee_text((*path, "narrative", "fired"))
             elif isinstance(model, CharacterSpec):
@@ -563,8 +570,9 @@ class _Review:
                     self.report(
                         "review.character.disguise_ignored", _NEVER, (*path, "appears_as"), character_id=model.id
                     )
-            elif isinstance(model, TrapSpec):
-                if model.effect.manual and model.effect.manual.strip():
+            elif isinstance(model, TrapSpec | ApplyHazard):
+                text = model.sprung_text if isinstance(model, TrapSpec) else model.text
+                if model.effect.manual and model.effect.manual.strip() and not text.strip():
                     self.report("review.trap.needs_ruling", _REFEREE, (*path, "effect", "manual"))
             elif isinstance(model, MagicItemSpec | GrantItem):
                 item_id = model.template_id if isinstance(model, MagicItemSpec) else model.item_id
@@ -1186,6 +1194,10 @@ class _Play:
         if location.dungeon_id is not None and location.level_number is not None and location.position is not None:
             self._arrive(location.dungeon_id, location.level_number, location.position, label)
 
+    def _strike(self, command: ApplyHazard, label: _Label) -> None:
+        if command.effect.transition is not None:
+            self._follow(command.effect.transition, label)
+
     def _open_door(self, command: SetDoorState, label: _Label) -> None:
         if command.open:
             key = edge_key((command.x, command.y), command.direction)
@@ -1261,6 +1273,11 @@ def _hold_member(play: _Play, condition: MemberCondition, negated: bool) -> _Lab
     return _FREE if negated else play._character(condition.character_ref)
 
 
+def _hold_trap_state(play: _Play, condition: TrapStateCondition, negated: bool) -> _Label | None:
+    # The party can find or spring a trap from outside its area, at the door, so it only has to be on the level.
+    return _FREE if negated else play.facts.get(("level", condition.dungeon_id, condition.level_number))
+
+
 def _hold_unknown(play: _Play, condition: SingleConditionSpec, negated: bool) -> _Label | None:
     """The review can't tell what effects are on the party or how much coin it has, so the condition might hold."""
     return _FREE
@@ -1275,6 +1292,7 @@ _CONDITIONS: dict[type, Callable[..., _Label | None]] = {
     MemberCondition: _hold_member,
     EffectActiveCondition: _hold_unknown,
     PartyCoinCondition: _hold_unknown,
+    TrapStateCondition: _hold_trap_state,
 }
 
 
@@ -1330,6 +1348,7 @@ _CONSEQUENCES: dict[type, Callable[..., None]] = {
     RollFlag: _write_flag,
     GrantItem: lambda play, command, label: play._get_items((command.item_id,), label),
     GrantValuable: lambda play, command, label: play._get_items((command.id,), label),
+    ApplyHazard: _Play._strike,
     SpawnMonsters: _Play._spawn,
     SpawnNpcParty: _Play._spawn_npcs,
     SetDoorState: _Play._open_door,
@@ -1350,6 +1369,7 @@ _NO_CONSEQUENCE: frozenset[type] = frozenset(
         GrantCoins,
         HealMember,
         LeaveParty,
+        LiftModifier,
         RemoveCoins,
         RemoveItem,
         SetHiddenState,

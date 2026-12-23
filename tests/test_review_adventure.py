@@ -34,6 +34,7 @@ from osrlib.crawl.adventure import (
     validate_adventure,
 )
 from osrlib.crawl.commands import (
+    ApplyHazard,
     Command,
     CommandKind,
     ConsequenceCommand,
@@ -84,6 +85,7 @@ from osrlib.crawl.gates import (
     KeyedGroupCondition,
     MemberCondition,
     TimeOfDayCondition,
+    TrapStateCondition,
 )
 from osrlib.crawl.generation import generate_adventure
 from osrlib.crawl.interpreter import Interpreter
@@ -439,6 +441,16 @@ class TestTheWay:
         drop = TransitionSpec(**{**DOWN.model_dump(), "kind": "chute"})
         slide = TrapSpec(kind="room", trigger="enter", effect=TrapEffect(transition=drop))
         assert summary(crypt(hall={"trap": slide}, **stairs, **fields)) == []
+        thrown = trigger(VAULT, ApplyHazard(character_ids=("@party",), effect=slide.effect))
+        assert summary(crypt(triggers=(thrown,), **stairs, **fields)) == []
+
+    def test_a_gate_that_waits_for_a_trap_the_party_never_nears(self):
+        pit = TrapSpec(kind="room", trigger="enter", effect=TrapEffect(fall_feet=10))
+        below = BELOW.model_copy(update={"areas": (AreaSpec(id="pit", cells=((0, 0),), trap=pit),)})
+        sprung = TrapStateCondition(dungeon_id="crypt", level_number=2, area_id="pit", state="sprung")
+        assert summary(crypt(gate=sprung, below=below, quests=(quest(VAULT),))) == [SHUT_DOOR]
+        stairs = {"transitions": (DOWN,)}
+        assert summary(crypt(gate=sprung, below=below, quests=(quest(VAULT),), level=stairs)) == []
 
     def test_only_the_first_of_two_gates(self):
         """What a quest needs lies behind two shut gates, and only the outer one is on the way so far."""
@@ -591,12 +603,23 @@ class TestTextForAReferee:
         assert summary(crypt(hall={"trap": HALL_TRAP})) == [
             (REFEREE, "review.trap.needs_ruling", "dungeons[0].levels[0].areas[0].trap.effect.manual")
         ]
+        told = HALL_TRAP.model_copy(update={"sprung_text": "A cold wind takes your names. Make up new ones."})
+        assert summary(crypt(hall={"trap": told})) == []
         rolled = TrapSpec(
             kind="room",
             trigger="enter",
             effect=TrapEffect(save=SaveSpec(category=SaveCategory.DEATH), damage_dice="1d6"),
         )
         assert summary(crypt(hall={"trap": rolled})) == []
+
+    def test_a_hazard_that_waits_for_a_ruling(self):
+        hazard = ApplyHazard(character_ids=("@party",), effect=HALL_TRAP.effect)
+        assert summary(crypt(triggers=(trigger(HOME, hazard),))) == [
+            (REFEREE, "review.trap.needs_ruling", "triggers[0].consequences[0].effect.manual")
+        ]
+        told = hazard.model_copy(update={"text": "A cold wind takes your names."})
+        fired = NarrativeBlock(fired="They forget.")
+        assert summary(crypt(triggers=(trigger(HOME, told, narrative=fired),))) == []
 
 
 class TestTheRestForAReferee:
@@ -828,7 +851,13 @@ class TestTheRepository:
     def test_an_adventure_in_a_save(self, path):
         document = json.loads(path.read_text(encoding="utf-8"))["payload"]["adventure"]
         assert find_unknown_fields(document) == ()
-        self.check(Adventure.model_validate(document))
+        adventure = Adventure.model_validate(document)
+        if path.stem == "trapped_statue_2.36.0":
+            # A save keeps an adventure that a new session refuses, for a trap that never springs.
+            with pytest.raises(ContentValidationError, match="has a trap and no use to spring it"):
+                review(adventure)
+        else:
+            self.check(adventure)
 
     @pytest.mark.parametrize("size", ["small", "medium", "large"])
     def test_a_generated_one(self, size):
