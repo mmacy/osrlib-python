@@ -7770,9 +7770,11 @@ class RemoveMember(Command):
     carries, or it leaves the game, and the session drops what it tracks about them and retires their id. To keep a
     retainer in the party, give them another employer with [`SetRetainer`][osrlib.crawl.commands.SetRetainer], or
     make them a player character with [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter], before
-    you remove the employer. A companion the leaving member controlled stays in the party, and the referee gives
-    their orders from then on. The record of a retainer or a companion who leaves is deleted with them. A retainer
-    or a companion who dies stays a member, with their record, until you remove them.
+    you remove the employer. A companion the leaving member controlled stays in the party. With
+    [`Ruleset.companion_control`][osrlib.core.ruleset.Ruleset.companion_control] at `"player"`, they pass to the
+    first living player character in marching order, and otherwise they go to the referee. The
+    record of a retainer or a companion who leaves is deleted with them. A retainer or a companion
+    who dies stays a member, with their record, until you remove them.
 
     Removing a member makes no draws and takes no time. The command is legal only in `town` and
     `exploring`, like `AddMember`. The session never removes the last member who stands, which
@@ -8665,7 +8667,7 @@ class ChooseClass(Command):
     The session accepts this command for any member, as it accepts every order. A referee chooses the class of a
     normal human the referee runs by sending the same command. A server that seats players refuses a player's
     `ChooseClass` for a member the player doesn't control, with
-    [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members].
+    [`GameSession.command_permission`][osrlib.crawl.session.GameSession.command_permission].
 
     Modes:
         `town`, `exploring`

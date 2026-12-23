@@ -158,6 +158,15 @@ class TestThePermission:
         assert OrderedMember(member_id=MAGE, controller_id=None) in permission.members
         assert session.execute(round_).accepted
 
+    def test_a_retainer_the_referee_rules_a_deserter_keeps_their_controller(self):
+        # SetRetainer changes no controller, so the employer's player still gives the only order left: to flee.
+        session = battle_session(engage=False)
+        hire(session)
+        assert session.execute(SetRetainer(member_id=MAGE, deserting=True)).accepted
+        permission = session.command_permission(DropItems(character_id=MAGE, item_ids=("torch",)))
+        assert permission.allowed
+        assert permission.members == (OrderedMember(member_id=MAGE, controller_id=LEAD),)
+
     def test_each_refused_member_gets_a_rejection(self):
         session = records(companions=[CompanionRecord(member_id=MAGE), CompanionRecord(member_id=CLERIC)])
         items = tuple(

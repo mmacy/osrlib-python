@@ -62,6 +62,8 @@ assert MoveParty.allowed_modes == frozenset({SessionMode.EXPLORING})
 
 To list the commands the session accepts now, call [`allowed_modes_under`][osrlib.crawl.commands.Command.allowed_modes_under] with the session's ruleset. The session refuses a command with `session.command.wrong_mode` exactly when `session.mode in type(command).allowed_modes_under(session.ruleset)` is false. The result is `allowed_modes` for every command except `ReadyItem` under a ruleset that makes readying free.
 
+Each class also states who sends the command, in [`command_kind`][osrlib.crawl.commands.Command.command_kind]. A `play` command is the players' to send. A `referee` command belongs to the referee, or to the adventure's triggers. A play command's [`command_order`][osrlib.crawl.commands.Command.command_order] says whether it's a decision for the party (`party`), an order to one member (`member`), or an order to whichever members its fields decide (`varies`). To check a player's command on a server, call [`GameSession.command_permission`][osrlib.crawl.session.GameSession.command_permission], as [Enforce control on a server](retainers-and-companions.md#enforce-control-on-a-server) shows.
+
 Play commands follow the party's current phase:
 
 - **Dungeon exploration** (`MoveParty`, `TurnParty`, `OpenDoor`, `Search`, `UseFeature`, `Approach`, and related exploration actions): legal in `exploring`.

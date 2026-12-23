@@ -1936,8 +1936,8 @@ class GameSession:
           `command_type`.
         - `party.control.referee_controls` - the command orders a retainer or a companion the referee controls. The
           rejection has the member's id as `character`.
-        - `party.control.deserting` - the command orders a deserting retainer, who has left the players' control. The
-          rejection has the member's id as `character`. A
+        - `party.control.deserting` - the command orders a deserting retainer whose orders passed to the referee, as
+          they do when a loyalty check fails. The rejection has the member's id as `character`. A
           [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] never gets this code, because the round
           needs a declaration for a deserter and the session accepts only a retreat, or a hold when they can't move.
           Any player may send it, and the deserter's `controller_id` is `None`.
