@@ -1697,6 +1697,7 @@ def create_character(
     extra_languages: Sequence[str] = (),
     purchases: Sequence[tuple[str, int]] = (),
     equip_ids: Sequence[str] = (),
+    ability_rolls: AbilityScoreRolls | None = None,
 ) -> CharacterCreationResult:
     """Create a first-level character in one call, with every choice passed in, or a normal human at level 0.
 
@@ -1711,6 +1712,10 @@ def create_character(
     for the creation stream: `RngStreams(master_seed=2).get(CHARACTER_CREATION_STREAM)`. The same
     seed and the same arguments always create the same character. To roll a whole party from one
     seed, pass the same stream to each call, and each call continues where the last one stopped.
+
+    To let a player see their scores before they choose a class, call
+    [`roll_ability_scores`][osrlib.core.character.roll_ability_scores] first and pass its result as
+    `ability_rolls`. The call then rolls no scores, and the hit points come first.
 
     With the class id `"normal_human"`, the character is a normal human at level 0, a person with no
     adventuring class, such as a porter. They have no prime requisite, so an `adjustment` can raise
@@ -1730,7 +1735,8 @@ def create_character(
     Then the steps run in the SRD's order: roll the six scores, check them against the class's
     requirements, apply the ability adjustment, roll hit points, check how many extra languages the
     INT allows, roll starting gold, then buy and equip. The stream advances in that order, so the
-    scores are always rolled first and the gold last. The checks take no draws. The checks in these
+    scores are always rolled first and the gold last. The checks take no draws. When you pass
+    `ability_rolls`, every check that needs a score also runs before the first roll. Otherwise, the checks in these
     steps need a rolled score or the rolled gold, so they raise after the stream has advanced:
     scores that miss the class's requirements, a trade that would take a score below 9 or above 18,
     more languages than the INT allows, and purchases the gold can't cover. Call again with the
@@ -1776,6 +1782,10 @@ def create_character(
             ammunition sell in fixed bundles, so one lot of torches is six torches.
         equip_ids: The ids of bought items to wear or wield, equipped in the order given. Each one
             must be in `purchases`, and the class's armour and weapon rules must allow it.
+        ability_rolls: The scores a player has already rolled, from
+            [`roll_ability_scores`][osrlib.core.character.roll_ability_scores], or `None` to roll them here. With
+            them, the ruleset's `ability_score_method` has no effect on this call, so pass it to
+            `roll_ability_scores` as `method`.
 
     Returns:
         The new character, and the dice rolled to create it.
@@ -1793,8 +1803,9 @@ def create_character(
             class can't equip. The message includes the choice that failed. A choice that doesn't
             depend on a rolled score raises before the first draw, so the stream doesn't advance.
             To find out every choice that fails and why, call the step-by-step functions instead.
-            Also if `ruleset` isn't a `Ruleset`, `stream` isn't an `RngStream`, or
-            `spell_catalog` is neither `None` nor a `SpellCatalog`.
+            Also if `ruleset` isn't a `Ruleset`, `stream` isn't an `RngStream`,
+            `spell_catalog` is neither `None` nor a `SpellCatalog`, or `ability_rolls` is neither `None` nor an
+            `AbilityScoreRolls`.
 
     Examples:
         ```python
@@ -1834,6 +1845,8 @@ def create_character(
     if not name:
         raise ValueError("a character's name must not be empty")
     alignment = _require_enum("alignment", alignment, Alignment)
+    if ability_rolls is not None and not isinstance(ability_rolls, AbilityScoreRolls):
+        raise ValueError(f"ability_rolls must be an AbilityScoreRolls or None, got {ability_rolls!r}")
     _require_sequence("starting_spell_ids", starting_spell_ids, str)
     _require_sequence("extra_languages", extra_languages, str)
     _require_purchases(purchases)
@@ -1859,16 +1872,22 @@ def create_character(
     # `validate_purchase` refuses it.
     covered = sum(template.cost_gp * lots for template, lots in bought if lots > 0)
     _outfit(Inventory(purse=CoinPurse(gp=covered)), definition, bought, equip_ids)
-    ability_rolls = roll_ability_scores(stream, method=ruleset.ability_score_method)
+    scores_given = ability_rolls is not None
+    if ability_rolls is None:
+        ability_rolls = roll_ability_scores(stream, method=ruleset.ability_score_method)
     choice_rejections = validate_class_choice(ability_rolls.scores, definition)
     if choice_rejections:
         raise ValueError(f"illegal class choice: {[rejection.code for rejection in choice_rejections]}")
     scores = dict(ability_rolls.scores)
     if adjustment is not None:
         scores = apply_adjustment(scores, adjustment, definition.prime_requisites, definition.may_not_lower)
-    con_modifier = load_ability_tables().hit_point_modifier(scores[AbilityScore.CON])
-    hit_point_roll = roll_hit_points(definition, con_modifier, ruleset, stream)
     language_rejections = validate_extra_languages(definition, scores[AbilityScore.INT], extra_languages)
+    con_modifier = load_ability_tables().hit_point_modifier(scores[AbilityScore.CON])
+    # When the scores were rolled here, a refusal for the languages comes after the hit die, so that a stream
+    # which had one goes on to the rolls it has always given.
+    if scores_given and language_rejections:
+        raise ValueError(f"illegal language choices: {[rejection.code for rejection in language_rejections]}")
+    hit_point_roll = roll_hit_points(definition, con_modifier, ruleset, stream)
     if language_rejections:
         raise ValueError(f"illegal language choices: {[rejection.code for rejection in language_rejections]}")
     gold_roll = roll_starting_gold(stream)

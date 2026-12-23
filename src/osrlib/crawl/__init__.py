@@ -18,6 +18,9 @@ The crawl framework has these modules:
   [`validate_adventure`][osrlib.crawl.adventure.validate_adventure].
 - [`osrlib.crawl.party`][osrlib.crawl.party]: put characters in a
   [`Party`][osrlib.crawl.party.Party], in marching order. The session moves the party as one group.
+- [`osrlib.crawl.party_generation`][osrlib.crawl.party_generation]: roll a ready-made party of the size and
+  level an adventure is written for, outfitted and with spells memorized, or the rest of a party that some
+  players started.
 - [`osrlib.crawl.gates`][osrlib.crawl.gates], [`osrlib.crawl.triggers`][osrlib.crawl.triggers], and
   [`osrlib.crawl.quests`][osrlib.crawl.quests]: write the rules an adventure adds, like what the
   party needs before a door opens, what happens when the party enters an area, and what the party

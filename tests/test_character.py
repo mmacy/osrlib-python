@@ -4,10 +4,11 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from osrlib.core.abilities import AbilityScore
+from osrlib.core.abilities import AbilityAdjustment, AbilityScore
 from osrlib.core.alignment import Alignment
 from osrlib.core.character import (
     ABILITY_ROLL_ORDER,
+    AbilityScoreRolls,
     Character,
     create_character,
     roll_ability_scores,
@@ -301,3 +302,37 @@ def test_any_legal_creation_yields_a_structurally_valid_character(seed: int, cla
         1, result.hit_point_roll.rolls[-1] + tables.hit_point_modifier(character.scores[AbilityScore.CON])
     )
     assert character.max_hp == expected_hp
+
+
+class TestScoresAlreadyRolled:
+    """`create_character` with `ability_rolls`, for a player who sees their scores before choosing a class."""
+
+    @pytest.mark.parametrize("method", ["3d6", "4d6_drop_lowest"])
+    def test_rolling_first_gives_the_character_one_call_gives(self, method):
+        rules = Ruleset(ability_score_method=method)
+        choices = {"name": "Hild", "class_id": "fighter", "alignment": Alignment.LAWFUL, "ruleset": rules}
+        for seed in range(20):
+            one, two = (RngStream.from_seed_material(seed, "character_creation") for _ in range(2))
+            whole = create_character(**choices, stream=one)
+            rolled = roll_ability_scores(two, method=method)
+            assert create_character(**choices, stream=two, ability_rolls=rolled) == whole
+            assert one.export_state() == two.export_state()
+
+    @pytest.mark.parametrize(
+        "choices",
+        [
+            {"class_id": "dwarf"},
+            {"extra_languages": ["elvish"]},
+            {"adjustment": AbilityAdjustment(lowered={AbilityScore.INT: 2}, raised={AbilityScore.STR: 1})},
+            {"ability_rolls": {"str": 9}},
+            {"ability_rolls": dict.fromkeys(AbilityScore, 9)},
+        ],
+    )
+    def test_every_check_of_a_score_comes_before_the_first_draw(self, choices):
+        eights = AbilityScoreRolls(scores=dict.fromkeys(AbilityScore, 8), rolls=dict.fromkeys(AbilityScore, (2, 3, 3)))
+        stream = RngStream.from_seed_material(1, "character_creation")
+        before = stream.export_state()
+        arguments = {"name": "Hild", "class_id": "fighter", "alignment": Alignment.LAWFUL, "ability_rolls": eights}
+        with pytest.raises(ValueError):
+            create_character(**(arguments | choices), ruleset=Ruleset(), stream=stream)
+        assert stream.export_state() == before

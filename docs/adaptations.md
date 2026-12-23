@@ -2972,6 +2972,86 @@ Items and treasure use these streams:
 
 Locked by the phase 5 goldens and `test_treasure_kernel.py`.
 
+### Generated parties: size and level
+
+[`generate_party`][osrlib.crawl.party_generation.generate_party] rolls a party of player characters for someone who wants to start at once. When the caller gives no size or level, both come from the adventure's [`PartySpec`][osrlib.crawl.adventure.PartySpec]:
+
+- **Size.** The party has `min_size` characters when the spec gives one. Otherwise it has 6, or `max_size` when that's below 6. An adventure with no spec gets 6. The SRD's Party Organisation page says "The ideal size of a group is between 6 and 8 characters", and osrlib takes the low end, because it's the fewest characters for one person to run, and retainers can add to them.
+- **Level.** Every new character is of `min_level`, or level 1 for an adventure with no spec. A `min_level` above 14, the highest level any class reaches, gives characters of level 14.
+- **A party some players started.** The new characters bring the living characters already in the party up to that size, and there are none when that many are living. A dead one doesn't count.
+
+One call adds at most 100 characters, the limit an NPC party has. A larger `min_size` gives 100, and a larger count from the caller is refused.
+
+Locked by `test_party_generation.py::TestSizeAndLevel`.
+
+### Generated parties: classes, alignment, and names
+
+The SRD has a player choose a class, an alignment, and a name. `generate_party` chooses them, and puts the characters in marching order:
+
+- **Class.** The Party Organisation page says "It is wise for a party to consist of a mix of characters of different adventuring classes." The function gives out one class at a time until every new character has one. It takes the class with the fewest living characters in the party so far, among the classes that at least one character without a class can take: their scores meet its minimums, and it reaches the party's level. A tie goes to the first of fighter, cleric, magic-user, thief, dwarf, elf, and halfling. The class goes to the character who can take it and has the highest prime requisite for it. For a class with two prime requisites, the elf and the halfling, the lower of the two is compared. A tie goes to the character rolled first. The first four classes have no minimum scores, so every new party of four or more has one of each. A living character of a custom class counts as none of the seven.
+- **Scores.** The scores stay as rolled, in order, with no ability adjustment. A character with sub-par scores isn't rolled again, because the Creating a Character page leaves that to the referee.
+- **Alignment.** The Creating a Character page has the player "Decide whether your character is Lawful, Neutral, or Chaotic". When the caller doesn't decide, every new character is lawful. The default is osrlib's, and it takes no roll.
+- **Languages.** A character with a high INT has no extra languages, because the page says they "may" choose them.
+- **Names.** The names come from the list of 40 that osrlib gives rolled applicants for hire, without repeats. Names the caller gives replace them and change no roll. A drawn name is replaced, with no draw, when it's already taken: by somebody in the party, alive or dead, by a name the caller gives, or by a character rolled earlier. The replacement is the first free name on the list. It can be a name that a later character drew, and that character then gets the next free one.
+- **Marching order.** The new characters are listed with the best armour class first. A tie goes to the character with the most hit points, and then to the one rolled first.
+- **Order of the dice.** Each character's scores, gold, and name are rolled together, before any class is chosen. So the rolls are the same for a given seed, ability score method, and place in the order of rolling, whatever the number of new characters, their level, the characters already in the party, and the hit point options. The name a character ends up with depends on that roll, the names the party and the caller already have, and the characters rolled before them, so the first characters of a larger party are named as a smaller party's are.
+
+Locked by `test_party_generation.py::TestClasses`, `TestAlignment`, `TestScores`, `TestNames`, `TestMarchingOrder`, `TestIndependence`, and `TestMembersAlreadyInTheParty`.
+
+### Generated parties: the equipment kits
+
+The Creating a Character page says "Your character starts play with 3d6 × 10 gold pieces", and leaves what to buy to the player. Each character `generate_party` rolls buys their class's kit from that gold. The kits are osrlib's, and every item and price is in the SRD's equipment lists:
+
+| Class | What the character buys, in order |
+| --- | --- |
+| Fighter, dwarf | sword; supplies; plate mail, chainmail, or leather; shield; sling and 20 stones; pack |
+| Cleric | mace; holy symbol; supplies; plate mail, chainmail, or leather; shield; sling and 20 stones; pack |
+| Magic-user | dagger; supplies; lantern; 3 flasks of oil, or 1; pack |
+| Thief | dagger; thieves' tools; supplies; leather; sword; sling and 20 stones; pack |
+| Elf | sword; supplies; plate mail, chainmail, or leather; long bow and 20 arrows, or a shield; pack |
+| Halfling | short sword; sling and 20 stones; supplies; plate mail, chainmail, or leather; shield; pack |
+
+"Supplies" are four purchases: 6 torches, a tinder box, 7 days of standard rations, and a waterskin. "Pack" is three: a backpack, 12 iron spikes, and a rope.
+
+- **When the gold is short.** The character goes through the list in order. Where there's a choice, they buy the first item the gold covers, and they skip a purchase it doesn't cover and go on to the next. The gold left over stays in their purse.
+- **What everyone can afford.** The least gold the dice give is 30, so every character has a melee weapon, every cleric has a holy symbol, which the Cleric page says a cleric "must carry", and every thief has the thieves' tools that opening locks requires.
+- **What's equipped.** The character wears and wields everything in the kit that can be worn or wielded. A long bow takes two hands, so an elf buys either the bow or a shield.
+
+Locked by `test_party_generation.py::TestKits`.
+
+### Generated parties: characters above first level
+
+The SRD has no procedure for a player character who starts above first level. A character that `generate_party` rolls at a higher level has:
+
+- The experience that their class's level starts at, and no more.
+- The first level's hit die, with the ruleset's options for it, and then a die for each level that adds one, as if they had gained the levels in play.
+- The number of spells their class's table gives at that level.
+- The kit, bought from the same 3d6 × 10 gold pieces, and no magic items.
+
+A class that doesn't reach the level is closed to the character, so a party above 8th level has no halfling.
+
+Locked by `test_party_generation.py::TestAboveFirstLevel`.
+
+### Generated parties: spells already memorized
+
+The SRD's Spells page says "A spell caster can memorize new spells once a day, after an uninterrupted night’s sleep", and says nothing of what a new character has in mind. Under that rule alone, a new magic-user enters the dungeon with no spell. A character that `generate_party` rolls therefore arrives with their spells memorized, and can cast on the first day:
+
+- Every slot the character's level gives has a spell of its level, drawn from their class's list, in its normal form. A 1st-level cleric has no slots.
+- The draw at each spell level is among the spells osrlib applies: those with at least one mode that the catalog doesn't mark as manual. For a manual mode, osrlib spends the slot and leaves the result to a referee, and a table that rolls its party in one call may have no referee. Where osrlib applies no spell of a level, the draw is among all of them.
+- A caster gets a spell more than once only when they have more slots of its level than osrlib has spells to draw from. The Spells page says characters "may opt to memorize the same spell twice", which osrlib reads as leave to repeat a spell and not as a limit of two, here and in [`PrepareSpells`][osrlib.crawl.commands.PrepareSpells]. A 14th-level cleric, for example, memorizes *raise dead*, the one 5th-level cleric spell osrlib applies, four times.
+- The spell book of a magic-user or an elf "contains exactly the number of spells that the character is capable of memorizing", as the Spell Books page says. At each level it has every spell they memorized, and when one of those repeats, the rest are drawn without repeats from the level's other spells, which osrlib doesn't apply.
+- The repeats, and the spells in a high-level book that osrlib doesn't apply, both come from how few high-level spells osrlib applies today. [Issue #913](https://github.com/mmacy/osrlib-python/issues/913) tracks applying more of them.
+
+Afterwards the rule applies as usual: a caster prepares a new selection after a night's sleep. A character from [`create_character`][osrlib.core.character.create_character] still starts with nothing memorized.
+
+Locked by `test_party_generation.py::TestSpells`.
+
+### An adventure's size
+
+[`measure_adventure`][osrlib.crawl.adventure.measure_adventure] gives an adventure a coarse size that a player may see before play. The SRD has no such measure, so the limits are osrlib's: up to 23 areas is small, 24 to 54 is medium, and 55 or more is large. They're halfway between the 13, 34, and 75 rooms of the generator's sizes, so a generated adventure measures as the size it was asked for. The counts of levels, areas, and keyed encounters are for the author and the referee, because a party finds out how deep a dungeon goes by playing.
+
+Locked by `test_adventure_metadata.py::TestMeasureAdventure`.
+
 ### NPC adventuring parties: generation
 
 The engine generates an NPC party with the SRD's procedure, on the `npc_party` stream:

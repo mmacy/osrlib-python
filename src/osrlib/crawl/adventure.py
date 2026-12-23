@@ -14,7 +14,7 @@ The members, in the order you use them:
 - [`TownServiceSpec`][osrlib.crawl.adventure.TownServiceSpec]: one place in the town that serves the party, such as a
   temple or a shop, with its name.
 - [`PartySpec`][osrlib.crawl.adventure.PartySpec]: the levels and number of characters the
-  adventure is written for. osrlib doesn't read it.
+  adventure is written for. A session doesn't read it.
 - [`RefereeSection`][osrlib.crawl.adventure.RefereeSection]: one headed section of text for the
   referee, such as the background or the notes on running the adventure. osrlib doesn't read it.
 - [`RosterEntry`][osrlib.crawl.adventure.RosterEntry]: one NPC or faction the referee reads about.
@@ -26,6 +26,9 @@ The members, in the order you use them:
 - [`validate_adventure`][osrlib.crawl.adventure.validate_adventure]: takes an adventure and the
   built-in catalogs, and raises [`ContentValidationError`][osrlib.errors.ContentValidationError]
   with a list of every problem it finds.
+- [`measure_adventure`][osrlib.crawl.adventure.measure_adventure]: takes an adventure and returns its
+  [`AdventureLength`][osrlib.crawl.adventure.AdventureLength]: a coarse size to show a player choosing
+  what to play, and the counts behind it, which are for the author and the referee.
 - [`find_unknown_fields`][osrlib.crawl.adventure.find_unknown_fields]: takes an adventure document
   parsed from JSON, and returns an [`UnknownField`][osrlib.crawl.adventure.UnknownField] for each
   field that the models don't define, such as a misspelled one, which loading the document drops.
@@ -42,6 +45,14 @@ referee reads. A level's `guidance` is instructions for a narrator that uses a l
 osrlib reads none of this text. The player view shows the player text of each place the party has
 reached, and the referee view's [`RefereeView.adventure`][osrlib.crawl.views.RefereeView.adventure]
 contains the whole document, so a front end never has to guess who may read a field.
+
+A client that lists adventures shows some of the document before anyone plays. These texts are for the
+players, before play and during it: the adventure's `name`, `description`, and `hooks`, and the town's
+`name` and `description`. The `description` is the text to show for the adventure in a list. The
+publication details (`author`, `based_on`, `license_notice`, `document_version`, and `cover`) are for
+anyone. The `referee_sections`, the `roster`, and every `referee_notes` are for the referee alone, before
+play as during it. So an author never puts a secret, such as how the adventure ends, in a hook or in the
+town's text.
 
 Besides its dungeons, an adventure can add content and behavior. `monsters`, `items`, and `spells`
 bundle templates that join the built-in catalogs in the sessions that play this adventure. `triggers`
@@ -62,6 +73,7 @@ walks through a complete program you can run.
 """
 
 import re
+import unicodedata
 from collections.abc import Iterable, Mapping, Set
 from typing import Annotated, Literal, NamedTuple
 
@@ -169,6 +181,7 @@ from osrlib.errors import ContentValidationError
 
 __all__ = [
     "Adventure",
+    "AdventureLength",
     "CharacterSpec",
     "PartySpec",
     "RefereeSection",
@@ -179,6 +192,7 @@ __all__ = [
     "TownSpec",
     "UnknownField",
     "find_unknown_fields",
+    "measure_adventure",
     "validate_adventure",
 ]
 
@@ -188,6 +202,16 @@ _TOWN_REF = "town"
 
 _APPLICANTS_LIMIT = 20
 """The most applicants a town's `applicants_dice` can roll for one search."""
+
+_SMALL_AREAS_LIMIT = 23
+_MEDIUM_AREAS_LIMIT = 54
+"""The most areas that a small and a medium adventure have in `measure_adventure`. They're
+halfway between the numbers of rooms that the sizes in `ADVENTURE_SIZES` give."""
+
+
+def _has_control_character(text: str) -> bool:
+    """Whether the text has a control character: one in the Unicode category `Cc`, such as NUL, tab, or ESC."""
+    return any(unicodedata.category(character) == "Cc" for character in text)
 
 
 class RetainerCandidate(_Model):
@@ -440,9 +464,10 @@ class TownSpec(_Model):
     model_config = ConfigDict(frozen=True)
 
     name: str
-    """The town's name, to show the player, like `"Startingdale"`."""
+    """The town's name, like `"Startingdale"`. The players may read it before play and during it."""
     description: str = ""
-    """Text to show the player while the party is in town."""
+    """Text to show the player while the party is in town. The players may read it before play as well, so
+    leave out what they're meant to find out, and write that in `referee_notes`."""
     description_when: tuple[DescriptionVariant, ...] = ()
     """Texts the players read in place of `description` while a condition holds, such as a town that
     celebrates once the party has killed the villain. The text shown is the `text` of the first variant, in
@@ -581,8 +606,10 @@ class PartySpec(_Model):
     """The party an adventure is written for: the character levels, and how many characters.
 
     A published adventure states this on its cover or in its introduction, like "for 6 to 8
-    characters of levels 1 to 3". osrlib never reads it. It's there so you can pick a party that
-    suits the adventure, in a front end, a converter, or a playtest.
+    characters of levels 1 to 3". Pass it to
+    [`generate_party`][osrlib.crawl.party_generation.generate_party] as `party_spec` to roll a party of
+    the size and level it calls for, or read it to pick a party that suits the adventure, in a front end,
+    a converter, or a playtest. A session never reads it, so a party of any size and level can play.
 
     Attributes:
         min_level: The lowest character level the adventure is written for.
@@ -906,6 +933,11 @@ class Adventure(_Model):
         name: The adventure's title.
         description: Text describing the adventure.
         hooks: Reasons a party might take the adventure on.
+        author: One line of credit for whoever wrote or produced the adventure.
+        based_on: One line that says what the adventure is based on.
+        license_notice: The license text or notice that travels with the document.
+        document_version: The author's version of the document.
+        cover: The relative file name of the cover picture.
         party: The party the adventure is written for, if it gives one.
         referee_sections: The headed sections of text for the referee, in the author's order.
         roster: The NPCs and factions the referee reads about.
@@ -923,7 +955,9 @@ class Adventure(_Model):
 
     Raises:
         ValueError: If two dungeons have the same `id`, two roster entries have the same `id`, or
-            `dawn_hour` isn't earlier than `dusk_hour`.
+            `dawn_hour` isn't earlier than `dusk_hour`. Also if `author`, `based_on`, or
+            `document_version` has a line break or is longer than 500 characters, or `cover` isn't a plain
+            relative path.
 
     Examples:
         ```python
@@ -949,22 +983,67 @@ class Adventure(_Model):
     model_config = ConfigDict(frozen=True)
 
     name: str
-    """The adventure's title, to show the player."""
+    """The adventure's title. The players may read it before play and during it."""
     description: str = ""
-    """Text describing the adventure, to show the player."""
+    """Text describing the adventure. The players may read it before play and during it, and it's the text
+    to show for the adventure in a list of adventures to choose from. The player view has it as
+    [`PlayerView.adventure_description`][osrlib.crawl.views.PlayerView.adventure_description]."""
     hooks: tuple[str, ...] = ()
     """The reasons a party might take the adventure on, as free-form strings, like a rumour in the
-    tavern or a patron's offer. osrlib never reads them. They let the adventure document include its
-    pitch."""
+    tavern or a patron's offer. The players may read them before play and during it, so a hook says why
+    to go and never how the adventure ends. Write what only the referee may know, such as which rumour is
+    false, in `referee_sections`. osrlib never reads the hooks, and the player view doesn't include them:
+    a client finds them in the adventure document."""
+    author: str = Field(default="", max_length=500)
+    """One line of credit for whoever wrote or produced the adventure, like `"Written by Orla Finch"`.
+    Anyone may read it. It can't contain a line break or a control character, or be longer than 500
+    characters. Empty means the document gives none. osrlib never reads it."""
+    based_on: str = Field(default="", max_length=500)
+    """One line that says what the adventure is based on, like `"Adapted from the author's 2019 zine"`. Anyone may
+    read it. It can't contain a line break or a control character, or be longer than 500 characters. Empty means
+    the document gives none. osrlib never reads it.
+
+    If the source is published under a license, check what the license lets you say about it. The Open
+    Game License, for one, restricts the use of a publisher's trademarks and other product identity."""
+    license_notice: str = ""
+    """The license text or notice that has to travel with the document, as free text with line breaks and no
+    limit on its length, such as the complete Section 15 copyright notice of the Open Game License. Anyone
+    may read it, so show it wherever you show the credit. A line break is a newline, with or without a carriage
+    return before it. The model raises `ValueError` for any other control character but a tab, and for a carriage
+    return on its own, and keeps the text as you wrote it. Empty means the document gives none. osrlib never
+    reads it, and it doesn't check that a document has the notice its contents need."""
+    document_version: str = Field(default="", max_length=500)
+    """The author's version of this document, like `"1.2"` or `"2026-12-01"`, so a person can tell two
+    editions of one adventure apart. Anyone may read it. It's one line in any form the author likes, up to
+    500 characters with no control character, and osrlib never reads or compares it. Empty means the document gives
+    none.
+
+    It isn't the `schema_version` or the `engine_version` that
+    [`stamp_document`][osrlib.versioning.stamp_document] writes around a document, which say how to read
+    the document and which osrlib wrote it."""
+    cover: str = Field(default="", max_length=255)
+    """The file name of the adventure's cover picture, relative to the document's folder, like `"cover.png"`
+    or `"art/cover.png"`. Anyone may see the picture. Empty means the adventure has none.
+
+    The document contains only the name, never the picture, and osrlib never opens the file. Your client
+    finds the file beside the document, and a host that stores documents alone has no picture to show.
+
+    The name has to be a plain relative path of up to 255 printable characters, with a forward slash between
+    folders. The model raises `ValueError` for an absolute path, a `.` or `..` segment or another made only of
+    dots and spaces, an empty segment, a backslash, or a colon, which rules out a drive letter and a URL. The
+    name isn't URL-encoded, so encode it before you put it in a link."""
     party: PartySpec | None = None
     """The levels and number of characters the adventure is written for, or `None` when it
-    doesn't give one. osrlib never reads it. See [`PartySpec`][osrlib.crawl.adventure.PartySpec]."""
+    doesn't give one. A session never reads it. Pass it to
+    [`generate_party`][osrlib.crawl.party_generation.generate_party] to roll a party that suits the
+    adventure. See [`PartySpec`][osrlib.crawl.adventure.PartySpec]."""
     referee_sections: tuple[RefereeSection, ...] = ()
     """The adventure's headed sections of text for the referee, in the author's order: the
     background, a synopsis, notes on running it, the approach to the site, what happens afterwards,
     and any other section a module prints. See
     [`RefereeSection`][osrlib.crawl.adventure.RefereeSection].
 
+    They're for the referee alone, before play and during it.
     osrlib never reads them, and the player view never includes them. A client finds them in the
     adventure document, or in the referee view's
     [`RefereeView.adventure`][osrlib.crawl.views.RefereeView.adventure]. Put text the players read in
@@ -1083,15 +1162,50 @@ class Adventure(_Model):
     [`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern] fails validation."""
 
     @model_serializer(mode="wrap")
-    def _omit_empty_characters(self, handler: SerializerFunctionWrapHandler):
-        # An adventure with no characters serializes as it did before the field existed, so a save of a game with
-        # no companions doesn't change. The method has no return annotation on purpose: pydantic builds the
-        # serialization JSON schema of a model with a wrap serializer from that annotation, so `-> dict[str, Any]`
-        # would replace the schema's properties with a bare object, and with none it keeps the schema the fields give.
+    def _omit_empty_fields(self, handler: SerializerFunctionWrapHandler):
+        # An adventure that leaves one of these fields empty serializes as it did before the field existed, so a
+        # save of a game that doesn't use it doesn't change. The method has no return annotation on purpose: pydantic
+        # builds the serialization JSON schema of a model with a wrap serializer from that annotation, so
+        # `-> dict[str, Any]` would replace the schema's properties with a bare object, and with none it keeps the
+        # schema the fields give.
         dumped = handler(self)
-        if not self.characters:
-            dumped.pop("characters", None)
+        for name in ("characters", "author", "based_on", "license_notice", "document_version", "cover"):
+            if not getattr(self, name):
+                dumped.pop(name, None)
         return dumped
+
+    @field_validator("author", "based_on", "document_version")
+    @classmethod
+    def _one_line(cls, value: str) -> str:
+        if value.splitlines() not in ([], [value]):
+            raise ValueError("must be one line, with no line break")
+        if _has_control_character(value):
+            raise ValueError("must not contain a control character, such as a tab or an escape")
+        return value
+
+    @field_validator("license_notice")
+    @classmethod
+    def _no_control_characters(cls, value: str) -> str:
+        if _has_control_character(value.replace("\r\n", "").replace("\n", "").replace("\t", "")):
+            raise ValueError(
+                "must not contain a control character other than a newline, a carriage return directly before a "
+                "newline, or a tab"
+            )
+        return value
+
+    @field_validator("cover")
+    @classmethod
+    def _cover_is_a_relative_path(cls, value: str) -> str:
+        if not value:
+            return value
+        # A segment of dots and spaces alone is refused with "..", because Windows drops trailing dots and spaces.
+        plain = value.isprintable() and not any(mark in value for mark in "\\:")
+        if not plain or any(not segment.strip(" .") for segment in value.split("/")):
+            raise ValueError(
+                "cover must be the relative name of a file beside the document, such as 'cover.png', with no "
+                f"leading slash, '..' segment, backslash, or colon, got {value!r}"
+            )
+        return value
 
     @model_validator(mode="after")
     def _dungeon_ids_unique(self) -> Adventure:
@@ -2776,6 +2890,106 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
         _validate_quest(quest, adventure, effective, effective_items, magic, errors)
     if errors:
         raise ContentValidationError("adventure validation failed:\n" + "\n".join(errors))
+
+
+class AdventureLength(_Model):
+    """How long an adventure is: a coarse size for a player, and the counts behind it for the referee.
+
+    [`measure_adventure`][osrlib.crawl.adventure.measure_adventure] returns one. Show a player who is
+    choosing an adventure `size` alone. The three counts are for the author and the referee, not for the
+    players. How deep a dungeon goes, how many rooms it has, and how many of them are guarded are things a
+    party finds out by playing, and the player view never shows them. So send a player's client `size`,
+    never this whole model.
+
+    The model is frozen.
+
+    Attributes:
+        size: The size, for a player to read.
+        level_count: The number of dungeon levels, for the author and the referee.
+        area_count: The number of areas, for the author and the referee.
+        keyed_encounter_count: The number of keyed encounters, for the author and the referee.
+
+    Examples:
+        ```python
+        from osrlib.crawl.adventure import AdventureLength
+
+        length = AdventureLength(size="medium", level_count=2, area_count=34, keyed_encounter_count=12)
+        print(length.model_dump(include={"size"}))  # what a player may see
+        # {'size': 'medium'}
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    size: Literal["small", "medium", "large"]
+    """The adventure's coarse size, which a player may see before play: `"small"` for up to 23 areas,
+    `"medium"` for 24 to 54, and `"large"` for 55 or more. The names are those of
+    [`ADVENTURE_SIZES`][osrlib.crawl.generation.ADVENTURE_SIZES], and an adventure from
+    [`generate_adventure`][osrlib.crawl.generation.generate_adventure] measures as the size it was asked
+    for."""
+    level_count: int = Field(ge=0)
+    """How many levels the adventure's dungeons have in all. For the author and the referee, not for the players."""
+    area_count: int = Field(ge=0)
+    """How many keyed areas, such as rooms and caves, those levels have in all. For the author and the referee, not
+    for the players."""
+    keyed_encounter_count: int = Field(ge=0)
+    """How many of those areas have a keyed [`encounter`][osrlib.crawl.dungeon.AreaSpec.encounter]. It leaves out
+    wandering monsters and the monsters that a trigger brings in. For the author and the referee, not for the
+    players."""
+
+
+def measure_adventure(adventure: Adventure) -> AdventureLength:
+    """Measure how long an adventure is, as a coarse size and the counts of its levels, areas, and encounters.
+
+    Call it to label an adventure in a list, so a person can choose one that fits the time they have, or to report
+    on a document as you write it. Only the result's
+    [`size`][osrlib.crawl.adventure.AdventureLength.size] is safe to show a player. The counts tell them what's
+    in the dungeon, so show those to the author and the referee alone.
+
+    The size comes from the number of areas in the whole adventure: up to 23 is `"small"`, 24 to 54 is `"medium"`,
+    and 55 or more is `"large"`. The limits are osrlib's, halfway between the numbers of rooms that the sizes of
+    [`generate_adventure`][osrlib.crawl.generation.generate_adventure] have. Cells outside every area, such as
+    corridors, don't count, so a dungeon drawn with no areas is small.
+
+    Args:
+        adventure: The adventure to measure. It doesn't have to pass
+            [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] first.
+
+    Returns:
+        The size and the counts.
+
+    Raises:
+        ValueError: If `adventure` isn't an [`Adventure`][osrlib.crawl.adventure.Adventure].
+
+    Examples:
+        ```python
+        from osrlib.crawl.adventure import TownSpec, measure_adventure
+        from osrlib.crawl.generation import generate_adventure
+
+        generated = generate_adventure(name="The Barrow", town=TownSpec(name="Hollin"), seed=7, size="medium")
+        length = measure_adventure(generated.adventure)
+
+        print(length.size)  # for anyone
+        # medium
+        print(length.level_count, length.area_count, length.keyed_encounter_count)  # for the referee
+        # 2 34 11
+        ```
+    """
+    if not isinstance(adventure, Adventure):
+        raise ValueError(f"adventure must be an Adventure, got {adventure!r}")
+    levels = [level for dungeon in adventure.dungeons for level in dungeon.levels]
+    areas = [area for level in levels for area in level.areas]
+    size: Literal["small", "medium", "large"] = "large"
+    if len(areas) <= _SMALL_AREAS_LIMIT:
+        size = "small"
+    elif len(areas) <= _MEDIUM_AREAS_LIMIT:
+        size = "medium"
+    return AdventureLength(
+        size=size,
+        level_count=len(levels),
+        area_count=len(areas),
+        keyed_encounter_count=sum(area.encounter is not None for area in areas),
+    )
 
 
 class UnknownField(_Model):

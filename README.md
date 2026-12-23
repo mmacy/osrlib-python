@@ -4,7 +4,7 @@ osrlib is a Python library that implements the classic 1981 B/X (Basic/Expert) f
 
 osrlib has no UI, networking, or save-file I/O: you pass typed commands into an in-memory session, osrlib resolves the rules and updates game state, and your application handles rendering, player input, persistence, and transport. Every random roll draws from a named stream derived from a master seed, so running the same commands from the same starting state and seed under the same engine version produces the same game state and events every time.
 
-osrlib separates standalone rules in `osrlib.core` (such as rolling characters, resolving attacks, or rolling treasure) from stateful dungeon-crawl sessions in `osrlib.crawl`, with shared top-level modules for compiled SRD data, message formatting, and persistence. In `osrlib.crawl`, you can bundle custom monsters, items, and spells with an adventure, put conditions on doors and stairs (which osrlib calls gates), and define quests and scripted reactions to play events (triggers). `osrlib.crawl.generation` generates a stocked, playable dungeon from a seed, for a game that wants a new dungeon each time it starts. A battle is fought without a map by default, as an abstract battle, in which osrlib tracks each monster group's distance from the party in feet, or, with one `Ruleset` setting, on a grid of 5-foot squares built from the dungeon map, in the style of SSI's Gold Box games.
+osrlib separates standalone rules in `osrlib.core` (such as rolling characters, resolving attacks, or rolling treasure) from stateful dungeon-crawl sessions in `osrlib.crawl`, with shared top-level modules for compiled SRD data, message formatting, and persistence. In `osrlib.crawl`, you can bundle custom monsters, items, and spells with an adventure, put conditions on doors and stairs (which osrlib calls gates), and define quests and scripted reactions to play events (triggers). `osrlib.crawl.generation` generates a stocked, playable dungeon from a seed, for a game that wants a new dungeon each time it starts, and `osrlib.crawl.party_generation` rolls a ready-made party to play it. An adventure document can also include its author's credit, a license notice, a version, and the name of a cover picture. A battle is fought without a map by default, as an abstract battle, in which osrlib tracks each monster group's distance from the party in feet, or, with one `Ruleset` setting, on a grid of 5-foot squares built from the dungeon map, in the style of SSI's Gold Box games.
 
 You can use osrlib in several ways:
 
@@ -105,6 +105,24 @@ Running the script prints `The party moves to (1, 0), facing east.` and checks t
 
 For a step-by-step walkthrough of this program, see the [Quickstart guide](https://mmacy.github.io/osrlib-python/getting-started/quickstart/).
 
+## Start with a ready-made party
+
+To start with a full party instead of building each character, replace the two `create_character` calls in the quickstart with one call to `generate_party` from `osrlib.crawl.party_generation`. It rolls six characters of mixed classes, buys their gear, memorizes their spells, and lists them in marching order:
+
+```python
+from osrlib.core.character import CHARACTER_CREATION_STREAM
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.party import Party
+from osrlib.crawl.party_generation import generate_party
+
+creation = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+rolled = generate_party(ruleset=Ruleset(), stream=creation)
+party = Party(members=list(rolled.characters))
+print([member.class_id for member in party.members])
+# ['cleric', 'dwarf', 'halfling', 'fighter', 'thief', 'magic_user']
+```
+
 ## Determinism, saves, and replay
 
 osrlib never calls Python's `random` module. Every random draw comes from a named PCG64 stream (`RngStream`) managed by `RngStreams`. Calling `streams.get("treasure")` repeatedly on the same `RngStreams` instance returns the same stateful stream, advancing on each roll without shifting other streams such as `"combat"`. Creating a new `RngStreams` with the same `master_seed` reproduces the sequence from the first draw:
@@ -132,7 +150,7 @@ Choose how you persist a session based on whether you need to continue play or a
 
 Read the [documentation site](https://mmacy.github.io/osrlib-python/) for guides, walkthroughs, and full reference pages for every public symbol, command, event, rejection code, message code, RNG stream, and content ID:
 
-- **Build a dungeon**: [Building an adventure](https://mmacy.github.io/osrlib-python/getting-started/building-an-adventure/) covers laying out a dungeon grid with doors and a keyed encounter, adding features, traps, treasure, and transitions, and validating the adventure.
+- **Build a dungeon**: [Building an adventure](https://mmacy.github.io/osrlib-python/getting-started/building-an-adventure/) covers laying out a dungeon grid with doors and a keyed encounter, adding features, traps, treasure, and transitions, crediting the adventure's author, and validating the adventure.
 - **Run the command and event loop**: [Sessions, commands, and events](https://mmacy.github.io/osrlib-python/guides/sessions-commands-events/) covers session modes, command rejections, JSON serialization, and the event log.
 - **Fight battles on a grid**: [Tactical combat](https://mmacy.github.io/osrlib-python/guides/tactical-combat/) covers choosing the grid over the abstract battle, the battlefield, the round, movement, attacks, spells and areas, and building a front end's turn loop from the previews.
 - **Generate a dungeon from a seed**: [Generating dungeons](https://mmacy.github.io/osrlib-python/guides/dungeon-generation/) covers generating a stocked, playable dungeon in one call, reading what the dice put in each room, and using the layout and the stocking on their own.
