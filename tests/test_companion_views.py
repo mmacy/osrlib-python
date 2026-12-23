@@ -152,6 +152,7 @@ class TestTheReducedView:
     def test_the_reduced_form_has_exactly_what_the_party_can_observe(self):
         assert set(CompanionView.model_fields) == {
             "id",
+            "ordered_by",
             "name",
             "class_id",
             "class_name",
@@ -164,6 +165,7 @@ class TestTheReducedView:
         session = joined()
         companion = reduced(session)
         assert (companion.id, companion.name) == (FIRST_JOINED, "Brenna")
+        assert companion.ordered_by is None
         assert [item["template"]["id"] for item in companion.wielded] == ["sword"]
         assert companion.worn_armour["template"]["id"] == "leather"
         assert companion.shield is None

@@ -490,9 +490,14 @@ _DESERTION_CAUSES = {
 """What a deserting retainer's line says of each cause of the loyalty check they failed."""
 
 
+def _desertion_cause(event: Any) -> str | None:
+    """What the line says of the event's `cause`, or `None` when the event has none."""
+    return _DESERTION_CAUSES.get(str(getattr(event.cause, "value", event.cause)))
+
+
 def _deserting(event: Any) -> str:
     """The desertion line: who deserts, why when the event says, and who gives their orders from now on."""
-    cause = _DESERTION_CAUSES.get(str(getattr(event.cause, "value", event.cause)))
+    cause = _desertion_cause(event)
     reason = f": {cause}" if cause else ""
     return (
         f"{event.character_id} deserts{reason}. {_controller(event.controller_id).capitalize()} now gives their orders."
@@ -533,7 +538,7 @@ def _member_removed(event: Any) -> str:
 
 
 def _retainer_set(event: Any) -> str:
-    """The retainer's terms, with what they're owed and whether they're deserting when either applies."""
+    """The retainer's terms, with what they're owed and whether they're deserting, and why, when each applies."""
     line = (
         f"{event.character_id} serves {event.employer_id} for {event.wage_cp_per_day} cp a day, "
         f"{event.treasure_share_pct}% of a share of treasure, and {event.xp_share_pct}% of their XP."
@@ -541,7 +546,8 @@ def _retainer_set(event: Any) -> str:
     if event.owed_cp:
         line += f" They are owed {event.owed_cp} cp."
     if event.deserting:
-        line += " They mean to leave."
+        cause = _desertion_cause(event)
+        line += f" They mean to leave: {cause}." if cause else " They mean to leave."
     return line
 
 

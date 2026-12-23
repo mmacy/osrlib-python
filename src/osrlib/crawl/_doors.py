@@ -618,14 +618,9 @@ def _handle_wedge_door(session, command: WedgeDoor) -> tuple[list[Rejection], li
     _, state = known
     if state.wedged:
         return [Rejection(code="exploration.door.wedged")], []
-    spike_carrier = next(
-        (
-            member
-            for member in session.party.living_members()
-            if member.inventory.carried_item("iron_spikes") is not None
-        ),
-        None,
-    )
+    from osrlib.crawl import encounter
+
+    spike_carrier = encounter._spike_carrier(session)
     if spike_carrier is None:
         return [Rejection(code="exploration.door.no_spike")], []
     spike = _consume_item(spike_carrier, "iron_spikes")

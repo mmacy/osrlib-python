@@ -52,9 +52,9 @@ Each entry also cites the source files and test names that lock it. Those citati
 - **Replay** - Running a saved command log again from the same seed, as [`replay_game`][osrlib.persistence.replay_game] does, which reaches the same state, apart from the state and the events that listeners return.
 - **Clamp** - To keep a value inside a range: a value below the range becomes the lowest value, and one above it becomes the highest.
 - **Player character, retainer, and companion** - The three kinds of party member. A retainer is a member whom a player character, the employer, hired. A companion travels with the party for the story and works for nobody. Every other member is a player character. See [A retainer and a companion are party members with a record](#a-retainer-and-a-companion-are-party-members-with-a-record).
-- **Controller** - The player character whose player gives a member's orders, or nobody, which means the referee. See [Each member has a controller, and the server enforces it](#each-member-has-a-controller-and-the-server-enforces-it).
+- **Controller** - The player character whose player gives a member's orders, or nobody, which means the referee. In [a game with no referee](#referee-default-present), nobody controls a member only while the party has no player character. See [Each member has a controller, and the server enforces it](#each-member-has-a-controller-and-the-server-enforces-it).
 - **Companion the referee controls** - A companion with no controller. The players see only a reduced form of them, as [Companions: what the players see of one the referee controls](#companions-what-the-players-see-of-one-the-referee-controls) describes.
-- **Deserting** - The state of a retainer who failed a loyalty check in great danger, or whom a referee ruled a deserter. The referee controls a deserting retainer, the deserter, who leaves the party once no encounter is open. See [A retainer who fails a loyalty check deserts](#a-retainer-who-fails-a-loyalty-check-deserts).
+- **Deserting** - The state of a retainer who failed a loyalty check in great danger, or whom a referee ruled a deserter. The referee, or the employer in a game with no referee, controls a deserting retainer, the deserter, who leaves the party once no encounter is open. See [A retainer who fails a loyalty check deserts](#a-retainer-who-fails-a-loyalty-check-deserts).
 - **Retainer in service** - A retainer who is neither dead, turned to stone, nor deserting. Only a retainer in service earns a wage, holds a share of treasure, and is paid at the settlement.
 - **Unsettled** - A retainer in service who came back from an adventure and whom [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] hasn't settled with yet.
 
@@ -2239,11 +2239,13 @@ The SRD says retainers are "following instructions from PCs", and it has the ref
 - A retainer's controller is their employer or the referee, and never another member.
 - A companion's controller is the referee or any player character in the party.
 - A referee's [`RevokeControl`][osrlib.crawl.commands.RevokeControl] takes a retainer's or a companion's orders, and [`GrantControl`][osrlib.crawl.commands.GrantControl] gives them to a player character. Each reports a [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] the players see.
-- The session can't tell who sent a command, so it carries out an order for any member, as it always has. [`MemberView.controller_id`][osrlib.crawl.views.MemberView.controller_id] states each member's controller, and [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members] returns the members a command gives orders to, so a server that seats players can refuse an order from a player who doesn't control the member.
-- A command orders the member who carries it out. A command the party carries out together, such as a move, orders no one member, and neither does a referee command. A member who is only named, such as the one who receives a gift or the one who takes a withdrawing member's place, is given no order.
+- The session can't tell who sent a command, so it carries out an order for any member, as it always has. [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members] returns the members a command gives orders to. [`GameSession.command_permission`][osrlib.crawl.session.GameSession.command_permission] adds each one's controller, and refuses a referee command and an order to a member the referee controls, so a server that seats players can refuse an order from a player who doesn't control the member. [`MemberView.ordered_by`][osrlib.crawl.views.MemberView.ordered_by] gives a client the same rule for each member.
+- A command orders the member who carries it out. A command the party carries out together, such as a move, orders no one member, and neither does a referee command. A member who is only named, such as the one who receives a gift, is given no order. The one who takes a withdrawing member's place, by `replacement_id`, is given one, because the trade changes their place in the marching order for good. A `TakeItems` orders only the taker, and a `TakeControl` only the character who takes the companion, so a server that wants the other player's consent to either checks the field itself.
+- [`SellTreasure`][osrlib.crawl.commands.SellTreasure] orders each member who carries one of the valuables it names, in marching order, because it takes their goods. A player can't sell what a companion the referee controls carries.
+- A [`WedgeDoor`][osrlib.crawl.commands.WedgeDoor] and an [`Evade`][osrlib.crawl.commands.Evade] with `spike` are the party's decisions and name no member, so the spike comes from the first living member in marching order who carries one and whom the referee doesn't control. When only the referee's members carry spikes, the session refuses with `exploration.door.no_spike`.
 - `EndTacticalTurn` with no member orders each member whose turn it ends. With `tactical_side_turns` set to `"combatants"`, once one member's turn has started that's the rest of the party's run too, though the view's `acting` lists the one member.
 
-Locked by `test_member_control.py::TestTheCommandCensus`, `test_member_control.py::TestTheOtherCommands`, `test_member_control.py::TestEndingEveryTurnOrdersTheMembersWhoseTurnsEnd`, and `test_member_control.py::TestEnforcementBelongsToTheServer`.
+Locked by `test_member_control.py::TestTheCommandCensus`, `test_member_control.py::TestTheOtherCommands`, `test_member_control.py::TestEndingEveryTurnOrdersTheMembersWhoseTurnsEnd`, `test_member_control.py::TestEnforcementBelongsToTheServer`, `test_command_permission.py::TestThePermission`, `test_command_permission.py::TestTheViewSaysWhoMayOrderEachMember`, `test_command_permission.py::TestATradeOrdersTheReplacement`, `test_command_permission.py::TestTheMembersTheCommandOnlyNames`, `test_command_permission.py::TestASaleOrdersTheCarriers`, and `test_command_permission.py::TestASpikeIsNeverTheReferees`.
 
 ### A retainer and a companion keep a percentage of each experience award
 
@@ -2258,17 +2260,17 @@ The SRD's Awarding XP page says the awards "are totalled and divided evenly betw
 
 Locked by `test_xp_share.py`.
 
-### Retainers leave with their employer, and a leaving member's companions go back to the referee
+### Retainers leave with their employer, and a leaving member's companions pass on
 
 The SRD has a retainer work for one character, and doesn't say what happens to a retainer whose employer leaves the game. In osrlib a [`RemoveMember`][osrlib.crawl.commands.RemoveMember] of an employer removes their retainers too, the dead ones included, after the employer and in marching order.
 
 - Each retainer leaves as the employer does. The member named in `give_to` takes what the retainer carries. Without `give_to`, it leaves the game, and only what the retainer brought on the delve comes off the treasure snapshot, so the treasure they found and took earns nothing, as [What a departing member takes earns no experience](#what-a-departing-member-takes-earns-no-experience) describes.
 - The session refuses `give_to` when it names one of those retainers, counts who is left standing after the retainers have gone, and checks the retainers for an item the adventure depends on.
 - To keep a retainer, a referee gives them another employer with `SetRetainer`, or makes them a player character, before removing the employer.
-- A companion the leaving member controlled stays in the party, and their controller becomes the referee.
+- A companion the leaving member controlled stays in the party. With [`Ruleset.companion_control`](#companion_control-default-referee) at `player`, their controller becomes the first living player character in marching order, or the first who is dead when none lives. With `referee`, or when the party has no other player character, it becomes the referee. The same goes for the companions of a player character whom a `SetRetainer` makes a retainer.
 - A retainer or a companion who dies stays a member with their record, as any dead member stays, until a command removes them.
 
-Locked by `test_member_kinds.py::TestRemovingAnEmployer`, `test_member_kinds.py::TestRemovingARetainerOrACompanion`, and `test_treasure_baselines.py::TestEveryWayOfLeaving::test_removed_with_the_employer`.
+Locked by `test_member_kinds.py::TestRemovingAnEmployer`, `test_member_kinds.py::TestRemovingARetainerOrACompanion`, `test_treasure_baselines.py::TestEveryWayOfLeaving::test_removed_with_the_employer`, and `test_command_permission.py::TestACompanionPassesOn`.
 
 ### One NPC adventurer at a time
 
@@ -2393,16 +2395,16 @@ Locked by `test_check_loyalty.py`.
 
 The SRD's Retainers page says of a check made in peril, "If the roll fails, the retainer will likely flee." osrlib takes the retainer out of the player's control and has them flee as [a frightened member flees](#a-frightened-member-flees):
 
-- The session sets the record's [`deserting`][osrlib.crawl.party.RetainerRecord.deserting] and gives the retainer's orders to the referee. The players see a [`RetainerSetEvent`][osrlib.crawl.events.RetainerSetEvent] with the flag set, and a [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] with the code `session.retainer.deserting` and the check's cause. A retainer the referee already ran reports only the first. Neither event states the roll or the loyalty score, and only the referee sees the check's `LoyaltyCheckedEvent`.
+- The session sets the record's [`deserting`][osrlib.crawl.party.RetainerRecord.deserting] and gives the retainer's orders to the referee. The players see a [`RetainerSetEvent`][osrlib.crawl.events.RetainerSetEvent] with the flag set and the check's cause, and a [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] with the code `session.retainer.deserting` and the same cause. A retainer the referee already ran reports only the first. Neither event states the roll or the loyalty score, and only the referee sees the check's `LoyaltyCheckedEvent`. In [a game with no referee](#referee-default-present), the employer keeps the orders, so only the `RetainerSetEvent` is reported.
 - In a battle of either kind, the only order the session accepts for a deserter is a retreat, whoever sends it, and a deserter who can't move may only hold. An abstract battle refuses every other declaration with `battle.declaration.member_deserting`. A tactical battle refuses a declared weapon, spell, scroll, or fighting withdrawal, a retreat from a deserter who can't move, and every action in the deserter's turn, with the same code, and the deserter may move and end their turn. A deserter who declared a spell or a scroll read before they began to desert drops it, as [a frightened member does](#a-frightened-member-flees), so they can run. The previews and [`EncounterView.can_hide`][osrlib.crawl.views.EncounterView.can_hide] and `can_back_stab` agree with the commands.
 - A deserter who is also afraid is refused for the fear, with `battle.declaration.member_afraid`, since the fear's check comes first.
 - In an encounter outside a battle, a deserter carries out no command, and the session refuses one with `session.command.member_deserting`. A frightened member may drop items, and a deserter may not, because what they carry leaves with them. For the same reason a deserter neither gives items nor is given them.
 - A referee's commands still act on a deserter.
 - A referee's `SetRetainer` with `deserting` set is a ruling that the retainer deserts. It rolls nothing, leaves the controller as it was, and binds the retainer the same way.
 - A referee who rules that the retainer stays clears the flag with `SetRetainer` and returns the orders with [`GrantControl`][osrlib.crawl.commands.GrantControl], in a battle or out of one. A retainer kept this way has still made their check for the cause in this battle, and doesn't make it again, and the same goes for a cause that arose while they were deserting.
-- The deserter's controller is the referee, but an abstract battle's [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] still needs their declaration, because a round carries one for every member in [`EncounterView.declarers`][osrlib.crawl.views.EncounterView.declarers]. [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members] names the deserter among the members the round orders, so a server that refuses a player's order to a member the referee runs must let the deserter's retreat through or send it itself. Otherwise a game with no referee can't resolve the round.
+- In a battle, any player may send what the round needs from a deserter to close, though the deserter's controller is the referee. An abstract battle's [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] needs a declaration for every member in [`EncounterView.declarers`][osrlib.crawl.views.EncounterView.declarers], and a tactical round stays open until the deserter's turn ends. So [`GameSession.command_permission`][osrlib.crawl.session.GameSession.command_permission] allows the deserter's own entry in a `ResolveBattleRound` or a [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound], and an [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn]. It refuses every other order to them with `party.control.deserting`: a [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant], because a player could walk the deserter to the enemy, and a round in which another member names the deserter in `replacement_id`, because the trade could put the deserter in the front rank. The referee gives those orders. In [a game with no referee](#referee-default-present), the employer's player gives every order.
 
-Locked by `test_desertion.py::TestAFailedCheck`, `TestADeserterInABattle`, `TestADeserterOnTheGrid`, `TestADoorOnTheGrid`, `TestADeserterInAnEncounter`, and `TestTheRefereeRulesOtherwise`, and by `test_tactical_fleeing_declarations.py::TestADeserterDropsTheirCast`.
+Locked by `test_desertion.py::TestAFailedCheck`, `TestADeserterInABattle`, `TestADeserterOnTheGrid`, `TestADoorOnTheGrid`, `TestADeserterInAnEncounter`, and `TestTheRefereeRulesOtherwise`, and by `test_tactical_fleeing_declarations.py::TestADeserterDropsTheirCast` and `test_command_permission.py::TestADeserterInABattle`.
 
 ### A deserter leaves when no encounter is open
 
@@ -2586,7 +2588,7 @@ The SRD has the referee play everyone the players don't, and it doesn't say what
 - A change of control changes the form in the next view. [`GrantControl`][osrlib.crawl.commands.GrantControl] shows the sheet, and [`RevokeControl`][osrlib.crawl.commands.RevokeControl] hides it. A companion a referee makes a retainer or a player character has a sheet.
 - A retainer the referee controls keeps a whole sheet. The players hired them and know who they are.
 
-The session can't tell who sent a command, so it judges a command that names such a companion by the rules, and a refusal can state a fact about them. For example, a refused `PurchaseHealing` for a companion at full hit points says so. A server that seats players refuses a player's order to a member they don't control, using `GameSession.ordered_members`, and decides which commands that only name such a companion it passes on.
+The session can't tell who sent a command, so it judges a command that names such a companion by the rules, and a refusal can state a fact about them. For example, a refused `PurchaseHealing` for a companion at full hit points says so. A server that seats players refuses a player's order to a member they don't control, using `GameSession.command_permission`, and decides which commands that only name such a companion it passes on.
 
 Locked by `test_companion_sheet_leaks.py::TestTheDailyFeeding`, `test_companion_views.py::TestTheReducedView`, `test_companion_views.py::TestAChangeOfControlChangesTheForm`, `test_companion_views.py::TestTheJoiningEvent`, `test_companion_views.py::TestTheMemberMaps`, `test_companion_views.py::TestHitPoints`, `test_companion_views.py::TestBothKindsOfBattle`, the tests in `test_companion_sheet_leaks.py`, which include two companions with very different sheets whose views match at every step, and the sweeps in `test_companion_views.py::TestTheSweepOverAPlayedScenario` and `test_companion_views.py::test_fuzzed_commands_never_show_the_players_the_hidden_sheet`, which plant distinctive values on a hidden sheet and search everything the players get for them.
 
@@ -3530,16 +3532,31 @@ Whether the session rolls a retainer's loyalty checks in peril itself. The SRD s
 
 Locked by `test_peril.py::TestTheSwitch`.
 
+### `referee` (default `present`)
+
+Whether a referee runs the table. The SRD's game has one, who plays everyone the players don't, so `present` is the default. A person who plays alone, or friends who each run some of the party, set `absent`, and the players then give the orders of every member. osrlib's rulings for `absent`:
+
+- [`companion_control`](#companion_control-default-referee) is `player`. An input that leaves it out gets that value, which the ruleset stores, and an input that gives `referee` for it is refused, because the two contradict each other. `GameSession.new` refuses such a ruleset too, because pydantic's `model_construct` and `copy` can build one without the check, and its save wouldn't load.
+- A companion goes to the first living player character in marching order when they join, when their controller leaves the party or becomes a retainer, and when a [`RevokeControl`][osrlib.crawl.commands.RevokeControl] takes them from another. A `RevokeControl` of a retainer is refused with `party.control.unchanged`, because their employer already has them.
+- A companion waits with no controller only while the party has no player character. The command that brings one in gives them the companion, with a [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] the players see.
+- A party's starting record of a retainer or a companion with no controller gets one as the session is built: the employer, or the first living player character. No event reports it.
+- A retainer who [deserts](#a-retainer-who-fails-a-loyalty-check-deserts) keeps taking orders from their employer's player until they leave. The rules that bind a deserter are the same: a retreat is still the only order the session accepts for them in a battle.
+- The players see every member's whole sheet, so [`CharacterSpec.appears_as`][osrlib.crawl.adventure.CharacterSpec.appears_as] has no effect, and the event that reports the join states the companion's own class and level.
+- The session refuses no referee command, because the interpreter that runs the adventure's triggers sends those and the session can't tell who sent one. `GameSession.command_permission` still refuses each for a player.
+- The option changes no draw.
+
+Locked by `test_command_permission.py::TestTheRulesetField`, `test_command_permission.py::TestNoReferee`, and `test_command_permission.py::TestACompanionPassesOn`.
+
 ### `companion_control` (default `referee`)
 
 Who gives a companion's orders when they join through [`JoinParty`][osrlib.crawl.commands.JoinParty]. The SRD has the referee play everyone the players don't, so `referee` is the default: the companion joins with no controller, and the players see the reduced form of [Companions: what the players see of one the referee controls](#companions-what-the-players-see-of-one-the-referee-controls). A table that would rather play the people who join it sets `player`.
 
 - With `player`, the companion's controller is the first living player character in marching order. Retainers and other companions ahead of that character are passed over.
 - When no player character is alive, the controller is the first player character in marching order, whose player is still at the table. When the party has no player character at all, the referee controls the companion.
-- The option sets the controller once, as the companion joins. A referee's `GrantControl` and `RevokeControl` and a player's `TakeControl` change it afterwards, whatever the option says.
+- The option also decides who gets a companion when their controller leaves the party or becomes a retainer, as [Retainers leave with their employer, and a leaving member's companions pass on](#retainers-leave-with-their-employer-and-a-leaving-members-companions-pass-on) describes. At other times, a referee's `GrantControl` and `RevokeControl` and a player's `TakeControl` change the controller, whatever the option says.
 - It changes no draw, and it doesn't apply to a companion in a party's starting records, whose controller the record states.
 
-Locked by `test_companions.py::TestCompanionControl`.
+Locked by `test_companions.py::TestCompanionControl` and `test_command_permission.py::TestACompanionPassesOn`.
 
 ### `retainer_adventure_checks` (default `True`)
 

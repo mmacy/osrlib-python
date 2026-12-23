@@ -1609,12 +1609,12 @@ def _evade_rejections(
     goods the drop scatters (`_evasion_droppers`), and whether a member who stands would carry too much to move once
     the drop is made. A companion the referee controls keeps their goods, so the drop doesn't lighten them. A statue
     doesn't run, so it's neither entangled nor overloaded for this check, as a dead member's body isn't. With
-    `through`, it then reads the door on that side of the party's cell, with `spike`, whether a living member carries
-    iron spikes, and with `door_spell`, the checks a `CastSpell` of that spell makes of `caster_id` and the spell. The
-    player view shows each of these, so the answer reveals nothing hidden from the players, except that the overload
-    of a companion the referee controls depends on a pack the players don't see (#855). The check leaves out the mode
-    gate, because the session refuses an `Evade` outside the `encounter` mode with `session.command.wrong_mode`
-    before the handler runs. The call draws nothing and changes nothing.
+    `through`, it then reads the door on that side of the party's cell, with `spike`, whether `_spike_carrier`
+    finds iron spikes, and with `door_spell`, the checks a `CastSpell` of that spell makes of `caster_id` and the
+    spell. The player view shows each of these, so the answer reveals nothing hidden from the players, except that the
+    overload of a companion the referee controls depends on a pack the players don't see (#855). The check leaves out
+    the mode gate, because the session refuses an `Evade` outside the `encounter` mode with
+    `session.command.wrong_mode` before the handler runs. The call draws nothing and changes nothing.
 
     Args:
         session (osrlib.crawl.session.GameSession): The running session.
@@ -1688,8 +1688,9 @@ def _flight_door_rejections(session, through: Direction, spike: bool) -> list[Re
     """Return why the party can't flee through the door on its `through` side, or an empty list.
 
     The door must be one the party knows of, it must stand open, and it must not be wedged, so the party can shut
-    it. With `spike`, a living member must carry iron spikes. A door the party doesn't know of gets the code a wall
-    gets, as with [`CloseDoor`][osrlib.crawl.commands.CloseDoor]. The call draws nothing and changes nothing.
+    it. With `spike`, a living member the referee doesn't control must carry iron spikes. A door the party doesn't
+    know of gets the code a wall gets, as with [`CloseDoor`][osrlib.crawl.commands.CloseDoor]. The call draws nothing
+    and changes nothing.
     """
     from osrlib.crawl import _doors
 
@@ -1711,12 +1712,19 @@ def _flight_door_rejections(session, through: Direction, spike: bool) -> list[Re
 
 
 def _spike_carrier(session):
-    """The first living member in marching order who carries iron spikes, or None."""
+    """Whose spike the party spends on a door: the first living member in marching order who carries one, or None.
+
+    `WedgeDoor` and an `Evade` with a spike both take it from this member. Each is the party's decision and orders no
+    one member, so a member the referee controls is passed by: their goods aren't the players' to spend.
+    """
+    from osrlib.crawl import _control
+
     return next(
         (
             member
             for member in session.party.living_members()
             if member.inventory.carried_item("iron_spikes") is not None
+            and not _control._referee_controls(session, member.id)
         ),
         None,
     )

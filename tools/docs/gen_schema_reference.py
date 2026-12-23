@@ -49,6 +49,20 @@ def _modes(cls: type[Command]) -> str:
     return f"{modes} (a ruleset option adds modes: see {_crossref(cls)})"
 
 
+def _sent_by(cls: type[Command]) -> str:
+    """The class's `command_kind`, as a code span."""
+    return f"`{cls.command_kind.value}`"
+
+
+def _order(cls: type[Command]) -> str:
+    """The class's `command_order` with the fields that decide it, or a dash for a command that orders nobody."""
+    if cls.command_order is None:
+        return "-"
+    order = f"`{cls.command_order.value}`"
+    fields = ", ".join(f"`{path}`" for path in cls.command_order_fields)
+    return f"{order} ({fields})" if fields else order
+
+
 # Commands: one page each, alphabetical.
 
 command_lines = ["- [Overview](index.md)"]
@@ -62,23 +76,30 @@ for cls in sorted(ALL_COMMAND_CLASSES, key=lambda c: c.__name__):
         page.write(f"Full documentation: {_crossref(cls)}. ")
         page.write(f"Wire type: `{cls.model_fields['command_type'].default}`.\n\n")
         page.write(f"**Legal session modes:** {modes}\n\n")
+        page.write(f"**Kind:** {_sent_by(cls)}\n\n")
+        if cls.command_order is not None:
+            page.write(f"**Whose order:** {_order(cls)}\n\n")
         page.write("## JSON Schema\n\n")
         page.write(_schema_block(cls))
 
 with mkdocs_gen_files.open("reference/commands/index.md", "w") as index:
     index.write("# Command schemas\n\n")
     index.write(
-        "One page per command in the engine's registry, each carrying the model's JSON Schema "
-        "and the session modes that accept it. The complete command surface as a single "
+        "One page per command in the engine's registry, each carrying the model's JSON Schema, "
+        "the session modes that accept it, whether players or the referee send it "
+        "([`Command.command_kind`][osrlib.crawl.commands.Command.command_kind]), and whose order it is "
+        "([`Command.command_order`][osrlib.crawl.commands.Command.command_order]) with the fields that decide "
+        "([`Command.command_order_fields`][osrlib.crawl.commands.Command.command_order_fields]). "
+        "The complete command surface as a single "
         "discriminated union (keyed on `command_type`) is downloadable as "
         "[commands.json](commands.json). Load it as a tool definition or validate requests "
         "against it without scraping these pages.\n\n"
     )
-    index.write("| Command | Wire type | Legal modes |\n|---|---|---|\n")
+    index.write("| Command | Wire type | Legal modes | Kind | Whose order |\n|---|---|---|---|---|\n")
     for cls in sorted(ALL_COMMAND_CLASSES, key=lambda c: c.__name__):
         wire = cls.model_fields["command_type"].default
         modes = _modes(cls)
-        index.write(f"| [{cls.__name__}]({cls.__name__}.md) | `{wire}` | {modes} |\n")
+        index.write(f"| [{cls.__name__}]({cls.__name__}.md) | `{wire}` | {modes} | {_sent_by(cls)} | {_order(cls)} |\n")
 
 with mkdocs_gen_files.open("reference/commands/SUMMARY.md", "w") as summary:
     summary.write("\n".join(command_lines) + "\n")

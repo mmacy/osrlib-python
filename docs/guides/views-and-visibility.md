@@ -122,6 +122,10 @@ A hired porter or torchbearer can be a normal human, at level 0 with no adventur
 
 The session answers an offer with a 2d6 roll that only the referee sees, so the player view has no roll and no chance of success. The answer arrives as an [`OfferAnsweredEvent`][osrlib.crawl.events.OfferAnsweredEvent] whose code says whether the applicant accepted, refused, or left with ill will. An applicant who accepts is in `PlayerView.party` at once, with a [`MemberView.retainer`][osrlib.crawl.views.MemberView.retainer] that has the agreed terms and never the loyalty score.
 
+### Whose player gives a member's orders
+
+[`MemberView.ordered_by`][osrlib.crawl.views.MemberView.ordered_by] is the id of the player character whose player may give the member's orders: their own for a player character, the employer's for a retainer, and the controller's for a companion. It's `None` when no player may, as for a deserting retainer at a table with a referee. A client with several players offers a member's actions on that player's screen. A `CompanionView` has the field too, and it's always `None` there.
+
 ### Companions the referee controls
 
 A companion is a member who travels with the party and works for nobody, such as a guide or a freed prisoner. A companion a player controls has a `MemberView` in `PlayerView.party`, as any other member does. A companion the referee controls isn't in `party`. The players see them in [`PlayerView.companions`][osrlib.crawl.views.PlayerView.companions] as a [`CompanionView`][osrlib.crawl.views.CompanionView], which has only what the party can observe:

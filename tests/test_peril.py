@@ -201,6 +201,7 @@ class TestTheEmployerFallsInABattle:
                 xp_share_pct=50,
                 owed_cp=0,
                 deserting=True,
+                cause=LoyaltyCheckCause.EMPLOYER_FELL,
             ),
             ControlChangedEvent(
                 code="session.retainer.deserting",

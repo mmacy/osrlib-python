@@ -170,7 +170,7 @@ from osrlib.core.spells import (
 )
 from osrlib.core.tables import ReactionResult
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _pay
+from osrlib.crawl import _control, _pay
 from osrlib.crawl._arrival import _calm_group_here, _cannot_move_rejection
 from osrlib.crawl._class_choice import _class_choice_rejections
 from osrlib.crawl._descriptions import _current_description
@@ -555,6 +555,10 @@ class CompanionView(_Model):
     id: str
     """The companion's member id, like `"character-0003"`: the id the events about them have, and the one in
     [`PlayerView.marching_order`][osrlib.crawl.views.PlayerView.marching_order] and in an encounter's ranks."""
+    ordered_by: None = None
+    """Always `None`, because no player may give the orders of a companion the referee controls. It has the name of
+    [`MemberView.ordered_by`][osrlib.crawl.views.MemberView.ordered_by], so a client can read one field for every
+    member in the marching order."""
     name: str
     """The companion's name."""
     class_id: str
@@ -1026,12 +1030,29 @@ class MemberView(_Model):
     companion's is the player character the referee gave them to, until the referee takes the orders back. It's
     [`Party.controller_of`][osrlib.crawl.party.Party.controller_of] for the member.
 
-    The session doesn't enforce it, because it can't tell who sent a command. A server compares it with the members
-    [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members] returns for a command, and
-    refuses a player's order to a member whose controller is `None`. A `MemberView` that osrlib 2.33.0 or before
+    The session doesn't enforce it, because it can't tell who sent a command. A server calls
+    [`GameSession.command_permission`][osrlib.crawl.session.GameSession.command_permission], which returns the
+    controller of each member a command orders. A `MemberView` that osrlib 2.33.0 or before
     built has no `controller_id`, and it validates with the member's id, because every member then was a player
     character. So does any view of a player character that leaves the field out. A view of a retainer or a companion
     that leaves it out validates as `None`, because neither gives their own orders."""
+    ordered_by: str | None = None
+    """The player character whose player may give the member's orders, by
+    [`MemberView.id`][osrlib.crawl.views.MemberView.id], or `None` when no player may. Read it to decide whose screen
+    offers the member's actions. It applies the rule of
+    [`GameSession.command_permission`][osrlib.crawl.session.GameSession.command_permission], so a client doesn't
+    need its own copy.
+
+    It's the member's own id for a player character, the employer's for a retainer, and the controller's for a
+    companion. It's `None` for a retainer whose orders the referee took, which the session does when the retainer
+    fails a loyalty check and deserts. In a battle, any player may still send what the round needs from such a
+    deserter to close, which `command_permission` lists, so offer that to every player.
+
+    With [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee] set to `"absent"`, a deserter keeps the
+    employer's id until they leave, and `None` means only that the party has no player character left.
+
+    A `MemberView` that osrlib 2.36.0 or before built has no `ordered_by`, and it validates with `None`, so read
+    `controller_id` there."""
     retainer: RetainerView | None = None
     """The terms the member works on when `kind` is `retainer`, and `None` for a player character and a companion.
     It has no loyalty score, which the players never see."""
@@ -5561,6 +5582,7 @@ def _member_view(session, member) -> MemberView:
         thief_skills=thief_skills,
         kind=session.party.kind_of(member.id),
         controller_id=session.party.controller_of(member.id),
+        ordered_by=_control._ordered_by(session, member.id),
         retainer=_retainer_view(member, session.party.retainer_record(member.id)),
         retainer_limit=session.party.retainer_limit(member.id),
         reputation=session.hiring.reputation_of(member.id),

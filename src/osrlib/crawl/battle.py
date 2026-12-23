@@ -3654,7 +3654,7 @@ def preview_battle_round(
     the moves made. Pass `visibility=Visibility.REFEREE` for the referee's own screen, which gives that companion's
     orders, to judge every declarer. A server that shows a player the result also checks that the player gives the
     orders of each member a declaration names, as it does before it executes a command (see
-    [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members]).
+    [`GameSession.command_permission`][osrlib.crawl.session.GameSession.command_permission]).
 
     To learn which targets each action on a member's menu reaches before the player picks one, pass
     the actions in `candidates`, one [`BattleCandidate`][osrlib.crawl.battle.BattleCandidate] for

@@ -140,11 +140,11 @@ class LoyaltyCheckCause(_StrEnum):
     """Why a retainer made a loyalty check that a session rolled.
 
     The session puts the value in the check's referee-visible
-    [`LoyaltyCheckedEvent.cause`][osrlib.core.events.LoyaltyCheckedEvent.cause], and, when the check fails, in the
-    [`ControlChangedEvent.cause`][osrlib.crawl.events.ControlChangedEvent.cause] that tells the players the
-    retainer is deserting. The first two are the situations the session counts as the OSE SRD's "unexpectedly
-    great danger", and it rolls a check for them only while
-    [`Ruleset.retainer_peril_checks`][osrlib.core.ruleset.Ruleset.retainer_peril_checks] is on.
+    [`LoyaltyCheckedEvent.cause`][osrlib.core.events.LoyaltyCheckedEvent.cause], and, when the retainer deserts, in
+    [`RetainerSetEvent.cause`][osrlib.crawl.events.RetainerSetEvent.cause] and
+    [`ControlChangedEvent.cause`][osrlib.crawl.events.ControlChangedEvent.cause], which the players see. The first two
+    are the situations the session counts as the OSE SRD's "unexpectedly great danger", and it rolls a check for them
+    only while [`Ruleset.retainer_peril_checks`][osrlib.core.ruleset.Ruleset.retainer_peril_checks] is on.
 
     The values are lowercase strings, and saves and events contain them, so a value never changes within one
     `schema_version`.
@@ -160,7 +160,7 @@ class LoyaltyCheckCause(_StrEnum):
     AFTER_ADVENTURE = "after_adventure"
     """The check after an adventure, which [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] rolls while
     [`Ruleset.retainer_adventure_checks`][osrlib.core.ruleset.Ruleset.retainer_adventure_checks] is on. A retainer
-    who fails it quits, and never deserts, so this value is never on a `ControlChangedEvent`."""
+    who fails it quits, and never deserts, so this value is never on either of those events."""
 
 
 def _own_controller(data: Any, id_field: str) -> Any:
@@ -209,8 +209,10 @@ class RetainerRecord(_Model):
     - It rolls loyalty checks in great danger, while
       [`Ruleset.retainer_peril_checks`][osrlib.core.ruleset.Ruleset.retainer_peril_checks] is on, and one for each
       [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty]. A retainer who fails one deserts: the session sets
-      `deserting` and clears `controller_id`. While `deserting` is set, the session accepts only a retreat for the
-      retainer in a battle, and the retainer leaves the party once no encounter is open, as the field describes.
+      `deserting` and clears `controller_id`, which it leaves as it is when
+      [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee] is `"absent"`. While `deserting` is set, the session
+      accepts only a retreat for the retainer in a battle, and the retainer leaves the party once no encounter is open,
+      as the field describes.
     - During an adventure, `treasure_baseline_cp` contains a copy of what the retainer brought on it, for the referee.
 
     A retainer who leaves with `owed_cp` above 0, by deserting, quitting, or being dismissed, costs their employer
@@ -733,11 +735,13 @@ class Party(_Model):
         retainer's or a companion's is the `controller_id` of their record: a player character's id, or `None` when
         the referee gives the member's orders.
 
-        The session doesn't enforce control, because it can't tell who sent a command. A server that can tell compares
-        this with the members a command gives orders to, from
-        [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members], and refuses a player's
-        order to a member the referee runs. The example in [`kind_of`][osrlib.crawl.party.Party.kind_of] asks each
-        member of a party with a retainer and a companion for their controller.
+        The session doesn't enforce control, because it can't tell who sent a command. A server that can tell calls
+        [`GameSession.command_permission`][osrlib.crawl.session.GameSession.command_permission], which returns this
+        for each member a command gives orders to and says when no player may send it. The party doesn't know the
+        ruleset, so with [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee] set to `"absent"` a `None` here
+        means that the party has no player character to control the member, not that a referee does. The example in
+        [`kind_of`][osrlib.crawl.party.Party.kind_of] asks each member of a party with a retainer and a companion for
+        their controller.
 
         Args:
             character_id: The member's id, such as `"character-0001"`.

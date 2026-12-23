@@ -83,19 +83,25 @@ def _handle_purchase_equipment(session, command: PurchaseEquipment) -> tuple[lis
     ]
 
 
+def _valuable_carrier(session, item_id: str) -> tuple[str | None, Any]:
+    """The id of the member who carries the valuable with this instance id, and the valuable, or two `None`s.
+
+    The sale takes the valuable from this member, and `ordered_members` names them as the one the sale orders.
+    """
+    for member in session.party.members:
+        for valuable in member.inventory.valuables:
+            if valuable.instance_id == item_id:
+                return member.id, valuable
+    return None, None
+
+
 def _handle_sell_treasure(session, command: SellTreasure) -> tuple[list[Rejection], list[Event]]:
     sales: list[tuple[Any, Any]] = []  # (owner, valuable)
     for item_id in command.item_ids:
-        found = None
-        for member in session.party.members:
-            if member.inventory.magic_item(item_id) is not None:
-                return [Rejection(code="town.sell.no_fixed_value", params={"item": item_id})], []
-            valuable = next(
-                (candidate for candidate in member.inventory.valuables if candidate.instance_id == item_id), None
-            )
-            if valuable is not None:
-                found = (member, valuable)
-                break
+        if any(member.inventory.magic_item(item_id) is not None for member in session.party.members):
+            return [Rejection(code="town.sell.no_fixed_value", params={"item": item_id})], []
+        carrier_id, valuable = _valuable_carrier(session, item_id)
+        found = None if carrier_id is None else (session.party.member(carrier_id), valuable)
         # A valuable's instance id identifies one gem or piece of jewellery, so an id listed
         # twice has nothing left to sell the second time.
         if found is None or any(sold is found[1] for _, sold in sales):
