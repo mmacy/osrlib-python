@@ -527,6 +527,7 @@ class TestWorldKnownCaches:
                 "remove_trap_rejections",
                 "use_label",
                 "use_rejections",
+                "uses",
             }
             assert all(
                 secret not in payload for secret in ("coins", "valuables", "magic_items", "item_ids", "treasure_types")

@@ -100,10 +100,10 @@ class TriggerClause(_Model):
     [`TriggerPattern`][osrlib.crawl.triggers.TriggerPattern]. The field is named `pattern`,
     not `when`, so an objective's completion pattern is `objective.when.pattern`."""
     conditions: tuple[ConditionSpec, ...] = ()
-    """Extra tests, every one of which has to hold when an event matches `pattern`. There's
-    no way to write "or". The interpreter evaluates each condition against the session at
-    that moment with [`condition_holds`][osrlib.crawl.gates.condition_holds]. A condition
-    with `consumes=True` fails validation with a pydantic `ValidationError`."""
+    """Extra tests, every one of which has to hold when an event matches `pattern`. For "either
+    of these", list one [`AnyOfCondition`][osrlib.crawl.gates.AnyOfCondition]. The interpreter evaluates each condition
+    against the session at that moment with [`condition_holds`][osrlib.crawl.gates.condition_holds]. A condition with
+    `consumes=True` fails validation with a pydantic `ValidationError`."""
 
     @model_validator(mode="after")
     def _conditions_never_consume(self) -> TriggerClause:

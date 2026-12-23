@@ -523,6 +523,8 @@ class TestTheEvent:
             "visibility": "player",
             "feature_id": "lever",
             "feature_handle": handle(session, "lever"),
+            "use_id": "",
+            "use_handle": shown(session, "lever").uses[0].id,
             "dungeon_id": "vault",
             "level_number": 1,
             "area_id": "gatehouse",

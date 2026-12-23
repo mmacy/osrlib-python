@@ -80,7 +80,7 @@ print(crypt.level(1).edge((0, 0), Direction.NORTH).kind)
 from collections.abc import Callable, Iterable, Mapping
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import ConfigDict, Field, PrivateAttr, field_validator, model_validator
+from pydantic import ConfigDict, Field, PrivateAttr, StrictInt, field_validator, model_validator
 
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core.alignment import Alignment
@@ -92,7 +92,8 @@ from osrlib.core.frozen import FrozenMap, _Model
 from osrlib.core.items import Coins, EquipmentCatalog, ItemTemplate, MagicItemInstance, ValuableInstance
 from osrlib.core.spells import SaveSpec
 from osrlib.core.tables import _SPAWN_LIMIT, EncounterTable, EncounterTableRow, ReactionResult, _spawn_count_dice
-from osrlib.crawl.gates import ConditionSpec, GateSpec
+from osrlib.crawl.gates import ConditionSpec, GateSpec, _toll_item_ids
+from osrlib.crawl.narrative import NarrativeBlock
 
 __all__ = [
     "AreaSpec",
@@ -117,6 +118,8 @@ __all__ = [
     "MagicItemSpec",
     "PartyLocation",
     "Position",
+    "PriceItemSpec",
+    "PriceSpec",
     "TransitionSpec",
     "TrapEffect",
     "TrapSpec",
@@ -1354,26 +1357,115 @@ class DescriptionVariant(_Model):
         return value
 
 
+_USE_HANDLE_PREFIX = "use:"
+"""What the player view's handle for a use starts with. An authored use id can't start with it, because `UseFeature`
+reads an id that does as a handle."""
+
+
+class PriceItemSpec(_Model):
+    """One kind of item in a [`PriceSpec`][osrlib.crawl.dungeon.PriceSpec], and how many of it the party gives.
+
+    Examples:
+        ```python
+        from osrlib.crawl.dungeon import PriceItemSpec
+
+        print(PriceItemSpec(item_id="torch", quantity=3).quantity)
+        # 3
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    item_id: str = Field(min_length=1)
+    """The item: a catalog id of the equipment catalog (the built-in items plus the adventure's bundled ones), an id
+    of the magic-item catalog, or the [`id`][osrlib.crawl.dungeon.ValuableSpec.id] of a gem or piece of jewellery the
+    adventure places, as a [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] names one.
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports an id that is none of these."""
+    quantity: Annotated[StrictInt, Field(ge=1, le=100)] = 1
+    """How many of the item, from 1 to 100. A valuable is one object, so `validate_adventure` reports any quantity but
+    1 for it."""
+
+
+class PriceSpec(_Model):
+    """What the party pays to use a feature: coin, items, or both.
+
+    Put one in the [`price`][osrlib.crawl.dungeon.FeatureUseSpec.price] of a
+    [`FeatureUseSpec`][osrlib.crawl.dungeon.FeatureUseSpec] for a seller, a ferryman, a bribe, or a toll. The party
+    pays all of it or the session refuses the use, so a trigger on the use can hand over the goods and never has to
+    check for payment.
+
+    The party pays from the packs and purses of its members in marching order, the dead included. A companion the
+    referee controls pays nothing, because the players don't see their pack. Coin is a value and not a set of coins:
+    each purse pays its smallest coins first and gets change as the fewest coins.
+
+    The players see the price, and a magic item in it has its true name there. A party that carries that item
+    unidentified can learn what it is, because the view stops listing `exploration.feature.cannot_pay` for the use once
+    the party can pay. Ask for a magic item only where the players may know that.
+
+    Raises:
+        ValueError: If neither `value_cp` nor `items` is set, or if two entries of `items` name the same item.
+
+    Examples:
+        ```python
+        from osrlib.crawl.dungeon import PriceItemSpec, PriceSpec
+
+        ferry = PriceSpec(value_cp=200)  # 2 gp
+        barter = PriceSpec(value_cp=500, items=(PriceItemSpec(item_id="torch", quantity=3),))
+        print(ferry.value_cp, barter.items[0].item_id)
+        # 200 torch
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    value_cp: StrictInt = Field(default=0, ge=0, le=100_000_000)
+    """The coin to pay, as a value in copper pieces from 0 to 100,000,000. A gold piece is 100 copper pieces, so
+    150 gp is `15_000`. With the default, 0, the price is in items alone."""
+    items: tuple[PriceItemSpec, ...] = Field(default=(), max_length=20)
+    """The items to give, at most 20 kinds, each named once. The units of one kind can come from several members."""
+
+    @model_validator(mode="after")
+    def _asks_for_something(self) -> PriceSpec:
+        if not self.value_cp and not self.items:
+            raise ValueError("a price sets value_cp, items, or both")
+        item_ids = [item.item_id for item in self.items]
+        if len(set(item_ids)) != len(item_ids):
+            raise ValueError("a price names the same item twice; set its quantity instead")
+        return self
+
+
 class FeatureUseSpec(_Model):
     """Something the players can choose to do with a custom feature: pull a lever, ring a bell, turn a wheel.
 
     Put one in the [`use`][osrlib.crawl.dungeon.FeatureSpec.use] of a `custom`
-    [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec]. The player view shows the feature's `label`, so a client can
+    [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec], or several in its
+    [`uses`][osrlib.crawl.dungeon.FeatureSpec.uses]. The player view shows each use's `label`, so a client can
     offer a button for the act, and the players do it with [`UseFeature`][osrlib.crawl.commands.UseFeature] from the
     feature's cell, or from anywhere in its area when the feature has no cell. The session reports the act with a
     [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent], and `turns` turns pass.
 
     The use does nothing else by itself. What the lever does is a trigger you write on a
     [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern], such as one that opens a door with a
-    [`SetDoorState`][osrlib.crawl.commands.SetDoorState]. The party can use a feature any number of times. For a lever
-    that works once, make the trigger fire once, or give the use a gate with a negated
-    [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition] on a flag the trigger sets, and a refusal such as
-    "The lever is already down."
+    [`SetDoorState`][osrlib.crawl.commands.SetDoorState]. The party can use a feature any number of times. For an act
+    that goes away once it's done, give the use a `shown_when` with a negated
+    [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition] on a flag the trigger sets. For one that stays on
+    offer and is refused, put the condition in a gate with a refusal such as "The lever is already down."
+
+    A use can withhold itself or refuse the party in three ways, which the session checks in this order: `shown_when`
+    hides the act, `requires` refuses it with the gate's text, and `price` refuses it when the party can't pay.
 
     Attributes:
         label: What a client puts on the button, such as "Pull the lever".
         requires: A gate the party has to meet to do it, or `None`.
         turns: How many turns it takes.
+        id: The use's id, which triggers and commands name it by.
+        shown_when: What has to hold for the players to be offered it.
+        price: What the party pays to do it, or `None`.
+        narrative: The text for doing it, and for not being able to pay.
+
+    Raises:
+        ValueError: If `id` starts with `use:`, if a condition of `shown_when` sets `consumes=True`, or if `price` names
+            an item that a condition of `requires` consumes.
 
     Examples:
         A lever that needs a crowbar, and takes a turn to heave down:
@@ -1410,16 +1502,16 @@ class FeatureUseSpec(_Model):
     label: str = Field(min_length=1, max_length=200)
     """What a client puts on the button for the act, such as `"Pull the lever"` or `"Ring the bell"`. Write it in
     sentence case as an instruction to the party, from 1 to 200 characters. It's player text: the player view shows
-    it in [`MapFeatureView.use_label`][osrlib.crawl.views.MapFeatureView.use_label], and the
+    it in [`FeatureUseView.label`][osrlib.crawl.views.FeatureUseView.label], and the
     [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent] carries it. So name what the party sees, and never
     what the lever does when the players can't know yet."""
     requires: GateSpec | None = None
     """A gate the party has to meet to do it, or `None` for an act the party can always do. It works as a door's
     [`requires`][osrlib.crawl.dungeon.DoorSpec.requires] does. [`UseFeature`][osrlib.crawl.commands.UseFeature]
-    checks it last, after every other reason to refuse, and refuses with `exploration.feature.gate_refused` while the
-    condition doesn't hold, with the gate's `refusal` text in the rejection's `refusal` parameter. A refused attempt
-    takes no draw, no time, and no item. On an accepted one, a `has_item` condition with `consumes=True` takes one
-    of the item from the first member in marching order who carries it, and the gate's `success` text goes on the
+    checks it after every other reason to refuse except the price, and refuses with `exploration.feature.gate_refused`
+    while a condition doesn't hold, with the gate's `refusal` text in the rejection's `refusal` parameter. A refused
+    attempt takes no draw, no time, and no item. On an accepted one, a `has_item` condition with `consumes=True` takes
+    one of the item from the first member in marching order who carries it, and the gate's `success` text goes on the
     [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent] as its `narrative`.
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] checks it as it checks a door's gate."""
     turns: Annotated[int, Field(ge=0, le=_ADVANCE_TURNS_LIMIT)] = 0
@@ -1429,6 +1521,56 @@ class FeatureUseSpec(_Model):
     [`Search`][osrlib.crawl.commands.Search]'s turn does: the clock and the effects advance, the turns count toward
     the party's next rest, and the wandering-monster checks run when they fall due. A check that opens an encounter
     stops the time there, and the turns left aren't spent."""
+    id: str = Field(default="", max_length=200)
+    """The use's id, such as `"ask_about_the_well"`, which a
+    [`FeatureUsedPattern.use_id`][osrlib.crawl.triggers.FeatureUsedPattern.use_id] matches and
+    [`UseFeature.use_id`][osrlib.crawl.commands.UseFeature.use_id] accepts. Each use in a feature's
+    [`uses`][osrlib.crawl.dungeon.FeatureSpec.uses] needs one, unique within the feature. A use in `use` can leave it
+    empty, the default, because the feature's id is enough to name it. It can't start with `use:`, which marks a handle
+    from the player view. Keep the id the same between versions of the
+    adventure, since anything that chooses an act for the players chooses it by this id.
+
+    The players never see it. The player view lists the use under an opaque `use:` handle, so the id can say what the
+    act is for."""
+    shown_when: tuple[ConditionSpec, ...] = ()
+    """What has to hold for the players to be offered the use, every condition of it, or an empty tuple, the default,
+    for a use that is always on offer. For "either of these", list one
+    [`AnyOfCondition`][osrlib.crawl.gates.AnyOfCondition].
+
+    While a condition doesn't hold, the player view leaves the use out and `UseFeature` answers as if the use didn't
+    exist, so the players can't learn that it does. The session reads the conditions each time, so a use can come and
+    go as the state changes. A `has_item` condition here can't set `consumes=True`."""
+    price: PriceSpec | None = None
+    """What the party pays each time it does the act, or `None`, the default, for an act that's free. See
+    [`PriceSpec`][osrlib.crawl.dungeon.PriceSpec]. The session checks it last, after the gate, and refuses with
+    `exploration.feature.cannot_pay` when the party can't pay all of it, with the `refusal` of `narrative` in the
+    rejection's `refusal` parameter. A refused use takes nothing, spends no time, and fires no trigger. The players see
+    the price in [`FeatureUseView.price`][osrlib.crawl.views.FeatureUseView.price]."""
+    narrative: NarrativeBlock | None = None
+    """The author's text for the act. osrlib reads two fields of the block and ignores the rest. `success` reaches the
+    players on the [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent] each time the session accepts the use,
+    with a gate or without one, such as "The portcullis grinds up into the ceiling." When the gate has a `success`
+    text too, the event has the gate's text, a space, and then this one. `refusal` is what the players read when they
+    can't pay the `price`, such as "The ferryman shakes his head and holds out a palm."
+    """
+
+    @field_validator("id")
+    @classmethod
+    def _id_is_not_a_handle(cls, value: str) -> str:
+        if value.startswith(_USE_HANDLE_PREFIX):
+            raise ValueError(f"use id {value!r} starts with {_USE_HANDLE_PREFIX!r}, which marks a player view's handle")
+        return value
+
+    @model_validator(mode="after")
+    def _conditions_agree(self) -> FeatureUseSpec:
+        if _toll_item_ids(self.shown_when):
+            raise ValueError("a use's shown_when can't set consumes, because nothing is attempted")
+        if self.price is not None and self.requires is not None:
+            tolls = set(_toll_item_ids(self.requires.all_conditions))
+            shared = [item.item_id for item in self.price.items if item.item_id in tolls]
+            if shared:
+                raise ValueError(f"a use's gate consumes {shared[0]!r}, which its price takes too")
+        return self
 
 
 class FeatureSpec(_Model):
@@ -1471,11 +1613,14 @@ class FeatureSpec(_Model):
         hidden: Whether the party has to find the cache before it can see or open it.
         guarded: Whether the area's monsters guard the cache.
         use: Something the players can choose to do with a `custom` feature.
+        uses: Several things the players can choose to do with a `custom` feature.
+        shown_when: What has to hold for a `custom` feature to be there for the players.
 
     Raises:
         ValueError: If `trap` is not a treasure trap, or `hidden` is set, `guarded` is `False`, or
-            `description_emptied` is set on a feature that isn't a `treasure_cache`, or `use` is set on a feature
-            that isn't `custom`.
+            `description_emptied` is set on a feature that isn't a `treasure_cache`, or `use`, `uses`, or
+            `shown_when` is set on a feature that isn't `custom`. Also if both `use` and `uses` are set, if a use in
+            `uses` has no `id` or shares one with another, or if a condition of `shown_when` sets `consumes=True`.
 
     Examples:
         ```python
@@ -1636,11 +1781,38 @@ class FeatureSpec(_Model):
     The party does it with [`UseFeature`][osrlib.crawl.commands.UseFeature] from where it can reach the feature:
     the feature's `cell`, or any cell of the area that lists it when `cell` is `None`. A feature on a level needs a
     `cell`, as every level feature does, so the party can always reach a usable feature from somewhere. The player
-    view shows the use's label in [`MapFeatureView.use_label`][osrlib.crawl.views.MapFeatureView.use_label] wherever
-    it shows the feature, and the reasons the session would refuse the act now in
-    [`MapFeatureView.use_rejections`][osrlib.crawl.views.MapFeatureView.use_rejections]. A trigger on a
+    view lists the use in [`MapFeatureView.uses`][osrlib.crawl.views.MapFeatureView.uses] wherever it shows the
+    feature, with its label, its price, and the reasons the session would refuse the act now. A trigger on a
     [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern] that names this feature's id makes the act do
-    what you write."""
+    what you write.
+
+    For a feature with several acts, such as a person the party can ask three questions, use `uses` instead. A
+    feature can't set both."""
+    uses: tuple[FeatureUseSpec, ...] = Field(default=(), max_length=50)
+    """Several things the players can choose to do with the feature, at most 50, in the order the player view lists
+    them, or an empty tuple, the default. Each one needs an [`id`][osrlib.crawl.dungeon.FeatureUseSpec.id] that no
+    other use of the feature has. The party names the one it wants in
+    [`UseFeature.use_id`][osrlib.crawl.commands.UseFeature.use_id], and a trigger names it in
+    [`FeatureUsedPattern.use_id`][osrlib.crawl.triggers.FeatureUsedPattern.use_id]. In every other way they work as
+    `use` does, and only a `custom` feature takes them."""
+    shown_when: tuple[ConditionSpec, ...] = ()
+    """What has to hold for a `custom` feature to be there for the players, every condition of it, or an empty tuple,
+    the default, for a feature that's always there. Use it for a person who leaves, a door-warden who comes at night,
+    or an altar that rises once the party has the key. For "either of these", list one
+    [`AnyOfCondition`][osrlib.crawl.gates.AnyOfCondition].
+
+    While a condition doesn't hold, the player view leaves the feature out and `UseFeature` refuses it with
+    `exploration.feature.unknown`, as an id that no feature has. The session reads the conditions each time, so the
+    feature can come and go. A `has_item` condition here can't set `consumes=True`. Only a `custom` feature takes it:
+    a treasure cache has `hidden`, which the party can search for."""
+
+    @property
+    def all_uses(self) -> tuple[FeatureUseSpec, ...]:
+        """Return every use the feature has, whichever of `use` and `uses` has them, shown to the players or not.
+
+        Read this instead of the two fields when your code lists a feature's acts.
+        """
+        return self.uses if self.use is None else (self.use,)
 
     @model_validator(mode="after")
     def _trap_kind_matches(self) -> FeatureSpec:
@@ -1654,6 +1826,22 @@ class FeatureSpec(_Model):
             raise ValueError(f"feature {self.id!r} sets description_emptied, which only a treasure_cache takes")
         if self.use is not None and self.kind != "custom":
             raise ValueError(f"feature {self.id!r} sets use, which only a custom feature takes")
+        return self
+
+    @model_validator(mode="after")
+    def _uses_are_distinct(self) -> FeatureSpec:
+        if self.uses and self.kind != "custom":
+            raise ValueError(f"feature {self.id!r} sets uses, which only a custom feature takes")
+        if self.shown_when and self.kind != "custom":
+            raise ValueError(f"feature {self.id!r} sets shown_when, which only a custom feature takes")
+        if self.use is not None and self.uses:
+            raise ValueError(f"feature {self.id!r} sets both use and uses")
+        if any(not use.id for use in self.uses):
+            raise ValueError(f"feature {self.id!r} has a use in uses with no id")
+        if len({use.id for use in self.uses}) != len(self.uses):
+            raise ValueError(f"feature {self.id!r} has two uses with the same id")
+        if _toll_item_ids(self.shown_when):
+            raise ValueError(f"feature {self.id!r} sets consumes in shown_when, where nothing is attempted")
         return self
 
 

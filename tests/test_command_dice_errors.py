@@ -29,6 +29,7 @@ FIELDS = {
     "spawn_npc_party": ("count_dice", {"party_kind": "basic", "distance_feet": 30}, 100, None),
     "advance_time": ("n_dice", {"unit": "turn"}, 4_032, 1),
     "roll_dice": ("expression", {}, None, None),
+    "roll_flag": ("expression", {"key": "k"}, 1_000_000, None),
 }
 """Each command with a dice field: the field, the command's other fields, the most it takes, and the least."""
 

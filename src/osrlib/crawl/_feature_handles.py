@@ -1,4 +1,4 @@
-"""Opaque player feature and area handles, and current-location feature resolution."""
+"""Opaque player feature, use, and area handles, and current-location feature resolution."""
 
 import hmac
 from dataclasses import dataclass
@@ -6,7 +6,7 @@ from hashlib import sha256
 
 from osrlib.crawl._hidden import _cache_unfound
 from osrlib.crawl._party_location import _area_ref, _cell_ref, _feature_ref, _features_here, _level, _position
-from osrlib.crawl.dungeon import FeatureSpec, GeneratedCache, Position, cell_ref
+from osrlib.crawl.dungeon import _USE_HANDLE_PREFIX, FeatureSpec, FeatureUseSpec, GeneratedCache, Position, cell_ref
 
 __all__ = []
 
@@ -14,6 +14,7 @@ _AUTHORED_DOMAIN = b"osrlib:player-feature-handle:authored:v1\0"
 _GENERATED_DOMAIN = b"osrlib:player-feature-handle:generated:v1\0"
 _SEED_KEY_DOMAIN = b"osrlib:player-feature-handle-key:v1\0"
 _HANDLE_PREFIX = "feature:"
+_USE_DOMAIN = b"osrlib:player-use-handle:v1\0"
 _AREA_DOMAIN = b"osrlib:player-area-handle:v1\0"
 _AREA_HANDLE_PREFIX = "area:"
 
@@ -40,10 +41,10 @@ def _player_handle_key(session) -> bytes:
     return hmac.digest(_SEED_KEY_DOMAIN, seed_bytes, sha256)
 
 
-def _encode_identity(dungeon_id: str, level_number: int, item_id: str) -> bytes:
-    """Encode one structured feature identity without delimiter ambiguity."""
+def _encode_identity(dungeon_id: str, level_number: int, *item_ids: str) -> bytes:
+    """Encode one structured feature, use, or area identity without delimiter ambiguity."""
     encoded = []
-    for value in (dungeon_id.encode(), str(level_number).encode(), item_id.encode()):
+    for value in (dungeon_id.encode(), str(level_number).encode(), *(item_id.encode() for item_id in item_ids)):
         encoded.append(len(value).to_bytes(8, "big"))
         encoded.append(value)
     return b"".join(encoded)
@@ -53,6 +54,38 @@ def _authored_feature_id(session, dungeon_id: str, level_number: int, feature_id
     identity = _encode_identity(dungeon_id, level_number, feature_id)
     digest = hmac.digest(_player_handle_key(session), _AUTHORED_DOMAIN + identity, sha256)
     return _HANDLE_PREFIX + digest.hex()
+
+
+def _use_handle(session, dungeon_id: str, level_number: int, feature_id: str, use_id: str) -> str:
+    """Return the opaque `use:` handle of one use of a feature, which names it without its authored id.
+
+    It's derived like a `feature:` handle, with the feature's id in the identity, so two features whose uses share an
+    id have different handles, and a use with no id has one too.
+    """
+    identity = _encode_identity(dungeon_id, level_number, feature_id, use_id)
+    return _USE_HANDLE_PREFIX + hmac.digest(_player_handle_key(session), _USE_DOMAIN + identity, sha256).hex()
+
+
+def _conditions_hold(session, conditions) -> bool:
+    """Whether every condition of a `shown_when` holds right now. An empty one always does."""
+    return all(session._condition_holds(condition) for condition in conditions)
+
+
+def _feature_shown(session, feature: FeatureSpec) -> bool:
+    """Whether a feature's `shown_when` lets the players see it now.
+
+    The player view and the commands both ask this function, so a feature the view leaves out is one the commands
+    don't know.
+    """
+    return _conditions_hold(session, feature.shown_when)
+
+
+def _shown_uses(session, feature: FeatureSpec) -> tuple[FeatureUseSpec, ...]:
+    """The uses of a feature on offer to the players now, in the order the author wrote them.
+
+    The player view lists these uses, and `UseFeature` resolves its `use_id` against them alone.
+    """
+    return tuple(use for use in feature.all_uses if _conditions_hold(session, use.shown_when))
 
 
 def _generated_feature_id(session, dungeon_id: str, level_number: int, cache_id: str) -> str:
@@ -284,7 +317,7 @@ def _current_feature_candidates(session) -> list[_ResolvedFeature]:
     guarded = _guarded_here(session)
     for feature in _features_here(session):
         ref = _feature_ref(session, feature)
-        if _cache_unfound(session, ref, feature):
+        if _cache_unfound(session, ref, feature) or not _feature_shown(session, feature):
             continue
         candidates.append(
             _ResolvedFeature(

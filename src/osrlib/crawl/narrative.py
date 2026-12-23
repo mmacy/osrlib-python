@@ -1,24 +1,25 @@
-"""Authored text for gates, triggers, quests, and objectives, written for three audiences.
+"""Authored text for gates, uses, triggers, quests, and objectives, written for three audiences.
 
 A [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock] contains the text an adventure's author
 writes for one of those objects. Each of its fields is a *beat*: one line of text for one moment,
 like a gate's refusal or a quest's offer.
 
 You put a block in the `narrative` field of a gate
-([`GateSpec`][osrlib.crawl.gates.GateSpec]), a trigger
+([`GateSpec`][osrlib.crawl.gates.GateSpec]), a feature's use
+([`FeatureUseSpec`][osrlib.crawl.dungeon.FeatureUseSpec]), a trigger
 ([`TriggerSpec`][osrlib.crawl.triggers.TriggerSpec]), a quest
 ([`QuestSpec`][osrlib.crawl.quests.QuestSpec]), or a quest objective
-([`ObjectiveSpec`][osrlib.crawl.quests.ObjectiveSpec]). All four are part of the
+([`ObjectiveSpec`][osrlib.crawl.quests.ObjectiveSpec]). All five are part of the
 [`Adventure`][osrlib.crawl.adventure.Adventure] document. osrlib evaluates nothing in the block.
-The code that runs the object reads the beats it needs: the door and transition handlers of
-[`GameSession.execute`][osrlib.crawl.session.GameSession.execute] for a gate, the
+The code that runs the object reads the beats it needs: the command handlers of
+[`GameSession.execute`][osrlib.crawl.session.GameSession.execute] for a gate or a use, the
 [`Interpreter`][osrlib.crawl.interpreter.Interpreter] for a trigger, and the quest commands for a
 quest or an objective. You get the beats back in the `narrative` field of an event like
 [`DoorEvent`][osrlib.crawl.events.DoorEvent],
 [`TriggerFiredEvent`][osrlib.crawl.events.TriggerFiredEvent], or
 [`QuestActivatedEvent`][osrlib.crawl.events.QuestActivatedEvent], in the `text` of a
 [`JournalEntryAddedEvent`][osrlib.crawl.events.JournalEntryAddedEvent], or in the parameters of the
-rejection the session returns when a gate's condition isn't met.
+rejection the session returns when a gate's condition isn't met or the party can't pay a use's price.
 
 The three audiences are:
 
@@ -51,7 +52,7 @@ __all__ = [
 
 
 class NarrativeBlock(_Model):
-    """The authored beats for one gate, trigger, quest, or objective.
+    """The authored beats for one gate, use, trigger, quest, or objective.
 
     Construct one and pass it as the `narrative` of the object it belongs to. Every field is free
     text. The empty string, the default, means the beat isn't written, so a block with only a
@@ -60,6 +61,8 @@ class NarrativeBlock(_Model):
     - For a gate ([`GateSpec`][osrlib.crawl.gates.GateSpec]), osrlib reads `refusal` and `success`. When the
       session refuses an attempt, its rejection includes `refusal`. When an attempt succeeds, its event
       includes `success`.
+    - For a feature's use ([`FeatureUseSpec`][osrlib.crawl.dungeon.FeatureUseSpec]), osrlib reads `success` each
+      time the session accepts the use, and `refusal` when the party can't pay the use's price.
     - For a trigger ([`TriggerSpec`][osrlib.crawl.triggers.TriggerSpec]), osrlib reads `fired` and
       `journal` when its consequences run. `fired` goes on a referee-only event, so it's the referee's line
       about what happened. `journal` is the players' line about the same moment.
@@ -97,13 +100,14 @@ class NarrativeBlock(_Model):
     refusal: str = ""
     """A gate's refusal line. When the session refuses an attempt because the gate's condition isn't
     met, the rejection includes this line as its `refusal` parameter. Leave it empty and the
-    rejection has no `refusal` parameter."""
+    rejection has no `refusal` parameter. On a feature's use, it's the line for a party that can't pay the price."""
     success: str = ""
     """A gate's success line. It goes in the `narrative` of the event for the successful attempt: a
     [`DoorEvent`][osrlib.crawl.events.DoorEvent] for a door, a
     [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] for a transition to another
     level, or a [`PartyMovedEvent`][osrlib.crawl.events.PartyMovedEvent] for a transition to another
-    cell of the same level."""
+    cell of the same level. On a feature's use, or on the gate of one, it goes in the `narrative` of a
+    [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent]."""
     fired: str = ""
     """A trigger's firing line, for the referee. It goes in the `narrative` of the
     [`TriggerFiredEvent`][osrlib.crawl.events.TriggerFiredEvent], which players never see."""

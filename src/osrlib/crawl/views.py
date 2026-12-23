@@ -179,10 +179,13 @@ from osrlib.crawl._feature_handles import (
     _authored_feature_id,
     _cache_available,
     _current_cache_handles,
+    _feature_shown,
     _generated_feature_id,
     _parse_cell_location,
     _ResolvedFeature,
     _session_feature_handles,
+    _shown_uses,
+    _use_handle,
 )
 from osrlib.crawl._feature_use import _use_feature_rejections
 from osrlib.crawl._group_fields import _group_fields
@@ -204,7 +207,7 @@ from osrlib.crawl._stated_hit_points import (
 )
 from osrlib.crawl._town import _temple_funds_gp, _temple_modes, _temple_offer, _temple_spell
 from osrlib.crawl._waking import _wake_rejections
-from osrlib.crawl.adventure import Adventure
+from osrlib.crawl.adventure import Adventure, _placed_valuables
 from osrlib.crawl.battle import BattleState, _rank_width
 from osrlib.crawl.commands import (
     REFEREE_CONDITIONS,
@@ -231,8 +234,10 @@ from osrlib.crawl.dungeon import (
     DropPile,
     DungeonState,
     EdgeKind,
+    FeatureSpec,
     PartyLocation,
     Position,
+    PriceSpec,
     _edge_ref_parts,
     _known_trap_state,
     _level_key_parts,
@@ -272,7 +277,7 @@ from osrlib.crawl.session import (
     QuestState,
     _clear_member_condition_check,
 )
-from osrlib.data import load_classes
+from osrlib.data import load_classes, load_magic_items
 
 __all__ = [
     "TacticalBodyView",
@@ -294,6 +299,7 @@ __all__ = [
     "EncounterView",
     "ExplorationCounters",
     "ExploredLevelView",
+    "FeatureUseView",
     "MapFeatureView",
     "MemberEffectView",
     "MemberView",
@@ -301,6 +307,8 @@ __all__ = [
     "PileItemView",
     "PileView",
     "PlayerView",
+    "PriceItemView",
+    "PriceView",
     "QuestView",
     "ReadyItemOption",
     "RefereeView",
@@ -1374,6 +1382,79 @@ class EnteredAreaView(_Model):
     party meets the trap again. The same holds for `EdgeView.trap_state`."""
 
 
+class PriceItemView(_Model):
+    """One kind of item in a [`PriceView`][osrlib.crawl.views.PriceView], named as the players read it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    item_id: str = ""
+    """The catalog id of a mundane item, such as `"torch"`, the id an inventory lists it by. It's empty for a magic
+    item and for a gem or piece of jewellery, which an inventory lists by an instance id."""
+    name: str = ""
+    """What to call one of the item, such as `"torch"` or `"The abbot's seal ring"`. A magic item has its true name,
+    because the author chose to ask for it by name."""
+    name_plural: str = ""
+    """What to call two or more, such as `"torches"`. For a gem or piece of jewellery, which is one object, it's the
+    same as `name`."""
+    quantity: int = 1
+    """How many the party gives."""
+
+
+class PriceView(_Model):
+    """What an act costs, for a client to show before the players choose it.
+
+    The party pays all of it, in coin and in items, or the session refuses the act. It comes from the authored
+    [`PriceSpec`][osrlib.crawl.dungeon.PriceSpec].
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    value_cp: int = 0
+    """The coin to pay, as a value in copper pieces, such as `15000` for 150 gp. 0 for a price in items alone. The
+    party can pay it with any coins."""
+    items: tuple[PriceItemView, ...] = ()
+    """The items to give, empty for a price in coin alone."""
+
+
+class FeatureUseView(_Model):
+    """One act the players can choose to do with a feature: pull a lever, ask a question, buy a potion.
+
+    You get these from [`MapFeatureView.uses`][osrlib.crawl.views.MapFeatureView.uses]. Offer each one as a button
+    with its `label` and its `price`, and send [`UseFeature`][osrlib.crawl.commands.UseFeature] with the feature's
+    `id` as `feature_id` and this `id` as `use_id` when the players choose it. The gate and the conditions that decide
+    whether the act is on offer never appear in the player view.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str = ""
+    """An opaque `use:` handle for the `use_id` of `UseFeature`. It's the same in every view and event of the session,
+    and a [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent] has it in `use_handle`. The author's id for the
+    act never appears."""
+    label: str = ""
+    """What to put on the button, the authored
+    [`FeatureUseSpec.label`][osrlib.crawl.dungeon.FeatureUseSpec.label], such as `"Pull the lever"`."""
+    price: PriceView | None = None
+    """What the act costs, or `None` for an act that's free."""
+    rejections: tuple[Rejection, ...] = ()
+    """Why the session would refuse a `UseFeature` of this act now, from the check the command makes, with the `code`
+    and `params` the command's rejection would have. While the session is exploring, an empty tuple means that the
+    session accepts it. In every other mode the tuple is empty, and the session refuses the command with
+    `session.command.wrong_mode`. The party acts together, so the answer is the same for every member.
+
+    Read it to grey out the button, or to show the reason. The codes you'll meet are these:
+
+    - `exploration.feature.unknown`, for a feature the party can't reach where it stands: one on another cell, or
+      in an area the party has left. Show the button only where the tuple doesn't hold this code, or show it greyed
+      out as out of reach.
+    - `exploration.feature.nobody_able_to_act`, for every act the party can reach when no living member can act,
+      because each one is paralysed, petrified, asleep, or confused.
+    - `exploration.feature.gate_refused`, for an act whose gate the party doesn't meet. Its `refusal` param has the
+      gate's authored refusal text, such as "The lever is rusted fast", when the author wrote one.
+    - `exploration.feature.cannot_pay`, for an act whose price the party can't pay in full. Its `refusal` param has
+      the author's text for that, when the author wrote one."""
+
+
 class MapFeatureView(_Model):
     """One known actionable or descriptive feature on the player map."""
 
@@ -1494,37 +1575,26 @@ class MapFeatureView(_Model):
     as [`inspect_rejections`][osrlib.crawl.views.MapFeatureView.inspect_rejections] is. A `PlayerView` that osrlib
     2.13.0 or earlier built validates with this map empty."""
     use_label: str = ""
-    """What a client puts on the button for working the feature, such as `"Pull the lever"`, or an empty string for a
-    feature the players can't work.
+    """The label of the feature's one act, such as `"Pull the lever"`, or an empty string for a feature that offers
+    no act or more than one.
 
-    It's the authored [`FeatureUseSpec.label`][osrlib.crawl.dungeon.FeatureUseSpec.label] of a `custom` feature with
-    a [`use`][osrlib.crawl.dungeon.FeatureSpec.use], and the view shows it on every such feature it lists, by the rule
-    that decides whether it lists the feature at all, so a feature the players can't see shows nothing. Offer the
-    act with [`UseFeature`][osrlib.crawl.commands.UseFeature] and this feature's `id`, and read `use_rejections` to
-    know whether the session accepts it now. A `PlayerView` that osrlib 2.28.0 or earlier built validates with it
-    empty."""
+    Read `uses` instead, which lists every act the feature offers. This field and `use_rejections` repeat the entry
+    of a feature that offers exactly one, for a client written before a feature could offer several. Such a client can
+    send its [`UseFeature`][osrlib.crawl.commands.UseFeature] with no `use_id`, because the session takes a feature's
+    one act on offer as the act meant. A `PlayerView` that osrlib 2.28.0 or earlier built validates with it empty."""
     use_rejections: tuple[Rejection, ...] = ()
-    """Why the session would refuse a [`UseFeature`][osrlib.crawl.commands.UseFeature] of this feature now, from
-    the check the command makes, with the `code` and `params` the command's rejection would have. While the session is
-    exploring, an empty tuple on a feature whose `use_label` isn't empty means that the session accepts it. In every
-    other mode the tuple is empty and the session refuses the command, as the last paragraph says. The party acts
-    together, so the answer
-    is the same for every member, and the view gives one tuple rather than a map by member.
+    """Why the session would refuse the act in `use_label` now: the
+    [`FeatureUseView.rejections`][osrlib.crawl.views.FeatureUseView.rejections] of the feature's one use, or an empty
+    tuple when `use_label` is empty. A `PlayerView` that osrlib 2.28.0 or earlier built validates with it empty."""
+    uses: tuple[FeatureUseView, ...] = ()
+    """The acts the players can choose to do with the feature now, in the order the author wrote them, or an empty
+    tuple for a feature they can only read about.
 
-    Read it to grey out the button, or to show the reason. The codes you'll meet are these:
-
-    - `exploration.feature.unknown`, for a feature the party can't reach where it stands: one on another cell, or
-      in an area the party has left. Show the button only where the tuple doesn't hold this code, or show it greyed
-      out as out of reach.
-    - `exploration.feature.nobody_able_to_act`, for every usable feature the party can reach when no living member
-      can act, because each one is paralysed, petrified, asleep, or confused. A feature out of reach still gets
-      `exploration.feature.unknown`.
-    - `exploration.feature.gate_refused`, for a use whose gate the party doesn't meet. Its `refusal` param has the
-      gate's authored refusal text, such as "The lever is rusted fast", when the author wrote one.
-
-    It's filled while the session is exploring, on each feature with a `use_label`, and empty on every other feature
-    and in every other mode, where the session refuses a `UseFeature` with `session.command.wrong_mode`. A
-    `PlayerView` that osrlib 2.28.0 or earlier built validates with it empty."""
+    Only a `custom` feature has any. An act whose
+    [`shown_when`][osrlib.crawl.dungeon.FeatureUseSpec.shown_when] doesn't hold isn't here, and `UseFeature` answers
+    as if it didn't exist, so the list and the command always agree. A view is a snapshot, so build a new one after
+    each command to see which acts have come and gone. A `PlayerView` that osrlib 2.36.0 or earlier built validates
+    with it empty."""
 
 
 class TransitionView(_Model):
@@ -5051,7 +5121,7 @@ def _authored_feature_views(
 ):
     """The authored features of one level that the party knows, with the attempt answers `caches` gives each cache.
 
-    A usable feature shows its use's label, and its `use_rejections` come from the check `UseFeature` makes, against
+    A usable feature lists its uses on offer, and their `rejections` come from the check `UseFeature` makes, against
     `use_candidates`, the features the commands resolve against where the party stands. It's `None` outside the
     `exploring` mode, where the view gives no answers.
     """
@@ -5072,14 +5142,10 @@ def _authored_feature_views(
         ref = f"{dungeon_id}:{level_number}:{feature.id}"
         if feature.kind == "construction_trick" and ref not in session.dungeon_state.found_tricks:
             continue
-        if _cache_unfound(session, ref, feature):
+        if _cache_unfound(session, ref, feature) or not _feature_shown(session, feature):
             continue
         handle = _authored_feature_id(session, dungeon_id, level_number, feature.id)
-        uses: dict[str, Any] = {}
-        if feature.use is not None:
-            uses["use_label"] = feature.use.label
-            if use_candidates is not None:
-                uses["use_rejections"] = tuple(_use_feature_rejections(session, handle, use_candidates)[0])
+        uses = _feature_use_views(session, dungeon_id, level_number, feature, handle, use_candidates)
         features.append(
             MapFeatureView(
                 id=handle,
@@ -5090,10 +5156,65 @@ def _authored_feature_views(
                 trap_state=_trap_state(session, ref, feature.trap is not None),
                 emptied=feature.kind == "treasure_cache" and ref in session.dungeon_state.emptied_caches,
                 **caches.get(handle, {}),
-                **uses,
+                use_label=uses[0].label if len(uses) == 1 else "",
+                use_rejections=_only_use_rejections(session, handle, use_candidates) if len(uses) == 1 else (),
+                uses=uses,
             )
         )
     return features
+
+
+def _only_use_rejections(session, handle: str, use_candidates) -> tuple[Rejection, ...]:
+    """The answer a `UseFeature` with no `use_id` gets for a feature with one use on offer, or none outside exploring.
+
+    It differs from the use's own `rejections` only in the params, which echo no `use`.
+    """
+    if use_candidates is None:
+        return ()
+    return tuple(_use_feature_rejections(session, handle, candidates=use_candidates)[0])
+
+
+def _feature_use_views(
+    session, dungeon_id: str, level_number: int, feature: FeatureSpec, handle: str, use_candidates
+) -> tuple[FeatureUseView, ...]:
+    """The uses of a feature on offer now, each under its handle with its price and what the command would answer."""
+    views = []
+    for use in _shown_uses(session, feature):
+        use_handle = _use_handle(session, dungeon_id, level_number, feature.id, use.id)
+        rejections = (
+            () if use_candidates is None else _use_feature_rejections(session, handle, use_handle, use_candidates)[0]
+        )
+        views.append(
+            FeatureUseView(
+                id=use_handle,
+                label=use.label,
+                price=None if use.price is None else _price_view(session, use.price),
+                rejections=tuple(rejections),
+            )
+        )
+    return tuple(views)
+
+
+def _price_view(session, price: PriceSpec) -> PriceView:
+    """A price as the players read it, with each item named as an inventory names it."""
+    items = []
+    for item in price.items:
+        item_id = ""
+        if item.item_id in session.valuable_ids:
+            spec = next(spec for _, _, spec in _placed_valuables(session.adventure) if spec.id == item.item_id)
+            own = _valuable_own_names(ValuableInstance(instance_id="", **spec.model_dump(exclude={"id"})))
+            names = (own[0], own[0]) if own is not None else (spec.kind, spec.kind)
+        else:
+            try:
+                template = session.effective_equipment.get(item.item_id)
+            except ValueError:
+                magic = load_magic_items().get(item.item_id)
+                names = magic.display_name, magic.display_name_plural
+            else:
+                item_id = template.id
+                names = _player_item_names(template)
+        items.append(PriceItemView(item_id=item_id, name=names[0], name_plural=names[1], quantity=item.quantity))
+    return PriceView(value_cp=price.value_cp, items=tuple(items))
 
 
 def _generated_feature_views(session, dungeon_id, level_number, level, known, entered_area_ids, caches):

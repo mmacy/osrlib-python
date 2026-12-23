@@ -201,11 +201,12 @@ class ContentPackEntry(_Model):
     pack can't bundle items, so their `item_ids` and `magic_item_ids` have to be ids from the built-in
     catalogs.
 
-    A custom feature's [`use`][osrlib.crawl.dungeon.FeatureSpec.use] travels with it, gate and all. The gate's
-    condition, like a description variant's, reads the target adventure's flags, items, and clock, so
+    A custom feature's [`use`][osrlib.crawl.dungeon.FeatureSpec.use] or
+    [`uses`][osrlib.crawl.dungeon.FeatureSpec.uses] travel with it, gates and prices and all. A gate's or a
+    `shown_when`'s condition, like a description variant's, reads the target adventure's flags, items, and clock, so
     [`validate_content_pack`][osrlib.crawl.content_pack.validate_content_pack] doesn't check it, and
-    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] resolves its item once a tool has copied
-    the feature into an adventure."""
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] resolves its items, and those of a price, once a
+    tool has copied the feature into an adventure."""
 
     @model_validator(mode="after")
     def _trap_kind_matches(self) -> ContentPackEntry:
@@ -481,8 +482,8 @@ def validate_content_pack(
     magic-item catalog, which it loads itself with [`load_magic_items`][osrlib.data.load_magic_items]
     because packs bundle no magic items. It doesn't check the spells a placed scroll states, because the
     adventure you apply the pack to can bundle spells. It doesn't check a condition, in a description variant, a
-    wandering row, a keyed encounter, or the gate of a feature's use, because a condition reads the state of the
-    adventure you apply the pack to.
+    wandering row, a keyed encounter, a `shown_when`, or the gate of a feature's use, because a condition reads the
+    state of the adventure you apply the pack to, or the items a use's price asks for, which that adventure can bundle.
     It checks each treasure type letter in an entry's
     `treasure` and in a bundled monster's `treasure` against the treasure types, `A` to `V`. It checks each
     bundled monster's [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] as
