@@ -5,8 +5,8 @@ The contract these tests state:
 - Every command class sets `command_kind` and `command_order` itself, and the base class has no default for either, so
   no command can be added without a decision about who sends it and whom it orders.
 - A referee command orders nobody, so its order is `None`. A play command's order is one of three values.
-- `command_order_field` is a path to the field that decides whom a command orders. It resolves on the class, and the
-  members it names are the ones `ordered_members` returns, except where the class says the session has to be read.
+- `command_order_fields` has the paths to the fields that decide whom a command orders. Each resolves on the class, and
+  the members they name are the ones `ordered_members` returns, except where the class says the session has to be read.
 """
 
 import types
@@ -30,11 +30,11 @@ from test_add_member import new_session
 from test_crawl_properties import command_strategy
 from test_member_control import with_member_ids
 
-WITH_A_FIELD = [cls for cls in ALL_COMMAND_CLASSES if cls.command_order_field is not None]
+WITH_A_FIELD = [cls for cls in ALL_COMMAND_CLASSES if cls.command_order_fields]
 
 
 def resolves(model: type[BaseModel], path: str) -> bool:
-    """Whether a `command_order_field` path leads to an id, or a list of ids, on the model's own fields."""
+    """Whether one path of `command_order_fields` leads to an id, or a list of ids, on the model's own fields."""
     kind: object = model
     for step in path.split("."):
         name = step.removesuffix("[]")
@@ -100,17 +100,17 @@ class TestEveryCommandDecides:
 
 
 class TestTheOrderField:
-    """`command_order_field` is a hint for an interface, so it has to resolve and to agree with `ordered_members`."""
+    """`command_order_fields` is a hint for an interface, so it has to resolve and to agree with `ordered_members`."""
 
     @pytest.mark.parametrize("command_class", ALL_COMMAND_CLASSES, ids=lambda cls: cls.__name__)
     def test_it_is_set_exactly_where_a_field_decides(self, command_class):
         has_field = command_class.command_order in (CommandOrder.MEMBER, CommandOrder.VARIES)
-        assert (command_class.command_order_field is not None) == has_field
-        assert ("command_order_field" in vars(command_class)) == has_field
+        assert bool(command_class.command_order_fields) == has_field
+        assert ("command_order_fields" in vars(command_class)) == has_field
 
     @pytest.mark.parametrize("command_class", WITH_A_FIELD, ids=lambda cls: cls.__name__)
     def test_it_resolves_on_the_class(self, command_class):
-        assert resolves(command_class, command_class.command_order_field)
+        assert all(resolves(command_class, path) for path in command_class.command_order_fields)
 
     def test_a_path_that_names_no_field_doesn_t_resolve(self):
         assert not resolves(Search, "member_id")
@@ -118,18 +118,18 @@ class TestTheOrderField:
         assert not resolves(TakeTacticalAction, "action[].character_id")
 
     def test_the_paths_that_aren_t_character_id(self):
-        paths = {cls.__name__: cls.command_order_field for cls in WITH_A_FIELD}
-        assert {name: path for name, path in paths.items() if path != "character_id"} == {
-            "DismissRetainer": "member_id",
-            "PromoteRetainer": "member_id",
-            "TakeTreasure": "recipient_id",
-            "Evade": "caster_id",
-            "ResolveBattleRound": "declarations[].character_id",
-            "DeclareTacticalRound": "declarations[].character_id",
-            "TakeTacticalAction": "action.character_id",
-            "SellTreasure": "item_ids[]",
+        paths = {cls.__name__: cls.command_order_fields for cls in WITH_A_FIELD}
+        assert {name: path for name, path in paths.items() if path != ("character_id",)} == {
+            "DismissRetainer": ("member_id",),
+            "PromoteRetainer": ("member_id",),
+            "TakeTreasure": ("recipient_id",),
+            "Evade": ("caster_id",),
+            "ResolveBattleRound": ("declarations[].character_id", "declarations[].replacement_id"),
+            "DeclareTacticalRound": ("declarations[].character_id",),
+            "TakeTacticalAction": ("action.character_id",),
+            "SellTreasure": ("item_ids[]",),
         }
-        assert paths["EndTacticalTurn"] == "character_id"
+        assert paths["EndTacticalTurn"] == ("character_id",)
 
     @pytest.mark.parametrize(
         "command_class", [cls for cls in WITH_A_FIELD if cls is not SellTreasure], ids=lambda cls: cls.__name__
@@ -137,7 +137,7 @@ class TestTheOrderField:
     def test_the_members_it_names_are_the_ones_the_session_answers_with(self, command_class):
         command = with_member_ids(command_class)
         document = command.model_dump(mode="json")
-        named_ids = ids_at(document, command_class.command_order_field)
+        named_ids = [name for path in command_class.command_order_fields for name in ids_at(document, path)]
         session = new_session()
         members = {member.id for member in session.party.members}
         assert session.ordered_members(command) == tuple(
@@ -148,10 +148,10 @@ class TestTheOrderField:
 @settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(command=command_strategy(include_pending=True))
 def test_fuzzed_commands_order_the_members_at_the_path(command):
-    path = type(command).command_order_field
-    if path is None or isinstance(command, SellTreasure):
+    paths = type(command).command_order_fields
+    if not paths or isinstance(command, SellTreasure):
         return
     session = new_session()
     members = {member.id for member in session.party.members}
-    named_ids = dict.fromkeys(ids_at(command.model_dump(mode="json"), path))
+    named_ids = dict.fromkeys(name for path in paths for name in ids_at(command.model_dump(mode="json"), path))
     assert session.ordered_members(command) == tuple(member_id for member_id in named_ids if member_id in members)

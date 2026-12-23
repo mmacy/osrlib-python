@@ -55,11 +55,12 @@ def _sent_by(cls: type[Command]) -> str:
 
 
 def _order(cls: type[Command]) -> str:
-    """The class's `command_order` with the field that decides it, or a dash for a command that orders nobody."""
+    """The class's `command_order` with the fields that decide it, or a dash for a command that orders nobody."""
     if cls.command_order is None:
         return "-"
     order = f"`{cls.command_order.value}`"
-    return order if cls.command_order_field is None else f"{order} (`{cls.command_order_field}`)"
+    fields = ", ".join(f"`{path}`" for path in cls.command_order_fields)
+    return f"{order} ({fields})" if fields else order
 
 
 # Commands: one page each, alphabetical.
@@ -87,8 +88,8 @@ with mkdocs_gen_files.open("reference/commands/index.md", "w") as index:
         "One page per command in the engine's registry, each carrying the model's JSON Schema, "
         "the session modes that accept it, whether players or the referee send it "
         "([`Command.command_kind`][osrlib.crawl.commands.Command.command_kind]), and whose order it is "
-        "([`Command.command_order`][osrlib.crawl.commands.Command.command_order]) with the field that decides "
-        "([`Command.command_order_field`][osrlib.crawl.commands.Command.command_order_field]). "
+        "([`Command.command_order`][osrlib.crawl.commands.Command.command_order]) with the fields that decide "
+        "([`Command.command_order_fields`][osrlib.crawl.commands.Command.command_order_fields]). "
         "The complete command surface as a single "
         "discriminated union (keyed on `command_type`) is downloadable as "
         "[commands.json](commands.json). Load it as a tool definition or validate requests "

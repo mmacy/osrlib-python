@@ -21,9 +21,11 @@ from osrlib.crawl.commands import (
     Command,
     CommandKind,
     CommandPermission,
+    DeclareTacticalRound,
     EndTacticalTurn,
     GrantControl,
     MakePlayerCharacter,
+    MoveCombatant,
     OrderedMember,
     ResolveBattleRound,
     RevokeControl,
@@ -407,7 +409,7 @@ _HANDLERS = {
 
 
 def _named_at(command: Command, path: str) -> tuple[str, ...]:
-    """The ids at a `command_order_field` path, in the command's order, without the `None` of an unset field."""
+    """The ids at one path of `command_order_fields`, in the command's order, without the `None` of an unset field."""
     found: list = [command]
     for step in path.split("."):
         name = step.removesuffix("[]")
@@ -444,7 +446,7 @@ _ORDERS_FROM_THE_SESSION: dict[type[Command], Callable[..., tuple[str, ...]]] = 
     EndTacticalTurn: _turn_enders,
 }
 """The commands whose members the session has to work out. Every other command orders the members its
-`command_order_field` identifies, so the published path and the answer come from one place."""
+`command_order_fields` identify, so the published path and the answer come from one place."""
 
 
 def _ordered_members(session, command: Command) -> tuple[str, ...]:
@@ -459,10 +461,8 @@ def _ordered_members(session, command: Command) -> tuple[str, ...]:
     read = _ORDERS_FROM_THE_SESSION.get(type(command))
     if read is not None:
         named = read(session, command)
-    elif command.command_order_field is not None:
-        named = _named_at(command, command.command_order_field)
     else:
-        named = ()
+        named = tuple(member_id for path in command.command_order_fields for member_id in _named_at(command, path))
     member_ids = {member.id for member in session.party.members}
     return tuple(member_id for member_id in dict.fromkeys(named) if member_id in member_ids)
 
@@ -498,6 +498,12 @@ def _ordered_by(session, member_id: str) -> str | None:
     return None if _order_refusal(session, member_id) is not None else session.party.controller_of(member_id)
 
 
+_FLIGHT_COMMANDS = (ResolveBattleRound, DeclareTacticalRound, MoveCombatant, EndTacticalTurn)
+"""The commands with which a deserter flees a battle. The round needs them, or it never closes, so any player may send
+them for a deserter whose orders the referee has. `TakeTacticalAction` isn't here, because the session refuses every
+action of a deserter's, and it refuses a weapon or a spell in the declarations."""
+
+
 def _command_permission(session, command: Command) -> CommandPermission:
     """Whether a player may send `command` now. `GameSession.command_permission` documents the contract."""
     ordered = session.ordered_members(command)
@@ -506,9 +512,7 @@ def _command_permission(session, command: Command) -> CommandPermission:
         rejections.append(Rejection(code="session.command.referee_only", params={"command_type": command.command_type}))
     for member_id in ordered:
         refusal = _order_refusal(session, member_id)
-        # An abstract battle's round needs a declaration for a deserter, and the session accepts only their flight,
-        # so any player may send it.
-        if refusal is None or (refusal.code == "party.control.deserting" and isinstance(command, ResolveBattleRound)):
+        if refusal is None or (refusal.code == "party.control.deserting" and isinstance(command, _FLIGHT_COMMANDS)):
             continue
         rejections.append(refusal)
     return CommandPermission(

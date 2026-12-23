@@ -4211,8 +4211,9 @@ class ControlChangedEvent(Event):
     only a retreat for the retainer in a battle, and the retainer leaves when the encounter ends, or at once when
     none is open, with a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent]. A retainer the referee
     already ran when they failed has no orders to change hands, and neither does any deserter at a table with no
-    referee, whose employer keeps the orders. The players learn of such a desertion from the
-    [`RetainerSetEvent`][osrlib.crawl.events.RetainerSetEvent] alone.
+    referee, whose employer keeps the orders. The players learn of such a desertion and its cause from the
+    [`RetainerSetEvent`][osrlib.crawl.events.RetainerSetEvent], which every desertion has. A client that shows
+    desertions reads that event.
 
     osrlib has no model of players, so a controller is a player character, and that character's player gives the
     orders. A client that seats players moves the member to the seat of `controller_id`, or to the referee's when
@@ -4314,6 +4315,12 @@ class RetainerSetEvent(Event):
     """Pay that has come due and hasn't been paid, in copper pieces."""
     deserting: bool
     """Whether the retainer is abandoning the party."""
+    cause: LoyaltyCheckCause | None = None
+    """Why the retainer checked loyalty, as a [`LoyaltyCheckCause`][osrlib.crawl.party.LoyaltyCheckCause], when the
+    session emits the event because they failed the check and desert: their employer fell, half the party has fallen,
+    or a ruling called for the check. `None` for a `SetRetainer`, one that sets `deserting` included, and in an event
+    that osrlib 2.36.0 or before wrote. The [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] of the
+    same desertion has the same cause, but the session emits that one only when the retainer's orders change hands."""
 
 
 class LoyaltyChangedEvent(Event):

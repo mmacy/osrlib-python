@@ -94,7 +94,7 @@ The session rolls the checks the SRD calls for in great danger itself, at the en
 - **The employer falls:** The retainer's employer is killed or turned to stone, in a battle or out of one.
 - **Half the party falls:** In a battle, half or more of the members who began it are dead, paralysed, turned to stone, or asleep. Every retainer checks.
 
-A retainer who fails deserts. The session sets their record's `deserting`, gives their orders to the referee, and reports a [`RetainerSetEvent`][osrlib.crawl.events.RetainerSetEvent] and a [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] with the code `session.retainer.deserting`. In a game with no referee, the orders stay with the employer's player, so only the `RetainerSetEvent` reports it. Show it from [`RetainerView.deserting`][osrlib.crawl.views.RetainerView.deserting]. In a battle, the only order the session accepts for a deserter is a retreat, or a hold when they can't move, whoever sends it. The deserter leaves the party with everything they carry at the end of the first command after which no encounter is open, they can move, and another member still stands, with a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] whose `reason` is `deserted`. The treasure a deserter found and took earns the party no experience, and the coin they brought from town changes no award, because any member who leaves takes off the treasure snapshot only what they brought on the adventure, as [What a departing member takes earns no experience](../adaptations.md#what-a-departing-member-takes-earns-no-experience) describes. A deserter who is asleep, paralysed, turned to stone, or caught in a *web* waits until they can move, and the last member standing never leaves. An item the adventure depends on stays with the party. A referee who rules that the retainer stays clears `deserting` with [`SetRetainer`][osrlib.crawl.commands.SetRetainer] before the encounter ends and gives the orders back with [`GrantControl`][osrlib.crawl.commands.GrantControl].
+A retainer who fails deserts. The session sets their record's `deserting`, gives their orders to the referee, and reports a [`RetainerSetEvent`][osrlib.crawl.events.RetainerSetEvent] and a [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] with the code `session.retainer.deserting`. In a game with no referee, the orders stay with the employer's player, so only the `RetainerSetEvent` reports it. Both events state why in `cause`, so read the `RetainerSetEvent` to tell the players of every desertion. Show it from [`RetainerView.deserting`][osrlib.crawl.views.RetainerView.deserting]. In a battle, the only order the session accepts for a deserter is a retreat, or a hold when they can't move, whoever sends it. The deserter leaves the party with everything they carry at the end of the first command after which no encounter is open, they can move, and another member still stands, with a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] whose `reason` is `deserted`. The treasure a deserter found and took earns the party no experience, and the coin they brought from town changes no award, because any member who leaves takes off the treasure snapshot only what they brought on the adventure, as [What a departing member takes earns no experience](../adaptations.md#what-a-departing-member-takes-earns-no-experience) describes. A deserter who is asleep, paralysed, turned to stone, or caught in a *web* waits until they can move, and the last member standing never leaves. An item the adventure depends on stays with the party. A referee who rules that the retainer stays clears `deserting` with [`SetRetainer`][osrlib.crawl.commands.SetRetainer] before the encounter ends and gives the orders back with [`GrantControl`][osrlib.crawl.commands.GrantControl].
 
 For any other danger, a referee sends [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty] with a modifier of their choosing, and an adventure sends it from a trigger with `member_id="@retainers"`, which checks every retainer who is alive and isn't deserting. A retainer who fails deserts in the same way. [Consequences, selectors, and visibility](gates-triggers-quests.md#consequences-selectors-and-visibility) describes the selector.
 
@@ -313,11 +313,20 @@ The session can't tell who sent a command, so it carries out an order for any me
 2. Refuse it when a `controller_id` in `members` isn't `None` and isn't a character the sender plays. `members` lists the members the command gives orders to: the one who forces a door, casts a spell, hands over items, or declares an action in a battle round.
 3. Pass it to `execute` otherwise. The session can still refuse it for the mode or for any rule of play.
 
-A command the party carries out together, such as `MoveParty`, has no `members`, so step 2 lets any player send it. Whether one player can decide for the others is up to your game. For `TakeControl`, `members` has the character who takes the companion, so the server accepts it only from that character's player. For `SellTreasure`, it has the members who carry the valuables. When one of them is a companion the referee controls, tell the player only that the command was refused, because the players don't know what that companion carries.
+A command the party carries out together, such as `MoveParty`, has no `members`, so step 2 lets any player send it. Whether one player can decide for the others is up to your game.
 
-An abstract battle's [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] needs a declaration for every member in [`EncounterView.declarers`][osrlib.crawl.views.EncounterView.declarers], a deserting retainer among them, and the session accepts only a retreat for a deserter, or a hold when they can't move. So `command_permission` allows a player to send a deserter's declaration there, with a `controller_id` of `None`, and step 2 lets it through. A companion the referee controls is different: the referee decides what they do, so your server collects the players' declarations, adds the referee's, and sends the round itself, as [Several players and no referee](#several-players-and-no-referee) shows for a table without one.
+Two commands name another member at that member's expense, and `members` leaves that member out, so check the field yourself if your game wants the other player's consent:
 
-A client needs less. [`MemberView.ordered_by`][osrlib.crawl.views.MemberView.ordered_by] is the player character whose player may give a member's orders, or `None` when no player may, so it says whose screen offers the member's actions. [`Command.command_order`][osrlib.crawl.commands.Command.command_order] says whether a command is the party's decision or one member's order, and [`Command.command_order_field`][osrlib.crawl.commands.Command.command_order_field] is the path to the field that decides. For a [`Search`][osrlib.crawl.commands.Search], that's `character_id`, so a client can ask the player of the member who searches. The [command schemas](../reference/commands/index.md) list all three for every command, for a client written in another language.
+- **`TakeItems.from_id`:** A helpless member whose goods the taker gets. `members` has only the taker, even when `from_id` is a paralysed companion the referee controls.
+- **`TakeControl.member_id`:** A companion who may be under another player's control. `members` has only the character who takes them, so any player can take a companion from another.
+
+For `SellTreasure`, `members` has the members who carry the valuables. The players don't know what a companion the referee controls carries, but a player can guess an id. `command_permission` refuses a sale of that companion's valuable, and `execute` refuses an id that nobody carries. Answer both the same way, or the difference tells the player that the companion has it.
+
+In a battle, any player may send the orders the session accepts for a deserting retainer, because the round needs them. An abstract battle's [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] needs a declaration for every member in [`EncounterView.declarers`][osrlib.crawl.views.EncounterView.declarers], and a tactical round stays open until the deserter's turn ends. So `command_permission` allows a deserter in `ResolveBattleRound`, [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound], [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant], and [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn]. The deserter's `controller_id` is `None` there, and step 2 lets the command through. The session refuses the deserter any other declaration than a retreat, or a hold when they can't move, and any action on a grid.
+
+A companion the referee controls is different, because the referee decides what they do. In an abstract battle, your server collects the players' declarations, adds the referee's, and sends the round itself, as [Several players and no referee](#several-players-and-no-referee) shows for a table without one.
+
+A client needs less. [`MemberView.ordered_by`][osrlib.crawl.views.MemberView.ordered_by] is the player character whose player may give a member's orders, or `None` when no player may, so it says whose screen offers the member's actions. [`Command.command_order`][osrlib.crawl.commands.Command.command_order] says whether a command is the party's decision or one member's order, and [`Command.command_order_fields`][osrlib.crawl.commands.Command.command_order_fields] has the path to each field that decides. For a [`Search`][osrlib.crawl.commands.Search], that's `character_id` alone, so a client can ask the player of the member who searches. The [command schemas](../reference/commands/index.md) list all three for every command, for a client written in another language.
 
 The example below runs two sessions: one at a table with a referee, where a companion joins under the referee's control, and one with no referee:
 
@@ -416,19 +425,45 @@ A person who plays the whole party alone may order everyone, so a server for tha
 
 ### Several players and no referee
 
-When several players share the party, each plays one or more player characters and gives the orders of the retainers and companions those characters control. The server checks each command with `may_send` from the example above, and has four more things to settle:
+When several players share the party, each plays one or more player characters and gives the orders of the retainers and companions those characters control. The server checks each command with `may_send`, as [Enforce control on a server](#enforce-control-on-a-server) shows, and has four more things to settle:
 
 - **Party decisions:** Any player may send `MoveParty` or `Rest`, so choose a rule for your game: the first command to arrive wins, one player leads, or the players vote.
-- **An abstract battle's round:** `ResolveBattleRound` has a declaration for every member who declares, so no one player may send a whole round. Collect each player's declarations, check each player's own as below, and send the round yourself once every member in `declarers` has one.
-- **A tactical battle:** `DeclareTacticalRound` works the same way. In the round, an `EndTacticalTurn` with no `character_id` ends the turn of every member who can still act, so have each player's client name the member instead.
+- **An abstract battle's round:** `ResolveBattleRound` has a declaration for every member who declares, so no one player may send a whole round. Collect each player's declarations, check each player's own, and send the round yourself once every member in `declarers` has one. When nobody can act, `declarers` is empty, and the round still has to be sent. A member who falls back can name another in `replacement_id` to trade places with in the marching order, and `members` includes the member they name. A trade with another player's member is therefore refused, unless your server asks that player and accepts the declaration itself.
+- **A tactical battle's round:** `DeclareTacticalRound` needs entries only for the members with something to declare, and `declarers` is empty in a tactical battle, so the session can't tell you whose entry is missing. Ask each player whether they're done, check each player's own entries, and send the round when all of them are, with no entries if nobody has one. In the round, each player moves their own members and ends their turns. An `EndTacticalTurn` with no `character_id` ends the turn of every member who can still act, so have each player's client name the member instead.
 - **A sale:** One `SellTreasure` can name valuables that several members carry, and then no one player may send it. Have each player sell what their own members carry.
 
-This example adds to the one above. Hild and Osric belong to two players, and Brenna to Hild's, because Hild is first in marching order:
+In this example, Hild and Osric belong to two players, and Brenna to Hild's player, because Hild is first in marching order. The server collects one round of an abstract battle:
 
-```{.python .no-run}
-from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound
+```python
+from osrlib.core.alignment import Alignment
+from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+from osrlib.core.events import Visibility
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.core.validation import Rejection
+from osrlib.crawl.adventure import Adventure, CharacterSpec, TownSpec
+from osrlib.crawl.commands import (
+    BattleDeclaration,
+    Command,
+    EngageBattle,
+    EnterDungeon,
+    JoinParty,
+    ResolveBattleRound,
+    SessionMode,
+    SpawnMonsters,
+)
+from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+from osrlib.crawl.party import Party
+from osrlib.crawl.session import GameSession
 
+HILD, OSRIC, BRENNA = "character-0001", "character-0002", "character-0003"
 collected: dict[str, BattleDeclaration] = {}
+
+
+def may_send(session: GameSession, command: Command, seat: set[str]) -> bool:
+    """Return whether the player who plays the characters in `seat` may send `command`."""
+    permission = session.command_permission(command)
+    return permission.allowed and all(member.controller_id in seat | {None} for member in permission.members)
 
 
 def declare(session: GameSession, declarations: tuple[BattleDeclaration, ...], seat: set[str]) -> bool:
@@ -439,12 +474,62 @@ def declare(session: GameSession, declarations: tuple[BattleDeclaration, ...], s
     return True
 
 
-def resolve_when_ready(session: GameSession) -> None:
-    """Send the round once every member who declares has a declaration."""
+def resolve_when_ready(session: GameSession) -> tuple[Rejection, ...] | None:
+    """Send the round once every declarer has a declaration, and return its rejections, or `None` while one is missing.
+
+    A refused round keeps the declarations, so only the players named in the rejections declare again.
+    """
     encounter = session.view(Visibility.PLAYER).encounter
-    if encounter is not None and encounter.declarers and all(member_id in collected for member_id in encounter.declarers):
-        session.execute(ResolveBattleRound(declarations=tuple(collected[i] for i in encounter.declarers)))
+    if session.mode is not SessionMode.BATTLE or encounter is None:
+        return None
+    if any(member_id not in collected for member_id in encounter.declarers):
+        return None
+    round_ = ResolveBattleRound(declarations=tuple(collected[member_id] for member_id in encounter.declarers))
+    result = session.execute(round_)
+    if result.accepted:
         collected.clear()
+    return tuple(result.rejections)
+
+
+rules = Ruleset(referee="absent")
+creation = RngStreams(master_seed=5).get(CHARACTER_CREATION_STREAM)
+hild, osric = (
+    create_character(name=name, class_id="fighter", alignment=Alignment.LAWFUL, ruleset=rules, stream=creation)
+    for name in ("Hild", "Osric")
+)
+crypt = DungeonSpec(id="crypt", name="Crypt", levels=(LevelSpec(number=1, width=1, height=1, entrance=(0, 0)),))
+adventure = Adventure(
+    name="A First Delve",
+    town=TownSpec(name="Startingdale"),
+    dungeons=(crypt,),
+    characters=(CharacterSpec(id="guide", name="Brenna", class_id="thief", level=2),),
+)
+session = GameSession.new(Party(members=[hild.character, osric.character]), adventure, ruleset=rules, seed=5)
+
+# The server sends the referee commands itself, as an adventure's triggers would.
+session.execute(JoinParty(character_ref="guide"))
+session.execute(EnterDungeon(dungeon_id="crypt"))
+session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=40))
+session.execute(EngageBattle())
+print(session.mode.value, session.view(Visibility.PLAYER).encounter.declarers)
+# battle ('character-0001', 'character-0002', 'character-0003')
+
+# Osric's player may not order Brenna, by a declaration or by trading places with her.
+hold = {member_id: BattleDeclaration(character_id=member_id, action="hold") for member_id in (HILD, OSRIC, BRENNA)}
+trade = BattleDeclaration(character_id=OSRIC, action="move", move="fighting_withdrawal", replacement_id=BRENNA)
+print(declare(session, (hold[BRENNA],), seat={OSRIC}), declare(session, (trade,), seat={OSRIC}))
+# False False
+
+# Osric has no mirror, so the session refuses the round, and Hild's player doesn't have to declare again.
+mirror = BattleDeclaration(character_id=OSRIC, action="hold", gaze_defense="mirror")
+print(declare(session, (hold[HILD], hold[BRENNA]), seat={HILD}), resolve_when_ready(session))
+# True None
+declare(session, (mirror,), seat={OSRIC})
+print([(rejection.code, rejection.params["character"]) for rejection in resolve_when_ready(session)])
+# [('battle.declaration.no_mirror', 'character-0002')]
+declare(session, (hold[OSRIC],), seat={OSRIC})
+print(resolve_when_ready(session), collected)
+# () {}
 ```
 
 When a player leaves the table for good, the server decides who plays their characters from then on, because the session knows no players. When one of their characters leaves the party, the companions that character controlled pass to the first living player character in marching order, and a [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] reports each.
@@ -457,5 +542,5 @@ A save contains both records and everything the session tracks for hiring and pa
 
 - [Views and visibility](views-and-visibility.md) - every field of the hiring and settlement screens, and the reduced view of a companion.
 - [Gates, triggers, and quests](gates-triggers-quests.md#people-who-join-the-party) - writing companions into an adventure, and the patterns that match a member.
-- [Ruleset options](ruleset-options.md#documented-adaptations) - the four options for retainers and companions.
+- [Ruleset options](ruleset-options.md#documented-adaptations) - the five options for retainers and companions.
 - [The adaptations register](../adaptations.md#a-retainer-and-a-companion-are-party-members-with-a-record) - every ruling osrlib makes for retainers and companions, and the test that enforces it.

@@ -785,7 +785,8 @@ class GameSession:
                 pseudonym, not confidential from someone who knows or can guess the seed.
 
         Raises:
-            ValueError: If `player_handle_key` is shorter than 32 bytes.
+            ValueError: If `player_handle_key` is shorter than 32 bytes, or if `ruleset` has `referee="absent"` with
+                `companion_control="referee"`.
             ContentValidationError: If a party member has no id, or two members have the same id,
                 since the views and the commands address members by id, and
                 [`GameSession.new`][osrlib.crawl.session.GameSession.new] assigns them. It's raised
@@ -803,6 +804,10 @@ class GameSession:
         """
         if player_handle_key is not None and (not isinstance(player_handle_key, bytes) or len(player_handle_key) < 32):
             raise ValueError("player_handle_key must contain at least 32 bytes")
+        # The ruleset refuses this pair itself, but pydantic's `copy` and `model_construct` skip its validators, and a
+        # save with the pair wouldn't load.
+        if ruleset.referee == "absent" and ruleset.companion_control == "referee":
+            raise ValueError('companion_control "referee" needs a referee, and the ruleset\'s referee is "absent"')
         problems = [
             f"party member {index} ({member.name!r}) has no id"
             for index, member in enumerate(party.members)
@@ -1184,8 +1189,10 @@ class GameSession:
                 given an id. Fix the adventure and call again. The same adventure fails the same way
                 every time. Also if two members of the party arrive with the same id. No member has
                 been given an id then either.
-            ValueError: If `player_handle_key` is shorter than 32 bytes. No member has been given an
-                id.
+            ValueError: If `player_handle_key` is shorter than 32 bytes, or if `ruleset` has
+                `referee="absent"` with `companion_control="referee"`. [`Ruleset`][osrlib.core.ruleset.Ruleset]
+                refuses that pair itself, so it gets here only from pydantic's `model_construct` or its deprecated
+                `copy`, which don't validate. No member has been given an id.
 
         Examples:
             ```python
@@ -1849,8 +1856,11 @@ class GameSession:
         such as [`MoveParty`][osrlib.crawl.commands.MoveParty] or [`Rest`][osrlib.crawl.commands.Rest], orders no one
         member, and neither does a referee command, which is a ruling and not an order. A member a command only
         names orders nobody: the member who receives a gift, the target of a spell, the patient of
-        [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing], and the member who takes a withdrawing member's
-        place in the front rank. [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] with no `character_id`
+        [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing], and the helpless member of a
+        [`TakeItems`][osrlib.crawl.commands.TakeItems]. A
+        [`BattleDeclaration.replacement_id`][osrlib.crawl.commands.BattleDeclaration.replacement_id] does order the
+        member it names, because the trade changes that member's place in the marching order for good.
+        [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] with no `character_id`
         orders each member whose turn it would end: every member who may act now, and, when the ruleset's
         [`tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns] is `"combatants"` and one member's
         turn has started, the rest of the party's run who can act as well. The answer is the list the command ends
@@ -1867,8 +1877,9 @@ class GameSession:
             command: The command to read. It can be one the session would refuse.
 
         Returns:
-            The session ids of the members, each once, in the order the command names them. An `EndTacticalTurn` with
-                no `character_id` gives the order the turns end in, and a `SellTreasure` gives marching order. An empty
+            The session ids of the members, each once, in the order the command names them. A `ResolveBattleRound`
+                gives the declaring members first and then the replacements. An `EndTacticalTurn` with no
+                `character_id` gives the order the turns end in, and a `SellTreasure` gives marching order. An empty
                 tuple when the command orders no one member.
 
         Raises:
@@ -1926,8 +1937,17 @@ class GameSession:
         may send, for the mode, a member who can't act, or any other reason, and
         [`preview`][osrlib.crawl.session.GameSession.preview] answers that. A party command such as
         [`MoveParty`][osrlib.crawl.commands.MoveParty] is allowed with no members, so whether one player can decide
-        it for the others is up to your game. A member a command only names isn't in the answer.
-        [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing] names its patient, for example.
+        it for the others is up to your game.
+
+        A member a command only names isn't in `members`, such as the patient of
+        [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing]. Two such fields cost another player something, so
+        a server that wants that player's consent has to check them itself, with
+        [`Party.controller_of`][osrlib.crawl.party.Party.controller_of]:
+
+        - [`TakeItems.from_id`][osrlib.crawl.commands.TakeItems.from_id] is a helpless member whose goods the taker
+          gets. The permission lists only the taker, even when `from_id` is a companion the referee controls.
+        - [`TakeControl.member_id`][osrlib.crawl.commands.TakeControl.member_id] is a companion who may be under
+          another player's control. The permission lists only the character who takes them.
 
         `rejections` has these codes, the first at most once and the others once for each member:
 
@@ -1937,17 +1957,22 @@ class GameSession:
         - `party.control.referee_controls` - the command orders a retainer or a companion the referee controls. The
           rejection has the member's id as `character`.
         - `party.control.deserting` - the command orders a deserting retainer whose orders passed to the referee, as
-          they do when a loyalty check fails. The rejection has the member's id as `character`. A
-          [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] never gets this code, because the round
-          needs a declaration for a deserter and the session accepts only a retreat, or a hold when they can't move.
-          Any player may send it, and the deserter's `controller_id` is `None`.
+          they do when a loyalty check fails. The rejection has the member's id as `character`. In a battle, any player
+          may send the orders the session accepts for a deserter, because the round needs them. So
+          [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound],
+          [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound],
+          [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant], and
+          [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] never get this code, and the deserter's
+          `controller_id` in `members` is `None`. The session refuses a deserter any weapon, spell, or other action.
 
         With [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee] set to `"absent"`, the players give the orders
         of every member, so only `session.command.referee_only` is left. Your own game logic, such as the
         interpreter, still sends referee commands to `execute` without asking here.
 
-        The answer is for the server. For a `SellTreasure` it can name a companion the referee controls as the
-        carrier of a valuable, which the players don't see, so tell the player only that the command was refused.
+        The answer is for the server. For a [`SellTreasure`][osrlib.crawl.commands.SellTreasure] it can name a
+        companion the referee controls as the carrier of a valuable, which the players don't see. An id that nobody
+        carries is allowed here, and `execute` refuses it. A server that hides what such a companion carries must
+        answer both refusals the same way, or a player learns from a guessed id that the companion has the valuable.
 
         The method reads the command and the session and changes nothing. It takes no draw and no clock time. The
         members are the ones [`ordered_members`][osrlib.crawl.session.GameSession.ordered_members] returns, because it

@@ -140,11 +140,11 @@ class LoyaltyCheckCause(_StrEnum):
     """Why a retainer made a loyalty check that a session rolled.
 
     The session puts the value in the check's referee-visible
-    [`LoyaltyCheckedEvent.cause`][osrlib.core.events.LoyaltyCheckedEvent.cause], and, when the check fails, in the
-    [`ControlChangedEvent.cause`][osrlib.crawl.events.ControlChangedEvent.cause] that tells the players the
-    retainer is deserting. The first two are the situations the session counts as the OSE SRD's "unexpectedly
-    great danger", and it rolls a check for them only while
-    [`Ruleset.retainer_peril_checks`][osrlib.core.ruleset.Ruleset.retainer_peril_checks] is on.
+    [`LoyaltyCheckedEvent.cause`][osrlib.core.events.LoyaltyCheckedEvent.cause], and, when the retainer deserts, in
+    [`RetainerSetEvent.cause`][osrlib.crawl.events.RetainerSetEvent.cause] and
+    [`ControlChangedEvent.cause`][osrlib.crawl.events.ControlChangedEvent.cause], which the players see. The first two
+    are the situations the session counts as the OSE SRD's "unexpectedly great danger", and it rolls a check for them
+    only while [`Ruleset.retainer_peril_checks`][osrlib.core.ruleset.Ruleset.retainer_peril_checks] is on.
 
     The values are lowercase strings, and saves and events contain them, so a value never changes within one
     `schema_version`.
@@ -160,7 +160,7 @@ class LoyaltyCheckCause(_StrEnum):
     AFTER_ADVENTURE = "after_adventure"
     """The check after an adventure, which [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] rolls while
     [`Ruleset.retainer_adventure_checks`][osrlib.core.ruleset.Ruleset.retainer_adventure_checks] is on. A retainer
-    who fails it quits, and never deserts, so this value is never on a `ControlChangedEvent`."""
+    who fails it quits, and never deserts, so this value is never on either of those events."""
 
 
 def _own_controller(data: Any, id_field: str) -> Any:

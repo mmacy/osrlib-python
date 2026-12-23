@@ -591,8 +591,9 @@ class TestTheOtherCommands:
                 BattleDeclaration(character_id=LEAD, action="move", move="fighting_withdrawal", replacement_id=CLERIC),
             )
         )
-        # The member who takes the withdrawing member's place is only named: the trade changes the marching order.
-        assert session.ordered_members(round_) == (THIEF, LEAD)
+        # The member who trades places with the withdrawing member comes after the declarers: the trade moves them in
+        # the marching order for good.
+        assert session.ordered_members(round_) == (THIEF, LEAD, CLERIC)
 
     def test_a_tactical_declaration_orders_each_member_who_declares(self):
         session = new_session()
