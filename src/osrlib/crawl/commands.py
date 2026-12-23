@@ -6697,7 +6697,8 @@ class GrantValuable(Command):
     [`authored_id`][osrlib.core.items.ValuableInstance.authored_id].
 
     In a consequence or a reward, [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] holds it to the
-    rules of `ValuableSpec.id`: no cache valuable and no other `GrantValuable` in the adventure has it, no item in the
+    rules of `ValuableSpec.id`, so two grants need two ids, even when only one of them can ever run: no cache valuable
+    and no other `GrantValuable` in the adventure has it, no item in the
     equipment or magic-item catalog has it, and it isn't shaped like an instance id. One command can still make several
     pieces with one id: `"@party"` gives each member one, and a repeatable trigger grants another each time. Then a
     condition holds while any member carries one of them, and a removal takes one.
@@ -6726,10 +6727,11 @@ class RemoveItem(Command):
     Name the item in `item_id`, by one of three kinds of id. A mundane item, like a torch, has a
     catalog id, and a member can carry several units of it. Set `quantity` to the number of units
     to take. A magic item or a valuable has an instance id, which names one item, so `quantity`
-    stays 1. A gem or piece of jewellery that the adventure placed with an
-    [`id`][osrlib.crawl.dungeon.ValuableSpec.id] can also be named by that authored id, which is how a trigger or a
-    quest in the adventure document takes it, since the document can't know its instance id. A valuable is one object,
-    so `quantity` stays 1 for an authored id too.
+    stays 1. A gem or piece of jewellery that the adventure placed or granted with an
+    authored id, a [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] or a
+    [`GrantValuable.id`][osrlib.crawl.commands.GrantValuable.id], can also be named by that id, which is how a
+    trigger or a quest in the adventure document takes it, since the document can't know its instance id. A valuable is
+    one object, so `quantity` stays 1 for an authored id too.
 
     The session takes an equipped item off before it removes it. Any effect the item attached
     ends, as it would with [`UnequipItem`][osrlib.crawl.commands.UnequipItem]. A revealed
@@ -6775,12 +6777,14 @@ class RemoveItem(Command):
     item. The session refuses a magic item's catalog id with `items.remove.not_carried`,
     because two copies of a magic item can differ. Read instance ids from the member's
     inventory in the referee view. In a trigger's consequences or a quest's rewards, write the
-    catalog id with `"@carrier"`, which picks the instance.
+    catalog id with `"@carrier"`, or with a companion's [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id],
+    which picks the instance.
 
-    A valuable's authored id, the [`id`][osrlib.crawl.dungeon.ValuableSpec.id] the adventure gave it, like
-    `"abbot_seal_ring"`, takes the piece the member carries with that
-    [`authored_id`][osrlib.core.items.ValuableInstance.authored_id]. Write it this way in a trigger's consequences or
-    a quest's rewards, with `"@carrier"` to take the piece from whoever has it."""
+    A valuable's authored id, the [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] or
+    [`GrantValuable.id`][osrlib.crawl.commands.GrantValuable.id] the adventure gave it, like `"abbot_seal_ring"`, takes
+    the piece the member carries with that [`authored_id`][osrlib.core.items.ValuableInstance.authored_id]. Write it
+    this way in a trigger's consequences or a quest's rewards, with `"@carrier"` to take the piece from whoever has
+    it."""
     quantity: int = Field(default=1, ge=1)
     """How many units of a mundane item to take. It has to be 1 for an instance id and for a valuable's authored id,
     because each names one object. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] refuses an

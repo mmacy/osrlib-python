@@ -23,7 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] takes [`hit_points`][osrlib.crawl.commands.SpawnMonsters.hit_points], one value for each monster, so a named creature that a trigger brings to the party has the hit points the adventure states for it in place of a roll ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
 - [`GrantValuable`][osrlib.crawl.commands.GrantValuable] takes an optional [`id`][osrlib.crawl.commands.GrantValuable.id], so a trigger, a condition, or a removal can name a gem or piece of jewellery that a trigger or a quest gave the party ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
 - A companion can join with magic items: [`CharacterSpec.item_ids`][osrlib.crawl.adventure.CharacterSpec.item_ids] takes their ids, and the companion wears or holds magic armour, shields, and weapons ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
-- A consequence or a reward can name a companion by [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], such as to give them an item or to hurt them ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
+- A consequence or a reward can name a companion by [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], such as to give them an item or to hurt them. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] now refuses a character id that starts with `@`, which marks a party selector ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
 
 ### Changed
 

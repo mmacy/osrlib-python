@@ -130,12 +130,14 @@ class HasItemCondition(_Model):
 
     `item_id` has to be in the equipment catalog, which is the built-in items plus the
     adventure's bundled items, or in the magic-item catalog, or be the
-    [`id`][osrlib.crawl.dungeon.ValuableSpec.id] of a gem or piece of jewellery that the adventure places in a cache.
+    authored id of a gem or piece of jewellery: a cache valuable's
+    [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] or a
+    [`GrantValuable.id`][osrlib.crawl.commands.GrantValuable.id].
     [`GameSession.new`][osrlib.crawl.session.GameSession.new] runs
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure], which raises
     [`ContentValidationError`][osrlib.errors.ContentValidationError] for an id that is none of these.
 
-    A valuable's id holds the condition while a member carries the piece the party took from the cache, and stops
+    A valuable's id holds the condition while a member carries the piece, and stops
     holding it once the piece is sold, removed, or taken as a gate's toll, or lies in a pile on the floor. A condition
     on a valuable reads the same members an item's does, the dead included. In a session, such an id names the
     valuable alone, so an item with the same catalog id, such as gear another adventure bundled, never satisfies the
@@ -160,7 +162,7 @@ class HasItemCondition(_Model):
     item_id: str = Field(min_length=1)
     """The catalog id to look for, from the equipment catalog (built-in items plus the
     adventure's bundled ones) or the magic-item catalog, or the
-    [`id`][osrlib.crawl.dungeon.ValuableSpec.id] of a gem or piece of jewellery the adventure places, like
+    authored id of a gem or piece of jewellery the adventure places or grants, like
     `"abbot_seal_ring"`."""
     consumes: bool = False
     """Whether the session takes the item on a successful attempt. `True` makes the item a toll:

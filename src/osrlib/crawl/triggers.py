@@ -64,7 +64,7 @@ A trigger has these parts:
   id. A [`RemoveItem`][osrlib.crawl.commands.RemoveItem] can also take
   [`CARRIER_SELECTOR`][osrlib.crawl.triggers.CARRIER_SELECTOR], which stands for the member
   who carries the item. A pattern, a condition, or a removal names a gem or piece of jewellery by the
-  [`id`][osrlib.crawl.dungeon.ValuableSpec.id] its author gave it, where it would name an item by its catalog id.
+  id its author gave it, on the placed piece or the grant, where it would name an item by its catalog id.
   A [`JoinParty`][osrlib.crawl.commands.JoinParty] or a [`LeaveParty`][osrlib.crawl.commands.LeaveParty] names
   one of the adventure's [`characters`][osrlib.crawl.adventure.Adventure.characters] by its id, and so does a
   member pattern.
@@ -182,8 +182,10 @@ The item can also be a magic item's catalog id, such as `"ring_of_protection"`, 
 interpreter takes one such item from the first living member in marching order who carries one, and writes its
 instance id into the command. When that member carries two, the one in their pack goes before the one they have
 equipped, and among those in the pack, or among those equipped, the first in the inventory's order goes. A curse
-doesn't keep the item, as it keeps none from a `RemoveItem`. With `@party`, `@first`, or a member id, a magic item's
-catalog id is refused.
+doesn't keep the item, as it keeps none from a `RemoveItem`. A stack of magic ammunition is one item, so the removal
+takes the whole stack. A companion named by their [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id] loses
+the item by the same rules, from their own inventory. With `@party`, `@first`, or a member id, a magic item's catalog
+id is refused.
 
 [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] accepts this selector
 only on a `RemoveItem`. A grant or an award doesn't depend on what a member carries, and a
@@ -381,16 +383,17 @@ class ItemAcquiredPattern(_Model):
     [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] instead. It accepts the same ids as a
     [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition]: ids from the equipment
     catalog, which is the built-in items plus the adventure's bundled items, from the
-    magic-item catalog, and the [`id`][osrlib.crawl.dungeon.ValuableSpec.id] of a gem or piece of jewellery that the
-    adventure places in a cache.
+    magic-item catalog, and the authored id of a gem or piece of jewellery: a cache valuable's
+    [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] or a
+    [`GrantValuable.id`][osrlib.crawl.commands.GrantValuable.id].
 
     The event contains a mundane item's catalog id, or a magic item's or a valuable's instance id, which the
     session assigns. To match a magic item, the interpreter looks up that instance
     in the acquiring member's inventory and compares its catalog id. To match a valuable, it reads the event's
     [`valuable_authored_ids`][osrlib.crawl.events.ItemAcquiredEvent.valuable_authored_ids], so the pattern matches
-    when the party takes the piece from its cache, and again when a member picks it up from a pile, even when an
-    earlier trigger on the same event has already taken the piece away. An authored valuable id matches only the
-    valuable, never an item with the same catalog id.
+    when the party takes the piece from its cache or is granted it, and again when a member picks it up from a pile,
+    even when an earlier trigger on the same event has already taken the piece away. An authored valuable id matches
+    only the valuable, never an item with the same catalog id.
 
     Examples:
         ```python
@@ -410,8 +413,9 @@ class ItemAcquiredPattern(_Model):
     item_id: str = Field(min_length=1)
     """The catalog id of the item to watch for, from the equipment catalog or the
     magic-item catalog, or the authored id of a valuable, from its
-    [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id]. For a magic item, write its catalog id, not an instance
-    id."""
+    [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] or
+    [`GrantValuable.id`][osrlib.crawl.commands.GrantValuable.id]. For a magic item, write its catalog id, not an
+    instance id."""
 
 
 class MonsterDefeatedPattern(_Model):

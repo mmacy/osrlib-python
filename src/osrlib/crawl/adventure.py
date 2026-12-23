@@ -727,7 +727,13 @@ class CharacterSpec(_Model):
     allows, and takes in hand each weapon their class allows while their two hands have room: a two-handed weapon
     takes both hands, any other weapon one, and a shield one. Magic armour, shields, weapons, and staves follow the
     same rules as the mundane item underneath them. They carry the rest, so a shield listed after a two-handed
-    weapon goes in the pack, and so do a second suit of armour, a magic ring, and a wand."""
+    weapon goes in the pack, and so do a second suit of armour, a magic ring, and a wand.
+
+    Because a magic item arrives identified, the players see the true name of one that a companion the referee
+    controls wears or holds, such as `"Sword -1, Cursed"`. That companion's pack stays hidden.
+
+    A companion who leaves keeps their mundane gear only. Their magic items, the ones you listed here included, pass to
+    the party, so a [`LeaveParty`][osrlib.crawl.commands.LeaveParty] gives the party the sword you gave them."""
     xp_share_pct: StrictInt = Field(default=50, ge=0, le=100)
     """The percentage of each experience award the companion keeps, from 0 to 100, which becomes the
     [`xp_share_pct`][osrlib.crawl.party.CompanionRecord.xp_share_pct] of their record. The default is 50, a
@@ -1778,8 +1784,8 @@ def _validate_consequence(
             f"{consequence.command_type} addresses {RETAINERS_SELECTOR!r}"
         )
     if isinstance(consequence, GrantItem | RemoveItem):
-        # A removal can name a placed valuable by its authored id. A grant can't, because a grant makes an item from
-        # the catalogs.
+        # A removal can name a placed or granted valuable by its authored id. A grant can't, because a grant makes an
+        # item from the catalogs.
         valuables = _valuable_ids(adventure) if isinstance(consequence, RemoveItem) else frozenset()
         named = HasItemCondition(item_id=consequence.item_id)
         if _dangling_condition_item(named, equipment, magic, valuables) is not None:
@@ -2075,6 +2081,16 @@ def _validate_town_retainers(town: TownSpec, equipment: EquipmentCatalog, errors
 def _character_defined(adventure: Adventure, character_ref: str) -> bool:
     """Whether the adventure's `characters` has one with this id."""
     return any(character.id == character_ref for character in adventure.characters)
+
+
+def _validate_character_ids(adventure: Adventure, errors: list[str]) -> None:
+    """Report each character id that starts with `@`, which a consequence would read as a party selector.
+
+    Only [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] checks this, so a saved game still loads.
+    """
+    for character in adventure.characters:
+        if character.id.startswith("@"):
+            errors.append(f"character {character.id!r} has an id that starts with '@', which marks a party selector")
 
 
 def _validate_characters(
@@ -2442,6 +2458,7 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     errors.extend(spell_conflicts.lines("spell"))
     _validate_canonical_references(adventure, errors)
     _validate_bundled_treasure(adventure, errors)
+    _validate_character_ids(adventure, errors)
     _validate_bundled_ids(adventure, errors)
     _validate_disguises(effective, errors)
     _validate_valuable_ids(adventure, effective_items, magic, errors)

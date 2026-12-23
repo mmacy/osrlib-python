@@ -1417,7 +1417,20 @@ class SpellCastEvent(Event):
     manual: bool = False
     """True when osrlib didn't resolve the spell's effect, because the rules leave that mode to the referee. The
     copy is used up, and you play out the outcome from the spell's text. A session reports False for a
-    *remove curse* that lifts a curse from one of its targets, because the session resolves it."""
+    *remove curse* that lifts a curse from one of its targets, because the session resolves it. It's always False in
+    the players' copy of a cast with `target_sheet_hidden`."""
+
+    target_sheet_hidden: bool = False
+    """True for a *remove curse* cast at a companion the referee controls, whose sheet the players don't see.
+
+    A [`GameSession`][osrlib.crawl.session.GameSession] sets it whether or not there's a curse to lift. The players'
+    copy from [`player_copy`][osrlib.crawl.events.player_copy] has False in `manual`, so it doesn't say whether the
+    companion carried a cursed item. The serialized event has the key only when it's true."""
+
+    @model_serializer(mode="wrap")
+    def _omit_an_open_sheet(self, handler: SerializerFunctionWrapHandler):
+        # See `AttackRolledEvent._omit_open_sheets`.
+        return _without_false_flags(handler(self), ("target_sheet_hidden",), self)
 
 
 class SpellDisruptedEvent(Event):

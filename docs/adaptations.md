@@ -2508,9 +2508,9 @@ Locked by `test_normal_humans.py::TestTheClassAgainstTheSrd`, `TestLevelZero`, `
 
 The SRD has rules for a retainer the party hires and none for anyone else who travels with a party, such as a freed prisoner, a guide, or a person the party escorts. osrlib lets an adventure write such a person as a [`CharacterSpec`][osrlib.crawl.adventure.CharacterSpec] in [`Adventure.characters`][osrlib.crawl.adventure.Adventure.characters], and [`JoinParty`][osrlib.crawl.commands.JoinParty] adds them to the party as a companion. osrlib's rulings:
 
-- A character's class is one of the seven classes that [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer] builds, and their level is one the class has. `validate_adventure` refuses any other, with an id that isn't unique, a class the players see that isn't a class, and an item that isn't in the equipment catalog.
+- A character's class is one of the seven classes that [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer] builds, and their level is one the class has. `validate_adventure` refuses any other, with an id that isn't unique, a class the players see that isn't a class, an item that's in neither the equipment catalog nor the magic-item catalog, and an id that starts with `@`, which marks a party selector.
 - The session rolls whatever the author doesn't state on the `"npc_party"` stream, in the order `generate_npc_adventurer` draws: a d6 for the alignment, 3d6 for each of the six ability scores, the hit dice, and a spell caster's spells. Stated scores and a stated alignment take the place of their draws. The session always rolls the hit dice and then replaces the total with stated hit points, so stating them changes no other draw.
-- A character with no gear stated has the basic kit of their class. Stated gear is one lot of each item id in the list, and it can only be mundane equipment. Going through the list in order, the character wears the first suit of armour and the first shield their class allows, and holds each weapon their class allows while their hands have room: a two-handed weapon takes both hands, any other weapon one, and a shield one. So a shield listed after a two-handed weapon goes in the pack, and a two-handed weapon listed after a shield does too. Everything else is in the pack. An empty list is a character who carries nothing.
+- A character with no gear stated has the basic kit of their class. Stated gear is one lot of each mundane item id in the list, and one item for each magic item id (see [Companions: magic items and authored consequences](#companions-magic-items-and-authored-consequences)). Going through the list in order, the character wears the first suit of armour and the first shield their class allows, and holds each weapon their class allows while their hands have room: a two-handed weapon takes both hands, any other weapon one, and a shield one. So a shield listed after a two-handed weapon goes in the pack, and a two-handed weapon listed after a shield does too. Everything else is in the pack. An empty list is a character who carries nothing.
 - A character joins once in a game. The session records the member id each character joined as, and refuses a second `JoinParty` for the same character with `party.join.already_joined`: while they're in the party, after they've left, after they've died, and after a referee has removed them. An adventure that wants the same person back writes a second character.
 - A character joins in town or while the party explores. An encounter's monsters aren't members, so an adventure that frees a prisoner written as a monster ends the encounter and then has the character join, as two consequences of one trigger. A `JoinParty` an adventure issues while an encounter is open waits for the encounter to close, as [Companions: joining or leaving during an encounter](#companions-joining-or-leaving-during-an-encounter) describes.
 - A save's `joined_characters` can name only a current member or an id the session has already given out. `load_game` refuses a save that names any other id.
@@ -2525,9 +2525,10 @@ An author can give a companion a magic item in [`CharacterSpec.item_ids`][osrlib
 
 - A magic item is made when the companion joins, as a grant makes one, with its rolls on the `"treasure"` stream. It arrives identified, so a cursed item's curse is revealed, as it is whenever an item is identified.
 - The companion wears or holds magic armour, shields, weapons, and staves by the rules for mundane gear. Rings, wands, rods, and other items stay in the pack.
+- The players see what a companion the referee controls wears and wields, so magic arms show their true names there, such as "Sword -1, Cursed", because they arrive identified. The pack stays hidden.
 - A consequence that names a companion reaches them whoever controls them, so an author can put goods in a pack the players don't see. When the companion isn't in the party, the consequence is dropped with a note.
 
-Locked by `test_companion_magic_items.py`.
+Locked by `test_companion_magic_items.py` and `test_companion_secrets_and_removals.py`.
 
 ### Companions: leaving
 
@@ -2620,14 +2621,14 @@ Locked by `test_companions.py::TestReplayWithRecords`.
 
 ### A `@carrier` removal can name a magic item by its catalog id
 
-A trigger's consequences and a quest's rewards can't know a magic item's instance id, because the session assigns it in play. So a [`RemoveItem`][osrlib.crawl.commands.RemoveItem] with `@carrier` can name the item by its catalog id, and the interpreter picks the instance. It takes one item, so the `quantity` is 1.
+A trigger's consequences and a quest's rewards can't know a magic item's instance id, because the session assigns it in play. So a [`RemoveItem`][osrlib.crawl.commands.RemoveItem] with `@carrier` can name the item by its catalog id, and the interpreter picks the instance. It takes one item, so the `quantity` is 1. A stack of magic ammunition, such as `arrows_plus_1`, is one item, so the removal takes the whole stack, as a removal by its instance id does.
 
 - The item comes from the first living member in marching order who carries one.
 - That member's spare goes first: an item in their pack before one they have equipped, and then the order of their inventory.
 
-A session command still refuses a magic item's catalog id, because two copies can differ in their charges and their curse.
+A consequence that names a companion by their `CharacterSpec.id` picks the instance from that companion's items by the same rules. A session command still refuses a magic item's catalog id, because two copies can differ in their charges and their curse.
 
-Locked by `test_authored_magic_removal.py`.
+Locked by `test_authored_magic_removal.py` and `test_companion_secrets_and_removals.py`.
 
 ### The `npc:` prefix is reserved for NPC adventurers
 
@@ -2741,7 +2742,8 @@ Until its curse is revealed, a worn cursed shield or suit of armour shows in the
 *Remove curse* frees each member it targets from the cursed items they carry. The item stays cursed and identified, but the member can put it down, and the effects of item curses, like the ring of weakness's, end.
 
 - The session does this however the spell is cast: from memory or from a scroll, in a battle or outside one, by an NPC adventurer, and at the temple.
-- When the spell lifts something, the session's [`SpellCastEvent`][osrlib.core.events.SpellCastEvent] has `manual` set to false. A cast that finds nothing to lift keeps `manual`, so a referee can still rule on a curse the session doesn't hold. Locked by `test_player_text.py`.
+- For a companion the referee controls, the players' copy of the event has `manual` set to false whether or not there was a curse to lift, so it says nothing about their pack. The referee's copy stays true to what happened.
+- When the spell lifts something, the session's [`SpellCastEvent`][osrlib.core.events.SpellCastEvent] has `manual` set to false. A cast that finds nothing to lift keeps `manual`, so a referee can still rule on a curse the session doesn't hold. Locked by `test_player_text.py` and `test_companion_secrets_and_removals.py`.
 - The reversed spell, *curse*, frees nothing.
 - The session knows *remove curse* by the ids of the two built-in spells, `remove_curse_c` and `remove_curse_mu`. No data marks the spell, because its mode is manual and has no effect. An adventure can't bundle a spell under a built-in id, so no bundled spell frees stuck items, whatever its id starts with.
 

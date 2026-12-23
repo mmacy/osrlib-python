@@ -103,6 +103,7 @@ from osrlib.core.events import (
     LevelDrainedEvent,
     MagicDispelledEvent,
     SavingThrowRolledEvent,
+    SpellCastEvent,
     UndeadTurnedEvent,
     Visibility,
     _classes_by_type,
@@ -5917,6 +5918,11 @@ def _hide_attack_numbers(data: dict) -> None:
         data["required"] = None
 
 
+def _hide_cast_outcome(data: dict) -> None:
+    if data.get("target_sheet_hidden"):
+        data["manual"] = False
+
+
 def _hide_save_numbers(data: dict) -> None:
     if data.get("target_sheet_hidden"):
         data["modifier"] = None
@@ -5930,6 +5936,7 @@ _PLAYER_REWRITES: dict[type[Event], Any] = {
     MemberAddedEvent: _show_the_class_the_players_see,
     AttackRolledEvent: _hide_attack_numbers,
     SavingThrowRolledEvent: _hide_save_numbers,
+    SpellCastEvent: _hide_cast_outcome,
     ProvisionsEvent: _hide_the_giver,
 }
 """The functions that `player_copy` runs on the fields of a player event, by event class.
@@ -6044,6 +6051,8 @@ def player_copy(event: Event | Mapping[str, object]) -> Event | dict | None:
       `required`. The roll, the outcome, and the damage after it stay.
     - [`SavingThrowRolledEvent`][osrlib.core.events.SavingThrowRolledEvent] with `target_sheet_hidden` has `None` in
       `modifier` and `required`.
+    - [`SpellCastEvent`][osrlib.core.events.SpellCastEvent] with `target_sheet_hidden`, a *remove curse* cast at the
+      companion, has False in `manual`, whether or not the spell lifted a curse.
     - [`ProvisionsEvent`][osrlib.crawl.events.ProvisionsEvent] with `source_hidden` has `None` in `from_id`, so the
       players see which member ate and not whose ration it was.
 

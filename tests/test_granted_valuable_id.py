@@ -121,13 +121,13 @@ def test_validation_refuses_a_grant_with_a_placed_valuables_id():
 def test_the_session_refuses_a_command_id_that_names_something_else(valuable_id, reason):
     session = GameSession.new(build_party(), adventure(), seed=5)
     command = GrantValuable(character_id="character-0001", kind="gem", id=valuable_id)
-    before = save_game(session)["payload"]["rng"] if "rng" in save_game(session)["payload"] else None
+    before = session.streams.export_states()
     result = session.execute(command)
     assert [(item.code, item.params["reason"]) for item in result.rejections] == [
         ("session.command.valuable_id", reason)
     ]
     assert session.party.members[0].inventory.valuables == []
-    assert before is None or save_game(session)["payload"]["rng"] == before
+    assert session.streams.export_states() == before
 
 
 def test_a_grant_with_no_id_serializes_as_before():

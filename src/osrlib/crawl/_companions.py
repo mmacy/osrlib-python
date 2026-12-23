@@ -17,6 +17,7 @@ from osrlib.core.events import (
     LevelDrainedEvent,
     SavingThrowRolledEvent,
     SpellBookUpdatedEvent,
+    SpellCastEvent,
     SpellForgottenEvent,
     SpellsMemorizedEvent,
     Visibility,
@@ -38,6 +39,7 @@ from osrlib.core.treasure import TREASURE_STREAM, _instantiate_magic_item
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _control
 from osrlib.crawl._party_members import _grant_mundane
+from osrlib.crawl._spells import _REMOVE_CURSE_SPELL_IDS
 from osrlib.crawl._stated_hit_points import _referee_companion_ids
 from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.commands import (
@@ -404,8 +406,9 @@ def _sheet_flags(event: Event, hidden: frozenset[str]) -> dict[str, bool]:
     state the attacker's level and Strength, the defender's armour class and the total needed state a defender's
     armour, a save's modifier and target state class, level, and Wisdom, and the movement left states the load. The
     event keeps every number for the referee and carries a flag, and `player_copy` blanks the numbers the flag names.
-    A member's meal from a hidden companion's pack is the same kind of event: the party sees the member fed, and the
-    flag keeps the giver out of the copy.
+    A *remove curse* cast at such a companion is another: whether the session resolved it states whether they carried
+    a cursed item. A member's meal from a hidden companion's pack is the same kind of event: the party sees the member
+    fed, and the flag keeps the giver out of the copy.
     """
     if isinstance(event, AttackRolledEvent):
         flags = {
@@ -414,6 +417,11 @@ def _sheet_flags(event: Event, hidden: frozenset[str]) -> dict[str, bool]:
         }
     elif isinstance(event, SavingThrowRolledEvent):
         flags = {"target_sheet_hidden": event.target_id in hidden}
+    elif isinstance(event, SpellCastEvent):
+        # The session clears `manual` when *remove curse* finds a curse, which would tell the players what is in the
+        # pack. The flag goes on every such cast at a hidden companion, cursed or not.
+        removes = event.spell_id in _REMOVE_CURSE_SPELL_IDS and not event.reversed
+        flags = {"target_sheet_hidden": removes and not hidden.isdisjoint(event.target_ids)}
     elif isinstance(event, CombatantMovedEvent):
         flags = {"sheet_hidden": event.combatant_id in hidden}
     elif isinstance(event, ProvisionsEvent):

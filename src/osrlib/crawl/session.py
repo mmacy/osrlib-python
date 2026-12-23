@@ -4480,10 +4480,16 @@ def _expand_selectors(
     if command.character_id not in selectors and _character_defined(session.adventure, command.character_id):
         # One of the adventure's characters, named by the id the document knows them by.
         member_id = session.joined_characters.get(command.character_id)
-        if member_id is None or all(member.id != member_id for member in session.party.members):
+        member = next((member for member in session.party.members if member.id == member_id), None)
+        if member is None:
             _note_drop(label, site, command, f"{command.character_id} is not in the party", issue)
             return []
-        return [command.model_copy(update={"character_id": member_id})]
+        update = {"character_id": member.id}
+        if isinstance(command, RemoveItem) and command.quantity == 1:
+            # A magic item named by its catalog id resolves as `@carrier` resolves it, among this companion's items.
+            if (found := _carried_magic_item([member], command.item_id)) is not None:
+                update["item_id"] = found[1].instance_id
+        return [command.model_copy(update=update)]
     living = session.party.living_members()
     if isinstance(command, _PACK_COMMANDS) and command.character_id in (PARTY_SELECTOR, FIRST_LIVING_SELECTOR):
         hidden = _referee_companion_ids(session)
