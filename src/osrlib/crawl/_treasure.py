@@ -155,6 +155,10 @@ def _generate_cache(
     if bundle.empty:
         return []
     cache_id = session.allocator.allocate("cache")
+    while cache_id in session.dungeon_state.generated_caches:
+        # `generated_caches` is a public field, so a caller can have put a cache in it under an id of its own choice.
+        # The new cache would take that one's place, with the treasure in it.
+        cache_id = session.allocator.allocate("cache")
     dungeon_id, level_number, _ = _dungeon_coords(session)
     ref = cell_ref(dungeon_id, level_number, cell)
     session.dungeon_state.generated_caches[cache_id] = GeneratedCache(

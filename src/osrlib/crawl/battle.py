@@ -9621,12 +9621,10 @@ def _npc_cast_targets(session, npc, group, mode, target) -> tuple[list, int]:
     against the target member's own distance to the group. A spell on one of the group's NPCs is checked at 0',
     because the NPCs of a group stand together at one distance, so a cure spell, which works by touch, reaches
     any of them. A usage that takes one target per missile, such as *magic missile*'s, lists the target once for
-    each missile the NPC's level gives, with `_missile_count`, the count `validate_cast` asks for. The OSE SRD's
+    each missile the NPC's level gives, with `_npc_missiles`, the count `validate_cast` asks for. The OSE SRD's
     Magic Missile page says "Multiple missiles may be directed at a single target", and the NPC aims them all at the
     member its policy picked. The call reads state and takes no draw.
     """
-    from osrlib.core.spells import _missile_count
-
     targeting = mode.targeting
     placement = _placement(session)
     distance = _nearest_member_distance(session, group)
@@ -9641,15 +9639,24 @@ def _npc_cast_targets(session, npc, group, mode, target) -> tuple[list, int]:
         distance = placement.distance(target.id, group)
     elif target.id in group.monster_ids:
         distance = 0
-    count = 1
-    if (
-        targeting is not None
-        and targeting.mode is TargetingMode.UP_TO_N
-        and mode.effect is not None
-        and "missiles_base" in mode.effect.params
-    ):
-        count = _missile_count(mode.effect, npc.level)
-    return [target] * count, distance
+    return [target] * _npc_missiles(mode, npc.level), distance
+
+
+_MOST_NPC_MISSILES = 100
+"""The most missiles an NPC adventurer's cast lists targets for. *Magic missile* gives a 36th-level caster 15, and the
+params of a spell that an adventure bundles can state any number. `validate_cast` refuses the cast of a spell with more,
+so an NPC adventurer picks another action."""
+
+
+def _npc_missiles(mode, level: int) -> int:
+    """How many times an NPC adventurer's cast names its target: once for each missile, or once for any other spell."""
+    from osrlib.core.spells import _missile_count
+
+    targeting = mode.targeting
+    shoots = targeting is not None and targeting.mode is TargetingMode.UP_TO_N
+    if not shoots or mode.effect is None or "missiles_base" not in mode.effect.params:
+        return 1
+    return min(_missile_count(mode.effect, level), _MOST_NPC_MISSILES)
 
 
 def _area_helps(mode) -> bool:

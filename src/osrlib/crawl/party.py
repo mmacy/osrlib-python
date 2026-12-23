@@ -50,6 +50,7 @@ orders, or `None` when the referee gives them. Ask
 [`controller_of`][osrlib.crawl.party.Party.controller_of] about any member.
 """
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -1029,11 +1030,9 @@ def _record_problems(
     """
     member_ids = {member.id for member in members if member.id is not None}
     recorded = [record.member_id for record in (*retainers, *companions)]
-    has_record = set(recorded)
+    has_record = Counter(recorded)
     problems = [
-        f"member {member_id!r} has more than one record"
-        for member_id in dict.fromkeys(recorded)
-        if recorded.count(member_id) > 1
+        f"member {member_id!r} has more than one record" for member_id, count in has_record.items() if count > 1
     ]
     for retainer in retainers:
         subject = f"retainer {retainer.member_id!r}"

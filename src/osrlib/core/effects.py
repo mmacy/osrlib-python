@@ -1203,9 +1203,9 @@ class EffectDefinition(_Model):
     A flag is read by its meaning: `True`, `1`, and `"true"` in any letter case are true, and `False`, `0`, and
     `"false"` in any letter case are false, and any other value is refused. The checked params:
 
-    - On any effect: `attacks_multiplier` and `movement_multiplier` are whole numbers, `movement_multiplier_pct` is a
-      whole number from 1 to 100, `bars_melee_from` is a list of creature categories or one category as a string,
-      `cannot_carry_heavy` is a flag, and `healing_rest_days` is as above.
+    - On any effect: `attacks_multiplier` is a whole number of 100 or less, `movement_multiplier` is a whole number,
+      `movement_multiplier_pct` is a whole number from 1 to 100, `bars_melee_from` is a list of creature categories or
+      one category as a string, `cannot_carry_heavy` is a flag, and `healing_rest_days` is as above.
     - On an effect whose `condition` is `confused`: `resave_category` is a
       [`SaveCategory`][osrlib.core.combat.SaveCategory] value, `behaviour_dice` is a dice expression,
       `resave_hd_min_count` is a whole number, `resave_at_hd_count_2_with_bonus` is a flag, and each entry of
@@ -1370,13 +1370,19 @@ def _movement_pct_param(params: Mapping[str, Any]) -> int | None:
     return value
 
 
+_MOST_ATTACKS = 100
+"""The highest `attacks_multiplier`. A creature makes its attacks one at a time, and *haste* gives it two."""
+
+
 def _check_any_effect_params(params: Mapping[str, Any]) -> None:
     """Check the params that the crawl reads from an effect of any kind.
 
     They're *haste*'s multipliers, the slowing share in `movement_multiplier_pct`, the melee bar, and the
     `cannot_carry_heavy` flag.
     """
-    _optional_whole_number_param(params, "attacks_multiplier")
+    attacks = _optional_whole_number_param(params, "attacks_multiplier")
+    if attacks is not None and attacks > _MOST_ATTACKS:
+        raise ValueError(f"the attacks_multiplier param can't be above {_MOST_ATTACKS}")
     _optional_whole_number_param(params, "movement_multiplier")
     _movement_pct_param(params)
     _melee_bar_categories(params)
@@ -1879,16 +1885,16 @@ class EffectsLedger(_Model):
         for you in [`advance_rounds`][osrlib.crawl.session.GameSession.advance_rounds] and
         [`advance_turns`][osrlib.crawl.session.GameSession.advance_turns].
 
-        The call resolves every round in the span, one at a time, in the same order. First, it suspends the
-        effects on a creature that another effect has petrified. A suspended effect neither ticks nor ages: its
-        expiry moves forward one round for each round it is suspended. Then expirations resolve, and then ticks.
-        Within each phase, effects go in attachment order, and effect id breaks a tie. The same span therefore
-        always produces the same events in the same order.
+        The call resolves the rounds of the span in order, and passes over those in which nothing happens. In each
+        round it first suspends the effects on a creature that another effect has petrified. A suspended effect
+        neither ticks nor ages: its expiry moves forward one round for each round it is suspended. Then expirations
+        resolve, and then ticks. Within each phase, effects go in attachment order, and effect id breaks a tie. The
+        same span therefore always produces the same events in the same order.
 
         Args:
             clock: The game clock. The call advances it in place, so it shows the new time when the call returns.
-            n: How many units to advance. The call resolves every round in the span, so a long span costs more:
-                a day is thousands of rounds.
+            n: How many units to advance. The time the call takes depends on how many rounds have an expiry or a tick,
+                not on the length of the span.
             unit: The unit `n` counts: rounds, turns, or days.
             registry: The creatures in play by entity id, so the call can write conditions, modifiers, and hit points.
                 A plain dict works.
@@ -1960,9 +1966,63 @@ class EffectsLedger(_Model):
                     )
         clock.advance(n, unit)
         events: list[Event] = []
-        for current_round in range(start + 1, end + 1):
+        current_round = start + 1
+        while (current_round := self._skip_quiet_rounds(current_round, end, registry)) <= end:
             events.extend(self._resolve_round(current_round, registry, stream, allocator))
+            current_round += 1
         return events
+
+    def _skip_quiet_rounds(self, current_round: int, end: int, registry: Mapping[str, Any]) -> int:
+        """Pass the rounds in which nothing happens, and return the next one to resolve, or `end + 1` when none is left.
+
+        Only an expiry or a tick changes a creature's conditions or hit points, so until the next of them the same
+        effects stay suspended, and each round does nothing but move their expiries. A day is thousands of rounds, and
+        few of them do more.
+        """
+        busy = end + 1
+        suspended = []
+        for effect in self.effects:
+            if self._suspended(effect, registry):
+                suspended.append(effect)
+                continue
+            if effect.expires_round is not None:
+                busy = min(busy, effect.expires_round)
+            tick = self._next_tick(effect, current_round, registry)
+            if tick is not None:
+                busy = min(busy, tick)
+        if busy <= current_round:
+            return current_round
+        for effect in suspended:
+            if effect.expires_round is not None:
+                effect.expires_round += busy - current_round
+        return busy
+
+    def _next_tick(self, effect: ActiveEffect, current_round: int, registry: Mapping[str, Any]) -> int | None:
+        """The first round from `current_round` on in which an effect's tick might do something, as things stand now.
+
+        It's `None` when no tick does anything until something else changes the target. The answers for regeneration
+        follow the rules in `_tick_regeneration`.
+        """
+        target = registry.get(effect.target_ref)
+        if effect.definition.tick is None or target is None:
+            return None
+        first = current_round
+        if effect.definition.tick == "regeneration":
+            params = effect.definition.params
+            regenerable_max = target.max_hp - getattr(target, "nonregen_damage", 0)
+            if has_condition(target, Condition.DEAD):
+                if _flag_param(params, "while_alive") or params.get("revive") is None or regenerable_max < 1:
+                    return None
+                # With no `revive_at` yet, the next tick rolls it.
+                first = max(first, effect.state.get("revive_at", first))
+            elif target.current_hp >= regenerable_max:
+                return None
+            else:
+                delay = _int_param(params, "delay_rounds")
+                last_damaged = getattr(target, "last_damaged_round", None)
+                if delay and last_damaged is not None:
+                    first = max(first, last_damaged + delay)
+        return first + (effect.attached_round - first) % effect.definition.tick_interval_rounds
 
     def _expiry_round(self, definition: EffectDefinition, clock: GameClock, stream: RngStream | None) -> int | None:
         if definition.duration_unit is None:

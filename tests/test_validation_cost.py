@@ -22,9 +22,12 @@ import osrlib.crawl.adventure as adventure_module
 from crawl_fixtures import build_party
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl._adventure_index import _AdventureIndex
+from osrlib.crawl._feature_handles import _dungeon_state_reference_problems
+from osrlib.crawl._ref_lists import _RefList
 from osrlib.crawl.adventure import Adventure, CharacterSpec, TownServiceSpec, TownSpec, validate_adventure
 from osrlib.crawl.commands import (
     ApplyHazard,
+    EnterDungeon,
     GrantItem,
     HealMember,
     LiftModifier,
@@ -37,6 +40,7 @@ from osrlib.crawl.commands import (
     SetHiddenState,
     SetTrapState,
     SpawnMonsters,
+    TakeTreasure,
 )
 from osrlib.crawl.dungeon import (
     AreaSpec,
@@ -338,7 +342,6 @@ def _instructions(call: Callable[[], object]) -> int:
             count += 1
 
     collecting = gc.isenabled()
-    gc.collect()
     gc.disable()
     monitoring.use_tool_id(tool, "test_validation_cost")
     try:
@@ -526,6 +529,50 @@ STATES = {
         lambda n: _corridor(n, trap=TRAP),
         lambda n: {**_cells_of(n), "found_traps": [f"d:1:a{i}" for i in range(n)]},
     ),
+    "caches on a cell of many areas": (
+        lambda n: _adventure(
+            _level(
+                width=n + 1,
+                areas=tuple(AreaSpec(id=f"a{x}", cells=((x, 0), (n, 0)), encounter=ENCOUNTER) for x in range(n)),
+            )
+        ),
+        lambda n: {
+            **_cells_of(n + 1),
+            **_generated(n, "legacy", f"cell:d:1:{n},0"),
+            "resolved_encounters": [f"d:1:a{i}" for i in range(n)],
+        },
+    ),
+    "lair caches in one area": (
+        lambda n: _adventure(
+            _level(width=n, areas=(AreaSpec(id="a0", cells=tuple((x, 0) for x in range(n)), encounter=ENCOUNTER),))
+        ),
+        lambda n: {
+            **_cells_of(n),
+            "generated_caches": {
+                f"cache-{x:04d}": {"cell_ref": f"cell:d:1:{x},0", "origin": "lair", "lair_area_ref": "d:1:a0"}
+                for x in range(n)
+            },
+            "resolved_encounters": ["d:1:a0"],
+        },
+    ),
+    "trap conditions": (
+        lambda n: _adventure(
+            _level(
+                width=n,
+                areas=tuple(AreaSpec(id=f"a{x}", cells=((x, 0),), trap=TRAP) for x in range(n)),
+                features=tuple(
+                    FeatureSpec(
+                        id=f"f{x}",
+                        kind="custom",
+                        cell=(x, 0),
+                        shown_when=(TrapStateCondition(area_id=f"a{x}", state="found", **HERE),),
+                    )
+                    for x in range(n)
+                ),
+            )
+        ),
+        lambda n: {**_cells_of(n), "found_traps": [f"d:1:a{x}" for x in range(n)]},
+    ),
 }
 """The lists of a save's state that grow with the adventure: how to build the adventure, and what the state has."""
 
@@ -620,3 +667,197 @@ def test_a_shallow_copy_and_its_original_each_follow_their_own_adventure():
     shallow.adventure = other
     assert shallow.view("player").explored == after
     assert session.view("player").explored == before
+
+
+def _goods(n: int) -> dict[str, object]:
+    potion = {"instance_type": "magic_item", "template_id": "potion_of_healing"}
+    gem = {"instance_type": "valuable", "kind": "gem", "name": "", "value_gp": 3}
+    return {
+        "items": [{"item_id": "torch", "quantity": 1}] * n,
+        "magic_items": [{**potion, "instance_id": f"magic-item-{i}"} for i in range(n)],
+        "valuables": [{**gem, "instance_id": f"valuable-{i}"} for i in range(n)],
+    }
+
+
+HERE_IN_THE_DUNGEON = {
+    "features to use": (
+        lambda n: tuple(
+            FeatureSpec(id=f"f{i}", kind="custom", cell=(0, 0), use=FeatureUseSpec(label="Pull")) for i in range(n)
+        ),
+        lambda n: {},
+        None,
+    ),
+    "caches": (lambda n: tuple(_cache(i) for i in range(n)), lambda n: {}, None),
+    "generated caches": (lambda n: (), lambda n: _generated(n, "legacy", "cell:d:1:0,0"), None),
+    "a pile to take": (lambda n: (), lambda n: {"piles": {"cell:d:1:0,0": _goods(n)}}, TakeTreasure(feature_id="pile")),
+}
+"""What lies on the party's cell: the features, the state, and the command to count, or `None` for the player view."""
+
+
+@pytest.mark.parametrize(("features", "state", "command"), HERE_IN_THE_DUNGEON.values(), ids=HERE_IN_THE_DUNGEON)
+def test_the_work_grows_with_what_lies_on_the_partys_cell(features, state, command):
+    def work(n: int) -> Callable[[], object]:
+        session = GameSession.new(
+            build_party(), _adventure(_level(features=features(n))), seed=1, ruleset=Ruleset(encumbrance="detailed")
+        )
+        assert session.execute(EnterDungeon(dungeon_id="d")).accepted
+        save = save_game(session)
+        save["payload"]["dungeon_state"].update(state(n))
+        loaded = load_game(save)
+        return (lambda: loaded.view("player")) if command is None else (lambda: loaded.execute(command))
+
+    size = 12
+    work(size)()
+    one, two, three = (_instructions(work(size * times)) for times in (1, 2, 3))
+    assert (three - two) - (two - one) < size * size, f"{one}, {two}, and {three} instructions"
+
+
+# A search of a list or a tuple runs no bytecode, so the counts above can't show one. These tests count the searches.
+
+
+def test_the_cells_of_a_lairs_area_are_not_searched_for_each_cache():
+    searches = 0
+
+    class Cells(tuple):
+        def __contains__(self, cell: object) -> bool:
+            nonlocal searches
+            searches += 1
+            return super().__contains__(cell)
+
+    build, state = STATES["lair caches in one area"]
+    save = save_game(GameSession.new(build_party(), build(30), seed=1))
+    save["payload"]["dungeon_state"].update(state(30))
+    session = load_game(save)
+    area = session.adventure.dungeons[0].levels[0].areas[0]
+    area.__dict__["cells"] = Cells(area.cells)
+    assert _dungeon_state_reference_problems(session) == []
+    assert len(session.view("player").explored[0].cells) == 30
+    assert searches == 0
+
+
+class _Counted(str):
+    """A reference that counts how often it's compared with another."""
+
+    compared = 0
+
+    def __eq__(self, other: object) -> bool:
+        _Counted.compared += 1
+        return str.__eq__(self, other)
+
+    __hash__ = str.__hash__
+
+
+REFERENCE_LISTS = [
+    "sprung_traps",
+    "removed_traps",
+    "found_traps",
+    "unnoticed_traps",
+    "reset_traps",
+    "found_tricks",
+    "found_caches",
+    "found_transitions",
+    "emptied_caches",
+    "resolved_encounters",
+    "generated_lair_hoards",
+    "generated_treasure_areas",
+]
+
+
+def test_the_views_do_not_search_a_list_for_each_reference():
+    size = 60
+    areas = tuple(
+        AreaSpec(
+            id=f"a{x}",
+            cells=((x, 0),),
+            trap=TRAP,
+            encounter=ENCOUNTER,
+            features=(
+                _cache(x, cell=(x, 0), hidden=True, trap=TrapSpec(kind="treasure", trigger="open", effect=TRAP.effect)),
+                FeatureSpec(id=f"trick{x}", kind="construction_trick", cell=(x, 0)),
+            ),
+        )
+        for x in range(size)
+    )
+    save = save_game(GameSession.new(build_party(), _adventure(_level(width=size, areas=areas)), seed=1))
+    ends = ("a", "f", "trick")
+    refs = [f"d:1:{end}{x}" for end in ends for x in range(size)] + [f"cell:d:1:{x},0" for x in range(size)]
+    save["payload"]["dungeon_state"].update(
+        {**_cells_of(size), **_generated(size, "lair"), **dict.fromkeys(REFERENCE_LISTS, refs)}
+    )
+    session = load_game(save)
+    for name in REFERENCE_LISTS:
+        held = getattr(session.dungeon_state, name)
+        held[:] = [_Counted(ref) for ref in held]
+    _Counted.compared = 0
+    session.view("player")
+    session.view("referee")
+    # A search of one list for each area compares half of the list's 240 references for each one.
+    assert _Counted.compared < 20 * size
+
+
+def test_the_items_a_session_depends_on_are_found_without_searching_the_fired_triggers():
+    size = 60
+    triggers = tuple(_trigger(i, when=ItemAcquiredPattern(item_id="torch")) for i in range(size))
+    save = save_game(GameSession.new(build_party(), _adventure(triggers=triggers), seed=1))
+    save["payload"]["fired_triggers"] = [f"t{i}" for i in range(size)]
+    session = load_game(save)
+    session.fired_triggers[:] = [_Counted(trigger_id) for trigger_id in session.fired_triggers]
+    _Counted.compared = 0
+    session.view("player")
+    assert _Counted.compared < 20 * size
+
+
+def test_the_view_does_not_search_the_placed_valuables_for_each_price():
+    def view(n: int) -> Callable[[], object]:
+        level = _level(features=tuple(_cache(i, valuables=(_ruby(i),)) for i in range(n)))
+        prices = (PriceSpec(items=(PriceItemSpec(item_id=_ruby(i).id),)) for i in range(n))
+        asks = tuple(
+            FeatureSpec(id=f"ask{i}", kind="custom", use=FeatureUseSpec(label="Pay", price=price))
+            for i, price in enumerate(prices)
+        )
+        session = GameSession.new(build_party(), _adventure(level, town=TownSpec(name="T", features=asks)), seed=1)
+        return lambda: session.view("player")
+
+    size = 12
+    view(size)()
+    one, two, three = (_instructions(view(size * times)) for times in (1, 2, 3))
+    assert (three - two) - (two - one) < size * size, f"{one}, {two}, and {three} instructions"
+
+
+REF_LIST_CHANGES = [
+    lambda refs: refs.append("z"),
+    lambda refs: refs.extend(["z", "y"]),
+    lambda refs: refs.insert(0, "z"),
+    lambda refs: refs.remove("b"),
+    lambda refs: refs.pop(),
+    lambda refs: refs.pop(0),
+    lambda refs: refs.clear(),
+    lambda refs: refs.__setitem__(0, "z"),
+    lambda refs: refs.__setitem__(slice(0, 2), ["z", "y", "x"]),
+    lambda refs: refs.__delitem__(1),
+    lambda refs: refs.__delitem__(slice(0, 2)),
+    lambda refs: refs.__iadd__(["z"]),
+    lambda refs: refs.__imul__(0),
+    lambda refs: refs.reverse(),
+    lambda refs: refs.sort(),
+]
+
+
+def test_a_list_of_references_answers_as_a_list_does_after_every_change():
+    for change in REF_LIST_CHANGES:
+        plain, refs = ["a", "b", "a", "c"], _RefList(["a", "b", "a", "c"])
+        assert "a" in refs  # The first question collects the entries.
+        change(plain)
+        change(refs)
+        assert refs == plain
+        assert [ref in refs for ref in "abcxyz"] == [ref in plain for ref in "abcxyz"]
+
+
+@pytest.mark.parametrize("duplicate", [copy.copy, copy.deepcopy, lambda refs: pickle.loads(pickle.dumps(refs))])
+def test_a_copied_list_of_references_changes_alone(duplicate):
+    refs = _RefList(["a"])
+    assert "a" in refs
+    copied = duplicate(refs)
+    copied.append("b")
+    assert "b" in copied
+    assert "b" not in refs

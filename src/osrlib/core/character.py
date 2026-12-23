@@ -97,6 +97,7 @@ from typing import Final, Literal
 
 from pydantic import ConfigDict, Field, computed_field, field_validator, model_validator
 
+from osrlib._parsing import _costly_keys_problem, _parse_problems
 from osrlib.core._arguments import _require_collaborators, _require_enum, _require_int, _require_sequence
 from osrlib.core.abilities import (
     AbilityAdjustment,
@@ -801,7 +802,9 @@ class Character(_Model):
         Raises:
             ContentValidationError: If the document isn't a character document, or its payload
                 doesn't validate as a character. The document is damaged or isn't one
-                `to_document` wrote, so loading it again fails the same way.
+                `to_document` wrote, so loading it again fails the same way. The message lists the first 20
+                problems. It's also raised when a mapping in the payload has a key of more than 200 characters
+                with many values under it.
             osrlib.errors.SaveVersionError: If the document's schema version is newer than this
                 release supports. Upgrade osrlib to load it.
 
@@ -834,10 +837,14 @@ class Character(_Model):
             ```
         """
         payload = check_document(document, "character")
+        if problem := _costly_keys_problem(payload):
+            raise ContentValidationError(f"character document payload failed validation: {problem}")
         try:
             return cls.model_validate(payload)
         except ValueError as error:
-            raise ContentValidationError(f"character document payload failed validation: {error}") from error
+            raise ContentValidationError(
+                f"character document payload failed validation: {_parse_problems(error)}"
+            ) from error
 
 
 _TESTS_AS: Final = {"shield": "shield_plus_1", "armour": "armour_plus_1", "sword": "sword_plus_1"}
@@ -965,7 +972,9 @@ def party_from_document(document: Mapping[str, object]) -> list[Character]:
     Raises:
         ContentValidationError: If the document isn't a party document, its payload has no
             `"characters"` list, or a character in it doesn't validate. The document is damaged
-            or isn't one `party_to_document` wrote, so loading it again fails the same way.
+            or isn't one `party_to_document` wrote, so loading it again fails the same way. The
+            message lists the first 20 problems. It's also raised when a mapping in a character has a
+            key of more than 200 characters with many values under it.
         osrlib.errors.SaveVersionError: If the document's schema version is newer than this
             release supports. Upgrade osrlib to load it.
 
@@ -1010,10 +1019,14 @@ def party_from_document(document: Mapping[str, object]) -> list[Character]:
         raise ContentValidationError("party document payload must carry a 'characters' list")
     loaded: list[Character] = []
     for entry in characters:
+        if problem := _costly_keys_problem(entry):
+            raise ContentValidationError(f"party document member failed validation: {problem}")
         try:
             loaded.append(Character.model_validate(entry))
         except ValueError as error:
-            raise ContentValidationError(f"party document member failed validation: {error}") from error
+            raise ContentValidationError(
+                f"party document member failed validation: {_parse_problems(error)}"
+            ) from error
     return loaded
 
 

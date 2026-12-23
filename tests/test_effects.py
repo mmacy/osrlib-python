@@ -5,6 +5,7 @@ import pytest
 from osrlib.core.clock import GameClock, TimeUnit
 from osrlib.core.combat import apply_healing, natural_healing
 from osrlib.core.effects import (
+    EFFECTS_STREAM,
     Condition,
     EffectDefinition,
     EffectsLedger,
@@ -379,3 +380,74 @@ class TestMummyRot:
         events = natural_healing(victim, streams.get("effects"))
         assert events and events[0].code == "combat.healing.applied"
         assert 1 + 1 <= victim.current_hp <= 1 + 3
+
+
+class TestQuietRounds:
+    """`advance` passes over the rounds in which nothing happens, and gives what resolving every round gives."""
+
+    @staticmethod
+    def _state():
+        """Trolls that regenerate, revive, and stay petrified, with a charm, a poison, and an effect past its expiry."""
+        streams, clock, ledger, allocator = (
+            RngStreams(master_seed=1),
+            GameClock(rounds=50),
+            EffectsLedger(),
+            IdAllocator(),
+        )
+        template = load_monsters().get("troll")
+        registry = {
+            f"monster-{n}": spawn_monster(template, id=f"monster-{n}", stream=streams.get("spawn")) for n in range(4)
+        }
+        hurt, dead, stone, charmed = registry.values()
+        hurt.current_hp, hurt.last_damaged_round = 3, 70
+        kill(dead)
+        dead.last_damaged_round = 55
+        stone.current_hp = 5
+        troll = regeneration_definition({"per_round": 3, "delay_rounds": 3, "revive": "2d6"})
+        rounds = {"duration_unit": TimeUnit.ROUND}
+        for target, definition in (
+            (hurt, troll),
+            (hurt, EffectDefinition(kind="bless", duration_amount=40, **rounds)),
+            (dead, troll),
+            (stone, troll),
+            (stone, EffectDefinition(kind="bless", duration_amount=60, **rounds)),
+            (stone, EffectDefinition(kind="stone", duration_amount=30, condition=Condition.PETRIFIED, **rounds)),
+            (charmed, EffectDefinition(kind="poison_onset", duration_amount=99, expiry="death", **rounds)),
+            (
+                charmed,
+                EffectDefinition(
+                    kind="charm",
+                    duration_amount=200,
+                    condition=Condition.CHARMED,
+                    tick="charm_resave",
+                    tick_interval_rounds=20,
+                    **rounds,
+                ),
+            ),
+            (charmed, EffectDefinition(kind="bless", duration_amount=9, **rounds)),
+        ):
+            stream = streams.get(EFFECTS_STREAM)
+            ledger.attach(definition, target.id, clock=clock, allocator=allocator, registry=registry, stream=stream)
+        # A save can hold an effect that is already past its expiry, which ends in the first round.
+        ledger.effects[-1].expires_round = 10
+        return ledger, clock, registry, streams, allocator
+
+    def test_the_result_is_the_one_every_round_gives(self):
+        ledger, clock, registry, streams, _ = self._state()
+        events = ledger.advance(clock, 300, TimeUnit.ROUND, registry, stream=streams.get(EFFECTS_STREAM))
+        each, _, each_registry, each_streams, each_allocator = self._state()
+        expected = []
+        for current_round in range(51, 351):
+            stream = each_streams.get(EFFECTS_STREAM)
+            expected.extend(each._resolve_round(current_round, each_registry, stream, each_allocator))
+        assert events == expected
+        assert ledger == each
+        assert registry == each_registry
+        assert streams.export_states() == each_streams.export_states()
+
+    def test_a_long_span_with_nothing_due_resolves_no_round(self, monkeypatch):
+        ledger, clock, allocator = EffectsLedger(), GameClock(), IdAllocator()
+        ledger.attach(EffectDefinition(kind="bless", permanent=True), "monster-0001", clock=clock, allocator=allocator)
+        monkeypatch.setattr(EffectsLedger, "_resolve_round", lambda *args: pytest.fail("resolved a quiet round"))
+        stream = RngStreams(master_seed=1).get(EFFECTS_STREAM)
+        assert ledger.advance(clock, 28, TimeUnit.DAY, {}, stream=stream) == []

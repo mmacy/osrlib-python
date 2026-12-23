@@ -74,6 +74,7 @@ walks through a complete program you can run.
 
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence, Set
 from functools import cached_property
 from typing import Annotated, Literal, NamedTuple
@@ -89,6 +90,7 @@ from pydantic import (
     model_validator,
 )
 
+from osrlib._parsing import _costly_keys_problem
 from osrlib.core.abilities import AbilityScore
 from osrlib.core.alignment import Alignment
 from osrlib.core.clock import _ADVANCE_TURNS_LIMIT
@@ -401,7 +403,7 @@ class TownRetainers(_Model):
     @model_validator(mode="after")
     def _candidate_ids_are_unique(self) -> TownRetainers:
         ids = [candidate.id for candidate in self.candidates]
-        repeated = sorted({candidate_id for candidate_id in ids if ids.count(candidate_id) > 1})
+        repeated = sorted(candidate_id for candidate_id, count in Counter(ids).items() if count > 1)
         if repeated:
             raise ValueError(f"candidate ids must be unique, and these repeat: {repeated}")
         return self
@@ -986,7 +988,9 @@ class Adventure(_Model):
         ValueError: If two dungeons have the same `id`, two roster entries have the same `id`, or
             `dawn_hour` isn't earlier than `dusk_hour`. Also if `author`, `based_on`, or
             `document_version` has a line break or is longer than 500 characters, or `cover` isn't a plain
-            relative path.
+            relative path. Also if the adventure has a mapping, such as a level's `edges`, with a key of more
+            than 200 characters and many values under it, because every error about one of those values would
+            repeat the key.
 
     Examples:
         ```python
@@ -1203,6 +1207,14 @@ class Adventure(_Model):
             if not getattr(self, name):
                 dumped.pop(name, None)
         return dumped
+
+    @model_validator(mode="before")
+    @classmethod
+    def _long_keys_have_few_values(cls, data: object) -> object:
+        # A caller parses an adventure with pydantic's own methods, so the refusal has to be part of the model.
+        if problem := _costly_keys_problem(data):
+            raise ValueError(problem)
+        return data
 
     @field_validator("author", "based_on", "document_version")
     @classmethod
@@ -2065,12 +2077,33 @@ def _authored_valuables(adventure: Adventure) -> list[tuple[str, str]]:
     return stated
 
 
+def _authored_pieces(adventure: Adventure) -> dict[str, ValuableSpec | GrantValuable]:
+    """Return what states each authored valuable, by the valuable's id: the one in a cache, or the grant that gives it.
+
+    The first in `_authored_valuables`'s order wins, though validation refuses a new adventure that states an id twice.
+    """
+    grants = (
+        command
+        for commands in (
+            *(trigger.consequences for trigger in adventure.triggers),
+            *(quest.rewards for quest in adventure.quests),
+        )
+        for command in commands
+        if isinstance(command, GrantValuable)
+    )
+    pieces: dict[str, ValuableSpec | GrantValuable] = {}
+    for piece in (*(spec for _, _, spec in _placed_valuables(adventure)), *grants):
+        if piece.id:
+            pieces.setdefault(piece.id, piece)
+    return pieces
+
+
 def _valuable_ids(adventure: Adventure) -> frozenset[str]:
     """Return the adventure's authored valuable ids, the ids a pattern, a condition, or a removal names.
 
     They're the ids of the valuables it places and of the valuables it grants.
     """
-    return frozenset(valuable_id for _, valuable_id in _authored_valuables(adventure))
+    return frozenset(_authored_pieces(adventure))
 
 
 def _validate_valuable_ids(refs: _References, errors: list[str]) -> None:

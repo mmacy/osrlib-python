@@ -83,6 +83,7 @@ from collections.abc import Mapping
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
+from osrlib._parsing import _costly_keys_problem, _parse_problems
 from osrlib.core.frozen import _Model
 from osrlib.core.items import EquipmentCatalog
 from osrlib.core.monsters import MonsterCatalog, MonsterTemplate
@@ -356,8 +357,10 @@ class ContentPack(_Model):
 
         Raises:
             ContentValidationError: If the envelope is malformed, if its `kind` isn't
-                `"content_pack"`, or if the payload isn't a valid pack. The message gives the reason.
-                Fix the document. Loading it again fails the same way.
+                `"content_pack"`, or if the payload isn't a valid pack. The message gives the
+                reasons, up to the first 20. Fix the document. Loading it again fails the same way. It's also
+                raised when a mapping in the payload has a key of more than 200 characters with many values
+                under it.
             osrlib.errors.SaveVersionError: If the document's schema version is newer than this
                 version of osrlib supports, which means a later osrlib wrote it. Upgrade osrlib to
                 read it.
@@ -380,13 +383,17 @@ class ContentPack(_Model):
             ```
         """
         payload = check_document(document, CONTENT_PACK_KIND)
+        if problem := _costly_keys_problem(payload):
+            raise ContentValidationError(f"content pack document payload failed validation: {problem}")
         schema_version = document["schema_version"]  # an int: check_document vetted the envelope
         if isinstance(schema_version, int) and schema_version < 3:
             _rewrite_dead_treasure_triggers(payload)
         try:
             return cls.model_validate(payload)
         except ValueError as error:
-            raise ContentValidationError(f"content pack document payload failed validation: {error}") from error
+            raise ContentValidationError(
+                f"content pack document payload failed validation: {_parse_problems(error)}"
+            ) from error
 
 
 class PackFinding(_Model):
