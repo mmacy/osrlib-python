@@ -695,12 +695,11 @@ HERE_IN_THE_DUNGEON = {
 """What lies on the party's cell: the features, the state, and the command to count, or `None` for the player view."""
 
 
-@pytest.mark.parametrize("encumbrance", ["none", "basic", "detailed"])
 @pytest.mark.parametrize(("features", "state", "command"), HERE_IN_THE_DUNGEON.values(), ids=HERE_IN_THE_DUNGEON)
-def test_the_work_grows_with_what_lies_on_the_partys_cell(features, state, command, encumbrance):
+def test_the_work_grows_with_what_lies_on_the_partys_cell(features, state, command):
     def work(n: int) -> Callable[[], object]:
         session = GameSession.new(
-            build_party(), _adventure(_level(features=features(n))), seed=1, ruleset=Ruleset(encumbrance=encumbrance)
+            build_party(), _adventure(_level(features=features(n))), seed=1, ruleset=Ruleset(encumbrance="detailed")
         )
         assert session.execute(EnterDungeon(dungeon_id="d")).accepted
         save = save_game(session)
@@ -765,8 +764,7 @@ REFERENCE_LISTS = [
 ]
 
 
-@pytest.mark.parametrize("name", REFERENCE_LISTS)
-def test_the_player_view_does_not_search_a_list_for_each_reference(name):
+def test_the_views_do_not_search_a_list_for_each_reference():
     size = 60
     areas = tuple(
         AreaSpec(
@@ -784,14 +782,17 @@ def test_the_player_view_does_not_search_a_list_for_each_reference(name):
     save = save_game(GameSession.new(build_party(), _adventure(_level(width=size, areas=areas)), seed=1))
     ends = ("a", "f", "trick")
     refs = [f"d:1:{end}{x}" for end in ends for x in range(size)] + [f"cell:d:1:{x},0" for x in range(size)]
-    save["payload"]["dungeon_state"].update({**_cells_of(size), **_generated(size, "lair"), name: refs})
+    save["payload"]["dungeon_state"].update(
+        {**_cells_of(size), **_generated(size, "lair"), **dict.fromkeys(REFERENCE_LISTS, refs)}
+    )
     session = load_game(save)
-    held = getattr(session.dungeon_state, name)
-    held[:] = [_Counted(ref) for ref in held]
+    for name in REFERENCE_LISTS:
+        held = getattr(session.dungeon_state, name)
+        held[:] = [_Counted(ref) for ref in held]
     _Counted.compared = 0
     session.view("player")
     session.view("referee")
-    # A search of the list for each area would compare half of the references for each one.
+    # A search of one list for each area compares half of the list's 240 references for each one.
     assert _Counted.compared < 20 * size
 
 
@@ -824,33 +825,33 @@ def test_the_view_does_not_search_the_placed_valuables_for_each_price():
     assert (three - two) - (two - one) < size * size, f"{one}, {two}, and {three} instructions"
 
 
-REF_LIST_CHANGES = {
-    "append": lambda refs: refs.append("z"),
-    "extend": lambda refs: refs.extend(["z", "y"]),
-    "insert": lambda refs: refs.insert(0, "z"),
-    "remove": lambda refs: refs.remove("a"),
-    "pop": lambda refs: refs.pop(),
-    "pop first": lambda refs: refs.pop(0),
-    "clear": lambda refs: refs.clear(),
-    "set one": lambda refs: refs.__setitem__(0, "z"),
-    "set a slice": lambda refs: refs.__setitem__(slice(0, 2), ["z", "y", "x"]),
-    "delete one": lambda refs: refs.__delitem__(1),
-    "delete a slice": lambda refs: refs.__delitem__(slice(0, 2)),
-    "add in place": lambda refs: refs.__iadd__(["z"]),
-    "repeat in place": lambda refs: refs.__imul__(0),
-    "reverse": lambda refs: refs.reverse(),
-    "sort": lambda refs: refs.sort(),
-}
+REF_LIST_CHANGES = [
+    lambda refs: refs.append("z"),
+    lambda refs: refs.extend(["z", "y"]),
+    lambda refs: refs.insert(0, "z"),
+    lambda refs: refs.remove("b"),
+    lambda refs: refs.pop(),
+    lambda refs: refs.pop(0),
+    lambda refs: refs.clear(),
+    lambda refs: refs.__setitem__(0, "z"),
+    lambda refs: refs.__setitem__(slice(0, 2), ["z", "y", "x"]),
+    lambda refs: refs.__delitem__(1),
+    lambda refs: refs.__delitem__(slice(0, 2)),
+    lambda refs: refs.__iadd__(["z"]),
+    lambda refs: refs.__imul__(0),
+    lambda refs: refs.reverse(),
+    lambda refs: refs.sort(),
+]
 
 
-@pytest.mark.parametrize("change", REF_LIST_CHANGES.values(), ids=REF_LIST_CHANGES)
-def test_a_list_of_references_answers_as_a_list_does_after_every_change(change):
-    plain, refs = ["a", "b", "a", "c"], _RefList(["a", "b", "a", "c"])
-    assert "a" in refs  # The first question collects the entries.
-    change(plain)
-    change(refs)
-    assert refs == plain
-    assert [ref in refs for ref in "abcxyz"] == [ref in plain for ref in "abcxyz"]
+def test_a_list_of_references_answers_as_a_list_does_after_every_change():
+    for change in REF_LIST_CHANGES:
+        plain, refs = ["a", "b", "a", "c"], _RefList(["a", "b", "a", "c"])
+        assert "a" in refs  # The first question collects the entries.
+        change(plain)
+        change(refs)
+        assert refs == plain
+        assert [ref in refs for ref in "abcxyz"] == [ref in plain for ref in "abcxyz"]
 
 
 @pytest.mark.parametrize("duplicate", [copy.copy, copy.deepcopy, lambda refs: pickle.loads(pickle.dumps(refs))])

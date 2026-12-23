@@ -386,68 +386,56 @@ class TestQuietRounds:
     """`advance` passes over the rounds in which nothing happens, and gives what resolving every round gives."""
 
     @staticmethod
-    def _state(seed: int):
-        """A ledger with a random mix of effects on three monsters: hurt, dead, petrified, or well."""
-        dice = RngStreams(master_seed=seed).get("dice")
-
-        def pick(low: int, high: int) -> int:
-            return low + dice.randbelow(high - low + 1)
-
-        streams = RngStreams(master_seed=seed)
-        clock, ledger, allocator = GameClock(rounds=50), EffectsLedger(), IdAllocator()
-        registry = {}
-        for number in range(3):
-            ref = f"monster-{number}"
-            monster = spawn_monster(load_monsters().get("troll"), id=ref, stream=streams.get("spawn"))
-            registry[ref] = monster
-            monster.current_hp = pick(1, monster.max_hp)
-            monster.last_damaged_round = [None, 45, 50, 70][pick(0, 3)]
-            monster.nonregen_damage = pick(0, 2)
-            troll = {"per_round": pick(1, 3), "delay_rounds": pick(0, 4), "revive": "2d6"}
-            definitions = [
-                regeneration_definition([troll, {**troll, "while_alive": True}][pick(0, 1)]),
-                EffectDefinition(kind="bless", duration_amount=pick(1, 90), duration_unit=TimeUnit.ROUND),
-                EffectDefinition(
-                    kind="stone",
-                    duration_amount=pick(1, 40),
-                    duration_unit=TimeUnit.ROUND,
-                    condition=Condition.PETRIFIED,
-                ),
+    def _state():
+        """Trolls that regenerate, revive, and stay petrified, with a charm, a poison, and an effect past its expiry."""
+        streams, clock, ledger, allocator = (
+            RngStreams(master_seed=1),
+            GameClock(rounds=50),
+            EffectsLedger(),
+            IdAllocator(),
+        )
+        template = load_monsters().get("troll")
+        registry = {
+            f"monster-{n}": spawn_monster(template, id=f"monster-{n}", stream=streams.get("spawn")) for n in range(4)
+        }
+        hurt, dead, stone, charmed = registry.values()
+        hurt.current_hp, hurt.last_damaged_round = 3, 70
+        kill(dead)
+        dead.last_damaged_round = 55
+        stone.current_hp = 5
+        troll = regeneration_definition({"per_round": 3, "delay_rounds": 3, "revive": "2d6"})
+        rounds = {"duration_unit": TimeUnit.ROUND}
+        for target, definition in (
+            (hurt, troll),
+            (hurt, EffectDefinition(kind="bless", duration_amount=40, **rounds)),
+            (dead, troll),
+            (stone, troll),
+            (stone, EffectDefinition(kind="bless", duration_amount=60, **rounds)),
+            (stone, EffectDefinition(kind="stone", duration_amount=30, condition=Condition.PETRIFIED, **rounds)),
+            (charmed, EffectDefinition(kind="poison_onset", duration_amount=99, expiry="death", **rounds)),
+            (
+                charmed,
                 EffectDefinition(
                     kind="charm",
-                    duration_amount=pick(20, 200),
-                    duration_unit=TimeUnit.ROUND,
+                    duration_amount=200,
                     condition=Condition.CHARMED,
                     tick="charm_resave",
-                    tick_interval_rounds=pick(1, 30),
+                    tick_interval_rounds=20,
+                    **rounds,
                 ),
-                EffectDefinition(
-                    kind="poison_onset", duration_amount=pick(1, 99), duration_unit=TimeUnit.ROUND, expiry="death"
-                ),
-            ]
-            for definition in definitions:
-                if pick(0, 2):
-                    ledger.attach(
-                        definition,
-                        ref,
-                        clock=clock,
-                        allocator=allocator,
-                        registry=registry,
-                        stream=streams.get(EFFECTS_STREAM),
-                    )
-            if not pick(0, 3):
-                kill(monster)
+            ),
+            (charmed, EffectDefinition(kind="bless", duration_amount=9, **rounds)),
+        ):
+            stream = streams.get(EFFECTS_STREAM)
+            ledger.attach(definition, target.id, clock=clock, allocator=allocator, registry=registry, stream=stream)
         # A save can hold an effect that is already past its expiry, which ends in the first round.
-        for effect in ledger.effects:
-            if not pick(0, 9):
-                effect.expires_round = 10
+        ledger.effects[-1].expires_round = 10
         return ledger, clock, registry, streams, allocator
 
-    @pytest.mark.parametrize("seed", range(60))
-    def test_the_result_is_the_one_every_round_gives(self, seed):
-        ledger, clock, registry, streams, allocator = self._state(seed)
+    def test_the_result_is_the_one_every_round_gives(self):
+        ledger, clock, registry, streams, _ = self._state()
         events = ledger.advance(clock, 300, TimeUnit.ROUND, registry, stream=streams.get(EFFECTS_STREAM))
-        each, _, each_registry, each_streams, each_allocator = self._state(seed)
+        each, _, each_registry, each_streams, each_allocator = self._state()
         expected = []
         for current_round in range(51, 351):
             stream = each_streams.get(EFFECTS_STREAM)

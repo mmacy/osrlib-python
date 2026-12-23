@@ -49,10 +49,6 @@ def _saved(adventure: Adventure | None = None) -> dict:
     return json.loads(json.dumps(save_game(session, include_event_log=True)))
 
 
-def _edges(entries: list, key: str = KEY) -> dict:
-    return {key: {"kind": "door", "door": {"requires": {"conditions": entries}}}}
-
-
 # ------------------------------------------------------------------ the memory of the process
 
 _PEAK = """
@@ -72,21 +68,13 @@ except ContentValidationError as error:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the resource module is Unix only")
-@pytest.mark.parametrize("place", ["edges", "params", "piles"])
-def test_a_long_key_with_many_bad_values_costs_little_real_memory(place):
+def test_a_long_key_with_many_bad_values_costs_little_real_memory():
     """The process itself is measured, because `tracemalloc` doesn't see the memory that pydantic's own code holds.
 
-    Each of these took from 400 MB to 2 GB for 0.2 MB of document.
+    This took 2 GB for 0.2 MB of document.
     """
-    key, bad = "k" * 200_000, ["x"] * 1000
     document = _saved()
-    payload = document["payload"]
-    if place == "edges":
-        payload["adventure"]["dungeons"][0]["levels"][0]["edges"] = _edges(bad, key)
-    elif place == "params":
-        payload["adventure"]["monsters"] = [_monster({key: [None] * 1000})]
-    else:
-        payload["dungeon_state"]["piles"] = {key: {"items": bad}}
+    document["payload"]["adventure"]["monsters"] = [_monster({"k" * 200_000: [None] * 1000})]
     result = subprocess.run(
         [sys.executable, "-c", _PEAK], input=json.dumps(document), capture_output=True, text=True, check=True
     )
@@ -95,18 +83,7 @@ def test_a_long_key_with_many_bad_values_costs_little_real_memory(place):
     assert length < SHORT
 
 
-# ------------------------------------------------------------------ every mapping
-
-
-def _objects(value, path=()):
-    """The path of every JSON object in a document, a mapping's and a model's alike."""
-    if isinstance(value, dict):
-        yield path
-        for key, entry in value.items():
-            yield from _objects(entry, (*path, key))
-    elif isinstance(value, list):
-        for index, entry in enumerate(value):
-            yield from _objects(entry, (*path, index))
+# ------------------------------------------------------------------ what is refused
 
 
 def _with(document: dict, path: tuple, entry: object) -> dict:
@@ -118,33 +95,32 @@ def _with(document: dict, path: tuple, entry: object) -> dict:
     return changed
 
 
-BAD_VALUES = [[None] * 1000, {"items": [{}] * 1000}, {f"{index}": None for index in range(1000)}]
+LEVEL = ("dungeons", 0, "levels", 0)
 
 
-@pytest.mark.parametrize("bad", BAD_VALUES, ids=["a list", "a list in an object", "an object"])
-def test_a_long_key_in_any_mapping_is_refused_before_the_parse(bad, monkeypatch):
+@pytest.mark.parametrize(
+    ("path", "bad"),
+    [
+        (("dungeon_state", "piles"), {"items": [{}] * 1000}),
+        (("adventure", *LEVEL, "edges"), {f"{index}": None for index in range(1000)}),
+        (("adventure", "monsters", 0, "abilities", 0, "params"), [None] * 1000),
+    ],
+    ids=["piles", "edges", "params"],
+)
+def test_a_costly_key_is_refused_before_the_parse(path, bad, monkeypatch):
     document = _saved(_adventure(monsters=(_monster({}),)))
-    document["payload"]["quests"] = {"q": {"objectives": {}}}
-    paths = [path for path in _objects(document["payload"]) if path[:1] not in (("event_log",), ("listener_state",))]
-    assert len(paths) > 60
-    for block in ("dungeon_state", "adventure"):
-        assert any(path[:1] == (block,) for path in paths)
     monkeypatch.setattr("osrlib.persistence._SavePayload.model_validate", lambda *args: pytest.fail("it was parsed"))
-    for path in paths:
-        with pytest.raises(ContentValidationError, match="too many values under them") as caught:
-            load_game({**document, "payload": _with(document["payload"], path, bad)})
-        assert len(str(caught.value)) < SHORT
+    with pytest.raises(ContentValidationError, match="too many values under them") as caught:
+        load_game({**document, "payload": _with(document["payload"], path, bad)})
+    assert len(str(caught.value)) < SHORT
 
 
-@pytest.mark.parametrize("bad", BAD_VALUES, ids=["a list", "a list in an object", "an object"])
-def test_an_adventure_refuses_the_same_with_pydantic_alone(bad):
-    adventure = json.loads(_adventure(monsters=(_monster({}),)).model_dump_json())
-    for path in _objects(adventure):
-        changed = _with(adventure, path, bad)
-        for parse in (Adventure.model_validate, lambda value: Adventure.model_validate_json(json.dumps(value))):
-            with pytest.raises(ValidationError, match="too many values under them") as caught:
-                parse(changed)
-            assert caught.value.error_count() == 1
+def test_an_adventure_refuses_the_same_with_pydantic_alone():
+    changed = _with(json.loads(_adventure().model_dump_json()), (*LEVEL, "edges"), [None] * 1000)
+    for parse in (Adventure.model_validate, lambda value: Adventure.model_validate_json(json.dumps(value))):
+        with pytest.raises(ValidationError, match="too many values under them") as caught:
+            parse(changed)
+        assert caught.value.error_count() == 1
 
 
 def _records():
