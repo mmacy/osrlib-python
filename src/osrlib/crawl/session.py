@@ -284,6 +284,7 @@ from osrlib.crawl.gates import (
     GateSpec,
     HasItemCondition,
     _carried_valuable,
+    _holds_whatever_is_sold,
     _leaf_conditions,
     condition_holds,
 )
@@ -4193,9 +4194,9 @@ def _quest_item_ids(session: GameSession) -> set[str]:
     An item counts when a `HasItemCondition` that isn't negated, an `ItemAcquiredPattern`, or a `TreasureSoldPattern`
     names it in a door or transition gate, in the gate, the price, or the `shown_when` of a feature's use, in a dungeon
     or in town, in a feature's `shown_when`, in a trigger that can still fire, or in a clause that starts or advances a
-    quest that hasn't
-    completed or failed, and when it is the key of a door's lock. A trigger that has fired and isn't repeatable can't
-    matter again, and neither can a completed or failed quest. A gate, a use, and a key always count, because the party
+    quest that hasn't completed or failed, and when it is the key of a door's lock. A trigger that has fired and isn't
+    repeatable can't matter again, and neither can a completed or failed quest, the activation of an active one, or a
+    completed objective. A gate, a use, and a key always count, because the party
     can come back to them. An item that only a quest's failure clause names doesn't count, because the party never needs
     it to finish the quest. Neither does an item in a price that's in the built-in equipment catalog, such as a torch,
     because the party can buy another in town, and a member who carries one could otherwise not leave with it. In a
@@ -4236,9 +4237,13 @@ def _quest_item_ids(session: GameSession) -> set[str]:
         # A save can lack a quest's state. The interpreter skips such a quest, so nothing can complete it.
         if state is None or state.status in ("completed", "failed"):
             continue
-        if quest.activation is not None:
+        # What starts a quest can't matter once it's active, and neither can the clauses of an objective that's done.
+        if state.status == "inactive" and quest.activation is not None:
             clauses.append((quest.activation.pattern, quest.activation.conditions))
         for objective in quest.objectives:
+            progress = state.objectives.get(objective.id)
+            if progress is not None and progress.complete:
+                continue
             clauses.append((objective.when.pattern, objective.when.conditions))
             if objective.reveal_when is not None:
                 clauses.append((objective.reveal_when.pattern, objective.reveal_when.conditions))
@@ -4257,34 +4262,42 @@ def _quest_item_ids(session: GameSession) -> set[str]:
 
 
 def _heard_sale_ids(session: GameSession) -> set[str]:
-    """Return the authored id of each valuable whose sale a trigger or a quest clause that can still act names.
+    """Return the authored id of each valuable whose sale now a trigger or a quest clause would hear.
 
     A trigger can act while it's repeatable or hasn't fired. An inactive quest reads only its activation clause. An
     active one reads its failure clause, each objective that isn't complete, and the reveal of each hidden one. The
-    conditions beside a pattern aren't read, because some hold only once the sale has happened.
+    conditions beside the pattern have to hold too, as `_holds_whatever_is_sold` reads them. A trigger's
+    `chance_in_six` isn't read, because the roll comes after the sale.
     """
     adventure = session.adventure
-    patterns: list[TriggerPattern] = [
-        trigger.when for trigger in adventure.triggers if trigger.repeatable or trigger.id not in session.fired_triggers
+    clauses: list[tuple[TriggerPattern, tuple[ConditionSpec, ...]]] = [
+        (trigger.when, trigger.conditions)
+        for trigger in adventure.triggers
+        if trigger.repeatable or trigger.id not in session.fired_triggers
     ]
     for quest in adventure.quests:
         state = session.quests.get(quest.id)
         if state is None:
             continue
         if state.status == "inactive" and quest.activation is not None:
-            patterns.append(quest.activation.pattern)
+            clauses.append((quest.activation.pattern, quest.activation.conditions))
         if state.status != "active":
             continue
         if quest.failure is not None:
-            patterns.append(quest.failure.pattern)
+            clauses.append((quest.failure.pattern, quest.failure.conditions))
         for objective in quest.objectives:
             progress = state.objectives.get(objective.id)
             if progress is None or progress.complete:
                 continue
-            patterns.append(objective.when.pattern)
+            clauses.append((objective.when.pattern, objective.when.conditions))
             if objective.hidden and not progress.revealed and objective.reveal_when is not None:
-                patterns.append(objective.reveal_when.pattern)
-    return {pattern.item_id for pattern in patterns if isinstance(pattern, TreasureSoldPattern)}
+                clauses.append((objective.reveal_when.pattern, objective.reveal_when.conditions))
+    return {
+        pattern.item_id
+        for pattern, conditions in clauses
+        if isinstance(pattern, TreasureSoldPattern)
+        and all(_holds_whatever_is_sold(condition, session._condition_holds) for condition in conditions)
+    }
 
 
 def _hand_over_everything(session: GameSession, giver: Character, recipient: Character) -> list[Event]:

@@ -19,8 +19,8 @@ The contract these tests state:
   stone, or asleep. Another member carrying the same item doesn't lift the refusal.
 - An item that only a quest's `failure` clause names isn't protected, because the party never needs it.
 - A quest whose status is `completed` or `failed` stops protecting its items, and so does a trigger that
-  has fired and isn't `repeatable`. A quest that is still open protects the items of every
-  clause, including an objective already complete. A gate always protects its item.
+  has fired and isn't `repeatable`. An active quest's activation clause and an objective that is
+  complete stop protecting theirs. A gate always protects its item.
 - The check comes last, after every other `RemoveMember` refusal. Its params are the member's
   id as `character` and the catalog id of the first such item in `Inventory.all_instances`
   order as `item`.
@@ -255,13 +255,6 @@ class TestRefused:
         grant(session, THIEF, "holy_water")
         assert_guarded(session, THIEF, "holy_water")
 
-    def test_an_open_quest_protects_the_item_of_a_completed_objective(self):
-        session = session_naming(("objective_pattern", "holy_water"))
-        grant(session, THIEF, "holy_water")
-        assert session.execute(CompleteObjective(quest_id=QUEST, objective_id="find")).accepted
-        assert session.quests[QUEST].status == "active"
-        assert_guarded(session, THIEF, "holy_water")
-
     def test_a_repeatable_trigger_that_has_fired_still_protects(self):
         session = session_naming(("trigger_condition", "holy_water"), repeatable=True)
         grant(session, THIEF, "holy_water")
@@ -326,10 +319,30 @@ class TestAllowed:
     def test_a_failed_quest_protects_nothing(self, site):
         session = session_naming((site, "holy_water"))
         grant(session, THIEF, "holy_water")
+        assert_guarded(session, THIEF, "holy_water")
         if session.quests[QUEST].status == "inactive":
             assert session.execute(ActivateQuest(quest_id=QUEST)).accepted
-        assert_guarded(session, THIEF, "holy_water")
         assert session.execute(FailQuest(quest_id=QUEST)).accepted
+        remove(session, THIEF)
+        assert THIEF not in member_ids(session)
+
+    @pytest.mark.parametrize("site", [site for site in SITES if site.startswith(("objective", "reveal"))])
+    def test_a_completed_objective_of_an_open_quest_protects_nothing(self, site):
+        session = session_naming((site, "holy_water"))
+        grant(session, THIEF, "holy_water")
+        assert_guarded(session, THIEF, "holy_water")
+        assert session.execute(CompleteObjective(quest_id=QUEST, objective_id="find")).accepted
+        assert session.quests[QUEST].status == "active"
+        remove(session, THIEF)
+        assert THIEF not in member_ids(session)
+
+    @pytest.mark.parametrize("site", ["activation_pattern", "activation_condition"])
+    def test_the_activation_of_an_active_quest_protects_nothing(self, site):
+        session = session_naming((site, "holy_water"))
+        grant(session, THIEF, "holy_water")
+        assert_guarded(session, THIEF, "holy_water")
+        assert session.execute(ActivateQuest(quest_id=QUEST)).accepted
+        assert session.quests[QUEST].status == "active"
         remove(session, THIEF)
         assert THIEF not in member_ids(session)
 

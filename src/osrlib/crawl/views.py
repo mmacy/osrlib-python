@@ -4833,10 +4833,11 @@ def _town_offer_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]
     """
     if session.mode not in OfferRetainer.allowed_modes:
         return {}
-    shown = {member.id for member in _sheet_members(session)}
+    members = _sheet_members(session)
     missing = _service_refusal(session, OfferRetainer.town_service)
     if missing is not None:
-        return {member_id: {applicant.id: (missing,) for applicant in session.hiring.applicants} for member_id in shown}
+        return {member.id: {applicant.id: (missing,) for applicant in session.hiring.applicants} for member in members}
+    shown = {member.id for member in members}
     return {member_id: answers for member_id, answers in _offer_rejections(session).items() if member_id in shown}
 
 

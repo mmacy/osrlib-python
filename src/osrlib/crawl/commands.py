@@ -3556,11 +3556,11 @@ class SellTreasure(Command):
     the two refusals differently, it tells the player that the companion has the valuable. Answer both the same way.
 
     The session also refuses to sell a valuable that the adventure still depends on, such as one that a quest asks the
-    party to bring somewhere, because the party couldn't get it back. An author who wants the sale to be the end of
-    that story writes a trigger or a quest clause with a
-    [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern] that names the valuable, and then the party can
-    sell it. Read [`PlayerView.town_sell_rejections`][osrlib.crawl.views.PlayerView.town_sell_rejections] to leave such
-    a piece out of a "sell everything" button, since one refused entry refuses the whole command.
+    party to bring somewhere, because the party couldn't get it back. An author who wants the sale to be the end of that
+    story writes a trigger or a quest clause with a [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern]
+    that names the valuable, and then the party can sell it while that trigger or clause would act on the sale. Read
+    [`PlayerView.town_sell_rejections`][osrlib.crawl.views.PlayerView.town_sell_rejections] to leave such a piece out of
+    a "sell everything" button, since one refused entry refuses the whole command.
 
     Modes:
         `town`
@@ -3573,7 +3573,7 @@ class SellTreasure(Command):
         - `exploration.item.not_carried` - no member carries a valuable with that
           instance id, or `item_ids` lists the same instance id twice.
         - `town.sell.still_needed` - an entry is a valuable the adventure still depends on, and no trigger or quest
-          clause that can still act names its sale. The `item` param has the entry's instance id.
+          clause that would act on the sale now names it. The `item` param has the entry's instance id.
 
         A refused command sells nothing.
 
@@ -7895,8 +7895,9 @@ class RemoveMember(Command):
     Without `give_to`, the session refuses to remove a member who carries an item the adventure
     depends on, because the party might then never open a door or finish a quest. The adventure
     depends on an item when its catalog id appears in a
-    [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] or an
-    [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern] anywhere in the adventure.
+    [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition], an
+    [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern], or a
+    [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern] anywhere in the adventure.
     That means the gate of a door, a stair, or a passage, a trigger, or any clause of a quest except its
     [`failure`][osrlib.crawl.quests.QuestSpec.failure]. A door's
     [`DoorSpec.key_item_id`][osrlib.crawl.dungeon.DoorSpec.key_item_id] counts too. The
@@ -7909,8 +7910,9 @@ class RemoveMember(Command):
     Some parts of an adventure can't matter again, and they stop protecting their items. A quest
     that [`GameSession.quests`][osrlib.crawl.session.GameSession.quests] shows as `completed` or `failed`
     protects nothing. A trigger protects nothing once it has fired, which means its id is in
-    `GameSession.fired_triggers`, unless it's `repeatable`. A quest that is still open protects
-    the items in all those clauses, even an objective that is already complete. A gate and a door's
+    `GameSession.fired_triggers`, unless it's `repeatable`. In a quest that is still open, the
+    [`activation`][osrlib.crawl.quests.QuestSpec.activation] stops protecting its items once the quest is active, and
+    an objective stops once it's complete. A gate and a door's
     key always protect their item, because the party can come back to the door. An item named only
     in a keyed encounter's [`requires`][osrlib.crawl.dungeon.KeyedEncounter.requires] protects
     nothing, because it decides only whether the room's monsters are home. A quest that needs those

@@ -25,6 +25,7 @@ from osrlib.crawl.adventure import (
 )
 from osrlib.crawl.commands import (
     Command,
+    CompleteObjective,
     DismissRetainer,
     EnterDungeon,
     ExchangeCoins,
@@ -32,6 +33,7 @@ from osrlib.crawl.commands import (
     GrantItem,
     GrantValuable,
     JoinParty,
+    MarkTriggerFired,
     MoveParty,
     OfferRetainer,
     PurchaseEquipment,
@@ -64,7 +66,7 @@ from osrlib.crawl.dungeon import (
     WanderingSpec,
 )
 from osrlib.crawl.events import FeatureUsedEvent, TreasureSoldEvent, player_copy
-from osrlib.crawl.gates import FlagEqualsCondition, GateSpec, HasItemCondition
+from osrlib.crawl.gates import AnyOfCondition, FlagEqualsCondition, GateSpec, HasItemCondition, PartyCoinCondition
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.narrative import NarrativeBlock
 from osrlib.crawl.party import Party
@@ -477,6 +479,42 @@ class TestServices:
         assert "no temple" in report and "no hiring_hall" in report
         valid(build(town={**town, "offered_services": ()}))
 
+    def test_the_view_refuses_each_offer_and_sale_the_town_has_no_place_for(self):
+        """The maps are in party order, so the view serializes the same in every process."""
+        party = build_party()
+        session = start(build(town={"retainers": TownRetainers(applicants_dice="1d4+2")}), party=party)
+        pieces = fetch(session)
+        assert session.execute(SeekRetainers()).accepted
+        applicants = [applicant.id for applicant in session.hiring.applicants]
+        assert applicants
+        town = session.adventure.town.model_copy(update={"offered_services": (SHOP,)})
+        session.adventure = session.adventure.model_copy(update={"town": town})
+        view = build_player_view(session)
+        assert list(view.town_offer_rejections) == [member.id for member in session.party.members]
+        for member_id, answers in view.town_offer_rejections.items():
+            assert list(answers) == applicants
+            for applicant_id, answer in answers.items():
+                offer = OfferRetainer(
+                    character_id=member_id, applicant_id=applicant_id, wage_cp_per_day=100, treasure_share_pct=50
+                )
+                assert answer == session.execute(offer).rejections
+                assert [(r.code, r.params) for r in answer] == [("town.service.not_offered", {"kind": "hiring_hall"})]
+        assert set(view.town_sell_rejections) == set(pieces.values())
+        for piece, answer in view.town_sell_rejections.items():
+            assert answer == session.execute(SellTreasure(item_ids=(piece,))).rejections
+            assert [(r.code, r.params) for r in answer] == [("town.service.not_offered", {"kind": "treasure_buyer"})]
+
+    @pytest.mark.parametrize("site", ["trigger", "activation", "failure", "objective", "reveal"])
+    def test_validation_reports_a_sale_that_waits_for_a_buyer_the_town_lacks(self, site):
+        """With no buyer the pattern never matches, and a quest that waits for it never ends."""
+        adventure = naming_the_sale(site)
+        valid(adventure)
+        offers = {"offered_services": (SHOP,)}
+        lacking = adventure.model_copy(update={"town": adventure.town.model_copy(update=offers)})
+        assert "'idol', and the town's offered_services list no treasure_buyer" in problems(lacking)
+        buyer = {"offered_services": (SHOP, TownServiceSpec(kind="treasure_buyer", name="The Scales"))}
+        valid(adventure.model_copy(update={"town": adventure.town.model_copy(update=buyer)}))
+
     def test_a_priced_torch_keeps_its_carrier_in_a_party_with_no_shop(self):
         price = PriceSpec(items=(PriceItemSpec(item_id="torch"),))
         patron = FeatureSpec(id="patron", kind="custom", use=FeatureUseSpec(label="Light it", price=price))
@@ -602,6 +640,171 @@ class TestAValuableStillNeeded:
         pieces = fetch(session)
         refused_untouched(session, SellTreasure(item_ids=(pieces["pearl"],)), "town.sell.still_needed")
         assert session.execute(SellTreasure(item_ids=(pieces["idol"],))).accepted
+
+    def test_a_part_of_a_quest_that_is_over_needs_nothing(self):
+        """The idol was found, and the quest waits for the report alone."""
+        find = ObjectiveSpec(id="find", when=TriggerClause(pattern=ItemAcquiredPattern(item_id="idol")))
+        report = ObjectiveSpec(id="report", when=TriggerClause(pattern=FlagSetPattern(key="reported")))
+        for fields in (
+            {"objectives": (find, report)},
+            {"activation": TriggerClause(pattern=ItemAcquiredPattern(item_id="idol")), "objectives": (report,)},
+        ):
+            session = start(build(quests=(QuestSpec(id="q", name="Q", **fields),)))
+            pieces = fetch(session)
+            assert session.quests["q"].status == "active"
+            assert build_player_view(session).town_sell_rejections[pieces["idol"]] == ()
+            assert session.execute(SellTreasure(item_ids=(pieces["idol"],))).accepted
+
+
+ASKED_FOR = FlagEqualsCondition(key="buyer.asked", value=True)
+UNRELATED = FlagEqualsCondition(key="buyer.left", value=True)
+CARRIED = HasItemCondition(item_id="idol")
+RICH = PartyCoinCondition(value_cp=1_000_000)
+
+
+def negated(condition):
+    return condition.model_copy(update={"negate": True})
+
+
+def naming_the_sale(site: str, *conditions, waits: bool = False) -> Adventure:
+    """An adventure that needs the idol, with the sale of it named at one site beside the conditions.
+
+    Every other clause waits for a flag. With `waits`, the quest is inactive until the `go` flag is set.
+    """
+    sale = TriggerClause(pattern=TreasureSoldPattern(item_id="idol"), conditions=conditions)
+    later = TriggerClause(pattern=FlagSetPattern(key="later"))
+    go = TriggerClause(pattern=FlagSetPattern(key="go")) if waits else None
+    if site == "trigger":
+        trigger = TriggerSpec(id="t", when=sale.pattern, conditions=conditions, consequences=(HEARD,))
+        return build(quests=(RETURN_THE_IDOL,), triggers=(trigger,))
+    objective = ObjectiveSpec(id="o", when=sale if site == "objective" else later)
+    if site == "reveal":
+        objective = ObjectiveSpec(id="o", when=later, hidden=True, reveal_when=sale)
+    fields = {"activation": sale if site == "activation" else go, "failure": sale if site == "failure" else None}
+    return build(quests=(RETURN_THE_IDOL, QuestSpec(id="q", name="Q", objectives=(objective,), **fields)))
+
+
+HEARD = SetFlag(key="heard", value=True)
+
+
+def sell_idol(session: GameSession, pieces: dict[str, str]):
+    command = SellTreasure(item_ids=(pieces["idol"],))
+    answer = build_player_view(session).town_sell_rejections[pieces["idol"]]
+    result = session.execute(command)
+    assert result.rejections == answer, "the view and the command agree"
+    return result
+
+
+def was_heard(session: GameSession, site: str) -> bool:
+    """Whether the sale did what the clause at the site is for."""
+    if site == "trigger":
+        return session.flags.get("heard") is True
+    quest = session.quests["q"]
+    return {
+        "activation": quest.status == "active",
+        "failure": quest.status == "failed",
+        "objective": quest.status == "completed",
+        "reveal": quest.objectives["o"].revealed,
+    }[site]
+
+
+SITES = ["trigger", "activation", "failure", "objective", "reveal"]
+
+
+class TestASaleThatIsHeard:
+    """The refusal gives way only to a sale that a trigger or a quest clause acts on."""
+
+    @pytest.mark.parametrize("site", SITES)
+    def test_each_clause_that_can_act_lifts_the_refusal(self, site):
+        session = start(naming_the_sale(site))
+        pieces = fetch(session)
+        assert not was_heard(session, site)
+        assert sell_idol(session, pieces).accepted
+        assert was_heard(session, site)
+
+    @pytest.mark.parametrize("site", SITES)
+    def test_a_condition_that_does_not_hold_keeps_the_piece(self, site):
+        session = start(naming_the_sale(site, ASKED_FOR))
+        pieces = fetch(session)
+        assert codes(sell_idol(session, pieces)) == ["town.sell.still_needed"]
+        refused_untouched(session, SellTreasure(item_ids=(pieces["idol"],)), "town.sell.still_needed")
+        assert session.execute(SetFlag(key="buyer.asked", value=True)).accepted
+        assert sell_idol(session, pieces).accepted
+        assert was_heard(session, site)
+
+    def test_the_quest_can_still_end_after_the_refusal(self):
+        """The hole in #900's own quest: a trigger on the sale that wouldn't fire let the piece go."""
+        session = start(naming_the_sale("trigger", ASKED_FOR))
+        pieces = fetch(session)
+        assert codes(sell_idol(session, pieces)) == ["town.sell.still_needed"]
+        assert session.execute(EnterDungeon(dungeon_id="d")).accepted
+        for _ in range(3):
+            session.execute(MoveParty(direction=Direction.EAST))
+        assert session.quests["return"].status == "completed"
+
+    @pytest.mark.parametrize("site", ["objective", "failure", "reveal"])
+    def test_a_clause_of_an_inactive_quest_hears_nothing(self, site):
+        session = start(naming_the_sale(site, waits=True))
+        pieces = fetch(session)
+        assert codes(sell_idol(session, pieces)) == ["town.sell.still_needed"]
+
+    @pytest.mark.parametrize(
+        "condition",
+        [
+            negated(CARRIED),
+            negated(RICH),
+            AnyOfCondition(conditions=(ASKED_FOR, negated(CARRIED))),
+            AnyOfCondition(conditions=(ASKED_FOR, CARRIED), negate=True),
+        ],
+    )
+    def test_a_condition_the_sale_changes_is_taken_to_hold(self, condition):
+        session = start(naming_the_sale("trigger", condition))
+        pieces = fetch(session)
+        assert sell_idol(session, pieces).accepted
+        assert was_heard(session, "trigger")
+
+    def test_a_coin_condition_that_the_sale_itself_meets(self):
+        session = start(naming_the_sale("trigger", PartyCoinCondition(value_cp=50_000)))
+        pieces = fetch(session)
+        assert session.spendable_coin_cp < 50_000
+        assert sell_idol(session, pieces).accepted
+        assert was_heard(session, "trigger")
+
+    @pytest.mark.parametrize(
+        ("conditions", "accepted"),
+        [
+            ((negated(CARRIED), ASKED_FOR), False),
+            ((AnyOfCondition(conditions=(ASKED_FOR, UNRELATED)),), False),
+            ((AnyOfCondition(conditions=(negated(ASKED_FOR), CARRIED), negate=True),), False),
+            ((negated(ASKED_FOR),), True),
+        ],
+    )
+    def test_every_other_condition_is_read_as_it_stands(self, conditions, accepted):
+        session = start(naming_the_sale("trigger", *conditions))
+        pieces = fetch(session)
+        assert sell_idol(session, pieces).accepted is accepted
+        assert was_heard(session, "trigger") is accepted
+
+    def test_a_completed_objective_no_longer_hears(self):
+        session = start(naming_the_sale("objective"))
+        extra = session.adventure.quests[1]
+        later = ObjectiveSpec(id="later", when=TriggerClause(pattern=FlagSetPattern(key="later")))
+        quests = (RETURN_THE_IDOL, extra.model_copy(update={"objectives": (*extra.objectives, later)}))
+        session = start(build(quests=quests))
+        pieces = fetch(session)
+        assert build_player_view(session).town_sell_rejections[pieces["idol"]] == ()
+        assert session.execute(CompleteObjective(quest_id="q", objective_id="o")).accepted
+        assert session.quests["q"].status == "active"
+        assert codes(sell_idol(session, pieces)) == ["town.sell.still_needed"]
+
+    @pytest.mark.parametrize("repeatable", [True, False])
+    def test_a_trigger_that_has_fired_hears_only_if_it_repeats(self, repeatable):
+        trigger = on(TreasureSoldPattern(item_id="idol"), HEARD, repeatable=repeatable)
+        session = start(build(quests=(RETURN_THE_IDOL,), triggers=(trigger,)))
+        pieces = fetch(session)
+        assert session.execute(MarkTriggerFired(trigger_id="t")).accepted
+        assert sell_idol(session, pieces).accepted is repeatable
+        assert was_heard(session, "trigger") is repeatable
 
 
 class TestItemText:

@@ -732,6 +732,24 @@ def _leaf_conditions(conditions: Iterable[ConditionSpec]) -> Iterator[tuple[Sing
             yield condition, condition.negate
 
 
+def _holds_whatever_is_sold(condition: ConditionSpec, holds: Callable[[ConditionSpec], bool]) -> bool:
+    """Whether a condition can hold once the party has sold something, judged before the sale.
+
+    A sale changes what the party carries and its coin, so a condition on either is taken to hold, negated or not.
+    `holds` answers for every other condition as it stands now. An `any_of` is read one alternative at a time: it can
+    hold when one alternative can, and a negated one can hold unless an alternative that no sale changes holds now.
+    """
+
+    def sale_changes(leaf: ConditionSpec) -> bool:
+        return isinstance(leaf, HasItemCondition | PartyCoinCondition)
+
+    if isinstance(condition, AnyOfCondition):
+        if condition.negate:
+            return not any(holds(leaf) for leaf in condition.conditions if not sale_changes(leaf))
+        return any(sale_changes(leaf) or holds(leaf) for leaf in condition.conditions)
+    return sale_changes(condition) or holds(condition)
+
+
 def condition_holds(
     condition: ConditionSpec,
     *,

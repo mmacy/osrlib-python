@@ -1042,14 +1042,17 @@ Locked by `test_town_features.py::TestServices`.
 
 In the SRD a character sells what they like. A party in osrlib can't buy a sold valuable back, so a sale of the piece that a quest asks for would leave the quest open for good. [`SellTreasure`][osrlib.crawl.commands.SellTreasure] refuses it ([#900](https://github.com/mmacy/osrlib-python/issues/900), [#802](https://github.com/mmacy/osrlib-python/issues/802)). osrlib's rulings:
 
-- A valuable the adventure depends on is one that nobody leaves the party with: one that a gate, a price, a `shown_when`, a trigger that can still fire, or a clause of an unfinished quest names. A quest's failure clause doesn't count, because the party never needs it. An objective that's already complete does count until its quest is over ([#938](https://github.com/mmacy/osrlib-python/issues/938)). The refusal is `town.sell.still_needed`, and it sells none of the pieces the command names.
+- A valuable the adventure depends on is one that nobody leaves the party with: one that a gate, a price, a `shown_when`, a trigger that can still fire, or a clause of an unfinished quest names. A quest's failure clause doesn't count, because the party never needs it. Neither does the activation of a quest that's already active, or an objective that's complete, because neither can matter again. A `repeatable` trigger that has fired does count ([#938](https://github.com/mmacy/osrlib-python/issues/938)). The refusal is `town.sell.still_needed`, and it sells none of the pieces the command names.
 - A [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern] that names the piece lifts the refusal while something can still hear the sale: a trigger that's repeatable or hasn't fired, the activation of an inactive quest, or, in an active quest, the failure, an objective that isn't complete, or the reveal of a hidden one.
-- The conditions beside the pattern don't count. Some can hold only after the sale, and an author who names the sale has said that it can happen.
+- The conditions beside the pattern have to hold when the party tries to sell, so a sale that nothing would act on is refused. A buyer who has to ask first is a flag beside the pattern, and the town refuses the piece until the flag is set.
+- A sale changes what the party carries and its coin, so the session takes a `has_item` or a `party_coin` condition to hold, negated or not, and reads every other condition as it stands. In an `any_of`, it reads each alternative that way, so a negated `any_of` doesn't hold while an alternative that no sale changes does. The interpreter reads the conditions again after the sale, so a sale can still go through that a false `has_item` or `party_coin` condition keeps a trigger from acting on.
+- The session doesn't read a trigger's `chance_in_six` before the sale, because the roll comes after it.
+- `town.sell.still_needed` tells the players that a piece matters, as `party.remove.carries_quest_item` does when a member leaves. A sale the party couldn't undo would cost them more than the hint does.
 - A `TreasureSoldPattern` also counts as a mention of the valuable. A member can't leave with a piece that a quest asks the party to sell, and the party can't sell it before that quest is active.
-- The players' copy of the sale keeps the authored id of each piece, because the player view showed it with the piece while a member carried it.
-- Only valuables can be sold, so `validate_adventure` reports a pattern with any other id.
+- The players' copy of the sale keeps the authored id of each piece, because the players already have it. The player view's inventory shows it for a piece that a member they see carries. The view never shows the inventory of a companion the referee controls, but the players' copy of `ItemAcquiredEvent` has the id when such a companion takes the piece.
+- Only valuables can be sold, so `validate_adventure` reports a pattern with any other id. It also reports the pattern when the town lists its places and has no `treasure_buyer`, because no sale could match it.
 
-Locked by `test_town_features.py::TestSales` and `TestAValuableStillNeeded`.
+Locked by `test_town_features.py::TestSales`, `TestAValuableStillNeeded`, and `TestASaleThatIsHeard`, and by `test_remove_member_quest_items.py`, which has the test of the failure clause.
 
 ### Conditions on the party's coin and members
 

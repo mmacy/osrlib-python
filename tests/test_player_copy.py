@@ -1020,8 +1020,8 @@ _allow(
     "ItemAcquiredEvent.valuable_authored_ids",
 )
 _allow(
-    "the authored id of a valuable the member just sold, which the player view's inventory showed with the piece"
-    " (issue #802)",
+    "the authored id of a valuable the member just sold, which the players have from the inventory of a member they see"
+    " or from the ItemAcquiredEvent of a referee-controlled companion who took it (issue #802)",
     "TreasureSoldEvent.valuable_authored_ids",
 )
 _allow("the price of each piece sold, by its instance id (issue #802)", "TreasureSoldEvent.valuable_values_gp")

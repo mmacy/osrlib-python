@@ -447,9 +447,17 @@ class TreasureSoldPattern(_Model):
     The session refuses to sell a valuable the adventure still depends on. This pattern lifts that refusal for the
     valuable it names, for as long as something can hear the sale: a trigger that is `repeatable` or hasn't fired, the
     activation of an inactive quest, or, in an active quest, the failure clause, an objective that isn't complete, or
-    the reveal of a hidden one. The session doesn't read the conditions beside the pattern when it decides, so a
-    trigger whose conditions don't hold lets the sale through and doesn't fire. When the sale can go two ways, write a
-    trigger for each.
+    the reveal of a hidden one.
+
+    The conditions beside the pattern also have to hold when the party tries to sell. So a trigger that waits for a flag
+    keeps the piece from being sold until the flag is set, as when a buyer has to ask for it first. A sale changes what
+    the party carries and its coin, so a [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] or a
+    [`PartyCoinCondition`][osrlib.crawl.gates.PartyCoinCondition], negated or not, never keeps a piece from being sold.
+    The trigger still reads it after the sale. A `HasItemCondition` for the piece itself therefore lets the sale
+    through and then doesn't hold, unless it's negated.
+
+    `validate_adventure` reports this pattern in an adventure whose town lists its
+    [`offered_services`][osrlib.crawl.adventure.TownSpec.offered_services] without a `"treasure_buyer"`.
 
     Examples:
         ```python

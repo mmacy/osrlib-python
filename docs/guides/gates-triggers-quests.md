@@ -1361,7 +1361,7 @@ A party that comes home without the idol, because it left the idol in a pile or 
 
 #### Selling a quest object
 
-The party can sell a valuable but can't buy it back, so the session refuses to sell one that the adventure still depends on, with `town.sell.still_needed`. The adventure depends on a valuable that a gate, a price, a trigger that can still fire, or a clause of an unfinished quest other than its `failure` names, whether in a condition, an [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern], or a [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern]. You write nothing to get that protection.
+The party can sell a valuable but can't buy it back, so the session refuses to sell one that the adventure still depends on, with `town.sell.still_needed`. The adventure depends on a valuable that a gate, a price, a trigger that can still fire, or a clause of an unfinished quest names, whether in a condition, an [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern], or a [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern]. A quest's `failure`, its `activation` once the quest is active, and an objective that's complete don't count. You write nothing to get that protection.
 
 To let the party sell the piece, say what the sale does. Write a [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern] with its id in a trigger, a quest's `failure`, or an objective:
 
@@ -1402,7 +1402,11 @@ The pattern lifts the refusal only while it can still match:
 - An inactive quest lifts it only with its `activation`.
 - An active quest lifts it with its `failure`, with an objective that isn't complete, and with the `reveal_when` of a hidden objective.
 
-The session doesn't read the conditions beside the pattern. If a trigger's condition doesn't hold, the sale still goes through and the trigger doesn't fire, so write one trigger for each way the sale can go. The players see which pieces the town won't buy in [`PlayerView.town_sell_rejections`][osrlib.crawl.views.PlayerView.town_sell_rejections].
+The conditions beside the pattern also have to hold when the party tries to sell. To sell the idol only once a buyer has asked for it, put a [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition] beside the pattern, and the session refuses the sale until the flag is set.
+
+The sale itself changes what the party carries and its coin, so a [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] or a [`PartyCoinCondition`][osrlib.crawl.gates.PartyCoinCondition] never stops a sale. The interpreter reads it once the piece is gone and the party has been paid. A `has_item` condition for the piece itself no longer holds then, so negate it or leave it out.
+
+A town that lists its places needs a `"treasure_buyer"` for the pattern to match, and [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports one without it. The players see which pieces the town won't buy in [`PlayerView.town_sell_rejections`][osrlib.crawl.views.PlayerView.town_sell_rejections].
 
 ### Activation and hidden objectives
 

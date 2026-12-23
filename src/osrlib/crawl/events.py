@@ -3421,9 +3421,11 @@ class TreasureSoldEvent(Event):
     valuable_authored_ids: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
     """The authored id of each valuable in `instance_ids` that has one, keyed by the same instance id, such as
     `{"valuable-0007": "jade_idol"}`: the [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] that a
-    [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern] matches. The players' copy keeps it, as it keeps
-    [`ItemAcquiredEvent.valuable_authored_ids`][osrlib.crawl.events.ItemAcquiredEvent.valuable_authored_ids], because
-    the player view's inventory showed the id while a member carried the piece. It's empty on an event that lists no
+    [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern] matches. The players' copy keeps it. They
+    already have the id: the player view's inventory shows it for a piece a member carries, and
+    [`ItemAcquiredEvent.valuable_authored_ids`][osrlib.crawl.events.ItemAcquiredEvent.valuable_authored_ids] has it
+    when any member takes the piece, a companion the referee controls included, whose inventory the view never shows.
+    It's empty on an event that lists no
     such piece, and on one that osrlib 2.36.0 or earlier wrote."""
 
 

@@ -477,7 +477,9 @@ class TownSpec(_Model):
 
     Resting, paying retainers, and leaving for a dungeon need no place, so the party can do them in any town.
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports `healing_prices` in a town that lists its
-    services without a `"temple"`, and `retainers` in one without a `"hiring_hall"`, because nobody could use them."""
+    services without a `"temple"`, `retainers` in one without a `"hiring_hall"`, and a
+    [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern] in the triggers or quests of an adventure whose
+    town has no `"treasure_buyer"`, because nobody could use them."""
     features: tuple[FeatureSpec, ...] = ()
     """The people and places in the town that the players can read about and do something with, such as the patron who
     gives the job, in the order to show them. Each one is a `custom`
@@ -994,8 +996,8 @@ class Adventure(_Model):
     isn't. The players are never shown a bundled template's
     [`intro`][osrlib.core.monsters.MonsterTemplate.intro], which is for the referee. They're shown its
     [`player_intro`][osrlib.core.monsters.MonsterTemplate.player_intro]. The guide
-    [Authoring custom classes, spells, monsters, and
-    items](https://mmacy.github.io/osrlib-python/guides/authoring-custom-content/) covers writing a monster template."""
+    [Authoring custom classes, spells, monsters, and items](https://mmacy.github.io/osrlib-python/guides/authoring-custom-content/)
+    covers writing a monster template."""
     items: tuple[ItemTemplate, ...] = ()
     """[`ItemTemplate`][osrlib.core.items.ItemTemplate]s the adventure adds to the built-in equipment
     catalog: weapons, armour, gear, and ammunition. In the sessions that play this adventure, they
@@ -1025,9 +1027,8 @@ class Adventure(_Model):
     spells to [`create_character`][osrlib.core.character.create_character] as `spell_catalog`. The
     spells on a scroll that treasure rolls, and the spells of an NPC adventurer, come from the
     built-in catalog only. The guide
-    [Authoring custom classes, spells, monsters, and
-    items](https://mmacy.github.io/osrlib-python/guides/authoring-custom-content/) covers writing a spell and bundling
-    it."""
+    [Authoring custom classes, spells, monsters, and items](https://mmacy.github.io/osrlib-python/guides/authoring-custom-content/)
+    covers writing a spell and bundling it."""
     triggers: tuple[TriggerSpec, ...] = ()
     """The adventure's [`TriggerSpec`][osrlib.crawl.triggers.TriggerSpec]s: what happens when
     something happens in play. Triggers that match the same event fire in the order of this tuple.
@@ -1865,6 +1866,11 @@ def _validate_clause(
                 f"{owner}: pattern references {pattern.item_id!r}, which is no placed valuable's id, "
                 "and a town buys only valuables"
             )
+        if TownServiceKind.TREASURE_BUYER not in adventure.town.service_kinds:
+            errors.append(
+                f"{owner}: pattern waits for the sale of {pattern.item_id!r}, "
+                "and the town's offered_services list no treasure_buyer"
+            )
     elif isinstance(pattern, DungeonEnteredPattern):
         try:
             adventure.dungeon(pattern.dungeon_id)
@@ -2439,7 +2445,8 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
       class, the normal human included, a level that class has, and gear whose every id is a mundane item in
       `equipment` or among the bundled items.
     - A town that lists its [`offered_services`][osrlib.crawl.adventure.TownSpec.offered_services] has a `"temple"` when
-      it sets `healing_prices`, and a `"hiring_hall"` when it sets `retainers`.
+      it sets `healing_prices`, a `"hiring_hall"` when it sets `retainers`, and a `"treasure_buyer"` when a trigger or
+      a quest clause has a [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern].
     - What the conditions, gates, and prices of the town's [`features`][osrlib.crawl.adventure.TownSpec.features] name
       resolves, as for a feature in a dungeon.
     - Each dungeon has at least one level whose `entrance` is set.
