@@ -221,11 +221,13 @@ def test_a_new_cache_never_takes_the_place_of_one_a_caller_put_in_the_state():
     assert list(caches) == ["cache-0001", "cache-0002"]
 
 
-def test_a_party_past_a_hundred_members_can_still_stand_abreast():
-    """A session's own save always loads, so the limit on the columns is never below the number of members."""
-    session = _exploring()
-    session.party.columns = 100
-    assert load_game(save_game(session)).party.columns == 100
+def test_a_party_of_100_columns_loads_and_one_of_101_is_refused():
+    saved = _saved("exploring")
+    saved["payload"]["party"]["columns"] = 100
+    assert load_game(saved).party.columns == 100
+    saved["payload"]["party"]["columns"] = 101
+    with pytest.raises(ContentValidationError, match="party columns"):
+        load_game(saved)
 
 
 def test_a_message_about_each_monster_of_a_group_cuts_the_groups_long_id():

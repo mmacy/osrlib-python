@@ -342,7 +342,6 @@ def _instructions(call: Callable[[], object]) -> int:
             count += 1
 
     collecting = gc.isenabled()
-    gc.collect()
     gc.disable()
     monitoring.use_tool_id(tool, "test_validation_cost")
     try:
