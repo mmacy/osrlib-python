@@ -5750,6 +5750,7 @@
     "magic_item_death_save": true,
     "max_hp_at_first_level": false,
     "readying_takes_action": true,
+    "referee": "present",
     "retainer_adventure_checks": true,
     "retainer_peril_checks": true,
     "retainer_xp_pct": 50,

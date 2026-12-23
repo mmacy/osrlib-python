@@ -211,10 +211,12 @@ def _desert(session, record: RetainerRecord, cause: LoyaltyCheckCause) -> list[E
     """Set a retainer deserting, give their orders to the referee, and return the events that tell the players.
 
     The retainer's terms come first, with `deserting` set, and then the change of control with the cause of the
-    check. A retainer the referee already ran has no orders to change hands, so only the terms are reported. Neither
+    check. A retainer the referee already ran has no orders to change hands, so only the terms are reported. The same
+    goes at a table with no referee, where the employer's player keeps the orders until the deserter leaves. Neither
     event contains the roll or the loyalty score.
     """
-    deserter = record.model_copy(update={"deserting": True, "controller_id": None})
+    controller_id = record.controller_id if session.ruleset.referee == "absent" else None
+    deserter = record.model_copy(update={"deserting": True, "controller_id": controller_id})
     _put_retainer(session.party, deserter)
     reported: list[Event] = [
         RetainerSetEvent(
@@ -227,12 +229,12 @@ def _desert(session, record: RetainerRecord, cause: LoyaltyCheckCause) -> list[E
             deserting=True,
         )
     ]
-    if record.controller_id is not None:
+    if record.controller_id != controller_id:
         reported.append(
             ControlChangedEvent(
                 code="session.retainer.deserting",
                 character_id=deserter.member_id,
-                controller_id=None,
+                controller_id=controller_id,
                 previous_controller_id=record.controller_id,
                 cause=cause,
             )

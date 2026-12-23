@@ -62,7 +62,6 @@ from osrlib.crawl.commands import (
     GrantValuable,
     JoinParty,
     LeaveParty,
-    LightSource,
     MakePlayerCharacter,
     MoveParty,
     RemoveMember,
@@ -609,7 +608,6 @@ class TestTakeControl:
         join(session, "guide")
         command = TakeControl(character_id=THIEF, member_id=FIRST_JOINED)
         assert session.ordered_members(command) == (THIEF,)
-        assert _control._ORDERS[TakeControl] is _control._ORDERS[LightSource]
 
     def test_the_new_controller_can_be_dead(self):
         session = people_session(ruleset=PLAYER_RUN)

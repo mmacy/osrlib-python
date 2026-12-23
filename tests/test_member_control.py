@@ -29,6 +29,8 @@ from osrlib.crawl.commands import (
     ALL_COMMAND_CLASSES,
     BattleDeclaration,
     Command,
+    CommandKind,
+    CommandOrder,
     DeclareTacticalRound,
     DismissRetainer,
     DropItems,
@@ -43,6 +45,7 @@ from osrlib.crawl.commands import (
     RemoveMember,
     ResolveBattleRound,
     RevokeControl,
+    SellTreasure,
     SessionMode,
     SetRetainer,
     TacticalAction,
@@ -413,7 +416,6 @@ PARTY_COMMANDS = {
     "EnterDungeon",
     "TravelToTown",
     "Rest",
-    "SellTreasure",
     "PurchaseHealing",
     "EngageBattle",
     "Wait",
@@ -464,8 +466,10 @@ OTHER_COMMANDS = {
     "EndTacticalTurn",
     "DismissRetainer",
     "PromoteRetainer",
+    "SellTreasure",
 }
-"""The play commands that name their members another way. `TestTheOtherCommands` covers each."""
+"""The play commands that name their members another way. `TestTheOtherCommands` covers each, and
+`test_command_permission.py` covers `SellTreasure`."""
 
 REFEREE_CLASSES = {
     command_class.__name__
@@ -498,8 +502,20 @@ class TestTheCommandCensus:
         groups = [PARTY_COMMANDS, MEMBER_COMMANDS, OTHER_COMMANDS, REFEREE_CLASSES]
         assert sorted(name for group in groups for name in group) == sorted(names)
 
-    def test_the_session_s_table_has_an_entry_for_every_command_and_no_other(self):
-        assert set(_control._ORDERS) == set(ALL_COMMAND_CLASSES)
+    def test_each_group_is_the_one_its_class_attributes_state(self):
+        def stated(order: CommandOrder | None) -> set[str]:
+            return {cls.__name__ for cls in ALL_COMMAND_CLASSES if cls.command_order is order}
+
+        assert stated(CommandOrder.PARTY) == PARTY_COMMANDS
+        assert stated(CommandOrder.MEMBER) == MEMBER_COMMANDS
+        assert stated(CommandOrder.VARIES) == OTHER_COMMANDS
+        assert stated(None) == REFEREE_CLASSES
+        assert {cls.__name__ for cls in ALL_COMMAND_CLASSES if cls.command_kind is CommandKind.REFEREE} == (
+            REFEREE_CLASSES
+        )
+
+    def test_the_session_works_out_the_members_of_only_the_commands_whose_fields_can_t_say(self):
+        assert set(_control._ORDERS_FROM_THE_SESSION) == {SellTreasure, EndTacticalTurn}
 
     @pytest.mark.parametrize("command_class", ALL_COMMAND_CLASSES, ids=lambda cls: cls.__name__)
     def test_every_command_answers_in_every_mode_without_changing_the_session(self, command_class):

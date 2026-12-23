@@ -1,0 +1,507 @@
+"""Tests for whether a player may send a command, and for a table with no referee.
+
+The contract these tests state:
+
+- `GameSession.command_permission` answers for every command: the members `ordered_members` returns, who controls each,
+  and a reason code when no player may send it. It draws nothing and changes nothing. It says nothing about the mode
+  or about whether the session would accept the command.
+- `MemberView.ordered_by` gives the same rule for each member the players see.
+- `Ruleset.referee` at `"absent"` gives the players the orders of every member. It's enough alone, it survives a save,
+  and it changes no draw.
+- A companion whose controller stops being a player character in the party passes to the first living player character,
+  or to the referee when the ruleset gives companions to the referee.
+- The party spends no goods of a member the referee controls: a sale orders the members who carry the valuables, and a
+  spike never comes from the referee's member.
+"""
+
+import json
+
+import pytest
+from hypothesis import HealthCheck, given, settings
+from pydantic import ValidationError
+
+from companion_fixtures import CLERIC, FIRST_JOINED, GUIDE, LEAD, MAGE, PLAYER_RUN, THIEF, people_session
+from crawl_fixtures import build_adventure
+from osrlib.core.events import Visibility
+from osrlib.core.items import ValuableInstance
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.commands import (
+    ALL_COMMAND_CLASSES,
+    AddMember,
+    CommandKind,
+    DamageMember,
+    DropItems,
+    EndTacticalTurn,
+    EngageBattle,
+    Evade,
+    GrantControl,
+    GrantItem,
+    JoinParty,
+    MakePlayerCharacter,
+    MoveParty,
+    OrderedMember,
+    PurchaseHealing,
+    RemoveMember,
+    ResolveBattleRound,
+    RevokeControl,
+    Search,
+    SellTreasure,
+    SetRetainer,
+    WedgeDoor,
+)
+from osrlib.crawl.dungeon import Direction
+from osrlib.crawl.events import ControlChangedEvent, MemberAddedEvent, RetainerSetEvent
+from osrlib.crawl.party import CompanionRecord, MemberKind
+from osrlib.crawl.session import GameSession
+from osrlib.crawl.views import CompanionView, MemberView
+from osrlib.persistence import load_game, save_game, session_state
+from test_add_member import SEED, frozen_state, new_session, session_in, stream_states
+from test_battle import battle_session
+from test_crawl_properties import RECRUIT_SHAPES, command_strategy, recruit
+from test_desertion import desert, hire, retreat, round_with
+from test_member_control import ALL_MODES, assert_free, assert_refused, with_member_ids
+from test_party_records import party_with, retainer
+from test_pursuit_doors import at_the_door, meet
+
+NO_REFEREE = Ruleset(referee="absent")
+
+
+def codes(permission) -> list[str]:
+    return [rejection.code for rejection in permission.rejections]
+
+
+def joined(ruleset: Ruleset | None = None, **kwargs) -> GameSession:
+    """A session in town whose stock party the guide has joined."""
+    session = people_session(ruleset=ruleset, **kwargs)
+    assert session.execute(JoinParty(character_ref="guide")).accepted
+    return session
+
+
+def records(retainers=(), companions=(), ruleset: Ruleset | None = None) -> GameSession:
+    """A session in town whose stock party starts with the given records."""
+    return GameSession.new(
+        party_with(retainers, companions), build_adventure(wandering_chance=0), seed=SEED, ruleset=ruleset or Ruleset()
+    )
+
+
+def give_valuable(session: GameSession, member_id: str, instance_id: str) -> str:
+    session.party.member(member_id).inventory.valuables.append(
+        ValuableInstance(instance_id=instance_id, kind="gem", value_gp=50, weight_coins=1)
+    )
+    return instance_id
+
+
+def control_changes(events) -> list[tuple[str, str | None, str | None]]:
+    return [
+        (event.character_id, event.previous_controller_id, event.controller_id)
+        for event in events
+        if isinstance(event, ControlChangedEvent)
+    ]
+
+
+# ---------------------------------------------------------------------- the permission
+
+
+class TestThePermission:
+    def test_a_player_character_s_order_is_allowed_with_their_own_id(self):
+        permission = new_session().command_permission(Search(character_id=THIEF, kind="secret_doors"))
+        assert permission.allowed
+        assert permission.members == (OrderedMember(member_id=THIEF, controller_id=THIEF),)
+        assert permission.rejections == ()
+
+    def test_a_retainer_s_and_a_companion_s_order_names_their_controller(self):
+        session = records([retainer(MAGE, LEAD)], [CompanionRecord(member_id=CLERIC, controller_id=THIEF)])
+        for member_id, controller_id in ((MAGE, LEAD), (CLERIC, THIEF)):
+            permission = session.command_permission(Search(character_id=member_id, kind="secret_doors"))
+            assert permission.allowed
+            assert permission.members == (OrderedMember(member_id=member_id, controller_id=controller_id),)
+
+    def test_a_party_command_is_allowed_and_orders_nobody(self):
+        permission = new_session().command_permission(MoveParty(direction=Direction.EAST))
+        assert (permission.allowed, permission.members) == (True, ())
+
+    def test_a_referee_command_is_refused(self):
+        permission = new_session().command_permission(RemoveMember(character_id=MAGE))
+        assert not permission.allowed
+        assert permission.members == ()
+        assert codes(permission) == ["session.command.referee_only"]
+        assert permission.rejections[0].params == {"command_type": "remove_member"}
+
+    def test_the_referee_s_retainer_and_companion_are_refused(self):
+        session = records([retainer(MAGE, LEAD, controller_id=None)], [CompanionRecord(member_id=CLERIC)])
+        for member_id in (MAGE, CLERIC):
+            permission = session.command_permission(Search(character_id=member_id, kind="secret_doors"))
+            assert not permission.allowed
+            assert permission.members == (OrderedMember(member_id=member_id, controller_id=None),)
+            assert codes(permission) == ["party.control.referee_controls"]
+            assert permission.rejections[0].params == {"character": member_id}
+
+    def test_a_deserter_is_refused_with_a_code_of_their_own(self):
+        session = battle_session(engage=False)
+        hire(session)
+        desert(session)
+        permission = session.command_permission(DropItems(character_id=MAGE, item_ids=("torch",)))
+        assert not permission.allowed
+        assert codes(permission) == ["party.control.deserting"]
+        assert permission.rejections[0].params == {"character": MAGE}
+
+    def test_a_battle_round_with_a_deserter_s_flight_is_allowed_and_resolves(self):
+        session = battle_session(engage=False)
+        hire(session)
+        assert session.execute(EngageBattle()).accepted
+        desert(session)
+        round_ = ResolveBattleRound(declarations=round_with(session, retreat()))
+
+        permission = session.command_permission(round_)
+
+        assert permission.allowed
+        assert OrderedMember(member_id=MAGE, controller_id=None) in permission.members
+        assert session.execute(round_).accepted
+
+    def test_each_refused_member_gets_a_rejection(self):
+        session = records(companions=[CompanionRecord(member_id=MAGE), CompanionRecord(member_id=CLERIC)])
+        items = tuple(
+            give_valuable(session, member_id, f"valuable-90{number}")
+            for number, member_id in enumerate((MAGE, LEAD, CLERIC))
+        )
+        permission = session.command_permission(SellTreasure(item_ids=items))
+        assert [member.member_id for member in permission.members] == [LEAD, CLERIC, MAGE]
+        assert [rejection.params["character"] for rejection in permission.rejections] == [CLERIC, MAGE]
+
+    def test_it_doesn_t_judge_the_mode_or_the_rest_of_the_command(self):
+        session = new_session()
+        search = Search(character_id=THIEF, kind="secret_doors")
+        assert session.command_permission(search).allowed
+        assert not session.execute(search).accepted, "precondition: nobody searches in town"
+
+    def test_something_that_is_no_command_is_refused(self):
+        with pytest.raises(ValueError):
+            new_session().command_permission(retreat())  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize("ruleset", [Ruleset(), NO_REFEREE], ids=["referee", "no_referee"])
+    @pytest.mark.parametrize("command_class", ALL_COMMAND_CLASSES, ids=lambda cls: cls.__name__)
+    def test_only_the_kind_refuses_a_party_of_player_characters(self, command_class, ruleset):
+        permission = records(ruleset=ruleset).command_permission(with_member_ids(command_class))
+        assert permission.allowed == (command_class.command_kind is CommandKind.PLAY)
+
+    @pytest.mark.parametrize("mode", ALL_MODES)
+    def test_it_answers_in_every_mode_without_changing_the_session(self, mode):
+        session = session_in(mode)
+        state, streams = frozen_state(session), stream_states(session)
+        for command_class in ALL_COMMAND_CLASSES:
+            session.command_permission(with_member_ids(command_class))
+        assert frozen_state(session) == state
+        assert stream_states(session) == streams
+
+
+@pytest.mark.parametrize("ruleset", [Ruleset(), NO_REFEREE], ids=["referee", "no_referee"])
+@settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(command=command_strategy(include_pending=True))
+def test_the_permission_agrees_with_ordered_members_and_the_view(ruleset, command):
+    session = records([retainer(MAGE, LEAD, controller_id=None)], [CompanionRecord(member_id=CLERIC)], ruleset)
+    state = frozen_state(session)
+
+    permission = session.command_permission(command)
+
+    assert frozen_state(session) == state
+    assert tuple(member.member_id for member in permission.members) == session.ordered_members(command)
+    for member in permission.members:
+        assert member.controller_id == session.party.controller_of(member.member_id)
+    assert permission.allowed == (not permission.rejections)
+    view = session.view(Visibility.PLAYER)
+    ordered_by = {member.id: member.ordered_by for member in (*view.party, *view.companions)}
+    may_order_all = all(ordered_by[member.member_id] is not None for member in permission.members)
+    assert permission.allowed == (type(command).command_kind is CommandKind.PLAY and may_order_all)
+
+
+# ---------------------------------------------------------------------- the view
+
+
+class TestTheViewSaysWhoMayOrderEachMember:
+    def ordered_by(self, session: GameSession) -> dict[str, str | None]:
+        view = session.view(Visibility.PLAYER)
+        assert {member.id for member in (*view.party, *view.companions)} == set(view.marching_order)
+        return {member.id: member.ordered_by for member in (*view.party, *view.companions)}
+
+    def test_each_kind_of_member(self):
+        session = records([retainer(MAGE, LEAD)], [CompanionRecord(member_id=CLERIC, controller_id=THIEF)])
+        assert self.ordered_by(session) == {LEAD: LEAD, THIEF: THIEF, CLERIC: THIEF, MAGE: LEAD}
+
+    def test_the_referee_s_members_have_nobody(self):
+        session = records([retainer(MAGE, LEAD, controller_id=None)], [CompanionRecord(member_id=CLERIC)])
+        assert self.ordered_by(session) == {LEAD: LEAD, THIEF: THIEF, CLERIC: None, MAGE: None}
+        assert isinstance(session.view(Visibility.PLAYER).companions[0], CompanionView)
+
+    @pytest.mark.parametrize(("ruleset", "expected"), [(Ruleset(), None), (NO_REFEREE, LEAD)])
+    def test_a_deserter(self, ruleset, expected):
+        session = battle_session(engage=False, ruleset=ruleset)
+        hire(session)
+        desert(session)
+        assert self.ordered_by(session)[MAGE] == expected
+
+    def test_a_companion_with_no_referee(self):
+        session = records(companions=[CompanionRecord(member_id=CLERIC)], ruleset=NO_REFEREE)
+        assert self.ordered_by(session) == {LEAD: LEAD, THIEF: THIEF, CLERIC: LEAD, MAGE: MAGE}
+
+    def test_a_view_from_before_the_field_validates_with_none(self):
+        document = new_session().view(Visibility.PLAYER).party[0].model_dump(mode="json")
+        del document["ordered_by"]
+        assert MemberView.model_validate(document).ordered_by is None
+
+
+# ---------------------------------------------------------------------- the ruleset field
+
+
+class TestTheRulesetField:
+    def test_the_default_has_a_referee(self):
+        assert (Ruleset().referee, Ruleset().companion_control) == ("present", "referee")
+
+    def test_absent_alone_gives_the_companions_to_the_players(self):
+        for ruleset in (
+            Ruleset(referee="absent"),
+            Ruleset.model_validate({"referee": "absent"}),
+            Ruleset.model_validate_json('{"referee": "absent"}'),
+        ):
+            assert (ruleset.referee, ruleset.companion_control) == ("absent", "player")
+
+    def test_the_two_that_contradict_each_other_are_refused(self):
+        with pytest.raises(ValidationError, match="needs a referee"):
+            Ruleset(referee="absent", companion_control="referee")
+        with pytest.raises(ValidationError, match="needs a referee"):
+            Ruleset().model_copy(update={"referee": "absent"})
+        assert PLAYER_RUN.model_copy(update={"referee": "absent"}) == NO_REFEREE
+
+    def test_the_dump_loads_as_the_same_ruleset(self):
+        assert Ruleset.model_validate(NO_REFEREE.model_dump()) == NO_REFEREE
+        assert Ruleset.model_validate_json(NO_REFEREE.model_dump_json()) == NO_REFEREE
+        assert Ruleset.model_validate(NO_REFEREE.model_dump(exclude_unset=True)) == NO_REFEREE
+        assert Ruleset.model_validate(NO_REFEREE.model_dump(exclude_defaults=True)) == NO_REFEREE
+
+    def test_a_save_round_trips(self):
+        session = joined(NO_REFEREE)
+        loaded = load_game(json.loads(json.dumps(save_game(session))))
+        assert loaded.ruleset == NO_REFEREE
+        assert session_state(loaded) == session_state(session)
+
+
+# ---------------------------------------------------------------------- a table with no referee
+
+
+class TestNoReferee:
+    def test_a_companion_joins_under_the_first_living_player_character(self):
+        session = people_session(ruleset=NO_REFEREE)
+        assert session.execute(DamageMember(character_id=LEAD, amount=99)).accepted
+        assert session.execute(JoinParty(character_ref="guide")).accepted
+        assert session.party.controller_of(FIRST_JOINED) == THIEF
+
+    def test_appears_as_has_no_effect(self):
+        assert GUIDE.appears_as == "fighter", "precondition: the guide poses as another class"
+        session = people_session(ruleset=NO_REFEREE)
+        result = session.execute(JoinParty(character_ref="guide"))
+        (event,) = [event for event in result.events if isinstance(event, MemberAddedEvent)]
+        assert event.shown_class_id is None
+        view = session.view(Visibility.PLAYER)
+        assert view.companions == ()
+        assert {member.id: member.class_id for member in view.party}[FIRST_JOINED] == "thief"
+
+    def test_starting_records_with_no_controller_get_one(self):
+        session = records(
+            [retainer(MAGE, THIEF, controller_id=None)], [CompanionRecord(member_id=CLERIC)], ruleset=NO_REFEREE
+        )
+        assert session.party.controller_of(MAGE) == THIEF
+        assert session.party.controller_of(CLERIC) == LEAD
+        assert session.event_log == []
+
+    def test_revoking_control_gives_a_companion_back_to_the_first_player_character(self):
+        session = joined(NO_REFEREE)
+        assert session.execute(GrantControl(member_id=FIRST_JOINED, character_id=CLERIC)).accepted
+        revoke = RevokeControl(member_id=FIRST_JOINED)
+        assert control_changes(assert_free(session, revoke)) == [(FIRST_JOINED, CLERIC, LEAD)]
+        assert_refused(session, revoke, "party.control.unchanged", character=FIRST_JOINED)
+
+    def test_revoking_control_leaves_a_retainer_with_their_employer(self):
+        session = records([retainer(MAGE, THIEF)], ruleset=NO_REFEREE)
+        assert_refused(session, RevokeControl(member_id=MAGE), "party.control.unchanged", character=MAGE)
+
+    def test_a_deserter_keeps_their_employer_s_orders_until_they_leave(self):
+        session = battle_session(engage=False, ruleset=NO_REFEREE)
+        hire(session)
+        assert session.execute(EngageBattle()).accepted
+        result = desert(session)
+
+        assert control_changes(result.events) == []
+        (terms,) = [event for event in result.events if isinstance(event, RetainerSetEvent)]
+        assert terms.deserting
+        assert session.party.controller_of(MAGE) == LEAD
+        permission = session.command_permission(ResolveBattleRound(declarations=round_with(session, retreat())))
+        assert permission.allowed
+        assert OrderedMember(member_id=MAGE, controller_id=LEAD) in permission.members
+        assert session.command_permission(DropItems(character_id=MAGE, item_ids=("torch",))).allowed
+
+    def test_the_rules_of_desertion_and_the_draws_are_the_same(self):
+        def played(ruleset: Ruleset) -> GameSession:
+            session = battle_session(engage=False, ruleset=ruleset)
+            hire(session)
+            assert session.execute(EngageBattle()).accepted
+            desert(session)
+            hold = ResolveBattleRound(
+                declarations=round_with(session, retreat().model_copy(update={"action": "hold", "move": None}))
+            )
+            result = session.execute(hold)
+            assert [rejection.code for rejection in result.rejections] == ["battle.declaration.member_deserting"]
+            assert session.execute(ResolveBattleRound(declarations=round_with(session, retreat()))).accepted
+            return session
+
+        assert stream_states(played(NO_REFEREE)) == stream_states(played(Ruleset()))
+
+    def test_a_deserter_leaves_when_no_encounter_is_open(self):
+        session = records([retainer(MAGE, LEAD)], ruleset=NO_REFEREE)
+        desert(session)
+        assert MAGE not in [member.id for member in session.party.members]
+
+    def test_a_companion_with_no_player_character_left_waits_for_the_next_one(self):
+        session = joined(NO_REFEREE)
+        for member_id in (THIEF, CLERIC, MAGE, LEAD):
+            assert session.execute(RemoveMember(character_id=member_id)).accepted
+        assert session.party.controller_of(FIRST_JOINED) is None
+        assert session.view(Visibility.PLAYER).party[0].ordered_by is None
+        order = DropItems(character_id=FIRST_JOINED, item_ids=("rope",))
+        assert session.command_permission(order).allowed, (
+            "a player decides, though the party has no character of theirs"
+        )
+
+        result = session.execute(AddMember(character=recruit(RECRUIT_SHAPES[0])))
+
+        assert result.accepted, result.rejections
+        (newcomer,) = [member.id for member in session.party.members if member.id != FIRST_JOINED]
+        assert control_changes(result.events) == [(FIRST_JOINED, None, newcomer)]
+        assert session.party.controller_of(FIRST_JOINED) == newcomer
+
+    def test_the_session_still_accepts_every_referee_command(self):
+        session = joined(NO_REFEREE)
+        command = GrantItem(character_id=LEAD, item_id="torch")
+        assert not session.command_permission(command).allowed
+        assert session.execute(command).accepted
+
+
+# ---------------------------------------------------------------------- a companion whose controller goes
+
+
+def companion_changes(result) -> list[tuple[str, str | None, str | None]]:
+    """The changes of control the command made to the companion, apart from those of a member it makes a retainer."""
+    assert result.accepted, result.rejections
+    return [change for change in control_changes(result.events) if change[0] == FIRST_JOINED]
+
+
+class TestACompanionPassesOn:
+    """Issue 894: a companion went to the referee when their controller left, whatever the ruleset said."""
+
+    @pytest.mark.parametrize("ruleset", [PLAYER_RUN, NO_REFEREE], ids=["player", "no_referee"])
+    @pytest.mark.parametrize(
+        "command",
+        [RemoveMember(character_id=LEAD), SetRetainer(member_id=LEAD, employer_id=CLERIC)],
+        ids=lambda c: c.command_type,
+    )
+    def test_to_the_first_living_player_character(self, ruleset, command):
+        session = joined(ruleset)
+        assert session.party.controller_of(FIRST_JOINED) == LEAD, "precondition"
+        assert session.execute(DamageMember(character_id=THIEF, amount=99)).accepted
+        assert companion_changes(session.execute(command)) == [(FIRST_JOINED, LEAD, CLERIC)]
+        assert session.party.controller_of(FIRST_JOINED) == CLERIC
+
+    @pytest.mark.parametrize(
+        "command",
+        [RemoveMember(character_id=THIEF), SetRetainer(member_id=THIEF, employer_id=LEAD)],
+        ids=lambda c: c.command_type,
+    )
+    def test_to_the_referee_when_the_ruleset_gives_companions_to_the_referee(self, command):
+        session = joined()
+        assert session.execute(GrantControl(member_id=FIRST_JOINED, character_id=THIEF)).accepted
+        assert companion_changes(session.execute(command)) == [(FIRST_JOINED, THIEF, None)]
+
+    def test_to_the_referee_when_no_player_character_is_left(self):
+        session = joined(PLAYER_RUN)
+        for member_id in (THIEF, CLERIC, MAGE):
+            assert session.execute(RemoveMember(character_id=member_id)).accepted
+        assert companion_changes(session.execute(RemoveMember(character_id=LEAD))) == [(FIRST_JOINED, LEAD, None)]
+
+    def test_never_to_a_retainer_who_leaves_with_their_employer(self):
+        session = joined(PLAYER_RUN)
+        assert session.execute(SetRetainer(member_id=THIEF, employer_id=LEAD)).accepted
+        assert companion_changes(session.execute(RemoveMember(character_id=LEAD))) == [(FIRST_JOINED, LEAD, CLERIC)]
+        assert session.party.kind_of(CLERIC) is MemberKind.PLAYER_CHARACTER
+
+
+# ---------------------------------------------------------------------- goods the party doesn't own
+
+
+class TestASaleOrdersTheCarriers:
+    """Issue 901: a sale ordered nobody, so a player could sell what the referee's companion carries."""
+
+    def test_in_marching_order_each_once(self):
+        session = new_session()
+        items = [
+            give_valuable(session, member_id, f"valuable-90{number}")
+            for number, member_id in enumerate((MAGE, THIEF, MAGE))
+        ]
+        sale = SellTreasure(item_ids=tuple(items))
+        before = {member.id: member.inventory.purse.gp for member in session.party.members}
+
+        ordered = session.ordered_members(sale)
+
+        assert ordered == (THIEF, MAGE)
+        assert session.execute(sale).accepted
+        paid = tuple(member.id for member in session.party.members if member.inventory.purse.gp != before[member.id])
+        assert paid == ordered, "the members ordered are the ones whose goods were sold"
+
+    def test_a_valuable_nobody_carries_orders_nobody(self):
+        assert new_session().ordered_members(SellTreasure(item_ids=("valuable-9999",))) == ()
+
+    def test_the_referee_s_companion_is_refused(self):
+        session = joined()
+        item = give_valuable(session, FIRST_JOINED, "valuable-9001")
+        permission = session.command_permission(SellTreasure(item_ids=(item,)))
+        assert codes(permission) == ["party.control.referee_controls"]
+
+
+class TestASpikeIsNeverTheReferees:
+    """Issue 901: a wedge drew on the first member with spikes, though no player gives that member orders."""
+
+    def with_the_only_spikes(self, ruleset: Ruleset, controller_id: str | None) -> GameSession:
+        session = at_the_door(ruleset=ruleset)  # The thief carries the spikes.
+        session.party.companions = [CompanionRecord(member_id=THIEF, controller_id=controller_id)]
+        return session
+
+    def test_a_wedge_and_a_flight_pass_the_referee_s_member_by(self):
+        session = self.with_the_only_spikes(Ruleset(), None)
+        assert_refused(session, WedgeDoor(direction=Direction.EAST), "exploration.door.no_spike")
+        meet(session)
+        assert_refused(session, Evade(through=Direction.EAST, spike=True), "exploration.door.no_spike")
+
+    def test_the_next_member_s_spike_is_used_instead(self):
+        session = self.with_the_only_spikes(Ruleset(), None)
+        assert session.execute(GrantItem(character_id=MAGE, item_id="iron_spikes")).accepted
+        spikes = session.party.member(THIEF).inventory.carried_item("iron_spikes").quantity
+
+        assert session.execute(WedgeDoor(direction=Direction.EAST)).accepted
+
+        assert session.party.member(THIEF).inventory.carried_item("iron_spikes").quantity == spikes
+
+    @pytest.mark.parametrize(("ruleset", "controller_id"), [(Ruleset(), LEAD), (NO_REFEREE, None)])
+    def test_a_member_a_player_controls_gives_one(self, ruleset, controller_id):
+        session = self.with_the_only_spikes(ruleset, controller_id)
+        assert session.execute(WedgeDoor(direction=Direction.EAST)).accepted
+
+
+class TestTheMembersTheCommandOnlyNames:
+    def test_the_patient_and_every_turn_with_no_battle_order_nobody(self):
+        session = new_session()
+        for command in (PurchaseHealing(character_id=LEAD, service="cure_light_wounds"), EndTacticalTurn()):
+            assert session.command_permission(command).members == ()
+            assert session.command_permission(command).allowed
+
+    def test_a_promotion_is_the_controller_s(self):
+        session = records([retainer(MAGE, LEAD)])
+        assert session.execute(MakePlayerCharacter(member_id=MAGE)).accepted
+        permission = session.command_permission(DropItems(character_id=MAGE, item_ids=("torch",)))
+        assert permission.members == (OrderedMember(member_id=MAGE, controller_id=MAGE),)

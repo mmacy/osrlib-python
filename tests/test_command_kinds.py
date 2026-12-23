@@ -5,12 +5,59 @@ The contract these tests state:
 - Every command class sets `command_kind` and `command_order` itself, and the base class has no default for either, so
   no command can be added without a decision about who sends it and whom it orders.
 - A referee command orders nobody, so its order is `None`. A play command's order is one of three values.
+- `command_order_field` is a path to the field that decides whom a command orders. It resolves on the class, and the
+  members it names are the ones `ordered_members` returns, except where the class says the session has to be read.
 """
 
-import pytest
+import types
+import typing
 
-from osrlib.crawl import _control
-from osrlib.crawl.commands import ALL_COMMAND_CLASSES, Command, CommandKind, CommandOrder
+import pytest
+from hypothesis import HealthCheck, given, settings
+from pydantic import BaseModel
+
+from osrlib.crawl.commands import (
+    ALL_COMMAND_CLASSES,
+    Command,
+    CommandKind,
+    CommandOrder,
+    ResolveBattleRound,
+    Search,
+    SellTreasure,
+    TakeTacticalAction,
+)
+from test_add_member import new_session
+from test_crawl_properties import command_strategy
+from test_member_control import with_member_ids
+
+WITH_A_FIELD = [cls for cls in ALL_COMMAND_CLASSES if cls.command_order_field is not None]
+
+
+def resolves(model: type[BaseModel], path: str) -> bool:
+    """Whether a `command_order_field` path leads to an id, or a list of ids, on the model's own fields."""
+    kind: object = model
+    for step in path.split("."):
+        name = step.removesuffix("[]")
+        if not (isinstance(kind, type) and issubclass(kind, BaseModel) and name in kind.model_fields):
+            return False
+        kind = kind.model_fields[name].annotation
+        if typing.get_origin(kind) in (types.UnionType, typing.Union):
+            (kind,) = [arg for arg in typing.get_args(kind) if arg is not type(None)]
+        if (typing.get_origin(kind) is tuple) != step.endswith("[]"):
+            return False
+        if step.endswith("[]"):
+            kind = typing.get_args(kind)[0]
+    return kind is str
+
+
+def ids_at(document: dict, path: str) -> list[str]:
+    """The ids at a path of a command's JSON, read as a client in another language would read them."""
+    found: list = [document]
+    for step in path.split("."):
+        found = [value[step.removesuffix("[]")] for value in found]
+        if step.endswith("[]"):
+            found = [entry for entries in found for entry in entries]
+    return [value for value in found if value is not None]
 
 
 def named(**attributes) -> set[str]:
@@ -52,16 +99,59 @@ class TestEveryCommandDecides:
         assert command_class.model_fields["character_id"].is_required()
 
 
-class TestTheAttributesMatchTheListsTheyReplace:
-    def test_each_set_is_the_same(self):
-        assert named(command_kind=CommandKind.REFEREE) == set(_control._REFEREE_COMMANDS)
-        assert named(command_order=CommandOrder.PARTY) == set(_control._PARTY_COMMANDS)
-        assert named(command_order=CommandOrder.MEMBER) == set(_control._MEMBER_COMMANDS)
+class TestTheOrderField:
+    """`command_order_field` is a hint for an interface, so it has to resolve and to agree with `ordered_members`."""
 
-    def test_the_counts(self):
-        assert len(ALL_COMMAND_CLASSES) == 102
-        assert len(named(command_kind=CommandKind.PLAY)) == 55
-        assert len(named(command_kind=CommandKind.REFEREE)) == 47
-        assert len(named(command_order=CommandOrder.PARTY)) == 20
-        assert len(named(command_order=CommandOrder.MEMBER)) == 27
-        assert len(named(command_order=CommandOrder.VARIES)) == 8
+    @pytest.mark.parametrize("command_class", ALL_COMMAND_CLASSES, ids=lambda cls: cls.__name__)
+    def test_it_is_set_exactly_where_a_field_decides(self, command_class):
+        has_field = command_class.command_order in (CommandOrder.MEMBER, CommandOrder.VARIES)
+        assert (command_class.command_order_field is not None) == has_field
+        assert ("command_order_field" in vars(command_class)) == has_field
+
+    @pytest.mark.parametrize("command_class", WITH_A_FIELD, ids=lambda cls: cls.__name__)
+    def test_it_resolves_on_the_class(self, command_class):
+        assert resolves(command_class, command_class.command_order_field)
+
+    def test_a_path_that_names_no_field_doesn_t_resolve(self):
+        assert not resolves(Search, "member_id")
+        assert not resolves(ResolveBattleRound, "declarations.character_id")
+        assert not resolves(TakeTacticalAction, "action[].character_id")
+
+    def test_the_paths_that_aren_t_character_id(self):
+        paths = {cls.__name__: cls.command_order_field for cls in WITH_A_FIELD}
+        assert {name: path for name, path in paths.items() if path != "character_id"} == {
+            "DismissRetainer": "member_id",
+            "PromoteRetainer": "member_id",
+            "TakeTreasure": "recipient_id",
+            "Evade": "caster_id",
+            "ResolveBattleRound": "declarations[].character_id",
+            "DeclareTacticalRound": "declarations[].character_id",
+            "TakeTacticalAction": "action.character_id",
+            "SellTreasure": "item_ids[]",
+        }
+        assert paths["EndTacticalTurn"] == "character_id"
+
+    @pytest.mark.parametrize(
+        "command_class", [cls for cls in WITH_A_FIELD if cls is not SellTreasure], ids=lambda cls: cls.__name__
+    )
+    def test_the_members_it_names_are_the_ones_the_session_answers_with(self, command_class):
+        command = with_member_ids(command_class)
+        document = command.model_dump(mode="json")
+        named_ids = ids_at(document, command_class.command_order_field)
+        session = new_session()
+        members = {member.id for member in session.party.members}
+        assert session.ordered_members(command) == tuple(
+            member_id for member_id in dict.fromkeys(named_ids) if member_id in members
+        )
+
+
+@settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(command=command_strategy(include_pending=True))
+def test_fuzzed_commands_order_the_members_at_the_path(command):
+    path = type(command).command_order_field
+    if path is None or isinstance(command, SellTreasure):
+        return
+    session = new_session()
+    members = {member.id for member in session.party.members}
+    named_ids = dict.fromkeys(ids_at(command.model_dump(mode="json"), path))
+    assert session.ordered_members(command) == tuple(member_id for member_id in named_ids if member_id in members)

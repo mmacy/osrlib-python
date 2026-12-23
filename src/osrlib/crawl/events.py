@@ -4112,7 +4112,8 @@ class MemberAddedEvent(Event):
     an event from a log written before either field existed, because every member was a player
     character then. A retainer's or a companion's event with no `controller_id` validates as
     `None`: neither gives their own orders, and the referee has them until a player character is
-    given them."""
+    given them. With [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee] set to `"absent"`, `None` means that
+    the party has no player character to control a companion."""
     shown_class_id: str | None = None
     """The class the players see, set only on the event of a companion who joins under the referee's control: the
     class the adventure's author wrote for the players to see, or the companion's own when the author wrote none.
@@ -4197,8 +4198,11 @@ class ControlChangedEvent(Event):
     after its [`MemberKindChangedEvent`][osrlib.crawl.events.MemberKindChangedEvent], when the change moves the
     member's orders: [`SetRetainer`][osrlib.crawl.commands.SetRetainer] gives a new retainer's orders to the
     employer, and [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter] gives the member their own.
-    A companion returns to the referee, with this event, when the player character who controlled them leaves
-    with [`RemoveMember`][osrlib.crawl.commands.RemoveMember] or becomes a retainer.
+    A companion passes to another player character, or to the referee, with this event, when the player character
+    who controlled them leaves with [`RemoveMember`][osrlib.crawl.commands.RemoveMember] or becomes a retainer.
+    [`Ruleset.companion_control`][osrlib.core.ruleset.Ruleset.companion_control] says which. With
+    [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee] set to `"absent"`, the session also emits it at the end
+    of a command that brings in a player character for a companion who had no controller.
 
     The session emits it with the code `session.retainer.deserting` when a retainer fails a loyalty check and
     deserts: the retainer's orders pass from the employer to the referee, and `cause` says what called for the
@@ -4206,7 +4210,8 @@ class ControlChangedEvent(Event):
     [`LoyaltyCheckedEvent`][osrlib.core.events.LoyaltyCheckedEvent] just before. From then on the session accepts
     only a retreat for the retainer in a battle, and the retainer leaves when the encounter ends, or at once when
     none is open, with a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent]. A retainer the referee
-    already ran when they failed has no orders to change hands, so the players learn of that desertion from the
+    already ran when they failed has no orders to change hands, and neither does any deserter at a table with no
+    referee, whose employer keeps the orders. The players learn of such a desertion from the
     [`RetainerSetEvent`][osrlib.crawl.events.RetainerSetEvent] alone.
 
     osrlib has no model of players, so a controller is a player character, and that character's player gives the

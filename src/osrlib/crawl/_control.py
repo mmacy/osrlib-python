@@ -3,9 +3,9 @@
 A retainer and a companion are ordinary party members with one record each on the
 [`Party`][osrlib.crawl.party.Party], which says who gives their orders and how much of an experience award they
 keep. This module holds the handlers of the four referee commands that write those records, the share of an award
-each member keeps, and the table behind
-[`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members], which names the members a
-command gives orders to.
+each member keeps, who controls a member nobody was given to, and what answers
+[`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members] and
+[`GameSession.command_permission`][osrlib.crawl.session.GameSession.command_permission].
 """
 
 from collections.abc import Callable
@@ -16,21 +16,19 @@ from osrlib.core.classes import apply_xp, level_title
 from osrlib.core.events import Event
 from osrlib.core.retainers import starting_loyalty
 from osrlib.core.validation import Rejection
-from osrlib.crawl import commands as _commands
 from osrlib.crawl.commands import (
+    ALL_COMMAND_CLASSES,
     Command,
-    DeclareTacticalRound,
-    DismissRetainer,
+    CommandKind,
+    CommandPermission,
     EndTacticalTurn,
-    Evade,
     GrantControl,
     MakePlayerCharacter,
-    PromoteRetainer,
+    OrderedMember,
     ResolveBattleRound,
     RevokeControl,
+    SellTreasure,
     SetRetainer,
-    TakeTacticalAction,
-    TakeTreasure,
 )
 from osrlib.crawl.events import (
     CharacterLeveledUpEvent,
@@ -145,17 +143,68 @@ def _set_controller(party: Party, member_id: str, controller_id: str | None) -> 
     return [_control_event(member_id, controller_id, previous)]
 
 
-def _return_companions_to_referee(party: Party, controller_id: str) -> list[Event]:
-    """Give the referee every companion that `controller_id` controls, and return one event for each.
+def _companion_controller(session, *, without: str | None = None) -> str | None:
+    """Who controls a companion nobody was given to, under the ruleset's `companion_control`.
+
+    `referee` gives `None`. `player` gives the first living player character in marching order, then the first
+    player character at all, whose player is still at the table, and `None` when the party has none. `without` is a
+    member to pass by, because they're about to leave the party or to stop being a player character.
+    """
+    if session.ruleset.companion_control != "player":
+        return None
+    party: Party = session.party
+    player_characters = [
+        member_id
+        for member_id in (_member_id(member) for member in party.members)
+        if member_id != without and party.kind_of(member_id) is MemberKind.PLAYER_CHARACTER
+    ]
+    living = {member.id for member in party.living_members()}
+    return next(
+        (member_id for member_id in player_characters if member_id in living), next(iter(player_characters), None)
+    )
+
+
+def _pass_on_companions(session, controller_id: str) -> list[Event]:
+    """Give each companion that `controller_id` controls their next controller, and return one event for each.
 
     A companion's controller is a player character in the party, so the companions of a member who is about to leave
-    the party or to become a retainer go back to the referee first. The events come in the order of the party's
-    companion records.
+    the party or to become a retainer pass on first, to whoever `_companion_controller` chooses among the others.
+    The events come in the order of the party's companion records.
     """
+    party: Party = session.party
     controlled = [record.member_id for record in party.companions if record.controller_id == controller_id]
+    if not controlled:
+        return []
+    next_id = _companion_controller(session, without=controller_id)
     events: list[Event] = []
     for member_id in controlled:
-        events.extend(_set_controller(party, member_id, None))
+        events.extend(_set_controller(party, member_id, next_id))
+    return events
+
+
+def _player_controller(session, member_id: str) -> str | None:
+    """Who gives a retainer's or a companion's orders at a table with no referee, when nobody was given them.
+
+    A retainer's employer, and for a companion whoever `_companion_controller` chooses.
+    """
+    retainer = session.party.retainer_record(member_id)
+    return retainer.employer_id if retainer is not None else _companion_controller(session)
+
+
+def _settle_control(session) -> list[Event]:
+    """At a table with no referee, give each member nobody controls to a player, and return the events.
+
+    `GameSession.new` calls it for the records a party starts with, and `GameSession.execute` at the end of each
+    accepted command, for a companion who had no player character to go to until this command brought one in. The
+    party's kinds and controllers decide it alone, so it takes no draw. With a referee at the table it does nothing.
+    """
+    if not _referee_absent(session):
+        return []
+    party: Party = session.party
+    events: list[Event] = []
+    for member_id in [_member_id(member) for member in party.members]:
+        if party.controller_of(member_id) is None:
+            events.extend(_set_controller(party, member_id, _player_controller(session, member_id)))
     return events
 
 
@@ -193,9 +242,11 @@ def _handle_revoke_control(session, command: RevokeControl) -> tuple[list[Reject
         return _unknown_member(command.member_id), []
     if party.kind_of(command.member_id) is MemberKind.PLAYER_CHARACTER:
         return [Rejection(code="party.control.player_character", params={"character": command.member_id})], []
-    if party.controller_of(command.member_id) is None:
+    # With no referee to take the orders, they go back to the player who has them by default.
+    controller_id = _player_controller(session, command.member_id) if _referee_absent(session) else None
+    if party.controller_of(command.member_id) == controller_id:
         return [Rejection(code="party.control.unchanged", params={"character": command.member_id})], []
-    return [], _set_controller(party, command.member_id, None)
+    return [], _set_controller(party, command.member_id, controller_id)
 
 
 # ---------------------------------------------------------------------------- kind
@@ -298,9 +349,9 @@ def _handle_set_retainer(session, command: SetRetainer) -> tuple[list[Rejection]
     previous_kind = party.kind_of(member_id)
     previous_controller = party.controller_of(member_id)
     record = _new_retainer_record(session, command, employer_id)
-    # A companion's controller is a player character, so the companions this member ran go back to the referee
-    # before the member stops being one.
-    returned = _return_companions_to_referee(party, member_id)
+    # A companion's controller is a player character, so the companions this member ran pass on before the member
+    # stops being one.
+    passed_on = _pass_on_companions(session, member_id)
     _put_retainer(party, record)
     events = [
         MemberKindChangedEvent(
@@ -311,7 +362,7 @@ def _handle_set_retainer(session, command: SetRetainer) -> tuple[list[Rejection]
     if record.controller_id != previous_controller:
         events.append(_control_event(member_id, record.controller_id, previous_controller))
     events.append(LoyaltyChangedEvent(character_id=member_id, loyalty=record.loyalty))
-    events.extend(returned)
+    events.extend(passed_on)
     return [], events
 
 
@@ -355,37 +406,23 @@ _HANDLERS = {
 # ---------------------------------------------------------------------------- the members a command orders
 
 
-def _nobody(session, command: Command) -> tuple[str, ...]:
-    return ()
+def _named_at(command: Command, path: str) -> tuple[str, ...]:
+    """The ids at a `command_order_field` path, in the command's order, without the `None` of an unset field."""
+    found: list = [command]
+    for step in path.split("."):
+        name = step.removesuffix("[]")
+        found = [getattr(value, name) for value in found]
+        if step.endswith("[]"):
+            found = [entry for entries in found for entry in entries]
+    return tuple(value for value in found if value is not None)
 
 
-def _the_character(session, command) -> tuple[str, ...]:
-    return (command.character_id,)
+def _sellers(session, command: SellTreasure) -> tuple[str, ...]:
+    """The members who carry the valuables a sale names, in marching order, found as the handler finds them."""
+    from osrlib.crawl import _town
 
-
-def _the_retainer(session, command: DismissRetainer | PromoteRetainer) -> tuple[str, ...]:
-    """The retainer a dismissal or a promotion names, whose controller's player decides it.
-
-    Neither command has the retainer act, but each is the controller's decision, so a server that refuses a
-    player's order to a member another player or the referee runs refuses these the same way.
-    """
-    return (command.member_id,)
-
-
-def _treasure_taker(session, command: TakeTreasure) -> tuple[str, ...]:
-    return () if command.recipient_id is None else (command.recipient_id,)
-
-
-def _door_caster(session, command: Evade) -> tuple[str, ...]:
-    return () if command.caster_id is None else (command.caster_id,)
-
-
-def _declarers(session, command: ResolveBattleRound | DeclareTacticalRound) -> tuple[str, ...]:
-    return tuple(declaration.character_id for declaration in command.declarations)
-
-
-def _tactical_actor(session, command: TakeTacticalAction) -> tuple[str, ...]:
-    return (command.action.character_id,)
+    carriers = {_town._valuable_carrier(session, item_id)[0] for item_id in command.item_ids}
+    return tuple(member_id for member_id in map(_member_id, session.party.members) if member_id in carriers)
 
 
 def _turn_enders(session, command: EndTacticalTurn) -> tuple[str, ...]:
@@ -399,149 +436,86 @@ def _turn_enders(session, command: EndTacticalTurn) -> tuple[str, ...]:
     return _tactical_turns._turn_enders(session, session.battle.grid, None)
 
 
-_Orders = Callable[..., tuple[str, ...]]
-
-_PARTY_COMMANDS: tuple[str, ...] = (
-    "MoveParty",
-    "TurnParty",
-    "ReorderParty",
-    "SetPartyColumns",
-    "OpenDoor",
-    "CloseDoor",
-    "WedgeDoor",
-    "UseFeature",
-    "UseStairs",
-    "EnterDungeon",
-    "TravelToTown",
-    "Rest",
-    "SellTreasure",
-    "PurchaseHealing",
-    "EngageBattle",
-    "Wait",
-    "PartWays",
-    "Approach",
-    "SeekRetainers",
-    "SettleRetainers",
-)
-"""The play commands the party carries out as a group, which give no one member an order. `ReorderParty` names every
-member and gives none of them an action, and `PurchaseHealing` names the member the temple treats, who does nothing."""
-
-_MEMBER_COMMANDS: tuple[str, ...] = (
-    "ForceDoor",
-    "ListenAtDoor",
-    "PickLock",
-    "Search",
-    "InspectTreasure",
-    "RemoveTreasureTrap",
-    "DropItems",
-    "GiveItems",
-    "TakeItems",
-    "WakeMember",
-    "LightSource",
-    "ExtinguishSource",
-    "EquipItem",
-    "UnequipItem",
-    "PrepareSpells",
-    "LearnSpell",
-    "CastSpell",
-    "UseItem",
-    "ReadyItem",
-    "PurchaseEquipment",
-    "ExchangeCoins",
-    "Parley",
-    "TurnUndead",
-    "MoveCombatant",
-    "OfferRetainer",
-    "TakeControl",
-    "ChooseClass",
-)
-"""The play commands whose `character_id` is the one member who carries the command out. For `TakeControl` that is
-the player character who takes a companion's orders, so a server accepts it only from that character's player."""
-
-_REFEREE_COMMANDS: tuple[str, ...] = (
-    "GrantItem",
-    "GrantCoins",
-    "GrantValuable",
-    "RemoveItem",
-    "RemoveCoins",
-    "SetCarryingTreasure",
-    "DamageMember",
-    "HealMember",
-    "SetMemberCondition",
-    "ClearMemberCondition",
-    "AddMember",
-    "RemoveMember",
-    "AwardXP",
-    "IdentifyItem",
-    "SetFlag",
-    "IncrementFlag",
-    "RollFlag",
-    "SetDoorState",
-    "SetTrapState",
-    "SetHiddenState",
-    "PlaceParty",
-    "AdvanceTime",
-    "RollDice",
-    "SpawnMonsters",
-    "SpawnNpcParty",
-    "EndEncounter",
-    "SetGroupMorale",
-    "SetBattlefield",
-    "ResolveArea",
-    "RecordNote",
-    "AddJournalEntry",
-    "MarkTriggerFired",
-    "ActivateQuest",
-    "RevealObjective",
-    "CompleteObjective",
-    "CompleteQuest",
-    "FailQuest",
-    "GrantControl",
-    "RevokeControl",
-    "SetRetainer",
-    "MakePlayerCharacter",
-    "SetReputation",
-    "SetHiringIllWill",
-    "CheckLoyalty",
-    "JoinParty",
-    "LeaveParty",
-    "HoldUntilEncounterEnds",
-)
-"""The referee commands. Each is a ruling about a member or the game, not an order to a member."""
-
-# tests/test_member_control.py::TestTheCommandCensus fails until every command class has an entry, and
-# TestEndingEveryTurnOrdersTheMembersWhoseTurnsEnd in the same file compares the one entry that reads the session
-# with the turns its handler ends. An entry that comes to read the session needs a test like the second.
-_ORDERS: dict[type[Command], _Orders] = {
-    **{getattr(_commands, name): _nobody for name in (*_PARTY_COMMANDS, *_REFEREE_COMMANDS)},
-    **{getattr(_commands, name): _the_character for name in _MEMBER_COMMANDS},
-    TakeTreasure: _treasure_taker,
-    DismissRetainer: _the_retainer,
-    PromoteRetainer: _the_retainer,
-    Evade: _door_caster,
-    ResolveBattleRound: _declarers,
-    DeclareTacticalRound: _declarers,
-    TakeTacticalAction: _tactical_actor,
+# tests/test_member_control.py::TestEndingEveryTurnOrdersTheMembersWhoseTurnsEnd and
+# tests/test_command_permission.py::TestASaleOrdersTheCarriers compare these two with what their handlers do. An entry
+# added here needs a test like them, and has to read what the handler reads, not what a view lists.
+_ORDERS_FROM_THE_SESSION: dict[type[Command], Callable[..., tuple[str, ...]]] = {
+    SellTreasure: _sellers,
     EndTacticalTurn: _turn_enders,
 }
-"""How to read the members each command gives orders to, for every class in `ALL_COMMAND_CLASSES`.
-
-A new command needs an entry here, in one of the three lists above or by name, so no command can be left out without
-a decision about whom it orders.
-
-Every entry but one reads the command alone. `EndTacticalTurn` with no `character_id` reads the session, and it calls
-the function its handler ends the turns with. An entry that comes to depend on the session's state has to read what
-the handler reads, not what a view lists."""
+"""The commands whose members the session has to work out. Every other command orders the members its
+`command_order_field` identifies, so the published path and the answer come from one place."""
 
 
 def _ordered_members(session, command: Command) -> tuple[str, ...]:
-    """The ids of the party members `command` gives orders to, in the order it names them, each once.
+    """The ids of the party members `command` gives orders to, each once.
 
     `GameSession.ordered_members` documents the contract. An id the command names that is no party member is left
-    out, because the session refuses the command for it.
+    out, because the session refuses the command for it. For `DismissRetainer` and `PromoteRetainer` the member is
+    the retainer, who does nothing: the command is their controller's decision, so it's authorized as an order to them.
     """
-    orders = _ORDERS.get(type(command))
-    if orders is None:
+    if type(command) not in ALL_COMMAND_CLASSES:
         raise ValueError(f"no handler for command type {getattr(command, 'command_type', type(command).__name__)!r}")
+    read = _ORDERS_FROM_THE_SESSION.get(type(command))
+    if read is not None:
+        named = read(session, command)
+    elif command.command_order_field is not None:
+        named = _named_at(command, command.command_order_field)
+    else:
+        named = ()
     member_ids = {member.id for member in session.party.members}
-    return tuple(member_id for member_id in dict.fromkeys(orders(session, command)) if member_id in member_ids)
+    return tuple(member_id for member_id in dict.fromkeys(named) if member_id in member_ids)
+
+
+# ---------------------------------------------------------------------------- whether a player may give an order
+
+
+def _referee_absent(session) -> bool:
+    """Whether the ruleset says that no referee runs this table."""
+    return session.ruleset.referee == "absent"
+
+
+def _referee_controls(session, member_id: str) -> bool:
+    """Whether the referee gives a member's orders: nobody controls the member, at a table that has a referee."""
+    return session.party.controller_of(member_id) is None and not _referee_absent(session)
+
+
+def _order_refusal(session, member_id: str) -> Rejection | None:
+    """Why no player may give a member orders, or `None` when a player may.
+
+    This is the one rule behind `GameSession.command_permission` and the `ordered_by` of the player view.
+    """
+    if not _referee_controls(session, member_id):
+        return None
+    record = session.party.retainer_record(member_id)
+    if record is not None and record.deserting:
+        return Rejection(code="party.control.deserting", params={"character": member_id})
+    return Rejection(code="party.control.referee_controls", params={"character": member_id})
+
+
+def _ordered_by(session, member_id: str) -> str | None:
+    """The player character whose player may give a member's orders, or `None` when there is none."""
+    return None if _order_refusal(session, member_id) is not None else session.party.controller_of(member_id)
+
+
+def _command_permission(session, command: Command) -> CommandPermission:
+    """Whether a player may send `command` now. `GameSession.command_permission` documents the contract."""
+    ordered = session.ordered_members(command)
+    rejections: list[Rejection] = []
+    if command.command_kind is CommandKind.REFEREE:
+        rejections.append(Rejection(code="session.command.referee_only", params={"command_type": command.command_type}))
+    for member_id in ordered:
+        refusal = _order_refusal(session, member_id)
+        # An abstract battle's round needs a declaration for a deserter, and the session accepts only their flight,
+        # so any player may send it.
+        if refusal is None or (refusal.code == "party.control.deserting" and isinstance(command, ResolveBattleRound)):
+            continue
+        rejections.append(refusal)
+    return CommandPermission(
+        allowed=not rejections,
+        members=tuple(
+            OrderedMember(member_id=member_id, controller_id=session.party.controller_of(member_id))
+            for member_id in ordered
+        ),
+        rejections=tuple(rejections),
+    )

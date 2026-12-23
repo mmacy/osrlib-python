@@ -147,27 +147,6 @@ def _hands_for(template: WeaponTemplate) -> int:
     return 2 if WeaponQuality.TWO_HANDED in template.qualities else 1
 
 
-def _companion_controller(session) -> str | None:
-    """Who controls a companion who joins now, under the ruleset's `companion_control`.
-
-    `referee` gives `None`. `player` gives the first living player character in marching order, then the first
-    player character at all, whose player is still at the table, and `None` when the party has none.
-    """
-    if session.ruleset.companion_control != "player":
-        return None
-    party: Party = session.party
-    player_characters = [
-        member_id
-        for member_id in (_control._member_id(member) for member in party.members)
-        if party.kind_of(member_id) is MemberKind.PLAYER_CHARACTER
-    ]
-    living = {member.id for member in party.living_members()}
-    for member_id in player_characters:
-        if member_id in living:
-            return member_id
-    return player_characters[0] if player_characters else None
-
-
 def _handle_join_party(session, command: JoinParty) -> tuple[list[Rejection], list[Event]]:
     from osrlib.crawl import session as session_module
 
@@ -199,7 +178,7 @@ def _handle_join_party(session, command: JoinParty) -> tuple[list[Rejection], li
         member.max_hp = spec.hit_points
         member.current_hp = spec.hit_points
     # The controller is chosen from the party as it was before the companion joined.
-    controller_id = _companion_controller(session)
+    controller_id = _control._companion_controller(session)
     member_id = _control._member_id(session_module._join_party(session, member))
     _control._join_as_companion(session.party, member_id, controller_id=controller_id, xp_share_pct=spec.xp_share_pct)
     session.joined_characters[character_ref] = member_id
@@ -210,7 +189,9 @@ def _handle_join_party(session, command: JoinParty) -> tuple[list[Rejection], li
         level=member.level,
         kind=MemberKind.COMPANION,
         controller_id=controller_id,
-        shown_class_id=None if controller_id is not None else (spec.appears_as or member.class_id),
+        shown_class_id=(
+            (spec.appears_as or member.class_id) if _control._referee_controls(session, member_id) else None
+        ),
     )
     return [], [joined_event]
 

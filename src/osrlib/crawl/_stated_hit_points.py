@@ -25,8 +25,11 @@ def _referee_companion_ids(session) -> frozenset[str]:
 
     A companion's record has no controller while the referee gives their orders. A retainer the referee runs for a
     while is still the employer's retainer, whose sheet the players have seen all along, so only a companion counts.
-    The answer is the party's as it is now, so a change of control moves a companion in or out at once.
+    The answer is the party's as it is now, so a change of control moves a companion in or out at once. At a table
+    with no referee, nobody's sheet is kept from the players, so there are none.
     """
+    if session.ruleset.referee == "absent":
+        return frozenset()
     return frozenset(record.member_id for record in session.party.companions if record.controller_id is None)
 
 

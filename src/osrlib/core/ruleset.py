@@ -46,9 +46,10 @@ assert house_rules.variable_weapon_damage is True
 # Code reads every flag here. Don't add a flag before the code that reads it exists.
 # Adding a flag with a default doesn't require a schema_version bump.
 
-from typing import Literal
+from collections.abc import Mapping
+from typing import Any, Literal, Self
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, model_validator
 
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core.frozen import _Model
@@ -151,6 +152,20 @@ class Ruleset(_Model):
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _players_run_companions_without_a_referee(cls, data: Any) -> Any:
+        # The decision reads the input and stores the resolved value, so a dumped ruleset loads as the same ruleset.
+        if isinstance(data, Mapping) and data.get("referee") == "absent" and "companion_control" not in data:
+            return {**data, "companion_control": "player"}
+        return data
+
+    @model_validator(mode="after")
+    def _an_absent_referee_controls_nobody(self) -> Self:
+        if self.referee == "absent" and self.companion_control == "referee":
+            raise ValueError('companion_control "referee" needs a referee, and referee is "absent"')
+        return self
 
     hp_reroll_at_first_level: bool = False
     """Reroll a first-level hit die that comes up 1 or 2. An optional rule, off by default.
@@ -460,12 +475,39 @@ class Ruleset(_Model):
       companion joins under the first player character in marching order, because the player of a dead character
       is still at the table. When the party has no player character at all, the companion joins under the referee.
 
-    The session doesn't play a companion itself, so a game with no referee sets `"player"`. With the default, such
-    a game has nobody to give a companion's orders in a battle. The flag is read only when a companion joins, so it
-    doesn't change a companion already in the party, and it changes no draw. Afterwards a player's
+    The session doesn't play a companion itself, so a game with no referee sets
+    [`referee`][osrlib.core.ruleset.Ruleset.referee] to `"absent"`, which sets this field to `"player"`. The flag is
+    read when a companion joins, and when the player character who controls one leaves the party or becomes a
+    retainer: with `"player"` the companion then passes to another player character by the same rule, and with
+    `"referee"` they go to the referee. It changes no draw. At other times a player's
     [`TakeControl`][osrlib.crawl.commands.TakeControl] moves a companion the players control to another player
     character, and a referee's [`GrantControl`][osrlib.crawl.commands.GrantControl] and
     [`RevokeControl`][osrlib.crawl.commands.RevokeControl] move any companion. See
+    [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/).
+    """
+
+    referee: Literal["present", "absent"] = "present"
+    """State whether a referee runs this table: `"present"`, the default, or `"absent"`. An adaptation.
+
+    The SRD's game has a referee, who plays everyone the players don't. Set `"absent"` for one person playing alone,
+    or for friends who each run some of the party. The players then give the orders of every member:
+
+    - A companion joins under the first living player character in marching order, as with `companion_control` set to
+      `"player"`. A companion or a retainer never goes to a referee, whatever command moves them. When the party has no
+      player character left, a companion waits with no controller, and goes to the next player character the party gets.
+    - A deserting retainer keeps taking orders from their employer's player until they leave. The session still
+      accepts only a retreat for them in a battle.
+    - The players see every member's whole sheet, so
+      [`CharacterSpec.appears_as`][osrlib.crawl.adventure.CharacterSpec.appears_as] has no effect.
+
+    It changes no draw and no rule of play. It doesn't change what a command does either: the session refuses no
+    referee command for it, because the interpreter that runs an adventure's triggers sends those, and the session
+    can't tell who sent a command.
+
+    `Ruleset(referee="absent")` is enough: when you leave `companion_control` out, it becomes `"player"`. The ruleset
+    stores that value, so its `model_dump` has both and loads as the same ruleset. Building a ruleset with `"absent"`
+    and `companion_control="referee"` raises a pydantic `ValidationError`, because the two contradict each other. So
+    does a `model_copy` that sets only `referee`, because the copy already has a `companion_control`: update both. See
     [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/).
     """
 
