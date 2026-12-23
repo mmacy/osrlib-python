@@ -2619,6 +2619,12 @@ A session command still refuses a magic item's catalog id, because two copies ca
 
 Locked by `test_authored_magic_removal.py`.
 
+### The `npc:` prefix is reserved for NPC adventurers
+
+The session records a defeated NPC adventurer under `npc:<class_id>`, and a pattern names one the same way. So [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] refuses a bundled monster whose id starts with `npc:`, which would otherwise record as an NPC adventurer.
+
+Locked by `test_bundled_npc_prefix.py`.
+
 ### Treasure weight covers coins, valuables, and the five priced magic categories
 
 `treasure_weight_coins` counts the weight of a character's treasure, in coins: the purse, valuables, and the magic items that the heading calls priced, which are the kinds the SRD's encumbrance table gives a weight.

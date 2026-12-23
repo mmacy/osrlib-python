@@ -38,6 +38,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A [`RemoveItem`][osrlib.crawl.commands.RemoveItem] in a trigger or a quest that names a magic item by its catalog id with [`"@carrier"`][osrlib.crawl.triggers.CARRIER_SELECTOR] now takes one from whoever carries it, where it was always dropped ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
 - A [`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern] can name an NPC adventurer as `npc:<class_id>`, so an adventure can react to the party defeating one, where validation refused it ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
 
+### Changed
+
+- [`validate_adventure`][osrlib.crawl.adventure.validate_adventure], and so [`GameSession.new`][osrlib.crawl.session.GameSession.new], refuses a bundled monster whose id starts with `npc:`, which would be recorded as an NPC adventurer when the party defeats it ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
+
 ## [2.36.0] - 2026-12-21
 
 ### Added

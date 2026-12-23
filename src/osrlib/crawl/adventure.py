@@ -1940,6 +1940,13 @@ def _validate_bundled_treasure(adventure: Adventure, errors: list[str]) -> None:
             errors.append(f"bundled monster {template.id!r} has unknown treasure type {letter!r}")
 
 
+def _validate_bundled_ids(adventure: Adventure, errors: list[str]) -> None:
+    """Refuse a bundled monster whose id starts with `npc:`, the prefix the session records an NPC adventurer under."""
+    for template in adventure.monsters:
+        if template.id.startswith("npc:"):
+            errors.append(f"bundled monster {template.id!r}: an id that starts with 'npc:' names an NPC adventurer")
+
+
 def _validate_disguises(monsters: MonsterCatalog, errors: list[str]) -> None:
     """Check that each template's `appears_as` names another template of the catalog that isn't disguised itself.
 
@@ -2225,6 +2232,7 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     - Bundled spell ids are unique and aren't in the built-in spell catalog.
       For a bundled monster, item, or spell, the message says whether its id repeats within the
       bundle or is already a built-in id.
+    - No bundled monster's id starts with `npc:`, which is how patterns and defeat records name an NPC adventurer.
     - Each treasure type letter in a bundled monster's `treasure` is the letter of a treasure type
       in [`load_treasure_tables`][osrlib.data.load_treasure_tables]`()`.
     - Each dungeon id in the town's `travel_turns` is a dungeon of the adventure.
@@ -2407,6 +2415,7 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     errors.extend(spell_conflicts.lines("spell"))
     _validate_canonical_references(adventure, errors)
     _validate_bundled_treasure(adventure, errors)
+    _validate_bundled_ids(adventure, errors)
     _validate_disguises(effective, errors)
     _validate_valuable_ids(adventure, effective_items, magic, errors)
     seen_characters: set[str] = set()

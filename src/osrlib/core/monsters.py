@@ -1352,7 +1352,9 @@ class MonsterTemplate(_Model):
     id: str
     """The monster id, like `"troll"`.
 
-    Pass it to [`MonsterCatalog.get`][osrlib.core.monsters.MonsterCatalog.get] to look the template up.
+    Pass it to [`MonsterCatalog.get`][osrlib.core.monsters.MonsterCatalog.get] to look the template up. A monster you
+    bundle in an adventure can't have an id that starts with `npc:`, which names an NPC adventurer in a session
+    (see [`validate_adventure`][osrlib.crawl.adventure.validate_adventure]).
     """
 
     name: str
