@@ -143,6 +143,26 @@ def test_what_else_creates_monsters_and_items_counts():
     assert creates(session, JoinParty(character_ref="c")) == ("items", 11)
 
 
+def test_a_refused_command_does_not_use_the_budget_up():
+    # The spawn of an NPC party is refused while an encounter is open.
+    party = SpawnNpcParty(party_kind="basic", count_fixed=100, distance_feet=10)
+    session = _session(_adventure(_on_enter(SPAWN, *(party,) * 20, *(SPAWN,) * 9)))
+    session.execute(ENTER)
+    assert not session.npcs
+    assert len(session.monsters) == MONSTERS
+
+
+def test_a_character_who_joins_during_a_fight_counts_for_their_items():
+    """The session holds the `JoinParty` until the encounter closes, when no interpreter counts it."""
+    spec = CharacterSpec(id="c", name="C", class_id="fighter", item_ids=("torch",))
+    torches = GrantItem(character_id="@first", item_id="torch", quantity=1_000)
+    consequences = (SPAWN, *(torches,) * 10, JoinParty(character_ref="c"))
+    session = _session(_adventure(_on_enter(*consequences), characters=(spec,)))
+    session.execute(ENTER)
+    assert not session.held_commands
+    assert _notes(session) == [_limit_note("trigger t", "hold_until_encounter_ends", "items", ITEMS)]
+
+
 def test_the_rewards_that_a_completion_pays_itself_have_the_same_limit_and_replay():
     torches = GrantItem(character_id="@first", item_id="torch", quantity=1_000)
     objective = ObjectiveSpec(id="o", when=TriggerClause(pattern=TownEnteredPattern()))
