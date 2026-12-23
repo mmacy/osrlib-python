@@ -305,7 +305,7 @@ def _prepare_new_caster(character: Character, stream: RngStream) -> None:
     """Fill a new caster's slots with spells drawn from their class's list, and memorize them.
 
     At each spell level the draw is among the spells the engine applies, or among all of them when it applies none.
-    No spell is drawn again until every one has been, so a caster has a spell twice only when they have more slots
+    No spell is drawn again until every one has been, so a caster has a spell again only when they have more slots
     than there are spells to draw from. An arcane caster's spell book has each spell they memorize, once. A
     character with no slots, such as a fighter or a first-level cleric, draws nothing.
     """
@@ -420,10 +420,10 @@ def generate_party(
 
     **Spells.** A character arrives with their spells memorized, so they can cast on the first day without a night's
     rest. Every slot has a spell drawn from the class's list. At each spell level the draw is among the spells osrlib
-    applies: those with a [`SpellMode`][osrlib.core.spells.SpellMode] that isn't `manual`. A caster gets a spell
-    twice only when they have more slots of a level than it has such spells, as a high-level cleric does. A
-    magic-user's or an elf's spell book has each spell they memorized. A first-level cleric has no slots and no
-    spells.
+    applies: those with a [`SpellMode`][osrlib.core.spells.SpellMode] that isn't `manual`, or all of them when the
+    level has none. A caster gets a spell more than once only when they have more slots of a level than it has such
+    spells, as a high-level caster can. A magic-user's or an elf's spell book has each spell they memorized, once. A
+    first-level cleric has no slots and no spells.
 
     **Above first level.** A character has the experience their level starts at, a hit die for each level that adds
     one, the spells of their level, and the same kit from the same 3d6 × 10 gold pieces, with no magic items.
