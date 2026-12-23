@@ -171,6 +171,7 @@ from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.adventure import (
     _INSTANCE_ID_SHAPE,
     Adventure,
+    _character_defined,
     _dangling_condition_item,
     _effective_equipment,
     _effective_monsters,
@@ -4453,6 +4454,9 @@ def _expand_selectors(
 ) -> list[Command]:
     """Resolve an authored command's party selector into the commands it stands for.
 
+    The id of one of the adventure's characters stands for that companion, whether the players or the referee
+    control them, and the command is dropped with a note when they aren't in the party.
+
     A literal character id isn't a selector, so it passes through unchanged. The session rejects it like any other
     bad id, and the caller drops the command with a note. The carrier selector on any command but a `RemoveItem` goes
     the same way. A `CheckLoyalty` takes the retainers selector, which stands for the retainers who can check, so a
@@ -4472,6 +4476,14 @@ def _expand_selectors(
         command, GrantItem | GrantCoins | AwardXP | RemoveItem | RemoveCoins | DamageMember | HealMember | GrantValuable
     ):
         return [command]
+    selectors = (PARTY_SELECTOR, FIRST_LIVING_SELECTOR, CARRIER_SELECTOR)
+    if command.character_id not in selectors and _character_defined(session.adventure, command.character_id):
+        # One of the adventure's characters, named by the id the document knows them by.
+        member_id = session.joined_characters.get(command.character_id)
+        if member_id is None or all(member.id != member_id for member in session.party.members):
+            _note_drop(label, site, command, f"{command.character_id} is not in the party", issue)
+            return []
+        return [command.model_copy(update={"character_id": member_id})]
     living = session.party.living_members()
     if isinstance(command, _PACK_COMMANDS) and command.character_id in (PARTY_SELECTOR, FIRST_LIVING_SELECTOR):
         hidden = _referee_companion_ids(session)

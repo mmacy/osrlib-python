@@ -6506,7 +6506,11 @@ class GrantItem(Command):
     A consequence or a reward in an adventure document has a party selector instead,
     `"@party"` for every living member or `"@first"` for the first living member, because the
     session assigns member ids when it starts. The trigger and quest interpreter replaces the selector
-    with member ids before it issues the command."""
+    with member ids before it issues the command.
+
+    A consequence or a reward can also name one of the adventure's characters by
+    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], for a companion, as
+    [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] describes."""
     item_id: str
     """Which item to create, by id. The session looks first in its
     [`effective_equipment`][osrlib.crawl.session.GameSession.effective_equipment] catalog. That
@@ -6582,7 +6586,11 @@ class GrantCoins(Command):
     A consequence or a reward in an adventure document has a party selector instead,
     `"@party"` for every living member or `"@first"` for the first living member, because the
     session assigns member ids when it starts. The trigger and quest interpreter replaces the selector
-    with member ids before it issues the command."""
+    with member ids before it issues the command.
+
+    A consequence or a reward can also name one of the adventure's characters by
+    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], for a companion, as
+    [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] describes."""
     coins: Coins | None = None
     """The coins to add to the member's purse, by denomination, or `None` when `coins_dice` rolls them. The session
     doesn't check weight, so a large grant can overload the member. An overloaded member slows the whole
@@ -6657,7 +6665,11 @@ class GrantValuable(Command):
     character_id: str
     """The member who receives the piece, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. A consequence or a
     reward in an adventure document has a party selector instead, `"@party"` for every living member, each of whom
-    gets a piece of their own, or `"@first"` for the first living member."""
+    gets a piece of their own, or `"@first"` for the first living member.
+
+    A consequence or a reward can also name one of the adventure's characters by
+    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], for a companion, as
+    [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] describes."""
     kind: Literal["gem", "jewellery"]
     """Whether the piece is a gem or jewellery. It picks the table a rolled value comes from and the weight a piece
     with no `weight_coins` has, and the players see it as the piece's name in `item_names`."""
@@ -6750,7 +6762,11 @@ class RemoveItem(Command):
 
     With `"@carrier"`, `item_id` can also be a magic item's catalog id. The interpreter then replaces
     it, too, with the instance id of the item it takes, as
-    [`CARRIER_SELECTOR`][osrlib.crawl.triggers.CARRIER_SELECTOR] describes."""
+    [`CARRIER_SELECTOR`][osrlib.crawl.triggers.CARRIER_SELECTOR] describes.
+
+    A consequence or a reward can also name one of the adventure's characters by
+    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], for a companion, as
+    [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] describes."""
     item_id: str
     """Which item to take. A mundane item's catalog id, like `"torch"`, takes units from the
     member's pack first and then from what the member has equipped. A magic item's or a
@@ -6823,7 +6839,11 @@ class RemoveCoins(Command):
     A consequence or a reward in an adventure document has a party selector instead,
     `"@party"` for every living member or `"@first"` for the first living member, because the
     session assigns member ids when it starts. The trigger and quest interpreter replaces the selector
-    with member ids before it issues the command."""
+    with member ids before it issues the command.
+
+    A consequence or a reward can also name one of the adventure's characters by
+    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], for a companion, as
+    [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] describes."""
     coins: Coins | None = None
     """The coins to take, by denomination, or `None` when `value_cp` sets the price. The purse must have at least
     this many coins of each denomination."""
@@ -6946,7 +6966,11 @@ class DamageMember(Command):
     """The member who takes the damage, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. A consequence or a
     reward in an adventure document has a party selector instead, `"@party"` for every living member or `"@first"`
     for the first living member, as a grant has. With `"@party"`, the interpreter issues one command for each living
-    member, in marching order, and each rolls its own `amount_dice`."""
+    member, in marching order, and each rolls its own `amount_dice`.
+
+    A consequence or a reward can also name one of the adventure's characters by
+    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], for a companion, as
+    [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] describes."""
     amount: int | None = Field(default=None, ge=1, le=1_000)
     """The damage, from 1 to 1,000 hit points, or `None` when `amount_dice` rolls it. A member whose hit points it
     takes to 0 dies. Set exactly one of `amount` and `amount_dice`."""
@@ -7017,7 +7041,11 @@ class HealMember(Command):
     """The member who heals, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. A consequence or a reward in an
     adventure document has a party selector instead, `"@party"` for every living member or `"@first"` for the first
     living member. With `"@party"`, the interpreter issues one command for each living member, in marching order, and
-    each rolls its own `amount_dice`."""
+    each rolls its own `amount_dice`.
+
+    A consequence or a reward can also name one of the adventure's characters by
+    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], for a companion, as
+    [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] describes."""
     amount: int | None = Field(default=None, ge=1, le=1_000)
     """The hit points to restore, from 1 to 1,000, or `None` when `amount_dice` rolls them. Healing past the member's
     maximum stops at the maximum. Set exactly one of `amount` and `amount_dice`."""
@@ -8385,7 +8413,11 @@ class AwardXP(Command):
     A consequence or a reward in an adventure document has a party selector instead,
     `"@party"` for every living member or `"@first"` for the first living member, because the
     session assigns member ids when it starts. The trigger and quest interpreter replaces the selector
-    with member ids before it issues the command."""
+    with member ids before it issues the command.
+
+    A consequence or a reward can also name one of the adventure's characters by
+    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], for a companion, as
+    [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] describes."""
     amount: int = Field(ge=0)
     """The award before the member's share and the class's prime-requisite adjustment. B/X grants at most one level
     per award. XP that would raise the character two levels stops one point short of the

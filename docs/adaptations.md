@@ -2519,6 +2519,16 @@ The SRD has rules for a retainer the party hires and none for anyone else who tr
 
 Locked by `test_companions.py::TestTheCharacterSpec`, `test_companions.py::TestValidateAdventure`, `test_companions.py::TestJoinParty`, `test_companions.py::TestTheAuthorsScenario`, and `test_companions.py::test_a_refusal_never_creates_the_stream_a_join_would_use`.
 
+### Companions: magic items and authored consequences
+
+An author can give a companion a magic item in [`CharacterSpec.item_ids`][osrlib.crawl.adventure.CharacterSpec.item_ids], and can name the companion by their `CharacterSpec.id` in a consequence or a reward.
+
+- A magic item is made when the companion joins, as a grant makes one, with its rolls on the `"treasure"` stream. It arrives identified, so a cursed item's curse is revealed, as it is whenever an item is identified.
+- The companion wears or holds magic armour, shields, weapons, and staves by the rules for mundane gear. Rings, wands, rods, and other items stay in the pack.
+- A consequence that names a companion reaches them whoever controls them, so an author can put goods in a pack the players don't see. When the companion isn't in the party, the consequence is dropped with a note.
+
+Locked by `test_companion_magic_items.py`.
+
 ### Companions: leaving
 
 [`LeaveParty`][osrlib.crawl.commands.LeaveParty] takes a companion out of the party the way [`RemoveMember`][osrlib.crawl.commands.RemoveMember] takes any member out, and its [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] has the reason `left`. The SRD has no rule for what a person who walks away takes with them. Every departure goes through one removal path, and the reason decides what stays with the party:

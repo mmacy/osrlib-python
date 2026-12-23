@@ -649,7 +649,7 @@ class CharacterSpec(_Model):
         scores: The six ability scores, or `None` to roll them.
         hit_points: The hit points, or `None` for the ones the hit dice roll.
         alignment: The alignment, or `None` to roll it.
-        item_ids: The gear, or `None` for the class's standard kit.
+        item_ids: The gear, mundane and magic, or `None` for the class's standard kit.
         xp_share_pct: The percentage of each experience award the companion keeps.
         appears_as: The class the players see while the referee controls the companion, or `None` for the true one.
 
@@ -711,18 +711,23 @@ class CharacterSpec(_Model):
     """The character's alignment, or `None`, the default, to roll it on the SRD's NPC Adventurer Alignment table
     when the character joins."""
     item_ids: tuple[str, ...] | None = None
-    """The gear the character joins with, as ids of mundane equipment: the built-in equipment and the items the
-    adventure bundles. `None`, the default, gives them their class's standard kit, which is the weapons, armour,
-    rations, waterskin, and torches that `generate_npc_adventurer` gives an NPC adventurer. An empty tuple gives
-    them nothing.
+    """The gear the character joins with, as ids of mundane equipment (the built-in equipment and the items the
+    adventure bundles) and of magic items from [`load_magic_items`][osrlib.data.load_magic_items]. `None`, the
+    default, gives them their class's standard kit, which is the weapons, armour, rations, waterskin, and torches
+    that `generate_npc_adventurer` gives an NPC adventurer. An empty tuple gives them nothing.
 
-    Each id adds one lot of the item, so `"arrows"` adds a quiver of 20 and `"torch"` adds 6 torches, and an id
-    you list twice adds two lots. Then, in the order you list them, the character wears the first suit of armour and
-    the first shield their class allows, and takes in hand each weapon their class allows while their two hands
-    have room: a two-handed weapon takes both hands, any other weapon one, and a shield one. They carry the rest, so
-    a shield listed after a two-handed weapon goes in the pack, and so does a second suit of armour. A
-    magic item can't be listed here, and `validate_adventure` reports one, as it reports an id that names no
-    item. To give a companion a magic item, grant it after they join."""
+    Each id adds one lot of a mundane item, so `"arrows"` adds a quiver of 20 and `"torch"` adds 6 torches, and an
+    id you list twice adds two lots. A magic item's id adds one item. The session makes it when the character
+    joins, rolling what the item leaves to chance, such as a wand's charges, on
+    [`TREASURE_STREAM`][osrlib.core.treasure.TREASURE_STREAM], as for a
+    [`GrantItem`][osrlib.crawl.commands.GrantItem]. It arrives identified, so a cursed one has its curse revealed. A
+    character with no magic items draws nothing on that stream.
+
+    Then, in the order you list them, the character wears the first suit of armour and the first shield their class
+    allows, and takes in hand each weapon their class allows while their two hands have room: a two-handed weapon
+    takes both hands, any other weapon one, and a shield one. Magic armour, shields, weapons, and staves follow the
+    same rules as the mundane item underneath them. They carry the rest, so a shield listed after a two-handed
+    weapon goes in the pack, and so do a second suit of armour, a magic ring, and a wand."""
     xp_share_pct: StrictInt = Field(default=50, ge=0, le=100)
     """The percentage of each experience award the companion keeps, from 0 to 100, which becomes the
     [`xp_share_pct`][osrlib.crawl.party.CompanionRecord.xp_share_pct] of their record. The default is 50, a
@@ -1760,10 +1765,11 @@ def _validate_consequence(
         selectors = (PARTY_SELECTOR, FIRST_LIVING_SELECTOR)
         if isinstance(consequence, RemoveItem):
             selectors = (*selectors, CARRIER_SELECTOR)
-        if consequence.character_id not in selectors:
+        if consequence.character_id not in selectors and not _character_defined(adventure, consequence.character_id):
             errors.append(
                 f"{site} names character {consequence.character_id!r}; an authored "
-                f"{consequence.command_type} addresses {' or '.join(repr(selector) for selector in selectors)}"
+                f"{consequence.command_type} addresses {' or '.join(repr(selector) for selector in selectors)}, "
+                "or one of the adventure's characters by id"
             )
     if isinstance(consequence, CheckLoyalty) and consequence.member_id != RETAINERS_SELECTOR:
         # A document can't know who a party will have hired, so an authored check is for every retainer.
@@ -2071,12 +2077,14 @@ def _character_defined(adventure: Adventure, character_ref: str) -> bool:
     return any(character.id == character_ref for character in adventure.characters)
 
 
-def _validate_characters(adventure: Adventure, equipment: EquipmentCatalog, errors: list[str]) -> None:
+def _validate_characters(
+    adventure: Adventure, equipment: EquipmentCatalog, magic: MagicItemCatalog, errors: list[str]
+) -> None:
     """Report each of the adventure's characters whom the session couldn't build: a class, a level, or gear it lacks.
 
     A character's class has to be one that [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer]
-    builds, their level one the class reaches, each item of their gear a mundane item of `equipment`, the session's
-    effective catalog, and the class the players see a class the session has. A
+    builds, their level one the class reaches, each item of their gear an item of `equipment`, the session's
+    effective catalog, or of `magic`, and the class the players see a class the session has. A
     [`JoinParty`][osrlib.crawl.commands.JoinParty] builds the character, and the player view names the class the
     players see, so a character who fails here would make the command or the view raise.
     """
@@ -2098,9 +2106,7 @@ def _validate_characters(adventure: Adventure, equipment: EquipmentCatalog, erro
             except ValueError:
                 errors.append(f"{subject} appears as unknown class {character.appears_as!r}")
         for item_id in dict.fromkeys(character.item_ids or ()):
-            try:
-                equipment.get(item_id)
-            except ValueError:
+            if _dangling_condition_item(HasItemCondition(item_id=item_id), equipment, magic, frozenset()) is not None:
                 errors.append(f"{subject} carries unknown item {item_id!r}")
 
 
@@ -2130,7 +2136,7 @@ def _play_reference_problems(
     _validate_bundled_treasure(adventure, errors)
     _validate_disguises(monsters, errors)
     _validate_town_retainers(adventure.town, equipment, errors)
-    _validate_characters(adventure, equipment, errors)
+    _validate_characters(adventure, equipment, magic, errors)
     valuables = _valuable_ids(adventure)
     for dungeon in adventure.dungeons:
         for level in dungeon.levels:
@@ -2361,8 +2367,9 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     reveal) and over each reward.
 
     A consequence or reward that gives a character something, or takes something away, has to
-    address the party with a selector, not a character id. A selector is a placeholder that the
-    interpreter replaces with real character ids during play.
+    address the party with a selector, or name one of the adventure's `characters` by
+    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], not a character id. A selector is a placeholder
+    that the interpreter replaces with real character ids during play.
     [`GameSession.new`][osrlib.crawl.session.GameSession.new] gives out character ids, so a
     character id written in an adventure can't refer to a character. Every such command accepts
     [`"@party"`][osrlib.crawl.triggers.PARTY_SELECTOR] and
@@ -2443,7 +2450,7 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
         if character.id in seen_characters:
             errors.append(f"character {character.id!r}: id is not unique")
         seen_characters.add(character.id)
-    _validate_characters(adventure, effective_items, errors)
+    _validate_characters(adventure, effective_items, magic, errors)
     valuables = _valuable_ids(adventure)
     for dungeon_id in adventure.town.travel_turns:
         if not any(dungeon.id == dungeon_id for dungeon in adventure.dungeons):

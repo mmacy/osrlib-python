@@ -140,7 +140,14 @@ member should receive the whole reward.
 
 A grant or a removal of goods with this selector passes by each companion the referee controls, because the players
 don't see that companion's pack and a grant that went there would vanish from their sight. An `AwardXP` counts them,
-as it counts every living member."""
+as it counts every living member.
+
+To reach one companion, write their [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id] in place of a
+selector, in a `GrantItem`, `GrantCoins`, `GrantValuable`, `RemoveItem`, `RemoveCoins`, `AwardXP`, `DamageMember`, or
+`HealMember`. It reaches that companion whoever controls them. When they aren't in the party, because they haven't
+joined or have left, the interpreter drops the command and records why in a
+[`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent]. A join that an encounter holds back hasn't happened
+yet, so a command that follows it in the same consequences is dropped."""
 
 FIRST_LIVING_SELECTOR = "@first"
 """The `character_id` to write in an authored grant, removal, or award that applies to one member.
