@@ -15,14 +15,17 @@ from osrlib.crawl.commands import (
     EnterDungeon,
     EquipItem,
     GrantItem,
+    GrantValuable,
     JoinParty,
     RemoveItem,
+    UseFeature,
     UseItem,
 )
-from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+from osrlib.crawl.dungeon import DungeonSpec, FeatureSpec, FeatureUseSpec, LevelSpec, PriceItemSpec, PriceSpec
 from osrlib.crawl.events import NoteRecordedEvent, player_copy
+from osrlib.crawl.gates import HasItemCondition
 from osrlib.crawl.interpreter import Interpreter
-from osrlib.crawl.session import GameSession
+from osrlib.crawl.session import GameSession, _quest_item_ids
 from osrlib.crawl.triggers import CARRIER_SELECTOR, DungeonEnteredPattern, TriggerSpec
 from osrlib.data import load_equipment, load_monsters
 from osrlib.errors import ContentValidationError
@@ -243,3 +246,46 @@ def test_a_character_id_that_starts_with_an_at_sign_is_refused(character_id):
     )
     with pytest.raises(ContentValidationError, match="starts with '@'"):
         validate_adventure(adventure, load_monsters(), load_equipment())
+
+
+# A granted valuable named by a use.
+
+
+def test_a_granted_valuable_id_works_as_a_price_and_a_shown_when():
+    seller = FeatureSpec(
+        id="seller",
+        kind="custom",
+        cell=(0, 0),
+        uses=(
+            FeatureUseSpec(
+                id="pay",
+                label="Hand over the seal",
+                shown_when=(HasItemCondition(item_id="seal"),),
+                price=PriceSpec(items=(PriceItemSpec(item_id="seal"),)),
+            ),
+        ),
+    )
+    level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), features=(seller,))
+    adventure = Adventure(
+        name="A",
+        town=TownSpec(name="T"),
+        dungeons=(DungeonSpec(id="d", levels=(level,)),),
+        triggers=(
+            TriggerSpec(
+                id="t",
+                when=DungeonEnteredPattern(dungeon_id="d"),
+                consequences=(GrantValuable(character_id="@first", kind="jewellery", id="seal", value_gp=10),),
+            ),
+        ),
+    )
+    validate_adventure(adventure, load_monsters(), load_equipment())
+    session = GameSession.new(build_party(), adventure, seed=5)
+    session.register_listener(Interpreter(session))
+    assert session.execute(EnterDungeon(dungeon_id="d")).accepted
+    member = session.party.members[0]
+    assert [piece.authored_id for piece in member.inventory.valuables] == ["seal"]
+    # The adventure depends on the piece, so its carrier can't take it out of the party.
+    assert "seal" in _quest_item_ids(session)
+    result = session.execute(UseFeature(feature_id="seller", use_id="pay"))
+    assert result.accepted, [rejection.code for rejection in result.rejections]
+    assert member.inventory.valuables == []

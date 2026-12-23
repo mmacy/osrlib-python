@@ -1380,8 +1380,10 @@ class PriceItemSpec(_Model):
 
     item_id: str = Field(min_length=1)
     """The item: a catalog id of the equipment catalog (the built-in items plus the adventure's bundled ones), an id
-    of the magic-item catalog, or the [`id`][osrlib.crawl.dungeon.ValuableSpec.id] of a gem or piece of jewellery the
-    adventure places, as a [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] names one.
+    of the magic-item catalog, or the authored id of a gem or piece of jewellery the adventure places or grants (a
+    [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] or a
+    [`GrantValuable.id`][osrlib.crawl.commands.GrantValuable.id]), as a
+    [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] names one.
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports an id that is none of these."""
     quantity: Annotated[StrictInt, Field(ge=1, le=100)] = 1
     """How many of the item, from 1 to 100. A valuable is one object, so `validate_adventure` reports any quantity but

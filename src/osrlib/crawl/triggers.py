@@ -172,7 +172,8 @@ from whoever carries it.
 
 Use it for a quest item that's used up when the quest completes, or an offering the party
 leaves on an altar, when you can't know which member will carry it. The item can be a gem or piece of jewellery
-named by its authored [`id`][osrlib.crawl.dungeon.ValuableSpec.id], such as an idol the party delivers. Before the
+named by its authored id, a [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] or a
+[`GrantValuable.id`][osrlib.crawl.commands.GrantValuable.id], such as an idol the party delivers. Before the
 [`Interpreter`][osrlib.crawl.interpreter.Interpreter] runs the command, it replaces the
 selector with the id of the first living member in marching order who carries the
 command's `quantity` of the item, or who carries the valuable. When no living member does, the interpreter drops the

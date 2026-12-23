@@ -681,9 +681,10 @@ class CharacterSpec(_Model):
 
     id: str = Field(min_length=1)
     """The character's id, like `"marsh-guide"`. It can't be empty, and it has to be unique among the adventure's
-    characters. [`JoinParty`][osrlib.crawl.commands.JoinParty], [`LeaveParty`][osrlib.crawl.commands.LeaveParty],
-    and the member patterns name the character by it. The players never see it: they know the companion by the
-    `character-NNNN` id the session gives them when they join."""
+    characters. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] refuses one that starts with `@`,
+    which marks a party selector. [`JoinParty`][osrlib.crawl.commands.JoinParty],
+    [`LeaveParty`][osrlib.crawl.commands.LeaveParty], and the member patterns name the character by it. The players
+    never see it: they know the companion by the `character-NNNN` id the session gives them when they join."""
     name: str
     """The character's name, like `"Brenna"`, which the players read once the character has joined. It can't be
     blank."""
@@ -2282,8 +2283,9 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
       `equipment` or among the bundled items.
     - Each dungeon has at least one level whose `entrance` is set.
     - Each of the adventure's [`characters`][osrlib.crawl.adventure.Adventure.characters] has a unique id, a
-      `class_id` that is one of the seven built-in classes, a `level` the class reaches, gear whose every id is a
-      mundane item of the equipment catalog, and, when it has an `appears_as`, a class in
+      `class_id` that is one of the seven built-in classes, a `level` the class reaches, gear whose every id is an
+      item of the equipment catalog or the magic-item catalog, an id that doesn't start with `@`, which marks a party
+      selector, and, when it has an `appears_as`, a class in
       [`load_classes`][osrlib.data.load_classes]`()`.
 
     For each level, it checks the parts you lay out on the level's grid:
