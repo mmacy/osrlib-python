@@ -359,13 +359,14 @@ def _cast_events(session, spell: SpellTemplate, result: CastResult, targets, *, 
     `magic.cast.cast` instead. One that ends only a hold or a lock the party didn't know of keeps `no_effect`, the
     report of a cast that ended nothing, so the code tells the players nothing they don't see.
     """
+    kernel_events = _kernel_events(session, spell, result, targets)
     outcomes = _cast_outcomes(session, spell, result, targets, caster_level=caster_level)
     worked = any(
         isinstance(event, DoorEvent) and event.code in _DISPELLED_DOOR_CODES and event.visibility is Visibility.PLAYER
         for event in outcomes
     )
     events: list[Event] = []
-    for event in result.events:
+    for event in kernel_events:
         if worked and isinstance(event, SpellCastEvent) and event.code == "magic.cast.no_effect":
             event = event.model_copy(update={"code": "magic.cast.cast"})
         events.append(event)
@@ -421,6 +422,28 @@ The session knows *remove curse* by these ids alone. Its mode is manual and has 
 adventure can't bundle a spell under a built-in id, so a bundled spell is never one of these, whatever its id starts
 with.
 """
+
+
+def _kernel_events(session, spell: SpellTemplate, result: CastResult, targets) -> tuple[Event, ...]:
+    """The kernel's events for a cast, with `manual` cleared when the session resolves the cast itself.
+
+    *Remove curse*'s mode is manual in the data, because the kernel resolves nothing for it, and the session lifts
+    the curse (see `_cast_outcomes`). A cast with no curse to lift stays manual, so whoever words it can still rule
+    on a curse the session doesn't hold. Call this before `_cast_outcomes`, which lifts the curses this looks for.
+    """
+    if (
+        spell.id not in _REMOVE_CURSE_SPELL_IDS
+        or result.reversed
+        or not any(
+            getattr(target, "definition", None) is not None and _has_curse_to_lift(session, target)
+            for target in targets
+        )
+    ):
+        return result.events
+    return tuple(
+        event.model_copy(update={"manual": False}) if isinstance(event, SpellCastEvent) else event
+        for event in result.events
+    )
 
 
 def _cast_outcomes(

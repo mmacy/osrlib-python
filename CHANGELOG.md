@@ -40,6 +40,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A parley with monsters whose stance is fixed now emits a [`ParleyAnsweredEvent`][osrlib.crawl.events.ParleyAnsweredEvent] with that stance, so a trigger on [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern] fires. It emitted a `ParleyUnansweredEvent`, which no trigger could match ([#925](https://github.com/mmacy/osrlib-python/pull/925)).
 - A [`RemoveItem`][osrlib.crawl.commands.RemoveItem] in a trigger or a quest that names a magic item by its catalog id with [`"@carrier"`][osrlib.crawl.triggers.CARRIER_SELECTOR] now takes one from whoever carries it, where it was always dropped ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
 - A [`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern] can name an NPC adventurer as `npc:<class_id>`, so an adventure can react to the party defeating one, where validation refused it ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
+- A full day's [`Rest`][osrlib.crawl.commands.Rest] no longer reports healing for members at full hit points, which read as "regains 0 hit points" for each of them ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
+- A *remove curse* that lifts a curse, at the temple or cast by a character, is no longer marked [`manual`][osrlib.core.events.SpellCastEvent.manual], so the default text stops saying its effect wasn't automated ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
+- The default text for a failed morale check says the group flees, where it said they flee or surrender, and no surrender happens ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
 
 ### Changed
 

@@ -2416,7 +2416,8 @@ class Rest(Command):
         [`FatigueEvent`][osrlib.crawl.events.FatigueEvent] or an
         [`ExhaustionEvent`][osrlib.crawl.events.ExhaustionEvent], and a full day's natural
         healing adds a [`HealingAppliedEvent`][osrlib.core.events.HealingAppliedEvent]
-        for each member it heals.
+        for each member it heals, and for each hurt member whom a condition keeps from healing.
+        A member at full hit points gets no healing event.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})

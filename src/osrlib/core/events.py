@@ -1412,7 +1412,8 @@ class SpellCastEvent(Event):
 
     manual: bool = False
     """True when osrlib didn't resolve the spell's effect, because the rules leave that mode to the referee. The
-    copy is used up, and you play out the outcome from the spell's text."""
+    copy is used up, and you play out the outcome from the spell's text. A session reports False for a
+    *remove curse* that lifts a curse from one of its targets, because the session resolves it."""
 
 
 class SpellDisruptedEvent(Event):

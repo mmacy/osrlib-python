@@ -33,7 +33,7 @@ from osrlib.core.spells import (
 )
 from osrlib.core.validation import Rejection
 from osrlib.crawl._party_members import _grant_mundane, _member_able
-from osrlib.crawl._spells import _cast_context, _cast_outcomes, _has_curse_to_lift
+from osrlib.crawl._spells import _cast_context, _cast_outcomes, _has_curse_to_lift, _kernel_events
 from osrlib.crawl._stated_hit_points import _referee_companion_ids
 from osrlib.crawl.commands import ExchangeCoins, HealingService, PurchaseEquipment, PurchaseHealing, SellTreasure
 from osrlib.crawl.events import CoinsExchangedEvent, HealingPurchasedEvent, ItemAcquiredEvent, TreasureSoldEvent
@@ -284,7 +284,7 @@ def _handle_purchase_healing(session, command: PurchaseHealing) -> tuple[list[Re
         stream=session.streams.get(MAGIC_STREAM),
         effects_stream=session.streams.get(EFFECTS_STREAM),
     )
-    events.extend(result.events)
+    events.extend(_kernel_events(session, spell, result, [member]))
     events.extend(_cast_outcomes(session, spell, result, [member]))
     return [], events
 

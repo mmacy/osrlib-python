@@ -2741,6 +2741,7 @@ Until its curse is revealed, a worn cursed shield or suit of armour shows in the
 *Remove curse* frees each member it targets from the cursed items they carry. The item stays cursed and identified, but the member can put it down, and the effects of item curses, like the ring of weakness's, end.
 
 - The session does this however the spell is cast: from memory or from a scroll, in a battle or outside one, by an NPC adventurer, and at the temple.
+- When the spell lifts something, the session's [`SpellCastEvent`][osrlib.core.events.SpellCastEvent] has `manual` set to false. A cast that finds nothing to lift keeps `manual`, so a referee can still rule on a curse the session doesn't hold. Locked by `test_player_text.py`.
 - The reversed spell, *curse*, frees nothing.
 - The session knows *remove curse* by the ids of the two built-in spells, `remove_curse_c` and `remove_curse_mu`. No data marks the spell, because its mode is manual and has no effect. An adventure can't bundle a spell under a built-in id, so no bundled spell frees stuck items, whatever its id starts with.
 
