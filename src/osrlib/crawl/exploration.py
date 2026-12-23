@@ -1093,8 +1093,8 @@ what the party's town charges for every service.
 
 The SRD's town rules don't list temple services, so osrlib chose these names and prices and records
 the choice in [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/). Every
-service is always available. Whether a town is big enough to have a temple, or a cleric is in
-today, is up to you.
+service is available in any town with a temple. A town has one unless its author listed the town's
+[`offered_services`][osrlib.crawl.adventure.TownSpec.offered_services] without it.
 
 The mapping is read-only, so assigning or deleting an entry raises `TypeError`.
 

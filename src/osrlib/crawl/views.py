@@ -188,6 +188,7 @@ from osrlib.crawl._feature_handles import (
     _ResolvedFeature,
     _session_feature_handles,
     _shown_uses,
+    _town_feature_candidates,
     _use_handle,
 )
 from osrlib.crawl._feature_use import _use_feature_rejections
@@ -208,7 +209,14 @@ from osrlib.crawl._stated_hit_points import (
     _reduced_companions,
     _referee_companion_ids,
 )
-from osrlib.crawl._town import _temple_funds_gp, _temple_modes, _temple_offer, _temple_spell
+from osrlib.crawl._town import (
+    _sell_rejections,
+    _service_refusal,
+    _temple_funds_gp,
+    _temple_modes,
+    _temple_offer,
+    _temple_spell,
+)
 from osrlib.crawl._waking import _wake_rejections
 from osrlib.crawl.adventure import Adventure, _placed_valuables
 from osrlib.crawl.battle import BattleState, _rank_width
@@ -226,9 +234,11 @@ from osrlib.crawl.commands import (
     Rest,
     Search,
     SeekRetainers,
+    SellTreasure,
     SessionMode,
     TacticalDeclaration,
     TakeItems,
+    TownServiceKind,
     TurnUndead,
     WakeMember,
 )
@@ -325,6 +335,7 @@ __all__ = [
     "RetainerView",
     "SpellModeView",
     "SuppliesView",
+    "TownServiceView",
     "TransitionView",
     "build_player_view",
     "build_referee_view",
@@ -577,9 +588,9 @@ class CompanionView(_Model):
     """The name of that class, like `"Fighter"`, to show the players."""
     wielded: tuple[dict, ...] = ()
     """What the companion has in hand, each as [`MemberView.inventory`][osrlib.crawl.views.MemberView.inventory]
-    shows a wielded item: a mundane weapon as it serializes, and a magic one masked until the party has identified
-    it. Each item has a `quantity` of 1, whatever stack it comes from, because a count would state what the pack
-    holds. Empty when their hands are empty."""
+    shows a wielded item: a mundane weapon as it serializes, without its `description`, which is for its carrier to
+    read, and a magic one masked until the party has identified it. Each item has a `quantity` of 1, whatever stack it
+    comes from, because a count would state what the pack holds. Empty when their hands are empty."""
     worn_armour: dict | None = None
     """The suit of armour the companion wears, in the same form, with a `quantity` of 1, or `None` for none."""
     shield: dict | None = None
@@ -664,6 +675,11 @@ class MemberView(_Model):
     lighting it used the item up. Its light is in
     [`PlayerView.effects`][osrlib.crawl.views.PlayerView.effects], and while it burns a battle
     `attack` can name `"torch"` to swing it.
+
+    An item that the adventure defines can have a text for its carrier to read, such as the words of a letter. It's the
+    `description` in the entry's `template`, the
+    [`GearTemplate.description`][osrlib.core.items.GearTemplate.description] the author wrote. The key is absent for an
+    item with no text, as every built-in item is.
 
     A magic item is masked until it's identified. An unidentified one has a `display` name in place of its true
     name, like `"a potion"`, or `"a dagger with a faint aura"` for a magic weapon. An enchanted weapon, suit of
@@ -1511,9 +1527,10 @@ class FeatureUseView(_Model):
     """What the act costs, or `None` for an act that's free."""
     rejections: tuple[Rejection, ...] = ()
     """Why the session would refuse a `UseFeature` of this act now, from the check the command makes, with the `code`
-    and `params` the command's rejection would have. While the session is exploring or in an encounter, an empty tuple
-    means that the session accepts it. In every other mode the tuple is empty, and the session refuses the command with
-    `session.command.wrong_mode`. The party acts together, so the answer is the same for every member.
+    and `params` the command's rejection would have. While the session is exploring or in an encounter, for a feature on
+    the map, or in town, for a feature of the town, an empty tuple means that the session accepts it. In every other
+    mode the tuple is empty and says nothing, and the session refuses the command. The party acts together, so the
+    answer is the same for every member.
 
     Read it to grey out the button, or to show the reason. The codes you'll meet are these:
 
@@ -1531,7 +1548,7 @@ class FeatureUseView(_Model):
 
 
 class MapFeatureView(_Model):
-    """One known actionable or descriptive feature on the player map."""
+    """One known feature that the players can read about or act on, on the player map or in the town."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -1554,9 +1571,11 @@ class MapFeatureView(_Model):
     The feature's [`FeatureSpec.referee_notes`][osrlib.crawl.dungeon.FeatureSpec.referee_notes] never appear in
     the player view."""
     cell: Position | None = None
-    """The feature's cell, or `None` when an area feature applies to the whole entered area."""
+    """The feature's cell, or `None` when an area feature applies to the whole entered area, and for a feature of the
+    town."""
     area_id: str | None = None
-    """The id of the area the feature is in, once the party has entered that area, otherwise `None`.
+    """The id of the area the feature is in, once the party has entered that area, otherwise `None`. A feature of the
+    town has none.
     For an authored feature, it's the area that lists the feature. For a generated cache, it's the
     area that owns the cache's cell, the area that
     [`LevelSpec.area_at`][osrlib.crawl.dungeon.LevelSpec.area_at] returns. It never names an area
@@ -1670,6 +1689,24 @@ class MapFeatureView(_Model):
     as if it didn't exist, so the list and the command always agree. A view is a snapshot, so build a new one after
     each command to see which acts have come and gone. A `PlayerView` that osrlib 2.36.0 or earlier built validates
     with it empty."""
+
+
+class TownServiceView(_Model):
+    """One place in the town that serves the party, such as a shop or a temple, for a town screen.
+
+    You get these from [`PlayerView.town_offered_services`][osrlib.crawl.views.PlayerView.town_offered_services]. Give
+    each one a page or a button under its `name`, and let its `kind` decide what the page does.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: TownServiceKind
+    """What the place does, as a [`TownServiceKind`][osrlib.crawl.commands.TownServiceKind] value such as `"temple"`,
+    which says the commands to send from its page."""
+    name: str
+    """What the place is called, such as `"The Shrine of the Lamp"`."""
+    description: str = ""
+    """What the players read about the place, or an empty string when the author wrote nothing."""
 
 
 class TransitionView(_Model):
@@ -3199,7 +3236,47 @@ class PlayerView(_Model):
     [`TownSpec.description_when`][osrlib.crawl.adventure.TownSpec.description_when] whose condition holds when the
     view is built."""
     town_services: tuple[str, ...]
-    """The services the town offers, as text from the adventure for you to list."""
+    """The services the town offers, as text from the adventure for you to list. It says nothing about which commands
+    the town accepts. Read `town_service_kinds` for that."""
+    town_offered_services: tuple[TownServiceView, ...] = ()
+    """The places in the town that serve the party, each with its kind, its name, and its text, in the order the author
+    listed them.
+
+    It's empty for a town whose author listed none, and such a town still offers every kind of service, so read
+    `town_service_kinds` to learn what the party can do, and this for what to call it. The session fills it in every
+    mode. A `PlayerView` that osrlib 2.36.0 or earlier built validates with it empty."""
+    town_service_kinds: tuple[TownServiceKind, ...] = tuple(TownServiceKind)
+    """The kinds of service the town offers, such as `"outfitter"` and `"temple"`, in the order
+    [`TownServiceKind`][osrlib.crawl.commands.TownServiceKind] lists them.
+
+    Show a page only for a kind that's here, because the session refuses the commands of every other kind with
+    `town.service.not_offered`. A town whose author listed no places offers every kind. The session fills it in every
+    mode. A `PlayerView` that osrlib 2.36.0 or earlier built validates with every kind, because every town offered all
+    of them."""
+    town_features: tuple[MapFeatureView, ...] = ()
+    """The people and places in the town that the players can read about and do something with, such as a patron or a
+    notice board, in the order the author listed them.
+
+    Each one is a [`MapFeatureView`][osrlib.crawl.views.MapFeatureView], the form a feature on the map has: an opaque
+    `feature:` handle, the description that applies now, and the `uses` on offer, each with its `use:` handle, its
+    price, and the reasons the session would refuse it. Its `cell` and `area_id` are `None`. Send both handles in a
+    [`UseFeature`][osrlib.crawl.commands.UseFeature] while the party is in town. A feature whose `shown_when` doesn't
+    hold isn't here.
+
+    The session fills it in every mode, so a client can show the town while the party is away. Only in the `"town"`
+    mode does an empty `rejections` mean that the session accepts the act. A `PlayerView` that osrlib 2.36.0 or earlier
+    built validates with it empty."""
+    town_sell_rejections: dict[str, tuple[Rejection, ...]] = {}
+    """Why the session would refuse to buy each valuable the members carry, keyed by the valuable's `instance_id`, like
+    `"valuable-0007"`. An empty tuple means that a [`SellTreasure`][osrlib.crawl.commands.SellTreasure] of it is
+    accepted.
+
+    Read it before you offer to sell everything, because one refused piece refuses the whole command. The codes are
+    `town.sell.still_needed`, for a piece the adventure still depends on, and `town.service.not_offered`, for every
+    piece in a town with no buyer of treasure. The map has an entry for each valuable of each member in
+    [`party`][osrlib.crawl.views.PlayerView.party] while the session is in the `"town"` mode. In any other mode it's
+    empty, because the session refuses every `SellTreasure` there with `session.command.wrong_mode`. A `PlayerView` that
+    osrlib 2.36.0 or earlier built validates with it empty."""
     town_healing_prices: dict[str, int] = {}
     """What the town's temple charges for each of its services, in gold pieces, keyed by the
     [`HealingService`][osrlib.crawl.commands.HealingService] name, like `"raise_dead"`. Every
@@ -3208,7 +3285,8 @@ class PlayerView(_Model):
     sets one, and from the standard prices in
     [`HEALING_SERVICES`][osrlib.crawl.exploration.HEALING_SERVICES] otherwise. Read it to show the
     temple's price list, and to check the party's gold against a price before you send a
-    [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing]."""
+    [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing]. The map is filled for a town with no temple too, so
+    check that `town_service_kinds` has `"temple"` before you show it."""
     town_healing_rejections: dict[str, dict[str, tuple[Rejection, ...]]] = {}
     """Why the temple would refuse each of its services for each party member now, keyed by
     [`MemberView.id`][osrlib.crawl.views.MemberView.id] and then by the
@@ -3245,16 +3323,17 @@ class PlayerView(_Model):
     *raise dead* reason, `caster_level_too_low`. This map never shows it, because a higher level works for that
     member, and the map shows an empty tuple and the level instead.
 
+    In a town with no temple, every value is the one rejection `town.service.not_offered`.
+
     The fee isn't part of the answer, so a service the party can't afford is listed as one the temple can perform.
     Compare the price in `town_healing_prices` with
     [`town_healing_funds_gp`][osrlib.crawl.views.PlayerView.town_healing_funds_gp], because the session refuses a
     purchase the party can't pay for with `items.purchase.insufficient_funds` before it makes these checks.
 
     The map has an entry for every party member, the dead included, and every service, while the session is in the
-    `"town"` mode. The town's `town_services` don't change it, because the temple serves the party in any town. In
-    any other mode the map is empty, because the session refuses every `PurchaseHealing` there with
-    `session.command.wrong_mode`. A `PlayerView` that osrlib 2.10.0 built, such as a stored feed entry, has no
-    `town_healing_rejections`, and it validates with this map empty."""
+    `"town"` mode. The town's free-text `town_services` don't change it. In any other mode the map is empty, because the
+    session refuses every `PurchaseHealing` there with `session.command.wrong_mode`. A `PlayerView` that osrlib 2.10.0
+    built, such as a stored feed entry, has no `town_healing_rejections`, and it validates with this map empty."""
     town_healing_caster_levels: dict[str, dict[str, int]] = {}
     """The lowest temple cleric level that can perform each service for each party member, keyed like
     [`town_healing_rejections`][osrlib.crawl.views.PlayerView.town_healing_rejections].
@@ -3355,6 +3434,7 @@ class PlayerView(_Model):
     - `town.hiring.retainer_limit_reached`: the member has as many living retainers as their
       [`retainer_limit`][osrlib.crawl.views.MemberView.retainer_limit].
     - `town.hiring.applicant_level_too_high`: the applicant's level is above the member's.
+    - `town.service.not_offered`: the town has no hiring hall.
 
     The map has an entry for every member in [`party`][osrlib.crawl.views.PlayerView.party], the dead included, and
     none for a companion the referee controls, and under each an entry for every applicant in
@@ -3364,9 +3444,10 @@ class PlayerView(_Model):
     town_seek_retainers_rejections: tuple[Rejection, ...] = ()
     """Why the session would refuse a [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] now, as the
     [`Rejection`][osrlib.core.validation.Rejection] models the command gets. An empty tuple in the `"town"` mode
-    means the session accepts the search. The one code you'll meet is `items.purchase.insufficient_funds`, for a
+    means the session accepts the search. The code you'll meet is `items.purchase.insufficient_funds`, for a
     party whose purses can't pay
-    [`town_retainer_search_fee_gp`][osrlib.crawl.views.PlayerView.town_retainer_search_fee_gp].
+    [`town_retainer_search_fee_gp`][osrlib.crawl.views.PlayerView.town_retainer_search_fee_gp], or
+    `town.service.not_offered` in a town with no hiring hall.
 
     Outside the `"town"` mode the tuple is empty, because the session refuses every `SeekRetainers` there with
     `session.command.wrong_mode`. A `PlayerView` that osrlib 2.33.0 or before built validates with it empty."""
@@ -4157,7 +4238,8 @@ class RefereeView(_Model):
     the feature. An authored feature's key is `"{dungeon}:{level}:{feature id}"`, the form in
     [`DungeonState.emptied_caches`][osrlib.crawl.dungeon.DungeonState.emptied_caches] and
     [`DungeonState.found_traps`][osrlib.crawl.dungeon.DungeonState.found_traps], and every feature the
-    adventure authors has one, on a level or in an area, found or not. A generated cache's key is its
+    adventure authors has one, on a level or in an area, found or not. The key of a feature of the town is
+    `"town:{feature id}"`. A generated cache's key is its
     id in [`DungeonState.generated_caches`][osrlib.crawl.dungeon.DungeonState.generated_caches], like
     `"cache-0001"`. Every cache that the session rolled or that [`load_game`][osrlib.persistence.load_game]
     restored has one, including a lair cache the players can't see yet. A cache you write into
@@ -4320,7 +4402,11 @@ def _one_in_hand(instance) -> dict:
     A stack can sit in a hand whole, such as the torches an `EquipItem` takes, so the stack's `quantity` would state how
     many the pack holds. The players see the item the companion holds, so the view says one of it, whatever the stack.
     """
-    return {**_masked_instance(instance), "quantity": 1}
+    payload = {**_masked_instance(instance), "quantity": 1}
+    if "template" in payload:
+        # What a letter or an inscription says is for whoever carries it, and the players don't see this pack.
+        payload["template"].pop("description", None)
+    return payload
 
 
 def _masked_inventory(member) -> dict:
@@ -4458,6 +4544,15 @@ def build_player_view(session) -> PlayerView:
         town_name=session.adventure.town.name,
         town_description=_current_description(session, session.adventure.town),
         town_services=session.adventure.town.services,
+        town_offered_services=tuple(
+            TownServiceView(kind=service.kind, name=service.name, description=service.description)
+            for service in session.adventure.town.offered_services
+        ),
+        town_service_kinds=session.adventure.town.service_kinds,
+        town_features=_town_feature_views(session),
+        town_sell_rejections=_sell_rejections(session, _sheet_members(session))
+        if session.mode in SellTreasure.allowed_modes
+        else {},
         town_healing_prices={
             service: session.adventure.town.healing_prices.get(service, standard_gp)
             for service, (_, standard_gp) in HEALING_SERVICES.items()
@@ -4679,6 +4774,19 @@ def _town_healing_offers(
         return {}, {}, {}
     spells = {service: _temple_spell(session, service) for service in HEALING_SERVICES}
     modes = {service: _temple_modes(spells[service]) for service in HEALING_SERVICES}
+    missing = _service_refusal(session, PurchaseHealing.town_service)
+    if missing is not None:
+        members = [member.id for member in _sheet_members(session)]
+        return (
+            {member_id: {service: (missing,) for service in HEALING_SERVICES} for member_id in members},
+            {member_id: {} for member_id in members},
+            {
+                member_id: {
+                    service: {mode.key: (missing,) for mode in sold} for service, sold in modes.items() if len(sold) > 1
+                }
+                for member_id in members
+            },
+        )
     rejections: dict[str, dict[str, tuple[Rejection, ...]]] = {}
     levels: dict[str, dict[str, int]] = {}
     by_mode: dict[str, dict[str, dict[str, tuple[Rejection, ...]]]] = {}
@@ -4726,6 +4834,9 @@ def _town_offer_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]
     if session.mode not in OfferRetainer.allowed_modes:
         return {}
     shown = {member.id for member in _sheet_members(session)}
+    missing = _service_refusal(session, OfferRetainer.town_service)
+    if missing is not None:
+        return {member_id: {applicant.id: (missing,) for applicant in session.hiring.applicants} for member_id in shown}
     return {member_id: answers for member_id, answers in _offer_rejections(session).items() if member_id in shown}
 
 
@@ -4733,7 +4844,8 @@ def _town_seek_rejections(session) -> tuple[Rejection, ...]:
     """The view's `town_seek_retainers_rejections`, from `_seek_rejections`, the check `SeekRetainers` makes."""
     if session.mode not in SeekRetainers.allowed_modes:
         return ()
-    return tuple(_seek_rejections(session))
+    missing = _service_refusal(session, SeekRetainers.town_service)
+    return tuple(_seek_rejections(session)) if missing is None else (missing,)
 
 
 def _town_healing_mode_names(session) -> dict[str, dict[str, str]]:
@@ -5382,6 +5494,34 @@ def _authored_feature_views(
     return features
 
 
+def _town_feature_views(session) -> tuple[MapFeatureView, ...]:
+    """The features of the town the players see now, each as `_authored_feature_views` shows one of a dungeon.
+
+    Their acts' rejections come from the check `UseFeature` makes while the party is in town. In any other mode the
+    view gives no answers.
+    """
+    shown = _town_feature_candidates(session)
+    candidates = shown if session.mode is SessionMode.TOWN else None
+    views = []
+    for resolved in shown:
+        feature = resolved.feature
+        if feature is None:  # unreachable: every candidate in town is an authored feature
+            continue
+        uses = _feature_use_views(session, None, None, feature, resolved.public_id, candidates)
+        only = _only_use_rejections(session, resolved.public_id, candidates) if len(uses) == 1 else ()
+        views.append(
+            MapFeatureView(
+                id=resolved.public_id,
+                kind="custom",
+                description=_current_description(session, feature),
+                use_label=uses[0].label if len(uses) == 1 else "",
+                use_rejections=only,
+                uses=uses,
+            )
+        )
+    return tuple(views)
+
+
 def _only_use_rejections(session, handle: str, use_candidates) -> tuple[Rejection, ...]:
     """The answer a `UseFeature` with no `use_id` gets for a feature with one use on offer, or none in other modes.
 
@@ -5393,7 +5533,7 @@ def _only_use_rejections(session, handle: str, use_candidates) -> tuple[Rejectio
 
 
 def _feature_use_views(
-    session, dungeon_id: str, level_number: int, feature: FeatureSpec, handle: str, use_candidates
+    session, dungeon_id: str | None, level_number: int | None, feature: FeatureSpec, handle: str, use_candidates
 ) -> tuple[FeatureUseView, ...]:
     """The uses of a feature on offer now, each under its handle with its price and what the command would answer."""
     views = []

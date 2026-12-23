@@ -820,7 +820,8 @@ class FeatureUsedEvent(Event):
 
     The event is the fact that the act happened. What the act does is the adventure's: a trigger on a
     [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern] matches this event by `dungeon_id`,
-    `level_number`, `feature_id`, and, when the pattern names one, `use_id`. The players see the event, and
+    `level_number`, `feature_id`, and, when the pattern names one, `use_id`. An act in town has `None` for the dungeon
+    and the level. The players see the event, and
     [`player_copy`][osrlib.crawl.events.player_copy] blanks `feature_id` and `use_id`, the authored ids the player view
     never shows. A client ties the event to the feature and the use it lists by `feature_handle` and `use_handle`.
     """
@@ -851,13 +852,14 @@ class FeatureUsedEvent(Event):
     """The feature's `feature:` handle, the [`MapFeatureView.id`][osrlib.crawl.views.MapFeatureView.id] under which
     the player view lists it. The party uses a feature only where it stands, so the view lists the feature under this
     handle before and after the event."""
-    dungeon_id: str
-    """The id of the dungeon the feature is in."""
-    level_number: int
-    """The number of the level the feature is on."""
+    dungeon_id: str | None = None
+    """The id of the dungeon the feature is in, or `None` for a feature of the town."""
+    level_number: int | None = None
+    """The number of the level the feature is on, or `None` for a feature of the town."""
     area_id: str | None = None
     """The id of the area that lists the feature, an area the party stands in, or `None` for a feature listed on
-    the level itself. It's the feature's [`MapFeatureView.area_id`][osrlib.crawl.views.MapFeatureView.area_id]."""
+    the level itself or in the town. It's the feature's
+    [`MapFeatureView.area_id`][osrlib.crawl.views.MapFeatureView.area_id]."""
     label: str
     """The use's authored [`FeatureUseSpec.label`][osrlib.crawl.dungeon.FeatureUseSpec.label], such as
     `"Pull the lever"`, the text the player view offered for the act."""
@@ -3412,6 +3414,17 @@ class TreasureSoldEvent(Event):
     the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
     [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
     sentence, as in "Wren sells the Prior's chain of office", and use `item_names` for the pieces that aren't keys."""
+    valuable_values_gp: Annotated[Mapping[str, int], FrozenMap] = FrozenMap()
+    """What each valuable in `instance_ids` fetched, in gold pieces, keyed by the same id, such as
+    `{"valuable-0007": 600}`. The values add up to `gp_value`. Use it for a line such as "Wren sells the Prior's chain
+    of office for 600 gp". It's empty on an event that osrlib 2.36.0 or earlier wrote."""
+    valuable_authored_ids: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """The authored id of each valuable in `instance_ids` that has one, keyed by the same instance id, such as
+    `{"valuable-0007": "jade_idol"}`: the [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] that a
+    [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern] matches. The players' copy keeps it, as it keeps
+    [`ItemAcquiredEvent.valuable_authored_ids`][osrlib.crawl.events.ItemAcquiredEvent.valuable_authored_ids], because
+    the player view's inventory showed the id while a member carried the piece. It's empty on an event that lists no
+    such piece, and on one that osrlib 2.36.0 or earlier wrote."""
 
 
 class HealingPurchasedEvent(Event):

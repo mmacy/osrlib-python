@@ -4070,8 +4070,12 @@
       "item_names_plural": {
         "valuable-0005": "pieces of jewellery"
       },
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
+      "valuable_values_gp": {
+        "valuable-0005": 1000
+      },
       "visibility": "player"
     },
     {
@@ -4088,8 +4092,12 @@
       "item_names_plural": {
         "valuable-0006": "pieces of jewellery"
       },
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
+      "valuable_values_gp": {
+        "valuable-0006": 800
+      },
       "visibility": "player"
     },
     {
@@ -4112,8 +4120,14 @@
         "valuable-0003": "gems",
         "valuable-0009": "gems"
       },
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
+      "valuable_values_gp": {
+        "valuable-0002": 50,
+        "valuable-0003": 100,
+        "valuable-0009": 100
+      },
       "visibility": "player"
     },
     {
@@ -4139,8 +4153,15 @@
         "valuable-0007": "gems",
         "valuable-0008": "gems"
       },
+      "valuable_authored_ids": {},
       "valuable_names": {},
       "valuable_phrases": {},
+      "valuable_values_gp": {
+        "valuable-0001": 10,
+        "valuable-0004": 100,
+        "valuable-0007": 100,
+        "valuable-0008": 10
+      },
       "visibility": "player"
     },
     {
@@ -4753,7 +4774,7 @@
   "master_seed": 39,
   "mode": "victory",
   "party_document": {
-    "engine_version": "2.20.0",
+    "engine_version": "2.36.0",
     "kind": "party",
     "payload": {
       "characters": [

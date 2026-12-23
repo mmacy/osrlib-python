@@ -1,0 +1,666 @@
+"""The town's features and services, a sale that triggers hear, the valuables a party can't sell, and an item's text.
+
+An act in town works as one in a dungeon does. A town that lists its places offers only their kinds. The session
+refuses to sell a valuable the adventure still depends on, unless something hears the sale (issues #905, #802, #900).
+"""
+
+import json
+
+import pytest
+from pydantic import ValidationError
+
+from crawl_fixtures import build_party
+from osrlib.core.character import party_to_document
+from osrlib.core.events import Visibility
+from osrlib.core.items import CoinPurse, Coins, GearTemplate, WeaponTemplate
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl import commands as commands_module
+from osrlib.crawl.adventure import (
+    Adventure,
+    CharacterSpec,
+    TownRetainers,
+    TownServiceSpec,
+    TownSpec,
+    validate_adventure,
+)
+from osrlib.crawl.commands import (
+    Command,
+    DismissRetainer,
+    EnterDungeon,
+    ExchangeCoins,
+    GrantCoins,
+    GrantItem,
+    GrantValuable,
+    JoinParty,
+    MoveParty,
+    OfferRetainer,
+    PurchaseEquipment,
+    PurchaseHealing,
+    RemoveMember,
+    Rest,
+    SeekRetainers,
+    SellTreasure,
+    SessionMode,
+    SetFlag,
+    SettleRetainers,
+    TakeTreasure,
+    TownServiceKind,
+    TravelToTown,
+    UseFeature,
+)
+from osrlib.crawl.dungeon import (
+    AreaSpec,
+    Direction,
+    DungeonSpec,
+    Edge,
+    EdgeKind,
+    FeatureSpec,
+    FeatureUseSpec,
+    LevelSpec,
+    PriceItemSpec,
+    PriceSpec,
+    TrapSpec,
+    ValuableSpec,
+    WanderingSpec,
+)
+from osrlib.crawl.events import FeatureUsedEvent, TreasureSoldEvent, player_copy
+from osrlib.crawl.gates import FlagEqualsCondition, GateSpec, HasItemCondition
+from osrlib.crawl.interpreter import Interpreter
+from osrlib.crawl.narrative import NarrativeBlock
+from osrlib.crawl.party import Party
+from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
+from osrlib.crawl.session import WANDERING_STREAM, GameSession
+from osrlib.crawl.triggers import (
+    AreaEnteredPattern,
+    FeatureUsedPattern,
+    FlagSetPattern,
+    ItemAcquiredPattern,
+    TreasureSoldPattern,
+    TriggerSpec,
+)
+from osrlib.crawl.views import PlayerView, build_player_view, build_referee_view
+from osrlib.data import load_equipment, load_monsters
+from osrlib.errors import ContentValidationError
+from osrlib.messages import format_message
+from osrlib.persistence import load_game, replay_game, save_game
+
+SEED = 5
+
+JOB = FeatureUseSpec(id="ask_job", label="Ask about the job", narrative=NarrativeBlock(success="Bring me the idol."))
+REWARD = FeatureUseSpec(
+    id="ask_reward",
+    label="Ask for the reward",
+    shown_when=(FlagEqualsCondition(key="job", value="done"),),
+)
+RUMOUR = FeatureUseSpec(
+    id="buy_rumour",
+    label="Buy a rumour",
+    turns=2,
+    price=PriceSpec(value_cp=500),
+    narrative=NarrativeBlock(success="The bridge is out.", refusal="No coin, no talk."),
+)
+PATRON = FeatureSpec(id="patron", kind="custom", description="The patron waits.", uses=(JOB, REWARD, RUMOUR))
+IDOL = ValuableSpec(id="idol", kind="gem", name="Idol", value_gp=500)
+PEARL = ValuableSpec(id="pearl", kind="gem", name="Pearl", value_gp=50)
+LETTER = GearTemplate(
+    id="letter", name="Sealed letter", weight_coins=0, cost_gp=0, description="Meet me at the mill. Burn this."
+)
+SHOP = TownServiceSpec(kind="outfitter", name="Odd's Chandlery", description="Rope and oil.")
+
+RETURN_THE_IDOL = QuestSpec(
+    id="return",
+    name="Return the idol",
+    activation=TriggerClause(pattern=ItemAcquiredPattern(item_id="idol")),
+    objectives=(
+        ObjectiveSpec(
+            id="placed",
+            when=TriggerClause(
+                pattern=AreaEnteredPattern(dungeon_id="d", level_number=1, area_id="shrine"),
+                conditions=(HasItemCondition(item_id="idol"),),
+            ),
+        ),
+    ),
+    concludes_adventure=True,
+)
+SOLD = TriggerClause(pattern=TreasureSoldPattern(item_id="idol"))
+
+
+def build(*, town: dict | None = None, **fields) -> Adventure:
+    """A town one turn from a corridor with an idol and a pearl in the second cell and a shrine in the fourth."""
+    niche = FeatureSpec(id="niche", kind="treasure_cache", cell=(1, 0), valuables=(IDOL, PEARL))
+    level = LevelSpec(
+        number=1,
+        width=4,
+        height=1,
+        entrance=(0, 0),
+        edges={f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in (1, 2, 3)},
+        areas=(
+            AreaSpec(id="vault", cells=((1, 0),), features=(niche,)),
+            AreaSpec(id="shrine", cells=((3, 0),)),
+        ),
+        wandering=WanderingSpec(chance_in_six=0),
+    )
+    return Adventure(
+        name="A",
+        town=TownSpec(name="T", travel_turns={"d": 1}, **(town or {})),
+        dungeons=(DungeonSpec(id="d", levels=(level,)),),
+        **fields,
+    )
+
+
+def start(adventure: Adventure | None = None, *, party: Party | None = None) -> GameSession:
+    session = GameSession.new(party or build_party(), adventure or build(), seed=SEED)
+    for member in session.party.members:
+        member.inventory.purse = CoinPurse()
+    session.register_listener(Interpreter(session))
+    return session
+
+
+def fetch(session: GameSession) -> dict[str, str]:
+    """Bring the idol and the pearl back to town, and return each one's instance id by its authored id."""
+    for command in (
+        EnterDungeon(dungeon_id="d"),
+        MoveParty(direction=Direction.EAST),
+        TakeTreasure(feature_id="niche"),
+        MoveParty(direction=Direction.WEST),
+        TravelToTown(),
+    ):
+        assert session.execute(command).accepted
+    return {
+        piece.authored_id: piece.instance_id for member in session.party.members for piece in member.inventory.valuables
+    }
+
+
+def codes(result) -> list[str]:
+    return [rejection.code for rejection in result.rejections]
+
+
+def frozen(session: GameSession) -> str:
+    return json.dumps([save_game(session), session.streams.export_states()], sort_keys=True, default=str)
+
+
+def refused_untouched(session: GameSession, command: Command, code: str):
+    """Check that a command is refused with one code and leaves the game as it was, and return the rejection."""
+    before = frozen(session)
+    result = session.execute(command)
+    assert codes(result) == [code] and result.events == ()
+    assert frozen(session) == before, "no coin, draw, time, or trigger"
+    return result.rejections[0]
+
+
+def pay(session: GameSession, gp: int) -> None:
+    member = session.party.members[0].id
+    assert session.execute(GrantCoins(character_id=member, coins=Coins(gp=gp))).accepted
+
+
+def problems(adventure: Adventure) -> str:
+    with pytest.raises(ContentValidationError) as caught:
+        validate_adventure(adventure, load_monsters(), load_equipment())
+    return str(caught.value)
+
+
+def valid(adventure: Adventure) -> None:
+    validate_adventure(adventure, load_monsters(), load_equipment())
+
+
+def on(pattern, *consequences, **fields) -> TriggerSpec:
+    return TriggerSpec(id="t", when=pattern, consequences=consequences, **fields)
+
+
+ASKED = FeatureUsedPattern(feature_id="patron", use_id="ask_job")
+
+
+class TestTownFeatures:
+    def test_the_view_lists_the_acts_and_no_authored_id(self):
+        session = start(build(town={"features": (PATRON,)}))
+        view = build_player_view(session)
+        (patron,) = view.town_features
+        assert (patron.kind, patron.description, patron.cell, patron.area_id) == (
+            "custom",
+            "The patron waits.",
+            None,
+            None,
+        )
+        assert [act.label for act in patron.uses] == ["Ask about the job", "Buy a rumour"]
+        assert [[r.code for r in act.rejections] for act in patron.uses] == [[], ["exploration.feature.cannot_pay"]]
+        assert patron.id.startswith("feature:") and all(act.id.startswith("use:") for act in patron.uses)
+        dumped = view.model_dump_json()
+        assert not any(authored in dumped for authored in ('patron"', "ask_job", "ask_reward", "buy_rumour"))
+
+    def test_an_act_by_handle_reports_itself_and_fires_its_trigger(self):
+        trigger = on(ASKED, SetFlag(key="job", value="done"))
+        session = start(build(town={"features": (PATRON,)}, triggers=(trigger,)))
+        (patron,) = build_player_view(session).town_features
+        result = session.execute(UseFeature(feature_id=patron.id, use_id=patron.uses[0].id))
+        (event,) = [event for event in result.events if isinstance(event, FeatureUsedEvent)]
+        assert (event.dungeon_id, event.level_number, event.area_id) == (None, None, None)
+        assert (event.feature_id, event.use_id, event.narrative) == ("patron", "ask_job", "Bring me the idol.")
+        copy = player_copy(event)
+        assert (copy.feature_id, copy.use_id) == ("", "")
+        assert (copy.feature_handle, copy.use_handle) == (patron.id, patron.uses[0].id)
+        assert session.flags["job"] == "done"
+        labels = [act.label for act in build_player_view(session).town_features[0].uses]
+        assert "Ask for the reward" in labels
+        assert format_message(copy)
+
+    def test_a_price_and_the_turns_are_spent_with_no_wandering_check(self):
+        session = start(build(town={"features": (PATRON,)}))
+        pay(session, 6)
+        rounds = session.clock.rounds
+        result = session.execute(UseFeature(feature_id="patron", use_id="buy_rumour"))
+        assert result.accepted
+        assert session.party.members[0].inventory.purse.value_cp == 100
+        assert session.clock.rounds - rounds == 120
+        assert WANDERING_STREAM not in session.streams.export_states() and session.mode is SessionMode.TOWN
+
+    @pytest.mark.parametrize(
+        ("feature_id", "use_id", "code"),
+        [
+            ("patron", "buy_rumour", "exploration.feature.cannot_pay"),
+            ("patron", "ask_reward", "exploration.feature.use_unknown"),
+            ("patron", None, "exploration.feature.use_required"),
+            ("niche", None, "exploration.feature.unknown"),
+            ("pile", None, "exploration.feature.unknown"),
+            ("nobody", None, "exploration.feature.unknown"),
+        ],
+    )
+    def test_a_refused_act_changes_nothing(self, feature_id, use_id, code):
+        session = start(build(town={"features": (PATRON,)}))
+        refused_untouched(session, UseFeature(feature_id=feature_id, use_id=use_id), code)
+
+    def test_a_town_act_is_out_of_reach_in_the_dungeon(self):
+        session = start(build(town={"features": (PATRON,)}))
+        (patron,) = build_player_view(session).town_features
+        assert session.execute(EnterDungeon(dungeon_id="d")).accepted
+        refused_untouched(session, UseFeature(feature_id=patron.id), "exploration.feature.unknown")
+        (away,) = build_player_view(session).town_features
+        assert away.id == patron.id and all(act.rejections == () for act in away.uses)
+
+    def test_a_dungeon_and_the_town_can_share_an_id(self):
+        level = build().dungeons[0].levels[0]
+        twin = PATRON.model_copy(update={"id": "patron", "cell": (0, 0)})
+        level = level.model_copy(update={"features": (twin,)})
+        adventure = build(town={"features": (PATRON,)}, triggers=(on(ASKED, SetFlag(key="heard", value=True)),))
+        adventure = adventure.model_copy(update={"dungeons": (DungeonSpec(id="d", levels=(level,)),)})
+        valid(adventure)
+        session = start(adventure)
+        handles = build_referee_view(session).feature_handles
+        assert handles["town:patron"] != handles["d:1:patron"]
+        assert session.execute(EnterDungeon(dungeon_id="d")).accepted
+        assert session.execute(UseFeature(feature_id="patron", use_id="ask_job")).accepted
+        assert "heard" not in session.flags, "the pattern names the town's patron"
+
+    def test_a_feature_not_shown_is_unknown(self):
+        hidden = PATRON.model_copy(update={"shown_when": (FlagEqualsCondition(key="met", value=True),)})
+        session = start(build(town={"features": (hidden,)}))
+        assert build_player_view(session).town_features == ()
+        refused_untouched(session, UseFeature(feature_id="patron", use_id="ask_job"), "exploration.feature.unknown")
+        assert session.execute(SetFlag(key="met", value=True)).accepted
+        assert session.execute(UseFeature(feature_id="patron", use_id="ask_job")).accepted
+
+    def test_a_save_and_a_replay_agree(self):
+        adventure = build(town={"features": (PATRON,)})
+        party = build_party()
+        starting = party_to_document(party.members)
+        session = start(adventure, party=party)
+        handle = build_player_view(session).town_features[0].id
+        assert session.execute(UseFeature(feature_id=handle, use_id="ask_job")).accepted
+        loaded = load_game(json.loads(json.dumps(save_game(session))))
+        assert build_player_view(loaded).town_features[0].id == handle
+        replayed = replay_game(SEED, starting, adventure, Ruleset(), list(session.command_log))
+        assert save_game(replayed)["payload"]["party"] == save_game(session)["payload"]["party"]
+        assert replayed.clock.rounds == session.clock.rounds
+
+    def test_nobody_leaves_with_what_an_act_in_town_needs(self):
+        gate = GateSpec(condition=HasItemCondition(item_id="letter"))
+        deliver = FeatureUseSpec(id="deliver", label="Deliver the letter", requires=gate)
+        patron = FeatureSpec(id="patron", kind="custom", use=deliver)
+        session = start(build(town={"features": (patron,)}, items=(LETTER,)))
+        member = session.party.members[0].id
+        assert session.execute(GrantItem(character_id=member, item_id="letter")).accepted
+        result = session.execute(RemoveMember(character_id=member, reason="departed"))
+        assert codes(result) == ["party.remove.carries_quest_item"]
+
+    @pytest.mark.parametrize(
+        ("fields", "word"),
+        [
+            ({"kind": "construction_trick"}, "custom"),
+            ({"kind": "treasure_cache"}, "custom"),
+            ({"kind": "custom", "cell": (0, 0)}, "cell"),
+            ({"kind": "custom", "trap": TrapSpec(kind="treasure", trigger="open", effect={"damage": "1d6"})}, "trap"),
+            ({"kind": "custom", "valuables": (IDOL,)}, "treasure"),
+            ({"kind": "custom", "coins": Coins(gp=1)}, "treasure"),
+            ({"kind": "custom", "item_ids": ("torch",)}, "treasure"),
+            ({"id": "pile", "kind": "custom"}, "pile"),
+        ],
+    )
+    def test_a_town_refuses_what_only_a_map_has(self, fields, word):
+        with pytest.raises(ValidationError, match=word):
+            TownSpec(name="T", features=(FeatureSpec(**{"id": "x", **fields}),))
+
+    def test_ids_are_unique_in_the_town(self):
+        with pytest.raises(ValidationError, match="unique"):
+            TownSpec(name="T", features=(PATRON, PATRON))
+
+    def test_a_pattern_names_a_whole_place(self):
+        with pytest.raises(ValidationError, match="neither"):
+            FeatureUsedPattern(dungeon_id="d", feature_id="patron")
+        with pytest.raises(ValidationError, match="neither"):
+            FeatureUsedPattern(level_number=1, feature_id="patron")
+
+    def test_validation_reports_what_nothing_resolves(self):
+        gate = GateSpec(condition=HasItemCondition(item_id="no_such_key"))
+        price = PriceSpec(items=(PriceItemSpec(item_id="no_such_coin"),))
+        bad = FeatureSpec(id="patron", kind="custom", use=FeatureUseSpec(id="a", label="A", requires=gate, price=price))
+        report = problems(build(town={"features": (bad,)}))
+        assert "no_such_key" in report and "no_such_coin" in report
+        assert report.count("no_such_coin") == 1
+        for pattern, word in (
+            (FeatureUsedPattern(feature_id="nobody"), "'nobody' in the town"),
+            (FeatureUsedPattern(feature_id="patron", use_id="sing"), "'sing'"),
+            (FeatureUsedPattern(feature_id="mute"), "no use"),
+        ):
+            mute = FeatureSpec(id="mute", kind="custom", description="A statue.")
+            adventure = build(town={"features": (PATRON, mute)}, triggers=(on(pattern),))
+            assert word in problems(adventure)
+
+    def test_a_session_never_starts_with_a_price_nothing_resolves(self):
+        price = PriceSpec(items=(PriceItemSpec(item_id="no_such_coin"),))
+        bad = FeatureSpec(id="patron", kind="custom", use=FeatureUseSpec(label="A", price=price))
+        with pytest.raises(ContentValidationError, match="no_such_coin"):
+            GameSession.new(build_party(), build(town={"features": (bad,)}), seed=SEED)
+
+    def test_a_reference_the_town_and_a_dungeon_would_share_is_reported(self):
+        town = {"features": (PATRON.model_copy(update={"id": "1:patron"}),)}
+        level = build().dungeons[0].levels[0]
+        twin = PATRON.model_copy(update={"cell": (0, 0)})
+        dungeon = DungeonSpec(id="town", levels=(level.model_copy(update={"features": (twin,)}),))
+        adventure = build(town=town).model_copy(update={"dungeons": (dungeon,)})
+        adventure = adventure.model_copy(update={"town": adventure.town.model_copy(update={"travel_turns": {}})})
+        assert "town:1:patron" in problems(adventure)
+
+
+GATED = {
+    TownServiceKind.OUTFITTER: (PurchaseEquipment,),
+    TownServiceKind.TREASURE_BUYER: (SellTreasure,),
+    TownServiceKind.MONEY_CHANGER: (ExchangeCoins,),
+    TownServiceKind.TEMPLE: (PurchaseHealing,),
+    TownServiceKind.HIRING_HALL: (SeekRetainers, OfferRetainer),
+}
+
+
+class TestServices:
+    def commands(self, session: GameSession) -> dict[type[Command], Command]:
+        member = session.party.members[0].id
+        return {
+            PurchaseEquipment: PurchaseEquipment(character_id=member, item_ids=("torch",)),
+            SellTreasure: SellTreasure(item_ids=("valuable-0001",)),
+            ExchangeCoins: ExchangeCoins(character_id=member, coins=Coins(gp=1), into="sp"),
+            PurchaseHealing: PurchaseHealing(character_id=member, service="cure_light_wounds"),
+            SeekRetainers: SeekRetainers(),
+            OfferRetainer: OfferRetainer(
+                character_id=member, applicant_id="applicant-0001", wage_cp_per_day=100, treasure_share_pct=50
+            ),
+        }
+
+    def test_every_town_command_has_a_kind_or_a_reason_not_to(self):
+        """A new town-only command has to be given a kind here or an exemption."""
+        exempt = {EnterDungeon, SettleRetainers, DismissRetainer}
+        town_only = {
+            cls
+            for cls in vars(commands_module).values()
+            if isinstance(cls, type)
+            and issubclass(cls, Command)
+            and getattr(cls, "allowed_modes", None) == frozenset({SessionMode.TOWN})
+        }
+        gated = {cls: kind for kind, classes in GATED.items() for cls in classes}
+        assert town_only == set(gated) | exempt
+        assert {cls: cls.town_service for cls in gated} == gated
+        assert all(cls.town_service is None for cls in exempt | {UseFeature, Rest, Command})
+        assert [kind.value for kind in TownServiceKind] == [
+            "outfitter",
+            "treasure_buyer",
+            "money_changer",
+            "temple",
+            "hiring_hall",
+        ]
+
+    @pytest.mark.parametrize("kind", list(TownServiceKind))
+    def test_a_town_offers_only_the_kinds_it_lists(self, kind):
+        place = TownServiceSpec(kind=kind, name="The place")
+        session = start(build(town={"offered_services": (place, place)}))
+        assert session.adventure.town.service_kinds == (kind,)
+        for cls, command in self.commands(session).items():
+            if cls.town_service is kind:
+                assert "town.service.not_offered" not in codes(session.execute(command))
+            else:
+                rejection = refused_untouched(session, command, "town.service.not_offered")
+                assert rejection.params == {"kind": cls.town_service.value}
+
+    def test_a_town_that_lists_none_offers_everything(self):
+        session = start()
+        assert session.adventure.town.service_kinds == tuple(TownServiceKind)
+        for command in self.commands(session).values():
+            assert "town.service.not_offered" not in codes(session.execute(command))
+        view = build_player_view(session)
+        assert view.town_offered_services == () and view.town_service_kinds == tuple(TownServiceKind)
+
+    def test_the_mode_is_checked_first(self):
+        session = start(build(town={"offered_services": (SHOP,)}))
+        assert session.execute(EnterDungeon(dungeon_id="d")).accepted
+        refused_untouched(session, SeekRetainers(), "session.command.wrong_mode")
+
+    def test_the_view_has_the_places_and_answers_as_the_commands_do(self):
+        session = start(build(town={"offered_services": (SHOP,), "services": ("a mill",)}))
+        view = build_player_view(session)
+        (place,) = view.town_offered_services
+        assert (place.kind, place.name, place.description) == ("outfitter", "Odd's Chandlery", "Rope and oil.")
+        assert view.town_service_kinds == ("outfitter",) and view.town_services == ("a mill",)
+        assert [r.code for r in view.town_seek_retainers_rejections] == ["town.service.not_offered"]
+        for member in session.party.members:
+            for service, answer in view.town_healing_rejections[member.id].items():
+                command = PurchaseHealing(character_id=member.id, service=service)
+                assert answer == session.execute(command).rejections
+            for service, modes in view.town_healing_mode_rejections[member.id].items():
+                for mode, answer in modes.items():
+                    command = PurchaseHealing(character_id=member.id, service=service, spell_mode=mode)
+                    assert answer == session.execute(command).rejections
+
+    def test_the_party_rests_and_leaves_with_no_place_for_it(self):
+        session = start(build(town={"offered_services": (SHOP,)}))
+        assert session.execute(Rest(kind="turn")).accepted
+        assert session.execute(EnterDungeon(dungeon_id="d")).accepted
+
+    def test_validation_reports_what_the_list_puts_out_of_reach(self):
+        town = {"offered_services": (SHOP,), "healing_prices": {"cure_disease": 5}, "retainers": TownRetainers()}
+        report = problems(build(town=town))
+        assert "no temple" in report and "no hiring_hall" in report
+        valid(build(town={**town, "offered_services": ()}))
+
+    def test_a_priced_torch_keeps_its_carrier_in_a_party_with_no_shop(self):
+        price = PriceSpec(items=(PriceItemSpec(item_id="torch"),))
+        patron = FeatureSpec(id="patron", kind="custom", use=FeatureUseSpec(label="Light it", price=price))
+        for services, expected in (((), []), ((SHOP,), []), ((TownServiceSpec(kind="temple", name="S"),), ["x"])):
+            session = start(build(town={"features": (patron,), "offered_services": services}))
+            member = session.party.members[0].id
+            assert session.execute(GrantItem(character_id=member, item_id="torch")).accepted
+            result = session.execute(RemoveMember(character_id=member, reason="departed"))
+            assert codes(result) == ["party.remove.carries_quest_item" for _ in expected]
+
+
+class TestSales:
+    def test_the_event_names_and_prices_each_piece(self):
+        session = start()
+        pieces = fetch(session)
+        result = session.execute(SellTreasure(item_ids=tuple(pieces.values())))
+        sales = [event for event in result.events if isinstance(event, TreasureSoldEvent)]
+        ids = {key: value for sale in sales for key, value in sale.valuable_authored_ids.items()}
+        assert ids == {pieces["idol"]: "idol", pieces["pearl"]: "pearl"}
+        values = {key: value for sale in sales for key, value in sale.valuable_values_gp.items()}
+        assert values == {pieces["idol"]: 500, pieces["pearl"]: 50}
+        for sale in sales:
+            assert set(sale.valuable_values_gp) == set(sale.instance_ids)
+            assert sum(sale.valuable_values_gp.values()) == sale.gp_value
+            assert player_copy(sale) == sale, "the inventory showed the players the same ids"
+        assert "an idol" in "".join(format_message(sale) for sale in sales)
+
+    def test_a_granted_valuable_has_no_authored_id(self):
+        session = start()
+        member = session.party.members[0].id
+        assert session.execute(GrantValuable(character_id=member, kind="gem", value_gp=30)).accepted
+        (piece,) = session.party.members[0].inventory.valuables
+        (sale,) = session.execute(SellTreasure(item_ids=(piece.instance_id,))).events
+        assert sale.valuable_authored_ids == {} and sale.valuable_values_gp == {piece.instance_id: 30}
+
+    def test_a_trigger_hears_the_sale_it_names(self):
+        trigger = on(TreasureSoldPattern(item_id="idol"), SetFlag(key="sold", value=True))
+        session = start(build(triggers=(trigger,)))
+        pieces = fetch(session)
+        assert session.execute(SellTreasure(item_ids=(pieces["pearl"],))).accepted
+        assert "sold" not in session.flags
+        assert session.execute(SellTreasure(item_ids=(pieces["idol"],))).accepted
+        assert session.flags["sold"] is True
+
+    @pytest.mark.parametrize("item_id", ["torch", "letter", "no_such_thing"])
+    def test_validation_reports_a_sale_that_never_happens(self, item_id):
+        adventure = build(items=(LETTER,), triggers=(on(TreasureSoldPattern(item_id=item_id)),))
+        assert "a town buys only valuables" in problems(adventure)
+        valid(build(triggers=(on(TreasureSoldPattern(item_id="idol")),)))
+
+
+class TestAValuableStillNeeded:
+    def test_the_sale_is_refused_and_the_quest_can_still_end(self):
+        """The reproduction from #900: the sale went through, and no way was left to finish the adventure."""
+        session = start(build(quests=(RETURN_THE_IDOL,)))
+        pieces = fetch(session)
+        view = build_player_view(session)
+        rejection = refused_untouched(session, SellTreasure(item_ids=tuple(pieces.values())), "town.sell.still_needed")
+        assert rejection.params == {"item": pieces["idol"]}
+        assert view.town_sell_rejections == {pieces["idol"]: (rejection,), pieces["pearl"]: ()}
+        assert session.execute(SellTreasure(item_ids=(pieces["pearl"],))).accepted
+        assert session.execute(EnterDungeon(dungeon_id="d")).accepted
+        assert build_player_view(session).town_sell_rejections == {}
+        for _ in range(3):
+            session.execute(MoveParty(direction=Direction.EAST))
+        assert session.quests["return"].status == "completed"
+
+    def test_a_quest_that_fails_on_the_sale_lets_it_through(self):
+        quest = RETURN_THE_IDOL.model_copy(update={"failure": SOLD, "concludes_adventure": False})
+        session = start(build(quests=(quest,)))
+        pieces = fetch(session)
+        assert build_player_view(session).town_sell_rejections[pieces["idol"]] == ()
+        assert session.execute(SellTreasure(item_ids=(pieces["idol"],))).accepted
+        assert session.quests["return"].status == "failed"
+
+    def test_a_quest_to_sell_it_ends_with_the_sale(self):
+        objective = ObjectiveSpec(id="sell", when=SOLD)
+        quest = RETURN_THE_IDOL.model_copy(update={"objectives": (objective,), "concludes_adventure": False})
+        session = start(build(quests=(quest,)))
+        pieces = fetch(session)
+        assert session.execute(SellTreasure(item_ids=(pieces["idol"],))).accepted
+        assert session.quests["return"].status == "completed"
+
+    def test_a_clause_that_cannot_hear_yet_does_not_lift_the_refusal(self):
+        waiting = QuestSpec(
+            id="sell",
+            name="Sell it",
+            activation=TriggerClause(pattern=FlagSetPattern(key="go")),
+            objectives=(ObjectiveSpec(id="sell", when=SOLD),),
+        )
+        session = start(build(quests=(waiting,)))
+        pieces = fetch(session)
+        refused_untouched(session, SellTreasure(item_ids=(pieces["idol"],)), "town.sell.still_needed")
+        assert session.execute(SetFlag(key="go", value=True)).accepted
+        assert session.quests["sell"].status == "active"
+        assert session.execute(SellTreasure(item_ids=(pieces["idol"],))).accepted
+        assert session.quests["sell"].status == "completed"
+
+    def test_a_spent_trigger_does_not_lift_the_refusal(self):
+        quest = RETURN_THE_IDOL
+        trigger = on(TreasureSoldPattern(item_id="idol"), SetFlag(key="sold", value=True))
+        session = start(build(quests=(quest,), triggers=(trigger,)))
+        pieces = fetch(session)
+        assert build_player_view(session).town_sell_rejections[pieces["idol"]] == ()
+        session.fired_triggers.append("t")
+        refused_untouched(session, SellTreasure(item_ids=(pieces["idol"],)), "town.sell.still_needed")
+
+    def test_a_save_that_lacks_a_quest_s_state_never_raises(self):
+        """The state is by quest id, so an edited adventure can name a quest the save has no state for."""
+        session = start(build(quests=(RETURN_THE_IDOL,)))
+        pieces = fetch(session)
+        document = json.loads(json.dumps(save_game(session)))
+        document["payload"]["adventure"]["quests"][0]["id"] = "renamed"
+        loaded = load_game(document)
+        assert build_player_view(loaded).town_sell_rejections[pieces["idol"]] == ()
+        assert loaded.execute(RemoveMember(character_id=loaded.party.members[0].id, reason="departed")).accepted
+        loaded = load_game(document)
+        assert loaded.execute(SellTreasure(item_ids=(pieces["idol"],))).accepted
+
+    def test_a_valuable_an_act_in_town_asks_for_is_needed(self):
+        show = FeatureUseSpec(label="Show it", requires=GateSpec(condition=HasItemCondition(item_id="pearl")))
+        session = start(build(town={"features": (FeatureSpec(id="sage", kind="custom", use=show),)}))
+        pieces = fetch(session)
+        refused_untouched(session, SellTreasure(item_ids=(pieces["pearl"],)), "town.sell.still_needed")
+        assert session.execute(SellTreasure(item_ids=(pieces["idol"],))).accepted
+
+
+class TestItemText:
+    def test_the_carrier_reads_it(self):
+        session = start(build(items=(LETTER,)))
+        member = session.party.members[0]
+        assert session.execute(GrantItem(character_id=member.id, item_id="letter")).accepted
+        sheet = next(sheet for sheet in build_player_view(session).party if sheet.id == member.id)
+        items = {item["template"]["id"]: item["template"] for item in sheet.inventory["items"] if "template" in item}
+        assert items["letter"]["description"] == LETTER.description
+        assert all("description" not in template for id, template in items.items() if id != "letter")
+        loaded = load_game(json.loads(json.dumps(save_game(session))))
+        assert build_player_view(loaded) == build_player_view(session)
+
+    def test_a_referee_companion_shows_the_weapon_and_not_its_text(self):
+        plain = load_equipment().get("sword")
+        blade = WeaponTemplate(**{**plain.model_dump(), "id": "blade", "name": "Blade", "description": "It reads VOW."})
+        guide = CharacterSpec(id="guide", name="Brenna", class_id="fighter", level=1, item_ids=("blade",))
+        session = start(build(items=(blade,), characters=(guide,)))
+        assert session.execute(JoinParty(character_ref="guide")).accepted
+        companion = session.party.members[-1]
+        assert blade in [item.template for item in companion.inventory.equipped_instances()]
+        (shown,) = build_player_view(session).companions
+        assert shown.wielded[0]["template"]["id"] == "blade"
+        assert "VOW" not in build_player_view(session).model_dump_json()
+
+    @pytest.mark.parametrize("item_id", ["sword", "plate_mail", "torch", "arrows"])
+    def test_an_item_without_one_serializes_as_before(self, item_id):
+        catalog = load_equipment()
+        template = next(
+            item
+            for item in (*catalog.weapons, *catalog.armour, *catalog.gear, *catalog.ammunition)
+            if item.id.startswith(item_id)
+        )
+        assert "description" not in template.model_dump() and template.description == ""
+        assert "description" in type(template).model_json_schema()["properties"]
+        told = template.model_copy(update={"description": "Old."})
+        assert type(template).model_validate_json(told.model_dump_json()) == told
+
+
+class TestAnOlderAdventure:
+    def test_a_document_with_no_new_field_serializes_and_plays_the_same(self):
+        document = json.loads(build().model_dump_json())
+        assert "features" not in document["town"] and "offered_services" not in document["town"]
+        assert json.loads(Adventure.model_validate(document).model_dump_json()) == document
+        session = start(Adventure.model_validate(document))
+        pieces = fetch(session)
+        assert session.execute(SellTreasure(item_ids=tuple(pieces.values()))).accepted
+        refused_untouched(session, UseFeature(feature_id="anything"), "exploration.feature.unknown")
+
+    def test_a_stored_view_with_no_new_field_validates(self):
+        view = json.loads(build_player_view(start()).model_dump_json())
+        for name in ("town_offered_services", "town_service_kinds", "town_features", "town_sell_rejections"):
+            del view[name]
+        loaded = PlayerView.model_validate(view)
+        assert loaded.town_service_kinds == tuple(TownServiceKind) and loaded.town_features == ()
+
+    def test_a_stored_sale_with_no_new_field_validates(self):
+        sale = TreasureSoldEvent(
+            code="town.treasure.sold", visibility=Visibility.PLAYER, character_id="c", instance_ids=("v",), gp_value=5
+        )
+        assert sale.valuable_authored_ids == {} and sale.valuable_values_gp == {}

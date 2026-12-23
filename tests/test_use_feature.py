@@ -431,11 +431,11 @@ class TestWhoCanAct:
             view = shown(session, feature_id)
             assert session.execute(UseFeature(feature_id=view.id)).rejections == view.use_rejections
 
-    def test_the_town_refuses_it(self):
+    def test_a_dungeon_s_feature_is_unknown_in_town(self):
         session = GameSession.new(build_party(), build_vault(), seed=SEED)
         before = frozen(session)
         result = session.execute(UseFeature(feature_id="lever"))
-        assert codes(result) == ["session.command.wrong_mode"]
+        assert codes(result) == ["exploration.feature.unknown"]
         assert frozen(session) == before
         assert all(feature.use_rejections == () for feature in _all_features(session))
 

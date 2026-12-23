@@ -99,7 +99,7 @@ A hidden thing can also be found without a search:
 
 ## Assemble the dungeon, town, and adventure
 
-Group your levels into a [`DungeonSpec`][osrlib.crawl.dungeon.DungeonSpec], define the base [`TownSpec`][osrlib.crawl.adventure.TownSpec], and pass both to [`Adventure`][osrlib.crawl.adventure.Adventure]. Sessions start in town, where the party rests, buys equipment, sells treasure, and pays for temple healing. `TownSpec.travel_turns` maps each dungeon `id` to the exploration turns elapsed on each trip between town and that dungeon (`EnterDungeon`, and [`TravelToTown`][osrlib.crawl.commands.TravelToTown] when the party stands on the level's `entrance` cell):
+Group your levels into a [`DungeonSpec`][osrlib.crawl.dungeon.DungeonSpec], define the base [`TownSpec`][osrlib.crawl.adventure.TownSpec], and pass both to [`Adventure`][osrlib.crawl.adventure.Adventure]. Sessions start in town, where the party rests, buys equipment, sells treasure, and pays for temple healing. To name the places that serve the party, or to leave one out, list them in [`offered_services`][osrlib.crawl.adventure.TownSpec.offered_services]. To give the players a patron to talk to, list a `custom` feature in [`features`][osrlib.crawl.adventure.TownSpec.features], as [An act in town](../guides/gates-triggers-quests.md#an-act-in-town) shows. `TownSpec.travel_turns` maps each dungeon `id` to the exploration turns elapsed on each trip between town and that dungeon (`EnterDungeon`, and [`TravelToTown`][osrlib.crawl.commands.TravelToTown] when the party stands on the level's `entrance` cell):
 
 ```{.python .no-run}
 barrow = DungeonSpec(id="barrow", name="The Barrow", levels=(level,))

@@ -1020,6 +1020,12 @@ _allow(
     "ItemAcquiredEvent.valuable_authored_ids",
 )
 _allow(
+    "the authored id of a valuable the member just sold, which the player view's inventory showed with the piece"
+    " (issue #802)",
+    "TreasureSoldEvent.valuable_authored_ids",
+)
+_allow("the price of each piece sold, by its instance id (issue #802)", "TreasureSoldEvent.valuable_values_gp")
+_allow(
     "what the players see happen: the attack the attacker makes",
     "AttackRolledEvent.attack_name",
 )

@@ -167,6 +167,7 @@ from osrlib.crawl._feature_handles import _parse_cell_location
 from osrlib.crawl._light import _CELL_FEET
 from osrlib.crawl._player_effect_ids import _forget_ended_effects, _stamp_player_effect_ids
 from osrlib.crawl._stated_hit_points import _referee_companion_ids, _show_stated_hit_points
+from osrlib.crawl._town import _service_refusal
 from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.adventure import (
     _INSTANCE_ID_SHAPE,
@@ -228,6 +229,7 @@ from osrlib.crawl.commands import (
     SetTrapState,
     SpawnMonsters,
     SpawnNpcParty,
+    TownServiceKind,
 )
 from osrlib.crawl.dungeon import (
     DoorState,
@@ -279,6 +281,7 @@ from osrlib.crawl.events import (
 from osrlib.crawl.gates import (
     _FLAG_COUNT_LIMIT,
     ConditionSpec,
+    GateSpec,
     HasItemCondition,
     _carried_valuable,
     _leaf_conditions,
@@ -295,6 +298,7 @@ from osrlib.crawl.triggers import (
     RETAINERS_SELECTOR,
     ItemAcquiredPattern,
     TimeElapsedPattern,
+    TreasureSoldPattern,
     TriggerPattern,
 )
 from osrlib.data import load_equipment, load_magic_items, load_monsters, load_spells
@@ -1680,6 +1684,8 @@ class GameSession:
                 f"no handler for command type {getattr(command, 'command_type', type(command).__name__)!r}"
             )
         if (refused := _wrong_mode(self, command)) is not None:
+            return refused
+        if (refused := _service_refused(self, command)) is not None:
             return refused
         # A command other than a round, sent while a battle is open, states the ranks it changes, as a round does.
         between_rounds = (
@@ -4184,41 +4190,51 @@ def _is_built_in_gear(item_id: str) -> bool:
 def _quest_item_ids(session: GameSession) -> set[str]:
     """Return the catalog id of every item, and the authored id of every valuable, the adventure still depends on.
 
-    An item counts when a `HasItemCondition` that isn't negated or an `ItemAcquiredPattern` names it in a door or
-    transition gate, in the gate, the price, or the `shown_when` of a feature's use, in a feature's `shown_when`, in a
-    trigger that can still fire, or in a clause that starts or advances a quest that hasn't
+    An item counts when a `HasItemCondition` that isn't negated, an `ItemAcquiredPattern`, or a `TreasureSoldPattern`
+    names it in a door or transition gate, in the gate, the price, or the `shown_when` of a feature's use, in a dungeon
+    or in town, in a feature's `shown_when`, in a trigger that can still fire, or in a clause that starts or advances a
+    quest that hasn't
     completed or failed, and when it is the key of a door's lock. A trigger that has fired and isn't repeatable can't
     matter again, and neither can a completed or failed quest. A gate, a use, and a key always count, because the party
     can come back to them. An item that only a quest's failure clause names doesn't count, because the party never needs
     it to finish the quest. Neither does an item in a price that's in the built-in equipment catalog, such as a torch,
-    because the party can buy another in town, and a member who carries one could otherwise not leave with it.
+    because the party can buy another in town, and a member who carries one could otherwise not leave with it. In a
+    town with no outfitter, it counts.
     """
     adventure = session.adventure
+    has_shop = TownServiceKind.OUTFITTER in adventure.town.service_kinds
     clauses: list[tuple[TriggerPattern, tuple[ConditionSpec, ...]]] = []
     conditions: list[ConditionSpec] = []
     keys: list[str] = []
+    features = list(adventure.town.features)
+    gates: list[GateSpec | None] = []
     for dungeon in adventure.dungeons:
         for level in dungeon.levels:
-            gates = [edge.door.requires for edge in level.edges.values() if edge.door is not None]
+            gates.extend(edge.door.requires for edge in level.edges.values() if edge.door is not None)
             gates.extend(transition.requires for transition in level.transitions)
-            for feature in (*level.features, *(feature for area in level.areas for feature in area.features)):
-                conditions.extend(feature.shown_when)
-                for use in feature.all_uses:
-                    gates.append(use.requires)
-                    conditions.extend(use.shown_when)
-                    if use.price is not None:
-                        keys.extend(item.item_id for item in use.price.items if not _is_built_in_gear(item.item_id))
-            conditions.extend(condition for gate in gates if gate is not None for condition in gate.all_conditions)
+            features.extend((*level.features, *(feature for area in level.areas for feature in area.features)))
             keys.extend(
                 edge.door.key_item_id
                 for edge in level.edges.values()
                 if edge.door is not None and edge.door.key_item_id is not None
             )
+    for feature in features:
+        conditions.extend(feature.shown_when)
+        for use in feature.all_uses:
+            gates.append(use.requires)
+            conditions.extend(use.shown_when)
+            if use.price is not None:
+                keys.extend(
+                    item.item_id for item in use.price.items if not (has_shop and _is_built_in_gear(item.item_id))
+                )
+    conditions.extend(condition for gate in gates if gate is not None for condition in gate.all_conditions)
     for trigger in adventure.triggers:
         if trigger.repeatable or trigger.id not in session.fired_triggers:
             clauses.append((trigger.when, trigger.conditions))
     for quest in adventure.quests:
-        if session.quests[quest.id].status in ("completed", "failed"):
+        state = session.quests.get(quest.id)
+        # A save can lack a quest's state. The interpreter skips such a quest, so nothing can complete it.
+        if state is None or state.status in ("completed", "failed"):
             continue
         if quest.activation is not None:
             clauses.append((quest.activation.pattern, quest.activation.conditions))
@@ -4228,7 +4244,7 @@ def _quest_item_ids(session: GameSession) -> set[str]:
                 clauses.append((objective.reveal_when.pattern, objective.reveal_when.conditions))
     item_ids: set[str] = set(keys)
     for pattern, clause_conditions in clauses:
-        if isinstance(pattern, ItemAcquiredPattern):
+        if isinstance(pattern, ItemAcquiredPattern | TreasureSoldPattern):
             item_ids.add(pattern.item_id)
         conditions.extend(clause_conditions)
     # A negated condition wants the party not to carry the item, so the adventure doesn't depend on keeping it.
@@ -4238,6 +4254,37 @@ def _quest_item_ids(session: GameSession) -> set[str]:
         if isinstance(condition, HasItemCondition) and not negated
     )
     return item_ids
+
+
+def _heard_sale_ids(session: GameSession) -> set[str]:
+    """Return the authored id of each valuable whose sale a trigger or a quest clause that can still act names.
+
+    A trigger can act while it's repeatable or hasn't fired. An inactive quest reads only its activation clause. An
+    active one reads its failure clause, each objective that isn't complete, and the reveal of each hidden one. The
+    conditions beside a pattern aren't read, because some hold only once the sale has happened.
+    """
+    adventure = session.adventure
+    patterns: list[TriggerPattern] = [
+        trigger.when for trigger in adventure.triggers if trigger.repeatable or trigger.id not in session.fired_triggers
+    ]
+    for quest in adventure.quests:
+        state = session.quests.get(quest.id)
+        if state is None:
+            continue
+        if state.status == "inactive" and quest.activation is not None:
+            patterns.append(quest.activation.pattern)
+        if state.status != "active":
+            continue
+        if quest.failure is not None:
+            patterns.append(quest.failure.pattern)
+        for objective in quest.objectives:
+            progress = state.objectives.get(objective.id)
+            if progress is None or progress.complete:
+                continue
+            patterns.append(objective.when.pattern)
+            if objective.hidden and not progress.revealed and objective.reveal_when is not None:
+                patterns.append(objective.reveal_when.pattern)
+    return {pattern.item_id for pattern in patterns if isinstance(pattern, TreasureSoldPattern)}
 
 
 def _hand_over_everything(session: GameSession, giver: Character, recipient: Character) -> list[Event]:
@@ -4723,6 +4770,12 @@ def _wrong_mode(session: GameSession, command: Command) -> CommandResult | None:
             ),
         ),
     )
+
+
+def _service_refused(session: GameSession, command: Command) -> CommandResult | None:
+    """The refusal of a command that needs a place in town the town doesn't have, or `None` when nothing is missing."""
+    refusal = _service_refusal(session, type(command).town_service)
+    return None if refusal is None else CommandResult(accepted=False, rejections=(refusal,))
 
 
 def _pay_rewards_inline(session: GameSession, spec: QuestSpec) -> list[Event]:

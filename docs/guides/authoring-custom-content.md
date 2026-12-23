@@ -963,9 +963,11 @@ refused = session.execute(PurchaseEquipment(character_id=hero.character.id, item
 assert refused.rejections[0].code == "items.purchase.not_stocked"
 ```
 
+To give an item words for the players to read, such as a letter or an inscription, set its [`description`][osrlib.core.items.GearTemplate.description]. The player view shows it in the inventory of whoever carries the item, and in no event. A piece's text isn't shown while it lies in a cache or a pile.
+
 Item bundling has specific scope rules:
 
-- **Town shop stock**: [`PurchaseEquipment`][osrlib.crawl.commands.PurchaseEquipment] sells only built-in equipment and rejects bundled IDs with `items.purchase.not_stocked` (distinct from `session.command.unknown_item`, so your UI can distinguish unstocked items from nonexistent IDs).
+- **Town shop stock**: [`PurchaseEquipment`][osrlib.crawl.commands.PurchaseEquipment] sells only built-in equipment, in a town with an outfitter, and rejects bundled IDs with `items.purchase.not_stocked` (distinct from `session.command.unknown_item`, so your UI can distinguish unstocked items from nonexistent IDs).
 - **Character creation**: [`create_character`][osrlib.core.character.create_character] resolves `purchases` against `load_equipment()` before any session exists, raising `ValueError` for bundled IDs. Purchase built-in starting gear at creation and grant or place bundled items during play.
 - **Ammunition**: A bundled ammunition template's `fired_by` decides which weapons fire it, so the blessed stones above list `"sling"`. Every weapon named in any ammunition's `fired_by` needs a unit of ammunition for each shot in a battle, so naming a thrown weapon, such as a dagger, makes it need ammunition too.
 - **Class weapon and armour allowlists**: Built-in classes whose [`WeaponPolicy`][osrlib.core.classes.WeaponPolicy] uses `kind="allowed"` (such as cleric and magic-user) permit only the specific built-in IDs in `weapon_ids`, rejecting bundled weapons with `items.equip.weapon_not_allowed`, whereas classes with `kind="any"` or `kind="forbidden"` (fighter, elf, thief, dwarf, halfling) can wield bundled weapons. Similarly, `ArmourPolicy(kind="leather_only")` permits only the built-in `"leather"` ID, whereas `kind="any"` accepts custom armour such as `saints_scale`. Custom classes can list your bundled weapon IDs directly in `weapon_ids`.

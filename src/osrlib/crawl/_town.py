@@ -14,6 +14,7 @@ from osrlib.core.events import Event
 from osrlib.core.items import (
     COIN_VALUES_CP,
     Coins,
+    ValuableInstance,
     _fewest_coins,
     _goods_name_fields,
     _item_name_fields,
@@ -35,7 +36,14 @@ from osrlib.core.validation import Rejection
 from osrlib.crawl._party_members import _grant_mundane, _member_able
 from osrlib.crawl._spells import _cast_context, _cast_outcomes, _has_curse_to_lift, _kernel_events
 from osrlib.crawl._stated_hit_points import _referee_companion_ids
-from osrlib.crawl.commands import ExchangeCoins, HealingService, PurchaseEquipment, PurchaseHealing, SellTreasure
+from osrlib.crawl.commands import (
+    ExchangeCoins,
+    HealingService,
+    PurchaseEquipment,
+    PurchaseHealing,
+    SellTreasure,
+    TownServiceKind,
+)
 from osrlib.crawl.events import CoinsExchangedEvent, HealingPurchasedEvent, ItemAcquiredEvent, TreasureSoldEvent
 from osrlib.data import load_classes, load_equipment
 
@@ -99,6 +107,46 @@ def _valuable_carrier(session, item_id: str) -> tuple[str | None, Any]:
     return None, None
 
 
+def _service_refusal(session, kind: TownServiceKind | None) -> Rejection | None:
+    """Why the town has no place for a command that needs one of `kind`, or `None` when it has one or none is needed.
+
+    The session and the player view both ask this, so a page the view leaves out is one whose commands are refused.
+    """
+    if kind is None or kind in session.adventure.town.service_kinds:
+        return None
+    return Rejection(code="town.service.not_offered", params={"kind": kind.value})
+
+
+def _kept_valuable_ids(session) -> set[str]:
+    """The authored ids of the valuables the party can't sell now.
+
+    They are the ones the adventure depends on, less the ones whose sale something can still hear. What it depends on is
+    what a deserter hands over and `RemoveMember` refuses to let go.
+    """
+    from osrlib.crawl.session import _heard_sale_ids, _quest_item_ids
+
+    return (_quest_item_ids(session) & session.valuable_ids) - _heard_sale_ids(session)
+
+
+def _keep_refusal(valuable: ValuableInstance, kept: set[str]) -> Rejection | None:
+    """The refusal to sell a valuable that is in `kept`, which names the piece by the id the command used for it."""
+    if valuable.authored_id and valuable.authored_id in kept:
+        return Rejection(code="town.sell.still_needed", params={"item": valuable.instance_id})
+    return None
+
+
+def _sell_rejections(session, members: list[Character]) -> dict[str, tuple[Rejection, ...]]:
+    """What a `SellTreasure` of each valuable the members carry would answer, by the valuable's instance id."""
+    missing = _service_refusal(session, SellTreasure.town_service)
+    kept = _kept_valuable_ids(session)
+    answers: dict[str, tuple[Rejection, ...]] = {}
+    for member in members:
+        for valuable in member.inventory.valuables:
+            refusal = missing or _keep_refusal(valuable, kept)
+            answers[valuable.instance_id] = () if refusal is None else (refusal,)
+    return answers
+
+
 def _handle_sell_treasure(session, command: SellTreasure) -> tuple[list[Rejection], list[Event]]:
     sales: list[tuple[Any, Any]] = []  # (owner, valuable)
     for item_id in command.item_ids:
@@ -111,6 +159,11 @@ def _handle_sell_treasure(session, command: SellTreasure) -> tuple[list[Rejectio
         if found is None or any(sold is found[1] for _, sold in sales):
             return [Rejection(code="exploration.item.not_carried", params={"item": item_id})], []
         sales.append(found)
+    kept = _kept_valuable_ids(session)
+    for _, valuable in sales:
+        refusal = _keep_refusal(valuable, kept)
+        if refusal is not None:
+            return [refusal], []
     events: list[Event] = []
     by_seller: dict[str, tuple[Any, list]] = {}
     for member, valuable in sales:
@@ -126,6 +179,10 @@ def _handle_sell_treasure(session, command: SellTreasure) -> tuple[list[Rejectio
                 character_id=member.id,
                 instance_ids=tuple(valuable.instance_id for valuable in valuables),
                 gp_value=total,
+                valuable_values_gp={valuable.instance_id: valuable.value_gp for valuable in valuables},
+                valuable_authored_ids={
+                    valuable.instance_id: valuable.authored_id for valuable in valuables if valuable.authored_id
+                },
                 **_goods_name_fields(valuables),
             )
         )

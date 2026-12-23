@@ -35,7 +35,7 @@ assert [copy.code for copy in player_events] == [
 
 ## Read character sheets and masked magic items
 
-`PlayerView` includes the adventure and town names and descriptions, the name and description of each dungeon the party has entered (`dungeons`, a list of [`DungeonNameView`][osrlib.crawl.views.DungeonNameView]), available town services, temple healing prices, which of those services the temple can perform for each member and what the party can pay, the party's position and facing, the elapsed clock, fatigue and deprivation status, how long the party's light and food will last, and the current `SessionMode`.
+`PlayerView` includes the adventure and town names and descriptions, the name and description of each dungeon the party has entered (`dungeons`, a list of [`DungeonNameView`][osrlib.crawl.views.DungeonNameView]), the services the town offers and the people and places in it that the party can use, temple healing prices, which of those services the temple can perform for each member and what the party can pay, the party's position and facing, the elapsed clock, fatigue and deprivation status, how long the party's light and food will last, and the current `SessionMode`.
 
 Each party member appears in `PlayerView.party` as a [`MemberView`][osrlib.crawl.views.MemberView] containing every stat needed to render a B/X character sheet: ID, name, race, class id and class name (`class_name`, which is right for a custom class too), level, title, alignment, XP and next-level XP threshold, current and maximum hit points, conditions, ability scores and modifiers, THAC0 and attack bonus, descending and ascending AC, saving throws, movement rate, what the member carries and the limits where their movement rate changes (`encumbrance`), languages, inventory, spell book, spell slots at each spell level (`spell_slots`), the spells the member may prepare (`preparable_spells`) and learn (`learnable_spells`), when the member chooses a spell's form (`reverses_at`), whether they can prepare spells now (`can_prepare_now`) and whether they need to sleep first (`needs_sleep_to_prepare`), memorized spells, and thief skill chances.
 
@@ -83,6 +83,14 @@ To show what a rest will do before the players choose one, read [`PlayerView.res
 To turn a count of rounds on the session's clock into an hour of the day, use [`PlayerView.start_hour`][osrlib.crawl.views.PlayerView.start_hour], the hour when play started: `(start_hour + rounds // 360) % 24`.
 
 To show what the party can spend on equipment, read [`PlayerView.town_healing_funds_gp`][osrlib.crawl.views.PlayerView.town_healing_funds_gp]. A [`PurchaseEquipment`][osrlib.crawl.commands.PurchaseEquipment] is affordable when its price is at most this number, whoever the buyer is.
+
+To build the town screen, read these fields of the player view:
+
+- [`PlayerView.town_service_kinds`][osrlib.crawl.views.PlayerView.town_service_kinds] lists the kinds of service the town offers, such as `"outfitter"` and `"temple"`. Show a page only for a kind that's in it, because the session refuses the commands of every other kind with `town.service.not_offered`.
+- [`PlayerView.town_offered_services`][osrlib.crawl.views.PlayerView.town_offered_services] has each place the author named, with its `kind`, `name`, and `description`, so a page can have the title "Odd's Chandlery". It's empty for a town whose author named none, and that town offers every kind.
+- [`PlayerView.town_features`][osrlib.crawl.views.PlayerView.town_features] has the people and places the players can do something with, in the form that features on the map have. Send a [`UseFeature`][osrlib.crawl.commands.UseFeature] with the feature's handle and the act's.
+- [`PlayerView.town_sell_rejections`][osrlib.crawl.views.PlayerView.town_sell_rejections] has an entry for each valuable the members carry, by its instance id. An empty tuple means that the session accepts a [`SellTreasure`][osrlib.crawl.commands.SellTreasure] of it. Leave a piece with `town.sell.still_needed` out of a "sell everything" button, because one refused piece refuses the whole command.
+- [`PlayerView.town_services`][osrlib.crawl.views.PlayerView.town_services] is the author's free text about the services. It says nothing about which commands the town accepts.
 
 To build the temple screen, read these fields of the player view:
 

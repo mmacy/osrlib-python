@@ -94,8 +94,9 @@ Set `TriggerSpec.when` to one of the event patterns:
 - [`AreaEnteredPattern`][osrlib.crawl.triggers.AreaEnteredPattern]: matches when the party enters a keyed area (`dungeon_id`, `level_number`, and `area_id`).
 - [`LevelEnteredPattern`][osrlib.crawl.triggers.LevelEnteredPattern]: matches when the party arrives on a dungeon level via stairs or from town.
 - [`DungeonEnteredPattern`][osrlib.crawl.triggers.DungeonEnteredPattern] and [`TownEnteredPattern`][osrlib.crawl.triggers.TownEnteredPattern]: match dungeon entry (`dungeon_id`) or town entry (no fields required).
-- [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern]: matches when the party works a feature (`dungeon_id`, `level_number`, and `feature_id`) with [`UseFeature`][osrlib.crawl.commands.UseFeature], with an optional `use_id` for one act of a feature that offers several. See [Pulling a lever](#pulling-a-lever) and [Offering several acts](#offering-several-acts).
+- [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern]: matches when the party works a feature (`dungeon_id`, `level_number`, and `feature_id`) with [`UseFeature`][osrlib.crawl.commands.UseFeature], with an optional `use_id` for one act of a feature that offers several. Leave out `dungeon_id` and `level_number` for a feature of the town. See [Pulling a lever](#pulling-a-lever), [Offering several acts](#offering-several-acts), and [An act in town](#an-act-in-town).
 - [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern]: matches when a member acquires an item matching `item_id` from a cache, a pile, a purchase, or `GrantItem`, or takes or is granted the valuable whose authored id (`ValuableSpec.id` or `GrantValuable.id`) is `item_id`. An item one member gives another doesn't match.
+- [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern]: matches when the party sells the valuable whose authored id (`ValuableSpec.id` or `GrantValuable.id`) is `item_id` in town. See [Selling a quest object](#selling-a-quest-object).
 - [`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern]: matches when a monster of `template_id` is slain or routed. A monster that fled the battle, and an undead monster that a cleric turned, counts as routed. Set `outcome="slain"` to match only a kill, or `outcome="routed"` to match only a monster that fled or was turned. Because the engine emits defeat events when combat ends, this pattern fires at the end of the battle rather than mid-round.
 - [`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern]: matches a write of `key` by [`SetFlag`][osrlib.crawl.commands.SetFlag], [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag], or [`RollFlag`][osrlib.crawl.commands.RollFlag] (and `value`, or any value when `value=None`).
 - [`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern]: matches dawn or dusk (`moment="dawn"` or `moment="dusk"`), wherever the party is. See [Dawn and dusk](#dawn-and-dusk).
@@ -1110,6 +1111,108 @@ assert session.execute(OpenDoor(direction=Direction.EAST)).accepted
 
 To charge for each crossing, clear the flag with a trigger that fires when the party arrives on the other side.
 
+### An act in town
+
+A patron, a tavern's gossip, or a scholar who reads old letters belongs in the town. List each one in [`TownSpec.features`][osrlib.crawl.adventure.TownSpec.features] as a `custom` feature with its acts, and everything in [Offering several acts](#offering-several-acts) works there too. The party reaches every feature of the town, whether it's in the tavern or the temple, and the player view lists them in [`PlayerView.town_features`][osrlib.crawl.views.PlayerView.town_features]. A pattern for one leaves out `dungeon_id` and `level_number`.
+
+Here a patron gives the party a letter with a text for its carrier to read, and the town lists its two places by name:
+
+```python
+from osrlib.core.alignment import Alignment
+from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+from osrlib.core.items import GearTemplate
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import Adventure, TownServiceSpec, TownSpec
+from osrlib.crawl.commands import GrantItem, PurchaseHealing, SetFlag, UseFeature
+from osrlib.crawl.dungeon import DungeonSpec, FeatureSpec, FeatureUseSpec, LevelSpec
+from osrlib.crawl.gates import FlagEqualsCondition
+from osrlib.crawl.interpreter import Interpreter
+from osrlib.crawl.narrative import NarrativeBlock
+from osrlib.crawl.party import Party
+from osrlib.crawl.session import GameSession
+from osrlib.crawl.triggers import FeatureUsedPattern, TriggerSpec
+from osrlib.crawl.views import build_player_view
+from osrlib.messages import format_message
+
+letter = GearTemplate(
+    id="reeves_letter",
+    name="Reeve's letter",
+    weight_coins=0,
+    cost_gp=0,
+    description='"To the miller: give the bearers the key, and ask nothing."',
+)
+reeve = FeatureSpec(
+    id="reeve",
+    kind="custom",
+    description="The reeve sits under the oak with a tally stick.",
+    uses=(
+        FeatureUseSpec(
+            id="take_job",
+            label="Ask about the mill",
+            shown_when=(FlagEqualsCondition(key="mill.job", value=True, negate=True),),
+            narrative=NarrativeBlock(success='"Nobody comes back from it. Take this to the miller."'),
+        ),
+        FeatureUseSpec(
+            id="ask_pay",
+            label="Ask about the pay",
+            narrative=NarrativeBlock(success='"Fifty gold, when the wheel turns again."'),
+        ),
+    ),
+)
+town = TownSpec(
+    name="Millbrook",
+    offered_services=(
+        TownServiceSpec(kind="outfitter", name="Odd's Chandlery", description="Rope, oil, and gossip."),
+        TownServiceSpec(kind="treasure_buyer", name="The Sign of the Scales"),
+    ),
+    features=(reeve,),
+)
+job_taken = TriggerSpec(
+    id="job-taken",
+    when=FeatureUsedPattern(feature_id="reeve", use_id="take_job"),  # no dungeon and no level: the town
+    consequences=(
+        SetFlag(key="mill.job", value=True),
+        GrantItem(character_id="@first", item_id="reeves_letter"),
+    ),
+)
+mill = DungeonSpec(id="mill", name="The Mill", levels=(LevelSpec(number=1, width=1, height=1, entrance=(0, 0)),))
+adventure = Adventure(name="The Still Wheel", town=town, dungeons=(mill,), items=(letter,), triggers=(job_taken,))
+
+creation = RngStreams(master_seed=12).get(CHARACTER_CREATION_STREAM)
+hero = create_character(name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=Ruleset(), stream=creation)
+session = GameSession.new(Party(members=[hero.character]), adventure, seed=12)
+session.register_listener(Interpreter(session))
+
+(shown,) = build_player_view(session).town_features
+print(shown.description, [act.label for act in shown.uses])
+# The reeve sits under the oak with a tally stick. ['Ask about the mill', 'Ask about the pay']
+
+result = session.execute(UseFeature(feature_id=shown.id, use_id=shown.uses[0].id))
+print(format_message(result.events[0]))
+# The party acts: Ask about the mill. "Nobody comes back from it. Take this to the miller."
+
+# The view shows the letter's text to whoever carries it.
+view = build_player_view(session)
+print([act.label for act in view.town_features[0].uses])
+# ['Ask about the pay']
+for item in view.party[0].inventory["items"]:
+    if item["template"]["id"] == "reeves_letter":
+        print(item["template"]["description"])
+# "To the miller: give the bearers the key, and ask nothing."
+
+# Millbrook lists its places, and none is a temple.
+print([(place.kind.value, place.name) for place in view.town_offered_services])
+# [('outfitter', "Odd's Chandlery"), ('treasure_buyer', 'The Sign of the Scales')]
+refused = session.execute(PurchaseHealing(character_id=hero.character.id, service="cure_light_wounds"))
+print(refused.rejections[0].code, refused.rejections[0].params)
+# town.service.not_offered {'kind': 'temple'}
+```
+
+The town has no map, nothing to open, and nothing that springs, so [`TownSpec`][osrlib.crawl.adventure.TownSpec] raises `ValueError` for a feature of another kind, and for one with a `cell`, a `trap`, or treasure. The turns an act takes pass with no wandering-monster checks.
+
+[`TownSpec.offered_services`][osrlib.crawl.adventure.TownSpec.offered_services] is optional. A town that lists at least one place refuses the commands of every kind it doesn't list. A town that lists none offers them all: gear, healing, the sale of treasure, coin exchange, and hiring. [`TownServiceKind`][osrlib.crawl.commands.TownServiceKind] describes the kinds and the commands each one needs.
+
 ### Rolling for a result
 
 [`RollFlag`][osrlib.crawl.commands.RollFlag] rolls dice and stores the total in a flag. Use it as a consequence when a module's roll chooses between several results, such as the three rumours in [Offering several acts](#offering-several-acts). Write one trigger for each result, with a [`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern] on the flag and the number. For a range, such as "on a 1 or 2", leave the pattern's `value` unset and test the flag with a [`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition], negated for the low end.
@@ -1255,6 +1358,51 @@ print(session.journal[-1].text)
 ```
 
 A party that comes home without the idol, because it left the idol in a pile or a gate took it, doesn't satisfy the condition, so the collector pays nothing, and the trigger waits for a later return. A `RemoveItem` that names a valuable by its id takes the one piece, so its `quantity` stays 1, and `validate_adventure` refuses a larger one. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] also checks that no two valuables in the adventure share an id, and that no item in the equipment catalog, the adventure's bundled items, or the magic-item catalog has it, so one id names one thing. In play the id names the valuable alone: a member who carries an item with the same catalog id, such as gear another adventure bundled, doesn't satisfy the condition, and neither `"@carrier"` nor a gate's toll takes that item. A `GrantItem` can't name a valuable, and neither can a door's `key_item_id`. To give the party a gem or a piece of jewellery, use `GrantValuable`, and give the grant an [`id`][osrlib.crawl.commands.GrantValuable.id] when a pattern, a condition, or a removal has to name the piece.
+
+#### Selling a quest object
+
+The party can sell a valuable but can't buy it back, so the session refuses to sell one that the adventure still depends on, with `town.sell.still_needed`. The adventure depends on a valuable that a gate, a price, a trigger that can still fire, or a clause of an unfinished quest other than its `failure` names, whether in a condition, an [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern], or a [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern]. You write nothing to get that protection.
+
+To let the party sell the piece, say what the sale does. Write a [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern] with its id in a trigger, a quest's `failure`, or an objective:
+
+```python
+from osrlib.crawl.commands import SetFlag
+from osrlib.crawl.gates import HasItemCondition
+from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
+from osrlib.crawl.triggers import AreaEnteredPattern, ItemAcquiredPattern, TreasureSoldPattern, TriggerSpec
+
+sold = TreasureSoldPattern(item_id="jade_idol")
+
+# The party can take the money, and the errand fails when it does.
+errand = QuestSpec(
+    id="return-idol",
+    name="The Idol's Return",
+    activation=TriggerClause(pattern=ItemAcquiredPattern(item_id="jade_idol")),
+    objectives=(
+        ObjectiveSpec(
+            id="at-the-altar",
+            when=TriggerClause(
+                pattern=AreaEnteredPattern(dungeon_id="barrow", level_number=1, area_id="altar"),
+                conditions=(HasItemCondition(item_id="jade_idol"),),
+            ),
+        ),
+    ),
+    failure=TriggerClause(pattern=sold),
+)
+
+# Word of the sale gets around.
+rumour = TriggerSpec(id="idol-sold", when=sold, consequences=(SetFlag(key="idol.sold", value=True),))
+print(errand.failure.pattern.item_id, rumour.when.pattern_type)
+# jade_idol treasure_sold
+```
+
+The pattern lifts the refusal only while it can still match:
+
+- A trigger lifts it while it's `repeatable` or hasn't fired.
+- An inactive quest lifts it only with its `activation`.
+- An active quest lifts it with its `failure`, with an objective that isn't complete, and with the `reveal_when` of a hidden objective.
+
+The session doesn't read the conditions beside the pattern. If a trigger's condition doesn't hold, the sale still goes through and the trigger doesn't fire, so write one trigger for each way the sale can go. The players see which pieces the town won't buy in [`PlayerView.town_sell_rejections`][osrlib.crawl.views.PlayerView.town_sell_rejections].
 
 ### Activation and hidden objectives
 
