@@ -29,8 +29,10 @@ from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.commands import (
     ALL_COMMAND_CLASSES,
     AddMember,
+    Approach,
     BattleDeclaration,
     CommandKind,
+    CommandPermission,
     DamageMember,
     DeclareTacticalRound,
     DropItems,
@@ -45,6 +47,7 @@ from osrlib.crawl.commands import (
     MoveCombatant,
     MoveParty,
     OrderedMember,
+    PartWays,
     PurchaseHealing,
     RemoveMember,
     ReorderParty,
@@ -59,6 +62,7 @@ from osrlib.crawl.commands import (
     TakeControl,
     TakeItems,
     TakeTacticalAction,
+    UseFeature,
     WedgeDoor,
 )
 from osrlib.crawl.dungeon import Direction
@@ -196,6 +200,19 @@ class TestThePermission:
         permission = records(ruleset=ruleset).command_permission(with_member_ids(command_class))
         assert permission.allowed == (command_class.command_kind is CommandKind.PLAY)
 
+    @pytest.mark.parametrize("ruleset", [Ruleset(), NO_REFEREE], ids=["referee", "no_referee"])
+    @pytest.mark.parametrize("command", [PartWays(), Approach()], ids=lambda c: c.command_type)
+    def test_leaving_and_approaching_monsters_are_the_party_s_decisions(self, command, ruleset):
+        session = mixed_party_in("encounter", ruleset, deserting=False)
+        allowed = CommandPermission(allowed=True, members=(), rejections=())
+        assert session.command_permission(command) == allowed
+
+        for member_id in (LEAD, THIEF):
+            assert session.execute(DamageMember(character_id=member_id, amount=99)).accepted
+        living = [member.id for member in session.party.living_members()]
+        assert living == [CLERIC, MAGE], "precondition: only a companion and a retainer live"
+        assert session.command_permission(command) == allowed
+
     @pytest.mark.parametrize("mode", ALL_MODES)
     def test_it_answers_in_every_mode_without_changing_the_session(self, mode):
         session = session_in(mode)
@@ -241,6 +258,18 @@ ROUNDS_WITH_TRADES = st.builds(
 """Rounds in which members name each other as replacements, which `command_strategy` seldom draws."""
 
 
+PARTY_DECISIONS = st.one_of(
+    st.just(PartWays()),
+    st.just(Approach()),
+    st.builds(
+        UseFeature,
+        feature_id=st.sampled_from(("lever", "nobody")),
+        use_id=st.sampled_from((None, "pull", CLERIC, MAGE)),
+    ),
+)
+"""Decisions of the whole party, with a member's id among the `use_id` values, which must not make them an order."""
+
+
 def mixed_party_in(mode: str, ruleset: Ruleset, *, deserting: bool) -> GameSession:
     """A session in `mode` whose magic-user is a retainer and whose cleric is a companion, neither under a player's
     control when the table has a referee."""
@@ -258,7 +287,7 @@ def mixed_party_in(mode: str, ruleset: Ruleset, *, deserting: bool) -> GameSessi
 @pytest.mark.parametrize("ruleset", [Ruleset(), NO_REFEREE], ids=["referee", "no_referee"])
 @pytest.mark.parametrize("mode", ["town", "exploring", "encounter", "battle"])
 @settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
-@given(command=st.one_of(command_strategy(include_pending=True), ROUNDS_WITH_TRADES))
+@given(command=st.one_of(command_strategy(include_pending=True), ROUNDS_WITH_TRADES, PARTY_DECISIONS))
 def test_the_permission_agrees_with_ordered_members_and_the_view(mode, ruleset, deserting, command):
     session = mixed_party_in(mode, ruleset, deserting=deserting)
     state = frozen_state(session)

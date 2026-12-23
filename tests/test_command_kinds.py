@@ -65,7 +65,7 @@ def named(**attributes) -> set[str]:
     return {
         command_class.__name__
         for command_class in ALL_COMMAND_CLASSES
-        if all(getattr(command_class, name) == value for name, value in attributes.items())
+        if all(getattr(command_class, name, None) == value for name, value in attributes.items())
     }
 
 
