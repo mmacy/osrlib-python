@@ -35,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - A parley with monsters whose stance is fixed now emits a [`ParleyAnsweredEvent`][osrlib.crawl.events.ParleyAnsweredEvent] with that stance, so a trigger on [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern] fires. It emitted a `ParleyUnansweredEvent`, which no trigger could match ([#925](https://github.com/mmacy/osrlib-python/pull/925)).
+- A [`RemoveItem`][osrlib.crawl.commands.RemoveItem] in a trigger or a quest that names a magic item by its catalog id with [`"@carrier"`][osrlib.crawl.triggers.CARRIER_SELECTOR] now takes one from whoever carries it, where it was always dropped ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
 
 ## [2.36.0] - 2026-12-21
 

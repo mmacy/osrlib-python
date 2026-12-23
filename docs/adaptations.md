@@ -2608,6 +2608,17 @@ Locked by `test_companions.py::TestTakeControl`.
 
 Locked by `test_companions.py::TestReplayWithRecords`.
 
+### A `@carrier` removal can name a magic item by its catalog id
+
+A trigger's consequences and a quest's rewards can't know a magic item's instance id, because the session assigns it in play. So a [`RemoveItem`][osrlib.crawl.commands.RemoveItem] with `@carrier` can name the item by its catalog id, and the interpreter picks the instance. It takes one item, so the `quantity` is 1.
+
+- The item comes from the first living member in marching order who carries one.
+- That member's spare goes first: an item in their pack before one they have equipped, and then the order of their inventory.
+
+A session command still refuses a magic item's catalog id, because two copies can differ in their charges and their curse.
+
+Locked by `test_authored_magic_removal.py`.
+
 ### Treasure weight covers coins, valuables, and the five priced magic categories
 
 `treasure_weight_coins` counts the weight of a character's treasure, in coins: the purse, valuables, and the magic items that the heading calls priced, which are the kinds the SRD's encumbrance table gives a weight.

@@ -6721,14 +6721,19 @@ class RemoveItem(Command):
     session assigns member ids when it starts. `"@party"` takes the item from every living
     member, `"@first"` from the first living member, and `"@carrier"` from the first living
     member in marching order who carries it. The trigger and quest interpreter replaces the
-    selector with member ids before it issues the command."""
+    selector with member ids before it issues the command.
+
+    With `"@carrier"`, `item_id` can also be a magic item's catalog id. The interpreter then replaces
+    it, too, with the instance id of the item it takes, as
+    [`CARRIER_SELECTOR`][osrlib.crawl.triggers.CARRIER_SELECTOR] describes."""
     item_id: str
     """Which item to take. A mundane item's catalog id, like `"torch"`, takes units from the
     member's pack first and then from what the member has equipped. A magic item's or a
     valuable's instance id, like `"magic-item-0003"` or `"valuable-0002"`, takes that one
     item. The session refuses a magic item's catalog id with `items.remove.not_carried`,
     because two copies of a magic item can differ. Read instance ids from the member's
-    inventory in the referee view.
+    inventory in the referee view. In a trigger's consequences or a quest's rewards, write the
+    catalog id with `"@carrier"`, which picks the instance.
 
     A valuable's authored id, the [`id`][osrlib.crawl.dungeon.ValuableSpec.id] the adventure gave it, like
     `"abbot_seal_ring"`, takes the piece the member carries with that

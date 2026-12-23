@@ -4467,6 +4467,11 @@ def _expand_selectors(
             return []
         return [command.model_copy(update={"character_id": living[0].id})]
     if command.character_id == CARRIER_SELECTOR and isinstance(command, RemoveItem):
+        # A magic item is removed by its instance id, which a document can't know, so a catalog id resolves here
+        # to the carrier and the instance together. The log records the instance id.
+        if command.quantity == 1 and (found := _carried_magic_item(living, command.item_id)) is not None:
+            holder, instance = found
+            return [command.model_copy(update={"character_id": holder.id, "item_id": instance.instance_id})]
         # The carrier is the first living member the removal would succeed against. The check
         # is the one the session runs, so the session never refuses the expanded command.
         carrier = next(
@@ -4482,6 +4487,21 @@ def _expand_selectors(
             return []
         return [command.model_copy(update={"character_id": carrier.id})]
     return [command]
+
+
+def _carried_magic_item(members: Sequence[Character], item_id: str) -> tuple[Character, MagicItemInstance] | None:
+    """Return the magic item with the catalog id `item_id` that a `@carrier` removal takes, and who carries it.
+
+    The members are searched in marching order. A member's pack is searched before what they have equipped, in
+    the order [`Inventory.items`][osrlib.core.items.Inventory.items] and
+    [`equipped_instances`][osrlib.core.items.Inventory.equipped_instances] list them, so a spare goes before the
+    one in use, as a mundane removal takes it. A spent stack doesn't count. Returns `None` when nobody carries one.
+    """
+    for member in members:
+        for instance in (*member.inventory.items, *member.inventory.equipped_instances()):
+            if isinstance(instance, MagicItemInstance) and instance.template_id == item_id and instance.quantity > 0:
+                return member, instance
+    return None
 
 
 def _note_drop(label: str, site: str, command: Command, reason: str, issue: Callable[[Command], CommandResult]) -> None:

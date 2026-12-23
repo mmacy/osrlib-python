@@ -171,6 +171,13 @@ selector with the id of the first living member in marching order who carries th
 command's `quantity` of the item, or who carries the valuable. When no living member does, the interpreter drops the
 command and records why in a [`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent].
 
+The item can also be a magic item's catalog id, such as `"ring_of_protection"`, with a `quantity` of 1. The
+interpreter takes one such item from the first living member in marching order who carries one, and writes its
+instance id into the command. When that member carries two, the one in their pack goes before the one they have
+equipped, and among those in the pack, or among those equipped, the first in the inventory's order goes. A curse
+doesn't keep the item, as it keeps none from a `RemoveItem`. With `@party`, `@first`, or a member id, a magic item's
+catalog id is refused.
+
 [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] accepts this selector
 only on a `RemoveItem`. A grant or an award doesn't depend on what a member carries, and a
 [`RemoveCoins`][osrlib.crawl.commands.RemoveCoins] uses
