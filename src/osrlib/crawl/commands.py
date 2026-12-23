@@ -206,7 +206,8 @@ The commands, grouped by what the party is doing:
   [`RevealObjective`][osrlib.crawl.commands.RevealObjective],
   [`CompleteObjective`][osrlib.crawl.commands.CompleteObjective],
   [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest], and
-  [`FailQuest`][osrlib.crawl.commands.FailQuest].
+  [`FailQuest`][osrlib.crawl.commands.FailQuest]. The session writes
+  [`ConcludeRest`][osrlib.crawl.commands.ConcludeRest] for itself at the end of a long rest.
 
 To work with the whole set, iterate
 [`ALL_COMMAND_CLASSES`][osrlib.crawl.commands.ALL_COMMAND_CLASSES].
@@ -321,6 +322,7 @@ __all__ = [
     "CommandResult",
     "CompleteObjective",
     "CompleteQuest",
+    "ConcludeRest",
     "ConsequenceCommand",
     "DamageMember",
     "DeclareTacticalRound",
@@ -2575,7 +2577,7 @@ class UnequipItem(Command):
 
 
 class Rest(Command):
-    """Rest the party for one turn, a night (48 turns), or a full day (144 turns).
+    """Rest the party for one turn, a night (48 turns), a full day (144 turns), or several days in one command.
 
     Send it in town or while exploring. Set `kind` to `"turn"`, `"night"`, or `"day"` to choose
     the length. A turn is ten minutes of game time. A rest clears the party's fatigue, the −1
@@ -2597,6 +2599,22 @@ class Rest(Command):
     counts toward the three turns of rest that clear exhaustion. A rest interrupted during
     its first turn clears nothing.
 
+    To rest for several days, set `days` with the `"day"` kind. The session rests one day after another, exactly as
+    if you had sent a one-day rest for each: the same dice, the same events, and the same reactions from
+    [listeners][osrlib.crawl.session.Listener] between the days. The rest stops early, at the end of a day, when a
+    wandering encounter interrupts it, when the party's food won't feed everyone at the next feeding, when nobody in a
+    dungeon carries a waterskin, when a member dies or leaves the party, or when something else changes where the party
+    stands, such as an adventure's trigger that starts an encounter. The first day always runs, whatever the party
+    carries. A [`RestEndedEvent`][osrlib.crawl.events.RestEndedEvent] says why the rest ended and how many days passed,
+    unless the session itself ended during the rest, in a loss or a victory. Then the result has no `RestEndedEvent`.
+    To show the players what a rest will do before they choose it, read
+    [`PlayerView.rests`][osrlib.crawl.views.PlayerView.rests].
+
+    [`GameSession.command_log`][osrlib.crawl.session.GameSession.command_log] records a rest of several days as the
+    one-day rests that ran, with any commands that listeners ran between them, and then a
+    [`ConcludeRest`][osrlib.crawl.commands.ConcludeRest] that emits the `RestEndedEvent`. So a replay runs everything
+    in the same order and gives the same events.
+
     Modes:
         `town`, `exploring`
 
@@ -2617,7 +2635,35 @@ class Rest(Command):
         [`ExhaustionEvent`][osrlib.crawl.events.ExhaustionEvent], and a full day's natural
         healing adds a [`HealingAppliedEvent`][osrlib.core.events.HealingAppliedEvent]
         for each member it heals, and for each hurt member whom a condition keeps from healing.
-        A member at full hit points gets no healing event.
+        A member at full hit points gets no healing event. With `days` above 1, those events repeat for
+        each day, and a [`RestEndedEvent`][osrlib.crawl.events.RestEndedEvent] comes last, or none does
+        when the session ended.
+
+    Examples:
+        ```python
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import Rest
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+
+        stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        hero = create_character(
+            name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=Ruleset(), stream=stream
+        ).character
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
+        session = GameSession.new(Party(members=[hero]), adventure, seed=7)
+
+        ended = session.execute(Rest(kind="day", days=14)).events[-1]
+        print(ended.reason, ended.days, ended.days_asked)
+        # completed 14 14
+        ```
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
@@ -2644,6 +2690,29 @@ class Rest(Command):
     Your game or the referee decides whether the place qualifies. The session accepts the flag
     as given. With `False`, the default, the checks run at the level's chance with noise and
     light added, as they do while the party explores."""
+    # The limit is `clock._ADVANCE_DAYS_LIMIT`, written out because the reference page shows this line.
+    days: StrictInt = Field(default=1, ge=1, le=28)
+    """How many days to rest, from 1 to 28, the most game time an
+    [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] can pass in one command. A number above 1 needs the `"day"`
+    kind, and constructing the command with another kind fails validation. The rest can end on an earlier day, which
+    [`RestEndedEvent.days`][osrlib.crawl.events.RestEndedEvent.days] reports. A rest of 1 day emits no
+    `RestEndedEvent`. The serialized command has the key only when it's above 1, so every other rest serializes as it
+    did before the field existed."""
+
+    @model_validator(mode="after")
+    def _several_days_are_days(self) -> Rest:
+        if self.days > 1 and self.kind != "day":
+            raise ValueError(f"a rest of several days needs kind 'day', got {self.kind!r}")
+        return self
+
+    @model_serializer(mode="wrap")
+    def _omit_a_single_day(self, handler: SerializerFunctionWrapHandler):
+        # Saved command logs and golden files with no long rest don't change. No return annotation, as
+        # `XpAwardedEvent`'s serializer explains.
+        dumped = handler(self)
+        if self.days == 1:
+            dumped.pop("days", None)
+        return dumped
 
 
 class PrepareSpells(Command):
@@ -3338,8 +3407,14 @@ class TravelToTown(Command):
 class PurchaseEquipment(Command):
     """Buy equipment in town for one member, one purchase lot for each `item_ids` entry (takes no game time).
 
-    The party must be in town. The session adds up the price of every entry first, and if
-    the member can't afford the total, nothing is bought. The shop stocks only the built-in
+    The party must be in town. The session adds up the price of every entry first, and the party pays it together, as it
+    pays for a [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing]: the buyer's purse first, and then the other
+    members' in marching order, dead members included. Each purse pays in whole gold pieces and keeps any value below
+    one. A companion the referee controls never pays, even as the buyer, because the players don't see their purse.
+    [`PlayerView.town_healing_funds_gp`][osrlib.crawl.views.PlayerView.town_healing_funds_gp] is the most the party can
+    pay. If the total is more, nothing is bought.
+
+    The shop stocks only the built-in
     equipment from [`load_equipment`][osrlib.data.load_equipment] (see the
     [equipment id index](https://mmacy.github.io/osrlib-python/reference/content-ids/equipment/)).
     An item the adventure bundles isn't for sale, even when the party has seen its id, and
@@ -3358,11 +3433,11 @@ class PurchaseEquipment(Command):
         - `session.command.unknown_item` - an entry matches no equipment item.
         - `items.purchase.not_stocked` - an entry is an item the adventure
           bundles, which the shop doesn't sell.
-        - `items.purchase.insufficient_funds` - the member's purse can't cover the total.
+        - `items.purchase.insufficient_funds` - the party's purses can't cover the total.
 
     Events:
         [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent] listing the
-        purchases, `origin` `"purchase"`.
+        purchases, `origin` `"purchase"`, with who paid in `payers` and `payments_gp`.
 
     Examples:
         ```python
@@ -4532,6 +4607,18 @@ class Wait(Command):
     encounter with them. During a pursuit after an
     [`Evade`][osrlib.crawl.commands.Evade], waiting runs one round of the pursuit instead.
 
+    Set `until_pursuit_ends` to run the rest of a pursuit in one command. The session runs one round after another,
+    exactly as if you had sent a `Wait` for each: the same dice, the same events, and the same reactions from
+    [listeners][osrlib.crawl.session.Listener] between the rounds. It stops when the party gets away or is caught, and
+    also after a round that changes the chase, so the players can choose again: a member falls, recovers, or can no
+    longer act, a retainer starts deserting, the party or a pursuer speeds up or slows down, or a group joins or leaves
+    the chase. After such a stop the pursuit is still running, and
+    [`EncounterView.pursuit_gap_feet`][osrlib.crawl.views.EncounterView.pursuit_gap_feet] is still set, so send the
+    command again to go on.
+
+    [`GameSession.command_log`][osrlib.crawl.session.GameSession.command_log] records the rounds that ran as plain
+    `Wait` commands, with any commands that listeners ran between them.
+
     Modes:
         `encounter`
 
@@ -4539,6 +4626,7 @@ class Wait(Command):
         - `session.command.wrong_mode` - no encounter is open.
         - `encounter.none_active` - a second check behind the mode gate, which normal
           play never reaches.
+        - `encounter.wait.no_pursuit` - `until_pursuit_ends` is set and no pursuit is running.
 
     Events:
         The encounter round's events, with an
@@ -4578,6 +4666,26 @@ class Wait(Command):
     command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["wait"] = "wait"
+    until_pursuit_ends: bool = False
+    """Whether to keep running until the pursuit ends or changes, rather than for one round. It's legal only while a
+    pursuit is running.
+
+    The gap closing never stops it, so a party that uses it gives up the chance to drop food or treasure with
+    [`DropItems`][osrlib.crawl.commands.DropItems] before it's caught. Offer it beside the single `Wait`, not in place
+    of it. To learn whether the chase is still on afterwards, read the last
+    [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] and
+    [`EncounterView.pursuit_gap_feet`][osrlib.crawl.views.EncounterView.pursuit_gap_feet].
+
+    The serialized command has the key only when it's true, so a plain `Wait` serializes as it did
+    before the field existed."""
+
+    @model_serializer(mode="wrap")
+    def _omit_one_round(self, handler: SerializerFunctionWrapHandler):
+        # As `Rest._omit_a_single_day`.
+        dumped = handler(self)
+        if not self.until_pursuit_ends:
+            dumped.pop("until_pursuit_ends", None)
+        return dumped
 
 
 class PartWays(Command):
@@ -10428,6 +10536,48 @@ class SetGroupMorale(Command):
     no default, so a command that clears a ruling says so."""
 
 
+class ConcludeRest(Command):
+    """Referee: report that a rest of several days has ended.
+
+    The session writes this command itself, as the last step of a [`Rest`][osrlib.crawl.commands.Rest] with `days`
+    above 1, and you have no reason to send it. It puts the rest's ending in
+    [`GameSession.command_log`][osrlib.crawl.session.GameSession.command_log], after the one-day rests, so
+    [`replay_game`][osrlib.persistence.replay_game] gives the same events as the original game. It draws no dice, takes
+    no time, and changes no state. The session doesn't check its fields against the game, so a copy you send reports
+    whatever you put in it.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
+
+    Rejections:
+        None.
+
+    Events:
+        A [`RestEndedEvent`][osrlib.crawl.events.RestEndedEvent] with the same `reason`, `days`, `days_asked`, and
+        `rounds_total`.
+    """
+
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
+
+    command_type: Literal["conclude_rest"] = "conclude_rest"
+    reason: Literal["completed", "interrupted", "death", "changed", "food", "water"]
+    """Why the rest ended, as [`RestEndedEvent.reason`][osrlib.crawl.events.RestEndedEvent.reason] defines it."""
+    # The limit is `clock._ADVANCE_DAYS_LIMIT`, written out because the reference page shows these lines.
+    days: StrictInt = Field(ge=0, le=28)
+    """How many full days the party rested, at most `days_asked`."""
+    days_asked: StrictInt = Field(ge=2, le=28)
+    """How many days the `Rest` asked for."""
+    rounds_total: StrictInt = Field(ge=0)
+    """Where the clock stood when the rest ended, in rounds since the session began."""
+
+    @model_validator(mode="after")
+    def _no_more_days_than_asked(self) -> ConcludeRest:
+        if self.days > self.days_asked:
+            raise ValueError(f"a rest of {self.days_asked} days can't have lasted {self.days}")
+        return self
+
+
 ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     MoveParty,
     TurnParty,
@@ -10531,6 +10681,7 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     RollFlag,
     PartWays,
     Approach,
+    ConcludeRest,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.
@@ -10619,6 +10770,8 @@ The other referee commands are left out for these reasons:
   session assigns when the encounter opens, so no document can contain one. An author states a keyed group's
   situation with [`KeyedMonster.leader_line`][osrlib.crawl.dungeon.KeyedMonster.leader_line] and
   [`KeyedEncounter.in_lair`][osrlib.crawl.dungeon.KeyedEncounter.in_lair] instead.
+- [`ConcludeRest`][osrlib.crawl.commands.ConcludeRest] is what the session writes at the end of a rest of several
+  days, so an authored copy would report a rest that didn't happen.
 - An adventure document can't use the result of [`RollDice`][osrlib.crawl.commands.RollDice],
   so an authored roll would only use up draws from the adjudication stream. An author writes a
   [`RollFlag`][osrlib.crawl.commands.RollFlag], which stores the total in a flag.

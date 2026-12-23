@@ -152,6 +152,7 @@ from osrlib.core.clock import GameClock, TimeUnit
 from osrlib.core.creature import Combatant, Creature
 from osrlib.core.dice import _MAX_COUNT, RollResult, roll
 from osrlib.core.effects import (
+    ActiveEffect,
     Condition,
     EffectDefinition,
     EffectsLedger,
@@ -3722,6 +3723,33 @@ def _healing_blocked(target: Creature, source: str) -> bool:
     )
 
 
+def _natural_healing_slowdown(target: Creature, ledger: EffectsLedger | None) -> tuple[ActiveEffect, int] | None:
+    """Return the slowest effect on a target's natural healing and its days of rest for each day healed, or `None`."""
+    slowdowns = []
+    if ledger is not None:
+        for effect in ledger.active_on(_entity_id(target)):
+            if effect.definition.kind == "mummy_rot":
+                slowdowns.append((effect, 10))
+            elif "healing_rest_days" in effect.definition.params:
+                slowdowns.append((effect, _int_param(effect.definition.params, "healing_rest_days")))
+    return max(slowdowns, key=lambda pair: pair[1]) if slowdowns else None
+
+
+def _next_rest_day_heals(target: Creature, ledger: EffectsLedger) -> bool:
+    """Return whether [`natural_healing`][osrlib.core.combat.natural_healing] would restore hit points if called now.
+
+    The check reads the target and the ledger. It takes no draw and doesn't count a day of rest.
+    """
+    if (
+        has_condition(target, Condition.DEAD)
+        or target.current_hp >= target.max_hp
+        or _healing_blocked(target, "natural")
+    ):
+        return False
+    slowdown = _natural_healing_slowdown(target, ledger)
+    return slowdown is None or (slowdown[0].state.get("rest_days", 0) + 1) % slowdown[1] == 0
+
+
 def natural_healing(target: Creature, stream: RngStream, *, ledger: EffectsLedger | None = None) -> list[Event]:
     """Heal one full day of complete rest: 1d3 hit points.
 
@@ -3781,15 +3809,9 @@ def natural_healing(target: Creature, stream: RngStream, *, ledger: EffectsLedge
         return []
     if has_condition(target, Condition.DISEASED) and ledger is None:
         return []
-    slowdowns = []
-    if ledger is not None:
-        for effect in ledger.active_on(_entity_id(target)):
-            if effect.definition.kind == "mummy_rot":
-                slowdowns.append((effect, 10))
-            elif "healing_rest_days" in effect.definition.params:
-                slowdowns.append((effect, _int_param(effect.definition.params, "healing_rest_days")))
-    if slowdowns:
-        effect, cadence = max(slowdowns, key=lambda pair: pair[1])
+    slowdown = _natural_healing_slowdown(target, ledger)
+    if slowdown is not None:
+        effect, cadence = slowdown
         effect.state["rest_days"] = effect.state.get("rest_days", 0) + 1
         if effect.state["rest_days"] % cadence != 0:
             return []

@@ -2,6 +2,7 @@
 
 import json
 
+import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
@@ -38,21 +39,25 @@ from osrlib.crawl.commands import (
     EngageBattle,
     EnterDungeon,
     EquipItem,
+    Evade,
     GrantItem,
     JoinParty,
     LeaveParty,
     LightSource,
     MoveCombatant,
     MoveParty,
+    Rest,
     RetainerBonus,
     SessionMode,
     SetBattlefield,
     SetDoorState,
     SetFlag,
     SetMemberCondition,
+    SpawnMonsters,
     TacticalAction,
     TacticalDeclaration,
     TakeTacticalAction,
+    Wait,
 )
 from osrlib.crawl.dungeon import Direction, PartyLocation, edge_key
 from osrlib.crawl.narrative import NarrativeBlock
@@ -60,6 +65,7 @@ from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.triggers import TownEnteredPattern
 from osrlib.crawl.views import EdgeView, EncounterGroupView, MapFeatureView, PlayerView
+from osrlib.persistence import load_game, save_game, session_state
 from test_tactical_properties import segment_squares
 
 # "character-0005" is the id the first member an `AddMember` adds gets, so the fuzz can
@@ -298,6 +304,29 @@ def command_strategy(*, include_pending: bool = False):
                 st.builds(LeaveParty, character_ref=ref, source=stamp),
             )
             samples.append(st.builds(command_class, command=held))
+            continue
+        if name == "Rest":
+            hidden = st.booleans()
+            samples.append(
+                st.one_of(
+                    st.builds(command_class, kind=st.sampled_from(["turn", "night"]), hidden=hidden),
+                    st.builds(command_class, kind=st.just("day"), hidden=hidden, days=st.sampled_from([1, 2, 5, 28])),
+                )
+            )
+            continue
+        if name == "Wait":
+            samples.append(st.builds(command_class, until_pursuit_ends=st.booleans()))
+            continue
+        if name == "ConcludeRest":
+            samples.append(
+                st.builds(
+                    command_class,
+                    reason=st.sampled_from(["completed", "death", "food"]),
+                    days=st.integers(min_value=0, max_value=2),
+                    days_asked=st.integers(min_value=2, max_value=28),
+                    rounds_total=st.integers(min_value=0, max_value=10_000),
+                )
+            )
             continue
         if name in ("DismissRetainer", "PromoteRetainer"):
             samples.append(st.builds(command_class, member_id=st.sampled_from(CHARACTER_IDS)))
@@ -764,6 +793,85 @@ def test_fuzzed_command_sequences_never_raise_and_hold_the_invariants(seed, comm
             assert level.in_bounds(location.position)
 
 
+LONG_REST_FOOD = 60
+"""The rations the fuzz packs for a long rest, enough for the four members to rest a fortnight."""
+
+
+def exploring_with_food(seed: int, ruleset: Ruleset) -> GameSession:
+    """The party at the way in to the delve with food and water, so a rest of several days is accepted."""
+    session = GameSession.new(build_party(), with_characters(build_adventure()), seed=seed, ruleset=ruleset)
+    plant_magic_items(session)
+    for item_id, quantity in (("rations_iron", LONG_REST_FOOD), ("waterskin", 1)):
+        assert session.execute(GrantItem(character_id="character-0003", item_id=item_id, quantity=quantity)).accepted
+    assert session.execute(EnterDungeon(dungeon_id="delve")).accepted
+    return session
+
+
+def in_a_chase(seed: int, ruleset: Ruleset) -> GameSession:
+    """The party in flight from orcs that run as fast as it does, so a wait until the pursuit ends is accepted."""
+    session = exploring_with_food(seed, ruleset)
+    orcs = SpawnMonsters(
+        template_id="orc", count_fixed=3, distance_feet=60, stance=ReactionResult.HOSTILE, aware=True, party_aware=True
+    )
+    assert session.execute(orcs).accepted
+    assert session.execute(Evade()).accepted
+    assert session.encounter is not None and session.encounter.pursuit is not None
+    return session
+
+
+LONG_COMMANDS = {
+    "rest": (
+        exploring_with_food,
+        st.builds(Rest, kind=st.just("day"), days=st.integers(min_value=2, max_value=28), hidden=st.booleans()),
+    ),
+    "wait": (in_a_chase, st.just(Wait(until_pursuit_ends=True))),
+}
+"""Each long command, with the setup in which the session accepts it."""
+
+
+@pytest.mark.parametrize("kind", LONG_COMMANDS)
+def test_fuzzed_commands_around_a_long_one_hold_the_invariants(kind):
+    """A few commands, a long rest or a long wait, and a few more: nothing raises, and a refusal changes nothing.
+
+    The mixed fuzz draws long commands too, but the session refuses nearly all of them, because few sequences lead to
+    a chase or a stocked camp. This one starts there, and the count at the end fails if it stops reaching them.
+    """
+    setup, long_commands = LONG_COMMANDS[kind]
+    accepted = ran_several = 0
+
+    @settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+    @given(
+        seed=st.integers(min_value=0, max_value=2**32),
+        before=st.lists(command_strategy(), max_size=2),
+        long_command=long_commands,
+        after=st.lists(command_strategy(), max_size=4),
+        ruleset=st.sampled_from(COMPANION_FUZZ_RULESETS),
+    )
+    def play(seed, before, long_command, after, ruleset):
+        nonlocal accepted, ran_several
+        session = setup(seed, ruleset)
+        for command in (*before, long_command, *after):
+            state, rounds, logged = session_state(session), session.clock.rounds, len(session.command_log)
+            result = session.execute(command)  # must never raise
+            if not result.accepted:
+                assert session_state(session) == state, (command.command_type, result.rejections)
+            elif command is long_command:
+                accepted += 1
+                ran = [type(entry) for entry in session.command_log[logged:]]
+                ran_several += ran.count(type(long_command)) > 1
+            assert session.clock.rounds >= rounds
+            streams = session.streams.export_states()
+            session.view(Visibility.PLAYER)
+            session.view(Visibility.REFEREE)
+            assert session.streams.export_states() == streams
+        restored = load_game(json.loads(json.dumps(save_game(session))))
+        assert session_state(restored) == session_state(session)
+
+    play()
+    print(f"long {kind}: {accepted} accepted, {ran_several} of more than one step")
+    assert accepted >= 20 and ran_several >= 5
+
+
 @settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(
     seed=st.integers(min_value=0, max_value=2**32),
@@ -910,6 +1018,7 @@ TACTICAL_VIEW_KEYS = {
     "left",
     "round_open",
     "acting",
+    "session_played",
     "movement_left",
     "casting",
     "npc_casting",
@@ -988,6 +1097,8 @@ PLAYER_VIEW_KEYS = {
     "rank_width",
     "hour",
     "daytime",
+    "start_hour",
+    "rests",
     "wake_member_rejections",
     "marching_order",
 }

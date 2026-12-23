@@ -208,6 +208,7 @@ __all__ = [
     "QuestCompletedEvent",
     "QuestFailedEvent",
     "ReputationChangedEvent",
+    "RestEndedEvent",
     "RestedEvent",
     "RetainerHiredEvent",
     "RetainerPaidEvent",
@@ -955,6 +956,29 @@ class ItemAcquiredEvent(Event):
     [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern] that names a valuable matches on it, so the
     match depends on the event alone and not on where the piece is by the time the trigger is tested. It's empty on an
     event that lists no such piece, and on an event from a log written before the field existed."""
+    payers: tuple[str, ...] = ()
+    """The ids of the members whose purses paid for a purchase, when anyone besides the buyer paid. They're in the
+    order they were charged: the buyer first, then the rest of the party in marching order, dead members included. A
+    companion the referee controls never pays, and a member whose purse paid nothing isn't listed. It's empty when the
+    buyer paid alone, when the goods were free or weren't bought, and on an event from a log written before the field
+    existed."""
+    payments_gp: tuple[int, ...] = ()
+    """What each purse in `payers` paid, in gold pieces and in the same order. The entries sum to the price. Like
+    `payers`, it's empty when the buyer paid alone, when the goods were free or weren't bought, and on an event from a
+    log written before the field existed.
+
+    The serialized event has `payers` and `payments_gp` only when they aren't empty, so every other event serializes as
+    it did before the fields existed."""
+
+    @model_serializer(mode="wrap")
+    def _omit_no_payers(self, handler: SerializerFunctionWrapHandler):
+        # Event logs and golden files with no purchase don't change. No return annotation, as `XpAwardedEvent`'s
+        # serializer explains.
+        dumped = handler(self)
+        if not self.payers:
+            dumped.pop("payers", None)
+            dumped.pop("payments_gp", None)
+        return dumped
 
 
 class ItemConsumedEvent(Event):
@@ -1415,6 +1439,50 @@ class RestedEvent(Event):
     kind: str
     """How long the party tried to rest: `"turn"` for the one-turn breather the dungeon rule
     calls for, `"night"`, or `"day"`."""
+
+
+class RestEndedEvent(Event):
+    """A rest of several days came to its end, on the last day asked for or earlier.
+
+    A [`Rest`][osrlib.crawl.commands.Rest] with `days` above 1 emits it once, after every event of the days it rested
+    and of what listeners did about them. The session emits it by running a
+    [`ConcludeRest`][osrlib.crawl.commands.ConcludeRest]. Each day has its own
+    [`RestedEvent`][osrlib.crawl.events.RestedEvent] too, as a one-day rest does. A rest during which the session
+    ended, in a loss or a victory, emits no `RestEndedEvent`. Read this one to tell the players how long they rested and
+    what stopped them.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"exploration.rest.ended"})
+    """The only message code this event uses."""
+
+    event_type: Literal["rest_ended"] = "rest_ended"
+    """The event type, `rest_ended`, which identifies this class in serialized form."""
+    code: str = "exploration.rest.ended"
+    """The message code, always `exploration.rest.ended`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party knows how long it rested and why it got up."""
+    reason: Literal["completed", "interrupted", "death", "changed", "food", "water"]
+    """Why the rest ended:
+
+    - `"interrupted"`: a wandering encounter cut the last day short. That day healed nobody.
+    - `"completed"`: every day asked for passed. That's the reason whatever else happened on the last day, even when a
+      member died, a trigger opened an encounter, or the food ran out.
+    - `"death"`: a member died that day. The rest stops so the party can act while a *raise dead* still reaches them.
+    - `"changed"`: something else changed the party's situation: a trigger opened an encounter or moved the party, or
+      a member left. The events before this one say what it was.
+    - `"food"`: the party's rations won't feed every member at the next feeding. In town nobody goes short, so this
+      ends a rest only away from town.
+    - `"water"`: nobody who can share it carries a waterskin, so everyone goes without water until somebody does. It
+      ends a rest only away from town.
+
+    When several apply, the reason is the first of them in this order."""
+    days: int
+    """How many full days the party rested. A day that a wandering encounter interrupted isn't counted."""
+    days_asked: int
+    """How many days the command asked for."""
+    rounds_total: int
+    """Where the clock stands now that the rest has ended, in rounds since the session began. It's the same number as
+    [`PlayerView.clock_rounds`][osrlib.crawl.views.PlayerView.clock_rounds]."""
 
 
 class FatigueEvent(Event):
@@ -5654,6 +5722,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     ItemsGivenEvent,
     LightEvent,
     RestedEvent,
+    RestEndedEvent,
     FatigueEvent,
     ProvisionsEvent,
     WanderingCheckEvent,

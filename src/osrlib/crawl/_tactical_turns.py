@@ -158,6 +158,25 @@ def _acting_members(session, grid: TacticalBattle) -> tuple[str, ...]:
     return tuple(block)
 
 
+def _session_played(session, grid: TacticalBattle) -> tuple[str, ...]:
+    """The able members on the field whose turns the session takes this round, in marching order. The view lists them.
+
+    They're the confused members who didn't make the round's save (see `_tactical_confusion._turn_is_taken`), whether
+    their turn is still to come or over. `_advance` takes a turn for no other member who can act.
+    """
+    from osrlib.crawl import _tactical_confusion
+
+    if grid.round is None:
+        return ()
+    return tuple(
+        member.id
+        for member in session.party.members
+        if member.id is not None
+        and _can_act(session, grid, member.id)
+        and _tactical_confusion._turn_is_taken(session, grid, member.id)
+    )
+
+
 def _turn_enders(session, grid: TacticalBattle, member_id: str | None) -> tuple[str, ...]:
     """The members whose turns an `EndTacticalTurn` for `member_id` ends, in the order of the round.
 

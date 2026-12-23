@@ -191,8 +191,14 @@ def test_no_field_description_ends_a_line_with_whitespace() -> None:
 _PURCHASE_EQUIPMENT = """\
 Buy equipment in town for one member, one purchase lot for each `item_ids` entry (takes no game time).
 
-The party must be in town. The session adds up the price of every entry first, and if
-the member can't afford the total, nothing is bought. The shop stocks only the built-in
+The party must be in town. The session adds up the price of every entry first, and the party pays it together, as it
+pays for a `PurchaseHealing`: the buyer's purse first, and then the other
+members' in marching order, dead members included. Each purse pays in whole gold pieces and keeps any value below
+one. A companion the referee controls never pays, even as the buyer, because the players don't see their purse.
+`PlayerView.town_healing_funds_gp` is the most the party can
+pay. If the total is more, nothing is bought.
+
+The shop stocks only the built-in
 equipment from `load_equipment` (see the
 [equipment id index](https://mmacy.github.io/osrlib-python/reference/content-ids/equipment/)).
 An item the adventure bundles isn't for sale, even when the party has seen its id, and
@@ -213,12 +219,12 @@ Rejections:
 - `session.command.unknown_item` - an entry matches no equipment item.
 - `items.purchase.not_stocked` - an entry is an item the adventure
   bundles, which the shop doesn't sell.
-- `items.purchase.insufficient_funds` - the member's purse can't cover the total.
+- `items.purchase.insufficient_funds` - the party's purses can't cover the total.
 
 Events:
 
 `ItemAcquiredEvent` listing the
-purchases, `origin` `"purchase"`."""
+purchases, `origin` `"purchase"`, with who paid in `payers` and `payments_gp`."""
 
 # What the description of `TownSpec` becomes: the text before `Attributes:`, `Raises:`, and `Examples:`, which are all
 # left out. Each property describes its field, and each constraint that `Raises:` lists is in its field's description.

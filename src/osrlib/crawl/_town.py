@@ -17,7 +17,7 @@ from osrlib.core.items import (
     _fewest_coins,
     _goods_name_fields,
     _item_name_fields,
-    _remove_by_identity,
+    _lot_quantity,
 )
 from osrlib.core.spells import (
     MAGIC_STREAM,
@@ -60,24 +60,28 @@ def _handle_purchase_equipment(session, command: PurchaseEquipment) -> tuple[lis
             return [Rejection(code="items.purchase.not_stocked", params={"item": item_id})], []
         templates.append(template)
         total_cost += template.cost_gp
-    if not member.inventory.purse.can_afford(total_cost):
+    if _temple_funds_gp(session) < total_cost:
         return [Rejection(code="items.purchase.insufficient_funds", params={"cost_gp": total_cost})], []
-    from osrlib.core.items import purchase
-
+    payers = _purse_payers(session, member, total_cost)
+    for payer, share in payers:
+        payer.inventory.purse.spend(share)
     quantities: dict[str, int] = {}
     for template in templates:
-        bought = purchase(member.inventory, template, 1)
-        # The purchase adds a stack of its own. Fold it into a stack of the same item that the member carries, as a
-        # give, a take, and a grant do, so a second purchase of torches leaves one stack.
-        _remove_by_identity(member.inventory.items, bought)
-        _grant_mundane(member, template, bought.quantity)
-        quantities[template.id] = quantities.get(template.id, 0) + bought.quantity
+        # A lot joins a stack of the same item that the member carries, as a give, a take, and a grant do, so a second
+        # purchase of torches leaves one stack.
+        lot = _lot_quantity(template)
+        _grant_mundane(member, template, lot)
+        quantities[template.id] = quantities.get(template.id, 0) + lot
+    if [payer for payer, _ in payers] == [member]:
+        payers = []  # The event names the payers only when somebody besides the buyer paid.
     return [], [
         ItemAcquiredEvent(
             character_id=member.id,
             item_ids=tuple(command.item_ids),
             item_quantities=quantities,
             origin="purchase",
+            payers=tuple(payer.id or payer.name for payer, _ in payers),
+            payments_gp=tuple(share for _, share in payers),
             **_item_name_fields(templates),
         )
     ]
@@ -176,49 +180,51 @@ def _temple_funds_gp(session) -> int:
     """The whole gold pieces the party's purses can pay toward a temple fee now.
 
     It's the sum of `_purse_payable_gp` over the members whose purses the party spends from, dead members included.
-    The order in which `_healing_payers` charges the purses doesn't change the sum, so it's the same whoever is
+    The order in which `_purse_payers` charges the purses doesn't change the sum, so it's the same whoever is
     treated. The temple sells a service exactly when its price is at most this sum, which is the funds check
     `_handle_purchase_healing` makes and the number `PlayerView.town_healing_funds_gp` shows.
+    `_handle_purchase_equipment` makes the same check of a purchase's total.
     """
     return sum(_purse_payable_gp(member) for member in _paying_members(session))
 
 
 def _paying_members(session) -> list[Character]:
-    """The members whose purses pay a temple fee, in marching order: everyone but a companion the referee controls.
+    """The members whose purses pay a temple fee or a purchase, in marching order.
 
-    The players don't see such a companion's purse, so the party doesn't spend from it, and the funds the player view
-    shows don't count it. In a party with no such companion the list is every member.
+    That's everyone but a companion the referee controls. The players don't see such a companion's purse, so the party
+    doesn't spend from it, and the funds the player view shows don't count it. In a party with no such companion the
+    list is every member.
     """
     hidden = _referee_companion_ids(session)
     return [member for member in session.party.members if member.id not in hidden]
 
 
-def _healing_payers(session, patient: Character, cost_gp: int) -> list[tuple[Character, int]]:
-    """Plan which purses cover a temple fee, in the order the temple charges them.
+def _purse_payers(session, first: Character, cost_gp: int) -> list[tuple[Character, int]]:
+    """Plan which purses cover a temple fee or a purchase of equipment, in the order they're charged.
 
-    The treated member pays first, then the rest of the party in marching order, dead
-    members included. A companion the referee controls pays nothing, treated or not (see `_paying_members`).
+    The treated member or the buyer pays first, then the rest of the party in marching order, dead
+    members included. A companion the referee controls pays nothing, even first (see `_paying_members`).
     A purse pays in whole gold pieces, because
     [`CoinPurse.spend`][osrlib.core.items.CoinPurse.spend] prices in gold. It pays as much of
     what is still owed as `_purse_payable_gp` allows, and keeps any value below a gold piece,
     so the last purse charged pays the outstanding remainder and the purses after it pay
     nothing.
 
-    Call it only once `_temple_funds_gp` covers the fee. Planning and charging are separate
+    Call it only once `_temple_funds_gp` covers the price. Planning and charging are separate
     so the funds check stays a pure validation step: a party whose whole gold pieces fall
     short is refused before any purse is opened.
 
     Args:
         session: The session whose party pays.
-        patient: The member being treated, charged first whether alive or dead.
-        cost_gp: The fee in whole gold pieces, at most `_temple_funds_gp(session)`.
+        first: The member being treated or the buyer, charged first whether alive or dead.
+        cost_gp: The price in whole gold pieces, at most `_temple_funds_gp(session)`.
 
     Returns:
         The (member, gold pieces) pairs to charge in order.
     """
     paying = _paying_members(session)
-    order = [member for member in paying if member.id == patient.id]
-    order += [member for member in paying if member.id != patient.id]
+    order = [member for member in paying if member.id == first.id]
+    order += [member for member in paying if member.id != first.id]
     plan: list[tuple[Character, int]] = []
     outstanding = cost_gp
     for member in order:
@@ -263,7 +269,7 @@ def _handle_purchase_healing(session, command: PurchaseHealing) -> tuple[list[Re
     temple_profile = caster_profile(temple_cleric.definition)
     if temple_profile is None:  # unreachable: the temple cleric is a cleric
         raise ValueError("the temple cleric has no casting profile")
-    payers = _healing_payers(session, member, cost_gp)
+    payers = _purse_payers(session, member, cost_gp)
     for payer, share in payers:
         payer.inventory.purse.spend(share)
     events: list[Event] = [

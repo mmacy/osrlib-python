@@ -110,6 +110,7 @@ print(exploration_rate(session))
 
 from collections.abc import Mapping
 from types import MappingProxyType
+from typing import Literal
 
 from osrlib.core.clock import ROUNDS_PER_TURN
 from osrlib.core.combat import DamageSource, deal_damage, natural_healing
@@ -505,7 +506,7 @@ def _credit_exhaustion_rest(session, rest_turns: int) -> list[Event]:
     for member in session.party.members:
         for effect in list(session.ledger.active_on(member.id, EXHAUSTED_KIND)):
             effect.state["rest_turns"] = effect.state.get("rest_turns", 0) + rest_turns
-            if effect.state["rest_turns"] >= 3:
+            if effect.state["rest_turns"] >= _EXHAUSTION_REST_TURNS:
                 events.extend(session.ledger.release(effect.effect_id, session.registry()))
                 recovered = True
     if recovered:
@@ -1019,8 +1020,17 @@ def wandering_check(session, *, resting: bool = False) -> tuple[list[Event], boo
 # ---------------------------------------------------------------------- rest
 
 
+_REST_TURNS: Mapping[Literal["turn", "night", "day"], int] = MappingProxyType({"turn": 1, "night": 48, "day": 144})
+"""How many turns each kind of rest takes, shortest first. The player view's `rests` reads it too."""
+
+_EXHAUSTION_REST_TURNS = 3
+"""The turns of rest that clear exhaustion. The OSE SRD's Evasion and Pursuit page says "The penalties for exhaustion
+last until characters have rested for three full turns."
+"""
+
+
 def _handle_rest(session, command: Rest) -> tuple[list[Rejection], list[Event]]:
-    turns = {"turn": 1, "night": 48, "day": 144}[command.kind]
+    turns = _REST_TURNS[command.kind]
     start = session.clock.rounds
     resting_events, interrupted = (
         _spend_turn(session, resting=True, hidden=command.hidden)

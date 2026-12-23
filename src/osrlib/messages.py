@@ -246,12 +246,30 @@ def _cast_no_effect(event: SpellCastEvent) -> str:
 
 
 def _healing_purchased(event: HealingPurchasedEvent) -> str:
-    """The temple line, which lists the other payers when the rest of the party contributed."""
+    """The temple line, which lists the payers unless the treated member paid alone."""
     line = f"{event.character_id} purchases {event.service} at the temple for {event.cost_gp} gp"
-    if len(event.payers) > 1:
-        paid = zip(event.payers, event.payments_gp, strict=True)
-        line += ", paid by " + _listed([f"{payer} {amount} gp" for payer, amount in paid])
-    return line + "."
+    if event.payers == (event.character_id,):
+        return line + "."
+    return line + _shared_cost(event.payers, event.payments_gp) + "."
+
+
+def _shared_cost(payers: tuple[str, ...], payments_gp: tuple[int, ...]) -> str:
+    """Who paid how much, like `", paid by a 3 gp and b 1 gp"`, or nothing when the event names no payer."""
+    if not payers:
+        return ""
+    paid = zip(payers, payments_gp, strict=True)
+    return ", paid by " + _listed([f"{payer} {amount} gp" for payer, amount in paid])
+
+
+_REST_ENDINGS = {
+    "completed": "",
+    "interrupted": " when monsters interrupt it",
+    "food": ", because the food won't last another day for everyone",
+    "water": ", because the party has no water",
+    "death": ", because a member has died",
+    "changed": ", because the party's situation has changed",
+}
+"""How the message for `exploration.rest.ended` ends, by the event's `reason`."""
 
 
 def _listed(parts: list[str]) -> str:
@@ -980,7 +998,9 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "exploration.feature.used": lambda event: (
         f"The party acts: {event.label}" + ("" if event.label.endswith((".", "!", "?")) else ".")
     ),
-    "exploration.item.acquired": lambda event: f"{event.character_id} acquires " + _goods(event) + ".",
+    "exploration.item.acquired": lambda event: (
+        f"{event.character_id} acquires " + _goods(event) + _shared_cost(event.payers, event.payments_gp) + "."
+    ),
     "exploration.item.consumed": lambda event: f"{event.character_id} uses up {_item_name(event, event.item_id)}.",
     "exploration.item.dropped": lambda event: f"{event.character_id} drops " + _goods(event) + ".",
     "exploration.item.left_behind": lambda event: (
@@ -1017,6 +1037,9 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "exploration.light.dusk": lambda event: "Dusk falls, and the daylight fades.",
     "exploration.rest.rested": lambda event: f"The party rests ({event.kind}).",
     "exploration.rest.interrupted": lambda event: f"The party's {event.kind} rest is interrupted!",
+    "exploration.rest.ended": lambda event: (
+        f"The party's long rest ends after {event.days} of {event.days_asked} days{_REST_ENDINGS[event.reason]}."
+    ),
     "exploration.fatigue.gained": lambda event: "The party is fatigued: -1 to attack and damage until they rest.",
     "exploration.fatigue.recovered": lambda event: "The party recovers from fatigue.",
     "exploration.provisions.consumed": lambda event: (
