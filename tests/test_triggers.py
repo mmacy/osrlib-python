@@ -99,6 +99,7 @@ class TestConsequenceSurface:
             "SetTrapState": dict(dungeon_id="delve", level_number=1, feature_id="chest", state="armed"),
             "SetHiddenState": dict(dungeon_id="delve", level_number=1, x=2, y=0, found=True),
             "IncrementFlag": dict(key="crypt.skeletons_destroyed"),
+            "RollFlag": dict(key="crypt.rumour", expression="1d3"),
             "ResolveArea": dict(dungeon_id="delve", level_number=1, area_id="room_a"),
             "DamageMember": dict(character_id="@party", amount_dice="1d6"),
             "HealMember": dict(character_id="@first", amount_dice="1d6+1", healing_source="natural"),

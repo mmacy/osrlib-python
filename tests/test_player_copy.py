@@ -545,6 +545,8 @@ def full_events():
         FeatureUsedEvent(
             feature_id="cursed_idol",
             feature_handle="feature:00",
+            use_id="free_the_demon",
+            use_handle="use:00",
             dungeon_id="crypt",
             level_number=1,
             label="Turn the idol",
@@ -883,6 +885,7 @@ _allow(
     "TrapEvent.feature_id",
     "TrapEvent.area_handle",
     "FeatureUsedEvent.feature_handle",
+    "FeatureUsedEvent.use_handle",
     "UndeadTurnedEvent.types.family_id",
     "MonsterDefeatedEvent.family_id",
 )

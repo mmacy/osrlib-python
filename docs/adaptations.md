@@ -995,6 +995,39 @@ Every exploration command has a fixed cost in game time, except `UseFeature`, wh
 
 The odometer counts movement in thirds of a foot. An unexplored cell costs 30 units and an explored cell 10, which is exactly the SRD's rule that a party moves three times as fast through familiar areas. An action that costs a turn moves the clock on to the next turn boundary, which takes in any partial move. A referee's `AdvanceTime` isn't an action that costs a turn: it moves the clock by exactly the span it states, so one turn from round 61 ends at round 121. Locked by `test_exploration.py::TestTimeCostCensus`, `TestOdometer`, and `test_advance_time_span.py`.
 
+### The acts a feature offers, and their prices
+
+The SRD leaves what a lever, a shrine, or a hermit does to the referee. An adventure for osrlib writes each thing the players can choose to do with a `custom` feature as a [`FeatureUseSpec`][osrlib.crawl.dungeon.FeatureUseSpec], and the party does it with [`UseFeature`][osrlib.crawl.commands.UseFeature] ([#818](https://github.com/mmacy/osrlib-python/issues/818), [#902](https://github.com/mmacy/osrlib-python/issues/902), [#903](https://github.com/mmacy/osrlib-python/issues/903)). osrlib's rulings:
+
+- A use or a feature whose `shown_when` doesn't hold gets the answer that one which doesn't exist gets, `exploration.feature.use_unknown` or `exploration.feature.unknown`, and the player view leaves it out. A refusal never shows the players that the author is withholding something.
+- `UseFeature` needs a `use_id` when more than one use is on offer, not when the author wrote more than one. A demand for an id while the players see one act would tell them that another exists.
+- The session checks the gate before the price, so a party that fails both reads the gate's refusal.
+- A price is paid whole or the use is refused, and a refusal takes nothing, draws nothing, passes no time, and fires no trigger.
+- Coin comes from the members' purses in marching order. Each purse pays as much of what's owed as it's worth, smallest coins first, and takes its change as the fewest coins, as a [`RemoveCoins`][osrlib.crawl.commands.RemoveCoins] with `value_cp` does. Items come from the members' packs in the same order, spare ones before any in use. A dead member's purse and pack pay, because the party carries them.
+- A companion the referee controls pays nothing, in coin or items, as at the temple ([Companions: treasure and the temple](#companions-treasure-and-the-temple)).
+- A magic item given as a price takes its effects with it. The session doesn't check for a curse, as `RemoveItem` doesn't.
+- Coin and valuables given as a price are treasure lost, so they lower the award for treasure on the party's return, as a `RemoveCoins` does. Only a retainer's wage is kept out of that sum. The payment lowers the payer's entry in [`GameSession.treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp], because osrlib treats what a member brought as spent before what they found.
+- An item that a use's gate, price, or `shown_when` names counts as one the adventure depends on, as a door's gate item does, so nobody leaves the party with it. An item in a price that's in the built-in equipment catalog, such as a torch, doesn't count, because the party can buy another in town.
+- On an accepted use, the players read the gate's success text and then the use's own, with a space between.
+
+Locked by `test_priced_uses.py`.
+
+### Conditions on the party's coin and members
+
+A gate, a trigger, a quest clause, and a `shown_when` can test these two conditions. osrlib's rulings:
+
+- [`PartyCoinCondition`][osrlib.crawl.gates.PartyCoinCondition] counts the coins that a price could take: every member's purse, a dead member's included, except the purse of a companion the referee controls. Gems and jewellery don't count.
+- [`MemberCondition`][osrlib.crawl.gates.MemberCondition] looks for one living member who matches every field the author set. A retainer or a companion counts as a player character does, and a member who is asleep, paralysed, or turned to stone counts as living.
+- The condition reads a companion's true class and level, even when the players see another class. A gate that opens for a disguised thief can therefore give the players a clue, which is for the author to decide.
+
+Locked by `test_priced_uses.py::TestConditions`.
+
+### An authored roll is stored in a flag
+
+[`RollFlag`][osrlib.crawl.commands.RollFlag] rolls an author's dice, such as a module's "roll 1d3 for the rumour", and stores the total in a flag. It draws from the `adjudication` stream, [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM], because the roll is a referee's ruling that no SRD rule calls for. A trigger's `chance_in_six` and the dice of an authored `GrantCoins` or `DamageMember` draw from the same stream. The streams the rules use don't move, so an adventure that adds a roll changes no attack, save, or wandering check. The flag gets the total as rolled, 0 or less included, with no floor of 1, because the author tests the number the dice show.
+
+Locked by `test_priced_uses.py::TestRollFlag`.
+
 ### Rest, fatigue, sleep, and provisions
 
 Resting clears fatigue and running exhaustion, a full night's sleep lets casters prepare spells, and the party eats and drinks once a day.

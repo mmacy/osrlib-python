@@ -183,12 +183,13 @@ def _matches_town_entered(event: Event) -> bool:
 
 
 def _matches_feature_used(pattern: FeatureUsedPattern, event: Event) -> bool:
-    """The party worked that feature, on that level, of that dungeon."""
+    """The party worked that feature, on that level, of that dungeon, by that use when the pattern names one."""
     return (
         isinstance(event, FeatureUsedEvent)
         and event.dungeon_id == pattern.dungeon_id
         and event.level_number == pattern.level_number
         and event.feature_id == pattern.feature_id
+        and (pattern.use_id is None or event.use_id == pattern.use_id)
     )
 
 

@@ -315,15 +315,16 @@ class FeatureUsedPattern(_Model):
     It matches a [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent], which
     [`UseFeature`][osrlib.crawl.commands.UseFeature] emits when the session accepts the act. A feature id is unique
     only within its level, so the pattern includes the dungeon, the level, and the feature. The feature has to be a
-    `custom` feature with a [`use`][osrlib.crawl.dungeon.FeatureSpec.use], and
+    `custom` feature with a [`use`][osrlib.crawl.dungeon.FeatureSpec.use] or
+    [`uses`][osrlib.crawl.dungeon.FeatureSpec.uses], and
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports a pattern that names a feature without
-    one.
+    one. When the feature has several uses, set `use_id` to match only one of them.
 
     This is how an adventure gives an act its effect. The use itself only reports that the party did it, so the
     trigger's consequences are what the lever does, such as a
     [`SetDoorState`][osrlib.crawl.commands.SetDoorState] that raises a portcullis. A refused `UseFeature` emits no
-    event, so a gate on the use that the party doesn't meet never fires the trigger. The party can use a feature any
-    number of times, and a trigger that isn't `repeatable` fires on the first.
+    event, so a gate the party doesn't meet, or a price it can't pay, never fires the trigger. The party can use a
+    feature any number of times, and a trigger that isn't `repeatable` fires on the first.
 
     The interpreter reads a command's events after the command is done, so the trigger fires after the turns the
     use takes have passed. When a wandering check in those turns opens an encounter, the trigger fires with the
@@ -334,7 +335,7 @@ class FeatureUsedPattern(_Model):
         from osrlib.crawl.triggers import FeatureUsedPattern
 
         pulled = FeatureUsedPattern(dungeon_id="barrow", level_number=2, feature_id="rusted_lever")
-        print(pulled.model_dump(mode="json"))
+        print(pulled.model_dump(mode="json", exclude_none=True))
         # {'pattern_type': 'feature_used', 'dungeon_id': 'barrow', 'level_number': 2, 'feature_id': 'rusted_lever'}
         ```
     """
@@ -351,6 +352,9 @@ class FeatureUsedPattern(_Model):
     feature_id: str = Field(min_length=1)
     """The id of the feature, from its [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec] on that level or on one of
     its areas."""
+    use_id: str | None = Field(default=None, min_length=1)
+    """The [`id`][osrlib.crawl.dungeon.FeatureUseSpec.id] of the use to match, or `None`, the default, to match every
+    use of the feature. `validate_adventure` reports an id that no use of the feature has."""
 
 
 class ItemAcquiredPattern(_Model):
@@ -995,10 +999,10 @@ class TriggerSpec(_Model):
     """The pattern of the event that fires the trigger, as one member of
     [`TriggerPattern`][osrlib.crawl.triggers.TriggerPattern]."""
     conditions: tuple[ConditionSpec, ...] = ()
-    """Extra tests, every one of which has to hold when an event matches `when`. There's no
-    way to write "or". The interpreter evaluates each condition against the session at
-    that moment with [`condition_holds`][osrlib.crawl.gates.condition_holds]. A condition
-    with `consumes=True` fails validation with a pydantic `ValidationError`."""
+    """Extra tests, every one of which has to hold when an event matches `when`. For "either of
+    these", list one [`AnyOfCondition`][osrlib.crawl.gates.AnyOfCondition]. The interpreter evaluates each condition
+    against the session at that moment with [`condition_holds`][osrlib.crawl.gates.condition_holds]. A condition with
+    `consumes=True` fails validation with a pydantic `ValidationError`."""
     repeatable: bool = False
     """Whether the trigger fires every time its pattern matches. With `False`, the default,
     it fires once per session."""

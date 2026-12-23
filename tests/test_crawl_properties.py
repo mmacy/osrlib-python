@@ -892,6 +892,7 @@ MAP_FEATURE_VIEW_KEYS = {
     "remove_trap_rejections",
     "use_label",
     "use_rejections",
+    "uses",
 }
 """Every key a map feature may have in the player view. A new key is a decision about what the players see."""
 

@@ -811,14 +811,15 @@ class FeatureUsedEvent(Event):
 
     Emitted by [`UseFeature`][osrlib.crawl.commands.UseFeature] for a `custom` feature with a
     [`FeatureUseSpec`][osrlib.crawl.dungeon.FeatureUseSpec]. When the use's gate takes an item as its toll, an
-    [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] comes before this event. The turns the use takes pass
-    after it, with the turns' usual events.
+    [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] comes before this event. When the use has a price, an
+    [`ItemsRemovedEvent`][osrlib.crawl.events.ItemsRemovedEvent] for each member who paid part of it does too. The turns
+    the use takes pass after it, with the turns' usual events.
 
     The event is the fact that the act happened. What the act does is the adventure's: a trigger on a
     [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern] matches this event by `dungeon_id`,
-    `level_number`, and `feature_id`. The players see the event, and
-    [`player_copy`][osrlib.crawl.events.player_copy] blanks `feature_id`, the authored id the player view never
-    shows. A client ties the event to the feature it lists by `feature_handle`.
+    `level_number`, `feature_id`, and, when the pattern names one, `use_id`. The players see the event, and
+    [`player_copy`][osrlib.crawl.events.player_copy] blanks `feature_id` and `use_id`, the authored ids the player view
+    never shows. A client ties the event to the feature and the use it lists by `feature_handle` and `use_handle`.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"exploration.feature.used"})
@@ -835,6 +836,14 @@ class FeatureUsedEvent(Event):
     [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern] matches. The player view lists the feature only
     under its handle, so the players' copy that [`player_copy`][osrlib.crawl.events.player_copy] returns has this
     field empty. Read `feature_handle` in a client that shows the event to players."""
+    use_id: str = ""
+    """The authored [`FeatureUseSpec.id`][osrlib.crawl.dungeon.FeatureUseSpec.id] of the use, which a
+    [`FeatureUsedPattern.use_id`][osrlib.crawl.triggers.FeatureUsedPattern.use_id] matches, or an empty string for a
+    use with no id. The players' copy has it empty, as it has `feature_id`. An event that osrlib 2.36.0 or earlier
+    wrote has it empty too."""
+    use_handle: str = ""
+    """The use's `use:` handle, the [`FeatureUseView.id`][osrlib.crawl.views.FeatureUseView.id] under which the player
+    view lists it. It's empty on an event that osrlib 2.36.0 or earlier wrote."""
     feature_handle: str = ""
     """The feature's `feature:` handle, the [`MapFeatureView.id`][osrlib.crawl.views.MapFeatureView.id] under which
     the player view lists it. The party uses a feature only where it stands, so the view lists the feature under this
@@ -850,9 +859,10 @@ class FeatureUsedEvent(Event):
     """The use's authored [`FeatureUseSpec.label`][osrlib.crawl.dungeon.FeatureUseSpec.label], such as
     `"Pull the lever"`, the text the player view offered for the act."""
     narrative: str | None = None
-    """The success text the author wrote on the use's gate, when the gate has one, or `None`. The author wrote this
-    text, not the engine, and [`format_message`][osrlib.messages.format_message] adds it after the line it builds
-    from the code."""
+    """The author's text for the act: the `success` text of the use's gate, a space, and the `success` text of the
+    use's own [`narrative`][osrlib.crawl.dungeon.FeatureUseSpec.narrative]. When only one is written, it's that one,
+    and when neither is, it's `None`. The author wrote this text, not the engine, and
+    [`format_message`][osrlib.messages.format_message] adds it after the line it builds from the code."""
 
 
 class ItemAcquiredEvent(Event):
@@ -3927,10 +3937,13 @@ class AdventureCompletedEvent(Event):
 
 
 class ItemsRemovedEvent(Event):
-    """A referee took items or coins away from a party member.
+    """Items or coins left a party member's pack for good: a referee took them, or they paid the price of a use.
 
     Emitted by [`RemoveItem`][osrlib.crawl.commands.RemoveItem] and
-    [`RemoveCoins`][osrlib.crawl.commands.RemoveCoins]. What was removed has left the
+    [`RemoveCoins`][osrlib.crawl.commands.RemoveCoins], and by
+    [`UseFeature`][osrlib.crawl.commands.UseFeature] for a use with a
+    [`price`][osrlib.crawl.dungeon.FeatureUseSpec.price], once for each member who pays part of it, before the
+    [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent] of the act they paid for. What was removed has left the
     game, so update the member's inventory on screen. The event doesn't say why. The
     command does: read the `source` of the `RemoveItem` or `RemoveCoins`, either the one you
     executed or its entry in
@@ -3951,20 +3964,20 @@ class ItemsRemovedEvent(Event):
     """The member who lost the items or coins."""
     item_ids: tuple[str, ...] = ()
     """The ids of what was removed: a mundane item's catalog id once for each unit, and the instance
-    id of a magic item or a valuable. Empty for a removal of coins."""
+    id of a magic item or a valuable. Empty when only coins were removed."""
     coins_gp_value: int = 0
-    """The coins removed, as their value in gold pieces. 0 for a removal of items."""
+    """The coins removed, as their value in gold pieces. 0 when only items were removed."""
     coins: Coins = Coins()
     """The same coins by denomination, so a client can show the exact amount, and every
     coin of a small amount that `coins_gp_value` rounds down to zero. For a
-    [`RemoveCoins`][osrlib.crawl.commands.RemoveCoins] by `value_cp`, these are the coins that left the purse,
-    before the change in `change` came back."""
+    [`RemoveCoins`][osrlib.crawl.commands.RemoveCoins] by `value_cp` and for a price, these are the coins that left the
+    purse, before the change in `change` came back."""
     change: Coins = Coins()
     """The change that came back into the purse, by denomination, for a
-    [`RemoveCoins`][osrlib.crawl.commands.RemoveCoins] by `value_cp`. The member paid the value of `coins` less the
-    value of `change`, so a payment of 5 sp from a purse of gold has 1 gp in `coins` and 1 ep here. It's empty for a
-    removal of items, for a removal of named coins, for a payment that needed no change, and on an event that
-    osrlib 2.16.0 or earlier wrote."""
+    [`RemoveCoins`][osrlib.crawl.commands.RemoveCoins] by `value_cp` or for a price. The member paid the value of
+    `coins` less the value of `change`, so a payment of 5 sp from a purse of gold has 1 gp in `coins` and 1 ep here.
+    It's empty for a removal of items, for a removal of named coins, for a payment that needed no change, and on an
+    event that osrlib 2.16.0 or earlier wrote."""
     item_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
     """What to call one of each item in `item_ids`, keyed by the same id, such as
     `{"torch": "torch", "magic-item-0003": "potion"}`. Each name is the name that
@@ -5772,7 +5785,7 @@ def parse_any_event(data: Mapping[str, object]) -> Event | None:
 
 _WITHHELD_FROM_PLAYERS: dict[type[Event], dict[str, object]] = {
     TrapEvent: {"trap_ref": ""},
-    FeatureUsedEvent: {"feature_id": ""},
+    FeatureUsedEvent: {"feature_id": "", "use_id": ""},
     SearchCompletedEvent: {"found": ()},
     MonsterDefeatedEvent: {"template_id": "", "xp": 0},
     UndeadTurnedEvent: {"types.template_id": "", "types.column": None, "types.threshold": None},
@@ -5936,8 +5949,8 @@ def player_copy(event: Event | Mapping[str, object]) -> Event | dict | None:
     - [`TrapEvent.trap_ref`][osrlib.crawl.events.TrapEvent.trap_ref] is empty. Read `area_handle` for a room trap
       and `feature_id` for a treasure trap.
     - [`SearchCompletedEvent.found`][osrlib.crawl.events.SearchCompletedEvent.found] is empty. Read `finds`.
-    - [`FeatureUsedEvent.feature_id`][osrlib.crawl.events.FeatureUsedEvent.feature_id] is empty. Read
-      `feature_handle`.
+    - [`FeatureUsedEvent.feature_id`][osrlib.crawl.events.FeatureUsedEvent.feature_id] and its `use_id` are empty.
+      Read `feature_handle` and `use_handle`.
     - [`MonsterDefeatedEvent.template_id`][osrlib.crawl.events.MonsterDefeatedEvent.template_id] is empty and its
       `xp` is `0`. Read `family_id` and `group_id`.
     - In each entry of [`UndeadTurnedEvent.types`][osrlib.core.events.UndeadTurnedEvent.types], `template_id` is

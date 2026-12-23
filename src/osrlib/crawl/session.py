@@ -212,6 +212,7 @@ from osrlib.crawl.commands import (
     ResolveArea,
     RevealObjective,
     RollDice,
+    RollFlag,
     SessionMode,
     SetCarryingTreasure,
     SetDoorState,
@@ -269,7 +270,14 @@ from osrlib.crawl.events import (
     TrapStateSetEvent,
     TriggerFiredEvent,
 )
-from osrlib.crawl.gates import _FLAG_COUNT_LIMIT, ConditionSpec, HasItemCondition, _carried_valuable, condition_holds
+from osrlib.crawl.gates import (
+    _FLAG_COUNT_LIMIT,
+    ConditionSpec,
+    HasItemCondition,
+    _carried_valuable,
+    _leaf_conditions,
+    condition_holds,
+)
 from osrlib.crawl.hiring import HiringState, _forget_member
 from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.party import MemberKind, MemberLeaveReason, Party, _anyone_standing, _put_retainer, _stands
@@ -350,8 +358,8 @@ choose their actions, or registering a policy of your own, never shifts the comb
 ADJUDICATION_STREAM = StreamName.ADJUDICATION
 """The name of the stream for the referee's dice rolls.
 
-[`RollDice`][osrlib.crawl.commands.RollDice] draws from it. It's separate from the streams the rules
-use, so a roll for weather or a rumour never shifts a later attack or save.
+[`RollDice`][osrlib.crawl.commands.RollDice] and [`RollFlag`][osrlib.crawl.commands.RollFlag] draw from it. It's
+separate from the streams the rules use, so a roll for weather or a rumour never shifts a later attack or save.
 """
 
 LIGHT_EFFECT_KINDS = frozenset({"light", "continual_light"})
@@ -2336,8 +2344,8 @@ class GameSession:
         """Evaluate an authored condition against this session, the hour included.
 
         Every place the engine reads a condition, a gate, a trigger, a quest clause, a keyed encounter's
-        `requires`, a wandering row's `requires`, and a description variant's `condition`, goes through here, so none
-        can judge a time condition without the hour.
+        `requires`, a wandering row's `requires`, a `shown_when`, and a description variant's `condition`, goes through
+        here, so none can judge a time condition without the hour.
         """
         return condition_holds(
             condition,
@@ -2346,7 +2354,26 @@ class GameSession:
             ledger=self.ledger,
             daytime=self.daytime,
             valuable_ids=self._valuable_ids,
+            coin_cp=self.spendable_coin_cp,
+            joined_characters=self.joined_characters,
         )
+
+    @property
+    def spendable_coin_cp(self) -> int:
+        """Return the value of the coins the party can spend, in copper pieces.
+
+        It's every coin of every member, living or dead, except a companion the referee controls, whose purse the
+        players don't see. A use's [`price`][osrlib.crawl.dungeon.FeatureUseSpec.price] draws on these coins, and a
+        [`PartyCoinCondition`][osrlib.crawl.gates.PartyCoinCondition] tests their value. Pass it as the `coin_cp` of
+        [`condition_holds`][osrlib.crawl.gates.condition_holds] to answer as the session does. Gems and jewellery
+        don't count.
+
+        Returns:
+            The value in copper pieces. A gold piece is 100 copper pieces.
+        """
+        from osrlib.crawl._pay import _party_coin_cp
+
+        return _party_coin_cp(self)
 
     @property
     def daytime(self) -> bool:
@@ -3918,15 +3945,26 @@ def _hand_over_needed(session: GameSession, member: Character) -> list[Event]:
     return reported
 
 
+def _is_built_in_gear(item_id: str) -> bool:
+    """Whether an id is an item in the built-in equipment catalog, which the party can buy in town."""
+    try:
+        load_equipment().get(item_id)
+    except ValueError:
+        return False
+    return True
+
+
 def _quest_item_ids(session: GameSession) -> set[str]:
     """Return the catalog id of every item, and the authored id of every valuable, the adventure still depends on.
 
     An item counts when a `HasItemCondition` that isn't negated or an `ItemAcquiredPattern` names it in a door or
-    transition gate, in a trigger that can still fire, or in a clause that starts or advances a quest that hasn't
+    transition gate, in the gate, the price, or the `shown_when` of a feature's use, in a feature's `shown_when`, in a
+    trigger that can still fire, or in a clause that starts or advances a quest that hasn't
     completed or failed, and when it is the key of a door's lock. A trigger that has fired and isn't repeatable can't
-    matter again, and neither can a completed or failed quest. A gate and a key always count, because the party can
-    come back to them. An item that only a quest's failure clause names doesn't count, because the party never needs
-    it to finish the quest.
+    matter again, and neither can a completed or failed quest. A gate, a use, and a key always count, because the party
+    can come back to them. An item that only a quest's failure clause names doesn't count, because the party never needs
+    it to finish the quest. Neither does an item in a price that's in the built-in equipment catalog, such as a torch,
+    because the party can buy another in town, and a member who carries one could otherwise not leave with it.
     """
     adventure = session.adventure
     clauses: list[tuple[TriggerPattern, tuple[ConditionSpec, ...]]] = []
@@ -3934,14 +3972,16 @@ def _quest_item_ids(session: GameSession) -> set[str]:
     keys: list[str] = []
     for dungeon in adventure.dungeons:
         for level in dungeon.levels:
-            conditions.extend(
-                edge.door.requires.condition
-                for edge in level.edges.values()
-                if edge.door is not None and edge.door.requires is not None
-            )
-            conditions.extend(
-                transition.requires.condition for transition in level.transitions if transition.requires is not None
-            )
+            gates = [edge.door.requires for edge in level.edges.values() if edge.door is not None]
+            gates.extend(transition.requires for transition in level.transitions)
+            for feature in (*level.features, *(feature for area in level.areas for feature in area.features)):
+                conditions.extend(feature.shown_when)
+                for use in feature.all_uses:
+                    gates.append(use.requires)
+                    conditions.extend(use.shown_when)
+                    if use.price is not None:
+                        keys.extend(item.item_id for item in use.price.items if not _is_built_in_gear(item.item_id))
+            conditions.extend(condition for gate in gates if gate is not None for condition in gate.all_conditions)
             keys.extend(
                 edge.door.key_item_id
                 for edge in level.edges.values()
@@ -3967,8 +4007,8 @@ def _quest_item_ids(session: GameSession) -> set[str]:
     # A negated condition wants the party not to carry the item, so the adventure doesn't depend on keeping it.
     item_ids.update(
         condition.item_id
-        for condition in conditions
-        if isinstance(condition, HasItemCondition) and not condition.negate
+        for condition, negated in _leaf_conditions(conditions)
+        if isinstance(condition, HasItemCondition) and not negated
     )
     return item_ids
 
@@ -4119,6 +4159,20 @@ def _handle_increment_flag(session: GameSession, command: IncrementFlag) -> tupl
     session.flags[command.key] = stored + command.by
     session.flag_rounds[command.key] = session.clock.rounds
     return [], [FlagSetEvent(key=command.key, value=stored + command.by)]
+
+
+def _handle_roll_flag(session: GameSession, command: RollFlag) -> tuple[list[Rejection], list[Event]]:
+    from osrlib.core.dice import roll
+
+    # The command's validator already parsed the expression, so nothing can refuse the roll. The total goes in as
+    # rolled, with no floor of 1, because an author tests the exact number the dice show.
+    result = roll(command.expression, session.streams.get(ADJUDICATION_STREAM))
+    session.flags[command.key] = result.total
+    session.flag_rounds[command.key] = session.clock.rounds
+    return [], [
+        DiceRolledEvent(expression=command.expression, total=result.total, rolls=result.rolls),
+        FlagSetEvent(key=command.key, value=result.total),
+    ]
 
 
 def _handle_mark_trigger_fired(session: GameSession, command: MarkTriggerFired) -> tuple[list[Rejection], list[Event]]:
@@ -5111,6 +5165,7 @@ _REFEREE_HANDLERS = {
     PlaceParty: _handle_place_party,
     AdvanceTime: _handle_advance_time,
     RollDice: _handle_roll_dice,
+    RollFlag: _handle_roll_flag,
     ActivateQuest: _handle_activate_quest,
     RevealObjective: _handle_reveal_objective,
     CompleteObjective: _handle_complete_objective,

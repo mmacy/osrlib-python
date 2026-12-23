@@ -75,9 +75,10 @@ These fields take a dice expression: `amount_dice` on [`DamageMember`][osrlib.cr
 [`HealMember`][osrlib.crawl.commands.HealMember], `coins_dice` on [`GrantCoins`][osrlib.crawl.commands.GrantCoins],
 `n_dice` on [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime], `count_dice` on
 [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] and [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty], and
-`expression` on [`RollDice`][osrlib.crawl.commands.RollDice]. When one of them can't be used, building the command
-raises pydantic's `ValidationError`, and the entry in its `errors()` has a `loc` that ends in the field's name and one
-of these values as its `type`. Compare `type` rather than reading `msg`, whose wording can change:
+`expression` on [`RollDice`][osrlib.crawl.commands.RollDice] and [`RollFlag`][osrlib.crawl.commands.RollFlag]. When one
+of them can't be used, building the command raises pydantic's `ValidationError`, and the entry in its `errors()` has a
+`loc` that ends in the field's name and one of these values as its `type`. Compare `type` rather than reading `msg`,
+whose wording can change:
 
 - `dice_invalid`: [`parse`][osrlib.core.dice.parse] can't read the expression. The text isn't in the dice notation, the
   die isn't one of [`ALLOWED_SIDES`][osrlib.core.dice.ALLOWED_SIDES], or a number is longer than the notation allows,
@@ -87,7 +88,8 @@ of these values as its `type`. Compare `type` rather than reading `msg`, whose w
   The entry's `ctx` has that total as `highest`, the most it may be as `limit`, and the least it may be as `minimum`.
   When `highest` is more than `limit`, the dice roll too high. Otherwise `highest` is less than `minimum`, which is 1,
   and the dice can never roll above 0. `minimum` is `None` for a `count_dice`, which accepts such dice and creates one
-  creature. `RollDice` accepts any total, so it never has this error.
+  creature, and for a `RollFlag`, which stores the total as rolled. `RollDice` accepts any total, so it never has this
+  error.
 
 A dice field in a consequence command inside an [`Adventure`][osrlib.crawl.adventure.Adventure] has the same errors, but
 the dice fields of the adventure's other models don't. `parse_command` raises
@@ -178,6 +180,7 @@ The commands, grouped by what the party is doing:
   [`AwardXP`][osrlib.crawl.commands.AwardXP],
   [`IdentifyItem`][osrlib.crawl.commands.IdentifyItem],
   [`SetFlag`][osrlib.crawl.commands.SetFlag],
+  [`RollFlag`][osrlib.crawl.commands.RollFlag],
   [`SetDoorState`][osrlib.crawl.commands.SetDoorState],
   [`SetTrapState`][osrlib.crawl.commands.SetTrapState],
   [`SetHiddenState`][osrlib.crawl.commands.SetHiddenState],
@@ -363,6 +366,7 @@ __all__ = [
     "RevealObjective",
     "RevokeControl",
     "RollDice",
+    "RollFlag",
     "Search",
     "SeekRetainers",
     "SessionMode",
@@ -521,6 +525,10 @@ def _command_dice(expression: str) -> DiceExpression:
 
 _GRANT_COINS_LIMIT = 1_000_000
 """The most coins a [`GrantCoins`][osrlib.crawl.commands.GrantCoins] `coins_dice` expression can roll."""
+
+_ROLL_FLAG_LIMIT = 1_000_000
+"""The highest total a [`RollFlag`][osrlib.crawl.commands.RollFlag] expression can roll: the largest count that a
+[`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition] tests."""
 
 _HARM_LIMIT = 1_000
 """The most hit points a `DamageMember` or `HealMember` amount, or the `amount_dice` expression in its place, can be."""
@@ -1665,15 +1673,20 @@ class UseFeature(Command):
 
     The party must be exploring a dungeon (see [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]). The feature
     is a `custom` [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec] with a
-    [`use`][osrlib.crawl.dungeon.FeatureSpec.use], and the party reaches it as
-    [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] reaches a cache: from the feature's cell, or from any cell
-    of its area when the feature has no cell. The player view lists the feature with its
-    [`use_label`][osrlib.crawl.views.MapFeatureView.use_label], the text for the button, and the reasons the session
-    would refuse the act now in [`use_rejections`][osrlib.crawl.views.MapFeatureView.use_rejections].
+    [`use`][osrlib.crawl.dungeon.FeatureSpec.use] or several [`uses`][osrlib.crawl.dungeon.FeatureSpec.uses], and the
+    party reaches it as [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] reaches a cache: from the feature's cell,
+    or from any cell of its area when the feature has no cell. The player view lists each act on offer in the feature's
+    [`uses`][osrlib.crawl.views.MapFeatureView.uses], with its label, its price, and the reasons the session would
+    refuse it now. The command takes the id of an act and never a sentence, so a game that lets players say what they do
+    has to pick one of these acts itself.
 
     The party acts together, so the command names no member. Someone has to be able to act, and anyone can: a dead
     or petrified member doesn't stop the others. The act needs no light, because the party can feel for a lever it
     can't see, as it opens a door in the dark.
+
+    When the use has a [`price`][osrlib.crawl.dungeon.FeatureUseSpec.price], the party pays all of it or the session
+    refuses the use. The coin comes from the members' purses in marching order, and the items from their packs in the
+    same order. A companion the referee controls pays nothing.
 
     The command does nothing to the dungeon by itself. It reports the act with a
     [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent], and then the use's
@@ -1691,23 +1704,32 @@ class UseFeature(Command):
           the party can reach where it stands. A feature elsewhere on the level, a construction trick the party
           hasn't found, and an id that no feature has all get this code, so the refusal never tells the players
           that a feature exists somewhere else.
-        - `exploration.feature.not_usable` - the feature is here, and it has no `use`: a treasure cache, a
-          construction trick, or a `custom` feature the players can only read about.
+        - `exploration.feature.not_usable` - the feature is here, and the players can do nothing with it: a treasure
+          cache, a construction trick, or a `custom` feature with no use on offer.
+        - `exploration.feature.use_required` - the feature has more than one use on offer, and the command has no
+          `use_id`.
+        - `exploration.feature.use_unknown` - `use_id` names no use that the feature has on offer. A use whose
+          [`shown_when`][osrlib.crawl.dungeon.FeatureUseSpec.shown_when] doesn't hold gets this code, as an id that
+          no use has does.
         - `exploration.feature.nobody_able_to_act` - no living member can act, because each one is paralysed,
           petrified, asleep, or confused. The session checks the feature first, so a feature the party can't reach
           gets `exploration.feature.unknown` whatever state the party is in.
         - `exploration.feature.gate_refused` - the use has a gate
-          ([`GateSpec`][osrlib.crawl.gates.GateSpec]) whose condition doesn't hold. The rejection's `refusal`
+          ([`GateSpec`][osrlib.crawl.gates.GateSpec]) with a condition that doesn't hold. The rejection's `refusal`
           param has the gate's authored refusal text, when its author wrote one. The session checks the gate after
-          every other reason to refuse.
+          every other reason to refuse but the price.
+        - `exploration.feature.cannot_pay` - the party can't pay all of the use's price. The rejection's `refusal`
+          param has the `refusal` text of the use's
+          [`narrative`][osrlib.crawl.dungeon.FeatureUseSpec.narrative], when its author wrote one.
 
         A refused command takes no draw, spends no time, and changes nothing.
 
     Events:
-        An [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] when the use's gate takes an item as its
-        toll, then the [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent], which includes the gate's success
-        text when its author wrote one. Then the use's turns pass, with the turns' usual events, and a wandering
-        check that opens an encounter stops them there with the encounter's events.
+        An [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] for each item the use's gate takes as a
+        toll, then an [`ItemsRemovedEvent`][osrlib.crawl.events.ItemsRemovedEvent] for each member who pays part of the
+        price, then the [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent], which includes the success texts of
+        the gate and of the use when their author wrote them. Then the use's turns pass, with the turns' usual events,
+        and a wandering check that opens an encounter stops them there with the encounter's events.
 
     Examples:
         ```python
@@ -1751,7 +1773,8 @@ class UseFeature(Command):
 
         # The view offers the lever under its handle, and says why the session would refuse it now.
         (shown,) = build_player_view(session).explored[0].features
-        print(shown.use_label, [rejection.code for rejection in shown.use_rejections])
+        (act,) = shown.uses
+        print(act.label, [rejection.code for rejection in act.rejections])
         # Pull the lever ['exploration.feature.gate_refused']
         refused = session.execute(UseFeature(feature_id=shown.id))
         print(refused.rejections[0].params["refusal"])
@@ -1774,6 +1797,12 @@ class UseFeature(Command):
     forms resolve against the same features, the ones the party can reach where it stands, so an authored id reaches
     and reveals nothing that a handle doesn't. A feature anywhere else gets the same `exploration.feature.unknown`
     rejection as an id that no feature has."""
+    use_id: str | None = Field(default=None, min_length=1)
+    """Which of the feature's uses to do: a `use:` handle from
+    [`FeatureUseView.id`][osrlib.crawl.views.FeatureUseView.id] in the current player view, or the use's authored
+    [`FeatureUseSpec.id`][osrlib.crawl.dungeon.FeatureUseSpec.id]. A player client sends the handle, because the
+    player view lists only handles. `None`, the default, means the one use the feature has on offer, and the session
+    refuses it with `exploration.feature.use_required` when the feature has more than one on offer."""
 
 
 class DropItems(Command):
@@ -8275,6 +8304,61 @@ class IncrementFlag(Command):
     validation. The default is 1."""
 
 
+class RollFlag(Command):
+    """Referee: roll dice and store the total in a session flag, so later conditions can read the result.
+
+    Use it as a trigger's consequence for a module's "one of three rumours" or "on a 1 or 2 this, otherwise that".
+    The players choose an act, a trigger rolls `"1d3"` into a flag, and other triggers, gates, and `shown_when`
+    conditions test the flag. Test for one result with a
+    [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition], and for a result or higher with a
+    [`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition]. For a chance that decides whether one trigger
+    fires, with no result to keep, set
+    [`TriggerSpec.chance_in_six`][osrlib.crawl.triggers.TriggerSpec.chance_in_six] instead.
+
+    Every run rolls again and replaces what the flag held. For a result that has to stay, send the command from a
+    trigger that fires once. The session draws the dice from
+    [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM], the stream
+    [`RollDice`][osrlib.crawl.commands.RollDice] uses, so the roll never changes what the rules draw, and a replay
+    rolls the same. The command is legal in every mode, `game_over` and `victory` included. It records the clock's
+    round in [`GameSession.flag_rounds`][osrlib.crawl.session.GameSession.flag_rounds], as
+    [`SetFlag`][osrlib.crawl.commands.SetFlag] does.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
+
+    Rejections:
+        None.
+
+    Events:
+        [`DiceRolledEvent`][osrlib.crawl.events.DiceRolledEvent] with the dice, then
+        [`FlagSetEvent`][osrlib.crawl.events.FlagSetEvent] with the key and the total, so a
+        [`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern] reacts to the roll. Both have referee visibility.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import RollFlag
+
+        rumour = RollFlag(key="innkeeper.rumour", expression="1d3")
+        print(rumour.model_dump(mode="json", exclude_defaults=True))
+        # {'key': 'innkeeper.rumour', 'expression': '1d3'}
+        ```
+    """
+
+    command_type: Literal["roll_flag"] = "roll_flag"
+    key: str = Field(min_length=1)
+    """The name of the flag to store the total in. The total is an `int`, and it replaces whatever the flag held."""
+    expression: str
+    """The roll, in the notation [`parse`][osrlib.core.dice.parse] accepts, like `"1d3"` or `"2d6+1"`. The flag gets
+    the total as rolled, which can be 0 or less for an expression such as `"1d4-4"`. An expression that doesn't parse,
+    or that can roll more than 1,000,000, the largest count a `FlagAtLeastCondition` can test, fails validation when
+    the command is constructed."""
+
+    @field_validator("expression")
+    @classmethod
+    def _expression_stays_a_count(cls, value: str) -> str:
+        return _bounded_dice(value, _ROLL_FLAG_LIMIT, "a flag's roll is", minimum=None)
+
+
 class SpawnMonsters(Command):
     """Referee: create monsters at a distance from the party, in a new encounter or the open one.
 
@@ -9735,6 +9819,7 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     PromoteRetainer,
     ChooseClass,
     FailQuest,
+    RollFlag,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.
@@ -9794,6 +9879,7 @@ CONSEQUENCE_COMMAND_CLASSES: tuple[type[Command], ...] = (
     CheckLoyalty,
     JoinParty,
     LeaveParty,
+    RollFlag,
 )
 """The referee commands an adventure document may contain as authored consequences, in a
 fixed order.
@@ -9823,7 +9909,8 @@ The other referee commands are left out for these reasons:
   situation with [`KeyedMonster.leader_line`][osrlib.crawl.dungeon.KeyedMonster.leader_line] and
   [`KeyedEncounter.in_lair`][osrlib.crawl.dungeon.KeyedEncounter.in_lair] instead.
 - An adventure document can't use the result of [`RollDice`][osrlib.crawl.commands.RollDice],
-  so an authored roll would only use up draws from the adjudication stream.
+  so an authored roll would only use up draws from the adjudication stream. An author writes a
+  [`RollFlag`][osrlib.crawl.commands.RollFlag], which stores the total in a flag.
 - [`AddMember`][osrlib.crawl.commands.AddMember] takes a whole character, which the session can't build from
   a document. An adventure puts a person in the party with [`JoinParty`][osrlib.crawl.commands.JoinParty], which
   names one of its [`characters`][osrlib.crawl.adventure.Adventure.characters].
@@ -9878,7 +9965,8 @@ ConsequenceCommand = Annotated[
     | GrantValuable
     | CheckLoyalty
     | JoinParty
-    | LeaveParty,
+    | LeaveParty
+    | RollFlag,
     Field(discriminator="command_type"),
 ]
 """The type of an authored consequence: a union of the classes in

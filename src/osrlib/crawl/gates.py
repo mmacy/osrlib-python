@@ -1,8 +1,8 @@
 """Authored gates, the conditions they test, and the function that evaluates them.
 
-A gate is a condition you write into an adventure. The engine checks it when the party tries to
-open a door, take a stair, walk through a passage, or work a feature, and refuses the attempt when the
-condition fails.
+A gate is one or more conditions you write into an adventure. The engine checks them when the party tries to
+open a door, take a stair, walk through a passage, or work a feature, and refuses the attempt when any of them
+fails.
 
 You write a [`GateSpec`][osrlib.crawl.gates.GateSpec] into the `requires` field of a
 [`DoorSpec`][osrlib.crawl.dungeon.DoorSpec], a
@@ -55,6 +55,11 @@ conditions.
   [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] and test the count with this condition.
 - [`TimeOfDayCondition`][osrlib.crawl.gates.TimeOfDayCondition]: it's day, or it's night, by the hours of the
   adventure.
+- [`PartyCoinCondition`][osrlib.crawl.gates.PartyCoinCondition]: the coins the party can spend are worth at least
+  a given value.
+- [`MemberCondition`][osrlib.crawl.gates.MemberCondition]: a living member has a given class, level, or alignment,
+  or is a character the adventure wrote.
+- [`AnyOfCondition`][osrlib.crawl.gates.AnyOfCondition]: at least one of a list of the other conditions holds.
 
 Every condition has a `negate` field. With `negate=True`, the condition holds exactly when it would
 fail without it, so a gate can refuse a party that carries something, and a trigger can wait for a
@@ -70,15 +75,19 @@ happen because the party did something, write a trigger
 ([`TriggerSpec`][osrlib.crawl.triggers.TriggerSpec]) instead. The guide
 [Gates, triggers, and quests](https://mmacy.github.io/osrlib-python/guides/gates-triggers-quests/)
 shows how to build all three in an adventure you can run.
+
+A gate, a trigger, a quest clause, and a `shown_when` each take a list of conditions, and every one has to hold. To
+write "or", put the alternatives in one `AnyOfCondition` in that list.
 """
 
-from collections.abc import Mapping, Sequence, Set
+from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
 from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, StrictBool, StrictInt, model_validator
 
+from osrlib.core.alignment import Alignment
 from osrlib.core.character import Character
-from osrlib.core.effects import EffectsLedger
+from osrlib.core.effects import Condition, EffectsLedger, has_condition
 from osrlib.core.frozen import _Model
 from osrlib.core.items import ValuableInstance
 from osrlib.crawl.narrative import NarrativeBlock
@@ -88,12 +97,16 @@ _FLAG_COUNT_LIMIT = 1_000_000
 value [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] stores."""
 
 __all__ = [
+    "AnyOfCondition",
     "ConditionSpec",
     "EffectActiveCondition",
     "FlagAtLeastCondition",
     "FlagEqualsCondition",
     "GateSpec",
     "HasItemCondition",
+    "MemberCondition",
+    "PartyCoinCondition",
+    "SingleConditionSpec",
     "TimeOfDayCondition",
     "condition_holds",
     "first_holder",
@@ -317,8 +330,181 @@ class TimeOfDayCondition(_Model):
     """Whether the condition holds outside `period` instead of during it."""
 
 
+class PartyCoinCondition(_Model):
+    """A condition that holds when the coins the party can spend are worth at least `value_cp`.
+
+    Use it for a door that opens only to a party with money, a beggar who approaches one that has some, or a
+    description that depends on whether the party could pay. It tests and takes nothing. To charge the party, give a
+    feature's use a [`price`][osrlib.crawl.dungeon.FeatureUseSpec.price].
+
+    The condition counts the coins that a price can take: every coin of every member, living or dead, except a
+    companion the referee controls, whose purse the players don't see. Gems, jewellery, and coins left in the
+    dungeon don't count. A session reads the value from
+    [`GameSession.spendable_coin_cp`][osrlib.crawl.session.GameSession.spendable_coin_cp].
+
+    Examples:
+        ```python
+        from osrlib.core.effects import EffectsLedger
+        from osrlib.crawl.gates import PartyCoinCondition, condition_holds
+
+        fifty_gold = PartyCoinCondition(value_cp=5_000)
+        print(condition_holds(fifty_gold, members=[], flags={}, ledger=EffectsLedger(), coin_cp=4_999))
+        # False
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    condition_type: Literal["party_coin"] = "party_coin"
+    """The discriminator value, `party_coin`. It appears in every document that
+    includes this condition, and you never set it yourself."""
+    value_cp: StrictInt = Field(ge=1, le=100_000_000)
+    """The smallest value that satisfies the condition, in copper pieces, from 1 to 100,000,000. A gold piece is 100
+    copper pieces, so 50 gp is `5_000`."""
+    negate: StrictBool = False
+    """Whether the condition holds when the coins are worth less than `value_cp`, instead of when they are worth at
+    least that."""
+
+
+class MemberCondition(_Model):
+    """A condition that holds when a living party member matches every field you set.
+
+    Use it for a door that only a cleric opens, a hermit who speaks only to the lawful, or a line that a companion
+    the adventure wrote can say. Set at least one of `class_id`, `min_level`, `alignment`, and `character_ref`. One
+    member has to match all the fields you set, so `class_id="cleric"` with `min_level=5` needs a cleric of the 5th
+    level, not a cleric and a 5th-level fighter. For two different members, write two conditions.
+
+    Every kind of member counts: player characters, retainers, and companions. A dead member doesn't. A member who is
+    petrified, paralysed, or asleep is alive and counts. The condition reads a companion's true class and level, even
+    when the players see another class through
+    [`CharacterSpec.appears_as`][osrlib.crawl.adventure.CharacterSpec.appears_as].
+
+    With `negate=True`, the condition holds when no living member matches.
+
+    Raises:
+        ValueError: If no field is set.
+
+    Examples:
+        ```python
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+        from osrlib.core.effects import EffectsLedger
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.crawl.gates import MemberCondition, condition_holds
+
+        stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        osric = create_character(
+            name="Osric", class_id="cleric", alignment=Alignment.LAWFUL, ruleset=Ruleset(), stream=stream
+        ).character
+        cleric = MemberCondition(class_id="cleric")
+        print(condition_holds(cleric, members=[osric], flags={}, ledger=EffectsLedger()))
+        # True
+        high_priest = MemberCondition(class_id="cleric", min_level=7)
+        print(condition_holds(high_priest, members=[osric], flags={}, ledger=EffectsLedger()))
+        # False
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    condition_type: Literal["member"] = "member"
+    """The discriminator value, `member`. It appears in every document that
+    includes this condition, and you never set it yourself."""
+    class_id: str | None = Field(default=None, min_length=1)
+    """The class the member has, such as `"cleric"`, or `None` for any class.
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports an id that isn't in
+    [`load_classes`][osrlib.data.load_classes]`()`, so an adventure can't name a class your program defined."""
+    min_level: StrictInt | None = Field(default=None, ge=1, le=36)
+    """The lowest experience level that matches, from 1 to 36, or `None` for any level. A normal human is level 0, so
+    `min_level=1` leaves them out."""
+    alignment: Alignment | None = None
+    """The alignment the member has, or `None` for any alignment."""
+    character_ref: str | None = Field(default=None, min_length=1)
+    """The id of one of the adventure's [`characters`][osrlib.crawl.adventure.Adventure.characters], to match the
+    member that character became when they joined, or `None` for any member. It doesn't match before they join, after
+    they leave, or once they die. `validate_adventure` reports an id the adventure doesn't define."""
+    negate: StrictBool = False
+    """Whether the condition holds when no living member matches, instead of when one does."""
+
+    @model_validator(mode="after")
+    def _names_something(self) -> MemberCondition:
+        """A condition with no field set would hold for any living party, which is never what an author means."""
+        if self.class_id is None and self.min_level is None and self.alignment is None and self.character_ref is None:
+            raise ValueError("a member condition sets class_id, min_level, alignment, or character_ref")
+        return self
+
+
+SingleConditionSpec = Annotated[
+    HasItemCondition
+    | FlagEqualsCondition
+    | EffectActiveCondition
+    | FlagAtLeastCondition
+    | TimeOfDayCondition
+    | PartyCoinCondition
+    | MemberCondition,
+    Field(discriminator="condition_type"),
+]
+"""Every condition except [`AnyOfCondition`][osrlib.crawl.gates.AnyOfCondition], discriminated on `condition_type`.
+
+These are the conditions an `AnyOfCondition` can list, because one list of alternatives can't contain another."""
+
+
+class AnyOfCondition(_Model):
+    """A condition that holds when at least one of its `conditions` holds.
+
+    A gate, a trigger, a quest clause, and a `shown_when` need every condition in their list to hold. Put an
+    `AnyOfCondition` in that list to write "or": "it's night, and the party has either the badge or the password".
+
+    With `negate=True`, the condition holds when none of its conditions holds. Each of the conditions can have a
+    `negate` of its own. A `has_item` condition here can't set `consumes=True`, because the session couldn't tell
+    which alternative the party meant to pay.
+
+    Raises:
+        ValueError: If `conditions` is empty, contains another `AnyOfCondition`, or contains a `has_item` condition
+            with `consumes=True`.
+
+    Examples:
+        ```python
+        from osrlib.core.effects import EffectsLedger
+        from osrlib.crawl.gates import AnyOfCondition, FlagEqualsCondition, HasItemCondition, condition_holds
+
+        trusted = AnyOfCondition(
+            conditions=(HasItemCondition(item_id="holy_symbol"), FlagEqualsCondition(key="password", value=True))
+        )
+        print(condition_holds(trusted, members=[], flags={"password": True}, ledger=EffectsLedger()))
+        # True
+        print(condition_holds(trusted, members=[], flags={}, ledger=EffectsLedger()))
+        # False
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    condition_type: Literal["any_of"] = "any_of"
+    """The discriminator value, `any_of`. It appears in every document that
+    includes this condition, and you never set it yourself."""
+    conditions: tuple[SingleConditionSpec, ...] = Field(min_length=1)
+    """The alternatives, at least one. Each is any condition except another `AnyOfCondition`."""
+    negate: StrictBool = False
+    """Whether the condition holds when none of `conditions` holds, instead of when at least one does."""
+
+    @model_validator(mode="after")
+    def _alternatives_take_no_toll(self) -> AnyOfCondition:
+        if any(_consumes(condition) for condition in self.conditions):
+            raise ValueError("a condition in an any_of list cannot consume its item")
+        return self
+
+
 ConditionSpec = Annotated[
-    HasItemCondition | FlagEqualsCondition | EffectActiveCondition | FlagAtLeastCondition | TimeOfDayCondition,
+    HasItemCondition
+    | FlagEqualsCondition
+    | EffectActiveCondition
+    | FlagAtLeastCondition
+    | TimeOfDayCondition
+    | PartyCoinCondition
+    | MemberCondition
+    | AnyOfCondition,
     Field(discriminator="condition_type"),
 ]
 """The condition union, discriminated on `condition_type`.
@@ -327,14 +513,19 @@ Its members are [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition]
 (`has_item`), [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition]
 (`flag_equals`),
 [`EffectActiveCondition`][osrlib.crawl.gates.EffectActiveCondition] (`effect_active`),
-[`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition] (`flag_at_least`), and
-[`TimeOfDayCondition`][osrlib.crawl.gates.TimeOfDayCondition] (`time_of_day`).
+[`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition] (`flag_at_least`),
+[`TimeOfDayCondition`][osrlib.crawl.gates.TimeOfDayCondition] (`time_of_day`),
+[`PartyCoinCondition`][osrlib.crawl.gates.PartyCoinCondition] (`party_coin`),
+[`MemberCondition`][osrlib.crawl.gates.MemberCondition] (`member`), and
+[`AnyOfCondition`][osrlib.crawl.gates.AnyOfCondition] (`any_of`).
 Annotate a field with this alias when you write your own model that contains authored
 conditions. Pydantic then picks the member from the `condition_type` value in the
 document. The `condition_type` values are part of the document format, so a later release can
 add a member but doesn't rename one within a schema version.
 
-Conditions appear in the `condition` of a [`GateSpec`][osrlib.crawl.gates.GateSpec], the
+Conditions appear in the `condition` or `conditions` of a [`GateSpec`][osrlib.crawl.gates.GateSpec], the
+`shown_when` of a [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec] or a
+[`FeatureUseSpec`][osrlib.crawl.dungeon.FeatureUseSpec], the
 `conditions` of a [`TriggerSpec`][osrlib.crawl.triggers.TriggerSpec], the `conditions`
 of a quest's [`TriggerClause`][osrlib.crawl.quests.TriggerClause], the `requires` of a
 [`KeyedEncounter`][osrlib.crawl.dungeon.KeyedEncounter], the `requires` of a
@@ -344,13 +535,16 @@ of them with [`condition_holds`][osrlib.crawl.gates.condition_holds]."""
 
 
 class GateSpec(_Model):
-    """A condition the party has to meet to get through, with the authored text for both outcomes.
+    """The conditions the party has to meet to get through, with the authored text for both outcomes.
+
+    Write one condition in `condition`, or several in `conditions`, where every one has to hold. Set exactly one of
+    the two.
 
     Put one in the `requires` field of a
     [`DoorSpec`][osrlib.crawl.dungeon.DoorSpec], a
     [`TransitionSpec`][osrlib.crawl.dungeon.TransitionSpec], or a feature's
     [`FeatureUseSpec`][osrlib.crawl.dungeon.FeatureUseSpec] when you build the dungeon.
-    The engine checks it every time the party tries that door, stair, passage, or feature. When the
+    The engine checks it every time the party tries that door, stair, passage, or feature. When a
     condition fails, the session rejects the attempt and puts the `refusal` text in the
     rejection's `refusal` parameter. A refused attempt costs the party nothing: no dice, no
     game time, no item, and no change to the door. On a successful attempt, the command's
@@ -359,6 +553,10 @@ class GateSpec(_Model):
     The engine checks a door's gate only when the party opens or forces the door. If you
     open a gated door with [`SetDoorState`][osrlib.crawl.commands.SetDoorState], the party
     walks through it freely until the door closes again.
+
+    Raises:
+        ValueError: If both `condition` and `conditions` are set, or neither, or if two conditions with
+            `consumes=True` name the same item.
 
     Examples:
         A door the party can open only while someone carries a holy symbol:
@@ -411,15 +609,61 @@ class GateSpec(_Model):
 
     model_config = ConfigDict(frozen=True)
 
-    condition: ConditionSpec
-    """The condition the party has to meet. A gate has exactly one, and the engine evaluates
-    it against the session at the moment of each attempt. To require two things, put the
-    second condition on a trigger that sets a flag, and test that flag here with a
-    [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition]."""
+    condition: ConditionSpec | None = None
+    """The condition the party has to meet, for a gate with only one, or `None` when `conditions` lists them. The
+    engine evaluates it against the session at the moment of each attempt."""
     narrative: NarrativeBlock | None = None
     """The authored text for both outcomes. osrlib reads two fields of a gate's block,
     `refusal` and `success`, and ignores the rest. With `None`, the gate has no text, and
     the rejection has no `refusal` parameter."""
+    conditions: tuple[ConditionSpec, ...] = ()
+    """The conditions the party has to meet, every one of them, for a gate with several, or an empty tuple when
+    `condition` has the only one. For "either of these", list one
+    [`AnyOfCondition`][osrlib.crawl.gates.AnyOfCondition]. Each `has_item` condition with `consumes=True` is a toll,
+    and on a successful attempt the session takes them all, in this order. A refused attempt takes none."""
+
+    @property
+    def all_conditions(self) -> tuple[ConditionSpec, ...]:
+        """Return every condition the gate requires, whichever of `condition` and `conditions` has them.
+
+        Read this instead of the two fields when your code lists or evaluates a gate's conditions.
+        """
+        return self.conditions if self.condition is None else (self.condition,)
+
+    @model_validator(mode="after")
+    def _one_spelling(self) -> GateSpec:
+        if (self.condition is None) == (not self.conditions):
+            raise ValueError("a gate sets exactly one of condition or conditions")
+        tolls = _toll_item_ids(self.conditions)
+        if len(set(tolls)) != len(tolls):
+            raise ValueError("a gate's conditions consume the same item twice")
+        return self
+
+
+def _consumes(condition: ConditionSpec) -> bool:
+    """Whether a condition takes the item it tests."""
+    return isinstance(condition, HasItemCondition) and condition.consumes
+
+
+def _toll_item_ids(conditions: Iterable[ConditionSpec]) -> list[str]:
+    """The item each condition with `consumes=True` takes, in the order of the conditions."""
+    return [
+        condition.item_id for condition in conditions if isinstance(condition, HasItemCondition) and condition.consumes
+    ]
+
+
+def _leaf_conditions(conditions: Iterable[ConditionSpec]) -> Iterator[tuple[SingleConditionSpec, bool]]:
+    """Yield each single condition in a list, the members of an `any_of` included, and whether it counts as negated.
+
+    A condition counts as negated when its own `negate` and the `negate` of the `any_of` around it differ, so a
+    negated condition inside a negated list wants what the condition tests to be true.
+    """
+    for condition in conditions:
+        if isinstance(condition, AnyOfCondition):
+            for member in condition.conditions:
+                yield member, member.negate != condition.negate
+        else:
+            yield condition, condition.negate
 
 
 def condition_holds(
@@ -430,12 +674,14 @@ def condition_holds(
     ledger: EffectsLedger,
     daytime: bool | None = None,
     valuable_ids: Set[str] = frozenset(),
+    coin_cp: int | None = None,
+    joined_characters: Mapping[str, str] | None = None,
 ) -> bool:
     """Evaluate one condition against live session state.
 
     The engine uses this function for every authored condition: a gate on a door, a stair,
     a passage, or a feature's use, the conditions of a [`TriggerSpec`][osrlib.crawl.triggers.TriggerSpec],
-    and the conditions of a quest's [`TriggerClause`][osrlib.crawl.quests.TriggerClause].
+    the conditions of a quest's [`TriggerClause`][osrlib.crawl.quests.TriggerClause], and a `shown_when`.
     You rarely call it yourself. The session calls it when the party attempts a gated
     door, transition, or feature, and the [`Interpreter`][osrlib.crawl.interpreter.Interpreter] calls
     it when an event matches a trigger or a clause. Call it directly when your own listener
@@ -445,8 +691,9 @@ def condition_holds(
     The call draws no dice, advances no clock, and changes nothing. It searches the party
     in marching order and each inventory in order, so the same state always gives the same
     answer. It checks every party member, living or dead, because the party carries its
-    dead and their packs. When the condition has `negate=True`, the function returns the
-    opposite of what it would return for the same condition without it.
+    dead and their packs. Only a [`MemberCondition`][osrlib.crawl.gates.MemberCondition] passes over the dead. When the
+    condition has `negate=True`, the function returns the opposite of what it would return for the same condition
+    without it.
 
     Args:
         condition: The condition to evaluate, one member of
@@ -463,12 +710,21 @@ def condition_holds(
             members' valuables, so an item with the same catalog id, such as gear another adventure bundled, never
             satisfies it. Pass the session's set to answer as the engine does. The default, an empty set, matches a
             valuable's authored id and an item's catalog id alike.
+        coin_cp: The value of the coins the party can spend, in copper pieces, from
+            [`GameSession.spendable_coin_cp`][osrlib.crawl.session.GameSession.spendable_coin_cp]. Only a
+            [`PartyCoinCondition`][osrlib.crawl.gates.PartyCoinCondition] reads it, and the other conditions accept
+            `None`, the default.
+        joined_characters: The member id of each of the adventure's characters who has joined, from
+            [`GameSession.joined_characters`][osrlib.crawl.session.GameSession.joined_characters]. Only a
+            `MemberCondition` with a `character_ref` reads it, and the other conditions accept `None`, the default.
 
     Returns:
         True when the condition holds right now.
 
     Raises:
-        ValueError: If `condition` is a `TimeOfDayCondition` and `daytime` is `None`.
+        ValueError: If `condition`, or a condition an `AnyOfCondition` lists, needs an argument that is `None`:
+            `daytime` for a `TimeOfDayCondition`, `coin_cp` for a `PartyCoinCondition`, or `joined_characters` for a
+            `MemberCondition` with a `character_ref`.
 
     Examples:
         ```python
@@ -482,12 +738,50 @@ def condition_holds(
         # False
         ```
     """
+    if isinstance(condition, AnyOfCondition):
+        # Every alternative is evaluated, so a missing argument raises whichever alternative holds.
+        answers = [
+            condition_holds(
+                alternative,
+                members=members,
+                flags=flags,
+                ledger=ledger,
+                daytime=daytime,
+                valuable_ids=valuable_ids,
+                coin_cp=coin_cp,
+                joined_characters=joined_characters,
+            )
+            for alternative in condition.conditions
+        ]
+        return any(answers) != condition.negate
     if isinstance(condition, TimeOfDayCondition):
         if daytime is None:
             raise ValueError("a time_of_day condition needs daytime, from session.daytime")
         return ((condition.period == "day") == daytime) != condition.negate
+    if isinstance(condition, PartyCoinCondition):
+        if coin_cp is None:
+            raise ValueError("a party_coin condition needs coin_cp, from session.spendable_coin_cp")
+        return (coin_cp >= condition.value_cp) != condition.negate
+    if isinstance(condition, MemberCondition):
+        if condition.character_ref is not None and joined_characters is None:
+            raise ValueError("a member condition with a character_ref needs joined_characters, from the session")
+        return any(_member_matches(member, condition, joined_characters) for member in members) != condition.negate
     holds = _holds_unnegated(condition, members=members, flags=flags, ledger=ledger, valuable_ids=valuable_ids)
     return holds != condition.negate
+
+
+def _member_matches(member: Character, condition: MemberCondition, joined_characters: Mapping[str, str] | None) -> bool:
+    """Whether one member is alive and matches every field the condition sets."""
+    return (
+        not has_condition(member, Condition.DEAD)
+        and (condition.class_id is None or member.class_id == condition.class_id)
+        and (condition.min_level is None or member.level >= condition.min_level)
+        and (condition.alignment is None or member.alignment is condition.alignment)
+        and (
+            condition.character_ref is None
+            or (joined_characters is not None and joined_characters.get(condition.character_ref) == member.id)
+        )
+    )
 
 
 def _holds_unnegated(

@@ -23,17 +23,22 @@ sentinel = GateSpec(
 gated_door = Edge(kind=EdgeKind.DOOR, door=DoorSpec(requires=sentinel))
 ```
 
-The engine evaluates `GateSpec.condition` against live session state each time the party attempts to open a closed door (`OpenDoor`) or cross a transition. If the party drops or sells a required key, the gate blocks them again the next time the door is closed and opened. Each gate uses one of these condition types:
+The engine evaluates the gate's condition against live session state each time the party attempts to open a closed door (`OpenDoor`) or cross a transition. If the party drops or sells a required key, the gate blocks them again the next time the door is closed and opened. These are the condition types:
 
-- [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition]: checks whether any party member carries or equips an item matching `item_id` (resolved against the equipment catalog, bundled `Adventure.items`, or the magic-item catalog, see [authoring custom content](authoring-custom-content.md)), or carries the gem or piece of jewellery whose [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] is `item_id`. Setting `consumes=True` turns the gate into a toll: each time `OpenDoor` opens the closed door (or the party crosses the gated transition), the engine removes one matching item from the first carrying member in marching order and emits [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] before the door or arrival event (walking through an already-open door consumes nothing, whereas closing and reopening the door consumes another item). Because coins are not catalog items, represent a coin toll with a bundled token item instead.
+- [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition]: checks whether any party member carries or equips an item matching `item_id` (resolved against the equipment catalog, bundled `Adventure.items`, or the magic-item catalog, see [authoring custom content](authoring-custom-content.md)), or carries the gem or piece of jewellery whose [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] is `item_id`. Setting `consumes=True` turns the gate into a toll: each time `OpenDoor` opens the closed door (or the party crosses the gated transition), the engine removes one matching item from the first carrying member in marching order and emits [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] before the door or arrival event (walking through an already-open door consumes nothing, whereas closing and reopening the door consumes another item). A gate takes no coins. To charge a coin toll, see [Taking a toll at a door](#taking-a-toll-at-a-door).
 - [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition]: checks whether `session.flags[key]` strictly equals `value` (set via [`SetFlag`][osrlib.crawl.commands.SetFlag]). Missing keys never match `False`, and `True` does not match `1`.
 - [`EffectActiveCondition`][osrlib.crawl.gates.EffectActiveCondition]: checks whether any party member currently has an active effect of the specified kind (useful when an item or spell must be active rather than in a pack).
 - [`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition]: checks whether `session.flags[key]` holds an `int` of at least `value`. A missing key, a string, and a `bool` never satisfy it. Use it to test a count that [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] keeps, as [Counting with a flag](#counting-with-a-flag) shows.
 - [`TimeOfDayCondition`][osrlib.crawl.gates.TimeOfDayCondition]: checks whether it's day or night, with `period` set to `"day"` or `"night"`. Day runs from the adventure's [`dawn_hour`][osrlib.crawl.adventure.Adventure.dawn_hour] up to its [`dusk_hour`][osrlib.crawl.adventure.Adventure.dusk_hour], 6 and 18 by default, and the clock reads the hour from the adventure's [`start_hour`][osrlib.crawl.adventure.Adventure.start_hour], 8 by default. Use it for a gate that shuts at dusk, a trigger that fires only after dark, or a keyed encounter whose monsters are home only by night.
+- [`PartyCoinCondition`][osrlib.crawl.gates.PartyCoinCondition]: checks whether the coins the party can spend are worth at least `value_cp` copper pieces. It takes nothing.
+- [`MemberCondition`][osrlib.crawl.gates.MemberCondition]: checks whether one living member matches every field you set of `class_id`, `min_level`, `alignment`, and `character_ref`, the id of a character in the adventure's [`characters`][osrlib.crawl.adventure.Adventure.characters].
+- [`AnyOfCondition`][osrlib.crawl.gates.AnyOfCondition]: holds when at least one of the conditions in its `conditions` does. It can't contain another `AnyOfCondition`, or a `HasItemCondition` with `consumes=True`.
+
+To require several things at once, set [`GateSpec.conditions`][osrlib.crawl.gates.GateSpec.conditions] to a tuple of conditions in place of `condition`. The gate opens only when all of them hold, and it takes one item for each that sets `consumes=True`.
 
 Every condition takes `negate=True`, which makes it hold exactly when it would otherwise fail. A negated `FlagEqualsCondition` holds while the flag is unset, so a gate can stay open until a trigger writes the flag, and a negated `HasItemCondition` refuses a party that carries the item. A negated `HasItemCondition` can't set `consumes=True`, because the party can't pay a toll with an item nobody carries, and the document fails to load.
 
-When a gate condition fails, `execute` rejects the command with `exploration.door.gate_refused`, `exploration.transition.gate_refused`, or `exploration.feature.gate_refused`, includes `narrative.refusal` in `Rejection.params`, and consumes no RNG draws, time, or items.
+When a gate's condition fails, `execute` rejects the command with `exploration.door.gate_refused`, `exploration.transition.gate_refused`, or `exploration.feature.gate_refused`, includes `narrative.refusal` in `Rejection.params`, and consumes no RNG draws, time, or items.
 
 Locks and gates operate independently on a door:
 
@@ -52,7 +57,7 @@ If you build an LLM narrator that reads `NarrativeBlock.guidance` alongside a ga
 - **Cross-level or cross-dungeon transitions**: read the origin cell from `LocationEnteredEvent.transition_ref`.
 - **Same-level transitions**: `PartyMovedEvent` has no `transition_ref`, so look up the transition on the cell the party occupied *before* the command ran.
 - **Passages**: pass the pre-command cell and the [`MoveParty`][osrlib.crawl.commands.MoveParty] direction to [`LevelSpec.passage_at`][osrlib.crawl.dungeon.LevelSpec.passage_at].
-- **Features**: read `dungeon_id`, `level_number`, and `feature_id` from `FeatureUsedEvent`.
+- **Features**: read `dungeon_id`, `level_number`, `feature_id`, and `use_id` from `FeatureUsedEvent`.
 
 ## Scripting the dungeon with triggers
 
@@ -88,10 +93,10 @@ Set `TriggerSpec.when` to one of the event patterns:
 - [`AreaEnteredPattern`][osrlib.crawl.triggers.AreaEnteredPattern]: matches when the party enters a keyed area (`dungeon_id`, `level_number`, and `area_id`).
 - [`LevelEnteredPattern`][osrlib.crawl.triggers.LevelEnteredPattern]: matches when the party arrives on a dungeon level via stairs or from town.
 - [`DungeonEnteredPattern`][osrlib.crawl.triggers.DungeonEnteredPattern] and [`TownEnteredPattern`][osrlib.crawl.triggers.TownEnteredPattern]: match dungeon entry (`dungeon_id`) or town entry (no fields required).
-- [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern]: matches when the party works a feature (`dungeon_id`, `level_number`, and `feature_id`) with [`UseFeature`][osrlib.crawl.commands.UseFeature]. See [Pulling a lever](#pulling-a-lever).
+- [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern]: matches when the party works a feature (`dungeon_id`, `level_number`, and `feature_id`) with [`UseFeature`][osrlib.crawl.commands.UseFeature], with an optional `use_id` for one act of a feature that offers several. See [Pulling a lever](#pulling-a-lever) and [Offering several acts](#offering-several-acts).
 - [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern]: matches when a member acquires an item matching `item_id` from a cache, a pile, a purchase, or `GrantItem`, or takes the valuable whose `ValuableSpec.id` is `item_id`. An item one member gives another doesn't match.
 - [`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern]: matches when a monster of `template_id` is slain or routed. A monster that fled the battle, and an undead monster that a cleric turned, counts as routed. Set `outcome="slain"` to match only a kill, or `outcome="routed"` to match only a monster that fled or was turned. Because the engine emits defeat events when combat ends, this pattern fires at the end of the battle rather than mid-round.
-- [`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern]: matches a write of `key` by [`SetFlag`][osrlib.crawl.commands.SetFlag] or [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] (and `value`, or any value when `value=None`).
+- [`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern]: matches a write of `key` by [`SetFlag`][osrlib.crawl.commands.SetFlag], [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag], or [`RollFlag`][osrlib.crawl.commands.RollFlag] (and `value`, or any value when `value=None`).
 - [`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern]: matches dawn or dusk (`moment="dawn"` or `moment="dusk"`), wherever the party is. See [Dawn and dusk](#dawn-and-dusk).
 - [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern]: matches the clock reaching `turns` turns after the start of play, or after the most recent write of `since_flag`, wherever the party is. With `repeats=True`, it matches every `turns` turns. See [After a number of turns](#after-a-number-of-turns).
 - [`EncounterStartedPattern`][osrlib.crawl.triggers.EncounterStartedPattern]: matches an encounter opening, however it opened: a keyed area, a wandering check, or a `SpawnMonsters` or `SpawnNpcParty`. Use a trigger that fires once for the line the players read on first meeting a creature.
@@ -106,7 +111,7 @@ Each encounter pattern takes an optional `template_id`, which matches when the e
 
 A referee's [`PlaceParty`][osrlib.crawl.commands.PlaceParty] matches the entry patterns only when it crosses into what they name, as a walk does. A placement to another cell of the level the party is on matches no level or dungeon pattern, a placement to another level of the same dungeon matches the level pattern and not the dungeon pattern, and a placement in town while the party is in town matches nothing. A placement into an area the party wasn't in matches `AreaEnteredPattern`, but it opens no keyed encounter.
 
-Add optional `conditions` using the same condition classes as [gates](#gating-a-door-or-a-stair) (`HasItemCondition`, `FlagEqualsCondition`, `EffectActiveCondition`, `FlagAtLeastCondition`, `TimeOfDayCondition`, each with an optional `negate`) to require live state checks at the moment `when` matches. Trigger conditions cannot set `consumes=True`. There is no "or" condition. To fire on either of two things, write one trigger for each.
+Add optional `conditions` using the same condition classes as [gates](#gating-a-door-or-a-stair) (`HasItemCondition`, `FlagEqualsCondition`, `EffectActiveCondition`, `FlagAtLeastCondition`, `TimeOfDayCondition`, `PartyCoinCondition`, `MemberCondition`, and `AnyOfCondition`, each with an optional `negate`) to require live state checks at the moment `when` matches. All of them have to hold. For a state where either of two things is enough, use one `AnyOfCondition`. Trigger conditions cannot set `consumes=True`. A trigger has one pattern, so to fire on either of two events, write one trigger for each.
 
 ### Firing on a chance
 
@@ -653,9 +658,10 @@ session.register_listener(Interpreter(session))
 session.execute(EnterDungeon(dungeon_id="keep"))
 session.execute(MoveParty(direction=Direction.EAST))
 
-# The view offers the lever under its handle, with the label, and says why it won't move yet.
+# The view offers the act under the lever, with its label, and says why the lever won't move yet.
 (shown,) = build_player_view(session).explored[0].features
-print(shown.use_label, [rejection.code for rejection in shown.use_rejections])
+(act,) = shown.uses
+print(act.label, [rejection.code for rejection in act.rejections])
 # Pull the lever ['exploration.feature.gate_refused']
 
 # A refused pull costs nothing and fires nothing.
@@ -680,13 +686,311 @@ print(session.clock.rounds - rounds)
 assert session.execute(MoveParty(direction=Direction.EAST)).accepted
 ```
 
-The party reaches a feature listed on an area without a `cell` from every cell of the area, a feature listed on an area with a `cell` only from that cell, and a feature listed on the level itself, which always has a cell, only from its cell. The session refuses a feature that isn't where the party stands, or doesn't exist, with `exploration.feature.unknown`, so the refusal never shows whether the feature is somewhere else. The session checks in this order: it refuses a feature out of reach with `exploration.feature.unknown`, a treasure cache, a construction trick, or a custom feature without a use with `exploration.feature.not_usable`, a party in which no living member can act, because each is paralysed, petrified, asleep, or confused, with `exploration.feature.nobody_able_to_act`, and last a use whose gate fails with `exploration.feature.gate_refused`. The feature comes first, so a feature out of reach answers `unknown` whatever state the party is in. A dead or petrified member doesn't stop the others, and the party needs no light, because a lever can be found by feel. A refused use draws no dice, passes no time, and changes nothing.
+The party reaches a feature listed on an area without a `cell` from every cell of the area, a feature listed on an area with a `cell` only from that cell, and a feature listed on the level itself, which always has a cell, only from its cell. The session refuses a feature that isn't where the party stands, or doesn't exist, with `exploration.feature.unknown`, so the refusal never shows whether the feature is somewhere else. The session checks in this order: it refuses a feature out of reach with `exploration.feature.unknown`, a treasure cache, a construction trick, or a custom feature with no use on offer with `exploration.feature.not_usable`, a missing or unknown `use_id` with `exploration.feature.use_required` or `exploration.feature.use_unknown`, a party in which no living member can act, because each is paralysed, petrified, asleep, or confused, with `exploration.feature.nobody_able_to_act`, a use whose gate fails with `exploration.feature.gate_refused`, and last a use whose price the party can't pay with `exploration.feature.cannot_pay`. The feature comes first, so a feature out of reach answers `unknown` whatever state the party is in. A dead or petrified member doesn't stop the others, and the party needs no light, because a lever can be found by feel. A refused use draws no dice, passes no time, and changes nothing.
 
-On an accepted use, the session takes the gate's toll first, from the first member in marching order who carries the item, a dead member included, as at a door. Then it emits the `FeatureUsedEvent`, with the gate's `success` text in its `narrative`, and passes the use's `turns` as [`Search`][osrlib.crawl.commands.Search] passes its turn: the wandering checks run and the party's light burns down as the time passes, and a wandering encounter that opens stops the time that's left. The interpreter reads the command's events after all of that, so the trigger acts last, even when the time opened an encounter. A trigger's consequences can do anything a consequence does, including moving the party with `PlaceParty` or opening an encounter with `SpawnMonsters`.
+On an accepted use, the session takes the gate's toll first, from the first member in marching order who carries the item, a dead member included, as at a door, and then the use's price. Then it emits the `FeatureUsedEvent`, with the gate's `success` text and then the use's own in its `narrative`, and passes the use's `turns` as [`Search`][osrlib.crawl.commands.Search] passes its turn: the wandering checks run and the party's light burns down as the time passes, and a wandering encounter that opens stops the time that's left. The interpreter reads the command's events after all of that, so the trigger acts last, even when the time opened an encounter. A trigger's consequences can do anything a consequence does, including moving the party with `PlaceParty` or opening an encounter with `SpawnMonsters`.
 
-The party can use a feature any number of times, and each use emits its event. A trigger fires once unless it's `repeatable`. For a lever that works once, give the use a gate on a flag the trigger sets, such as a negated `FlagEqualsCondition` whose refusal reads "The lever is already down."
+The party can use a feature any number of times, and each use emits its event. A trigger fires once unless it's `repeatable`. For a lever that works once, give the use a gate on a flag the trigger sets, such as a negated `FlagEqualsCondition` whose refusal reads "The lever is already down." To take the act off the players' list instead, put the same condition in the use's `shown_when`.
 
-The player view lists the feature by the same rules as any other feature, so the party sees it once it has entered the area, or seen the cell of a level feature. A [`MapFeatureView`][osrlib.crawl.views.MapFeatureView] of a feature with a use carries the `use_label`, and while the session is exploring, its `use_rejections` hold what `UseFeature` would answer now. The view never shows the gate itself, only the refusal a client gets when it asks.
+The player view lists the feature by the same rules as any other feature, so the party sees it once it has entered the area, or seen the cell of a level feature. A [`MapFeatureView`][osrlib.crawl.views.MapFeatureView] of a feature lists each act on offer in its `uses`, with the label and the price, and while the session is exploring, each act's `rejections` hold what `UseFeature` would answer now. The view never shows the gate itself, only the refusal a client gets when it asks.
+
+### Offering several acts
+
+A person the party can question, a shrine with more than one ritual, or a control panel offers more than one act. Write each act as a [`FeatureUseSpec`][osrlib.crawl.dungeon.FeatureUseSpec] in the feature's [`uses`][osrlib.crawl.dungeon.FeatureSpec.uses] instead of `use`, and give each one an `id`. A feature that sets both `use` and `uses` fails validation when it loads. Each act has its own `label`, gate, `turns`, and text, and these fields decide when the players see it and what it costs:
+
+- [`shown_when`][osrlib.crawl.dungeon.FeatureUseSpec.shown_when]: conditions that all have to hold for the players to be offered the act. While one doesn't hold, the player view leaves the act out, and `UseFeature` answers `exploration.feature.use_unknown`, the code for an act that doesn't exist. A `custom` feature takes a `shown_when` of its own, for a person who arrives later or leaves. While it doesn't hold, the feature isn't in the view and `UseFeature` answers `exploration.feature.unknown`.
+- [`price`][osrlib.crawl.dungeon.FeatureUseSpec.price]: what the party pays each time, as a [`PriceSpec`][osrlib.crawl.dungeon.PriceSpec] of coin in copper pieces, items, or both.
+- [`narrative`][osrlib.crawl.dungeon.FeatureUseSpec.narrative]: a block whose `success` the players read each time the party does the act, and whose `refusal` they read when they can't pay the price.
+
+`shown_when` and a gate do different jobs. Use `shown_when` for an act the players shouldn't know about yet, and a gate for an act they can see and try, and be refused.
+
+Here a hermit answers three questions and sells a potion. One question goes away once it's answered, with one of three rumours, and another appears only after the party finds a grave:
+
+```python
+from osrlib.core.alignment import Alignment
+from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+from osrlib.core.items import Coins
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import Adventure, TownSpec
+from osrlib.crawl.commands import EnterDungeon, GrantCoins, GrantItem, RollFlag, SetFlag, UseFeature
+from osrlib.crawl.dungeon import (
+    AreaSpec,
+    DungeonSpec,
+    FeatureSpec,
+    FeatureUseSpec,
+    LevelSpec,
+    PriceItemSpec,
+    PriceSpec,
+)
+from osrlib.crawl.events import player_copy
+from osrlib.crawl.gates import FlagEqualsCondition
+from osrlib.crawl.interpreter import Interpreter
+from osrlib.crawl.narrative import NarrativeBlock
+from osrlib.crawl.party import Party
+from osrlib.crawl.session import GameSession
+from osrlib.crawl.triggers import FeatureUsedPattern, FlagSetPattern, TriggerSpec
+from osrlib.crawl.views import build_player_view
+from osrlib.messages import format_message
+
+hermit = FeatureSpec(
+    id="hermit",
+    kind="custom",
+    description="A hermit sits by a small fire, sorting dried herbs.",
+    uses=(
+        # Always on offer. The text is the whole answer, so it needs no trigger.
+        FeatureUseSpec(
+            id="ask_about_the_well",
+            label="Ask about the well",
+            narrative=NarrativeBlock(success='"Dry these ten years," says the hermit.'),
+        ),
+        # On offer until the party has asked once. The trigger below rolls which rumour the hermit tells.
+        FeatureUseSpec(
+            id="ask_for_news",
+            label="Ask for news",
+            shown_when=(FlagEqualsCondition(key="hermit.news_told", value=True, negate=True),),
+        ),
+        # On offer only once the party has found the grave.
+        FeatureUseSpec(
+            id="ask_about_the_grave",
+            label="Ask about the grave",
+            shown_when=(FlagEqualsCondition(key="grave.found", value=True),),
+            narrative=NarrativeBlock(success='"My brother," says the hermit, and says no more.'),
+        ),
+        # The hermit sells healing potions for 150 gp and a flask of oil.
+        FeatureUseSpec(
+            id="buy_potion",
+            label="Buy a potion",
+            price=PriceSpec(value_cp=15_000, items=(PriceItemSpec(item_id="oil_flask"),)),
+            narrative=NarrativeBlock(
+                success="The hermit counts the coins twice, then hands over a clay bottle.",
+                refusal='"Gold and lamp oil," says the hermit, "or no potion."',
+            ),
+        ),
+    ),
+)
+
+
+def used(use_id: str) -> FeatureUsedPattern:
+    return FeatureUsedPattern(dungeon_id="woods", level_number=1, feature_id="hermit", use_id=use_id)
+
+
+rumours = ("The bridge troll fears fire.", "The old mine has a second door.", "The baron's ring is a fake.")
+triggers = (
+    # What the seller hands over is a consequence of the paid act.
+    TriggerSpec(
+        id="potion-sold",
+        when=used("buy_potion"),
+        repeatable=True,
+        consequences=(GrantItem(character_id="@first", item_id="potion_of_healing"),),
+    ),
+    # One of three rumours: roll 1d3 into a flag, then fire the trigger that waits for that number.
+    TriggerSpec(
+        id="news-told",
+        when=used("ask_for_news"),
+        consequences=(SetFlag(key="hermit.news_told", value=True), RollFlag(key="hermit.rumour", expression="1d3")),
+    ),
+    *(
+        TriggerSpec(
+            id=f"rumour-{number}",
+            when=FlagSetPattern(key="hermit.rumour", value=number),
+            narrative=NarrativeBlock(journal=text),
+        )
+        for number, text in enumerate(rumours, start=1)
+    ),
+)
+hut = AreaSpec(id="hut", name="Hermit's hut", cells=((0, 0),), features=(hermit,))
+level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), areas=(hut,))
+adventure = Adventure(
+    name="The Hermit",
+    town=TownSpec(name="Startingdale"),
+    dungeons=(DungeonSpec(id="woods", name="The Woods", levels=(level,)),),
+    triggers=triggers,
+)
+
+creation = RngStreams(master_seed=12).get(CHARACTER_CREATION_STREAM)
+hero = create_character(name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=Ruleset(), stream=creation)
+session = GameSession.new(Party(members=[hero.character]), adventure, seed=12)
+session.register_listener(Interpreter(session))
+session.execute(EnterDungeon(dungeon_id="woods"))
+
+
+def offers():
+    """The hermit's handle, and each act on offer by its label."""
+    (shown,) = build_player_view(session).explored[0].features
+    return shown.id, {act.label: act for act in shown.uses}
+
+
+def do(label: str) -> None:
+    """Do the act with this label, as a client does when the players press its button, and print what they read."""
+    feature_id, acts = offers()
+    result = session.execute(UseFeature(feature_id=feature_id, use_id=acts[label].id))
+    for rejection in result.rejections:
+        print(rejection.code, "-", rejection.params.get("refusal", ""))
+    for event in result.events:
+        if (copy := player_copy(event)) is not None:
+            print(format_message(copy))
+
+
+# The grave isn't on the list, because nobody has found it.
+print(list(offers()[1]))
+# ['Ask about the well', 'Ask for news', 'Buy a potion']
+do("Ask about the well")
+# The party acts: Ask about the well. "Dry these ten years," says the hermit.
+
+# The news is told once. The act then leaves the list.
+do("Ask for news")
+# The party acts: Ask for news.
+# Journal: The old mine has a second door.
+print(list(offers()[1]))
+# ['Ask about the well', 'Buy a potion']
+
+# Finding the grave opens a question.
+session.execute(SetFlag(key="grave.found", value=True))
+print(list(offers()[1]))
+# ['Ask about the well', 'Ask about the grave', 'Buy a potion']
+
+# The view shows the price, so a client can put it on the button.
+price = offers()[1]["Buy a potion"].price
+print(price.value_cp, [(item.quantity, item.name) for item in price.items])
+# 15000 [(1, 'flask of oil')]
+
+# A price is paid whole or not at all.
+do("Buy a potion")
+# exploration.feature.cannot_pay - "Gold and lamp oil," says the hermit, "or no potion."
+session.execute(GrantCoins(character_id=hero.character.id, coins=Coins(gp=200)))
+session.execute(GrantItem(character_id=hero.character.id, item_id="oil_flask"))
+do("Buy a potion")
+# character-0001 gives up a flask of oil and 150 gp in coin.
+# The party acts: Buy a potion. The hermit counts the coins twice, then hands over a clay bottle.
+# character-0001 acquires a potion.
+```
+
+To match one act, set [`FeatureUsedPattern.use_id`][osrlib.crawl.triggers.FeatureUsedPattern.use_id] to its `id`. Without a `use_id`, the pattern matches every act of the feature. A client names the act the same way, in [`UseFeature.use_id`][osrlib.crawl.commands.UseFeature.use_id], with the `use:` handle from [`FeatureUseView.id`][osrlib.crawl.views.FeatureUseView.id]. The command can leave `use_id` out while only one act is on offer. With more than one on offer, the session refuses it with `exploration.feature.use_required`.
+
+The players never see an act's `id`, so it can say what the act is for. Keep each `id` the same from one version of the adventure to the next. The engine takes the id of an act and never reads what a player types, so a client that lets players speak freely has to choose one of the acts on offer itself.
+
+### Charging a price
+
+The party pays all of a price or the session refuses the act with `exploration.feature.cannot_pay`. A refusal takes nothing, passes no time, and fires no trigger. The session checks the price last, after the gate.
+
+- **Coin** comes from the members' purses in marching order. Each purse pays as much of what's owed as it can, smallest coins first, and gets its change back as the fewest coins.
+- **Items** come from the members' packs in the same order, spare ones before any that a member has in use. An item's id is a catalog id, the id of an item in `Adventure.items`, or the `ValuableSpec.id` of a gem or piece of jewellery. A price can ask for a valuable once, because it's one object.
+- **Who pays**: every member, a dead one included, except a companion the referee controls, whose pack the players don't see.
+
+Each member who pays gets an [`ItemsRemovedEvent`][osrlib.crawl.events.ItemsRemovedEvent], before the `FeatureUsedEvent`. The coin and valuables count as treasure lost, so they lower the experience the party earns for treasure on its return, as a referee's `RemoveCoins` does.
+
+The price buys the act and nothing more. What the seller hands over is a trigger's consequence, so register the [`Interpreter`][osrlib.crawl.interpreter.Interpreter], and make the trigger `repeatable` when the party can buy more than once.
+
+### Taking a toll at a door
+
+A door's gate takes no price. Write the toll as an act that costs coin, have a trigger record the payment in a flag, and have the door's gate read the flag. This gate also opens to a party with a cleric, so its condition is an [`AnyOfCondition`][osrlib.crawl.gates.AnyOfCondition]:
+
+```python
+from osrlib.core.alignment import Alignment
+from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+from osrlib.core.items import Coins
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import Adventure, TownSpec
+from osrlib.crawl.commands import EnterDungeon, GrantCoins, OpenDoor, SetFlag, UseFeature
+from osrlib.crawl.dungeon import (
+    Direction,
+    DoorSpec,
+    DungeonSpec,
+    Edge,
+    EdgeKind,
+    FeatureSpec,
+    FeatureUseSpec,
+    LevelSpec,
+    PriceSpec,
+)
+from osrlib.crawl.gates import AnyOfCondition, FlagEqualsCondition, GateSpec, MemberCondition
+from osrlib.crawl.interpreter import Interpreter
+from osrlib.crawl.narrative import NarrativeBlock
+from osrlib.crawl.party import Party
+from osrlib.crawl.session import GameSession
+from osrlib.crawl.triggers import FeatureUsedPattern, TriggerSpec
+
+paid = FlagEqualsCondition(key="gate.toll", value="paid")
+keeper = FeatureSpec(
+    id="gatekeeper",
+    kind="custom",
+    description="A gatekeeper leans on a halberd. A tin bowl sits on the ledge.",
+    cell=(0, 0),
+    # Nobody pays twice: the act is on offer only while the toll is unpaid.
+    use=FeatureUseSpec(
+        label="Pay the toll",
+        shown_when=(paid.model_copy(update={"negate": True}),),
+        price=PriceSpec(value_cp=500),
+        narrative=NarrativeBlock(
+            success="Five gold pieces ring in the bowl.", refusal="The gatekeeper looks at the empty bowl."
+        ),
+    ),
+)
+# The gate opens to a party that has paid, or one with a cleric.
+gate = DoorSpec(
+    requires=GateSpec(
+        condition=AnyOfCondition(conditions=(paid, MemberCondition(class_id="cleric"))),
+        narrative=NarrativeBlock(refusal="The gatekeeper lowers the halberd across the way."),
+    )
+)
+toll_paid = TriggerSpec(
+    id="toll-paid",
+    when=FeatureUsedPattern(dungeon_id="road", level_number=1, feature_id="gatekeeper"),
+    repeatable=True,
+    consequences=(SetFlag(key="gate.toll", value="paid"),),
+)
+level = LevelSpec(
+    number=1,
+    width=2,
+    height=1,
+    entrance=(0, 0),
+    edges={"1,0:west": Edge(kind=EdgeKind.DOOR, door=gate)},
+    features=(keeper,),
+)
+adventure = Adventure(
+    name="The Toll Road",
+    town=TownSpec(name="Startingdale"),
+    dungeons=(DungeonSpec(id="road", name="The Toll Road", levels=(level,)),),
+    triggers=(toll_paid,),
+)
+
+creation = RngStreams(master_seed=12).get(CHARACTER_CREATION_STREAM)
+party = [
+    create_character(name=name, class_id="fighter", alignment=Alignment.LAWFUL, ruleset=Ruleset(), stream=creation)
+    for name in ("Hild", "Osric")
+]
+for created in party:
+    created.character.inventory.purse.spend(created.character.inventory.purse.value_cp // 100)
+session = GameSession.new(Party(members=[created.character for created in party]), adventure, seed=12)
+session.register_listener(Interpreter(session))
+session.execute(EnterDungeon(dungeon_id="road"))
+
+print(session.execute(OpenDoor(direction=Direction.EAST)).rejections[0].params["refusal"])
+# The gatekeeper lowers the halberd across the way.
+print(session.execute(UseFeature(feature_id="gatekeeper")).rejections[0].code)
+# exploration.feature.cannot_pay
+
+# Hild has 2 gp and Osric a platinum piece worth 5. Hild pays 2, and Osric pays the other 3 and gets 2 in change.
+hild, osric = session.party.members
+session.execute(GrantCoins(character_id=hild.id, coins=Coins(gp=2)))
+session.execute(GrantCoins(character_id=osric.id, coins=Coins(pp=1)))
+result = session.execute(UseFeature(feature_id="gatekeeper"))
+print([event.code for event in result.events][:3])
+# ['session.items.removed', 'session.items.removed', 'exploration.feature.used']
+print(hild.inventory.purse.value_cp, osric.inventory.purse.value_cp)
+# 0 200
+assert session.execute(OpenDoor(direction=Direction.EAST)).accepted
+```
+
+To charge for each crossing, clear the flag with a trigger that fires when the party arrives on the other side.
+
+### Rolling for a result
+
+[`RollFlag`][osrlib.crawl.commands.RollFlag] rolls dice and stores the total in a flag. Use it as a consequence when a module's roll chooses between several results, such as the three rumours in [Offering several acts](#offering-several-acts). Write one trigger for each result, with a [`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern] on the flag and the number. For a range, such as "on a 1 or 2", leave the pattern's `value` unset and test the flag with a [`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition], negated for the low end.
+
+Every run of the consequence rolls again and replaces the flag's value, so a repeatable trigger tells a new rumour each time. The dice come from the stream [`RollDice`][osrlib.crawl.commands.RollDice] uses, so the rules' dice don't change, and only the referee sees the roll. For one thing that happens or doesn't, with no result to keep, use [`chance_in_six`](#firing-on-a-chance) instead.
 
 ### Consequences, selectors, and visibility
 
@@ -696,7 +1000,7 @@ When a trigger fires, `Interpreter` executes referee commands stamped with `sour
 2. Each command in `consequences`, in authored order.
 3. [`AddJournalEntry`][osrlib.crawl.commands.AddJournalEntry] with `narrative.journal` (if set).
 
-`consequences` accepts any [`ConsequenceCommand`][osrlib.crawl.commands.ConsequenceCommand]: `GrantItem` (for mundane equipment or unidentified magic items), `GrantCoins`, `GrantValuable` (for a gem or a piece of jewellery), `DamageMember`, `HealMember`, `RemoveItem`, `RemoveCoins`, `AwardXP`, `SetFlag`, `IncrementFlag`, `SpawnMonsters` (which adds reinforcements when an encounter is already open), `SpawnNpcParty`, `SetDoorState`, `SetTrapState`, `SetHiddenState` (which reveals a hidden cache or transition, such as stairs that appear when the party turns a statue), `PlaceParty`, `AdvanceTime`, `EndEncounter`, `ResolveArea`, `JoinParty`, `LeaveParty`, and `CheckLoyalty` (which has the party's retainers check loyalty).
+`consequences` accepts any [`ConsequenceCommand`][osrlib.crawl.commands.ConsequenceCommand]: `GrantItem` (for mundane equipment or unidentified magic items), `GrantCoins`, `GrantValuable` (for a gem or a piece of jewellery), `DamageMember`, `HealMember`, `RemoveItem`, `RemoveCoins`, `AwardXP`, `SetFlag`, `IncrementFlag`, `RollFlag` (which stores a dice total in a flag), `SpawnMonsters` (which adds reinforcements when an encounter is already open), `SpawnNpcParty`, `SetDoorState`, `SetTrapState`, `SetHiddenState` (which reveals a hidden cache or transition, such as stairs that appear when the party turns a statue), `PlaceParty`, `AdvanceTime`, `EndEncounter`, `ResolveArea`, `JoinParty`, `LeaveParty`, and `CheckLoyalty` (which has the party's retainers check loyalty).
 
 A consequence can roll dice where a module's key does. Give `GrantCoins` a `coins_dice` such as `"1d6x100"` and a `denomination` in place of `coins` for "the idol pays 1d6 x 100 gold pieces", give `DamageMember` or `HealMember` an `amount_dice` such as `"1d6"` in place of `amount` for "the roof falls on the party" or "the spring heals 1d6", and give `AdvanceTime` an `n_dice` such as `"1d4"` in place of `n` for "1d4 turns pass". `SpawnMonsters` already rolls its `count_dice`. The session rolls the dice when it runs the command, on [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM], the stream `RollDice` uses, so the rules' streams draw as they would without the roll. The command log records the command with its expression, and a replay runs it at the same place in that stream, so it rolls the same. A roll below 1 counts as 1, and a document whose expression can't roll above 0, such as `"1d4-4"`, fails validation when it loads, because its dice would never change the result. With `character_id="@party"`, the interpreter issues one command for each living member in marching order, and each rolls its own dice, so each member takes their own 1d6. The referee sees the dice in a `DiceRolledEvent`, and the players see the coins, the damage, the healing, or what the time passing does.
 
@@ -713,7 +1017,7 @@ Because character IDs are assigned per session, consequence commands that target
 
 For a danger the session can't see, such as a dragon that wakes or a bridge that starts to give way, send `CheckLoyalty(member_id="@retainers", modifier=-1)`. Each retainer rolls 2d6 against their loyalty with the modifier added to the score, and one who fails deserts: the referee takes their orders, and they leave the party with what they carry once no encounter is open. A party with no retainers rolls nothing, and the interpreter records no note for it.
 
-Write a toll or a bribe as a `RemoveCoins` with `value_cp`, the price in copper pieces, rather than with `coins`. You can't know which coins the party will carry, and `coins` takes exactly the denominations it names, so a member with only gold can't pay `coins=Coins(sp=5)`. `RemoveCoins(character_id="@first", value_cp=50)` takes 5 sp worth from the first living member's coins, smallest coins first, and gives the change back as the fewest coins. The session refuses it with `items.coins.insufficient_value` only when the member's whole purse is worth less.
+When the players choose to pay, use a [price](#charging-a-price), which draws on every purse and refuses the act when the party can't pay. When a trigger takes coin without asking, such as a thief in a crowd, write a `RemoveCoins` with `value_cp`, the price in copper pieces, rather than with `coins`. You can't know which coins the party will carry, and `coins` takes exactly the denominations it names, so a member with only gold can't pay `coins=Coins(sp=5)`. `RemoveCoins(character_id="@first", value_cp=50)` takes 5 sp worth from the first living member's coins, smallest coins first, and gives the change back as the fewest coins. The session refuses it with `items.coins.insufficient_value` only when the member's whole purse is worth less.
 
 The two narrative beats target different audiences: `narrative.fired` attaches to `TriggerFiredEvent` (`Visibility.REFEREE`), whereas `narrative.journal` creates a player-visible journal entry exposed in [`PlayerView`][osrlib.crawl.views.PlayerView].
 

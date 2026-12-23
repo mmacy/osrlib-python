@@ -473,6 +473,7 @@ _REFEREE_COMMANDS: tuple[str, ...] = (
     "IdentifyItem",
     "SetFlag",
     "IncrementFlag",
+    "RollFlag",
     "SetDoorState",
     "SetTrapState",
     "SetHiddenState",
