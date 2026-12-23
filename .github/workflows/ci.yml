@@ -2,7 +2,8 @@
 # (a tag push triggers no CI run, so the release re-runs the gate itself).
 # When editing those jobs here, mirror the change there by hand. The path filters,
 # the changes job, and the needs and if lines that read it are CI-only and stay out
-# of release.yml, and so does the scoped-tests job.
+# of release.yml, and so do the scoped-tests job and the test job's ubuntu-only
+# matrix for pull requests.
 
 name: CI
 
@@ -81,7 +82,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # A pull request runs on ubuntu alone, because a macOS runner often takes longer to start than the
+        # whole ubuntu job takes to run. A push to main runs both, and so does release.yml, so the second
+        # OS still checks every merged commit and gates every release.
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -141,7 +145,7 @@ jobs:
           tests/test_save_types.py tests/test_session.py
 
   # A docs build is platform-independent, so this job runs on ubuntu only; the
-  # pytest matrix above covers both OSes for the examples harness.
+  # pytest matrix above covers both OSes for the examples harness on a push to main.
   docs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.run_docs != 'false' }}
