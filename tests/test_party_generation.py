@@ -544,6 +544,30 @@ class TestNames:
                 assert given in names
                 assert len(set(names)) == 4
 
+    def test_a_taken_name_is_replaced_by_the_first_free_one_on_the_list(self):
+        def names(count, *members):
+            rolled = roll(2, count, members=members)
+            dice = stream(2)
+            by_scores = {repr(member.ability_rolls): member.character.name for member in rolled.members}
+            order = []
+            for place in range(count):
+                order.append(by_scores[repr(roll_ability_scores(dice))])
+                roll_starting_gold(dice)
+                dice.randbelow(40 - place)  # the name
+            return order
+
+        assert names(4) == ["Nessa", "Sunniva", "Varek", "Aldith"]
+        # Nessa and Varek don't clash with the member, so they keep the names they drew. Aldith is the first name on
+        # the list, so the character who drew Sunniva takes it, and the one who drew Aldith gets the next free name.
+        sunniva = friend("Sunniva", "fighter")
+        assert _NAMES[:2] == ("Aldith", "Berold")
+        assert names(4, sunniva) == ["Nessa", "Aldith", "Varek", "Berold"]
+        for count in (1, 2, 3):
+            assert names(count, sunniva) == ["Nessa", "Aldith", "Varek"][:count]
+
+    def test_a_repeat_in_the_given_names_is_used_as_given(self):
+        assert [c.name for c in roll(2, 2, names=["Ann", "Ann"]).characters] == ["Ann", "Ann"]
+
     def test_a_party_larger_than_the_list(self):
         names = [character.name for character in roll(1, 45, members=[friend("Adventurer 41", "thief")]).characters]
         assert set(names) == set(_NAMES) | {f"Adventurer {number}" for number in range(42, 47)}

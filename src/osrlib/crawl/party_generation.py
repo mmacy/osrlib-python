@@ -351,7 +351,8 @@ def _settle_names(drawn: Sequence[str], members: Iterable[Character], names: Seq
     """Return each new character's name: a given name while there are any, and then the drawn name.
 
     A drawn name that a member, a given name, or a character before this one has is replaced by the first name of
-    osrlib's list that's free, with no draw.
+    osrlib's list that's free, with no draw. That can be a name a later character drew, who then gets the next free
+    one, so a name depends only on `members`, `names`, and the characters before this one.
     """
     settled = list(names[: len(drawn)])
     taken = {member.name for member in members} | set(settled)
@@ -455,7 +456,8 @@ def generate_party(
        are chosen before this step, with no draw.
 
     So the scores, the gold, and the name drawn for the third character, say, are the same however many characters
-    you ask for, at any level, with any `members`, and under either hit point option.
+    you ask for, at any level, with any `members`, and under either hit point option. A drawn name can still be
+    replaced when it's taken, as `names` describes, but the scores and the gold never change.
 
     Args:
         count: How many characters to add, from 0 to 100, or `None` for as many as `party_spec` calls for. It can't
@@ -474,9 +476,11 @@ def generate_party(
         names: Names for the new characters, given out in the order the characters are rolled, which isn't the
             marching order. When there are fewer names than characters, the rest get names from osrlib's list, and
             names past the last character aren't used. A name you give can repeat one in the party. The names never
-            change a roll. With no names, each character's is drawn from osrlib's list of 40, without repeats, and
-            once the list runs out they're called `"Adventurer 41"` and so on. A drawn name that's taken is replaced
-            by the first free one in the list.
+            change a roll. They're used as given, so a list with a repeat gives two characters the same name. With no
+            names, each character's is drawn from osrlib's list of 40, without repeats, and once the list runs out
+            they're called `"Adventurer 41"` and so on. A drawn name that a member, a given name, or a character
+            rolled earlier has is replaced by the first free name on the list. That can be a name a later character
+            drew, and that character then gets the next free one.
 
     Returns:
         The new characters in marching order, with the dice rolled for each, and the alignment they share.
