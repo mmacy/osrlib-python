@@ -149,6 +149,7 @@ from osrlib.core.monsters import MONSTER_SPAWN_STREAM, IdAllocator, MonsterCatal
 from osrlib.core.rng import RngStreams, StreamName
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import SpellCatalog
+from osrlib.core.tables import _SPAWN_LIMIT
 from osrlib.core.treasure import TREASURE_STREAM, _generate_valuable, _instantiate_magic_item
 from osrlib.core.validation import Rejection
 from osrlib.crawl import (
@@ -167,6 +168,7 @@ from osrlib.crawl import (
 from osrlib.crawl._authored_scrolls import _authored_scroll_state
 from osrlib.crawl._feature_handles import _parse_cell_location
 from osrlib.crawl._light import _CELL_FEET
+from osrlib.crawl._member_facts import _MemberFacts
 from osrlib.crawl._player_effect_ids import _forget_ended_effects, _stamp_player_effect_ids
 from osrlib.crawl._ref_lists import _RefList
 from osrlib.crawl._stated_hit_points import _referee_companion_ids, _show_stated_hit_points
@@ -174,6 +176,7 @@ from osrlib.crawl._town import _holds_after_sale, _Sale, _service_refusal
 from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.adventure import (
     _INSTANCE_ID_SHAPE,
+    MAX_ID_LENGTH,
     Adventure,
     _authored_pieces,
     _character_defined,
@@ -296,7 +299,15 @@ from osrlib.crawl.gates import (
 )
 from osrlib.crawl.hiring import HiringState, _forget_member
 from osrlib.crawl.narrative import _speaker
-from osrlib.crawl.party import MemberKind, MemberLeaveReason, Party, _anyone_standing, _put_retainer, _stands
+from osrlib.crawl.party import (
+    MAX_PARTY_MEMBERS,
+    MemberKind,
+    MemberLeaveReason,
+    Party,
+    _anyone_standing,
+    _put_retainer,
+    _stands,
+)
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec
 from osrlib.crawl.triggers import (
     ACTOR_SELECTOR,
@@ -389,10 +400,6 @@ RECRUIT_STREAM = StreamName.RECRUIT
 [`CHARACTER_CREATION_STREAM`][osrlib.core.character.CHARACTER_CREATION_STREAM], which usually rolls the starting
 characters, so a recruit isn't a copy of one of them when the party and the session have the same seed.
 """
-
-_MOST_COLUMNS = 100
-"""The most columns a party of fewer members can be set to stand in. The player view answers for each number of columns
-up to the one in force, so the setting needs a limit of its own."""
 
 LIGHT_EFFECT_KINDS = frozenset({"light", "continual_light"})
 """The effect kinds that give the party light: a lit torch or lantern, and the light spells.
@@ -815,11 +822,14 @@ class GameSession:
         Raises:
             ValueError: If `player_handle_key` is shorter than 32 bytes, or if `ruleset` has `referee="absent"` with
                 `companion_control="referee"`.
-            ContentValidationError: If a party member has no id or an empty one, or two members have the same id,
-                since the views and the commands address members by id, and
+            ContentValidationError: If the party has more than
+                [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, or a member's id is longer than
+                [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH]. Also if a party member has no id or an empty
+                one, or two members have the same id, since the views and the commands address members by id, and
                 [`GameSession.new`][osrlib.crawl.session.GameSession.new] assigns them. It's raised if
-                [`Party.columns`][osrlib.crawl.party.Party.columns] is above 100, or above the number of members in a
-                larger party. It's raised too if the adventure bundles monster, item, or spell ids that
+                [`Party.columns`][osrlib.crawl.party.Party.columns] is above 100, the most members a party can have.
+                The first of these limits that the party breaks, in this order, is the one reported. It's
+                raised too if the adventure bundles monster, item, or spell ids that
                 collide with the built-in catalogs or with each other, or if it fails one of the
                 checks of [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] whose
                 failure would make a command raise: a bundled monster's or an area's treasure type
@@ -837,6 +847,8 @@ class GameSession:
         # save with the pair wouldn't load.
         if ruleset.referee == "absent" and ruleset.companion_control == "referee":
             raise ValueError('companion_control "referee" needs a referee, and the ruleset\'s referee is "absent"')
+        # First among the checks of the party, because the others and everything after them look members up by id.
+        _refuse_oversized_party(party)
         problems = [
             f"party member {index} ({member.name!r}) has no id"
             for index, member in enumerate(party.members)
@@ -850,9 +862,9 @@ class GameSession:
 
         if problems:
             raise ContentValidationError("party members need session ids:\n" + "\n".join(problems))
-        most_columns = max(_MOST_COLUMNS, len(party.members))
-        if party.columns is not None and party.columns > most_columns:
-            raise ContentValidationError(f"party columns is {party.columns}, and it can be at most {most_columns}")
+        # The view answers for each number of columns up to the one in force, and play never sets more than the members.
+        if party.columns is not None and party.columns > MAX_PARTY_MEMBERS:
+            raise ContentValidationError(f"party columns is {party.columns}, and it can be at most {MAX_PARTY_MEMBERS}")
         _validate_canonical_references(adventure)
         self.party = party
         """The party, in marching order. The order determines who is in the front rank in a fight.
@@ -1166,6 +1178,7 @@ class GameSession:
             setattr(self, name, _RefList())
         self._provisions_day = 0
         self._handlers: dict[type[Command], Any] | None = None
+        self._member_facts: _MemberFacts | None = None  # Set only while a player view is being built.
         # Runtime extension points that you register again after a load, like listeners.
         # Policies are code, so they are never serialized.
         self.action_policies: dict[str, object] = {}
@@ -1218,8 +1231,9 @@ class GameSession:
         guess the seed.
 
         Args:
-            party: The party, in marching order. Members that have no id get one here, as
-                `character-NNNN`. Members that already have one, like a party loaded from an
+            party: The party, in marching order, with at most
+                [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members. Members that have no id
+                get one here, as `character-NNNN`. Members that already have one, like a party loaded from an
                 earlier session, keep it.
             adventure: The adventure content to play.
             seed: The master seed every random draw in the session comes from.
@@ -1239,8 +1253,10 @@ class GameSession:
                 bundled entry's id. The message lists every problem found, and no member has been
                 given an id. Fix the adventure and call again. The same adventure fails the same way
                 every time. Also if two members of the party arrive with the same id, or if
-                [`Party.columns`][osrlib.crawl.party.Party.columns] is above 100, or above the number of members in a
-                larger party. No member has been given an id then either.
+                [`Party.columns`][osrlib.crawl.party.Party.columns] is above 100. No member has been given an id then
+                either. The same goes for a party with more than
+                [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, and for a member who
+                arrives with an id longer than [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH].
             ValueError: If `player_handle_key` is shorter than 32 bytes, or if `ruleset` has
                 `referee="absent"` with `companion_control="referee"`. [`Ruleset`][osrlib.core.ruleset.Ruleset]
                 refuses that pair itself, so it gets here only from pydantic's `model_construct` or its deprecated
@@ -2431,7 +2447,9 @@ class GameSession:
                 [the monster id index](https://mmacy.github.io/osrlib-python/reference/content-ids/monsters/))
                 or one the adventure bundles. The catalog's `monsters` tuple lists every template, each with
                 its `id`.
-            count: How many to spawn. `0` spawns none.
+            count: How many to spawn, from 0 to 100, the limit a
+                [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] has. `0` spawns none. For more, call the
+                method again.
             alignment: An alignment to give them instead of the template's, for keyed content
                 whose author wants, say, lawful goblins.
             hit_points: Each monster's hit points, in spawn order, instead of a roll, for keyed content
@@ -2442,8 +2460,8 @@ class GameSession:
             The new instances, in spawn order.
 
         Raises:
-            ValueError: If the catalog has no such template id, if `count` is negative, or if
-                `hit_points` doesn't have `count` values of at least 1. Either way the method makes
+            ValueError: If the catalog has no such template id, if `count` is negative or more than
+                100, or if `hit_points` doesn't have `count` values of at least 1. Either way the method makes
                 no draw and spawns nothing.
 
         Examples:
@@ -2485,6 +2503,8 @@ class GameSession:
         template = self.effective_monsters.get(template_id)
         if count < 0:
             raise ValueError(f"cannot spawn a negative number of monsters, got count={count}")
+        if count > _SPAWN_LIMIT:
+            raise ValueError(f"one call spawns at most {_SPAWN_LIMIT} monsters, got count={count}")
         if hit_points is not None and (len(hit_points) != count or any(value < 1 for value in hit_points)):
             raise ValueError(f"hit_points needs {count} values of at least 1, got {tuple(hit_points)}")
         spawned = []
@@ -3924,13 +3944,32 @@ def _handle_set_carrying_treasure(
     return [], [CarryingTreasureSetEvent(character_id=_member_id(member), carrying=command.carrying)]
 
 
+def _refuse_oversized_party(party: Party) -> None:
+    """Raise `ContentValidationError` for a party over `MAX_PARTY_MEMBERS`, or with a member id that's too long.
+
+    The constructor calls it, so it covers a new session and a loaded save. It goes through the members once.
+    """
+    if len(party.members) > MAX_PARTY_MEMBERS:
+        raise ContentValidationError(
+            f"the party has {len(party.members)} members, and a party has at most {MAX_PARTY_MEMBERS}"
+        )
+    problems = [
+        f"party member {index}'s id is {len(member.id)} characters long, and an id has at most"
+        f" {MAX_ID_LENGTH}: it starts with {member.id[:40]!r}"
+        for index, member in enumerate(party.members)
+        if member.id is not None and len(member.id) > MAX_ID_LENGTH
+    ]
+    if problems:
+        raise ContentValidationError("the party has member ids that are too long:\n" + "\n".join(problems))
+
+
 def _join_party(session: GameSession, member: Character) -> Character:
     """Put a character with no id at the back of the marching order, give them the next member id, and return them.
 
-    The caller has checked that the character can join: no id, no effects, and no instance ids the session didn't
-    assign. The character joins as a player character, and a caller that adds a retainer or a companion writes the
-    record afterwards. The party takes the object it's given, so pass a copy of a character that something else
-    still refers to.
+    The caller has checked that the character can join: room in the party (`_party_full`), no id, no effects, and no
+    instance ids the session didn't assign. The character joins as a player character, and a caller that adds a
+    retainer or a companion writes the record afterwards. The party takes the object it's given, so pass a copy of a
+    character that something else still refers to.
     """
     _take_catalog_item_names(session.effective_equipment, member)
     taken = {existing.id for existing in session.party.members}
@@ -3960,6 +3999,9 @@ def _handle_add_member(session: GameSession, command: AddMember) -> tuple[list[R
     ]
     if carried:
         return [Rejection(code="party.add.carries_instances", params={"name": character.name, "item": carried[0]})], []
+    full = _party_members._party_full(session)
+    if full is not None:
+        return [full], []
     # The command keeps the character as it arrived, so the log replays the same addition.
     member = _join_party(session, character.model_copy(deep=True))
     member_id = _member_id(member)

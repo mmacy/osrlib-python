@@ -25,6 +25,7 @@ from osrlib.core.effects import Condition, has_condition
 from osrlib.core.events import ConditionGainedEvent, Event
 from osrlib.core.retainers import LOYALTY_STREAM, check_loyalty
 from osrlib.core.validation import Rejection
+from osrlib.crawl._member_facts import _player_character_stands
 from osrlib.crawl.commands import CheckLoyalty, SessionMode
 from osrlib.crawl.events import ControlChangedEvent, RetainerSetEvent
 from osrlib.crawl.party import (
@@ -32,7 +33,6 @@ from osrlib.crawl.party import (
     MemberLeaveReason,
     RetainerRecord,
     _drop_record,
-    _player_character_stands,
     _put_retainer,
     _stands,
 )
@@ -64,7 +64,7 @@ def _flees_service(session, member_id: str) -> bool:
     player character stands. Every check that refuses a deserter's order asks this and not `_deserting`. The call
     reads the party and takes no draw.
     """
-    return _deserting(session, member_id) and _player_character_stands(session.party)
+    return _deserting(session, member_id) and _player_character_stands(session)
 
 
 def _selected(session) -> list[str]:
@@ -293,7 +293,7 @@ def _departures(session) -> list[Event]:
     if session.mode not in _NO_ENCOUNTER_MODES or not any(record.deserting for record in party.retainers):
         return []
     # The player character who stands is no deserter, so one still stands after each departure.
-    if not _player_character_stands(party):
+    if not _player_character_stands(session):
         return []
     reported: list[Event] = []
     for member in list(party.members):

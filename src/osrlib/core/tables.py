@@ -919,7 +919,7 @@ def select_encounter_individuals(entry: MonsterEncounterEntry, count: int, strea
 
     Args:
         entry: The row's monster entry.
-        count: How many individuals appear, 0 or more.
+        count: How many individuals appear, from 0 to 100, the most a row creates.
         stream: The stream to draw from, like
             `streams.get(`[`WANDERING_STREAM`][osrlib.crawl.session.WANDERING_STREAM]`)`. It
             advances once for each individual of an entry with several ids, once for the
@@ -930,7 +930,7 @@ def select_encounter_individuals(entry: MonsterEncounterEntry, count: int, strea
         exactly `count` ids.
 
     Raises:
-        ValueError: If `count` isn't an integer or is negative. The stream doesn't advance.
+        ValueError: If `count` isn't an integer from 0 to 100. The stream doesn't advance.
             Also if `stream` isn't an `RngStream`.
 
     Examples:
@@ -950,6 +950,8 @@ def select_encounter_individuals(entry: MonsterEncounterEntry, count: int, strea
     _require_int("count", count)
     if count < 0:
         raise ValueError(f"count can't be negative, got {count}")
+    if count > _SPAWN_LIMIT:
+        raise ValueError(f"an encounter has at most {_SPAWN_LIMIT} individuals, got {count}")
     # A list rather than the model's variadic tuple, so indexing doesn't depend on the type
     # checker narrowing the tuple's length. The entry model guarantees at least one id.
     ids = list(entry.monster_ids)

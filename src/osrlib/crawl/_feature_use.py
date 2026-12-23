@@ -79,28 +79,14 @@ def _use_feature_rejections(
     the view offers no button for it. A construction trick the party hasn't found, and a feature or a use whose
     `shown_when` doesn't hold, get the answer an id that names nothing gets, so a refusal never shows the players
     something the view doesn't.
-    The command's mode check comes before all of these, in the session. `UseFeature` and the player view both ask
-    this function, so the two can't disagree. Pass `candidates` as `_current_feature_candidates` returns them to skip
-    building them again. The call reads state and takes no draw.
+    The command's mode check comes before all of these, in the session. `UseFeature` asks this function, and the
+    player view asks `_use_rejections_by_member`, which makes the same checks, so the two can't disagree. Pass
+    `candidates` as `_current_feature_candidates` returns them to skip building them again. The call reads state and
+    takes no draw.
     """
-    params: dict[str, int | str | tuple[int | str, ...]] = {"feature": feature_id}
-    target = _resolve_current_feature(session, feature_id, candidates)
-    feature = None if target is None else target.feature
-    if target is None or (
-        feature is not None
-        and feature.kind == "construction_trick"
-        and target.ref not in session.dungeon_state.found_tricks
-    ):
-        return [Rejection(code="exploration.feature.unknown", params=params)], None
-    if feature is None or feature.kind != "custom":
-        return [Rejection(code="exploration.feature.not_usable", params=params)], None
-    use = _resolve_use(session, target, feature, use_id, params)
-    if isinstance(use, Rejection):
-        return [use], None
-    if session.encounter is not None and not _calm(session.encounter):
-        return [Rejection(code="exploration.feature.not_calm", params={"stance": session.encounter.stance or ""})], None
-    if use_id is not None:
-        params["use"] = use_id
+    found = _find_use(session, feature_id, use_id, candidates)
+    if isinstance(found, Rejection):
+        return [found], None
     if character_id is not None:
         actor, unable = _member_able(session, character_id)
         if unable:
@@ -109,25 +95,94 @@ def _use_feature_rejections(
         actor = _first_able_member(session)
         if actor is None:
             return [Rejection(code="exploration.feature.nobody_able_to_act")], None
+    refusal = _terms_refusal(session, found)
+    if refusal is not None:
+        return [refusal], None
+    return [], _ResolvedUse(found.target, found.feature, found.use, actor)
+
+
+def _use_rejections_by_member(
+    session, feature_id: str, use_id: str, candidates: _FeatureCandidates
+) -> tuple[tuple[Rejection, ...], dict[str, tuple[Rejection, ...]]]:
+    """What a `UseFeature` of a use would get with no member named, and with each member named, by their id.
+
+    The player view asks this, and the answers are the ones `_use_feature_rejections` gives, from the same checks in
+    the same order. The feature, the use, its gate, and its price are read once for all the members, because an
+    adventure can have any number of uses and reading each one for each member made a view take half a minute. The map
+    is empty for a feature the party can't reach.
+    """
+    found = _find_use(session, feature_id, use_id, candidates)
+    members = [member.id for member in session.party.members]
+    if isinstance(found, Rejection):
+        reached = found.code != "exploration.feature.unknown"
+        return (found,), dict.fromkeys(members, (found,)) if reached else {}
+    refusal = _terms_refusal(session, found)
+    terms = () if refusal is None else (refusal,)
+    nobody = _first_able_member(session) is None
+    anyone = (Rejection(code="exploration.feature.nobody_able_to_act"),) if nobody else terms
+    return anyone, {member_id: tuple(_member_able(session, member_id)[1]) or terms for member_id in members}
+
+
+class _FoundUse(NamedTuple):
+    """A use on offer now that passes every check that comes before the member who acts."""
+
+    target: _ResolvedFeature
+    feature: FeatureSpec
+    use: FeatureUseSpec
+    params: dict[str, int | str | tuple[int | str, ...]]
+    """The params of a refusal: the ids the command gave."""
+
+
+def _find_use(
+    session, feature_id: str, use_id: str | None, candidates: _FeatureCandidates | None
+) -> _FoundUse | Rejection:
+    """Make checks 1 to 3 of `_use_feature_rejections`, the ones that come before the member who acts."""
+    params: dict[str, int | str | tuple[int | str, ...]] = {"feature": feature_id}
+    target = _resolve_current_feature(session, feature_id, candidates)
+    feature = None if target is None else target.feature
+    if target is None or (
+        feature is not None
+        and feature.kind == "construction_trick"
+        and target.ref not in session.dungeon_state.found_tricks
+    ):
+        return Rejection(code="exploration.feature.unknown", params=params)
+    if feature is None or feature.kind != "custom":
+        return Rejection(code="exploration.feature.not_usable", params=params)
+    use = _resolve_use(session, target, feature, use_id, params)
+    if isinstance(use, Rejection):
+        return use
+    if session.encounter is not None and not _calm(session.encounter):
+        return Rejection(code="exploration.feature.not_calm", params={"stance": session.encounter.stance or ""})
+    if use_id is not None:
+        params["use"] = use_id
+    return _FoundUse(target, feature, use, params)
+
+
+def _terms_refusal(session, found: _FoundUse) -> Rejection | None:
+    """Make checks 5 and 6 of `_use_feature_rejections`, the gate and the price, which don't read who acts."""
+    use, params = found.use, dict(found.params)
     refusal = _gate_refusal(session, use.requires)
     if refusal is not None:
         if refusal:
             params["refusal"] = refusal
-        return [Rejection(code="exploration.feature.gate_refused", params=params)], None
+        return Rejection(code="exploration.feature.gate_refused", params=params)
     if use.price is not None and not _can_pay(session, use.price):
         if use.narrative is not None and use.narrative.refusal:
             params["refusal"] = use.narrative.refusal
-        return [Rejection(code="exploration.feature.cannot_pay", params=params)], None
-    return [], _ResolvedUse(target, feature, use, actor)
+        return Rejection(code="exploration.feature.cannot_pay", params=params)
+    return None
 
 
 def _first_able_member(session) -> Character | None:
     """The first living member in marching order who can choose what they do, or `None` when nobody can.
 
     It's `None` exactly when `encounter._nobody_able_to_act` is true: each member is paralysed, petrified, asleep, or
-    confused.
+    confused. While a player view is being built, the session's `_MemberFacts` keeps the answer.
     """
-    return next(
+    facts = session._member_facts
+    if facts is not None and facts.first_able is not None:
+        return facts.first_able[0]
+    first = next(
         (
             member
             for member in session.party.living_members()
@@ -135,6 +190,9 @@ def _first_able_member(session) -> Character | None:
         ),
         None,
     )
+    if facts is not None:
+        facts.first_able = (first,)
+    return first
 
 
 def _resolve_use(

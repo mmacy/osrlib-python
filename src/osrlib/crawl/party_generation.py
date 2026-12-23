@@ -80,6 +80,7 @@ from osrlib.core.spells import MemorizedSpell, SpellTemplate, caster_profile, me
 from osrlib.crawl._class_choice import _allowed_classes
 from osrlib.crawl._hiring import _NAMES
 from osrlib.crawl.adventure import PartySpec
+from osrlib.crawl.party import MAX_PARTY_MEMBERS
 from osrlib.data import load_ability_tables, load_classes, load_equipment, load_spells
 
 __all__ = ["GeneratedCharacter", "GeneratedParty", "generate_party"]
@@ -397,7 +398,8 @@ def generate_party(
 
     - The party's size is `party_spec.min_size` when that's set. Otherwise it's 6, or `party_spec.max_size` when
       that's below 6. With no `party_spec` it's 6. The function adds enough characters to bring the living `members`
-      up to that size, none when that many are living, and never more than 100.
+      up to that size, none when that many are living, and never more than
+      [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members in all, the dead included.
     - The level is `party_spec.min_level`, or 14 when that's higher, because no class goes past 14. With no
       `party_spec` it's 1.
 
@@ -461,7 +463,8 @@ def generate_party(
 
     Args:
         count: How many characters to add, from 0 to 100, or `None` for as many as `party_spec` calls for. It can't
-            be 0 when `members` is empty.
+            be 0 when `members` is empty. With `members`, the dead included, it can't come to more than
+            [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS], the most a session accepts.
         level: The level of every new character, from 1 to 14, or `None` for the level `party_spec` calls for.
         ruleset: The ruleset in play, read as [`create_character`][osrlib.core.character.create_character] reads it:
             `ability_score_method` for the scores, and `hp_reroll_at_first_level` and `max_hp_at_first_level` for the
@@ -486,7 +489,8 @@ def generate_party(
         The new characters in marching order, with the dice rolled for each, and the alignment they share.
 
     Raises:
-        ValueError: If `count` isn't an integer from 0 to 100, or is 0 with no `members`, or `level` isn't an integer
+        ValueError: If `count` isn't an integer from 0 to 100, is 0 with no `members`, or comes to more than
+            [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] with them. Also if `level` isn't an integer
             from 1 to 14. A `party_spec` never causes this error, because the function lowers a size or a level that's
             too high. Also if `party_spec` isn't a
             [`PartySpec`][osrlib.crawl.adventure.PartySpec], `members` isn't a sequence of characters, `alignment`
@@ -536,8 +540,14 @@ def generate_party(
     alignment = _require_enum("alignment", alignment, Alignment)
     living = _living(members)
     if count is None:
-        count = min(_MAX_COUNT, max(0, _party_size(party_spec) - len(living)))
-    _require_int("count", count, 0, _MAX_COUNT)
+        room = max(0, MAX_PARTY_MEMBERS - len(members))
+        count = min(_MAX_COUNT, room, max(0, _party_size(party_spec) - len(living)))
+    else:
+        _require_int("count", count, 0, _MAX_COUNT)
+        if count + len(members) > MAX_PARTY_MEMBERS:
+            raise ValueError(
+                f"count {count} and the {len(members)} members make more than {MAX_PARTY_MEMBERS}, the most in a party"
+            )
     if count == 0 and not members:
         raise ValueError("count must be 1 or more when the party has no members")
     classes = load_classes()

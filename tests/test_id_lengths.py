@@ -472,16 +472,18 @@ def test_the_refusal_of_a_save_takes_little_memory(build, monkeypatch):
     assert _peak(refuse) < 20_000_000
 
 
-def test_what_a_command_or_a_character_brings_has_no_limit():
+def test_what_a_command_brings_has_no_limit():
     """A session that starts from an adventure within the limit always writes a save that loads."""
     long = "k" * 5_000
+    # A member's id has the limit too, which `test_party_limit.py` covers, so this one is as long as it can be.
+    member = "m" * MAX_ID_LENGTH
     party = build_party()
-    party.members[0].id = long
+    party.members[0].id = member
     session = GameSession.new(party, _adventure(_ids()), seed=1)
     for command in (
         SetFlag(key=long, value=long),
-        GrantValuable(character_id=long, kind="gem", name=long[:200], value_gp=5),
-        GrantItem(character_id=long, item_id="torch"),
+        GrantValuable(character_id=member, kind="gem", name=long[:200], value_gp=5),
+        GrantItem(character_id=member, item_id="torch"),
         EnterDungeon(dungeon_id="dungeon9"),
     ):
         assert session.execute(command).accepted

@@ -38,7 +38,7 @@ from osrlib.core.npc import NPC_PARTY_STREAM, generate_npc_adventurer
 from osrlib.core.treasure import TREASURE_STREAM, _instantiate_magic_item
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _control
-from osrlib.crawl._party_members import _grant_mundane
+from osrlib.crawl._party_members import _grant_mundane, _party_full
 from osrlib.crawl._spells import _REMOVE_CURSE_SPELL_IDS
 from osrlib.crawl._stated_hit_points import _referee_companion_ids
 from osrlib.crawl._treasure import _treasure_tier
@@ -161,6 +161,9 @@ def _handle_join_party(session, command: JoinParty) -> tuple[list[Rejection], li
         return [
             Rejection(code="party.join.already_joined", params={"character_ref": character_ref, "character": joined})
         ], []
+    full = _party_full(session)
+    if full is not None:
+        return [full], []
     # Every refusal comes before the stream is fetched, so a refused command creates no stream and makes no draw.
     member = generate_npc_adventurer(
         spec.class_id,

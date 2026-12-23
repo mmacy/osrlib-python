@@ -23,6 +23,7 @@ from osrlib.core.effects import Condition, has_condition
 from osrlib.core.events import Event
 from osrlib.core.retainers import LOYALTY_STREAM, adjust_loyalty, check_loyalty
 from osrlib.core.validation import Rejection
+from osrlib.crawl._member_facts import _player_character_stands
 from osrlib.crawl._stated_hit_points import _creatures_with_stated_hit_points, _referee_companion_ids
 from osrlib.crawl.commands import _BONUS_LIMIT_CP, DismissRetainer, PromoteRetainer, SettleRetainers
 from osrlib.crawl.events import (
@@ -39,7 +40,6 @@ from osrlib.crawl.party import (
     MemberLeaveReason,
     Party,
     RetainerRecord,
-    _player_character_stands,
     _put_retainer,
     _stands,
 )
@@ -585,7 +585,7 @@ def _promote_rejections(session, member_id: str) -> list[Rejection]:
     if (
         party.kind_of(member_id) is not MemberKind.PLAYER_CHARACTER
         and _stands(member)
-        and not _player_character_stands(party)
+        and not _player_character_stands(session)
     ):
         return []
     record = party.retainer_record(member_id)

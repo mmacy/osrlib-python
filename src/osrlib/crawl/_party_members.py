@@ -17,6 +17,7 @@ from osrlib.core.items import (
 )
 from osrlib.core.ruleset import EncumbranceMode
 from osrlib.core.validation import Rejection
+from osrlib.crawl.party import MAX_PARTY_MEMBERS
 
 
 def _afraid(creature) -> bool:
@@ -30,6 +31,18 @@ def _afraid(creature) -> bool:
     no command that the member carries out. The call reads state and takes no draw.
     """
     return has_condition(creature, Condition.AFRAID)
+
+
+def _party_full(session) -> Rejection | None:
+    """The refusal of a command that would add a member to a party already at `MAX_PARTY_MEMBERS`, or `None`.
+
+    Each handler that calls `session._join_party` asks this among its refusals, before its first draw. The dead count,
+    because they're still in the party.
+    """
+    members = len(session.party.members)
+    if members < MAX_PARTY_MEMBERS:
+        return None
+    return Rejection(code="party.full", params={"members": members, "limit": MAX_PARTY_MEMBERS})
 
 
 def _member_able(session, character_id: str, *, afraid_may_act: bool = False) -> tuple[Any, list[Rejection]]:
@@ -54,8 +67,22 @@ def _member_able(session, character_id: str, *, afraid_may_act: bool = False) ->
        leaves the party. `afraid_may_act` doesn't skip this check, because a deserter keeps what they carry.
 
     Each rejection has the member's id as `character`. Checks 2 to 5 are `_member_unable` for the session's moment.
+    While a player view is being built, the answer comes from the session's `_MemberFacts` after the first time.
     The call reads state and takes no draw.
     """
+    facts = session._member_facts
+    if facts is None:
+        return _read_member_able(session, character_id, afraid_may_act)
+    key = (character_id, afraid_may_act)
+    known = facts.able.get(key)
+    if known is None:
+        member, rejections = _read_member_able(session, character_id, afraid_may_act)
+        known = facts.able[key] = (member, tuple(rejections))
+    return known[0], list(known[1])
+
+
+def _read_member_able(session, character_id: str, afraid_may_act: bool) -> tuple[Any, list[Rejection]]:
+    """Work out `_member_able`'s answer from the session."""
     from osrlib.crawl import _peril
 
     try:

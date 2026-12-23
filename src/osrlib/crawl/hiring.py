@@ -85,7 +85,9 @@ from osrlib.core.character import Character
 from osrlib.core.events import Event
 from osrlib.core.frozen import _Model
 from osrlib.core.items import MagicItemInstance
+from osrlib.crawl.adventure import _MAX_APPLICANTS, MAX_ID_LENGTH
 from osrlib.crawl.events import ReputationChangedEvent
+from osrlib.errors import ContentValidationError
 
 __all__ = [
     "Applicant",
@@ -250,6 +252,27 @@ class HiringState(_Model):
 
 
 # ---------------------------------------------------------------------------- the session's hooks
+
+
+def _refuse_oversized_hiring(state: HiringState) -> None:
+    """Raise `ContentValidationError` for more applicants than a town can have, or an applicant id that's too long.
+
+    `load_game` calls it before it builds the session. The player view answers for every pair of a member and an
+    applicant, so neither can be left without a limit. Play stays inside both: `_MAX_APPLICANTS` says why, and the
+    session's allocator assigns every applicant's id. It goes through the applicants once.
+    """
+    if len(state.applicants) > _MAX_APPLICANTS:
+        raise ContentValidationError(
+            f"the save has {len(state.applicants)} applicants for hire, and a town has at most {_MAX_APPLICANTS}"
+        )
+    problems = [
+        f"applicant {index}'s id is {len(applicant.id)} characters long, and an id has at most"
+        f" {MAX_ID_LENGTH}: it starts with {applicant.id[:40]!r}"
+        for index, applicant in enumerate(state.applicants)
+        if len(applicant.id) > MAX_ID_LENGTH
+    ]
+    if problems:
+        raise ContentValidationError("the save has applicant ids that are too long:\n" + "\n".join(problems))
 
 
 def _forget_member(state: HiringState, member_id: str) -> None:

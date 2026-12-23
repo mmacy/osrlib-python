@@ -54,8 +54,9 @@ def _sleeper_rejection(session, sleeper) -> Rejection | None:
 def _wake_rejections(session, waker_id: str, sleeper_id: str) -> tuple[Any, Any, list[Rejection]]:
     """The checks [`WakeMember`][osrlib.crawl.commands.WakeMember] makes of its two members.
 
-    `_handle_wake_member` asks this for its one pair, the player view's `PlayerView.wake_member_rejections` for every
-    pair, and a battle's `wake` declaration for its one, so they can't disagree. The waker must be a party member who
+    `_handle_wake_member` asks this for its one pair, and a battle's `wake` declaration for its one. The player view's
+    `PlayerView.wake_member_rejections` combines the same two checks, one answer for each waker and one for each
+    sleeper, so they can't disagree. The waker must be a party member who
     can act (see `_member_able`), and the sleeper a party member who passes `_sleeper_rejection`. The call reads state
     and takes no draw.
 

@@ -23,9 +23,11 @@ from osrlib.core.spells import MemorizedSpell, memorize_spells
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _control
 from osrlib.crawl._class_choice import _adventuring_classes
+from osrlib.crawl._member_facts import _player_character_stands
+from osrlib.crawl._party_members import _party_full
 from osrlib.crawl.commands import EnrolRecruit, LeaveBehind, RollRecruit
 from osrlib.crawl.events import MemberAddedEvent, RecruitRolledEvent
-from osrlib.crawl.party import MemberKind, MemberLeaveReason, Party, _player_character_stands, _stands
+from osrlib.crawl.party import MemberKind, MemberLeaveReason, Party, _stands
 
 # ---------------------------------------------------------------------------- leaving a member behind
 
@@ -52,7 +54,7 @@ def _leave_behind_rejections(session, member_id: str) -> list[Rejection]:
                 code="party.leave_behind.employs_retainers", params={"character": member_id, "retainers": retainers}
             )
         ]
-    if not _player_character_stands(party, without=member_id):
+    if not _player_character_stands(session, without=member_id):
         return [Rejection(code="party.leave_behind.last_player_character", params={"character": member_id})]
     return []
 
@@ -90,21 +92,23 @@ def _handle_leave_behind(session, command: LeaveBehind) -> tuple[list[Rejection]
 def _roll_recruit_rejections(session) -> list[Rejection]:
     """Why the session would refuse to roll a recruit in town now, or an empty list.
 
-    The one refusal is a party that already has as many living player characters as the adventure's
-    `PartySpec.max_size`. An enrolment asks the same check first. It reads state and takes no draw.
+    The checks, in order: a party that already has as many living player characters as the adventure's
+    `PartySpec.max_size`, and a party at the session's limit on members (`_party_full`). An enrolment asks the same
+    checks first. It reads state and takes no draw.
     """
-    spec = session.adventure.party
-    if spec is None or spec.max_size is None:
-        return []
     party: Party = session.party
-    living = sum(
-        1
-        for member in party.living_members()
-        if party.kind_of(_control._member_id(member)) is MemberKind.PLAYER_CHARACTER
-    )
-    if living < spec.max_size:
-        return []
-    return [Rejection(code="town.recruit.party_full", params={"player_characters": living, "limit": spec.max_size})]
+    spec = session.adventure.party
+    if spec is not None and spec.max_size is not None:
+        living = sum(
+            1
+            for member in party.living_members()
+            if party.kind_of(_control._member_id(member)) is MemberKind.PLAYER_CHARACTER
+        )
+        if living >= spec.max_size:
+            params = {"player_characters": living, "limit": spec.max_size}
+            return [Rejection(code="town.recruit.party_full", params=params)]
+    full = _party_full(session)
+    return [] if full is None else [full]
 
 
 def _town_roll_recruit_rejections(session) -> tuple[Rejection, ...]:
@@ -129,8 +133,9 @@ def _handle_roll_recruit(session, command: RollRecruit) -> tuple[list[Rejection]
 def _enrol_class_check(session, class_id: str) -> tuple[ClassDefinition | None, list[Rejection]]:
     """Return the class an enrolment names, or the reason the session refuses the recruit that class.
 
-    The checks, in order: `_roll_recruit_rejections` for the party's size, no recruit held, a class id that names no
-    built-in class with a first level, and the class's ability score requirements. The class's choices play no part.
+    The checks, in order: `_roll_recruit_rejections` for the two limits on the party, no recruit held, a class id that
+    names no built-in class with a first level, and the class's ability score requirements. The class's choices play no
+    part.
     """
     rejections = _roll_recruit_rejections(session)
     if rejections:

@@ -216,7 +216,8 @@ MAX_ID_LENGTH = 200
 
 [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] refuses an adventure with a longer one. So do a new
 session and, for the adventure in a saved game, [`load_game`][osrlib.persistence.load_game]. The limit covers the id of
-everything you author, each reference to one, and each flag key. Names, descriptions, and other text have no such limit.
+everything you author, each reference to one, and each flag key. A member of a session's party, and an applicant for
+hire in a saved game, can't have a longer id either. Names, descriptions, and other text have no such limit.
 If your editor makes an id from a name, cut it to this length."""
 
 _TOWN_REF = "town"
@@ -407,6 +408,22 @@ class TownRetainers(_Model):
         if repeated:
             raise ValueError(f"candidate ids must be unique, and these repeat: {repeated}")
         return self
+
+
+_CANDIDATES_LIMIT: int = next(
+    rule.max_length for rule in TownRetainers.model_fields["candidates"].metadata if hasattr(rule, "max_length")
+)
+"""The most named candidates an adventure can give its town, read from `TownRetainers.candidates`.
+
+The field states it as a literal, because the reference pages render a field's value and must not show a private
+name."""
+
+_MAX_APPLICANTS = _CANDIDATES_LIMIT + _APPLICANTS_LIMIT
+"""The most applicants a town can have at once, and so the most a save can contain: 120.
+
+A search replaces the applicants the last one rolled and keeps the named candidates, so a town never has more than every
+candidate an adventure can name and the most applicants one search can roll. It's computed from those two limits, so
+`load_game` still accepts every save that play can write if either of them changes."""
 
 
 class TownServiceSpec(_Model):

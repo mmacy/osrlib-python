@@ -117,11 +117,10 @@ def _handle_give_items(session, command: GiveItems) -> tuple[list[Rejection], li
 def _take_rejections(session, taker_id: str, source_id: str) -> tuple[Any, Any, list[Rejection]]:
     """The checks [`TakeItems`][osrlib.crawl.commands.TakeItems] makes of its two members, before the goods.
 
-    `_handle_take_items` asks this for its one pair, and the player view's `PlayerView.take_items_rejections` asks
-    it for every pair, so the view and the command can't disagree. The taker must be a party member who can act.
-    The source must be a party member who is dead, paralysed, or asleep, and not petrified, because a petrified
-    member's equipment is stone with them. A source who can act gives with `GiveItems` instead, and so does a taker
-    named as their own source, who can act by then. The call reads state and takes no draw.
+    `_handle_take_items` asks this for its one pair. The player view's `PlayerView.take_items_rejections` combines the
+    same two checks, one answer for each taker and one for each source, so the view and the command can't disagree. The
+    taker must be a party member who can act. The source must be a party member who passes `_take_source_rejection`. A
+    taker named as their own source, who can act by then, doesn't. The call reads state and takes no draw.
 
     Returns:
         `(taker, source, [])` when both members pass, else `(None, None, rejections)`.
@@ -133,11 +132,23 @@ def _take_rejections(session, taker_id: str, source_id: str) -> tuple[Any, Any, 
         source = session.member(source_id)
     except ValueError:
         return None, None, [Rejection(code="session.command.unknown_member", params={"character": source_id})]
-    if has_condition(source, Condition.PETRIFIED):
-        return None, None, [Rejection(code="exploration.take.source_petrified", params={"character": source_id})]
-    if not incapacitated(source):
-        return None, None, [Rejection(code="exploration.take.source_able", params={"character": source_id})]
+    refused = _take_source_rejection(source)
+    if refused is not None:
+        return None, None, [refused]
     return taker, source, []
+
+
+def _take_source_rejection(source) -> Rejection | None:
+    """Why nobody can take goods from `source` now, or `None` when they're dead, paralysed, or asleep.
+
+    A petrified member's equipment is stone with them. A member who can act gives with `GiveItems` instead. The call
+    reads the member and takes no draw.
+    """
+    if has_condition(source, Condition.PETRIFIED):
+        return Rejection(code="exploration.take.source_petrified", params={"character": source.id})
+    if not incapacitated(source):
+        return Rejection(code="exploration.take.source_able", params={"character": source.id})
+    return None
 
 
 def _handle_take_items(session, command: TakeItems) -> tuple[list[Rejection], list[Event]]:
