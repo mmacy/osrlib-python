@@ -75,6 +75,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An adventure's [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec.max_size] now limits how many player characters the players can enrol during play. It limits nothing else ([#952](https://github.com/mmacy/osrlib-python/pull/952)).
 - The game now ends in defeat when the last member standing is a retainer who quits at a [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers], where a party of bodies and statues used to stay in town. To play on, promote the retainer before you settle ([#952](https://github.com/mmacy/osrlib-python/pull/952)).
 - When a deserting retainer leaves with an item the adventure depends on, it now passes to a member whose pack the players can see, not to a companion the referee controls. That companion receives it only when nobody else stands ([#952](https://github.com/mmacy/osrlib-python/pull/952)).
+- An id or a flag key in an adventure can have at most [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH] characters, which is 200, because validation, the views, and play repeat an id for each thing that names it, and one very long id in a document of a few megabytes made validation use gigabytes of memory. A new session refuses an adventure with a longer one, and so does [`load_game`][osrlib.persistence.load_game]: **a saved game whose adventure has an id over 200 characters no longer loads** ([#964](https://github.com/mmacy/osrlib-python/pull/964)).
 
 ### Fixed
 
