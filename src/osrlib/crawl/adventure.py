@@ -110,7 +110,7 @@ from osrlib.core.monsters import MonsterCatalog, MonsterTemplate
 from osrlib.core.npc import _KITS
 from osrlib.core.spells import SpellCatalog, SpellTemplate
 from osrlib.crawl._authored_scrolls import _authored_scroll_state, _Lookup, _scroll_problem_line
-from osrlib.crawl._id_lengths import _refuse_overlong_ids
+from osrlib.crawl._limits import _refuse_over_limits
 from osrlib.crawl._unknown_fields import _location, _unknown_fields
 from osrlib.crawl.commands import (
     ApplyHazard,
@@ -194,6 +194,9 @@ from osrlib.errors import ContentValidationError
 
 __all__ = [
     "MAX_ID_LENGTH",
+    "MAX_NAME_LENGTH",
+    "MAX_TEMPLATE_LENGTH",
+    "MAX_TEXT_LENGTH",
     "Adventure",
     "AdventureLength",
     "CharacterSpec",
@@ -217,8 +220,47 @@ MAX_ID_LENGTH = 200
 [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] refuses an adventure with a longer one. So do a new
 session and, for the adventure in a saved game, [`load_game`][osrlib.persistence.load_game]. The limit covers the id of
 everything you author, each reference to one, and each flag key. A member of a session's party, and an applicant for
-hire in a saved game, can't have a longer id either. Names, descriptions, and other text have no such limit.
-If your editor makes an id from a name, cut it to this length."""
+hire in a saved game, can't have a longer id either. If your editor makes an id from a name, cut it to this length.
+[`MAX_NAME_LENGTH`][osrlib.crawl.adventure.MAX_NAME_LENGTH],
+[`MAX_TEXT_LENGTH`][osrlib.crawl.adventure.MAX_TEXT_LENGTH], and
+[`MAX_TEMPLATE_LENGTH`][osrlib.crawl.adventure.MAX_TEMPLATE_LENGTH] limit the rest of what a game repeats."""
+
+MAX_NAME_LENGTH = 200
+"""The most characters a name in an adventure may have: 200.
+
+It covers the name of everything you author, from the adventure and its places to a monster's attack, with the display
+names of monsters and items, the `label` of a lasting modifier or a wandering table, the `phrase` of a valuable, and the
+`speaker` of a [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock]. The events and the views repeat them.
+The plural that osrlib makes from a display name of 200 characters is a little longer, and counts as within the limit. A
+dice expression, which takes any amount of whitespace, has the same limit. An adventure with a longer name or dice
+expression is refused as one with a long id is ([`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH])."""
+
+MAX_TEXT_LENGTH = 20_000
+"""The most characters a text that play repeats may have: 20,000.
+
+An event writes such a text each time something happens, so a long one makes a save grow with every firing. The limit
+covers:
+
+- Each text of a [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock].
+- A trap's `found_text` and `sprung_text`, the `manual` of a [`TrapEffect`][osrlib.crawl.dungeon.TrapEffect], and the
+  `text` of an [`ApplyHazard`][osrlib.crawl.commands.ApplyHazard].
+- The `description` of a [`KeyedEncounter`][osrlib.crawl.dungeon.KeyedEncounter], and the text of each
+  [`DescriptionVariant`][osrlib.crawl.dungeon.DescriptionVariant].
+- A string `value` in a [`SetFlag`][osrlib.crawl.commands.SetFlag].
+
+Nothing repeats the description of a place or a feature, the referee's notes, or a
+[`RefereeSection`][osrlib.crawl.adventure.RefereeSection], so they can have any length. An adventure with a longer text
+is refused as one with a long id is ([`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH])."""
+
+MAX_TEMPLATE_LENGTH = 20_000
+"""The most characters that a bundled monster, item, or spell, or a lasting modifier, may have as JSON: 20,000.
+
+A save writes the whole template of each monster in play and of each stack of items, so a long one is written as many
+times as there are monsters. The length is that of the model's `model_dump_json()`, with every text in it and with the
+fields that you left at their defaults. The longest built-in monster has about 5,000. An adventure with a longer one is
+refused as one with a long id is ([`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH]). A saved game can carry a
+template of its own for each monster and each stack of items, and [`load_game`][osrlib.persistence.load_game] refuses a
+longer one there too. So does a new session for the items its party brings."""
 
 _TOWN_REF = "town"
 """What the reference of a feature of the town starts with, as in `"town:patron"`."""
@@ -2556,11 +2598,6 @@ def _validate_area_contents(area: AreaSpec, owner: str, refs: _References, error
             )
 
 
-def _quoted_name(name: str) -> str:
-    """Return a name as an error line quotes it, cut when it's long, because each problem of the thing repeats it."""
-    return repr(name) if len(name) <= MAX_ID_LENGTH else repr(name[:MAX_ID_LENGTH] + "…")
-
-
 def _validate_wandering(level: LevelSpec, owner: str, refs: _References, errors: list[str]) -> None:
     """Check that the monster ids in a level's wandering table, when it has one, resolve."""
     if level.wandering.table is None:
@@ -2572,9 +2609,7 @@ def _validate_wandering(level: LevelSpec, owner: str, refs: _References, errors:
             try:
                 refs.monsters.get(monster_id)
             except ValueError:
-                errors.append(
-                    f"{owner}: wandering row {_quoted_name(row.name)} references unknown monster {monster_id!r}"
-                )
+                errors.append(f"{owner}: wandering row {row.name!r} references unknown monster {monster_id!r}")
 
 
 def _validate_town_retainers(refs: _References, errors: list[str]) -> None:
@@ -2974,10 +3009,13 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     600 dungeons takes about a quarter of a second, so a server that limits the size of an upload can validate it inside
     a request.
 
-    An id has at most [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH] characters. The function checks that
-    first, for each id, each reference to one, and each flag key, and an adventure with a longer one gets no other check
-    until you shorten it. The error lists the first 20 with the path and the length of each, and counts the rest. A
-    saved game with a longer id in its adventure doesn't load either.
+    An id has at most [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH] characters, a name at most
+    [`MAX_NAME_LENGTH`][osrlib.crawl.adventure.MAX_NAME_LENGTH], and a text that play repeats at most
+    [`MAX_TEXT_LENGTH`][osrlib.crawl.adventure.MAX_TEXT_LENGTH]. A bundled monster, item, or spell, or a lasting
+    modifier, has at most [`MAX_TEMPLATE_LENGTH`][osrlib.crawl.adventure.MAX_TEMPLATE_LENGTH] as JSON. The function
+    checks that first, and an adventure with anything longer gets no other check until you shorten it. The error lists
+    the first 20 with the path, the length, the limit, and the start of each, and counts the rest. A saved game with
+    anything longer in its adventure doesn't load either.
 
     Args:
         adventure: The adventure to check.
@@ -3021,7 +3059,7 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
         # crypt level 1: area 'hall' references unknown monster 'grue'
         ```
     """
-    _refuse_overlong_ids(adventure)
+    _refuse_over_limits(adventure)
     errors: list[str] = []
     magic = load_magic_items()
     effective, conflicts = _effective_monsters(adventure, monsters)
@@ -3117,7 +3155,7 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
                 for row in level.wandering.table.rows:
                     if row.requires is not None:
                         for problem in _condition_problems((row.requires,), refs):
-                            errors.append(f"{owner}: wandering row {_quoted_name(row.name)} requires {problem}")
+                            errors.append(f"{owner}: wandering row {row.name!r} requires {problem}")
             for key, edge in level.edges.items():
                 if not _edge_key_on_grid(key, level):
                     errors.append(f"{owner}: edge key {key!r} is not the edge_key of a side of a cell on the grid")

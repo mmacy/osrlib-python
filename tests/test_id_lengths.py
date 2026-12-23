@@ -1,4 +1,4 @@
-"""The limit on the length of an id in an adventure, which validation and the load of a save enforce (#961).
+"""The limits on what an adventure repeats, which validation and the load of a save enforce (#961, #974).
 
 Validation, the views, and play put ids into keys, labels, and references. One very long id in a document of a few
 megabytes used to be copied once for each area and feature, which took all the memory of the process.
@@ -18,9 +18,12 @@ import osrlib.crawl.session as session_module
 from crawl_fixtures import build_party
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import MonsterEncounterEntry
-from osrlib.crawl import _id_lengths
+from osrlib.crawl import _limits
 from osrlib.crawl.adventure import (
     MAX_ID_LENGTH,
+    MAX_NAME_LENGTH,
+    MAX_TEMPLATE_LENGTH,
+    MAX_TEXT_LENGTH,
     Adventure,
     CharacterSpec,
     RetainerCandidate,
@@ -59,7 +62,6 @@ from osrlib.crawl.dungeon import (
     edge_key,
 )
 from osrlib.crawl.gates import EffectActiveCondition, FlagEqualsCondition, HasItemCondition
-from osrlib.crawl.narrative import NarrativeBlock
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
 from osrlib.crawl.review import review_adventure
 from osrlib.crawl.session import GameSession
@@ -106,24 +108,30 @@ KINDS = (
 SAID_AT_PARSE = {"use", "granted valuable"}
 """The kinds whose own model limits the id, so that a longer one never makes an adventure."""
 
-TEXTS = frozenset(
-    # Text that a person reads, which is stored once and never put into a key or a label.
-    "author based_on completion cover description description_emptied descriptor display_name display_name_plural "
-    "document_version failure fired found_text guidance hooks intro journal label license_notice manual name "
-    "offer page phrase player_intro progress prose referee_notes refusal special speaker sprung_text "
-    "success text title "
-    # A list of the town's services for the players to read.
-    "services "
-    # Dice, which the parser limits.
-    "amount_dice applicants_dice coins_dice condition_duration_dice count_dice damage damage_dice dice duration_dice "
-    "expression hd_budget_dice n_dice variant_dice volley_dice "
-    # Words that osrlib defines or that the models check against a list, and notes on where data came from.
-    "categories condition duration effects element letters overrides_applied parenthetical range role save_as "
-    "save_categories shape source spell_list tag "
-    # A flag's value and the parameters of an ability or an effect.
-    "value params".split()
+FREE = frozenset(
+    # What the players or the referee read once in a view, and nothing else repeats.
+    "Adventure.author Adventure.based_on Adventure.cover Adventure.description Adventure.document_version "
+    "Adventure.hooks Adventure.license_notice AreaSpec.description AreaSpec.referee_notes DungeonSpec.description "
+    "DungeonSpec.referee_notes FeatureSpec.description FeatureSpec.description_emptied FeatureSpec.referee_notes "
+    "LevelSpec.description LevelSpec.guidance LevelSpec.referee_notes RefereeSection.text RefereeSection.title "
+    "RosterEntry.referee_notes TownServiceSpec.description TownSpec.description TownSpec.referee_notes "
+    "TownSpec.services "
+    # Compared with a flag's value, and never written.
+    "FlagEqualsCondition.value FlagSetPattern.value".split()
 )
-"""The string fields of an adventure that aren't ids."""
+"""The texts of an adventure with no limit, by model and field."""
+
+SIZED = frozenset(
+    "categories condition description descriptor effects element intro letters overrides_applied page params "
+    "parenthetical player_intro prose qualities role save_as save_categories shape special spell_list tag".split()
+)
+"""The other string fields of the models whose whole JSON has a limit."""
+
+WORDS = frozenset({"duration", "range", "letters", "overrides_applied", "source"})
+"""The other string fields that hold no text that play repeats.
+
+A spell's range and duration are inside its limit, the models check the letters and the overrides against a list, and
+the interpreter writes its own stamp over an authored `source`."""
 
 
 def _string_fields(model: type[BaseModel], seen: set[type]) -> Iterator[tuple[type, str]]:
@@ -156,27 +164,37 @@ def _reaches_string(annotation: object, models: list[type]) -> bool:
     return any([_reaches_string(argument, models) for argument in arguments])
 
 
-def test_every_string_field_is_an_id_or_a_text():
-    """A new field has to go into one of the two lists, so an id can't be left out of the limit."""
+def _sized_models() -> set[type]:
+    """The models under one whose JSON has a limit, itself included."""
+    seen: set[type] = set()
+    everything: set[type] = set()
+    list(_string_fields(Adventure, everything))
+    for model in everything:
+        if issubclass(model, tuple(_limits._SIZED)):
+            list(_string_fields(model, seen))
+    return seen
+
+
+def test_every_string_field_is_an_id_a_name_a_limited_text_or_a_free_text():
+    """A new field has to go into one of the lists, so a text that play repeats can't be left without a limit."""
     fields = set(_string_fields(Adventure, set()))
-    names = {name for _, name in fields}
-    ids = {name for name in names if _id_lengths._is_id_field(name)}
-    unlisted = {(model.__name__, name) for model, name in fields if name not in ids | TEXTS}
-    assert not unlisted, "add each to `_ID_FIELDS` in `_id_lengths.py`, or to `TEXTS` here"
-    assert not ids & TEXTS
-    assert names >= TEXTS | _id_lengths._ID_FIELDS | _id_lengths._KIND_FIELDS, "a listed field is gone"
-
-
-def test_every_text_that_players_read_can_be_long(monkeypatch):
-    texts = {
-        name: name + " text" * 100 for name, field in NarrativeBlock.model_fields.items() if field.annotation is str
+    sized = _sized_models()
+    unlisted = {
+        f"{model.__name__}.{name}"
+        for model, name in fields
+        if _limits._limit(model, name) is None
+        and f"{model.__name__}.{name}" not in FREE
+        and name not in WORDS
+        and not (model in sized and name in SIZED)
     }
-    assert len(texts) >= 8
-    trigger = TriggerSpec(id="t", when=TownEnteredPattern(), narrative=NarrativeBlock(**texts))
-    adventure = _adventure(_ids()).model_copy(update={"triggers": (trigger,)})
-    validate_adventure(adventure, load_monsters(), load_equipment())
-    session = load_game(_save_from_before(monkeypatch, adventure))
-    assert session.adventure == adventure
+    assert not unlisted, "add each to a limit in `_limits.py`, or to one of the lists here"
+    named = {f"{model.__name__}.{name}" for model, name in fields}
+    assert named >= FREE, "a listed field is gone"
+    names = {name for _, name in fields}
+    assert names >= _limits._ID_FIELDS | _limits._KIND_FIELDS | _limits._NAME_FIELDS | _limits._DICE_FIELDS | WORDS
+    assert not any(_limits._limit(model, name) for model, name in fields if f"{model.__name__}.{name}" in FREE)
+    for model, listed in _limits._TEXT_FIELDS.items():
+        assert {(model, name) for name in listed} <= fields
 
 
 def test_every_mapping_of_an_adventure_with_authored_keys_is_checked():
@@ -189,7 +207,7 @@ def test_every_mapping_of_an_adventure_with_authored_keys_is_checked():
         if "FrozenMap" in repr(field) and re.search(r"Mapping\[(typing\.)?(Annotated\[)?str", repr(field.annotation))
     }
     # The keys of the other two are the names of an ability's, an item's, an effect's, or a target's parameters.
-    assert keyed == {*_id_lengths._KEYED_FIELDS, "params", "dimensions"}
+    assert keyed == {*_limits._KEYED_FIELDS, "params", "dimensions"}
 
 
 def _table(table_id: str, **fields) -> WanderingTable:
@@ -345,8 +363,14 @@ def test_a_field_that_names_an_id_has_the_limit_of_the_id(kind, path):
     assert f"{path} is 201 characters long, and an id has at most 200: it starts with {'x' * 40!r}" in lines
 
 
-def test_the_public_limit_is_the_one_that_is_checked():
-    assert _id_lengths._MAX_LENGTH == MAX_ID_LENGTH
+def test_the_public_limits_are_the_ones_that_are_checked():
+    assert _limits._ID.most == MAX_ID_LENGTH
+    assert _limits._NAME.most == MAX_NAME_LENGTH
+    assert _limits._DICE.most == MAX_NAME_LENGTH
+    assert _limits._TEXT.most == MAX_TEXT_LENGTH
+    assert {limit.most for limit in _limits._SIZED.values()} == {MAX_TEMPLATE_LENGTH}
+    for limit in (_limits._ID, _limits._NAME, _limits._DICE, _limits._TEXT, *_limits._SIZED.values()):
+        assert limit.has.endswith(f" {limit.most}")
 
 
 def test_an_overlong_id_is_reported_alone_with_its_path():
@@ -364,7 +388,9 @@ def test_an_overlong_id_is_reported_alone_with_its_path():
     ]
 
 
-@pytest.mark.parametrize(("count", "last"), [(20, None), (21, "1 more id is"), (50, "30 more ids are")])
+@pytest.mark.parametrize(
+    ("count", "last"), [(20, None), (21, "1 more is over its limit"), (50, "30 more are over their limits")]
+)
 def test_only_the_first_twenty_are_listed(count, last):
     flags = tuple(SetFlag(key="z" * 201, value=1) for _ in range(count))
     trigger = TriggerSpec(id="t", when=TownEnteredPattern(), consequences=flags)
@@ -372,7 +398,7 @@ def test_only_the_first_twenty_are_listed(count, last):
     lines = _refusal(base.model_copy(update={"triggers": (trigger,)}))
     assert len(lines) == 20 + (last is not None)
     if last is not None:
-        assert lines[-1] == f"{last} longer than 200 characters"
+        assert lines[-1] == last
 
 
 def _wide(length: int, count: int) -> Adventure:
@@ -491,14 +517,3 @@ def test_what_a_command_brings_has_no_limit():
     loaded = load_game(saved)
     assert save_game(loaded, include_event_log=True) == saved
     assert loaded.view("player") == session.view("player")
-
-
-def test_a_long_name_is_cut_in_the_lines_that_repeat_it():
-    base = _adventure(_ids())
-    level = base.dungeons[0].levels[0]
-    condition = HasItemCondition(item_id="grue")
-    table = _table("t", name="n" * 300, requires=condition)
-    level = level.model_copy(update={"wandering": WanderingSpec(enabled=False, table=table)})
-    dungeon = base.dungeons[0].model_copy(update={"levels": (level,)})
-    lines = _refusal(base.model_copy(update={"dungeons": (dungeon,)}))
-    assert lines == [f"dungeon9 level 1: wandering row {'n' * 200 + '…'!r} requires unknown item 'grue'"]

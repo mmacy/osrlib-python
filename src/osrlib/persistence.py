@@ -123,8 +123,8 @@ from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import ReactionResult
 from osrlib.crawl import _companions, _peril
 from osrlib.crawl._feature_handles import _dungeon_state_reference_problems
-from osrlib.crawl._id_lengths import _refuse_overlong_ids
 from osrlib.crawl._light import _mark_lights_without_lanterns
+from osrlib.crawl._limits import _refuse_over_limits, _template_lines
 from osrlib.crawl._player_effect_ids import _map_live_effects_to_themselves
 from osrlib.crawl._ref_lists import _RefList
 from osrlib.crawl.adventure import Adventure, _disguise_problem, _validate_canonical_references
@@ -1208,6 +1208,13 @@ def load_game(document: Mapping[str, object]) -> GameSession:
     for hire, the most a town can have, or an applicant whose id is longer than `MAX_ID_LENGTH`. Play can't write either
     of those.
 
+    Up to 2.37.0, a name, a text, or a template in an adventure could have any length too. The call refuses
+    a save whose adventure has a name longer than [`MAX_NAME_LENGTH`][osrlib.crawl.adventure.MAX_NAME_LENGTH], a text
+    that play repeats longer than [`MAX_TEXT_LENGTH`][osrlib.crawl.adventure.MAX_TEXT_LENGTH], or a bundled monster,
+    item, spell, or lasting modifier longer than
+    [`MAX_TEMPLATE_LENGTH`][osrlib.crawl.adventure.MAX_TEMPLATE_LENGTH]. It refuses the same in the template that each
+    monster and each stack of items in the save has.
+
     A newer osrlib can add event types and message codes within the same schema version. The
     call keeps an event as a dict when this osrlib doesn't define its type, or defines the type
     but not its code. The next save writes the dict back out unchanged, so the log loses no
@@ -1222,15 +1229,16 @@ def load_game(document: Mapping[str, object]) -> GameSession:
 
     Raises:
         ContentValidationError: If the document isn't a save, if the envelope or the payload
-            is malformed, if its schema version is below 1, if its adventure has an id longer than
-            [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH], or if a logged command is of a type
-            this osrlib doesn't define. It's raised for a party with more than
+            is malformed, if its schema version is below 1, if its adventure, or the template of a
+            monster or an item in it, has something longer than the limits above, or if a logged command is
+            of a type this osrlib doesn't define. It's raised for a party with more than
             [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, for more than 120
             applicants for hire, and for a member or an applicant whose id is longer than `MAX_ID_LENGTH`.
-            When a save breaks several limits, the error reports the first in this order: the length of the
-            adventure's ids, the applicants, the number of members, the length of their ids, a member with no id or
-            a repeated one, and the party's `columns`. The checks of the id counters and the dungeon state come after.
-            It's also raised when the dungeon state names something the
+            When a save breaks several limits, the error reports the first in this order: the lengths in
+            the adventure, the applicants, the templates of the monsters, the NPC adventurers, and the applicants'
+            items, the number of members, the length of their ids, a member with no id or a repeated one, the
+            party's `columns`, and the templates of the party's items. The checks of the id counters and the dungeon
+            state come after. It's also raised when the dungeon state names something the
             adventure doesn't have: a party location on a missing dungeon, level, or cell, a generated
             cache whose `cell_ref` names no cell, a generated cache whose `lair_area_ref` doesn't fit
             its `origin` and its cell, a drop pile keyed by a cell reference that names no cell, or a
@@ -1341,10 +1349,14 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             raise ContentValidationError(f"save failed validation: {problem}")
         player_handle_key = bytes.fromhex(saved.player_handle_key) if saved.player_handle_key is not None else None
         adventure = saved.adventure
-        # Everything below, the views, and play copy the adventure's ids into keys and references.
-        _refuse_overlong_ids(adventure)
+        # Everything below, the views, and play copy the adventure's ids into keys and references, and repeat its names,
+        # texts, and templates.
+        _refuse_over_limits(adventure)
         _validate_canonical_references(adventure)
         _refuse_oversized_hiring(saved.hiring)
+        carried = _template_lines(monsters=saved.monsters, npcs=saved.npcs, hiring=saved.hiring)
+        if carried:
+            raise ContentValidationError("a template in the save is over a limit:\n" + "\n".join(carried))
         session = GameSession(
             party=saved.party,
             adventure=adventure,

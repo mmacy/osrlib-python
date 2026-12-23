@@ -43,6 +43,7 @@ from collections.abc import Sequence
 from typing import NamedTuple
 
 from osrlib.core.events import DeathEvent, Event
+from osrlib.crawl._creation_budget import _CreationBudget
 from osrlib.crawl.commands import (
     ActivateQuest,
     AddJournalEntry,
@@ -533,7 +534,16 @@ class Interpreter:
     that command. A trigger whose firing the limit held back hasn't fired, so a trigger that
     fires only once can still fire on a later command. No adventure osrlib ships makes the
     interpreter issue more than 12 commands for one command, so only a document whose triggers
-    feed each other reaches the limit.
+    feed each other reaches the limit. A rest of several days has this limit for each day.
+
+    What the commands create has a limit as well. For one command you execute, however many days
+    it covers, they create at most 1,000 monsters and NPC adventurers and grant at most 10,000
+    items. A command counts for the most it can create, such as the highest total of its dice, and
+    one that could pass the limit is held back whole: it rolls nothing and changes nothing. So is
+    each later one that creates the same thing. The interpreter records one note, like `trigger a:
+    spawn_monsters not issued, it could take the monsters that the adventure creates for one
+    command past 1000, the limit`, and still issues the commands that create nothing. A command
+    that you or the referee execute doesn't count.
 
     It returns no events, because the commands it executed already logged everything it
     caused, and it stores nothing between commands. Read what a trigger or a quest did from
@@ -616,6 +626,8 @@ class Interpreter:
         self._depth = 0
         self._issued = 0
         self._capped = False
+        self._budget = _CreationBudget()
+        self._budget_of = session._commands_begun
 
     def handle(self, events: Sequence[Event], state: dict) -> tuple[list[Event], dict]:
         """Check one command's events against the triggers and quests, and act on the matches.
@@ -638,6 +650,10 @@ class Interpreter:
             # A command the interpreter didn't issue starts a new count.
             self._issued = 0
             self._capped = False
+        if self._budget_of != self._session._commands_begun:
+            # A rest of several days calls this once for each day, and its days share one budget.
+            self._budget = _CreationBudget()
+            self._budget_of = self._session._commands_begun
         for event in events:
             for trigger in self._triggers:
                 if not self._would_fire(trigger, event):
@@ -825,7 +841,8 @@ class Interpreter:
         Commands are frozen, so the stamp is a copy, and the authored consequence in
         the document is never touched. Past `_MAX_ISSUED` commands for one command, it issues nothing more: the first
         command it holds back gets one note, and every command it held back counts as accepted with no events, so
-        none gets a drop note of its own.
+        none gets a drop note of its own. The budget holds back a command that creates too many monsters or items the
+        same way, with a note for each of the two kinds.
         """
         if self._issued >= _MAX_ISSUED:
             if not self._capped:
@@ -836,7 +853,16 @@ class Interpreter:
                         "commands for one command, the limit"
                     )
                 )
-                self._session.execute(note.model_copy(update={"source": owner.stamp}))
+                self._execute(note, owner)
             return CommandResult(accepted=True)
-        self._issued += 1
+
+        def issue(allowed: Command) -> CommandResult:
+            self._issued += 1
+            return self._execute(allowed, owner)
+
+        return self._budget.issue(
+            self._session, command, owner.label, issue, note=lambda note: self._execute(note, owner)
+        )
+
+    def _execute(self, command: Command, owner: _Owner) -> CommandResult:
         return self._session.execute(command.model_copy(update={"source": owner.stamp}))

@@ -1442,7 +1442,13 @@ If the session rejects an individual consequence (for example, `SpawnNpcParty` d
 
 To prevent infinite trigger loops, `Interpreter` bounds reaction depth. Player commands execute at depth `0`, and each triggered or quest-driven command runs at `depth + 1`. At depth `5` or deeper, `Interpreter` suppresses further firings and logs a `RecordNote` instead of executing `MarkTriggerFired`, so a once-only trigger halted by the depth cap can still fire on a later turn.
 
-`Interpreter` also bounds the size of a cascade. For one command that it didn't issue itself, it issues at most 1,000 commands, its notes included. At the limit it records one `RecordNote` and issues nothing more for that command. Every command issued before the limit stands, and a trigger whose firing the limit held back counts as not fired. The adventures osrlib ships never make it issue more than 12 commands for one command, so only triggers that feed each other, such as two repeatable triggers that each set the flag the other watches, reach the limit. Give such a pair a condition that stops it, such as a `FlagAtLeastCondition` on a count.
+`Interpreter` also bounds the size of a cascade. For one command that it didn't issue itself, it issues at most 1,000 commands, its notes included. A rest of several days has this limit for each day. At the limit it records one `RecordNote` and issues nothing more for that command. Every command issued before the limit stands, and a trigger whose firing the limit held back counts as not fired. The adventures osrlib ships never make it issue more than 12 commands for one command, so only triggers that feed each other, such as two repeatable triggers that each set the flag the other watches, reach the limit. Give such a pair a condition that stops it, such as a `FlagAtLeastCondition` on a count.
+
+What those commands create has a limit too. For one command that a player or the referee sends, however many days it covers, an adventure's triggers and quests create at most 1,000 monsters and NPC adventurers together, and grant at most 10,000 items:
+
+- A command counts for the most it can create: the highest total of its dice, the `quantity` of a [`GrantItem`][osrlib.crawl.commands.GrantItem], or the number of `item_ids` of a character who joins. A hazard that drops the party somewhere else counts for the 100 monsters a room there can hold.
+- A command that could pass the limit isn't issued at all, so it rolls nothing and changes nothing. The same goes for each later one that creates the same thing, even one that would fit. One `RecordNote` says so, and the commands that create nothing still run.
+- A command that the session refuses doesn't count, and neither does one that the referee or your game sends itself. The monsters of a room the party walks into, or of a wandering check, don't count either: each of those has its own limit of 100.
 
 ## Authoring a quest
 
