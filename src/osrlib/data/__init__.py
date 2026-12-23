@@ -88,6 +88,7 @@ from importlib import resources
 
 from pydantic import ConfigDict, ValidationError, model_validator
 
+from osrlib._parsing import _parse_problems
 from osrlib.core.abilities import AbilityTables
 from osrlib.core.classes import ClassCatalog
 from osrlib.core.dungeon_design import DungeonDesignTables
@@ -267,7 +268,7 @@ def load_ability_tables() -> AbilityTables:
     try:
         return AbilityTables.model_validate(data)
     except ValidationError as error:
-        raise ContentValidationError(f"abilities.json failed validation: {error}") from error
+        raise ContentValidationError(f"abilities.json failed validation: {_parse_problems(error)}") from error
 
 
 @cache
@@ -310,7 +311,7 @@ def load_classes() -> ClassCatalog:
     try:
         return ClassCatalog.model_validate(data)
     except ValidationError as error:
-        raise ContentValidationError(f"classes.json failed validation: {error}") from error
+        raise ContentValidationError(f"classes.json failed validation: {_parse_problems(error)}") from error
 
 
 @cache
@@ -354,7 +355,7 @@ def load_equipment() -> EquipmentCatalog:
     try:
         return EquipmentCatalog.model_validate(data)
     except ValidationError as error:
-        raise ContentValidationError(f"equipment.json failed validation: {error}") from error
+        raise ContentValidationError(f"equipment.json failed validation: {_parse_problems(error)}") from error
 
 
 @cache
@@ -394,7 +395,7 @@ def load_monsters() -> MonsterCatalog:
     try:
         return MonsterCatalog.model_validate(data)
     except ValidationError as error:
-        raise ContentValidationError(f"monsters.json failed validation: {error}") from error
+        raise ContentValidationError(f"monsters.json failed validation: {_parse_problems(error)}") from error
 
 
 @cache
@@ -435,7 +436,7 @@ def load_combat_tables() -> CombatTables:
     try:
         return CombatTables.model_validate(data)
     except ValidationError as error:
-        raise ContentValidationError(f"combat_tables.json failed validation: {error}") from error
+        raise ContentValidationError(f"combat_tables.json failed validation: {_parse_problems(error)}") from error
 
 
 @cache
@@ -474,7 +475,7 @@ def load_encounter_tables() -> EncounterTables:
     try:
         return EncounterTables.model_validate(data)
     except ValidationError as error:
-        raise ContentValidationError(f"encounter_tables.json failed validation: {error}") from error
+        raise ContentValidationError(f"encounter_tables.json failed validation: {_parse_problems(error)}") from error
 
 
 @cache
@@ -517,7 +518,7 @@ def load_spells() -> SpellCatalog:
     try:
         return SpellCatalog.model_validate(data)
     except ValidationError as error:
-        raise ContentValidationError(f"spells.json failed validation: {error}") from error
+        raise ContentValidationError(f"spells.json failed validation: {_parse_problems(error)}") from error
 
 
 @cache
@@ -558,7 +559,7 @@ def load_magic_items() -> MagicItemCatalog:
     try:
         return MagicItemCatalog.model_validate(data)
     except ValidationError as error:
-        raise ContentValidationError(f"magic_items.json failed validation: {error}") from error
+        raise ContentValidationError(f"magic_items.json failed validation: {_parse_problems(error)}") from error
 
 
 @cache
@@ -601,7 +602,7 @@ def load_treasure_tables() -> TreasureTables:
     try:
         return TreasureTables.model_validate(data)
     except ValidationError as error:
-        raise ContentValidationError(f"treasure.json failed validation: {error}") from error
+        raise ContentValidationError(f"treasure.json failed validation: {_parse_problems(error)}") from error
 
 
 @cache
@@ -639,7 +640,7 @@ def load_languages() -> LanguageCatalog:
     try:
         return LanguageCatalog.model_validate(data)
     except ValidationError as error:
-        raise ContentValidationError(f"languages.json failed validation: {error}") from error
+        raise ContentValidationError(f"languages.json failed validation: {_parse_problems(error)}") from error
 
 
 @cache
@@ -676,7 +677,7 @@ def load_dungeon_design_tables() -> DungeonDesignTables:
     try:
         return DungeonDesignTables.model_validate(data)
     except ValidationError as error:
-        raise ContentValidationError(f"dungeon_design.json failed validation: {error}") from error
+        raise ContentValidationError(f"dungeon_design.json failed validation: {_parse_problems(error)}") from error
 
 
 @cache
@@ -712,4 +713,4 @@ def load_retainer_tables() -> RetainerTables:
     try:
         return RetainerTables.model_validate(data)
     except ValidationError as error:
-        raise ContentValidationError(f"retainers.json failed validation: {error}") from error
+        raise ContentValidationError(f"retainers.json failed validation: {_parse_problems(error)}") from error

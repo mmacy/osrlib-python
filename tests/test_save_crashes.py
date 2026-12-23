@@ -207,3 +207,12 @@ def test_a_party_past_a_hundred_members_can_still_stand_abreast():
     session = _exploring()
     session.party.columns = 100
     assert load_game(save_game(session)).party.columns == 100
+
+
+def test_a_message_about_each_monster_of_a_group_cuts_the_groups_long_id():
+    def edit(payload: dict) -> None:
+        _group(payload).update(id="g" * 50_000, monster_ids=[f"monster-{index}" for index in range(9000, 9900)])
+
+    with pytest.raises(ContentValidationError, match="which is no monster or NPC in the save") as caught:
+        load_game(_edited("encounter", edit))
+    assert len(str(caught.value)) < 400 * 900

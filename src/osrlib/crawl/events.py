@@ -6032,8 +6032,8 @@ def parse_any_event(data: Mapping[str, object]) -> Event | None:
     Raises:
         osrlib.errors.ContentValidationError: If the event type and code are known but the payload doesn't
             fit the class, like a record missing a required field or a code in the wrong format. The message
-            includes pydantic's report. It's also raised when `data` isn't a mapping, such as a JSON array or
-            number.
+            lists the first 20 problems. It's also raised when `data` isn't a mapping, such as a JSON array or
+            number, and when it has a key of more than 200 characters with many values under it.
 
     Examples:
         ```python

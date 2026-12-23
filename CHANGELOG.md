@@ -101,6 +101,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] now divides a pile or a cache of thousands of items in time that grows with the number of items, where it grew with the square.
 - The player view no longer raises `StopIteration` while a feature on offer has a price that asks for a gem or piece of jewellery that a [`GrantValuable`][osrlib.crawl.commands.GrantValuable] gives the party.
 - Commands that pass days of game time no longer take minutes in a session with hundreds of active effects.
+- A small save, adventure, or other document with one very long key can no longer use gigabytes of memory as osrlib refuses it. `load_game`, `Adventure.model_validate`, and the other functions that parse a document refuse a key of more than 200 characters with many values under it.
+- The message of a document that doesn't parse is now short: it has the number of problems and the first 20 of them, each on one line, in place of all of pydantic's report.
+- `load_game` now refuses a save in which a party member, a monster, an NPC adventurer, or an encounter group has an empty id, which made a battle raise `ValueError`.
 - Treasure that a game places in [`DungeonState.generated_caches`][osrlib.crawl.dungeon.DungeonState.generated_caches] under an id such as `cache-0001` is no longer replaced when the session rolls a cache and gives it the same id.
 
 ## [2.36.0] - 2026-12-21

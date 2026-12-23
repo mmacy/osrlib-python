@@ -285,6 +285,7 @@ from pydantic import (
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema, InitErrorDetails, PydanticCustomError
 
+from osrlib._parsing import _costly_keys_problem, _parse_problems
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core.abilities import AbilityAdjustment
 from osrlib.core.alignment import Alignment
@@ -11450,9 +11451,10 @@ def parse_command(data: Mapping[str, object]) -> Command | None:
 
     Raises:
         osrlib.errors.ContentValidationError: If the command type is known but the payload is
-            malformed. The message includes pydantic's description of each bad field. Fix the
-            payload. Parsing the same payload again fails the same way. It's also raised when
-            `data` isn't a mapping, such as a JSON array or number.
+            malformed. The message includes pydantic's description of each of the first 20 bad
+            fields. Fix the payload. Parsing the same payload again fails the same way. It's also
+            raised when `data` isn't a mapping, such as a JSON array or number, and when it has a key
+            of more than 200 characters with many values under it.
 
     Examples:
         ```python
@@ -11478,7 +11480,9 @@ def parse_command(data: Mapping[str, object]) -> Command | None:
     command_type = data.get("command_type")
     if not isinstance(command_type, str) or command_type not in _known_command_types():
         return None
+    if problem := _costly_keys_problem(data):
+        raise ContentValidationError(f"malformed command: {problem}")
     try:
         return _any_command_adapter().validate_python(data)
     except ValidationError as error:
-        raise ContentValidationError(f"malformed command: {error}") from error
+        raise ContentValidationError(f"malformed command: {_parse_problems(error)}") from error

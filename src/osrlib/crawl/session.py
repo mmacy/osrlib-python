@@ -815,7 +815,7 @@ class GameSession:
         Raises:
             ValueError: If `player_handle_key` is shorter than 32 bytes, or if `ruleset` has `referee="absent"` with
                 `companion_control="referee"`.
-            ContentValidationError: If a party member has no id, or two members have the same id,
+            ContentValidationError: If a party member has no id or an empty one, or two members have the same id,
                 since the views and the commands address members by id, and
                 [`GameSession.new`][osrlib.crawl.session.GameSession.new] assigns them. It's raised if
                 [`Party.columns`][osrlib.crawl.party.Party.columns] is above 100, or above the number of members in a
@@ -840,12 +840,12 @@ class GameSession:
         problems = [
             f"party member {index} ({member.name!r}) has no id"
             for index, member in enumerate(party.members)
-            if member.id is None
+            if not member.id
         ]
-        ids = [member.id for member in party.members if member.id is not None]
+        ids = [member.id for member in party.members if member.id]
         problems.extend(
             f"party member id {member_id!r} is given to more than one member"
-            for member_id in sorted({i for i in ids if ids.count(i) > 1})
+            for member_id in sorted(member_id for member_id, count in Counter(ids).items() if count > 1)
         )
 
         if problems:

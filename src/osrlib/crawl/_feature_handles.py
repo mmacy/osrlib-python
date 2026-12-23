@@ -5,6 +5,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from hashlib import sha256
 
+from osrlib._parsing import _quoted
 from osrlib.crawl._adventure_index import _adventure_index
 from osrlib.crawl._hidden import _cache_unfound
 from osrlib.crawl._party_location import _area_ref, _cell_ref, _feature_ref, _features_here, _level, _position
@@ -208,7 +209,7 @@ def _dungeon_state_reference_problems(session) -> list[str]:
         for group in state.keyed_groups[ref]:
             if group.line is not None and group.line >= lines:
                 problems.append(
-                    f"keyed_groups entry {ref!r} has line {group.line}, and the area's encounter has {lines}"
+                    f"keyed_groups entry {_quoted(ref)} has line {group.line}, and the area's encounter has {lines}"
                 )
     trapped = _trap_refs(session)
     for ref in state.trap_beliefs:

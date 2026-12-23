@@ -111,6 +111,7 @@ from typing import Annotated, cast
 
 from pydantic import ConfigDict, Field, ValidationError
 
+from osrlib._parsing import _costly_keys_problem, _parse_problems, _quoted
 from osrlib.core.character import AbilityScoreRolls, Character
 from osrlib.core.clock import GameClock
 from osrlib.core.effects import Condition, EffectsLedger, has_condition
@@ -564,6 +565,8 @@ def _open_state_problems(session: GameSession) -> list[str]:
         group_ids: set[str] = set()
         grouped: set[str] = set()
         for group in session.encounter.groups:
+            if not group.id:
+                problems.append("an encounter group has an empty id")
             if group.id in group_ids:
                 problems.append(f"the encounter has two groups with the id {group.id!r}")
             group_ids.add(group.id)
@@ -571,18 +574,21 @@ def _open_state_problems(session: GameSession) -> list[str]:
                 problems.append(f"the encounter has a group with the id {group.id!r}, which a party member has")
             for combatant_id in group.monster_ids:
                 if combatant_id in grouped:
-                    problems.append(f"encounter group {group.id!r} names {combatant_id!r}, which a group names already")
+                    problems.append(
+                        f"encounter group {_quoted(group.id)} names {combatant_id!r}, which a group names already"
+                    )
                 grouped.add(combatant_id)
                 if session.combatant(combatant_id) is None:
                     problems.append(
-                        f"encounter group {group.id!r} names {combatant_id!r}, which is no monster or NPC in the save"
+                        f"encounter group {_quoted(group.id)} names {combatant_id!r}, "
+                        "which is no monster or NPC in the save"
                     )
     for area_ref, groups in session.dungeon_state.keyed_groups.items():
         for kept in groups:
             for monster_id in kept.monster_ids:
                 if monster_id not in session.monsters:
                     problems.append(
-                        f"keyed_groups entry {area_ref!r} names {monster_id!r}, which is no monster in the save"
+                        f"keyed_groups entry {_quoted(area_ref)} names {monster_id!r}, which is no monster in the save"
                     )
     if session.battle is not None:
         member_ids = {member.id for member in session.party.members}
@@ -904,6 +910,11 @@ class _SavePayload(_Model):
     """The events, when the save includes them. The load checks each entry."""
 
 
+_OPAQUE_BLOCKS = frozenset({"listener_state", "command_log", "event_log"})
+"""The blocks of a save that `_SavePayload` doesn't look into, so no parse error copies the keys inside them. A
+listener's state can have any keys. `parse_command` and `parse_any_event` check each entry of the logs."""
+
+
 def _flag_round_problems(flag_rounds: dict[str, int], flags: dict[str, str | int | bool], clock: int) -> list[str]:
     """What's wrong with a save's flag rounds: a round for a flag the save doesn't hold, or a round off the clock.
 
@@ -1206,7 +1217,8 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             and an open battle, and for one whose `mode` is `exploring`, `encounter`, or `battle`
             while the party's location is the town. It's raised for a save in which an encounter
             group lists a monster or NPC adventurer that the save doesn't have, an open battle lists a
-            hiding member who isn't in the party, a party member has no id, or
+            hiding member who isn't in the party, a party member, a monster, an NPC adventurer, or an
+            encounter group has no id or an empty one, or
             `exploration.provisions_day` isn't the clock's day, since the session settles food and water
             for each day the clock enters and the next command would settle every day between them. A
             number that `int()` can't read, such as an infinity, is refused too.
@@ -1225,6 +1237,11 @@ def load_game(document: Mapping[str, object]) -> GameSession:
               effect. The session would give that id out again.
             - A whole number of more than 1,000 digits in the state of the party, the dungeons, or play. The
               adventure, the flags, the listeners' state, and the logs can contain one.
+
+            It's raised for a save with a mapping that has a key of more than 200 characters and many values under
+            it, because every error about one of those values would repeat the key. A long key with a few values,
+            such as a flag's, loads. When the payload doesn't fit its models, the message lists the first 20
+            problems.
 
             The models also refuse
             other values that play couldn't use, and the call raises this error for them: a
@@ -1290,6 +1307,8 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         payload = _migrate(payload, int(cast(int, document["schema_version"])))
         # Every field's JSON type is checked here, before any of it reaches a session, so a wrong type anywhere in
         # the payload is refused with its path, and the views, which read the same types, can't fail on it later.
+        if problem := _costly_keys_problem({key: payload[key] for key in payload if key not in _OPAQUE_BLOCKS}):
+            raise ContentValidationError(f"save payload failed validation: {problem}")
         saved = _SavePayload.model_validate(payload)
         problem = _long_number_problem(saved)
         if problem is not None:
@@ -1318,6 +1337,8 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         problems = _dungeon_state_reference_problems(session)
         if problems:
             raise ContentValidationError("save dungeon_state failed validation:\n" + "\n".join(problems))
+        if not all(instance.id for instance in saved.monsters):
+            raise ContentValidationError("a monster in the save carries no id")
         session.monsters = {instance.id: instance for instance in saved.monsters}
         catalog = {template.id: template for template in session.effective_monsters.monsters}
         problems = sorted(
@@ -1331,7 +1352,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             raise ContentValidationError("save monsters failed validation:\n" + "\n".join(problems))
         session.npcs = {}
         for npc in saved.npcs:
-            if npc.id is None:
+            if not npc.id:
                 raise ContentValidationError("an NPC in the save carries no id")
             session.npcs[npc.id] = npc
         for npc in session.npcs.values():
@@ -1429,7 +1450,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
     except (ArithmeticError, KeyError, TypeError, ValueError) as error:
         if isinstance(error, ContentValidationError):
             raise
-        raise ContentValidationError(f"save payload failed validation: {error}") from error
+        raise ContentValidationError(f"save payload failed validation: {_parse_problems(error)}") from error
     return session
 
 
@@ -1594,7 +1615,9 @@ def replay_game(
     try:
         party = Party(members=members, retainers=list(retainers), companions=list(companions))
     except ValidationError as error:
-        raise ContentValidationError(f"the replay's starting party failed validation: {error}") from error
+        raise ContentValidationError(
+            f"the replay's starting party failed validation: {_parse_problems(error)}"
+        ) from error
     session = GameSession.new(
         party,
         adventure,

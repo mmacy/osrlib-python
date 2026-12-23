@@ -78,6 +78,7 @@ from pydantic import (
     model_validator,
 )
 
+from osrlib._parsing import _costly_keys_problem, _parse_problems
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core.frozen import FrozenMap, _Model
 
@@ -2127,10 +2128,12 @@ def _parse_record(data: Mapping[str, object], classes: Mapping[str, type[Event]]
         and _CODE_PATTERN.fullmatch(code) is not None
     ):
         return None
+    if problem := _costly_keys_problem(data):
+        raise ContentValidationError(f"malformed {label}: {problem}")
     try:
         return cls.model_validate(data)
     except ValidationError as error:
-        raise ContentValidationError(f"malformed {label}: {error}") from error
+        raise ContentValidationError(f"malformed {label}: {_parse_problems(error)}") from error
 
 
 def parse_event(data: Mapping[str, object]) -> Event | None:
@@ -2158,8 +2161,8 @@ def parse_event(data: Mapping[str, object]) -> Event | None:
         osrlib.errors.ContentValidationError: If osrlib defines the event type and the code, but the rest of the
             mapping doesn't fit the class, like a required field that's missing or a code in the wrong format. A
             broken event of a known type is an error in the log, so `parse_event` raises rather than skipping it.
-            The message includes pydantic's report. It's also raised when `data` isn't a mapping, such as a JSON
-            array or number.
+            The message lists the first 20 problems. It's also raised when `data` isn't a mapping, such as a JSON
+            array or number, and when it has a key of more than 200 characters with many values under it.
 
     Examples:
         ```python
