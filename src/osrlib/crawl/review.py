@@ -7,7 +7,7 @@ before play starts, and returns one [`ReviewFinding`][osrlib.crawl.review.Review
 
 A finding has no English in it. It has a code, the ids and numbers the code is about, the place in the document, and a
 [`ReviewSeverity`][osrlib.crawl.review.ReviewSeverity] that says what the problem costs the table: the adventure can't
-be finished, this content never happens, or this content needs a referee.
+be finished, it's too large to check, this content never happens, or this content needs a referee.
 [`format_finding`][osrlib.messages.format_finding] turns one into a sentence.
 
 Most problems depend on whether a referee runs the table, because a referee can set a flag, open a gate, or read a note
@@ -66,8 +66,11 @@ for finding in review_adventure(adventure, load_monsters(), load_equipment(), Ru
 ```
 """
 
+import math
+from bisect import bisect_left, bisect_right
 from collections import Counter, deque
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from functools import partial
 from typing import Annotated, Any, Literal, NamedTuple, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
@@ -187,13 +190,16 @@ ROUTE_SEARCH_LIMIT = 100_000
 """The most steps [`review_adventure`][osrlib.crawl.review.review_adventure] spends on whether an adventure can be
 finished.
 
-A step is one cell the party can reach, or one check of whether a gate, a feature, an encounter, a trigger, or a quest
-can happen yet. The review stops the search at the limit and returns no `review.gate.never_opens`,
-`review.quest.never_starts`, or `review.quest.objective_never_completes` finding, because it hasn't seen the whole
-adventure. Every other finding is still there. A large generated adventure of 75 areas takes about 1,500 steps.
+A step is one cell the party can reach, one test of whether something can happen yet, one condition or pattern in that
+test, or one fact or range of numbers it looks up. So the limit bounds the time of the search, whatever is in the
+adventure. The review stops the search at the limit and returns one `review.search.incomplete` finding in place of any
+`review.gate.never_opens`, `review.quest.never_starts`, or `review.quest.objective_never_completes` one, because it
+hasn't seen the whole adventure. Every other finding is still there. A large generated adventure of 75 areas takes about
+1,600 steps.
 """
 
 FindingCode = Literal[
+    "review.search.incomplete",
     "review.gate.never_opens",
     "review.quest.never_starts",
     "review.quest.objective_never_completes",
@@ -226,6 +232,10 @@ class ReviewSeverity(_StrEnum):
     """The party can't complete any quest that concludes the adventure, and this is a reason. Warn the players before
     they start."""
 
+    NOT_CHECKED = "not_checked"
+    """The adventure is too large for the review to work out whether it can be finished, so the adventure might or might
+    not be. Tell the players that it wasn't checked, not that it's sound."""
+
     NEVER_HAPPENS = "never_happens"
     """This part of the adventure can't happen in play. The adventure may still be finishable without it. It's for the
     author to fix."""
@@ -240,7 +250,8 @@ class ReviewFinding(_Model):
 
     Show it to an author with its `location`, or to a player as the sentence that
     [`format_finding`][osrlib.messages.format_finding] returns. To write your own wording, choose it by `code` and fill
-    it from `params`. Count the findings by `severity` to say whether an adventure plays with no referee.
+    it from `params`. An adventure plays with no referee when none of its findings has a `severity` of `unfinishable`,
+    `not_checked`, or `needs_referee`.
 
     The model is frozen. Its `model_dump(mode="json")` returns every field and `location`, which you can send to a
     client.
@@ -265,6 +276,9 @@ class ReviewFinding(_Model):
     code: FindingCode
     """What the problem is:
 
+    - `review.search.incomplete`: the review reached its `limit` of steps,
+      [`ROUTE_SEARCH_LIMIT`][osrlib.crawl.review.ROUTE_SEARCH_LIMIT], before it could tell whether the adventure can be
+      finished. The path is the first quest that concludes the adventure.
     - `review.gate.never_opens`: nothing in the adventure can open the gate of a door or a transition, and something
       that the quest `quest_id` needs lies behind it.
     - `review.quest.never_starts`: nothing in the adventure can start the quest `quest_id`, which concludes the
@@ -287,8 +301,8 @@ class ReviewFinding(_Model):
       [`TrapEffect.manual`][osrlib.crawl.dungeon.TrapEffect.manual], and it has no text for the players.
     - `review.spell.not_applied`: the scroll `item_id` has the spell `spell_id`, and osrlib applies no part of that
       spell's effect.
-    - `review.monster.no_player_text`: the adventure places its own monster `monster_id` somewhere, and gives the
-      players nothing to read about it.
+    - `review.monster.no_player_text`: the adventure places its own monster `monster_id` somewhere, and the
+      monster has no text of its own for the players. The description of an area can still mention it.
     """
     severity: ReviewSeverity
     """How much the problem matters."""
@@ -310,7 +324,7 @@ class ReviewFinding(_Model):
 
 type _Path = tuple[str | int, ...]
 
-_UNFINISHABLE, _NEVER, _REFEREE = ReviewSeverity
+_UNFINISHABLE, _NOT_CHECKED, _NEVER, _REFEREE = ReviewSeverity
 _SEVERITY_ORDER = {severity: rank for rank, severity in enumerate(ReviewSeverity)}
 
 
@@ -335,14 +349,16 @@ def review_adventure(
 
     **With no referee** (`"absent"`), it reports these too:
 
-    - A flag that a condition or a pattern reads, and that nothing in the adventure sets, sets to that value, or raises
-      that high. There's one finding for each flag and value, at the first place that reads it. It counts every
+    - A flag that a condition or a pattern waits for, and that nothing in the adventure sets, sets to that value, or
+      raises that high. There's one finding for each flag and value, at the first place that waits for it. A negated
+      condition isn't a problem, because it holds as long as the flag doesn't have the value. The review counts every
       consequence and reward that writes the flag, even one whose trigger never fires. It doesn't know about a flag that
       your own code sets.
     - A quest with [`concludes_adventure`][osrlib.crawl.quests.QuestSpec.concludes_adventure] that nothing can start, or
       with an objective that nothing can complete.
     - A gate on a door or a transition that nothing can open, when something such a quest needs lies behind it. It
       reports the first such gate on the way and not one behind it, so review the adventure again after you fix it.
+    - An adventure too large to work the last two out for, in one finding with the severity `not_checked`.
     - A character's [`appears_as`][osrlib.crawl.adventure.CharacterSpec.appears_as], which has no effect.
     - A text for the referee where the players have nothing to read: the `referee_notes` of the town, a dungeon, a
       level, an area, or a feature, the adventure's `referee_sections`, or a trigger's `fired` line. It doesn't report
@@ -354,12 +370,13 @@ def review_adventure(
       its spells included.
     - A monster of the adventure's own that has no
       [`player_intro`][osrlib.core.monsters.MonsterTemplate.player_intro], in a place that has no other text about it: a
-      description on its keyed encounter, or a journal line on the trigger that brings it or that waits for the meeting.
+      description on its keyed encounter, a journal line on the trigger that brings it or that waits for the meeting,
+      or a completion line on the quest that brings it. The description of an area can still mention the monster.
 
     To decide whether a quest can be completed, the review works out everything that might happen: every cell the party
     might reach, every trigger that might fire, and every item, monster, and flag value that might come up. It assumes
-    the best wherever it can't tell. So what it reports as impossible is impossible, and it can miss a problem. It
-    assumes that:
+    the best wherever it can't tell. So what it reports as impossible is impossible, and it can miss a problem. For
+    example, it assumes that:
 
     - The party beats every monster, opens every lock, finds every secret, wins every roll, and has any level, class,
       alignment, coin, and built-in item.
@@ -368,14 +385,21 @@ def review_adventure(
       that something else uses up first, or a deadline that comes too soon.
     - In a `tactical` ruleset, monsters can open a gated door on any level where the party might fight, because the
       session lets them. In an `abstract` one, only the gate or a consequence opens it.
+    - Triggers can set each other off in a chain of any length. The interpreter stops a chain that's too long, which
+      [`Interpreter`][osrlib.crawl.interpreter.Interpreter] describes.
+    - The session carries out every consequence. It can refuse one where the trigger fires, such as a
+      [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] when the party enters the town.
+    - What completes an objective doesn't also match the quest's own
+      [`failure`][osrlib.crawl.quests.QuestSpec.failure].
 
     It says nothing about an adventure with no concluding quest, or about a quest that doesn't conclude the adventure.
 
-    **Cost.** The time grows with the size of the document plus the cells the party can reach, each of which it visits
-    once, and it runs `validate_adventure` first. A large generated adventure of 75 areas takes about 30 milliseconds,
-    so a server can call it inside a request. [`ROUTE_SEARCH_LIMIT`][osrlib.crawl.review.ROUTE_SEARCH_LIMIT] caps the
-    search. Past the limit, the review doesn't judge whether the adventure can be finished, and nothing in the
-    result says so.
+    **Cost.** The review takes the time of `validate_adventure`, which it runs first, plus a time that grows with the
+    size of the document, plus the search. [`ROUTE_SEARCH_LIMIT`][osrlib.crawl.review.ROUTE_SEARCH_LIMIT] caps the
+    search whatever the document has in it, and on a laptop a search that reaches the cap takes up to about two seconds.
+    A large generated adventure of 75 areas takes about 30 milliseconds in all, so a server can call the review inside
+    a request. A server that accepts uploads should limit their size, which bounds the rest. When the search reaches the
+    cap, the review returns a `review.search.incomplete` finding.
 
     Args:
         adventure: The adventure to review.
@@ -454,10 +478,21 @@ class _Review:
         self.ruleset = ruleset
         self.models = _walk(adventure)
         self.order = {path: index for index, (path, _) in enumerate(self.models)}
+        # Whether each member of an `any_of` counts as negated, which depends on the `any_of` too.
+        self.members: dict[_Path, bool] = {
+            (*path, "conditions", index): negated
+            for path, model in self.models
+            if isinstance(model, AnyOfCondition)
+            for index, (_, negated) in enumerate(_leaf_conditions((model,)))
+        }
         self.findings: list[ReviewFinding] = []
 
     def report(self, code: FindingCode, severity: ReviewSeverity, path: _Path, **params: str | int | bool) -> None:
         self.findings.append(ReviewFinding(code=code, severity=severity, path=path, params=FrozenMap(params)))
+
+    def negated(self, path: _Path, condition: SingleConditionSpec) -> bool:
+        """Whether the condition at a path wants what it tests to be false."""
+        return self.members.get(path, condition.negate)
 
     def sorted_findings(self) -> tuple[ReviewFinding, ...]:
         codes = {code: rank for rank, code in enumerate(get_args(FindingCode))}
@@ -478,12 +513,14 @@ class _Review:
             if isinstance(model, StanceChangedPattern | MemberJoinedPattern):
                 if _never_matches(model):
                     self.report("review.pattern.never_matches", _NEVER, path, pattern_type=model.pattern_type)
-            elif isinstance(model, TimeOfDayCondition) and always_day and _wants_night(model, model.negate):
+            elif (
+                isinstance(model, TimeOfDayCondition) and always_day and _wants_night(model, self.negated(path, model))
+            ):
                 self.report("review.condition.never_holds", _NEVER, path)
 
     def check_flags(self) -> None:
         """Report each flag, and each value of one, that something reads and no consequence or reward writes."""
-        writes = _FlagWrites()
+        writes = _FlagWrites(lambda spans: None)
         for _, model in self.models:
             if isinstance(model, SetFlag | IncrementFlag | RollFlag):
                 writes.add(model, _FREE)
@@ -501,6 +538,9 @@ class _Review:
                 if writes.any(model.since_flag) is None:
                     report("review.flag.never_set", path, model.since_flag)
             elif isinstance(model, FlagEqualsCondition | FlagAtLeastCondition | FlagSetPattern):
+                if not isinstance(model, FlagSetPattern) and self.negated(path, model):
+                    # It holds as long as the flag doesn't have the value, so nothing has to set it.
+                    continue
                 if writes.any(model.key) is None:
                     report("review.flag.never_set", path, model.key)
                 elif isinstance(model, FlagAtLeastCondition):
@@ -523,25 +563,27 @@ class _Review:
             for needed in _quest_clauses(index, quest)
             if play.clause(needed.clause) is None
         ]
-        if play.gave_up or not dead:
-            return
-        # Now let the party through the gates it can't open, to learn which of the dead clauses are behind one.
-        play.run_past_gates()
+        gates: list[_Label | None] = []
+        if dead:
+            # Let the party through the gates it can't open, to learn which of the dead clauses are behind one.
+            play.run_past_gates()
+            gates = [play.clause(needed.clause) for _, _, needed in dead]
         if play.gave_up:
+            self.report("review.search.incomplete", _NOT_CHECKED, ("quests", quests[0][0]), limit=ROUTE_SEARCH_LIMIT)
             return
         objective = "review.quest.objective_never_completes"
         lost = Counter(index for index, _, needed in dead if needed.code == objective)
-        blamed: set[int] = set()
-        for index, quest, needed in dead:
+        blamed: dict[_Label, tuple[ReviewSeverity, str]] = {}
+        for (index, quest, needed), gate in zip(dead, gates, strict=True):
             # When any one objective is enough, a dead one stops the quest only if they're all dead.
             spared = needed.code == objective and quest.completion == "any" and lost[index] < len(quest.objectives)
             severity = _NEVER if finishable or spared else _UNFINISHABLE
-            gate = play.clause(needed.clause)
             if gate is None:
                 self.report(needed.code, severity, needed.path, **needed.params)
-            elif gate not in blamed:
-                blamed.add(gate)
-                self.report("review.gate.never_opens", severity, play.gates[gate], quest_id=quest.id)
+            elif gate not in blamed or _SEVERITY_ORDER[severity] < _SEVERITY_ORDER[blamed[gate][0]]:
+                blamed[gate] = (severity, quest.id)
+        for gate, (severity, quest_id) in blamed.items():
+            self.report("review.gate.never_opens", severity, play.gates[gate], quest_id=quest_id)
 
     def check_referee_content(self) -> None:
         """Report what the adventure leaves to a referee, for a table that has none."""
@@ -612,7 +654,7 @@ class _Review:
         return told
 
     def _check_monster_text(self, told_uses: set[tuple[object, ...]]) -> None:
-        """Report each bundled monster that the adventure places where the players have nothing to read about it."""
+        """Report each bundled monster that the adventure places with no text of its own for the players."""
         bundled = {template.id: template for template in self.adventure.monsters}
         met: list[str] = []
         introduced: set[str | None] = set()
@@ -627,7 +669,8 @@ class _Review:
                     command.template_id for command in trigger.consequences if isinstance(command, SpawnMonsters)
                 )
         for quest in self.adventure.quests:
-            if quest.narrative is None or not quest.narrative.completion.strip():
+            # The reward of a quest that concludes the adventure comes with the victory, when nobody meets a monster.
+            if not quest.concludes_adventure and (quest.narrative is None or not quest.narrative.completion.strip()):
                 met.extend(command.template_id for command in quest.rewards if isinstance(command, SpawnMonsters))
         for _, model in self.models:
             if isinstance(model, KeyedEncounter):
@@ -696,21 +739,24 @@ def _use_key(pattern: FeatureUsedPattern) -> tuple[object, ...]:
 
 
 def _readable(place: TownSpec | DungeonSpec | LevelSpec | AreaSpec | FeatureSpec) -> bool:
-    """Whether the players can read anything about a place in the place itself."""
+    """Whether the players can read anything about a place in the place itself, or in what's inside it."""
     if place.description.strip():
         return True
     if isinstance(place, DungeonSpec | LevelSpec):
         return False
     if place.description_when:
         return True
-    if isinstance(place, AreaSpec):
-        encounter = place.encounter
-        return (encounter is not None and bool(encounter.description.strip() or encounter.description_when)) or any(
-            _readable(feature) for feature in place.features
-        )
+    if isinstance(place, TownSpec):
+        # The players always see the name of a service.
+        return bool(place.offered_services) or any(_readable(feature) for feature in place.features)
+    if place.trap is not None and (place.trap.sprung_text.strip() or place.trap.found_text.strip()):
+        return True
     if isinstance(place, FeatureSpec):
         return bool(place.description_emptied.strip() or place.all_uses)
-    return False
+    encounter = place.encounter
+    return (encounter is not None and bool(encounter.description.strip() or encounter.description_when)) or any(
+        _readable(feature) for feature in place.features
+    )
 
 
 def _level_features(level: LevelSpec) -> list[FeatureSpec]:
@@ -771,63 +817,119 @@ def _any(labels: Iterable[_Label | None]) -> _Label | None:
     return answer
 
 
+type _Fact = tuple[object, ...]
+type _Need = Callable[[], _Label | None]
+"""A test of one thing that has to happen: the label it might happen under, or `None` while nothing allows it."""
+
+
+class _Span(NamedTuple):
+    """Every whole number from `low` to `high`, both included, and the label of the first way to write one."""
+
+    low: float
+    high: float
+    label: _Label
+
+
 class _FlagWrites:
-    """The values that consequences might write to each flag, each with the label of the first way to write it."""
+    """The values that consequences might write to each flag, each with the label of the first way to write it.
 
-    def __init__(self) -> None:
-        self._exact: dict[str, dict[tuple[bool, str | int], _Label]] = {}
-        self._ranges: dict[str, dict[tuple[int | None, int | None], _Label]] = {}
+    The numbers of a flag are a sorted list of spans that don't overlap, so a lookup reads few of them however many
+    rolls write the flag. `count` hears how many spans each call read.
+    """
 
-    def add(self, command: SetFlag | IncrementFlag | RollFlag, label: _Label) -> None:
+    def __init__(self, count: Callable[[int], object]) -> None:
+        self._count = count
+        self._first: dict[str, _Label] = {}
+        self._others: dict[str, dict[str | bool, _Label]] = {}
+        self._numbers: dict[str, list[_Span]] = {}
+
+    def add(self, command: SetFlag | IncrementFlag | RollFlag, label: _Label) -> bool:
+        """Add what a command writes, and return whether any of it is new."""
+        key = command.key
+        new = key not in self._first
+        self._first.setdefault(key, label)
         if isinstance(command, SetFlag):
-            self._exact.setdefault(command.key, {}).setdefault((isinstance(command.value, bool), command.value), label)
-            return
-        if isinstance(command, RollFlag):
+            if isinstance(command.value, bool | str):
+                others = self._others.setdefault(key, {})
+                new = new or command.value not in others
+                others.setdefault(command.value, label)
+                return new
+            span = _Span(command.value, command.value, label)
+        elif isinstance(command, RollFlag):
             expression = parse(command.expression)
-            span = (_lowest_total(expression), _highest_total(expression))
+            span = _Span(_lowest_total(expression), _highest_total(expression), label)
         else:
             # An increment can start from any number the flag has and run again and again, so any number might come up.
-            span = (None, None)
-        self._ranges.setdefault(command.key, {}).setdefault(span, label)
+            span = _Span(-math.inf, math.inf, label)
+        return self._add_numbers(self._numbers.setdefault(key, []), span) or new
+
+    def _add_numbers(self, spans: list[_Span], added: _Span) -> bool:
+        """Fill the gaps that a span covers, join neighbors with the same label, and return whether it filled any."""
+        start = bisect_left(spans, added.low - 1, key=lambda span: span.high)
+        end = bisect_right(spans, added.high + 1, key=lambda span: span.low)
+        touched = spans[start:end]
+        self._count(len(touched))
+        pieces: list[_Span] = []
+        low = added.low
+        for span in touched:
+            if low < span.low:
+                pieces.append(_Span(low, span.low - 1, added.label))
+            pieces.append(span)
+            low = max(low, span.high + 1)
+        if not touched or touched[-1].high < added.high:
+            pieces.append(_Span(low, added.high, added.label))
+        if len(pieces) == len(touched):
+            return False
+        joined: list[_Span] = []
+        for piece in pieces:
+            if joined and joined[-1].label == piece.label and joined[-1].high + 1 == piece.low:
+                piece = _Span(joined.pop().low, piece.high, piece.label)
+            joined.append(piece)
+        spans[start:end] = joined
+        return True
 
     def any(self, key: str) -> _Label | None:
-        return _any([*self._exact.get(key, {}).values(), *self._ranges.get(key, {}).values()])
+        return self._first.get(key)
 
     def equal(self, key: str, value: str | int | bool) -> _Label | None:
         """The label of a write of this value, compared as `flag_values_equal` does: `True` isn't 1."""
-        ways = [self._exact.get(key, {}).get((isinstance(value, bool), value))]
-        if isinstance(value, int) and not isinstance(value, bool):
-            ways.extend(
-                label
-                for (low, high), label in self._ranges.get(key, {}).items()
-                if (low is None or low <= value) and (high is None or value <= high)
-            )
-        return _any(ways)
+        if isinstance(value, bool | str):
+            return self._others.get(key, {}).get(value)
+        spans = self._numbers.get(key, [])
+        index = bisect_left(spans, value, key=lambda span: span.high)
+        return spans[index].label if index < len(spans) and spans[index].low <= value else None
 
     def at_least(self, key: str, value: int) -> _Label | None:
-        exact = [
-            label
-            for (is_bool, written), label in self._exact.get(key, {}).items()
-            if not is_bool and isinstance(written, int) and written >= value
-        ]
-        spans = self._ranges.get(key, {}).items()
-        return _any([*exact, *(label for (_, high), label in spans if high is None or high >= value)])
+        answer = None
+        for span in reversed(self._numbers.get(key, [])):
+            self._count(1)
+            if span.high < value or answer == _FREE:
+                break
+            answer = span.label
+        return answer
 
 
-class _Waiting(NamedTuple):
-    """Something that happens once its test passes: the test, and what follows from it."""
+class _Waiting:
+    """Something that happens once each of its needs is met.
 
-    test: Callable[[], _Label | None]
-    then: Callable[[_Label], None]
+    It keeps its place among the needs, because one that's met stays met.
+    """
+
+    def __init__(self, needs: Iterable[_Need], then: Callable[[_Label], None]) -> None:
+        self.needs: Iterator[_Need] = iter(needs)
+        self.need = next(self.needs, None)
+        self.then = then
+        self.label = _FREE
+        self.queued = False
+        self.done = False
 
 
 class _Gate(NamedTuple):
     """A gated way out of a cell the party can reach."""
 
     path: _Path
-    test: Callable[[], _Label | None]
     label: _Label
-    cross: Callable[[_Label], None]
+    waiting: _Waiting
 
 
 class _Play:
@@ -850,6 +952,9 @@ class _Play:
     - `("resolved", dungeon, level, area)`, `("joined", character)`, and `("parley",)`: a consequence resolves the area,
       brings the character into the party, or ends an encounter as a parley.
     - `("started", quest)`, `("objective", quest, objective)`, and `("completed", quest)`, by index.
+
+    What waits for something is tested again only when something it was missing comes up. A test looks a fact up with
+    `_fact`, and a flag with `_flag`, which note what's missing.
     """
 
     def __init__(self, adventure: Adventure, ruleset: Ruleset) -> None:
@@ -857,14 +962,17 @@ class _Play:
         self.tactical = ruleset.combat_mode == "tactical"
         self.steps = 0
         self.gave_up = False
-        self.facts: dict[tuple[object, ...], _Label] = {}
-        self.flags = _FlagWrites()
+        self.facts: dict[_Fact, _Label] = {}
+        self.flags = _FlagWrites(self._step)
         self.gates: list[_Path] = []
         self.own_monsters = {template.id for template in adventure.monsters}
         self.own_items = {template.id for template in adventure.items} | _valuable_ids(adventure)
         self._cells: deque[tuple[str, int, Position, _Label]] = deque()
-        self._waiting: list[_Waiting] = []
+        self._queue: deque[_Waiting] = deque()
+        self._watchers: dict[_Fact, list[_Waiting]] = {}
+        self._missing: dict[_Fact, None] = {}
         self._shut: list[_Gate] = []
+        self._own_things = {character.id: character.item_ids or () for character in adventure.characters}
         self._levels: dict[tuple[str, int], _Level] = {}
         for dungeon_index, dungeon in enumerate(adventure.dungeons):
             for level_index, level in enumerate(dungeon.levels):
@@ -886,7 +994,7 @@ class _Play:
                 self._get_items(candidate.item_ids or (), _FREE)
         for trigger in adventure.triggers:
             self._wait(
-                lambda trigger=trigger: _all((self.match(trigger.when), self.hold(trigger.conditions))),
+                (partial(self.match, trigger.when), *self._conditions(trigger.conditions)),
                 lambda label, trigger=trigger: self._run_consequences(trigger.consequences, label),
             )
         for index, quest in enumerate(adventure.quests):
@@ -898,34 +1006,77 @@ class _Play:
         if activation is None:
             self._add(started, _FREE)
         else:
-            self._wait(lambda: self.clause(activation), lambda label: self._add(started, label))
-        objectives = [("objective", index, position) for position in range(len(quest.objectives))]
+            self._wait(self._clause(activation), lambda label: self._add(started, label))
+        objectives: list[_Fact] = [("objective", index, position) for position in range(len(quest.objectives))]
         for fact, objective in zip(objectives, quest.objectives, strict=True):
             self._wait(
-                lambda objective=objective: _all((self.facts.get(started), self.clause(objective.when))),
+                (partial(self._fact, started), *self._clause(objective.when)),
                 lambda label, fact=fact: self._add(fact, label),
             )
-
-        def completed() -> _Label | None:
-            return (_all if quest.completion == "all" else _any)([self.facts.get(fact) for fact in objectives])
 
         def complete(label: _Label) -> None:
             self._add(("completed", index), label)
             self._run_consequences(quest.rewards, label)
 
-        self._wait(completed, complete)
+        if quest.completion == "all":
+            self._wait([partial(self._fact, fact) for fact in objectives], complete)
+        else:
+            self._wait([lambda: _any(self._fact(fact) for fact in objectives)], complete)
 
-    def _add(self, fact: tuple[object, ...], label: _Label) -> None:
-        self.facts.setdefault(fact, label)
+    def _add(self, fact: _Fact, label: _Label) -> None:
+        if fact not in self.facts:
+            self.facts[fact] = label
+            self._wake(fact)
 
-    def _wait(self, test: Callable[[], _Label | None], then: Callable[[_Label], None]) -> None:
-        self._waiting.append(_Waiting(test, then))
+    def _wake(self, fact: _Fact) -> None:
+        """Queue what was missing a fact for another test."""
+        for waiting in self._watchers.pop(fact, ()):
+            if not waiting.done and not waiting.queued:
+                self._enqueue(waiting)
+
+    def _enqueue(self, waiting: _Waiting) -> None:
+        waiting.queued = True
+        self._queue.append(waiting)
+
+    def _wait(self, needs: Iterable[_Need], then: Callable[[_Label], None]) -> _Waiting:
+        waiting = _Waiting(needs, then)
+        self._enqueue(waiting)
+        return waiting
+
+    def _test(self, waiting: _Waiting) -> None:
+        """Take something on from the need it stopped at, and run what follows once it has met them all."""
+        waiting.queued = False
+        while waiting.need is not None:
+            self._missing = {}
+            label = waiting.need()
+            if label is None:
+                for fact in self._missing:
+                    self._watchers.setdefault(fact, []).append(waiting)
+                return
+            waiting.label = _first_gate(waiting.label, label)
+            waiting.need = next(waiting.needs, None)
+        waiting.done = True
+        waiting.then(waiting.label)
+
+    def _fact(self, fact: _Fact) -> _Label | None:
+        """The label of a fact, which counts as one step."""
+        self._step()
+        return self._noted(fact, self.facts.get(fact))
+
+    def _flag(self, key: str, label: _Label | None) -> _Label | None:
+        """The label that a lookup of a flag gave."""
+        return self._noted(("flag", key), label)
+
+    def _noted(self, fact: _Fact, label: _Label | None) -> _Label | None:
+        if label is None:
+            self._missing[fact] = None
+        return label
 
     def _step(self, count: int = 1) -> bool:
         """Count steps, and return whether the search may go on."""
-        self.steps += count
-        if self.steps > ROUTE_SEARCH_LIMIT:
-            self.gave_up = True
+        if not self.gave_up:
+            self.steps += count
+            self.gave_up = self.steps > ROUTE_SEARCH_LIMIT
         return not self.gave_up
 
     def run(self) -> None:
@@ -940,42 +1091,22 @@ class _Play:
         while self._shut and not self.gave_up:
             shut, self._shut = self._shut, []
             for gate in shut:
+                if gate.waiting.done:
+                    continue
                 label = gate.label
                 if label == _FREE:
                     label = len(self.gates)
                     self.gates.append(gate.path)
-                gate.cross(label)
+                gate.waiting.done = True
+                gate.waiting.then(label)
             self._settle()
 
     def _settle(self) -> None:
-        changed = True
-        while changed and not self.gave_up:
-            changed = False
-            while self._cells:
-                if not self._step():
-                    return
-                changed = True
+        while (self._cells or self._queue) and self._step():
+            if self._cells:
                 self._visit(*self._cells.popleft())
-            waiting, self._waiting = self._waiting, []
-            for item in waiting:
-                if not self._step():
-                    return
-                label = item.test()
-                if label is None:
-                    self._waiting.append(item)
-                else:
-                    changed = True
-                    item.then(label)
-            shut, self._shut = self._shut, []
-            for gate in shut:
-                if not self._step():
-                    return
-                label = gate.test()
-                if label is None:
-                    self._shut.append(gate)
-                else:
-                    changed = True
-                    gate.cross(_first_gate(gate.label, label))
+            else:
+                self._test(self._queue.popleft())
 
     # Where the party goes.
 
@@ -1043,16 +1174,17 @@ class _Play:
             return
 
         def test() -> _Label | None:
-            ways = [self.hold(gate.all_conditions)]
+            ways = [_all(need() for need in self._conditions(gate.all_conditions))]
             if door is not None:
-                ways.append(self.facts.get(("door", *door)))
+                ways.append(self._fact(("door", *door)))
                 if self.tactical:
                     # A monster in a tactical battle opens a door whatever its gate asks, and the door stays open.
-                    ways.append(self.facts.get(("fight", door[0], door[1])))
-                    ways.append(self.facts.get(("spawn",)))
+                    ways.append(self._fact(("fight", door[0], door[1])))
+                    ways.append(self._fact(("spawn",)))
             return _any(ways)
 
-        self._shut.append(_Gate(path, test, label, cross))
+        waiting = self._wait([test], lambda way: cross(_first_gate(label, way)))
+        self._shut.append(_Gate(path, label, waiting))
 
     def _place_wanderers(self, dungeon_id: str, level: LevelSpec, label: _Label) -> None:
         # A chance of 0 isn't a promise, because noise can raise it.
@@ -1073,7 +1205,7 @@ class _Play:
                 else:
                     self._meet_npcs(_first_gate(label, way))
 
-            self._wait(lambda row=row: self.hold(() if row.requires is None else (row.requires,)), meet)
+            self._wait(self._conditions(() if row.requires is None else (row.requires,)), meet)
 
     def _meet(self, monster_id: str, label: _Label) -> None:
         self._add(("monster", monster_id), label)
@@ -1099,7 +1231,7 @@ class _Play:
                 for keyed in encounter.monsters:
                     self._meet(keyed.template_id, way)
 
-            self._wait(lambda: self.hold(() if encounter.requires is None else (encounter.requires,)), meet)
+            self._wait(self._conditions(() if encounter.requires is None else (encounter.requires,)), meet)
 
     def _place_feature(self, feature: FeatureSpec, dungeon_id: str | None, number: int | None, label: _Label) -> None:
         """Set a feature where the party can reach it waiting to be shown, and then each of its uses."""
@@ -1116,14 +1248,19 @@ class _Play:
                     for use_id in (use.id, None):
                         self._add(("use", dungeon_id, number, feature.id, use_id), _first_gate(shown, way))
 
-                self._wait(lambda use=use: self._use(use), work)
+                self._wait(self._use(use), work)
 
-        self._wait(lambda: self.hold(feature.shown_when), show)
+        self._wait(self._conditions(feature.shown_when), show)
 
-    def _use(self, use: FeatureUseSpec) -> _Label | None:
+    def _use(self, use: FeatureUseSpec) -> list[_Need]:
+        """What working a use needs."""
         price = use.price.items if use.price is not None else ()
         gate = use.requires.all_conditions if use.requires is not None else ()
-        return _all((self.hold(use.shown_when), self.hold(gate), *(self._item(item.item_id) for item in price)))
+        return [
+            *self._conditions(use.shown_when),
+            *self._conditions(gate),
+            *(partial(self._item, item.item_id) for item in price),
+        ]
 
     def _get_items(self, item_ids: Iterable[str], label: _Label) -> None:
         for item_id in item_ids:
@@ -1133,61 +1270,63 @@ class _Play:
     # What the adventure can test.
 
     def clause(self, clause: TriggerClause) -> _Label | None:
-        return _all((self.match(clause.pattern), self.hold(clause.conditions)))
+        """The label under which an event might match a clause of a quest."""
+        return _all(need() for need in self._clause(clause))
 
-    def hold(self, conditions: Iterable[ConditionSpec]) -> _Label | None:
-        """The label under which every one of these conditions might hold, each taken by itself."""
-        return _all([self._holds(condition) for condition in conditions])
+    def _clause(self, clause: TriggerClause) -> list[_Need]:
+        return [partial(self.match, clause.pattern), *self._conditions(clause.conditions)]
+
+    def _conditions(self, conditions: Iterable[ConditionSpec]) -> list[_Need]:
+        """A need for each of these conditions, which are each taken by themselves."""
+        return [partial(self._holds, condition) for condition in conditions]
 
     def _holds(self, condition: ConditionSpec) -> _Label | None:
-        leaves = [self._leaf(leaf, negated) for leaf, negated in _leaf_conditions((condition,))]
+        leaves = (self._leaf(leaf, negated) for leaf, negated in _leaf_conditions((condition,)))
         negated_list = isinstance(condition, AnyOfCondition) and condition.negate
         return _all(leaves) if negated_list else _any(leaves)
 
     def _leaf(self, condition: SingleConditionSpec, negated: bool) -> _Label | None:
         """The label under which a condition might hold. A type the table lacks might always hold."""
+        if not self._step():
+            return None
         test = _CONDITIONS.get(type(condition))
         return _FREE if test is None else test(self, condition, negated)
 
     def match(self, pattern: TriggerPattern) -> _Label | None:
         """The label under which an event might match a pattern. A type the table lacks might always match."""
-        test = _PATTERNS.get(type(pattern))
-        if _never_matches(pattern):
+        if not self._step() or _never_matches(pattern):
             return None
+        test = _PATTERNS.get(type(pattern))
         return _FREE if test is None else test(self, pattern)
 
     def _item(self, item_id: str) -> _Label | None:
         """A built-in item might come from a shop, a hoard, or the party's own packs."""
-        return self.facts.get(("item", item_id)) if item_id in self.own_items else _FREE
+        return self._fact(("item", item_id)) if item_id in self.own_items else _FREE
 
     def _creature(self, template_id: str | None) -> _Label | None:
         if template_id is None:
-            return self.facts.get(("encounter",))
+            return self._fact(("encounter",))
         if template_id.startswith("npc:"):
-            return self.facts.get(("npcs",))
-        ways = [self.facts.get(("monster", template_id))]
+            return self._fact(("npcs",))
+        ways = [self._fact(("monster", template_id))]
         if template_id not in self.own_monsters:
-            ways.append(self.facts.get(("built_in_monsters",)))
+            ways.append(self._fact(("built_in_monsters",)))
         return _any(ways)
 
     def _character(self, character_ref: str | None) -> _Label | None:
         """A client can add a player character of its own, and the party can hire a retainer, so anybody might join."""
-        return _FREE if character_ref is None else self.facts.get(("joined", character_ref))
+        return _FREE if character_ref is None else self._fact(("joined", character_ref))
 
     # What a consequence does.
 
     def _run_consequences(self, commands: Iterable[ConsequenceCommand], label: _Label) -> None:
         for command in commands:
-            effect = _CONSEQUENCES.get(type(command))
-            if effect is not None:
-                effect(self, command, label)
-            elif type(command) not in _NO_CONSEQUENCE:
-                # A command this module doesn't know might do anything, so the search can rule nothing out.
-                self.gave_up = True
+            if type(command) not in _NO_CONSEQUENCE:
+                _CONSEQUENCES[type(command)](self, command, label)
 
     def _join(self, command: JoinParty, label: _Label) -> None:
         self._add(("joined", command.character_ref), label)
-        self._get_items(self.adventure.character(command.character_ref).item_ids or (), label)
+        self._get_items(self._own_things[command.character_ref], label)
 
     def _place_party(self, command: PlaceParty, label: _Label) -> None:
         location = command.location
@@ -1245,11 +1384,11 @@ class _Level:
 
 
 def _hold_flag_equals(play: _Play, condition: FlagEqualsCondition, negated: bool) -> _Label | None:
-    return _FREE if negated else play.flags.equal(condition.key, condition.value)
+    return _FREE if negated else play._flag(condition.key, play.flags.equal(condition.key, condition.value))
 
 
 def _hold_flag_at_least(play: _Play, condition: FlagAtLeastCondition, negated: bool) -> _Label | None:
-    return _FREE if negated else play.flags.at_least(condition.key, condition.value)
+    return _FREE if negated else play._flag(condition.key, play.flags.at_least(condition.key, condition.value))
 
 
 def _hold_has_item(play: _Play, condition: HasItemCondition, negated: bool) -> _Label | None:
@@ -1266,7 +1405,7 @@ def _hold_keyed_group(play: _Play, condition: KeyedGroupCondition, negated: bool
     if negated if condition.state != "present" else not negated:
         return _FREE
     area = (condition.dungeon_id, condition.level_number, condition.area_id)
-    return _any((play.facts.get(("area", *area)), play.facts.get(("resolved", *area))))
+    return _any((play._fact(("area", *area)), play._fact(("resolved", *area))))
 
 
 def _hold_member(play: _Play, condition: MemberCondition, negated: bool) -> _Label | None:
@@ -1275,7 +1414,7 @@ def _hold_member(play: _Play, condition: MemberCondition, negated: bool) -> _Lab
 
 def _hold_trap_state(play: _Play, condition: TrapStateCondition, negated: bool) -> _Label | None:
     # The party can find or spring a trap from outside its area, at the door, so it only has to be on the level.
-    return _FREE if negated else play.facts.get(("level", condition.dungeon_id, condition.level_number))
+    return _FREE if negated else play._fact(("level", condition.dungeon_id, condition.level_number))
 
 
 def _hold_unknown(play: _Play, condition: SingleConditionSpec, negated: bool) -> _Label | None:
@@ -1297,36 +1436,38 @@ _CONDITIONS: dict[type, Callable[..., _Label | None]] = {
 
 
 def _match_flag_set(play: _Play, pattern: FlagSetPattern) -> _Label | None:
-    return play.flags.any(pattern.key) if pattern.value is None else play.flags.equal(pattern.key, pattern.value)
+    value = pattern.value
+    label = play.flags.any(pattern.key) if value is None else play.flags.equal(pattern.key, value)
+    return play._flag(pattern.key, label)
 
 
 def _match_encounter_ended(play: _Play, pattern: EncounterEndedPattern) -> _Label | None:
     # No player command ends an encounter as a parley, so a consequence has to.
-    ending = play.facts.get(("parley",)) if pattern.outcome == "parley" else _FREE
+    ending = play._fact(("parley",)) if pattern.outcome == "parley" else _FREE
     return _all((play._creature(pattern.template_id), ending))
 
 
 def _match_member_joined(play: _Play, pattern: MemberJoinedPattern) -> _Label | None:
     if pattern.character_ref is None and pattern.kind is MemberKind.COMPANION:
-        return _any(play.facts.get(("joined", character.id)) for character in play.adventure.characters)
+        return _any(play._fact(("joined", character.id)) for character in play.adventure.characters)
     return play._character(pattern.character_ref)
 
 
 _PATTERNS: dict[type, Callable[..., _Label | None]] = {
-    AreaEnteredPattern: lambda play, pattern: play.facts.get(
+    AreaEnteredPattern: lambda play, pattern: play._fact(
         ("area", pattern.dungeon_id, pattern.level_number, pattern.area_id)
     ),
-    LevelEnteredPattern: lambda play, pattern: play.facts.get(("level", pattern.dungeon_id, pattern.level_number)),
+    LevelEnteredPattern: lambda play, pattern: play._fact(("level", pattern.dungeon_id, pattern.level_number)),
     DungeonEnteredPattern: lambda play, pattern: _FREE,
     TownEnteredPattern: lambda play, pattern: _FREE,
-    FeatureUsedPattern: lambda play, pattern: play.facts.get(("use", *_use_key(pattern))),
+    FeatureUsedPattern: lambda play, pattern: play._fact(("use", *_use_key(pattern))),
     ItemAcquiredPattern: lambda play, pattern: play._item(pattern.item_id),
     TreasureSoldPattern: lambda play, pattern: play._item(pattern.item_id),
     MonsterDefeatedPattern: lambda play, pattern: play._creature(pattern.template_id),
     FlagSetPattern: _match_flag_set,
     DawnDuskPattern: lambda play, pattern: _FREE,
     TimeElapsedPattern: lambda play, pattern: (
-        _FREE if pattern.since_flag is None else play.flags.any(pattern.since_flag)
+        _FREE if pattern.since_flag is None else play._flag(pattern.since_flag, play.flags.any(pattern.since_flag))
     ),
     EncounterStartedPattern: lambda play, pattern: play._creature(pattern.template_id),
     ParleyAnsweredPattern: lambda play, pattern: play._creature(pattern.template_id),
@@ -1339,7 +1480,8 @@ _PATTERNS: dict[type, Callable[..., _Label | None]] = {
 
 
 def _write_flag(play: _Play, command: SetFlag | IncrementFlag | RollFlag, label: _Label) -> None:
-    play.flags.add(command, label)
+    if play.flags.add(command, label):
+        play._wake(("flag", command.key))
 
 
 _CONSEQUENCES: dict[type, Callable[..., None]] = {

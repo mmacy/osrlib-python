@@ -197,6 +197,7 @@ A trigger that sets `bell` to `"rung"` clears the first two findings, and a `des
 Each finding has a [`severity`][osrlib.crawl.review.ReviewSeverity]:
 
 - `unfinishable`: the party can't complete any quest that concludes the adventure, and this is a reason.
+- `not_checked`: the adventure is too large for the review to work out whether it can be finished.
 - `never_happens`: this part of the adventure can't happen in play, but the adventure might still be finishable.
 - `needs_referee`: the adventure leaves this to a referee, and the table has none.
 
@@ -205,19 +206,24 @@ With a referee at the table (`Ruleset(referee="present")`, the default), the sam
 What to show depends on who's looking:
 
 - **An author** needs every finding, with its [`location`][osrlib.crawl.review.ReviewFinding.location] in the document, such as `dungeons[0].levels[0].areas[0].referee_notes`.
-- **Players choosing an adventure** need the answer and not the details, which can give the adventure away. With `referee="absent"`, any `unfinishable` finding means "This adventure can't be finished without a referee", some `needs_referee` findings mean "Needs a referee for three things", and neither means "Plays with no referee".
+- **Players choosing an adventure** need the answer and not the details, which can give the adventure away. With `referee="absent"`, show the first of these that applies: an `unfinishable` finding means "This adventure can't be finished without a referee", a `not_checked` one means "This adventure is too large to check", and three `needs_referee` ones mean "Needs a referee for three things". Say "Plays with no referee" only when it has none of the three. A `never_happens` finding doesn't change the answer.
 - **A shelf of adventures** can store the answer for each kind of table beside the adventure. Review it again when the document changes or when you upgrade osrlib, because a later version can check more.
 
-An empty result isn't a promise that the adventure is sound. When the review can't tell whether something might happen, it assumes that it does, so what it reports is a real problem, and it can miss others. It doesn't check:
+An empty result isn't a promise that the adventure is sound. When the review can't tell whether something might happen, it assumes that it does, so what it reports is a real problem, and it can miss others. For example, it doesn't check:
 
 - Whether the party is strong enough, or has the right class, level, or coin.
 - Conditions that get in each other's way, such as a quest that needs one flag to have two values, a key that another door uses up first, or a deadline that comes too soon.
 - Whether the trigger that sets a flag can fire, when it reports flags. It does check that for the last quest.
 - A quest that doesn't conclude the adventure, or an adventure with no quest that does.
 - The abilities of a monster that osrlib leaves to a referee, such as a dragon's spells.
-- Whether the adventure can be finished, when it takes more than [`ROUTE_SEARCH_LIMIT`][osrlib.crawl.review.ROUTE_SEARCH_LIMIT] steps to find out. No adventure a person draws comes near that.
+- Whether a chain of triggers that set each other off is longer than the [`Interpreter`][osrlib.crawl.interpreter.Interpreter] follows.
+- Whether the session refuses a consequence where its trigger fires, such as a [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] when the party enters the town.
+- Whether what completes an objective also matches the quest's own [`failure`][osrlib.crawl.quests.QuestSpec.failure].
+- Whether an [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern] waits for an item that only a companion brings. The item arrives with the companion, and the pattern never matches it.
+- Whether a condition can hold, when it waits for a room's trap to be `removed`, for an effect that nothing in the adventure causes, or for a group that always attacks to be `calm`.
+- Whether a [`MemberJoinedPattern`][osrlib.crawl.triggers.MemberJoinedPattern] waits for a retainer in a town with no hiring hall.
 
-A server can review an adventure inside a request: one with 75 rooms on three levels takes about 30 milliseconds.
+A server can review an adventure inside a request: one with 75 rooms on three levels takes about 30 milliseconds. A search for a way to finish the adventure stops after [`ROUTE_SEARCH_LIMIT`][osrlib.crawl.review.ROUTE_SEARCH_LIMIT] steps, which takes up to about two seconds on a laptop and gives the `not_checked` finding. The rest of the time grows with the document, so limit the size of the documents a server accepts.
 
 ## The complete program
 

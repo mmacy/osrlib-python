@@ -1449,6 +1449,10 @@ _REFEREE_FIELDS = {
 """What each text for a referee is, by the field the document has it in."""
 
 _FINDINGS: dict[FindingCode, Callable[[Mapping[str, str | int | bool]], str]] = {
+    "review.search.incomplete": lambda params: (
+        f"The review stopped after {params['limit']} steps, because this adventure is too large to check whether it "
+        "can be finished."
+    ),
     "review.gate.never_opens": lambda params: (
         "Nothing in the adventure can open this gate, and something the quest "
         f"{params['quest_id']} needs lies behind it."
@@ -1487,7 +1491,7 @@ _FINDINGS: dict[FindingCode, Callable[[Mapping[str, str | int | bool]], str]] = 
         f"The {params['item_id']} has the spell {params['spell_id']}, whose effect a referee has to apply."
     ),
     "review.monster.no_player_text": lambda params: (
-        f"The players have nothing to read about the monster {params['monster_id']} when they meet it."
+        f"The monster {params['monster_id']} has no text of its own for the players."
     ),
 }
 

@@ -21,14 +21,17 @@ from crawl_fixtures import build_party
 from module_text_fixtures import build_module_text_adventure
 from osrlib.core.combat import SaveCategory
 from osrlib.core.ruleset import Ruleset
-from osrlib.core.spells import SaveSpec
+from osrlib.core.spells import ReversedForm, SaveSpec
 from osrlib.core.tables import MonsterEncounterEntry
 from osrlib.crawl import review as review_module
 from osrlib.crawl.adventure import (
     Adventure,
     CharacterSpec,
     RefereeSection,
+    RetainerCandidate,
     RosterEntry,
+    TownRetainers,
+    TownServiceSpec,
     TownSpec,
     find_unknown_fields,
     validate_adventure,
@@ -74,6 +77,7 @@ from osrlib.crawl.dungeon import (
     WanderingRow,
     WanderingSpec,
     WanderingTable,
+    edge_key,
 )
 from osrlib.crawl.gates import (
     AnyOfCondition,
@@ -92,7 +96,7 @@ from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.narrative import NarrativeBlock
 from osrlib.crawl.party import MemberKind
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
-from osrlib.crawl.review import FindingCode, ReviewFinding, ReviewSeverity, review_adventure
+from osrlib.crawl.review import ROUTE_SEARCH_LIMIT, FindingCode, ReviewFinding, ReviewSeverity, review_adventure
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.triggers import (
     AreaEnteredPattern,
@@ -102,15 +106,18 @@ from osrlib.crawl.triggers import (
     FlagSetPattern,
     ItemAcquiredPattern,
     LevelEnteredPattern,
+    MemberDiedPattern,
     MemberJoinedPattern,
+    MemberLeftPattern,
     MonsterDefeatedPattern,
     StanceChangedPattern,
     TimeElapsedPattern,
     TownEnteredPattern,
+    TreasureSoldPattern,
     TriggerPattern,
     TriggerSpec,
 )
-from osrlib.data import load_equipment, load_monsters
+from osrlib.data import load_equipment, load_monsters, load_spells
 from osrlib.errors import ContentValidationError
 from osrlib.messages import _FINDINGS, format_finding
 from test_crawl_properties import command_strategy, leaky_quest_adventure, with_characters
@@ -121,7 +128,7 @@ EQUIPMENT = load_equipment()
 GOBLIN = MONSTERS.get("goblin")
 KNIFE = EQUIPMENT.get("dagger")
 
-UNFINISHABLE, NEVER, REFEREE = ReviewSeverity
+UNFINISHABLE, NOT_CHECKED, NEVER, REFEREE = ReviewSeverity
 VAULT = AreaEnteredPattern(dungeon_id="crypt", level_number=1, area_id="vault")
 QUIET = WanderingSpec(enabled=False)
 
@@ -157,13 +164,12 @@ def crypt(
         number=1,
         width=2,
         height=1,
-        entrance=(0, 0),
         edges={"1,0:west": edge},
         areas=(
             AreaSpec(id="hall", cells=((0, 0),), **(hall or {})),
-            AreaSpec(id="vault", cells=((1, 0),), **(vault or {})),
+            AreaSpec(**{"id": "vault", "cells": ((1, 0),), **(vault or {})}),
         ),
-        **{"wandering": QUIET, **(level or {})},
+        **{"entrance": (0, 0), "wandering": QUIET, **(level or {})},
     )
     levels = (first,) if below is None else (first, below)
     fields.setdefault("town", TownSpec(name="Ford"))
@@ -211,7 +217,7 @@ class TestFlags:
     @pytest.mark.parametrize(
         "read",
         [
-            FlagEqualsCondition(key="k", value="v", negate=True),
+            FlagEqualsCondition(key="k", value="v"),
             FlagAtLeastCondition(key="k", value=1),
             AnyOfCondition(conditions=(flag("k"), TimeOfDayCondition(period="day"))),
         ],
@@ -259,6 +265,72 @@ class TestFlags:
     def test_an_increment_from_a_negative_number_reaches_the_numbers_above_it(self):
         writes = (trigger(HOME, SetFlag(key="k", value=-5), IncrementFlag(key="k"), repeatable=True),)
         assert summary(crypt(gate=flag("k", -3), triggers=writes)) == []
+
+    @pytest.mark.parametrize(
+        ("write", "read"),
+        [
+            (None, flag("k", True, negate=True)),
+            (SetFlag(key="k", value=2), flag("k", 1, negate=True)),
+            (SetFlag(key="k", value=2), FlagAtLeastCondition(key="k", value=5, negate=True)),
+        ],
+        ids=["never-set", "value-never-set", "never-reached"],
+    )
+    def test_a_condition_that_holds_because_nothing_sets_the_flag(self, write, read):
+        """Only a condition that wants the value waits for it, and a negated `any_of` turns each of its own around."""
+        writes = () if write is None else (trigger(HOME, write, id="w"),)
+        wants = read.model_copy(update={"negate": False})
+
+        def codes(condition: ConditionSpec) -> list[str]:
+            found = {code for _, code, _ in summary(crypt(gate=condition, triggers=writes, quests=(quest(VAULT),)))}
+            text = {"description": "A", "description_when": (DescriptionVariant(condition=condition, text="B"),)}
+            described = [code for _, code, _ in summary(crypt(hall=text, triggers=writes))]
+            assert described == [code for code in sorted(found) if code != SHUT_DOOR[1]]
+            return described
+
+        assert codes(read) == []
+        assert codes(AnyOfCondition(conditions=(wants, wants), negate=True)) == []
+        assert len(codes(wants)) == 1
+        assert len(codes(AnyOfCondition(conditions=(read, read), negate=True))) == 1
+
+    def test_a_negated_reader_doesnt_hide_the_next_one(self):
+        adventure = crypt(gate=flag(negate=True), triggers=(trigger(HOME, conditions=(flag(),)),))
+        assert summary(adventure) == [(NEVER, "review.flag.never_set", "triggers[0].conditions[0]")]
+
+    def test_one_and_true_are_two_values(self):
+        reads = (trigger(FlagSetPattern(key="k", value=1)), trigger(FlagSetPattern(key="k", value=True), id="u"))
+        adventure = crypt(triggers=(*reads, trigger(HOME, SetFlag(key="k", value="x"), id="w")))
+        assert [finding.params["value"] for finding in review(adventure)] == [1, True]
+
+    def test_a_roll_has_a_lowest_number_too(self):
+        writes = (trigger(HOME, RollFlag(key="k", expression="1d4+2")),)
+        assert [bool(review(crypt(gate=flag("k", value), triggers=writes))) for value in (2, 3, 6, 7)] == [
+            True,
+            False,
+            False,
+            True,
+        ]
+
+
+NUMBERS = st.integers(min_value=-6, max_value=12)
+
+
+@given(writes=st.lists(st.tuples(NUMBERS, st.sampled_from([0, 1, 2, 3, 5, 7]), st.integers(-1, 3)), max_size=12))
+def test_the_numbers_a_flag_might_have(writes):
+    """The merged spans answer as a plain table of who first wrote each number would."""
+    writes = sorted(writes, key=lambda write: write[2] != -1)  # The search finds everything free first.
+    flags = review_module._FlagWrites(lambda spans: None)
+    first: dict[int, int] = {}
+    for low, width, label in writes:
+        command = RollFlag(key="k", expression=f"1d{width + 1}{low - 1:+d}") if width else SetFlag(key="k", value=low)
+        numbers = range(low, low + width + 1)
+        assert flags.add(command, label) == any(number not in first for number in numbers)
+        for number in numbers:
+            first.setdefault(number, label)
+    for value in range(-8, 21):
+        assert flags.equal("k", value) == first.get(value)
+        above = {label for number, label in first.items() if number >= value}
+        answer = flags.at_least("k", value)
+        assert answer == -1 if -1 in above else answer in (above or {None})
 
 
 class TestTheLastQuest:
@@ -421,6 +493,48 @@ class TestTheWay:
         people = {"characters": (CharacterSpec(id="ana", name="Ana", class_id="thief"),)}
         assert summary(crypt(door=door, quests=(quest(VAULT),), **people)) == []
 
+    @pytest.mark.parametrize("swapped", [False, True])
+    def test_a_gate_is_as_bad_as_the_worst_quest_behind_it(self, swapped):
+        """One quest can do without the vault and has no start. The other can't do without it."""
+        spared = quest(VAULT, HOME, completion="any", activation=MonsterDefeatedPattern(template_id="orc"))
+        stopped = quest(VAULT).model_copy(update={"id": "stopped"})
+        quests = (stopped, spared) if swapped else (spared, stopped)
+        people = {"characters": (CharacterSpec(id="ana", name="Ana", class_id="thief"),)}
+        adventure = crypt(gate=MemberCondition(character_ref="ana"), quests=quests, **people)
+        (gate,) = [finding for finding in review(adventure) if finding.code == "review.gate.never_opens"]
+        assert (gate.severity, gate.params) == (UNFINISHABLE, {"quest_id": "stopped"})
+
+    def test_a_dungeon_entered_on_its_second_level(self):
+        second = BELOW.model_copy(update={"entrance": (0, 0)})
+        adventure = crypt(
+            level={"entrance": None},
+            below=second,
+            quests=(quest(LevelEnteredPattern(dungeon_id="crypt", level_number=2)),),
+        )
+        assert summary(adventure) == []
+
+    def test_a_cell_two_areas_list_belongs_to_the_first(self):
+        crowded = crypt(quests=(quest(VAULT),), vault={"cells": ((0, 0), (1, 0))}, gate=flag())
+        assert SHUT_DOOR in summary(crowded)
+
+    def test_a_consequence_that_shuts_the_door(self):
+        shut = SetDoorState(dungeon_id="crypt", level_number=1, x=0, y=0, direction=Direction.EAST, open=False)
+        assert SHUT_DOOR in summary(crypt(gate=flag(), quests=(quest(VAULT),), triggers=(trigger(HOME, shut),)))
+
+    def test_a_monster_in_a_room_opens_a_gated_door_too(self):
+        orcs = {"encounter": KeyedEncounter(monsters=(KeyedMonster(template_id="orc", count_fixed=1),))}
+        adventure = crypt(gate=flag(), hall=orcs, quests=(quest(VAULT),))
+        assert SHUT_DOOR in summary(adventure)
+        assert SHUT_DOOR not in summary(adventure, combat_mode="tactical")
+
+    def test_a_trapped_chest_that_drops_the_party_a_level(self):
+        drop = TransitionSpec(**{**DOWN.model_dump(), "kind": "chute"})
+        trap = TrapSpec(kind="treasure", trigger="open", effect=TrapEffect(transition=drop))
+        chest = FeatureSpec(id="chest", kind="treasure_cache", trap=trap)
+        below = {"below": BELOW, "quests": (quest(LevelEnteredPattern(dungeon_id="crypt", level_number=2)),)}
+        assert summary(crypt(hall={"features": (chest,)}, **below)) == []
+        assert summary(crypt(**below)) == [OBJECTIVE]
+
     def test_a_wall_is_no_gate(self):
         """An area with no way in at all leaves the objective to blame."""
         walled = crypt(quests=(quest(LevelEnteredPattern(dungeon_id="crypt", level_number=2)),), below=BELOW)
@@ -464,6 +578,26 @@ class TestTheWay:
         )
         assert summary(adventure) == [SHUT_DOOR]
 
+    def test_the_gate_behind_a_trigger_with_a_condition_that_holds(self):
+        """The door is shut too, and only the stairs keep the trigger from firing."""
+        gate = GateSpec(condition=MemberCondition(character_ref="ana"))
+        waits = trigger(
+            LevelEnteredPattern(dungeon_id="crypt", level_number=2),
+            SetFlag(key="k", value=1),
+            conditions=(TimeOfDayCondition(period="day"),),
+        )
+        adventure = crypt(
+            gate=MemberCondition(character_ref="ana"),
+            characters=(CharacterSpec(id="ana", name="Ana", class_id="thief"),),
+            level={"transitions": (DOWN.model_copy(update={"requires": gate}),)},
+            below=BELOW,
+            triggers=(waits,),
+            quests=(quest(FlagSetPattern(key="k")),),
+        )
+        assert summary(adventure) == [
+            (UNFINISHABLE, "review.gate.never_opens", "dungeons[0].levels[0].transitions[0].requires")
+        ]
+
     def test_a_gate_far_behind_a_trigger(self):
         """The quest waits on a flag, and the trigger that sets it needs the vault."""
         adventure = crypt(
@@ -487,6 +621,85 @@ class TestTheWay:
         assert summary(crypt(**fields), combat_mode="tactical") == [SHUT_DOOR]
         spawned = (trigger(HOME, SpawnMonsters(template_id="orc", count_fixed=1, distance_feet=30)),)
         assert summary(crypt(triggers=spawned, **fields), combat_mode="tactical") == []
+
+
+class TestWhatHasToHappenFirst:
+    """Each part of the adventure that waits for a condition gives nothing until the condition can hold."""
+
+    WAITS = MemberCondition(character_ref="ana")
+    PEOPLE = {"characters": (CharacterSpec(id="ana", name="Ana", class_id="thief"),)}
+    JOINS = (trigger(HOME, JoinParty(character_ref="ana"), id="joins"),)
+
+    def check(self, last: TriggerPattern, triggers: tuple[TriggerSpec, ...] = (), **fields) -> None:
+        """The quest is dead until somebody joins."""
+        adventure = {"quests": (quest(last),), **self.PEOPLE, **fields}
+        assert summary(crypt(triggers=triggers, **adventure)) == [OBJECTIVE]
+        assert summary(crypt(triggers=(*triggers, *self.JOINS), **adventure)) == []
+
+    def test_a_keyed_encounter(self):
+        orcs = KeyedEncounter(monsters=(KeyedMonster(template_id="orc", count_fixed=1),), requires=self.WAITS)
+        self.check(MonsterDefeatedPattern(template_id="orc"), vault={"encounter": orcs})
+
+    def test_a_row_of_a_wandering_table(self):
+        entry = MonsterEncounterEntry(monster_ids=("orc",))
+        row = WanderingRow(roll=1, roll_max=20, name="Orc", count_fixed=1, entry=entry, requires=self.WAITS)
+        table = WanderingTable(id="own", label="The crypt", min_level=1, rows=(row,))
+        self.check(MonsterDefeatedPattern(template_id="orc"), level={"wandering": WanderingSpec(table=table)})
+
+    @pytest.mark.parametrize("where", ["feature", "use", "gate"])
+    def test_a_feature_and_its_use(self, where):
+        on_use = {"use": {"shown_when": (self.WAITS,)}, "gate": {"requires": GateSpec(condition=self.WAITS)}}
+        use = FeatureUseSpec(label="Pull it", **on_use.get(where, {}))
+        shown = {"shown_when": (self.WAITS,)} if where == "feature" else {}
+        lever = FeatureSpec(id="lever", kind="custom", description="A lever.", use=use, **shown)
+        pulled = FeatureUsedPattern(dungeon_id="crypt", level_number=1, feature_id="lever")
+        self.check(pulled, hall={"features": (lever,)})
+
+    def test_the_conditions_of_a_trigger(self):
+        told = trigger(HOME, SetFlag(key="k", value=1), conditions=(self.WAITS,))
+        self.check(FlagSetPattern(key="k"), triggers=(told,))
+
+    def test_the_conditions_of_a_clause(self):
+        waits = {"quests": (quest(HOME, conditions=(self.WAITS,)),)}
+        self.check(HOME, **waits)
+
+    @pytest.mark.parametrize("pattern", [MemberLeftPattern, MemberDiedPattern])
+    def test_a_character_who_leaves_or_dies(self, pattern):
+        self.check(pattern(character_ref="ana"))
+
+    def test_a_valuable_the_party_sells(self):
+        ruby = GrantValuable(character_id="@first", kind="gem", value_gp=5, id="ruby")
+        found = trigger(MemberJoinedPattern(character_ref="ana"), ruby)
+        self.check(TreasureSoldPattern(item_id="ruby"), triggers=(found,))
+
+    def test_every_member_of_a_negated_list(self):
+        """`not (A or B)` needs both to be false, and here "not Ana" is what has to be false."""
+        both = AnyOfCondition(
+            conditions=(self.WAITS.model_copy(update={"negate": True}), flag("k", 1, negate=False)), negate=True
+        )
+        never = trigger(MonsterDefeatedPattern(template_id="orc"), SetFlag(key="k", value=1))
+        self.check(HOME, quests=(quest(HOME, conditions=(both,)),), triggers=(never,))
+
+    def test_what_a_companion_brings(self):
+        idol = KNIFE.model_copy(update={"id": "idol"})
+        ana = CharacterSpec(id="ana", name="Ana", class_id="thief", item_ids=("idol",))
+        held = quest(HOME, conditions=(HasItemCondition(item_id="idol"),))
+        self.check(HOME, items=(idol,), characters=(ana,), quests=(held,))
+
+    def test_what_a_hireling_brings(self):
+        idol = KNIFE.model_copy(update={"id": "idol"})
+        held = {"items": (idol,), "quests": (quest(HOME, conditions=(HasItemCondition(item_id="idol"),)),)}
+        assert summary(crypt(**held)) == [OBJECTIVE]
+        ana = RetainerCandidate(id="ana", name="Ana", class_id="fighter", item_ids=("idol",))
+        town = TownSpec(name="Ford", retainers=TownRetainers(candidates=(ana,)))
+        assert summary(crypt(town=town, **held)) == []
+
+    def test_a_monster_of_its_own_that_nothing_places(self):
+        """The built-in wandering tables have only built-in monsters."""
+        haunt = GOBLIN.model_copy(update={"id": "haunt", "family_id": "haunt"})
+        roamed = {"level": {"wandering": WanderingSpec()}, "monsters": (haunt,)}
+        assert summary(crypt(quests=(quest(MonsterDefeatedPattern(template_id="haunt")),), **roamed)) == [OBJECTIVE]
+        assert summary(crypt(quests=(quest(MonsterDefeatedPattern(template_id="orc")),), **roamed)) == []
 
 
 DOWN = TransitionSpec(
@@ -537,6 +750,30 @@ class TestNothingInTheGame:
         assert summary(crypt(triggers=(night,)), referee) == []
         day = trigger(HOME, conditions=(TimeOfDayCondition(period="day"),))
         assert summary(crypt(triggers=(day,), **always_day), referee) == []
+        # A day that ends at midnight still has a night before its dawn.
+        assert summary(crypt(triggers=(night,), dawn_hour=6, dusk_hour=24), referee) == []
+        late = crypt(quests=(quest(HOME, conditions=night.conditions),), dawn_hour=6, dusk_hour=24)
+        assert summary(late, referee) == []
+
+    @pytest.mark.parametrize("referee", ["present", "absent"])
+    @pytest.mark.parametrize(
+        ("period", "negate", "around", "night"),
+        [
+            ("night", False, False, True),
+            ("night", True, False, False),
+            ("night", False, True, False),
+            ("night", True, True, True),
+            ("day", False, False, False),
+            ("day", True, False, True),
+            ("day", False, True, True),
+            ("day", True, True, False),
+        ],
+    )
+    def test_what_waits_for_night(self, referee, period, negate, around, night):
+        listed = AnyOfCondition(conditions=(TimeOfDayCondition(period=period, negate=negate),), negate=around)
+        adventure = crypt(triggers=(trigger(HOME, conditions=(listed,)),), dawn_hour=0, dusk_hour=24)
+        place = "triggers[0].conditions[0].conditions[0]"
+        assert summary(adventure, referee) == ([(NEVER, "review.condition.never_holds", place)] if night else [])
 
 
 class TestTextForAReferee:
@@ -569,6 +806,38 @@ class TestTextForAReferee:
         assert summary(crypt(vault={"encounter": orcs, **self.NOTES})) == []
         chest = FeatureSpec(id="chest", kind="treasure_cache", description="A chest.")
         assert summary(crypt(vault={"features": (chest,), **self.NOTES})) == []
+
+    def test_what_else_the_players_read_in_a_town(self):
+        def town(**fields) -> list[tuple[str, str, str]]:
+            return summary(crypt(town=TownSpec(name="Ford", **self.NOTES, **fields)))
+
+        assert town(features=(FeatureSpec(id="well", kind="custom", description="A well."),)) == []
+        assert town(offered_services=(TownServiceSpec(kind="temple", name="The White Hart"),)) == []
+        assert len(town(features=(FeatureSpec(id="well", kind="custom"),))) == 1
+
+    @pytest.mark.parametrize("text", ["sprung_text", "found_text"])
+    def test_what_the_players_read_about_a_trap(self, text):
+        room = TrapSpec(kind="room", trigger="enter", effect=TrapEffect(damage_dice="1d6"))
+        chest = TrapSpec(kind="treasure", trigger="open", effect=TrapEffect(damage_dice="1d6"))
+
+        def codes(told: dict[str, str]) -> list[str]:
+            trap, chest_trap = room.model_copy(update=told), chest.model_copy(update=told)
+            feature = FeatureSpec(id="chest", kind="treasure_cache", trap=chest_trap, **self.NOTES)
+            return [location for _, _, location in summary(crypt(hall={"trap": trap, **self.NOTES}))] + [
+                location for _, _, location in summary(crypt(vault={"features": (feature,)}))
+            ]
+
+        assert len(codes({})) == 2
+        assert codes({text: "A dart flies out."}) == []
+
+    def test_what_else_the_players_read_about_a_feature(self):
+        def codes(**fields) -> int:
+            feature = FeatureSpec(id="chest", **{"kind": "treasure_cache", **fields}, **self.NOTES)
+            return len(review(crypt(vault={"features": (feature,)})))
+
+        assert codes() == 1
+        assert codes(description_emptied="An empty chest.") == 0
+        assert codes(kind="custom", use=FeatureUseSpec(label="Pull it")) == 0
 
     def test_the_adventures_background(self):
         section = RefereeSection(kind="background", title="Background", text="Long ago.")
@@ -611,6 +880,8 @@ class TestTextForAReferee:
             effect=TrapEffect(save=SaveSpec(category=SaveCategory.DEATH), damage_dice="1d6"),
         )
         assert summary(crypt(hall={"trap": rolled})) == []
+        blank = rolled.model_copy(update={"effect": rolled.effect.model_copy(update={"manual": " "})})
+        assert summary(crypt(hall={"trap": blank})) == []
 
     def test_a_hazard_that_waits_for_a_ruling(self):
         hazard = ApplyHazard(character_ids=("@party",), effect=HALL_TRAP.effect)
@@ -649,6 +920,13 @@ class TestTheRestForAReferee:
             [] if applied else ["triggers[0].consequences[0].spell_ids[0]"]
         )
 
+    def test_a_spell_whose_other_form_osrlib_applies(self):
+        spells = load_spells()
+        esp, fire_ball = spells.get("esp"), spells.get("fire_ball")
+        other = ReversedForm(name="Not ESP", description="It burns.", modes=fire_ball.modes)
+        assert not review_module._applied(esp)
+        assert review_module._applied(esp.model_copy(update={"reversed_form": other}))
+
     HAUNT = GOBLIN.model_copy(update={"id": "haunt", "name": "Haunt", "family_id": "haunt", "player_intro": ""})
     FINDING = (REFEREE, "review.monster.no_player_text", "monsters[0]")
 
@@ -676,6 +954,32 @@ class TestTheRestForAReferee:
         assert summary(crypt(monsters=(self.HAUNT,), triggers=(trigger(VAULT, spawn, narrative=journal),))) == []
         met = trigger(EncounterStartedPattern(template_id="haunt"), id="met", narrative=journal)
         assert summary(crypt(monsters=(self.HAUNT,), level=wandering, triggers=(met,))) == []
+        anything = trigger(EncounterStartedPattern(), id="met", narrative=journal)
+        assert summary(crypt(monsters=(self.HAUNT,), level=wandering, triggers=(anything,))) == []
+
+    def test_one_whose_room_describes_it_at_times(self):
+        lines = (KeyedMonster(template_id="haunt", count_fixed=1),)
+        variant = DescriptionVariant(condition=TimeOfDayCondition(period="night"), text="A cold light hangs here.")
+        keyed = KeyedEncounter(monsters=lines, description_when=(variant,))
+        assert summary(crypt(monsters=(self.HAUNT,), vault={"encounter": keyed})) == []
+
+    def test_one_that_a_quest_brings(self):
+        """The rewards of a quest that concludes the adventure come after the last thing anybody meets."""
+
+        def build(**fields) -> Adventure:
+            spawn = SpawnMonsters(template_id="haunt", count_fixed=1, distance_feet=30)
+            return crypt(monsters=(self.HAUNT,), quests=(quest(VAULT, rewards=(spawn,), **fields),))
+
+        assert summary(build(concludes_adventure=False)) == [self.FINDING]
+        assert summary(build(concludes_adventure=False, narrative=NarrativeBlock(completion="A light."))) == []
+        assert summary(build()) == []
+
+    def test_what_its_sentence_says(self):
+        keyed = {"encounter": KeyedEncounter(monsters=(KeyedMonster(template_id="haunt", count_fixed=1),))}
+        described = crypt(monsters=(self.HAUNT,), vault={"description": "A cold light hangs here.", **keyed})
+        assert [format_finding(finding) for finding in review(described)] == [
+            "The monster haunt has no text of its own for the players."
+        ]
 
     def test_one_in_disguise_shows_the_text_of_what_it_appears_as(self):
         lines = (KeyedMonster(template_id="mimic", count_fixed=1),)
@@ -729,15 +1033,34 @@ class TestTheResult:
         with pytest.raises(ContentValidationError, match="adventure validation failed"):
             review(crypt(quests=(quest(MonsterDefeatedPattern(template_id="no_such_thing")),)))
 
-    def test_past_the_limit_only_the_search_goes(self, monkeypatch):
+    def test_past_the_limit_the_review_says_so_and_keeps_its_other_findings(self, monkeypatch):
         monkeypatch.setattr(review_module, "ROUTE_SEARCH_LIMIT", 3)
+        assert summary(broken_everywhere())[0] == (NOT_CHECKED, "review.search.incomplete", "quests[0]")
+        assert review(broken_everywhere())[0].params == {"limit": 3}
         assert [code for _, code, _ in summary(broken_everywhere())] == [
+            "review.search.incomplete",
             "review.flag.never_set",
             "review.pattern.never_matches",
             "review.character.disguise_ignored",
             "review.text.referee_only",
             "review.trap.needs_ruling",
         ]
+
+    def test_whatever_the_limit_the_search_answers_or_says_it_didnt(self, monkeypatch):
+        """No limit leaves half an answer, whether the search stops before or after it goes through the shut gates."""
+        search = {code for code in get_args(FindingCode) if code.startswith(("review.quest", "review.gate"))}
+        whole = review(broken_everywhere())
+        answers = []
+        for limit in range(1, 60):
+            monkeypatch.setattr(review_module, "ROUTE_SEARCH_LIMIT", limit)
+            found = review(broken_everywhere())
+            stopped = [finding for finding in found if finding.severity == NOT_CHECKED]
+            assert [finding for finding in found if finding not in stopped] == [
+                finding for finding in whole if not stopped or finding.code not in search
+            ]
+            answers.append(len(stopped))
+        assert set(answers) == {0, 1}
+        assert answers == sorted(answers, reverse=True)
 
     def test_a_grid_is_never_walked_past_what_is_drawn(self):
         """A level can say it's a billion cells wide. Only the cells the party can reach count."""
@@ -747,8 +1070,113 @@ class TestTheResult:
         assert summary(wide.model_copy(update={"dungeons": (dungeon,)})) == []
 
 
+class TestTheCostOfTheSearch:
+    """The search counts what it does, so these count steps and never time."""
+
+    @staticmethod
+    def play(adventure: Adventure) -> review_module._Play:
+        validate_adventure(adventure, MONSTERS, EQUIPMENT)
+        play = review_module._Play(adventure, Ruleset(referee="absent"))
+        play.run()
+        return play
+
+    @staticmethod
+    def chain(length: int, *consequences: Command) -> list[TriggerSpec]:
+        """Triggers that set each other off, each listed before the one that sets it off."""
+        links = [
+            trigger(
+                FlagSetPattern(key=f"f{index}"),
+                SetFlag(key=f"f{index + 1}", value=1),
+                *(command.model_copy(update={"value": 3 * index}) for command in consequences),
+                id=f"t{index}",
+            )
+            for index in range(length)
+        ]
+        return [*reversed(links), trigger(HOME, SetFlag(key="f0", value=1), id="start")]
+
+    @staticmethod
+    def waits_for(count: int) -> TriggerSpec:
+        values = tuple(flag("r", 10_000_000 + index) for index in range(count))
+        return trigger(HOME, id="waits", conditions=(AnyOfCondition(conditions=values),))
+
+    def test_many_conditions_on_one_flag_that_many_rolls_write(self):
+        size = 2_000
+        rolls = [RollFlag(key="r", expression=f"1d4+{10 * index + 1}") for index in range(size)]
+        triggers = (*self.chain(430), trigger(HOME, *rolls, id="rolls"), self.waits_for(size))
+        play = self.play(crypt(triggers=triggers, quests=(quest(FlagSetPattern(key="f430")),)))
+        assert not play.gave_up
+        assert ("completed", 0) in play.facts
+        assert play.steps < 4 * size
+
+    def test_the_numbers_of_a_flag_merge_and_count(self):
+        counted: list[int] = []
+        flags = review_module._FlagWrites(counted.append)
+        for value in range(100):
+            flags.add(SetFlag(key="k", value=value), -1)
+        counted.clear()
+        flags.add(RollFlag(key="k", expression="1d100"), -1)
+        assert counted == [1]
+        # Numbers that need different gates stay apart, and a lookup counts each it reads.
+        for value in range(100):
+            flags.add(SetFlag(key="gated", value=value), value)
+        counted.clear()
+        assert flags.at_least("gated", 40) == 40
+        assert sum(counted) >= 60
+
+    def test_rooms_that_each_unlock_the_next(self):
+        rooms = 460
+        edges = {
+            edge_key((x, 0), Direction.EAST): Edge(
+                kind=EdgeKind.DOOR, door=DoorSpec(requires=GateSpec(condition=flag(f"g{x}", 1)))
+            )
+            for x in range(rooms)
+        }
+        areas = tuple(AreaSpec(id=f"a{x}", cells=((x, 0),)) for x in range(rooms + 1))
+        level = LevelSpec(
+            number=1, width=rooms + 1, height=1, entrance=(0, 0), wandering=QUIET, edges=edges, areas=areas
+        )
+
+        def enter(x: int) -> AreaEnteredPattern:
+            return AreaEnteredPattern(dungeon_id="crypt", level_number=1, area_id=f"a{x}")
+
+        adventure = Adventure(
+            name="The Crypt",
+            town=TownSpec(name="Ford"),
+            dungeons=(DungeonSpec(id="crypt", levels=(level,)),),
+            triggers=tuple(trigger(enter(x), SetFlag(key=f"g{x}", value=1), id=f"t{x}") for x in range(rooms)),
+            quests=(quest(enter(rooms)),),
+        )
+        play = self.play(adventure)
+        assert not play.gave_up
+        assert ("completed", 0) in play.facts
+        assert play.steps < 12 * rooms
+
+    def test_conditions_met_one_at_a_time(self):
+        """A trigger keeps the conditions it has met, and doesn't start over at each new one."""
+        size = 300
+        waits = trigger(HOME, id="waits", conditions=tuple(flag(f"f{index}", 1) for index in range(size)))
+        play = self.play(crypt(triggers=(waits, *self.chain(size)), quests=(quest(HOME),)))
+        assert play.steps < 12 * size
+
+    def test_a_document_that_would_take_long_stops_at_the_limit(self):
+        """Each of 200 writes of one flag brings 2,000 conditions back for another look."""
+        triggers = (self.waits_for(2_000), *self.chain(200, SetFlag(key="r", value=0)))
+        adventure = crypt(triggers=triggers, quests=(quest(FlagSetPattern(key="f200")),))
+        play = self.play(adventure)
+        assert play.gave_up
+        assert play.steps == ROUTE_SEARCH_LIMIT + 1
+        assert summary(adventure)[0] == (NOT_CHECKED, "review.search.incomplete", "quests[0]")
+
+    def test_what_nothing_new_can_change_isnt_tested_again(self):
+        """A thousand triggers wait for something else while a chain runs beside them."""
+        others = [trigger(MonsterDefeatedPattern(template_id="orc"), id=f"o{index}") for index in range(1_000)]
+        play = self.play(crypt(triggers=(*others, *self.chain(400)), quests=(quest(HOME),)))
+        assert play.steps < 10_000
+
+
 class TestTheFormatter:
     SAMPLE = {
+        "limit": 100_000,
         "quest_id": "last",
         "objective_id": "o0",
         "key": "lever",
