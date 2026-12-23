@@ -4,11 +4,17 @@ A save can have a record for each level, cell, and area of its adventure, so loo
 adventure takes time that grows with the square of the save.
 """
 
+from collections.abc import Callable
+
 from osrlib.crawl.dungeon import AreaSpec, LevelSpec, Position
 
 
 class _AdventureIndex:
-    """What `Adventure.dungeon`, `DungeonSpec.level`, and an area's reference find, collected once."""
+    """What `Adventure.dungeon`, `DungeonSpec.level`, and an area's reference find, collected once.
+
+    An index is never copied. It copies and pickles as `None`, so a copied session builds one for its own adventure.
+    The cells are kept by the `id()` of a level, which means nothing among the levels of a copy.
+    """
 
     def __init__(self, adventure) -> None:
         self.adventure = adventure
@@ -21,6 +27,9 @@ class _AdventureIndex:
                 for area in level.areas:
                     ref = f"{dungeon.id}:{level.number}:{area.id}"
                     self._areas[ref] = None if ref in self._areas else (dungeon.id, level.number, area)
+
+    def __reduce__(self) -> tuple[Callable[[], None], tuple[()]]:
+        return (_no_index, ())
 
     def level(self, dungeon_id: str, level_number: int) -> LevelSpec:
         """Return a level. Raises `ValueError` when the adventure has no such dungeon or the dungeon no such level."""
@@ -38,7 +47,7 @@ class _AdventureIndex:
 
         The first of a cell's areas is the one that `LevelSpec.area_at` returns. A corridor cell has no entry.
         """
-        # The adventure keeps the level alive, so no other level gets its `id()`.
+        # The index keeps its adventure alive, and so the level, so no other level gets its `id()`.
         cells = self._cells.get(id(level))
         if cells is None:
             cells = self._cells[id(level)] = {}
@@ -48,8 +57,16 @@ class _AdventureIndex:
         return cells
 
 
+def _no_index() -> None:
+    """Return what an index copies and pickles as."""
+
+
 def _adventure_index(session) -> _AdventureIndex:
-    """Return the index of the session's adventure, which the session keeps until it gets another adventure."""
+    """Return the index of the session's adventure, which the session keeps until it gets another adventure.
+
+    A shallow copy of a session has the same index while it has the same adventure. The one that gets another adventure
+    builds an index of its own, and the shared one doesn't change.
+    """
     index = session._adventure_index
     if index is None or index.adventure is not session.adventure:
         index = session._adventure_index = _AdventureIndex(session.adventure)

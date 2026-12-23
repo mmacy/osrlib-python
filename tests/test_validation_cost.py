@@ -5,10 +5,12 @@ megabytes hold a request for minutes. Nothing here is timed. The tests count the
 documents of one, two, and three sizes. When the work is linear, each size adds as much as the one before it.
 """
 
+import copy
 import gc
+import pickle
 import sys
 import threading
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Callable
 from pathlib import Path
 from types import CodeType
@@ -501,6 +503,25 @@ STATES = {
         lambda n: _corridor(n, encounter=ENCOUNTER),
         lambda n: {**_cells_of(n), "keyed_groups": {f"d:1:a{i}": [] for i in range(n)}},
     ),
+    "features in areas": (
+        lambda n: _adventure(
+            _level(
+                width=n,
+                areas=tuple(
+                    AreaSpec(id=f"a{x}", cells=((x, 0),), features=(_cache(x, cell=(x, 0)),)) for x in range(n)
+                ),
+            )
+        ),
+        _cells_of,
+    ),
+    "trap doors": (
+        lambda n: _corridor(n, trap=TRAP),
+        lambda n: {
+            **_cells_of(n),
+            "found_traps": [f"d:1:a{x}" for x in range(n)],
+            "trap_doors": {f"d:1:a{x}": [f"d:1:{edge_key((x, 0), Direction.EAST)}"] for x in range(n)},
+        },
+    ),
     "found traps": (
         lambda n: _corridor(n, trap=TRAP),
         lambda n: {**_cells_of(n), "found_traps": [f"d:1:a{i}" for i in range(n)]},
@@ -545,3 +566,57 @@ def test_the_index_answers_as_a_search_from_the_start_does():
     # The first dungeon's "1:hall" and the second one's "hall" have the same reference, so it names neither.
     assert index.area("d:1:1:hall") is None
     assert index.area("d:1:cellar") is None
+
+
+def _rooms(count: int, first: int = 0) -> Adventure:
+    """A level for each number, whose one area is on a cell that the levels before and after it don't use."""
+    cells = [((number + first) % 3, 0) for number in range(count)]
+    return _adventure(
+        *(
+            _level(
+                number + 1,
+                width=3,
+                entrance=None if number else (0, 0),
+                areas=(AreaSpec(id=f"a{number}", cells=(cell,), features=(_cache(number, cell=cell),)),),
+            )
+            for number, cell in enumerate(cells)
+        )
+    )
+
+
+def _explored(adventure: Adventure) -> GameSession:
+    session = GameSession.new(build_party(), adventure, seed=1)
+    levels = range(1, len(adventure.dungeons[0].levels) + 1)
+    session.dungeon_state.explored.update({f"d:{number}": [(x, 0) for x in range(3)] for number in levels})
+    return session
+
+
+COPIES = {"deepcopy": copy.deepcopy, "pickle": lambda session: pickle.loads(pickle.dumps(session))}
+
+
+@pytest.mark.parametrize("duplicate", COPIES.values(), ids=COPIES)
+@pytest.mark.parametrize("kept", [1, 5])
+def test_a_copied_session_shows_the_rooms_of_its_own_levels(duplicate, kept):
+    """A server that keeps the last few copies frees older ones, and a new level can get the address of an old one."""
+    session = _explored(_rooms(30))
+    player, referee = session.view("player"), session.view("referee")
+    copies = deque([session], maxlen=kept)
+    for _ in range(20):
+        session = duplicate(session)
+        assert session._adventure_index is None
+        copies.append(session)
+        assert session.view("player") == player
+        assert session.view("referee") == referee
+
+
+def test_a_shallow_copy_and_its_original_each_follow_their_own_adventure():
+    session = _explored(_rooms(3))
+    other = _rooms(3, first=1)
+    before, after = session.view("player").explored, _explored(other).view("player").explored
+    assert before != after
+    shallow = copy.copy(session)
+    assert shallow.view("player").explored == before
+    # The index follows the adventure, which a referee's tool can replace in a session.
+    shallow.adventure = other
+    assert shallow.view("player").explored == after
+    assert session.view("player").explored == before
