@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.37.0] - 2026-12-23
+
 ### Added
 
 - A feature can now offer several acts, such as the questions a hermit answers, each with an id, a label, and a gate of its own: list them in [`FeatureSpec.uses`][osrlib.crawl.dungeon.FeatureSpec.uses], show them from [`MapFeatureView.uses`][osrlib.crawl.views.MapFeatureView.uses], and name one in [`UseFeature.use_id`][osrlib.crawl.commands.UseFeature.use_id] or [`FeatureUsedPattern.use_id`][osrlib.crawl.triggers.FeatureUsedPattern.use_id] ([#922](https://github.com/mmacy/osrlib-python/pull/922)).
@@ -1510,7 +1512,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.36.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.37.0...HEAD
+[2.37.0]: https://github.com/mmacy/osrlib-python/compare/v2.36.0...v2.37.0
 [2.36.0]: https://github.com/mmacy/osrlib-python/compare/v2.35.0...v2.36.0
 [2.35.0]: https://github.com/mmacy/osrlib-python/compare/v2.34.0...v2.35.0
 [2.34.0]: https://github.com/mmacy/osrlib-python/compare/v2.33.0...v2.34.0
