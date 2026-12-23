@@ -1462,6 +1462,9 @@ class _ById[Entry]:
     def __init__(self, entries: Iterable[tuple[str, Entry]]) -> None:
         self._entries = _first_by_id(entries)
 
+    def __contains__(self, entry_id: str) -> bool:
+        return entry_id in self._entries
+
     def get(self, entry_id: str, /) -> Entry:
         """Return the entry with the id. Raises `ValueError` when no entry has it, as a catalog does."""
         entry = self._entries.get(entry_id)
@@ -1577,9 +1580,7 @@ class _References:
 
     def has_catalog_item(self, item_id: str) -> bool:
         """Whether the equipment catalog or the magic-item catalog has an item with the id."""
-        return (
-            _dangling_condition_item(HasItemCondition(item_id=item_id), self.equipment, self.magic, frozenset()) is None
-        )
+        return item_id in self.equipment or item_id in self.magic
 
     def has_item(self, item_id: str) -> bool:
         """Whether an item the party could carry has the id: an item of the catalogs or an authored valuable."""

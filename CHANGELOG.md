@@ -90,6 +90,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A trap on a `custom` feature now springs when the party works the feature, where it never sprang before. A new session refuses an adventure with a trap on a `custom` feature that has no use, and a saved game with one still loads ([#943](https://github.com/mmacy/osrlib-python/pull/943)).
 - A new session refuses an adventure with a trap on a `construction_trick` feature, where nothing ever sprang it. A saved game with one still loads ([#943](https://github.com/mmacy/osrlib-python/pull/943)).
 - A server can now validate a large uploaded adventure inside a request. The time of [`validate_adventure`][osrlib.crawl.adventure.validate_adventure], and of a new session, grew with the square of the number of triggers and other entries, so a document of 8 MB could take minutes, and it now takes about a quarter of a second ([#962](https://github.com/mmacy/osrlib-python/pull/962)).
+- Loading a large saved game and building its player view no longer take minutes. [`load_game`][osrlib.persistence.load_game] and the view went through the whole adventure for each drop pile, treasure cache, keyed group, and explored level in the save ([#962](https://github.com/mmacy/osrlib-python/pull/962)).
+- [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] now reports an empty item id in a character's `item_ids`, a [`GrantItem`][osrlib.crawl.commands.GrantItem], or a [`RemoveItem`][osrlib.crawl.commands.RemoveItem] as an unknown item, where it raised pydantic's `ValidationError` ([#962](https://github.com/mmacy/osrlib-python/pull/962)).
 
 ## [2.36.0] - 2026-12-21
 

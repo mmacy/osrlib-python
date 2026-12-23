@@ -882,6 +882,8 @@ class GameSession:
         self._missile_effects: dict[str, tuple[Any, Any]] | None = None
         # The catalog's spells by id, which `views._spell_names` builds once.
         self._spells_by_id: dict[str, Any] | None = None
+        # The adventure's levels and areas by id, which `_adventure_index` builds once.
+        self._adventure_index: Any = None
         # Each party member's class, level, and spell book, and the `preparable_spells` and `learnable_spells` that
         # `_spells._spell_lists` computed from them. It computes them again when one of the three differs. A save
         # doesn't include them.

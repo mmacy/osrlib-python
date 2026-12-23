@@ -19,6 +19,7 @@ import osrlib
 import osrlib.crawl.adventure as adventure_module
 from crawl_fixtures import build_party
 from osrlib.core.ruleset import Ruleset
+from osrlib.crawl._adventure_index import _AdventureIndex
 from osrlib.crawl.adventure import Adventure, CharacterSpec, TownServiceSpec, TownSpec, validate_adventure
 from osrlib.crawl.commands import (
     ApplyHazard,
@@ -73,7 +74,9 @@ from osrlib.crawl.triggers import (
     TreasureSoldPattern,
     TriggerSpec,
 )
+from osrlib.crawl.views import _first_area
 from osrlib.data import load_equipment, load_monsters, load_spells
+from osrlib.errors import ContentValidationError
 from osrlib.persistence import load_game, save_game
 
 PACKAGE = str(Path(osrlib.__file__).parent)
@@ -396,11 +399,149 @@ def test_an_area_is_not_searched_for_each_of_its_features():
             searches += 1
             return super().__contains__(cell)
 
-    cells = Cells((x, 0) for x in range(30))
     features = tuple(_cache(i, cell=(i, 0)) for i in range(30))
-    area = AreaSpec(id="a", cells=tuple(cells), features=features).model_copy(update={"cells": cells})
-    level = _level(width=30).model_copy(update={"areas": (area,)})
-    adventure = _adventure()
-    dungeon = adventure.dungeons[0].model_copy(update={"levels": (level,)})
-    _validate(adventure.model_copy(update={"dungeons": (dungeon,)}))()
+    area = AreaSpec(id="a", cells=tuple((x, 0) for x in range(30)), features=features)
+    adventure = _adventure(_level(width=30, areas=(area,)))
+    # Building or copying a model turns the cells back into a plain tuple, so they go into the finished document.
+    placed = adventure.dungeons[0].levels[0].areas[0]
+    placed.__dict__["cells"] = Cells(placed.cells)
+    _validate(adventure)()
+    assert type(placed.cells) is Cells
     assert searches == 0
+
+
+def test_two_equal_hidden_stairs_on_a_cell_are_two():
+    adventure = _adventure(_level(transitions=(_stairs((1, 0)), _stairs((1, 0)))))
+    problem = "d level 1: hidden transition at (1, 0) shares its cell with another stairs, trapdoor, or chute"
+    with pytest.raises(ContentValidationError) as refusal:
+        _validate(adventure)()
+    assert str(refusal.value).split("\n").count(problem) == 2
+
+
+@pytest.mark.parametrize("work", [_validate, _start, _review])
+@pytest.mark.parametrize(
+    ("fields", "problem"),
+    [
+        (
+            {"characters": (CharacterSpec(id="c", name="C", class_id="thief", item_ids=("",)),)},
+            "character 'c' carries unknown item ''",
+        ),
+        (
+            {"triggers": (_trigger(0, HOME, GrantItem(character_id="@party", item_id="")),)},
+            "trigger 't0': consequence 0 references unknown item ''",
+        ),
+        (
+            {"triggers": (_trigger(0, HOME, RemoveItem(character_id="@party", item_id="")),)},
+            "trigger 't0': consequence 0 references unknown item ''",
+        ),
+    ],
+    ids=["character", "grant", "removal"],
+)
+def test_an_empty_item_id_is_an_unknown_item(fields, problem, work):
+    with pytest.raises(ContentValidationError) as refusal:
+        work(_adventure(**fields))()
+    assert problem in str(refusal.value).split("\n")
+
+
+ENCOUNTER = KeyedEncounter(monsters=(KeyedMonster(template_id="goblin", count_fixed=1),))
+
+
+def _cells_of(n: int) -> dict[str, object]:
+    return {"explored": {"d:1": [[x, 0] for x in range(n)]}}
+
+
+def _corridor(n: int, **fields) -> Adventure:
+    """A level with an area on each cell."""
+    areas = tuple(AreaSpec(id=f"a{x}", cells=((x, 0),), **fields) for x in range(n))
+    return _adventure(_level(width=n, areas=areas))
+
+
+def _tower(n: int) -> Adventure:
+    return _adventure(*(_level(number, entrance=(0, 0) if number == 1 else None) for number in range(1, n + 1)))
+
+
+def _wells(n: int) -> Adventure:
+    return _adventure(dungeons=tuple(DungeonSpec(id=f"d{i}", levels=(_level(),)) for i in range(n)))
+
+
+def _generated(n: int, origin: str, cell: str = "cell:d:1:{0},0") -> dict[str, object]:
+    lair = {"resolved_encounters": [f"d:1:a{i}" for i in range(n)]} if origin == "lair" else {}
+    caches = {
+        f"cache-{i:04d}": {
+            "cell_ref": cell.format(i, i + 1),
+            "treasure_types": [],
+            "coins": {"gp": 5},
+            "origin": origin,
+            "lair_area_ref": f"d:1:a{i}" if origin == "lair" else None,
+        }
+        for i in range(n)
+    }
+    return {"generated_caches": caches, **lair}
+
+
+TRAP = TrapSpec(kind="room", trigger="enter", effect=TrapEffect(damage_dice="1d4"))
+TOWER_CELLS = "cell:d:{1}:0,0"
+
+STATES = {
+    "piles on cells": (_corridor, lambda n: {**_cells_of(n), "piles": {f"cell:d:1:{x},0": {} for x in range(n)}}),
+    "piles on levels": (_tower, lambda n: {"piles": {TOWER_CELLS.format(i, i + 1): {} for i in range(n)}}),
+    "piles in dungeons": (_wells, lambda n: {"piles": {f"cell:d{i}:1:0,0": {} for i in range(n)}}),
+    "explored levels": (_tower, lambda n: {"explored": {f"d:{i + 1}": [[0, 0]] for i in range(n)}}),
+    "explored dungeons": (_wells, lambda n: {"explored": {f"d{i}:1": [[0, 0]] for i in range(n)}}),
+    "caches on cells": (_corridor, lambda n: {**_cells_of(n), **_generated(n, "legacy")}),
+    "caches on levels": (
+        _tower,
+        lambda n: {"explored": {f"d:{i + 1}": [[0, 0]] for i in range(n)}, **_generated(n, "area", TOWER_CELLS)},
+    ),
+    "lair caches": (
+        lambda n: _corridor(n, encounter=ENCOUNTER),
+        lambda n: {**_cells_of(n), **_generated(n, "lair")},
+    ),
+    "keyed groups": (
+        lambda n: _corridor(n, encounter=ENCOUNTER),
+        lambda n: {**_cells_of(n), "keyed_groups": {f"d:1:a{i}": [] for i in range(n)}},
+    ),
+    "found traps": (
+        lambda n: _corridor(n, trap=TRAP),
+        lambda n: {**_cells_of(n), "found_traps": [f"d:1:a{i}" for i in range(n)]},
+    ),
+}
+"""The lists of a save's state that grow with the adventure: how to build the adventure, and what the state has."""
+
+
+@pytest.mark.parametrize("step", ["load", "player", "referee"])
+@pytest.mark.parametrize(("build", "state"), STATES.values(), ids=STATES)
+def test_the_work_grows_with_the_state_of_a_save(build, state, step):
+    def work(n: int) -> Callable[[], object]:
+        save = save_game(GameSession.new(build_party(), build(n), seed=1))
+        save["payload"]["dungeon_state"].update(state(n))
+        if step == "load":
+            return lambda: load_game(save)
+        session = load_game(save)
+        # The first view builds what the session keeps, the index included, and is the one a server pays for.
+        return lambda: session.view(step)
+
+    size = 8
+    work(size)()
+    one, two, three = (_instructions(work(size * times)) for times in (1, 2, 3))
+    assert (three - two) - (two - one) < size * size, f"{one}, {two}, and {three} instructions"
+
+
+def test_the_index_answers_as_a_search_from_the_start_does():
+    hall = AreaSpec(id="1:hall", cells=((0, 0), (1, 0)))
+    attic = AreaSpec(id="attic", cells=((1, 0), (2, 0)))
+    first = DungeonSpec(id="d", levels=(_level(width=4, areas=(hall, attic)),))
+    adventure = _adventure(dungeons=(first, DungeonSpec(id="d:1", levels=(_level(),))))
+    index = _AdventureIndex(adventure)
+    level = index.level("d", 1)
+    assert level is adventure.dungeon("d").level(1)
+    for dungeon_id, number in (("d", 2), ("e", 1)):
+        with pytest.raises(ValueError, match="unknown level"):
+            index.level(dungeon_id, number)
+    by_cell = index.areas_by_cell(level)
+    assert by_cell[1, 0] == [hall, attic]
+    assert [_first_area(by_cell, (x, 0)) for x in range(4)] == [level.area_at((x, 0)) for x in range(4)]
+    assert index.area("d:1:attic") == ("d", 1, attic)
+    # The first dungeon's "1:hall" and the second one's "hall" have the same reference, so it names neither.
+    assert index.area("d:1:1:hall") is None
+    assert index.area("d:1:cellar") is None

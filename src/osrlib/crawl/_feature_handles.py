@@ -4,10 +4,19 @@ import hmac
 from dataclasses import dataclass
 from hashlib import sha256
 
+from osrlib.crawl._adventure_index import _adventure_index
 from osrlib.crawl._hidden import _cache_unfound
 from osrlib.crawl._party_location import _area_ref, _cell_ref, _feature_ref, _features_here, _level, _position
 from osrlib.crawl.adventure import _TOWN_REF
-from osrlib.crawl.dungeon import _USE_HANDLE_PREFIX, FeatureSpec, FeatureUseSpec, GeneratedCache, Position, cell_ref
+from osrlib.crawl.dungeon import (
+    _USE_HANDLE_PREFIX,
+    AreaSpec,
+    FeatureSpec,
+    FeatureUseSpec,
+    GeneratedCache,
+    Position,
+    cell_ref,
+)
 
 __all__ = []
 
@@ -125,7 +134,7 @@ def _parse_cell_location(session, ref: str) -> tuple[str, int, Position] | None:
         x_text, y_text = cell_text.split(",", 1)
         position = (int(x_text), int(y_text))
         level_number = int(level_text)
-        level = session.adventure.dungeon(dungeon_id).level(level_number)
+        level = _adventure_index(session).level(dungeon_id, level_number)
     except TypeError, ValueError:
         return None
     if not dungeon_id or not level.in_bounds(position) or ref != cell_ref(dungeon_id, level_number, position):
@@ -133,17 +142,9 @@ def _parse_cell_location(session, ref: str) -> tuple[str, int, Position] | None:
     return dungeon_id, level_number, position
 
 
-def _area_at_ref(session, ref: str):
-    matches = [
-        (dungeon.id, level.number, area)
-        for dungeon in session.adventure.dungeons
-        for level in dungeon.levels
-        for area in level.areas
-        if f"{dungeon.id}:{level.number}:{area.id}" == ref
-    ]
-    if len(matches) != 1:
-        return None
-    return matches[0]
+def _area_at_ref(session, ref: str) -> tuple[str, int, AreaSpec] | None:
+    """Return the area a reference names, with its dungeon and level, or `None` when no one area has it."""
+    return _adventure_index(session).area(ref)
 
 
 def _dungeon_state_reference_problems(session) -> list[str]:
@@ -280,9 +281,9 @@ def _cache_available(session, cache: GeneratedCache) -> bool:
         return _lair_cache_available(session, cache)
     if cache.lair_area_ref is not None:
         return False
-    level = session.adventure.dungeon(dungeon_id).level(level_number)
-    for area in level.areas:
-        if position not in area.cells or area.encounter is None:
+    index = _adventure_index(session)
+    for area in index.areas_by_cell(index.level(dungeon_id, level_number)).get(position, ()):
+        if area.encounter is None:
             continue
         ref = f"{dungeon_id}:{level_number}:{area.id}"
         if ref not in session.dungeon_state.resolved_encounters:
