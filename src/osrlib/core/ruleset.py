@@ -496,7 +496,7 @@ class Ruleset(_Model):
       `"player"`. A companion or a retainer never goes to a referee, whatever command moves them. When the party has no
       player character left, a companion waits with no controller, and goes to the next player character the party gets.
     - A deserting retainer keeps taking orders from their employer's player until they leave. The session still
-      accepts only a retreat for them in a battle.
+      accepts only a retreat for them in a battle while a player character stands.
     - The players see every member's whole sheet, so
       [`CharacterSpec.appears_as`][osrlib.crawl.adventure.CharacterSpec.appears_as] has no effect.
 

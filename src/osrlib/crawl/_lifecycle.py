@@ -19,7 +19,6 @@ from osrlib.core.character import (
 )
 from osrlib.core.classes import ClassDefinition
 from osrlib.core.clock import TURNS_PER_DAY
-from osrlib.core.effects import Condition, has_condition
 from osrlib.core.events import Event
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _control
@@ -100,9 +99,8 @@ def _roll_recruit_rejections(session) -> list[Rejection]:
     party: Party = session.party
     living = sum(
         1
-        for member in party.members
+        for member in party.living_members()
         if party.kind_of(_control._member_id(member)) is MemberKind.PLAYER_CHARACTER
-        and not has_condition(member, Condition.DEAD)
     )
     if living < spec.max_size:
         return []

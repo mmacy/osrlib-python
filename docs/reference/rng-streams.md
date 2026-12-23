@@ -10,7 +10,7 @@ The table below lists every key, the constant for it, and what it governs.
 
 | Stream key | Constant | Governs |
 | --- | --- | --- |
-| `"character_creation"` | [`CHARACTER_CREATION_STREAM`][osrlib.core.character.CHARACTER_CREATION_STREAM] | Character creation: ability scores, first-level hit points, starting gold. |
+| `"character_creation"` | [`CHARACTER_CREATION_STREAM`][osrlib.core.character.CHARACTER_CREATION_STREAM] | Character creation: ability scores, first-level hit points, starting gold. In a session, a recruit's from `RollRecruit` and `EnrolRecruit`. |
 | `"advancement"` | [`ADVANCEMENT_STREAM`][osrlib.core.character.ADVANCEMENT_STREAM] | In-play advancement: level-up hit point rolls, and the hit points lost to energy drain. |
 | `"combat"` | [`COMBAT_STREAM`][osrlib.core.combat.COMBAT_STREAM] | Battle resolution: attack rolls, damage rolls, saving throws, morale checks, initiative, reaction rolls, and a thief's hide in shadows and move silently rolls in a battle. |
 | `"effects"` | [`EFFECTS_STREAM`][osrlib.core.effects.EFFECTS_STREAM] | Draws inside the effects engine: onset and duration dice, revival delays. |
@@ -41,6 +41,8 @@ The [`CHARACTER_CREATION_STREAM`][osrlib.core.character.CHARACTER_CREATION_STREA
 2. For each character in the same order, a hit die for each level that has one, and then one draw for each spell.
 
 A character's first three rolls therefore don't depend on how many characters you ask for, their level, the characters already in the party, or the hit point options. When the name they drew is taken, by a member, a name you give, or a character rolled earlier, they get the first free name on the list with no draw. That can be a name a later character drew, who then gets the next free one.
+
+A session draws from its own stream with this key when the players bring in a new player character. [`RollRecruit`][osrlib.crawl.commands.RollRecruit] rolls the scores, and [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit] later rolls the hit points and the gold. A session's stream starts from the session's seed, so when you created the starting characters from the same seed, the first recruit has the first character's scores. Create the characters from another seed.
 
 The [`ADVANCEMENT_STREAM`][osrlib.core.character.ADVANCEMENT_STREAM] (key `"advancement"`) covers hit point rolls when a character levels up during play, and the hit point rolls for the levels or Hit Dice that energy drain takes away.
 

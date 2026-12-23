@@ -3,15 +3,15 @@
 `Retainers.md`: "**Peril:** In situations of unexpectedly great danger. If the roll fails, the retainer will likely
 flee." osrlib's rulings, which `docs/adaptations.md` states:
 
-- While `RetainerRecord.deserting` is set, the retainer flees as a frightened member does. In a battle the only
-  declaration the session accepts from them is a retreat, whoever sends it. In an encounter outside a battle they
-  carry out no command.
+- While `RetainerRecord.deserting` is set and a player character stands, the retainer flees as a frightened member
+  does. In a battle the only declaration the session accepts from them is a retreat, whoever sends it. In an encounter
+  outside a battle they carry out no command.
 - At the end of the first command after which no encounter is open, the deserter leaves the party with everything
   they carry, through the removal path `RemoveMember` uses, with the reason `deserted`.
 - An item the adventure depends on passes to the first member still standing.
 - What the deserter takes is treasure the party lost, so it earns no experience.
-- A deserter who is dead never leaves, one who can't act leaves when they can, and the only member still standing
-  stays.
+- A deserter who is dead never leaves, and one who can't act leaves when they can.
+- While no player character stands, a deserter stays and takes orders. `test_party_lifecycle.py` covers that.
 - A referee who rules otherwise clears the flag with `SetRetainer` and returns control with `GrantControl`.
 
 Every test here makes a retainer desert with a referee's `CheckLoyalty` at a modifier of -12, which no loyalty score

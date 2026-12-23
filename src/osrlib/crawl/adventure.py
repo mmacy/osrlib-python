@@ -14,7 +14,7 @@ The members, in the order you use them:
 - [`TownServiceSpec`][osrlib.crawl.adventure.TownServiceSpec]: one place in the town that serves the party, such as a
   temple or a shop, with its name.
 - [`PartySpec`][osrlib.crawl.adventure.PartySpec]: the levels and number of characters the
-  adventure is written for. A session doesn't read it.
+  adventure is written for. During play, its `max_size` limits how many player characters the players can enrol.
 - [`RefereeSection`][osrlib.crawl.adventure.RefereeSection]: one headed section of text for the
   referee, such as the background or the notes on running the adventure. osrlib doesn't read it.
 - [`RosterEntry`][osrlib.crawl.adventure.RosterEntry]: one NPC or faction the referee reads about.
@@ -1085,14 +1085,15 @@ class Adventure(_Model):
     on a level, and listening at doors.
 
     A bundled id can't be the same as a built-in id or another bundled id.
-    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports a repeated id instead of letting one
-    template replace the other, because the template id in a session's events has to refer to one monster. Each treasure
-    type letter in a bundled template's `treasure` has to be a B/X treasure type, `A` to `V`, and `validate_adventure`
-    reports one that isn't. The players are never shown a bundled template's
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports a repeated id instead
+    of letting one template replace the other, because the template id in a
+    session's events has to refer to one monster. Each treasure type letter in a bundled template's
+    `treasure` has to be a B/X treasure type, `A` to `V`, and `validate_adventure` reports one that
+    isn't. The players are never shown a bundled template's
     [`intro`][osrlib.core.monsters.MonsterTemplate.intro], which is for the referee. They're shown its
-    [`player_intro`][osrlib.core.monsters.MonsterTemplate.player_intro]. The guide [Authoring custom classes, spells,
-    monsters, and items](https://mmacy.github.io/osrlib-python/guides/authoring-custom-content/) covers writing a
-    monster template."""
+    [`player_intro`][osrlib.core.monsters.MonsterTemplate.player_intro]. The guide
+    [Authoring custom classes, spells, monsters, and items](https://mmacy.github.io/osrlib-python/guides/authoring-custom-content/)
+    covers writing a monster template."""
     items: tuple[ItemTemplate, ...] = ()
     """[`ItemTemplate`][osrlib.core.items.ItemTemplate]s the adventure adds to the built-in equipment
     catalog: weapons, armour, gear, and ammunition. In the sessions that play this adventure, they
@@ -1118,10 +1119,11 @@ class Adventure(_Model):
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports a repeated id instead of
     letting one template replace the other.
 
-    To give a new caster a bundled spell in their first spell book, pass a catalog with the same spells to
-    [`create_character`][osrlib.core.character.create_character] as `spell_catalog`. The spells on a scroll that
-    treasure rolls, and the spells of an NPC adventurer, come from the built-in catalog only. The guide [Authoring
-    custom classes, spells, monsters, and items](https://mmacy.github.io/osrlib-python/guides/authoring-custom-content/)
+    To give a new caster a bundled spell in their first spell book, pass a catalog with the same
+    spells to [`create_character`][osrlib.core.character.create_character] as `spell_catalog`. The
+    spells on a scroll that treasure rolls, and the spells of an NPC adventurer, come from the
+    built-in catalog only. The guide
+    [Authoring custom classes, spells, monsters, and items](https://mmacy.github.io/osrlib-python/guides/authoring-custom-content/)
     covers writing a spell and bundling it."""
     triggers: tuple[TriggerSpec, ...] = ()
     """The adventure's [`TriggerSpec`][osrlib.crawl.triggers.TriggerSpec]s: what happens when
