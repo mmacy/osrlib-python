@@ -438,7 +438,11 @@ class MonsterDefeatedPattern(_Model):
     template_id: str = Field(min_length=1)
     """The id of the monster to watch for, from the monster catalog, which is the built-in
     monsters plus the adventure's bundled monsters. It's the catalog id, not an instance id,
-    so every monster of that kind matches."""
+    so every monster of that kind matches.
+
+    It can also be `npc:<class_id>`, such as `"npc:fighter"`, for an NPC adventurer of a class in
+    [`load_classes`][osrlib.data.load_classes]`()`, which is the `template_id` the session records when the party
+    defeats one."""
     outcome: Literal["slain", "routed"] | None = None
     """The defeat to match, as the `outcome` of the
     [`MonsterDefeatedEvent`][osrlib.crawl.events.MonsterDefeatedEvent]: `"slain"`, `"routed"`, or

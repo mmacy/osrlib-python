@@ -1624,7 +1624,7 @@ def _resolve_level(adventure: Adventure, dungeon_id: str, level_number: int) -> 
 
 
 def _creature_id_resolves(template_id: str, monsters: MonsterCatalog) -> bool:
-    """Whether an encounter pattern's `template_id` names a creature a session can hold.
+    """Whether an encounter or defeat pattern's `template_id` names a creature a session can hold.
 
     That's a template of the effective monster catalog, or `npc:<class_id>` for an NPC adventurer of a class in
     [`load_classes`][osrlib.data.load_classes], the classes an NPC party is rolled from.
@@ -1702,9 +1702,7 @@ def _validate_clause(
         if _dangling_condition_item(acquired, equipment, magic, _valuable_ids(adventure)) is not None:
             errors.append(f"{owner}: pattern references unknown item {pattern.item_id!r}")
     elif isinstance(pattern, MonsterDefeatedPattern):
-        try:
-            monsters.get(pattern.template_id)
-        except ValueError:
+        if not _creature_id_resolves(pattern.template_id, monsters):
             errors.append(f"{owner}: pattern references unknown monster {pattern.template_id!r}")
     elif isinstance(
         pattern, EncounterStartedPattern | ParleyAnsweredPattern | StanceChangedPattern | EncounterEndedPattern
@@ -2314,8 +2312,8 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern] names also has to have a
     [`use`][osrlib.crawl.dungeon.FeatureSpec.use] or [`uses`][osrlib.crawl.dungeon.FeatureSpec.uses], because the
     party can't use any other, and a pattern's `use_id` has to be the id of one of them. The `template_id`
-    of an encounter pattern, such as a
-    [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern], can also be
+    of a [`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern] or of an encounter pattern, such
+    as a [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern], can also be
     `npc:<class_id>` for an NPC adventurer, and then the class has to be in
     [`load_classes`][osrlib.data.load_classes]`()`. An item a pattern or a condition names can be a placed valuable's
     `id`. For each of the trigger's consequences, it checks that:
