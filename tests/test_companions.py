@@ -718,7 +718,15 @@ class TestLeaveParty:
         assert parse_any_event(old).reason is MemberLeaveReason.REMOVED
 
     def test_the_reasons_are_the_shared_contract_s(self):
-        assert [reason.value for reason in MemberLeaveReason] == ["removed", "deserted", "quit", "dismissed", "left"]
+        assert [reason.value for reason in MemberLeaveReason] == [
+            "removed",
+            "deserted",
+            "quit",
+            "dismissed",
+            "left",
+            "left_behind",
+            "retired",
+        ]
 
     def test_their_own_gear_leaves_with_them_and_the_party_s_goods_stay(self):
         session = people_session()

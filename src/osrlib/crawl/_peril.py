@@ -12,7 +12,7 @@ sentences:
   brought on the adventure, into their record's `treasure_baseline_cp`, where the referee reads it.
 - `_handle_check_loyalty` is the referee's [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty], which rolls one
   check whenever the referee or an adventure's trigger calls for it.
-- `_deserting` is what the battle and the encounter read to refuse a deserter's orders.
+- `_flees_service` is what the battle and the encounter read to refuse a deserter's orders.
 
 A party with no retainers leaves every function here at its first line, so it rolls nothing and never creates the
 `"loyalty"` stream, which a save would otherwise list.
@@ -32,6 +32,7 @@ from osrlib.crawl.party import (
     MemberLeaveReason,
     RetainerRecord,
     _drop_record,
+    _player_character_stands,
     _put_retainer,
     _stands,
 )
@@ -52,6 +53,18 @@ def _deserting(session, member_id: str) -> bool:
         return False
     record = party.retainer_record(member_id)
     return record is not None and record.deserting
+
+
+def _flees_service(session, member_id: str) -> bool:
+    """Whether a member is a deserter whom the desertion binds: one who only flees, and leaves when they can.
+
+    A deserter flees from the player characters they worked for. While no player character stands, there's nobody to
+    flee from and nobody else to carry the party home, so a deserter takes orders as a retainer in service does, in a
+    battle of either kind and in an encounter. The record keeps `deserting`, so they're bound again as soon as a
+    player character stands. Every check that refuses a deserter's order asks this and not `_deserting`. The call
+    reads the party and takes no draw.
+    """
+    return _deserting(session, member_id) and _player_character_stands(session.party)
 
 
 def _selected(session) -> list[str]:
@@ -269,20 +282,22 @@ _HANDLERS = {CheckLoyalty: _handle_check_loyalty}
 def _departures(session) -> list[Event]:
     """Take each deserter who can leave out of the party, in marching order, and return the events.
 
-    A deserter leaves when no encounter is open, they can move, and another member would still stand once they're
-    gone. One who is dead never leaves, one who is asleep, paralysed, turned to stone, or caught in a *web* waits
-    until they can move, which is the test a battle uses to let a deserter hold instead of retreat. One who is the
-    only member standing stays, because a party with nobody standing has lost the game and a desertion doesn't
-    decide that. Each stays deserting, so each leaves at the end of the first command after which they can.
+    A deserter leaves when no encounter is open, they can move, and a player character stands. One who is dead never
+    leaves, and one who is asleep, paralysed, turned to stone, or caught in a *web* waits until they can move, which
+    is the test a battle uses to let a deserter hold instead of retreat. While no player character stands, nobody
+    leaves, because the players may need any of them to go on, and a party with nobody standing has lost the game,
+    which a desertion doesn't decide. Each stays deserting, so each leaves at the end of the first command after
+    which they can: the one that promotes, enrols, or revives a player character sends the deserters away.
     """
     party = session.party
     if session.mode not in _NO_ENCOUNTER_MODES or not any(record.deserting for record in party.retainers):
         return []
+    # The player character who stands is no deserter, so one still stands after each departure.
+    if not _player_character_stands(party):
+        return []
     reported: list[Event] = []
     for member in list(party.members):
         if not _deserting(session, member.id) or cannot_move(member):
-            continue
-        if not any(_stands(other) for other in party.members if other is not member):
             continue
         reported.extend(_leave(session, member))
     return reported

@@ -25,6 +25,7 @@ The table below lists every key, the constant for it, and what it governs.
 | `"exploration"` | [`EXPLORATION_STREAM`][osrlib.crawl.session.EXPLORATION_STREAM] | Exploration: forcing doors, listening, searching, traps, tinder, and thief skill checks outside a battle. |
 | `"monster_action"` | [`MONSTER_ACTION_STREAM`][osrlib.crawl.session.MONSTER_ACTION_STREAM] | Monster action policy during battle: which action a monster group takes each round, which target it picks, and which attack routine a monster uses when it has a free choice. |
 | `"adjudication"` | [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM] | The referee's ad-hoc adjudication rolls: freeform dice commanded through the seeded session. |
+| `"recruit"` | [`RECRUIT_STREAM`][osrlib.crawl.session.RECRUIT_STREAM] | A new player character the players find in town: ability scores, first-level hit points, starting gold. |
 | `"generation_setting"` | [`StreamName.GENERATION_SETTING`][osrlib.core.rng.StreamName.GENERATION_SETTING] | Dungeon generation: the dungeon setting d6, when you pass no setting. |
 | `"generation_layout"` | [`StreamName.GENERATION_LAYOUT`][osrlib.core.rng.StreamName.GENERATION_LAYOUT] | Dungeon generation: each level's layout, on a stream of its own. |
 | `"generation_stocking"` | [`StreamName.GENERATION_STOCKING`][osrlib.core.rng.StreamName.GENERATION_STOCKING] | Dungeon generation: each level's lair and room contents, on a stream of its own. |
@@ -85,6 +86,8 @@ The [`EXPLORATION_STREAM`][osrlib.crawl.session.EXPLORATION_STREAM] (key `"explo
 The [`MONSTER_ACTION_STREAM`][osrlib.crawl.session.MONSTER_ACTION_STREAM] (key `"monster_action"`) covers the action policy that drives monster groups during battle: which action a group takes on its turn, which target it selects, and which attack routine a monster uses when its stat block offers a free choice. A monster with only one routine to choose from makes no draw for it. Because the policy has a separate stream, swapping in a different monster action policy never shifts the combat stream's attack and damage rolls.
 
 The [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM] (key `"adjudication"`) covers the referee's ad-hoc rolls for freeform adjudication: dice commanded through the seeded session to resolve a chance outcome the content model can't express, like whether a frayed rope holds. Because these rolls have a separate stream, an ad-hoc referee roll never changes the draws of any other stream. The outcomes of encounters, combat, and exploration stay the same under replay, however many adjudication rolls the referee makes in between them.
+
+The [`RECRUIT_STREAM`][osrlib.crawl.session.RECRUIT_STREAM] (key `"recruit"`) covers a new player character the players find in town. [`RollRecruit`][osrlib.crawl.commands.RollRecruit] rolls the ability scores, and [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit] later rolls the hit points and the gold. The stream is separate from character creation, which usually rolls the starting characters, so a recruit isn't a copy of one of them when the party and the session have the same seed. Like the two retainer streams, it's in a save only once the players have used it.
 
 ## Generation streams
 

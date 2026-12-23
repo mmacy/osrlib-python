@@ -372,12 +372,21 @@ def _handle_make_player_character(session, command: MakePlayerCharacter) -> tupl
     member_id = command.member_id
     if not _is_member(party, member_id):
         return _unknown_member(member_id), []
-    previous_kind = party.kind_of(member_id)
-    if previous_kind is MemberKind.PLAYER_CHARACTER:
+    if party.kind_of(member_id) is MemberKind.PLAYER_CHARACTER:
         return [Rejection(code="party.kind.unchanged", params={"character": member_id})], []
+    return [], _become_player_character(party, member_id)
+
+
+def _become_player_character(party: Party, member_id: str) -> list[Event]:
+    """Delete the record of a retainer or a companion, which makes them a player character, and return the events.
+
+    `MakePlayerCharacter` and `PromoteRetainer` both come here once their checks have passed. What the record held
+    goes with it: the pay owed, the unsettled flag, and a desertion.
+    """
+    previous_kind = party.kind_of(member_id)
     previous_controller = party.controller_of(member_id)
     _drop_record(party, member_id)
-    return [], [
+    return [
         MemberKindChangedEvent(character_id=member_id, kind=MemberKind.PLAYER_CHARACTER, previous_kind=previous_kind),
         _control_event(member_id, member_id, previous_controller),
     ]

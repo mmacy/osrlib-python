@@ -670,7 +670,7 @@ def _casting_rejection(grid: TacticalBattle, member_id: str, action: TacticalAct
 
 
 def _fleeing(session, member_id: str) -> bool:
-    """Whether the member flees: afraid, or a retainer who is deserting (see `battle._flight_refusal`)."""
+    """Whether the member flees: afraid, or a retainer whom a desertion binds (see `battle._flight_refusal`)."""
     from osrlib.crawl.battle import _flight_refusal
 
     member = _members_by_id(session).get(member_id)

@@ -375,8 +375,9 @@ class TestTheMemberMaps:
         maps = _member_keyed_maps(view.model_dump(mode="json"))
         assert len(maps) > 4
         naming = {entry["path"] for entry in maps if FIRST_JOINED in entry["value"]}
-        # Whom a member could take from and whom a member could wake: the companion can be either, as anyone can.
-        assert naming == {"take_items_rejections", "wake_member_rejections"}
+        # Whom a member could take from and whom a member could wake: the companion can be either, as anyone can. And
+        # who can be promoted, which reads the kind of each member and who stands, and nothing of a sheet.
+        assert naming == {"take_items_rejections", "wake_member_rejections", "promote_rejections"}
 
     def test_the_temple_s_maps_have_no_entry_for_the_companion(self):
         session = joined()

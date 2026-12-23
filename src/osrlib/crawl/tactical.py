@@ -1968,15 +1968,15 @@ class TacticalTurnPreview(_Model):
     by [`GameSession.execute`][osrlib.crawl.session.GameSession.execute] right now, filtered to player-visible squares
     (`TacticalView.seen`) and non-invisible monsters (`TacticalView.combatants`). Frozen.
 
-    A member who flees takes no action: a member who is afraid, and a retainer who is deserting
-    ([`RetainerView.deserting`][osrlib.crawl.views.RetainerView.deserting]). The session refuses an action from
-    either with `battle.declaration.member_afraid` or `battle.declaration.member_deserting`. For such a member
-    every action list is empty and `can_hide` is `False`, while `moves` and `exits` list where they can run. A
-    member who declared a spell or a scroll read for the round and then began to flee, such as a retainer who
-    deserts after the round opened, has dropped the declaration, with a
-    [`DeclarationDroppedEvent`][osrlib.crawl.events.DeclarationDroppedEvent], so their preview is that of a member
-    who declared nothing: `moves` and `exits` list where they can run, unless they're in melee, where leaving still
-    takes a declared retreat.
+    A member who flees takes no action: a member who is afraid, and, while a player character stands, a retainer who is
+    deserting ([`RetainerView.deserting`][osrlib.crawl.views.RetainerView.deserting]). The session refuses an action
+    from either with `battle.declaration.member_afraid` or `battle.declaration.member_deserting`. For such a member
+    every action list is empty and `can_hide` is `False`, while `moves` and `exits` list where they can run. A member
+    who declared a spell or a scroll read for the round and then began to flee, such as a retainer who deserts after the
+    round opened, has dropped the declaration, with a
+    [`DeclarationDroppedEvent`][osrlib.crawl.events.DeclarationDroppedEvent], so their preview is that of a member who
+    declared nothing: `moves` and `exits` list where they can run, unless they're in melee, where leaving still takes a
+    declared retreat.
 
     Examples:
         ```python
@@ -2230,10 +2230,10 @@ class TacticalDeclarationOption(_Model):
     [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] from these fields (members declaring nothing
     need no entry). Frozen.
 
-    A member who is afraid, and a retainer who is deserting
-    ([`RetainerView.deserting`][osrlib.crawl.views.RetainerView.deserting]), flees, so their option lists no weapon,
-    spell, or scroll, and `moves` is `("retreat",)` at most, or `()` when they can't move. They can still declare a
-    `gaze_defense`.
+    A member who is afraid flees, and so does a retainer who is deserting
+    ([`RetainerView.deserting`][osrlib.crawl.views.RetainerView.deserting]) while a player character stands, so their
+    option lists no weapon, spell, or scroll, and `moves` is `("retreat",)` at most, or `()` when they can't move. They
+    can still declare a `gaze_defense`.
 
     Examples:
         ```python

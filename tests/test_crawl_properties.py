@@ -17,7 +17,7 @@ from crawl_fixtures import (
     build_portcullis_adventure,
     says_loyalty,
 )
-from osrlib.core.abilities import AbilityScore
+from osrlib.core.abilities import AbilityAdjustment, AbilityScore
 from osrlib.core.character import Character
 from osrlib.core.clock import TimeUnit
 from osrlib.core.combat import SaveCategory
@@ -335,6 +335,24 @@ def command_strategy(*, include_pending: bool = False):
                     character_id=st.sampled_from(CHARACTER_IDS),
                     class_id=st.sampled_from(["cleric", "fighter", "magic_user", "thief", "normal_human", "elf", "x"]),
                     spell_ids=st.sampled_from([(), ("sleep",), ("sleep", "light")]),
+                )
+            )
+            continue
+        if name == "LeaveBehind":
+            samples.append(st.builds(command_class, character_id=st.sampled_from(CHARACTER_IDS)))
+            continue
+        if name == "EnrolRecruit":
+            # Classes with and without a spell book and with requirements, one that names none, and legal and illegal
+            # choices, so the fuzz enrols members and reaches every kind of refusal.
+            samples.append(
+                st.builds(
+                    command_class,
+                    name=st.sampled_from(["Ysolde", "Brisa"]),
+                    class_id=st.sampled_from(["fighter", "thief", "magic_user", "elf", "normal_human", "x"]),
+                    alignment=st.sampled_from(["lawful", "chaotic"]),
+                    adjustment=st.sampled_from([None, None, AbilityAdjustment(lowered={"wis": 2}, raised={"str": 1})]),
+                    starting_spell_ids=st.sampled_from([(), ("sleep",), ("light",)]),
+                    extra_languages=st.sampled_from([(), (), ("elvish",), ("common",)]),
                 )
             )
             continue
@@ -1126,6 +1144,10 @@ PLAYER_VIEW_KEYS = {
     "town_settle_funds_cp",
     "town_dismiss_rejections",
     "promote_rejections",
+    "town_leave_behind_rejections",
+    "town_recruit",
+    "town_roll_recruit_rejections",
+    "town_enrol_recruit_rejections",
     "town_enter_dungeon_rejections",
     "class_choice_rejections",
     "party",

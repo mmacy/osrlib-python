@@ -134,6 +134,12 @@ class MemberLeaveReason(_StrEnum):
     LEFT = "left"
     """A companion parted from the party, as the adventure or the referee had them do with a
     [`LeaveParty`][osrlib.crawl.commands.LeaveParty], such as a guide who goes no further than the bridge."""
+    LEFT_BEHIND = "left_behind"
+    """The players left a dead or petrified member behind in town, with
+    [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind]."""
+    RETIRED = "retired"
+    """The players retired a player character who was still standing, with
+    [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind]."""
 
 
 class LoyaltyCheckCause(_StrEnum):
@@ -210,9 +216,9 @@ class RetainerRecord(_Model):
       [`Ruleset.retainer_peril_checks`][osrlib.core.ruleset.Ruleset.retainer_peril_checks] is on, and one for each
       [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty]. A retainer who fails one deserts: the session sets
       `deserting` and clears `controller_id`, which it leaves as it is when
-      [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee] is `"absent"`. While `deserting` is set, the session
-      accepts only a retreat for the retainer in a battle, and the retainer leaves the party once no encounter is open,
-      as the field describes.
+      [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee] is `"absent"`. While `deserting` is set and a player
+      character stands, the session accepts only a retreat for the retainer in a battle, and the retainer leaves the
+      party once no encounter is open, as the field describes.
     - During an adventure, `treasure_baseline_cp` contains a copy of what the retainer brought on it, for the referee.
 
     A retainer who leaves with `owed_cp` above 0, by deserting, quitting, or being dismissed, costs their employer
@@ -288,7 +294,8 @@ class RetainerRecord(_Model):
     [`SetRetainer`][osrlib.crawl.commands.SetRetainer]. The players see it in
     [`RetainerView.deserting`][osrlib.crawl.views.RetainerView.deserting].
 
-    While it's set, the session treats the retainer as fleeing, whoever gives their orders:
+    While it's set and a player character stands, which means that one is neither dead nor turned to stone, the
+    session treats the retainer as fleeing, whoever gives their orders:
 
     - In a battle, the only declaration it accepts from the retainer is a retreat, or a hold when the retainer
       can't move, and it refuses anything else with `battle.declaration.member_deserting`. On the grid of a
@@ -299,11 +306,16 @@ class RetainerRecord(_Model):
       `session.command.member_deserting`.
     - At the end of the first command that leaves the session in `town` or `exploring`, where no encounter is
       open, the retainer leaves the party with everything they carry, and a
-      [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with the reason `deserted` reports it. A
-      retainer who can't move, because they're paralysed, asleep, turned to stone, or caught in a *web*, stays
-      until they can, and one who is the only member still standing stays until another stands. A dead retainer
-      never leaves this way. A deserter who leaves with `owed_cp` above 0 costs their employer 1 reputation, as
-      [`MemberView.reputation`][osrlib.crawl.views.MemberView.reputation] describes.
+      [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with the reason `deserted` reports it. A retainer
+      who can't move, because they're paralysed, asleep, turned to stone, or caught in a *web*, stays until they can. A
+      dead retainer never leaves this way. A deserter who leaves with `owed_cp` above 0 costs their employer 1
+      reputation, as [`MemberView.reputation`][osrlib.crawl.views.MemberView.reputation] describes.
+
+    While no player character stands, a deserter stays and takes orders as a retainer in service does, in a battle and
+    in an encounter too, so the players can go on. The field stays set. As soon as a player character stands again,
+    because the players promoted, enrolled, or revived one, the rules in the list apply again to every member who is
+    still deserting. A [`PromoteRetainer`][osrlib.crawl.commands.PromoteRetainer] of the deserter deletes the record,
+    and the desertion with it.
 
     To keep a deserter, clear the field before the encounter ends, and give the orders back to the employer with
     [`GrantControl`][osrlib.crawl.commands.GrantControl]."""
@@ -990,6 +1002,20 @@ def _anyone_standing(party: Party) -> bool:
     for every other rule, so a party turned wholly to stone has living members but nobody standing.
     """
     return any(_stands(member) for member in party.members)
+
+
+def _player_character_stands(party: Party, *, without: str | None = None) -> bool:
+    """Whether any player character stands, not counting the member with the id `without`.
+
+    While none does, nobody is left for a deserting retainer to leave, so the deserter stays and takes orders as a
+    retainer in service does, and [`PromoteRetainer`][osrlib.crawl.commands.PromoteRetainer] takes any retainer or
+    companion who stands. A command that takes a player character out of the party asks it `without` them.
+    """
+    return any(
+        _stands(member)
+        for member in party.members
+        if member.id is not None and member.id != without and party.kind_of(member.id) is MemberKind.PLAYER_CHARACTER
+    )
 
 
 def _record_problems(

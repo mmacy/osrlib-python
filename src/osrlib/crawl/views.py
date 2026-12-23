@@ -130,8 +130,8 @@ from pydantic import (
     model_validator,
 )
 
-from osrlib.core.abilities import AbilityScore
-from osrlib.core.character import Character, _armour_as_tested
+from osrlib.core.abilities import MAX_SCORE, MIN_SCORE, AbilityScore, AdjustmentLimits, adjustment_limits
+from osrlib.core.character import AbilityScoreRolls, Character, _armour_as_tested, validate_class_choice
 from osrlib.core.classes import level_title
 from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN
 from osrlib.core.combat import _HELPLESS, TargetingMode, _next_rest_day_heals
@@ -171,9 +171,9 @@ from osrlib.core.spells import (
 )
 from osrlib.core.tables import ReactionResult
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _control, _pay
+from osrlib.crawl import _control, _lifecycle, _pay
 from osrlib.crawl._arrival import _calm_group_here, _cannot_move_rejection
-from osrlib.crawl._class_choice import _class_choice_rejections
+from osrlib.crawl._class_choice import _adventuring_classes, _class_choice_rejections
 from osrlib.crawl._descriptions import _current_description
 from osrlib.crawl._doors import _door_reading, _held, _known_doors_here, _listen_rejections, _pick_lock_rejections
 from osrlib.crawl._feature_handles import (
@@ -296,7 +296,7 @@ from osrlib.crawl.session import (
     QuestState,
     _clear_member_condition_check,
 )
-from osrlib.data import load_classes, load_magic_items
+from osrlib.data import load_ability_tables, load_classes, load_languages, load_magic_items
 
 __all__ = [
     "TacticalBodyView",
@@ -331,6 +331,8 @@ __all__ = [
     "PriceView",
     "QuestView",
     "ReadyItemOption",
+    "RecruitClassView",
+    "RecruitView",
     "RefereeView",
     "RestView",
     "RetainerView",
@@ -473,6 +475,71 @@ class ApplicantView(_Model):
     who asks less is more likely."""
 
 
+class RecruitClassView(_Model):
+    """One class a recruit in town could take: whether the scores allow it, and what it asks the player to choose.
+
+    You get one for each class from [`RecruitView.classes`][osrlib.crawl.views.RecruitView.classes]. Offer the classes
+    with no `rejections`, then build the player's choices for the class they pick: an optional trade of ability points
+    from `adjustment`, a starting spell book from `starting_spell_ids`, and extra languages from
+    `extra_language_ids`. Send the choices in an [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit].
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    class_id: str
+    """The class id to send as [`EnrolRecruit.class_id`][osrlib.crawl.commands.EnrolRecruit.class_id], like
+    `"fighter"`."""
+    class_name: str
+    """The class's display name, like `"Fighter"`."""
+    rejections: tuple[Rejection, ...] = ()
+    """The `creation.class.requirements_not_met` rejection for each rolled score below the class's minimum. Empty when
+    the recruit can take the class. The requirements apply to the scores as rolled, so a trade of points can't meet
+    one."""
+    adjustment: AdjustmentLimits
+    """How far a trade of ability points can move each score for this class, as
+    [`adjustment_limits`][osrlib.core.abilities.adjustment_limits] states it. Use it as the bounds of the controls for
+    [`EnrolRecruit.adjustment`][osrlib.crawl.commands.EnrolRecruit.adjustment]. When its `can_trade` is false, skip
+    that step."""
+    starting_spell_count: int = 0
+    """How many spells the recruit's starting spell book must contain in this class: 1 for the magic-user and the elf,
+    and 0 for a class with no spell book."""
+    starting_spell_ids: tuple[str, ...] = ()
+    """The spells to choose the starting spell book from, by id: every first-level spell on the class's list,
+    including any the adventure adds. [`PlayerView.spell_names`][osrlib.crawl.views.PlayerView.spell_names] has each
+    one's name. Empty for a class with no spell book."""
+    extra_language_ids: tuple[str, ...] = ()
+    """The languages to choose extra ones from, by id: every language a character can choose that the class doesn't
+    already grant. [`RecruitView.language_names`][osrlib.crawl.views.RecruitView.language_names] has each one's name.
+    How many the recruit can have depends on their INT, in
+    [`RecruitView.extra_languages_by_int`][osrlib.crawl.views.RecruitView.extra_languages_by_int]."""
+
+
+class RecruitView(_Model):
+    """The newcomer waiting in town for a player to choose their class, with everything the choice needs.
+
+    You get it from [`PlayerView.town_recruit`][osrlib.crawl.views.PlayerView.town_recruit] after a
+    [`RollRecruit`][osrlib.crawl.commands.RollRecruit]. Use it to build the screen that makes the new player character,
+    and send the result as an [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit]. The hit points and the starting
+    gold aren't here, because the session rolls them when the recruit is enrolled.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    ability_rolls: AbilityScoreRolls
+    """The recruit's ability scores and the dice behind them, as
+    [`AbilityScoreRolls`][osrlib.core.character.AbilityScoreRolls]. Its `scores` are the numbers to show."""
+    classes: tuple[RecruitClassView, ...] = ()
+    """Each built-in class with a first level, in the order of [`load_classes`][osrlib.data.load_classes], as a
+    [`RecruitClassView`][osrlib.crawl.views.RecruitClassView]. The classes whose requirements the scores miss are here
+    too, with the reason."""
+    extra_languages_by_int: dict[int, int] = {}
+    """How many extra languages the recruit can choose at each INT score that allows any, keyed by the score. Look up
+    the INT that the trade of points leaves, because a trade can lower INT or raise it. A score with no key allows
+    none."""
+    language_names: dict[str, str] = {}
+    """The display name of each language a character can choose, keyed by language id."""
+
+
 class RetainerView(_Model):
     """The terms a retainer works on, as the players see them.
 
@@ -509,8 +576,12 @@ class RetainerView(_Model):
     `battle.declaration.member_deserting`. In an encounter outside a battle, it refuses every command they
     would carry out with `session.command.member_deserting`. When the encounter ends they leave the party, with
     what they carry, and a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with the reason
-    `deserted` reports it. So outside an encounter the flag is set only on a retainer who can't leave yet: one
-    who is dead, asleep, paralysed, or turned to stone, or the only member still standing. A referee clears it
+    `deserted` reports it.
+
+    While every player character is dead or turned to stone, a deserter stays, and the session accepts any order from
+    them, so the players can go on. Check whether any player character stands before you disable a deserter's
+    controls. So outside an encounter the flag is set only on a retainer who is dead, asleep, paralysed, or turned to
+    stone, or whose party has no player character standing. A referee clears it
     with [`SetRetainer`][osrlib.crawl.commands.SetRetainer]."""
     unsettled: bool = False
     """Whether the retainer came back from an adventure and the party hasn't settled with them yet. While a retainer
@@ -2248,9 +2319,9 @@ class EncounterView(_Model):
     last round (`combat.attack.reload`). Empty when the ruleset's `weapon_reload` flag is
     off, so you can combine this list with the weapon's qualities and never read the flag."""
     can_hide: tuple[str, ...] = ()
-    """The declarers who can declare `hide` this round, in marching order: those whose class has
-    thief skills, as the thief's does, who aren't afraid or deserting, and who don't stand in the party's front
-    rank, the first row of the ranks toward any group that hasn't fled and has a living member. Empty
+    """The declarers who can declare `hide` this round, in marching order: those whose class has thief skills, as the
+    thief's does, who aren't afraid, who aren't deserting while a player character stands, and who don't stand in the
+    party's front rank, the first row of the ranks toward any group that hasn't fled and has a living member. Empty
     outside a battle, and in a tactical battle, while `tactical` is set. It comes from the checks the round runs on a
     `hide`.
 
@@ -2279,9 +2350,9 @@ class EncounterView(_Model):
     `BattleDeclaration.back_stab` describes."""
     can_back_stab: tuple[str, ...] = ()
     """The declarers who can declare an `attack` with
-    [`BattleDeclaration.back_stab`][osrlib.crawl.commands.BattleDeclaration.back_stab] this round, in
-    marching order: those whose class has the `back_stab` ability, as the thief's does, who aren't
-    afraid or deserting, in the party's free round (see `party_free_round`) or while they're in `hiding`. Empty
+    [`BattleDeclaration.back_stab`][osrlib.crawl.commands.BattleDeclaration.back_stab] this round, in marching order:
+    those whose class has the `back_stab` ability, as the thief's does, who aren't afraid, and aren't deserting while a
+    player character stands, in the party's free round (see `party_free_round`) or while they're in `hiding`. Empty
     outside a battle, and in a tactical battle, while `tactical` is set.
 
     The session refuses a back-stab by any other declarer with `battle.declaration.member_afraid`,
@@ -2495,10 +2566,12 @@ class EncounterView(_Model):
 
     - `session.command.member_incapacitated`, `session.command.member_confused`, `session.command.member_afraid`,
       and `session.command.member_deserting`, in the `encounter` mode, for a member who can't be told to act.
+      A deserter gets the last code only while a player character stands.
     - `session.command.member_confused`, in an abstract battle while `readying_takes_action` is `False`, for a confused
       member.
     - `battle.declaration.member_afraid`, in a battle, for a member who is afraid and fleeing.
-    - `battle.declaration.member_deserting`, in a battle, for a retainer who is deserting and fleeing.
+    - `battle.declaration.member_deserting`, in a battle, for a retainer who is deserting while a player
+      character stands.
     - `items.equip.not_equippable` and `items.ready.not_weapon_or_shield`, never for an item listed here, which is
       always a weapon, gear with a combat use, or a shield.
     - `items.equip.shield_forbidden`, `items.equip.weapon_not_allowed`, and `items.equip.weapon_forbidden`, for an
@@ -3566,16 +3639,67 @@ class PlayerView(_Model):
     promote_rejections: dict[str, tuple[Rejection, ...]] = {}
     """Why the session would refuse a [`PromoteRetainer`][osrlib.crawl.commands.PromoteRetainer] of each party
     member now, keyed by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. An empty tuple means the session
-    accepts it, and the member's player can take the retainer over. A companion the referee controls has no entry.
-    The codes you'll meet:
+    accepts it, and a player can take the member over. The codes you'll meet:
 
     - `party.promote.not_retainer`: the member is a player character or a companion.
     - `party.promote.employer_living`: the retainer's employer isn't dead.
     - `party.promote.deserting`: the retainer is deserting.
 
-    The map has an entry for every party member, the dead included, while the session is in the `"town"` or the
-    `"exploring"` mode. In any other mode it's empty, because the session refuses every `PromoteRetainer` there with
+    While no player character stands, every retainer and companion who stands has an empty tuple, whoever they work
+    for and whether or not they're deserting.
+
+    The map has an entry for every member in
+    [`marching_order`][osrlib.crawl.views.PlayerView.marching_order], the dead included, while the session is in the
+    `"town"` or the `"exploring"` mode. A companion the referee controls has one too. The referee gives that
+    companion's orders, so a player's `PromoteRetainer` for them is refused by
+    [`GameSession.command_permission`][osrlib.crawl.session.GameSession.command_permission], and the referee sends
+    it. In any other mode it's empty, because the session refuses every `PromoteRetainer` there with
     `session.command.wrong_mode`. A `PlayerView` that osrlib 2.33.0 or before built validates with it empty."""
+    town_leave_behind_rejections: dict[str, tuple[Rejection, ...]] = {}
+    """Why the session would refuse a [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] of each party member now,
+    keyed by member id. An empty tuple means the session accepts it: a member who stands retires, and a dead or
+    petrified one is left behind. The codes you'll meet:
+
+    - `party.leave_behind.still_standing`: the member is a retainer or a companion who stands. A
+      [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer] lets a retainer go.
+    - `party.leave_behind.employs_retainers`: the member employs retainers in the party, whom the rejection lists.
+    - `party.leave_behind.last_player_character`: no player character would stand without the member.
+
+    The map has an entry for every member in
+    [`marching_order`][osrlib.crawl.views.PlayerView.marching_order] while the session is in the `"town"` mode,
+    including a companion the referee controls, whom only the referee can take out: ask
+    [`GameSession.command_permission`][osrlib.crawl.session.GameSession.command_permission] who can send the command.
+    In any other mode it's empty, because the session refuses every `LeaveBehind` there with
+    `session.command.wrong_mode`. A `PlayerView` that osrlib 2.36.0 or before built validates with it empty."""
+    town_recruit: RecruitView | None = None
+    """The new player character waiting in town for a class, as a [`RecruitView`][osrlib.crawl.views.RecruitView], or
+    `None` when nobody waits. A [`RollRecruit`][osrlib.crawl.commands.RollRecruit] brings one, and an
+    [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit] adds them to the party. The session fills it in every mode,
+    so a player can choose while the party is in a dungeon, though the session accepts the enrolment only in town. A
+    `PlayerView` that osrlib 2.36.0 or before built validates with `None`."""
+    town_roll_recruit_rejections: tuple[Rejection, ...] = ()
+    """Why the session would refuse a [`RollRecruit`][osrlib.crawl.commands.RollRecruit] now. An empty tuple in the
+    `"town"` mode means the session accepts it. The one code you'll meet is `town.recruit.party_full`, for a party
+    with as many living player characters as the adventure's
+    [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec].
+
+    Outside the `"town"` mode the tuple is empty, because the session refuses every `RollRecruit` there with
+    `session.command.wrong_mode`. A `PlayerView` that osrlib 2.36.0 or before built validates with it empty."""
+    town_enrol_recruit_rejections: dict[str, tuple[Rejection, ...]] = {}
+    """Why the session would refuse an [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit] in each class now, keyed by
+    class id, like `"fighter"`. An empty tuple means the session accepts the class, and refuses the command only for
+    the choices that go with it, which [`RecruitClassView`][osrlib.crawl.views.RecruitClassView] lists. The codes
+    you'll meet:
+
+    - `town.recruit.party_full`: the party has as many living player characters as the adventure's
+      [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec].
+    - `creation.class.requirements_not_met`: a score is below the class's minimum.
+
+    The map has an entry for each built-in class with a first level while the session is in the `"town"` mode and a
+    recruit waits. While [`town_recruit`][osrlib.crawl.views.PlayerView.town_recruit] is `None` it's empty, because the
+    session refuses every class with `town.recruit.none_held`. In any other mode it's empty too, because the session
+    refuses every `EnrolRecruit` there with `session.command.wrong_mode`. A `PlayerView` that osrlib 2.36.0 or before
+    built validates with it empty."""
     town_enter_dungeon_rejections: tuple[Rejection, ...] = ()
     """Why the session would refuse an [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] to any of the
     adventure's dungeons now, as the [`Rejection`][osrlib.core.validation.Rejection] models the command gets. An
@@ -3603,11 +3727,12 @@ class PlayerView(_Model):
 
     A companion is in exactly one of `party` and `companions`, by who controls them now. A referee's
     [`GrantControl`][osrlib.crawl.commands.GrantControl] moves one to `party`, with their whole sheet, and a
-    [`RevokeControl`][osrlib.crawl.commands.RevokeControl] moves one here, in the view built after the command.
-    The view's maps of what each member could do, such as `search_rejections` and an encounter's `ready_items`,
-    have no entry for a companion listed here, because the players don't give their orders, and the map of what
-    the temple would do for each member has none either. Empty in a game with no such companion. A `PlayerView`
-    that osrlib 2.33.0 or before built has no `companions`, and it validates with an empty tuple."""
+    [`RevokeControl`][osrlib.crawl.commands.RevokeControl] moves one here, in the view built after the command. The
+    view's maps of what each member could do, such as `search_rejections` and an encounter's `ready_items`, have no
+    entry for a companion listed here, because the players don't give their orders, and the map of what the temple would
+    do for each member has none either. `promote_rejections` and `town_leave_behind_rejections` do have one, because
+    they answer who can be promoted or left behind, and nothing of the sheet. Empty in a game with no such companion. A
+    `PlayerView` that osrlib 2.33.0 or before built has no `companions`, and it validates with an empty tuple."""
     marching_order: tuple[str, ...] = ()
     """Every party member's id, in marching order, the dead included. It's the order of
     [`Party.members`][osrlib.crawl.party.Party.members], and the ids a
@@ -4235,6 +4360,12 @@ class RefereeView(_Model):
     and the named candidates who are no longer for hire. The players' reading of the applicants is
     [`PlayerView.town_applicants`][osrlib.crawl.views.PlayerView.town_applicants]. A save leaves the group out
     while it's empty, and so does `model_dump` of the view."""
+    town_recruit: AbilityScoreRolls | None = None
+    """The ability scores of the recruit waiting in town, as
+    [`GameSession.town_recruit`][osrlib.crawl.session.GameSession.town_recruit] describes, or `None` when nobody
+    waits. The players' version, with the choices each class asks for, is
+    [`PlayerView.town_recruit`][osrlib.crawl.views.PlayerView.town_recruit]. A save leaves it out while it's `None`,
+    and so does `model_dump` of the view."""
     treasure_snapshot_cp: int | None
     """What the party's treasure was worth in copper pieces when it left town, or `None` when no delve
     is under way. The adventure award pays for the difference between this and what comes back, plus
@@ -4328,6 +4459,8 @@ class RefereeView(_Model):
             dumped.pop("joined_characters", None)
         if not self.held_commands:
             dumped.pop("held_commands", None)
+        if self.town_recruit is None:
+            dumped.pop("town_recruit", None)
         if not self.adventure_wages_cp:
             dumped.pop("adventure_wages_cp", None)
         if not self.treasure_baselines_cp:
@@ -4575,7 +4708,8 @@ def build_player_view(session) -> PlayerView:
         for member_id, state in session.deprivation.items()
         if state.worst > 0 and member_id not in hidden
     }
-    spells = _spell_names(session, members, effects)
+    recruit = _recruit_view(session)
+    spells = _spell_names(session, members, effects, recruit)
     item_names, item_names_plural, valuable_names, valuable_phrases = _item_names(session, known_piles.values())
     healing_rejections, healing_levels, mode_rejections = _town_healing_offers(session)
     return PlayerView(
@@ -4611,6 +4745,10 @@ def build_player_view(session) -> PlayerView:
         town_settle_funds_cp=_pay._party_coin_cp(session),
         town_dismiss_rejections=_pay._town_dismiss_rejections(session),
         promote_rejections=_pay._promote_rejections_by_member(session),
+        town_leave_behind_rejections=_lifecycle._town_leave_behind_rejections(session),
+        town_recruit=recruit,
+        town_roll_recruit_rejections=_lifecycle._town_roll_recruit_rejections(session),
+        town_enrol_recruit_rejections=_lifecycle._town_enrol_recruit_rejections(session),
         town_enter_dungeon_rejections=_pay._town_enter_dungeon_rejections(session),
         class_choice_rejections=_class_choice_rejections(session, _sheet_members(session)),
         party=members,
@@ -4658,6 +4796,43 @@ def build_player_view(session) -> PlayerView:
         supplies=_supplies_view(session),
         take_items_rejections=_take_items_rejections(session),
         wake_member_rejections=_wake_member_rejections(session),
+    )
+
+
+def _recruit_view(session) -> RecruitView | None:
+    """The view's `town_recruit`: the scores held in the session, with each class's requirements and choices."""
+    recruit = session.town_recruit
+    if recruit is None:
+        return None
+    choosable = {language.id: language.name for language in load_languages().languages if language.choosable}
+    tables = load_ability_tables()
+    classes = []
+    for definition in _adventuring_classes():
+        profile = caster_profile(definition)
+        book_size, spell_ids = 0, ()
+        if profile is not None and profile.kind == "arcane":
+            book_size = sum(definition.row(1).spell_slots)
+            spell_ids = tuple(spell.id for spell in session.effective_spells.by_list(profile.spell_list, 1))
+        classes.append(
+            RecruitClassView(
+                class_id=definition.id,
+                class_name=definition.name,
+                rejections=tuple(validate_class_choice(recruit.scores, definition)),
+                adjustment=adjustment_limits(recruit.scores, definition.prime_requisites, definition.may_not_lower),
+                starting_spell_count=book_size,
+                starting_spell_ids=spell_ids,
+                extra_language_ids=tuple(known for known in choosable if known not in definition.languages),
+            )
+        )
+    return RecruitView(
+        ability_rolls=recruit,
+        classes=tuple(classes),
+        extra_languages_by_int={
+            score: tables.additional_languages(score)
+            for score in range(MIN_SCORE, MAX_SCORE + 1)
+            if tables.additional_languages(score)
+        },
+        language_names=choosable,
     )
 
 
@@ -5038,15 +5213,15 @@ def _supplies_view(session) -> SuppliesView:
     )
 
 
-def _spell_names(session, members, effects) -> _SpellNames:
+def _spell_names(session, members, effects, recruit: RecruitView | None) -> _SpellNames:
     """The view's spell maps: names, levels, usages, and ranges, for the spell ids the view shows.
 
-    Only the ids the view already shows are named: those in the members' books, memorized copies, and the two lists
-    of what each member may prepare or learn, the effect kinds, and the spells left on each identified scroll in a
-    member's inventory. So a spell that the members can't choose stays hidden, such as one on an unidentified scroll
-    or one on a list that the party's classes don't cast from. An id the session's catalog lacks, and an effect kind
-    that is no spell's id, get no entry. The session's catalog never changes, so the session stores the map of its
-    spells by id and builds it once.
+    Only the ids the view already shows are named: those in the members' books, memorized copies, and the two lists of
+    what each member may prepare or learn, the effect kinds, the spells left on each identified scroll in a member's
+    inventory, and the spells a recruit waiting in town may start with. So a spell that the members can't choose stays
+    hidden, such as one on an unidentified scroll or one on a list that the party's classes don't cast from. An id the
+    session's catalog lacks, and an effect kind that is no spell's id, get no entry. The session's catalog never
+    changes, so the session stores the map of its spells by id and builds it once.
     """
     catalog = session._spells_by_id
     if catalog is None:
@@ -5058,6 +5233,7 @@ def _spell_names(session, members, effects) -> _SpellNames:
         *(spell_id for member in members for spell_id in member.preparable_spells),
         *(spell_id for member in members for spell_id in member.learnable_spells),
         *(spell_id for member in members for item in member.inventory["items"] for spell_id in item.get("spells", ())),
+        *(spell_id for option in (recruit.classes if recruit else ()) for spell_id in option.starting_spell_ids),
     ]
     names: dict[str, str] = {}
     reversed_names: dict[str, str] = {}
@@ -6499,6 +6675,7 @@ def build_referee_view(session) -> RefereeView:
         defeated_monsters=tuple(session.defeated_monsters),
         deprivation={key: state.model_copy(deep=True) for key, state in session.deprivation.items()},
         hiring=session.hiring.model_copy(deep=True),
+        town_recruit=session.town_recruit,
         treasure_snapshot_cp=session.treasure_snapshot_cp,
         adventure_wages_cp=session.adventure_wages_cp,
         treasure_baselines_cp=dict(session.treasure_baselines_cp),

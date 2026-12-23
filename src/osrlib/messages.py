@@ -537,6 +537,8 @@ _LEAVE_VERBS = {
     "quit": "quits the party",
     "dismissed": "is dismissed from the party",
     "left": "parts from the party",
+    "left_behind": "is left behind in town",
+    "retired": "retires from the party",
 }
 """How the line for a member who left words each reason but `removed`, which reads "leaves the party"."""
 
@@ -553,6 +555,12 @@ def _member_removed(event: Any) -> str:
         + (f" with {event.removed_with}" if event.removed_with else "")
         + (f", and {event.given_to} takes {took}." if event.given_to else ".")
     )
+
+
+def _recruit_rolled(event: Any) -> str:
+    """The recruit's six scores, in the order the abilities are rolled."""
+    scores = ", ".join(f"{ability.name} {score}" for ability, score in event.ability_rolls.scores.items())
+    return f"A new adventurer comes forward in town: {scores}."
 
 
 def _retainer_set(event: Any) -> str:
@@ -1299,6 +1307,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"changed from {event.previous_reputation}."
     ),
     "town.hiring.applicants_found": _applicants_found,
+    "town.recruit.rolled": _recruit_rolled,
     "town.hiring.offer_accepted": lambda event: f"{event.name} accepts {_offer(event)}.",
     "town.hiring.offer_refused": lambda event: (
         f"{event.name} refuses {_offer(event)}, and will hear no more from them."

@@ -771,8 +771,10 @@ class MemberJoinedPattern(_Model):
     """A pattern that matches a member joining the party, optionally one character or one kind of member.
 
     It matches a [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent]: a companion a
-    [`JoinParty`][osrlib.crawl.commands.JoinParty] added, or a member a referee's
-    [`AddMember`][osrlib.crawl.commands.AddMember] added. Use it to start what depends on someone being with the
+    [`JoinParty`][osrlib.crawl.commands.JoinParty] added, a member a referee's
+    [`AddMember`][osrlib.crawl.commands.AddMember] added, a retainer the players hired, or a new player character the
+    players enrolled with [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit]. Set `kind` or `character_ref` when
+    only one sort of newcomer should match. Use it to start what depends on someone being with the
     party, such as a quest objective that completes when the prisoner is freed, or a journal line when the guide
     agrees to come.
 
@@ -810,9 +812,10 @@ class MemberLeftPattern(_Model):
 
     It matches a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent], whatever took the member out: a
     [`LeaveParty`][osrlib.crawl.commands.LeaveParty], a referee's
-    [`RemoveMember`][osrlib.crawl.commands.RemoveMember], or a rule of the session's. Use it for what follows a
+    [`RemoveMember`][osrlib.crawl.commands.RemoveMember], the players'
+    [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind], or a rule of the session's. Use it for what follows a
     parting, such as the reward a guide's employer pays once the guide is home. A member who dies stays in the
-    party as a body and doesn't match. For a death, use a
+    party as a body until the players leave them behind, and the death itself doesn't match. For a death, use a
     [`MemberDiedPattern`][osrlib.crawl.triggers.MemberDiedPattern].
 
     With `character_ref`, it matches only the leaving of the member that one of the adventure's
@@ -840,8 +843,9 @@ class MemberLeftPattern(_Model):
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports an id that names no character."""
     reason: MemberLeaveReason | None = None
     """How the member left, as the [`MemberRemovedEvent.reason`][osrlib.crawl.events.MemberRemovedEvent.reason]
-    values, or `None`, the default, for any way. A companion a `LeaveParty` takes out has `left`, and a member a
-    referee's `RemoveMember` takes out has `removed`."""
+    values, or `None`, the default, for any way. A companion a `LeaveParty` takes out has `left`, a member a
+    referee's `RemoveMember` takes out has `removed`, and a member a `LeaveBehind` takes out has `left_behind`, or
+    `retired` for a player character who was standing."""
 
 
 class MemberDiedPattern(_Model):

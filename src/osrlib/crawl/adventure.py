@@ -14,7 +14,7 @@ The members, in the order you use them:
 - [`TownServiceSpec`][osrlib.crawl.adventure.TownServiceSpec]: one place in the town that serves the party, such as a
   temple or a shop, with its name.
 - [`PartySpec`][osrlib.crawl.adventure.PartySpec]: the levels and number of characters the
-  adventure is written for. A session doesn't read it.
+  adventure is written for. During play, its `max_size` limits how many player characters the players can enrol.
 - [`RefereeSection`][osrlib.crawl.adventure.RefereeSection]: one headed section of text for the
   referee, such as the background or the notes on running the adventure. osrlib doesn't read it.
 - [`RosterEntry`][osrlib.crawl.adventure.RosterEntry]: one NPC or faction the referee reads about.
@@ -508,7 +508,8 @@ class TownSpec(_Model):
     [`PlayerView.town_offered_services`][osrlib.crawl.views.PlayerView.town_offered_services], and the kinds on offer
     in [`PlayerView.town_service_kinds`][osrlib.crawl.views.PlayerView.town_service_kinds].
 
-    Resting, paying retainers, and leaving for a dungeon need no place, so the party can do them in any town.
+    Resting, paying retainers, replacing a character who died, and leaving for a dungeon need no place, so the party
+    can do them in any town.
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports `healing_prices` in a town that lists its
     services without a `"temple"`, `retainers` in one without a `"hiring_hall"`, and a
     [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern] in the triggers or quests of an adventure whose
@@ -617,7 +618,14 @@ class PartySpec(_Model):
     characters of levels 1 to 3". Pass it to
     [`generate_party`][osrlib.crawl.party_generation.generate_party] as `party_spec` to roll a party of
     the size and level it calls for, or read it to pick a party that suits the adventure, in a front end,
-    a converter, or a playtest. A session never reads it, so a party of any size and level can play.
+    a converter, or a playtest.
+
+    A session reads one field. In town, it refuses [`RollRecruit`][osrlib.crawl.commands.RollRecruit] and
+    [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit], which add a new player character, while the party has
+    `max_size` living player characters or more. Nothing else in a session checks a party against this:
+    [`GameSession.new`][osrlib.crawl.session.GameSession.new], [`AddMember`][osrlib.crawl.commands.AddMember],
+    [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer], and [`JoinParty`][osrlib.crawl.commands.JoinParty]
+    accept a party of any size and level.
 
     Attributes:
         min_level: The lowest character level the adventure is written for.
@@ -650,7 +658,8 @@ class PartySpec(_Model):
     """The fewest characters the adventure is written for, or `None` when it gives no number."""
     max_size: int | None = Field(default=None, ge=1)
     """The most characters the adventure is written for, or `None` when it gives no number. When
-    `min_size` is also given, it's `min_size` or more."""
+    `min_size` is also given, it's `min_size` or more. The players can't enrol a new player character while the party
+    has this many living ones. With `None`, enrolment has no limit."""
 
     @model_validator(mode="after")
     def _ranges_in_order(self) -> PartySpec:
@@ -1042,9 +1051,10 @@ class Adventure(_Model):
     name isn't URL-encoded, so encode it before you put it in a link."""
     party: PartySpec | None = None
     """The levels and number of characters the adventure is written for, or `None` when it
-    doesn't give one. A session never reads it. Pass it to
+    doesn't give one. Pass it to
     [`generate_party`][osrlib.crawl.party_generation.generate_party] to roll a party that suits the
-    adventure. See [`PartySpec`][osrlib.crawl.adventure.PartySpec]."""
+    adventure. During play, its `max_size` limits how many player characters the players can enrol. See
+    [`PartySpec`][osrlib.crawl.adventure.PartySpec]."""
     referee_sections: tuple[RefereeSection, ...] = ()
     """The adventure's headed sections of text for the referee, in the author's order: the
     background, a synopsis, notes on running it, the approach to the site, what happens afterwards,

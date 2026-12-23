@@ -111,7 +111,7 @@ from typing import Annotated, cast
 
 from pydantic import ConfigDict, Field, ValidationError
 
-from osrlib.core.character import Character
+from osrlib.core.character import AbilityScoreRolls, Character
 from osrlib.core.clock import GameClock
 from osrlib.core.effects import Condition, EffectsLedger, has_condition
 from osrlib.core.frozen import _Model
@@ -412,6 +412,9 @@ def session_state(session: GameSession, *, include_event_log: bool = True) -> di
     if not session.hiring.is_empty:
         # A game that never looks for retainers saves as it did before osrlib had them.
         payload["hiring"] = session.hiring.model_dump(mode="json")
+    if session.town_recruit is not None:
+        # And only a game with a recruit waiting writes the recruit's scores.
+        payload["town_recruit"] = session.town_recruit.model_dump(mode="json")
     if session.adventure_wages_cp:
         # So does a game that pays no wages during an adventure.
         payload["adventure_wages_cp"] = session.adventure_wages_cp
@@ -839,6 +842,9 @@ class _SavePayload(_Model):
     hiring: HiringState = Field(default_factory=HiringState)
     """The applicants for hire in town, each member's reputation as an employer, and the town's ill will. A save
     leaves it out while it's empty, as every save that osrlib 2.33.0 or earlier wrote does."""
+    town_recruit: AbilityScoreRolls | None = None
+    """The ability scores of the recruit waiting in town. A save leaves it out while nobody waits, as every save that
+    osrlib 2.36.0 or earlier wrote does."""
     treasure_snapshot_cp: int | None = None
     """The party's valuation when it left town, in copper pieces, or null in town."""
     adventure_wages_cp: int = Field(default=0, ge=0)
@@ -1229,6 +1235,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         session.defeated_monsters = saved.defeated_monsters
         session.deprivation = saved.deprivation
         session.hiring = saved.hiring
+        session.town_recruit = saved.town_recruit
         for applicant in session.hiring.applicants:
             _take_catalog_item_names(session.effective_equipment, applicant.character)
         session.treasure_snapshot_cp = saved.treasure_snapshot_cp

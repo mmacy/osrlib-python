@@ -10,18 +10,18 @@ Every member of [`Party.members`][osrlib.crawl.party.Party.members] is an ordina
 
 | Kind | How they join | Who gives their orders | Employer, pay, and the Charisma limit | Loyalty |
 | --- | --- | --- | --- | --- |
-| Player character | Character creation or [`AddMember`][osrlib.crawl.commands.AddMember] | Their player | No | No |
+| Player character | Character creation, [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit] in town, or a referee's [`AddMember`][osrlib.crawl.commands.AddMember] | Their player | No | No |
 | Retainer | A player character hires them with [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] | The employer's player | Yes | Yes |
 | Companion | The adventure or the referee adds them with [`JoinParty`][osrlib.crawl.commands.JoinParty] | The referee, who can give them to a player | No | No |
 
-A player character who joins late, such as a replacement for one who died, is a player character that you add with `AddMember`.
+A player character can also join late, such as a replacement for one who died. The players enrol one in town, as [When characters die](#when-characters-die) shows, and a referee adds any character with `AddMember`.
 
 Each member has a **controller**, the player character whose player gives the member's orders, or nobody, which means the referee gives them. osrlib has no model of players, so control goes to a character, and a client that seats players seats the member with that character's player. A player character controls themselves, a retainer's controller is their employer, and a companion's controller is the referee or any player character. Read the kind and the controller from [`MemberView.kind`][osrlib.crawl.views.MemberView.kind] and [`MemberView.controller_id`][osrlib.crawl.views.MemberView.controller_id], or on the server from [`Party.kind_of`][osrlib.crawl.party.Party.kind_of] and [`Party.controller_of`][osrlib.crawl.party.Party.controller_of].
 
 A few terms recur below:
 
 - A **retainer in service** is one who is neither dead, turned to stone, nor deserting. Only a retainer in service earns a wage, takes a share of treasure, and is paid at the settlement.
-- A **deserting** retainer failed a loyalty check in great danger. The referee controls them, and they leave the party once no encounter is open. In [a game with no referee](#play-with-no-referee), their employer's player keeps giving their orders until then.
+- A **deserting** retainer failed a loyalty check in great danger. The referee controls them, and they leave the party once no encounter is open. In [a game with no referee](#play-with-no-referee), their employer's player keeps giving their orders until then. While no player character stands, they stay, as [When characters die](#when-characters-die) describes.
 - A **companion the referee controls** is one whose controller is nobody. The players see only a reduced form of them, as [What the players see of a companion](#what-the-players-see-of-a-companion) describes.
 
 ## Hire retainers in town
@@ -79,7 +79,7 @@ osrlib doesn't model a retainer's own money. Everything a retainer carries is th
 - **Shares:** When the party travels back to town, after the experience award, each retainer in service is owed their share of the treasure the adventure brought home. Each living player character holds 100 shares and each retainer their `treasure_share_pct`. A [`TreasureShareDueEvent`][osrlib.crawl.events.TreasureShareDueEvent] states the share, and [`RetainerView.adventure_share_cp`][osrlib.crawl.views.RetainerView.adventure_share_cp] keeps it.
 - **The settlement:** Every retainer in service comes back from an adventure unsettled, and the session refuses [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] with `town.retainers.unsettled` until the players send [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers]. Sell gems and jewellery with [`SellTreasure`][osrlib.crawl.commands.SellTreasure] first, because the settlement pays in coin. It pays what each retainer is owed, then each [`RetainerBonus`][osrlib.crawl.commands.RetainerBonus] you pass, and then rolls each unsettled retainer's loyalty check, as [Loyalty](#loyalty) describes.
 - **Dismissal:** [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer], in town, pays what the retainer is owed and lets them go. A retainer who leaves still owed pay costs the employer 1 reputation.
-- **Promotion:** When a player's character dies, [`PromoteRetainer`][osrlib.crawl.commands.PromoteRetainer] makes one of that character's retainers a player character, so the player can take them over. A referee does the same for any retainer or companion with [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter].
+- **Promotion:** When a player's character dies, [`PromoteRetainer`][osrlib.crawl.commands.PromoteRetainer] makes one of that character's retainers a player character, so the player can take them over. When every player character is dead or turned to stone, it accepts any retainer or companion who stands. A referee does the same for any retainer or companion with [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter].
 
 To build the settlement screen, read [`PlayerView.town_settle_rejections`][osrlib.crawl.views.PlayerView.town_settle_rejections], [`PlayerView.town_enter_dungeon_rejections`][osrlib.crawl.views.PlayerView.town_enter_dungeon_rejections], which has `town.retainers.unsettled` until the settlement, and [`PlayerView.town_settle_funds_cp`][osrlib.crawl.views.PlayerView.town_settle_funds_cp], and offer bonuses up to the funds minus the total owed. [`RetainerView.loyalty_bonus_cp`][osrlib.crawl.views.RetainerView.loyalty_bonus_cp] is the smallest bonus that makes a retainer more loyal, and `None` for one whose loyalty no bonus changes. [`PlayerView.town_dismiss_rejections`][osrlib.crawl.views.PlayerView.town_dismiss_rejections] and [`PlayerView.promote_rejections`][osrlib.crawl.views.PlayerView.promote_rejections] answer for the other two commands, member by member. [Views and visibility](views-and-visibility.md#read-character-sheets-and-masked-magic-items) describes each field.
 
@@ -94,7 +94,7 @@ The session rolls the checks the SRD calls for in great danger itself, at the en
 - **The employer falls:** The retainer's employer is killed or turned to stone, in a battle or out of one.
 - **Half the party falls:** In a battle, half or more of the members who began it are dead, paralysed, turned to stone, or asleep. Every retainer checks.
 
-A retainer who fails deserts. The session sets their record's `deserting`, gives their orders to the referee, and reports a [`RetainerSetEvent`][osrlib.crawl.events.RetainerSetEvent] and a [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] with the code `session.retainer.deserting`. In a game with no referee, the orders stay with the employer's player, so only the `RetainerSetEvent` reports it. Both events state why in `cause`, so read the `RetainerSetEvent` to tell the players of every desertion. Show it from [`RetainerView.deserting`][osrlib.crawl.views.RetainerView.deserting]. In a battle, the only order the session accepts for a deserter is a retreat, or a hold when they can't move, whoever sends it. The deserter leaves the party with everything they carry at the end of the first command after which no encounter is open, they can move, and another member still stands, with a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] whose `reason` is `deserted`. The treasure a deserter found and took earns the party no experience, and the coin they brought from town changes no award, because any member who leaves takes off the treasure snapshot only what they brought on the adventure, as [What a departing member takes earns no experience](../adaptations.md#what-a-departing-member-takes-earns-no-experience) describes. A deserter who is asleep, paralysed, turned to stone, or caught in a *web* waits until they can move, and the last member standing never leaves. An item the adventure depends on stays with the party. A referee who rules that the retainer stays clears `deserting` with [`SetRetainer`][osrlib.crawl.commands.SetRetainer] before the encounter ends and gives the orders back with [`GrantControl`][osrlib.crawl.commands.GrantControl].
+A retainer who fails deserts. The session sets their record's `deserting`, gives their orders to the referee, and reports a [`RetainerSetEvent`][osrlib.crawl.events.RetainerSetEvent] and a [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] with the code `session.retainer.deserting`. In a game with no referee, the orders stay with the employer's player, so only the `RetainerSetEvent` reports it. Both events state why in `cause`, so read the `RetainerSetEvent` to tell the players of every desertion. Show it from [`RetainerView.deserting`][osrlib.crawl.views.RetainerView.deserting]. While a player character stands, the only order the session accepts for a deserter in a battle is a retreat, or a hold when they can't move, whoever sends it. The deserter leaves the party with everything they carry at the end of the first command after which no encounter is open, they can move, and a player character stands, with a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] whose `reason` is `deserted`. The treasure a deserter found and took earns the party no experience, and the coin they brought from town changes no award, because any member who leaves takes off the treasure snapshot only what they brought on the adventure, as [What a departing member takes earns no experience](../adaptations.md#what-a-departing-member-takes-earns-no-experience) describes. A deserter who is asleep, paralysed, turned to stone, or caught in a *web* waits until they can move, and one in a party with no player character standing stays and takes orders as before, as [When characters die](#when-characters-die) describes. An item the adventure depends on stays with the party. A referee who rules that the retainer stays clears `deserting` with [`SetRetainer`][osrlib.crawl.commands.SetRetainer] before the encounter ends and gives the orders back with [`GrantControl`][osrlib.crawl.commands.GrantControl].
 
 For any other danger, a referee sends [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty] with a modifier of their choosing, and an adventure sends it from a trigger with `member_id="@retainers"`, which checks every retainer who is alive and isn't deserting. A retainer who fails deserts in the same way. [Consequences, selectors, and visibility](gates-triggers-quests.md#consequences-selectors-and-visibility) describes the selector.
 
@@ -324,7 +324,7 @@ For `SellTreasure`, `members` has the members who carry the valuables. The playe
 
 In a battle, any player may send what the round needs from a deserting retainer to close, so `command_permission` allows it with a `controller_id` of `None`, and step 2 lets it through:
 
-- **The deserter's own declaration:** An abstract battle's [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] needs one for every member in [`EncounterView.declarers`][osrlib.crawl.views.EncounterView.declarers]. The session accepts only a retreat, or a hold when they can't move. In a tactical battle's [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound], where an entry is optional, the session refuses them a weapon, a spell, a scroll, and a fighting withdrawal, but accepts a `gaze_defense`, and a retreat from melee when they can move.
+- **The deserter's own declaration:** An abstract battle's [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] needs one for every member in [`EncounterView.declarers`][osrlib.crawl.views.EncounterView.declarers]. While a player character stands, the session accepts only a retreat, or a hold when they can't move. In a tactical battle's [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound], where an entry is optional, the session refuses them a weapon, a spell, a scroll, and a fighting withdrawal, but accepts a `gaze_defense`, and a retreat from melee when they can move.
 - **The end of the deserter's turn:** A tactical round stays open until the deserter's turn ends, so any player may send an [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn].
 
 The referee gives a deserter every other order. `command_permission` refuses a [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] for the deserter, and a round in which another member names the deserter in `replacement_id`, with `party.control.deserting`. On the grid, a deserter stays where they are unless the referee moves them.
@@ -421,7 +421,7 @@ print(joined.events[0].controller_id, [member.name for member in solo.view(Visib
 One person can play the whole party alone, or a group of friends can each run some of it. Set [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee] to `"absent"` for either game. `Ruleset(referee="absent")` is enough, because `companion_control` then becomes `"player"`. The players give the orders of every member:
 
 - A companion joins under the first living player character in marching order, and the players see the whole sheet, so an author's `appears_as` has no effect.
-- A deserting retainer keeps taking orders from their employer's player until they leave. The session still accepts only a retreat for them in a battle, or a hold when they can't move.
+- A deserting retainer keeps taking orders from their employer's player until they leave. The session still accepts only a retreat for them in a battle, or a hold when they can't move, unless no player character stands.
 - `RevokeControl` gives a companion back to the first living player character in marching order, because there's no referee to take the orders.
 
 The field changes no draw and no rule of play. The session still accepts referee commands, because the interpreter that runs an adventure's triggers sends them. Don't accept one from a player: `command_permission` refuses each with `session.command.referee_only`.
@@ -538,6 +538,113 @@ print(resolve_when_ready(session), collected)
 ```
 
 When a player leaves the table for good, the server decides who plays their characters from then on, because the session knows no players. When one of their characters leaves the party, the companions that character controlled pass to the first living player character in marching order, and a [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] reports each.
+
+## When characters die
+
+Give the players these four choices when a member dies. All of them are play commands, so a table with no referee can use every one. A member **stands** when they're neither dead nor turned to stone.
+
+- **Bring them back.** In town, a [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing] with the service `raise_dead` pays the temple to raise a dead member. The temple doesn't turn stone back to flesh, so a petrified member needs a caster with *stone to flesh*.
+- **Promote somebody who is already there.** [`PromoteRetainer`][osrlib.crawl.commands.PromoteRetainer] makes a dead employer's retainer a player character, in town or in a dungeon. When no player character stands, it accepts any retainer or companion who stands.
+- **Find somebody new.** In town, [`RollRecruit`][osrlib.crawl.commands.RollRecruit] spends a day and rolls a new character's ability scores, and [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit] adds that character to the party at 1st level.
+- **Leave the body behind.** In town, [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] takes a dead or petrified member out of the party. It also retires a living player character.
+
+The game is over only when nobody stands. While a retainer or a companion still does, the party plays on. If the last one standing is a retainer, promote them before you send `SettleRetainers`: a retainer who fails the check after an adventure quits, and with nobody left standing, that ends the game. A retainer who was deserting doesn't leave while no player character stands. They can take orders as any retainer does, so they can win the fight, or find the way back to town.
+
+Two things surprise players, so tell them:
+
+- **The other deserters go.** As soon as a player character stands and no encounter is open, each deserter who can move leaves at the end of the command. So when two deserters survive and the players promote one, the other leaves with that same command. Enrolling a character sends every deserter away.
+- **A retainer can leave before you promote them.** While another player character stands, a dead character's retainer checks loyalty when their employer dies. One who fails leaves once no encounter is open. That character's player enrols a new character in town.
+
+### Bring in a new player character
+
+Osric dies, his party leaves him behind, and his player enrols Wren:
+
+```python
+from osrlib.core.abilities import AbilityScore
+from osrlib.core.alignment import Alignment
+from osrlib.core.character import Character
+from osrlib.core.events import Visibility
+from osrlib.core.items import CoinPurse, Inventory
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import Adventure, PartySpec, TownSpec
+from osrlib.crawl.commands import DamageMember, EnrolRecruit, LeaveBehind, PurchaseEquipment, RollRecruit, TakeItems
+from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+from osrlib.crawl.party import Party
+from osrlib.crawl.session import GameSession
+
+
+def fighter(name: str) -> Character:
+    return Character(
+        name=name,
+        class_id="fighter",
+        race="human",
+        level=1,
+        xp=0,
+        scores={ability: 12 for ability in AbilityScore},
+        alignment=Alignment.LAWFUL,
+        max_hp=6,
+        current_hp=6,
+        inventory=Inventory(purse=CoinPurse(gp=20)),
+    )
+
+
+level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+adventure = Adventure(
+    name="A First Delve",
+    town=TownSpec(name="Startingdale"),
+    dungeons=(crypt,),
+    party=PartySpec(min_level=1, max_level=3, max_size=2),
+)
+party = Party(members=[fighter("Hild"), fighter("Osric")])
+session = GameSession.new(party, adventure, seed=7, ruleset=Ruleset(referee="absent"))
+
+# Osric is dead. This command stands in for the fight that killed him.
+session.execute(DamageMember(character_id="character-0002", amount=6))
+view = session.view(Visibility.PLAYER)
+print(view.town_leave_behind_rejections["character-0002"])
+# ()
+
+# Hild takes his coins, and then the party leaves him behind.
+session.execute(TakeItems(character_id="character-0001", from_id="character-0002", coins={"gp": 20}))
+parted = session.execute(LeaveBehind(character_id="character-0002"))
+print([(event.code, event.reason.value) for event in parted.events])
+# [('session.member.removed', 'left_behind')]
+
+# A day in town finds somebody new. The view says which classes the scores allow and what each one asks for.
+session.execute(RollRecruit())
+recruit = session.view(Visibility.PLAYER).town_recruit
+print({ability.value: score for ability, score in recruit.ability_rolls.scores.items()})
+# {'str': 11, 'int': 16, 'wis': 9, 'dex': 13, 'con': 6, 'cha': 15}
+print([option.class_id for option in recruit.classes if not option.rejections])
+# ['cleric', 'elf', 'fighter', 'magic_user', 'thief']
+
+# Osric's player chooses, and the event has the new member's id.
+enrolled = session.execute(EnrolRecruit(name="Wren", class_id="thief", alignment=Alignment.NEUTRAL))
+wren_id = enrolled.events[0].character_id
+wren = session.party.member(wren_id)
+print(wren_id, wren.level, wren.max_hp, wren.inventory.purse.gp)
+# character-0003 1 3 90
+
+# Wren spends the starting gold like any other member, and the party is full again.
+bought = session.execute(PurchaseEquipment(character_id=wren_id, item_ids=("sword",)))
+print(bought.accepted, wren.inventory.purse.gp)
+# True 80
+print([rejection.code for rejection in session.view(Visibility.PLAYER).town_roll_recruit_rejections])
+# ['town.recruit.party_full']
+```
+
+[`RecruitView`][osrlib.crawl.views.RecruitView] has everything the player's choices need: the classes, how far each one lets the player trade ability points, the spells for a starting spell book, and the languages. A magic-user or an elf arrives with their starting spell memorized. The recruit waits as long as the party likes, across an adventure too, and a save includes them. A new `RollRecruit` replaces them.
+
+To say beforehand what the session would refuse, read [`PlayerView.promote_rejections`][osrlib.crawl.views.PlayerView.promote_rejections], [`PlayerView.town_leave_behind_rejections`][osrlib.crawl.views.PlayerView.town_leave_behind_rejections], [`PlayerView.town_roll_recruit_rejections`][osrlib.crawl.views.PlayerView.town_roll_recruit_rejections], and [`PlayerView.town_enrol_recruit_rejections`][osrlib.crawl.views.PlayerView.town_enrol_recruit_rejections]. The most common refusals are:
+
+- `party.leave_behind.employs_retainers`: the member has retainers in the party. Promote, dismiss, or leave behind each of them first.
+- `party.leave_behind.last_player_character`: no player character would stand. Promote or enrol somebody first.
+- `town.recruit.party_full`: the party has as many living player characters as the adventure's [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec.max_size] allows.
+
+Neither recruit command says which player asked, because the session knows no players. The [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent] has the new member's id, so a server that seats players connects that id to the player who sent the command. At a table with a referee, `command_permission` refuses a player's `PromoteRetainer` or `LeaveBehind` for a member the referee controls, such as a deserter or a hidden companion, so the referee sends it.
+
+The adaptations register has the rulings: [a deserter with no player character left](../adaptations.md#when-no-player-character-stands-a-deserter-stays), [leaving a member behind](../adaptations.md#when-characters-die-leaving-a-member-behind), and [a new player character](../adaptations.md#when-characters-die-a-new-player-character-in-town).
 
 ## Saves and replay
 

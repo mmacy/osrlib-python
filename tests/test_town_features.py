@@ -29,6 +29,7 @@ from osrlib.crawl.commands import (
     Command,
     CompleteObjective,
     DismissRetainer,
+    EnrolRecruit,
     EnterDungeon,
     ExchangeCoins,
     GiveItems,
@@ -36,6 +37,7 @@ from osrlib.crawl.commands import (
     GrantItem,
     GrantValuable,
     JoinParty,
+    LeaveBehind,
     MarkTriggerFired,
     MoveParty,
     OfferRetainer,
@@ -45,6 +47,7 @@ from osrlib.crawl.commands import (
     RemoveMember,
     ResolveArea,
     Rest,
+    RollRecruit,
     SeekRetainers,
     SellTreasure,
     SessionMode,
@@ -559,7 +562,7 @@ class TestServices:
 
     def test_every_town_command_has_a_kind_or_a_reason_not_to(self):
         """A new town-only command has to be given a kind here or an exemption."""
-        exempt = {EnterDungeon, SettleRetainers, DismissRetainer}
+        exempt = {EnterDungeon, SettleRetainers, DismissRetainer, LeaveBehind, RollRecruit, EnrolRecruit}
         town_only = {
             cls
             for cls in vars(commands_module).values()

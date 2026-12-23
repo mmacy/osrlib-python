@@ -453,10 +453,10 @@ def _declaration_rejections(session, grid: TacticalBattle, command: DeclareTacti
 def _fleeing_rejection(session, member, declaration) -> Rejection | None:
     """The refusal of a declaration that would have a member who flees do anything but flee, or `None`.
 
-    It's the abstract battle's check (see `battle._fleeing_rejection`) on the grid. A member who is afraid flees, and
-    so does a retainer who is deserting (see `_peril._deserting`), so the only `move` the session takes from either
-    is a `retreat`, and none from one who can't move. It takes no spell, scroll, or weapon from them, because each is
-    an action they won't take. The refusal is the abstract battle's, `battle.declaration.member_afraid` or
+    It's the abstract battle's check (see `battle._fleeing_rejection`) on the grid. A member who is afraid flees, and so
+    does a retainer whom a desertion binds (see `_peril._flees_service`), so the only `move` the session takes from
+    either is a `retreat`, and none from one who can't move. It takes no spell, scroll, or weapon from them, because
+    each is an action they won't take. The refusal is the abstract battle's, `battle.declaration.member_afraid` or
     `battle.declaration.member_deserting` (see `battle._flight_refusal`), with the member's id as `character`. A
     `gaze_defense` passes, because it guards the member and does nothing to the enemy. So does a declaration with
     nothing else in it, which leaves the member free to run on their turn.

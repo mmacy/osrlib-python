@@ -49,7 +49,7 @@ def _member_able(session, character_id: str, *, afraid_may_act: bool = False) ->
        still carries out passes `afraid_may_act=True` to skip this check: [`DropItems`][osrlib.crawl.commands.DropItems]
        does, because the OSE SRD's Evasion and Pursuit page tells of "treasure dropped by fleeing characters".
     5. While an encounter is open and no battle is, `session.command.member_deserting` for a retainer who is
-       deserting (see `_peril._deserting`), because the retainer has left the players' control and is fleeing. In a
+       deserting while a player character stands (see `_peril._flees_service`), because the retainer is fleeing. In a
        battle the desertion limits the retainer's declaration instead, and with no encounter open the retainer
        leaves the party. `afraid_may_act` doesn't skip this check, because a deserter keeps what they carry.
 
@@ -67,7 +67,7 @@ def _member_able(session, character_id: str, *, afraid_may_act: bool = False) ->
         in_battle=session.battle is not None,
         in_encounter=session.encounter is not None,
         afraid_may_act=afraid_may_act,
-        deserting=_peril._deserting(session, character_id),
+        deserting=_peril._flees_service(session, character_id),
     )
     if refused is not None:
         return None, [refused]

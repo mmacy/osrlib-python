@@ -39,10 +39,10 @@ DERIVED = ("feature_handles", "clear_member_condition_rejections", "treasure_bas
 builds the view. The save writes only the treasure baselines a load can't work out, and the view has every member's,
 so the comparisons leave that key out of both."""
 
-WRITTEN_ONCE_FILLED = ("hiring", "joined_characters", "held_commands", "adventure_wages_cp")
+WRITTEN_ONCE_FILLED = ("hiring", "joined_characters", "held_commands", "adventure_wages_cp", "town_recruit")
 """The referee view fields that the save, and the view's dump, leave out until they hold something, so a game that
-never uses them saves as it did before they existed. `test_hiring.py`, `test_companions.py`, and
-`test_retainer_pay.py` check each group once it's filled."""
+never uses them saves as it did before they existed. `test_hiring.py`, `test_companions.py`,
+`test_retainer_pay.py`, and `test_party_lifecycle.py` check each group once it's filled."""
 
 
 def played_session(player_handle_key: bytes | None = None) -> GameSession:

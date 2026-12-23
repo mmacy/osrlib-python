@@ -4840,11 +4840,12 @@ def _fleeing_rejection(session, declaration: BattleDeclaration, member) -> Rejec
 
     A member who is afraid (see `_afraid`) flees: the OSE SRD's *cause fear* makes its target "flee for the duration",
     and a wand of fear's creatures "flee from the wielder of the wand at maximum speed". So does a retainer who is
-    deserting (see `_peril._deserting`): the SRD says a retainer who fails a loyalty check in peril "will likely
-    flee". So the only declaration the session accepts from either is a `move` with `move="retreat"`, the run at
-    full rate, or a `hold` with no move when they can't move, as a member caught in a *web* can't. Anything else
-    gets `battle.declaration.member_afraid`, or `battle.declaration.member_deserting` for a deserter who isn't
-    afraid, with the member's id as `character`, before every other check. The call reads state and takes no draw.
+    deserting while a player character stands (see `_peril._flees_service`): the SRD says a retainer who fails a
+    loyalty check in peril "will likely flee". So the only declaration the session accepts from either is a `move`
+    with `move="retreat"`, the run at full rate, or a `hold` with no move when they can't move, as a member caught in
+    a *web* can't. Anything else gets `battle.declaration.member_afraid`, or `battle.declaration.member_deserting` for
+    a deserter who isn't afraid, with the member's id as `character`, before every other check. The call reads state
+    and takes no draw.
     """
     refusal = _flight_refusal(session, member)
     if refusal is None:
@@ -4864,7 +4865,7 @@ def _flight_refusal(session, member) -> Rejection | None:
     """
     if _party_members._afraid(member):
         return Rejection(code="battle.declaration.member_afraid", params={"character": member.id})
-    if _peril._deserting(session, member.id):
+    if _peril._flees_service(session, member.id):
         return Rejection(code="battle.declaration.member_deserting", params={"character": member.id})
     return None
 

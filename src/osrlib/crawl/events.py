@@ -93,6 +93,7 @@ from pydantic import (
     model_validator,
 )
 
+from osrlib.core.character import AbilityScoreRolls
 from osrlib.core.effects import ModifierSpec
 from osrlib.core.events import (
     KERNEL_EVENT_CLASSES,
@@ -210,6 +211,7 @@ __all__ = [
     "QuestActivatedEvent",
     "QuestCompletedEvent",
     "QuestFailedEvent",
+    "RecruitRolledEvent",
     "ReputationChangedEvent",
     "RestEndedEvent",
     "RestedEvent",
@@ -1431,11 +1433,12 @@ class LightEvent(Event):
     """A light source was lit, went out, failed to catch, or burned away.
 
     Emitted by [`LightSource`][osrlib.crawl.commands.LightSource],
-    [`ExtinguishSource`][osrlib.crawl.commands.ExtinguishSource],
-    [`UseItem`][osrlib.crawl.commands.UseItem] for an item that glows, and
-    [`RemoveMember`][osrlib.crawl.commands.RemoveMember] for each light that leaves the party with a member. The session
-    also emits the expiry form whenever a light runs out as time passes, which can happen
-    inside any command that passes time.
+    [`ExtinguishSource`][osrlib.crawl.commands.ExtinguishSource], and
+    [`UseItem`][osrlib.crawl.commands.UseItem] for an item that glows. The session also emits it for each light that
+    leaves the party with a member, whatever the reason they leave: a
+    [`RemoveMember`][osrlib.crawl.commands.RemoveMember], a [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind], or a
+    retainer who deserts, for example. It emits the expiry form whenever a light runs out as time passes, which can
+    happen inside any command that passes time.
 
     Without light, the session refuses several commands with
     `exploration.action.requires_light`. Searching and listening at a door also work for
@@ -1456,17 +1459,17 @@ class LightEvent(Event):
             "exploration.light.dusk",
         }
     )
-    """`exploration.light.lit` when a source catches, `.extinguished` when it's put out on
-    purpose, `.failed` when a tinder box doesn't catch, `.expired` when a burning source runs
-    out on the clock, and `.left_party` when a light still burning on a member after a
-    [`RemoveMember`][osrlib.crawl.commands.RemoveMember] hands over their goods leaves the party with them. The
-    `.left_party` event comes after the [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent], one for each
-    light, and its `character_id` is the member who left. A light that moved to the member's `give_to` with its item,
-    as a burning lantern's or torch's does, still burns in the party and gets no such event. `.dawn` and `.dusk` come
-    when time passing makes it day or night while the party stands on a level whose
-    [`light`][osrlib.crawl.dungeon.LevelSpec.light] is `"open_sky"`, so daylight lights the party or stops lighting
-    it. Their `source` is `"daylight"` and their `character_id` is `None`. A span of time that passes several dawns
-    and dusks has one event for each, in order."""
+    """`exploration.light.lit` when a source catches, `.extinguished` when it's put out on purpose, `.failed` when a
+    tinder box doesn't catch, `.expired` when a burning source runs out on the clock, and `.left_party` when a member
+    leaves the party with a light still burning on them, such as with a
+    [`RemoveMember`][osrlib.crawl.commands.RemoveMember] or a [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind], or by
+    deserting. The `.left_party` event comes after the [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent],
+    one for each light, and its `character_id` is the member who left. A light that passed to another member with its
+    item, as a burning lantern's or torch's does, still burns in the party and gets no such event. `.dawn` and `.dusk`
+    come when time passing makes it day or night while the party stands on a level whose
+    [`light`][osrlib.crawl.dungeon.LevelSpec.light] is `"open_sky"`, so daylight lights the party or stops lighting it.
+    Their `source` is `"daylight"` and their `character_id` is `None`. A span of time that passes several dawns and
+    dusks has one event for each, in order."""
 
     event_type: Literal["light"] = "light"
     """The event type, `light`, which identifies this class in serialized form."""
@@ -3759,7 +3762,8 @@ class GameOverEvent(Event):
     A member stands while they are neither dead nor turned to stone. Emitted by the command
     during which the last standing member died or was petrified, whatever felled them: a
     lost battle, a trap, a fall down a chute, starvation, a poison that took effect
-    while the referee moved the clock, or a basilisk's gaze. It comes after that command's other
+    while the referee moved the clock, or a basilisk's gaze. The last standing member can also be a retainer who
+    quits at a [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers]. It comes after that command's other
     events, and the session mode becomes `game_over`.
 
     A battle is lost too when a round ends with no living member able to act, because each is paralysed, asleep,
@@ -4227,7 +4231,8 @@ class MemberAddedEvent(Event):
     """A new member joined the party during play.
 
     Emitted by [`AddMember`][osrlib.crawl.commands.AddMember], by an
-    [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] that an applicant accepts, and by
+    [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] that an applicant accepts, by
+    [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit], and by
     [`JoinParty`][osrlib.crawl.commands.JoinParty]. The member is already in the party, at the back
     of the marching order, so add them to the party on screen. Their full sheet is in the views,
     under `character_id`. The event doesn't say why they joined. The command does: read the `source`
@@ -4237,7 +4242,7 @@ class MemberAddedEvent(Event):
     terms.
 
     `kind` and `controller_id` say what the newcomer is and who gives their orders, so a client
-    that seats players can seat the member with the right one. A member that `AddMember` adds is
+    that seats players can seat the member with the right one. A member that `AddMember` or `EnrolRecruit` adds is
     a player character whose own player plays them. A member that `OfferRetainer` adds is a
     retainer, and their controller is the character who hired them. A member that `JoinParty` adds
     is a companion, and [`Ruleset.companion_control`][osrlib.core.ruleset.Ruleset.companion_control]
@@ -4270,7 +4275,8 @@ class MemberAddedEvent(Event):
     referee's event: the players' copy has `0` here, which means nothing, because the level is withheld from them."""
     kind: MemberKind = MemberKind.PLAYER_CHARACTER
     """What the new member is, as a [`MemberKind`][osrlib.crawl.party.MemberKind]: `player_character` for a
-    member that [`AddMember`][osrlib.crawl.commands.AddMember] adds, and on an event from a log written before
+    member that [`AddMember`][osrlib.crawl.commands.AddMember] or
+    [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit] adds, and on an event from a log written before
     the field existed."""
     controller_id: str | None = None
     """Who gives the new member's orders: the id of a player character, whose player gives them, or
@@ -4300,7 +4306,8 @@ class MemberRemovedEvent(Event):
     """A member left the party during play.
 
     Emitted by [`RemoveMember`][osrlib.crawl.commands.RemoveMember], by
-    [`LeaveParty`][osrlib.crawl.commands.LeaveParty], by [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer], by
+    [`LeaveParty`][osrlib.crawl.commands.LeaveParty], by [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind], by
+    [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer], by
     [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] for a retainer who quits, and by the session when a
     retainer who is deserting leaves. The member is already gone from the party and from the views, so take them
     off the party on screen. `reason` says why the member left. When `given_to` is set, the
@@ -4316,10 +4323,11 @@ class MemberRemovedEvent(Event):
     the member the command named comes first, and one follows for each retainer, in marching
     order, with the employer's id in `removed_with`.
 
-    A deserter leaves at the end of the command after which no encounter is open, so this event can follow the
-    events of any command, such as the round that won a battle. The deserter takes everything they carry. An
-    item the adventure depends on passes to the first member still standing first, with an `ItemsGivenEvent`
-    just before this event, and `given_to` stays `None`, because the rest left with the deserter.
+    A deserter leaves at the end of the command after which no encounter is open and a player character stands, so this
+    event can follow the events of any command, such as the round that won a battle. The deserter takes everything they
+    carry. An item the adventure depends on passes first to a member who still stands, with an `ItemsGivenEvent` just
+    before this event, and `given_to` stays `None`, because the rest left with the deserter. A member whom a
+    `LeaveBehind` takes out goes the same way.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.member.removed"})
@@ -4343,8 +4351,8 @@ class MemberRemovedEvent(Event):
     took their coins, gems, jewellery, and magic items, and anything the adventure depends on. The
     [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] just before this event lists them, and there's none
     when the leaving member carried none of those. A dismissed statue keeps its whole pack, so this is `None`. A
-    deserter takes everything except what the adventure depends on, and this stays `None` even when that passed to
-    another member."""
+    deserter, and a member whom a `LeaveBehind` takes out, takes everything except what the adventure depends on, and
+    this stays `None` even when that passed to another member."""
     removed_with: str | None = None
     """The id of the member whose removal took this one out of the party too: the employer of a
     retainer who left because the employer did. `None` for the member the command named, and on
@@ -4353,8 +4361,9 @@ class MemberRemovedEvent(Event):
     """Why the member left, as a [`MemberLeaveReason`][osrlib.crawl.party.MemberLeaveReason]: `removed` for a
     `RemoveMember`, the retainers it takes out included, `deserted` for a retainer who fled after a failed loyalty
     check, `quit` for a retainer who failed the loyalty check after an adventure, `dismissed` for a retainer their
-    employer let go, and `left` for a companion a `LeaveParty` took out. An event from a log written before the
-    field existed has `removed`."""
+    employer let go, `left` for a companion a `LeaveParty` took out, `left_behind` for a dead or petrified member a
+    `LeaveBehind` took out, and `retired` for a player character who was standing when it did. An event from a log
+    written before the field existed has `removed`."""
 
 
 class ControlChangedEvent(Event):
@@ -4366,21 +4375,22 @@ class ControlChangedEvent(Event):
     member's orders: [`SetRetainer`][osrlib.crawl.commands.SetRetainer] gives a new retainer's orders to the
     employer, and [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter] gives the member their own.
     A companion passes to another player character, or to the referee, with this event, when the player character
-    who controlled them leaves with [`RemoveMember`][osrlib.crawl.commands.RemoveMember] or becomes a retainer.
+    who controlled them leaves with [`RemoveMember`][osrlib.crawl.commands.RemoveMember] or
+    [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind], or becomes a retainer.
     [`Ruleset.companion_control`][osrlib.core.ruleset.Ruleset.companion_control] says which. With
     [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee] set to `"absent"`, the session also emits it at the end
     of a command that brings in a player character for a companion who had no controller.
 
-    The session emits it with the code `session.retainer.deserting` when a retainer fails a loyalty check and
-    deserts: the retainer's orders pass from the employer to the referee, and `cause` says what called for the
-    check. The players never see the roll or the loyalty score, which are in the referee's
-    [`LoyaltyCheckedEvent`][osrlib.core.events.LoyaltyCheckedEvent] just before. From then on the session accepts
-    only a retreat for the retainer in a battle, and the retainer leaves when the encounter ends, or at once when
-    none is open, with a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent]. A retainer the referee
-    already ran when they failed has no orders to change hands, and neither does any deserter at a table with no
+    The session emits it with the code `session.retainer.deserting` when a retainer fails a loyalty check and deserts:
+    the retainer's orders pass from the employer to the referee, and `cause` says what called for the check. The players
+    never see the roll or the loyalty score, which are in the referee's
+    [`LoyaltyCheckedEvent`][osrlib.core.events.LoyaltyCheckedEvent] just before. While a player character stands, the
+    session accepts only a retreat for the retainer in a battle, and the retainer leaves when the encounter ends, or at
+    once when none is open, with a [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent]. A retainer the
+    referee already ran when they failed has no orders to change hands, and neither does any deserter at a table with no
     referee, whose employer keeps the orders. The players learn of such a desertion and its cause from the
-    [`RetainerSetEvent`][osrlib.crawl.events.RetainerSetEvent], which every desertion has. A client that shows
-    desertions reads that event.
+    [`RetainerSetEvent`][osrlib.crawl.events.RetainerSetEvent], which every desertion has. While no player character
+    stands, the retainer stays and takes any order. A client that shows desertions reads that event.
 
     osrlib has no model of players, so a controller is a player character, and that character's player gives the
     orders. A client that seats players moves the member to the seat of `controller_id`, or to the referee's when
@@ -4418,7 +4428,8 @@ class MemberKindChangedEvent(Event):
 
     Emitted by the referee's [`SetRetainer`][osrlib.crawl.commands.SetRetainer] when it takes a player character
     or a companion into a character's service, and by
-    [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter] when it makes a retainer or a companion a
+    [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter] or a player's
+    [`PromoteRetainer`][osrlib.crawl.commands.PromoteRetainer] when it makes a retainer or a companion a
     player character. The member stays in the party, in the same place in the marching order, with the same
     sheet. What changes is who gives their orders, whether they're paid, and how much of an experience award they
     keep. A `SetRetainer` follows this event with a
@@ -4578,6 +4589,31 @@ class ApplicantsFoundEvent(Event):
     member whose purse paid nothing isn't listed, and it's empty when the search cost nothing."""
     payments_gp: tuple[int, ...] = ()
     """What each purse in `payers` paid, in gold pieces and in the same order. The entries sum to `fee_gp`."""
+
+
+class RecruitRolledEvent(Event):
+    """The party spent a day in town finding a new player character, and these are the newcomer's ability scores.
+
+    Emitted by [`RollRecruit`][osrlib.crawl.commands.RollRecruit], after the events of the day that passed. Show the
+    scores and let the player choose a class. The recruit waits in
+    [`PlayerView.town_recruit`][osrlib.crawl.views.PlayerView.town_recruit], which lists the choices each class asks
+    for, until an [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit] adds them to the party. A recruit who was
+    already waiting is gone.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"town.recruit.rolled"})
+    """The only message code this event uses."""
+
+    event_type: Literal["recruit_rolled"] = "recruit_rolled"
+    """The event type, `recruit_rolled`, which identifies this class in serialized form."""
+    code: str = "town.recruit.rolled"
+    """The message code, always `town.recruit.rolled`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the players choose the recruit's class from the scores."""
+    ability_rolls: AbilityScoreRolls
+    """The recruit's six ability scores and the dice behind each, as
+    [`roll_ability_scores`][osrlib.core.character.roll_ability_scores] rolled them by the ruleset's
+    [`ability_score_method`][osrlib.core.ruleset.Ruleset.ability_score_method]."""
 
 
 class OfferAnsweredEvent(Event):
@@ -5427,17 +5463,17 @@ class DeclarationDroppedEvent(Event):
     """A party member who declared a spell or a scroll read for a tactical round fled or was confused before casting it.
 
     A member who is afraid flees, and so does a retainer who is deserting
-    ([`RetainerView.deserting`][osrlib.crawl.views.RetainerView.deserting]). A member who declared a cast in
-    [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] can't move, so a member who began to flee
-    after the round opened would be stuck, unable to cast or run. The session drops the declaration instead, at the
-    end of the command that frightened the member or set them deserting, and reports it with this event. The member
-    then moves on their turn as a member who declared nothing and never casts the spell, so a spell they declared
-    from memory stays memorized. A member whom *confusion* catches after the round opened drops the declaration too,
-    as soon as their side is acting, unless they make the round's saving throw. The session takes that member's turn,
-    and the spell stays memorized. The session doesn't restore a spell that a disruption already took this round. A
-    `gaze_defense` the member declared with the cast still holds for the round. When you receive this event, call
-    [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn] again for the member, whose moves and
-    exits now show if they flee, and drop them from any casting marker you drew from
+    ([`RetainerView.deserting`][osrlib.crawl.views.RetainerView.deserting]) while a player character stands. A member
+    who declared a cast in [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] can't move, so a member
+    who began to flee after the round opened would be stuck, unable to cast or run. The session drops the declaration
+    instead, at the end of the command that frightened the member or set them deserting, and reports it with this event.
+    The member then moves on their turn as a member who declared nothing and never casts the spell, so a spell they
+    declared from memory stays memorized. A member whom *confusion* catches after the round opened drops the declaration
+    too, as soon as their side is acting, unless they make the round's saving throw. The session takes that member's
+    turn, and the spell stays memorized. The session doesn't restore a spell that a disruption already took this round.
+    A `gaze_defense` the member declared with the cast still holds for the round. When you receive this event, call
+    [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn] again for the member, whose moves and exits
+    now show if they flee, and drop them from any casting marker you drew from
     [`TacticalView.casting`][osrlib.crawl.views.TacticalView.casting].
 
     The party saw the member begin the cast, so the players see it dropped. The event includes the spell only when
@@ -5469,8 +5505,8 @@ class DeclarationDroppedEvent(Event):
     """Session ID of the party member who dropped the declaration."""
     cause: Literal["afraid", "deserting", "confused"]
     """Why the member gave up the cast: `afraid` for a member with the `afraid` condition, `deserting` for a retainer
-    who is deserting, or `confused` for a member who acts by the *confusion* spell's behaviour table this round. A
-    deserter who is also afraid has `afraid`, as the refusals of their orders do."""
+    who is deserting while a player character stands, or `confused` for a member who acts by the *confusion* spell's
+    behaviour table this round. A deserter who is also afraid has `afraid`, as the refusals of their orders do."""
     spell_id: str | None = None
     """Catalog ID of the spell the member declared from memory, or `None` when the declaration was a scroll read."""
     reversed: bool = False
@@ -5922,6 +5958,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     ClassChosenEvent,
     DeclarationDroppedEvent,
     EncounterRoundPassedEvent,
+    RecruitRolledEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 
