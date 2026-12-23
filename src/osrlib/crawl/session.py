@@ -168,6 +168,7 @@ from osrlib.crawl import (
 from osrlib.crawl._authored_scrolls import _authored_scroll_state
 from osrlib.crawl._feature_handles import _parse_cell_location
 from osrlib.crawl._light import _CELL_FEET
+from osrlib.crawl._limits import _template_lines
 from osrlib.crawl._member_facts import _MemberFacts
 from osrlib.crawl._player_effect_ids import _forget_ended_effects, _stamp_player_effect_ids
 from osrlib.crawl._ref_lists import _RefList
@@ -827,7 +828,9 @@ class GameSession:
                 [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH]. Also if a party member has no id or an empty
                 one, or two members have the same id, since the views and the commands address members by id, and
                 [`GameSession.new`][osrlib.crawl.session.GameSession.new] assigns them. It's raised if
-                [`Party.columns`][osrlib.crawl.party.Party.columns] is above 100, the most members a party can have.
+                [`Party.columns`][osrlib.crawl.party.Party.columns] is above 100, the most members a party can have,
+                or if a member carries an item over a limit that an adventure's own items have, such as
+                [`MAX_TEMPLATE_LENGTH`][osrlib.crawl.adventure.MAX_TEMPLATE_LENGTH].
                 The first of these limits that the party breaks, in this order, is the one reported. It's
                 raised too if the adventure bundles monster, item, or spell ids that
                 collide with the built-in catalogs or with each other, or if it fails one of the
@@ -865,6 +868,8 @@ class GameSession:
         # The view answers for each number of columns up to the one in force, and play never sets more than the members.
         if party.columns is not None and party.columns > MAX_PARTY_MEMBERS:
             raise ContentValidationError(f"party columns is {party.columns}, and it can be at most {MAX_PARTY_MEMBERS}")
+        if lines := _template_lines(party=party):
+            raise ContentValidationError("the party carries an item over a limit:\n" + "\n".join(lines))
         _validate_canonical_references(adventure)
         self.party = party
         """The party, in marching order. The order determines who is in the front rank in a fight.
@@ -907,6 +912,10 @@ class GameSession:
         self._spells_by_id: dict[str, Any] | None = None
         # The adventure's levels and areas by id, which `_adventure_index` builds once.
         self._adventure_index: Any = None
+        # Whether a command is running, and how many have begun, not counting those that a listener executed. The
+        # interpreter reads the number to give each a budget of its own.
+        self._executing = False
+        self._commands_begun = 0
         # Each party member's class, level, and spell book, and the `preparable_spells` and `learnable_spells` that
         # `_spells._spell_lists` computed from them. It computes them again when one of the three differs. A save
         # doesn't include them.
@@ -1256,7 +1265,9 @@ class GameSession:
                 [`Party.columns`][osrlib.crawl.party.Party.columns] is above 100. No member has been given an id then
                 either. The same goes for a party with more than
                 [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, and for a member who
-                arrives with an id longer than [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH].
+                arrives with an id longer than [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH] or carries
+                an item over a limit that an adventure's own items have, such as
+                [`MAX_TEMPLATE_LENGTH`][osrlib.crawl.adventure.MAX_TEMPLATE_LENGTH].
             ValueError: If `player_handle_key` is shorter than 32 bytes, or if `ruleset` has
                 `referee="absent"` with `companion_control="referee"`. [`Ruleset`][osrlib.core.ruleset.Ruleset]
                 refuses that pair itself, so it gets here only from pydantic's `model_construct` or its deprecated
@@ -1728,9 +1739,18 @@ class GameSession:
         """
         from osrlib.crawl import _long_commands
 
-        if _long_commands._is_long(command):
-            return _long_commands._run(self, command)
-        return self._execute_one(command)
+        outermost = not self._executing
+        if outermost:
+            # A command that a listener executes belongs to the one that set the listener off.
+            self._executing = True
+            self._commands_begun += 1
+        try:
+            if _long_commands._is_long(command):
+                return _long_commands._run(self, command)
+            return self._execute_one(command)
+        finally:
+            if outermost:
+                self._executing = False
 
     def _execute_one(self, command: Command) -> CommandResult:
         """Carry out one short command, with everything `execute` does for it.
@@ -3999,6 +4019,15 @@ def _handle_add_member(session: GameSession, command: AddMember) -> tuple[list[R
     ]
     if carried:
         return [Rejection(code="party.add.carries_instances", params={"name": character.name, "item": carried[0]})], []
+    for instance in inventory.all_instances():
+        if isinstance(instance, ItemInstance) and _template_lines(item=instance.template):
+            # A save with such a template doesn't load.
+            return [
+                Rejection(
+                    code="party.add.item_over_limit",
+                    params={"name": character.name, "item": instance.template.id[:200]},
+                )
+            ], []
     full = _party_members._party_full(session)
     if full is not None:
         return [full], []
@@ -5021,7 +5050,14 @@ def _pay_rewards_inline(session: GameSession, spec: QuestSpec) -> list[Event]:
         events.extend(applied)
         return CommandResult(accepted=True, events=tuple(applied))
 
-    _issue_authored(session, spec.rewards, f"quest {spec.id}", "reward", apply)
+    from osrlib.crawl._creation_budget import _CreationBudget
+
+    # The budget is the completion's own, whatever ran before it, so a replay of the completion holds back the same.
+    budget = _CreationBudget()
+    label = f"quest {spec.id}"
+    _issue_authored(
+        session, spec.rewards, label, "reward", lambda command: budget.issue(session, command, label, apply, apply)
+    )
     return events
 
 

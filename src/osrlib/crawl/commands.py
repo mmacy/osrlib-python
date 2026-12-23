@@ -8339,6 +8339,10 @@ class AddMember(Command):
           `asleep`, or a stat modifier.
         - `party.add.carries_instances` - the character carries a magic item or a valuable,
           equipped or not.
+        - `party.add.item_over_limit` - an item the character carries is longer than an adventure
+          can bundle: its template has more than
+          [`MAX_TEMPLATE_LENGTH`][osrlib.crawl.adventure.MAX_TEMPLATE_LENGTH] characters as JSON, or an
+          id or a name in it has more than 200.
         - `party.full` - the party has [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, the
           dead included. The rejection has the number as `members` and the most as `limit`.
 

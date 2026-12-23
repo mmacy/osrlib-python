@@ -223,11 +223,23 @@ An empty result isn't a promise that the adventure is sound. When the review can
 - Whether a condition can hold, when it waits for a room's trap to be `removed`, for an effect that nothing in the adventure causes, or for a group that always attacks to be `calm`.
 - Whether a [`MemberJoinedPattern`][osrlib.crawl.triggers.MemberJoinedPattern] waits for a retainer in a town with no hiring hall.
 
-A server can review an adventure inside a request: one with 75 rooms on three levels takes about 30 milliseconds. A search for a way to finish the adventure stops after [`ROUTE_SEARCH_LIMIT`][osrlib.crawl.review.ROUTE_SEARCH_LIMIT] steps, which takes up to about two seconds on a laptop. If the review can't tell by then whether the adventure can be finished, you get the `not_checked` finding. The rest of the time, validation included, grows in step with the document: one of 8 MB with 20,000 triggers takes under a second. Limit the size of the documents a server accepts. In a document that parses, validation refuses an id longer than [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH], 200 characters, before it checks anything else, and [`load_game`][osrlib.persistence.load_game] refuses a saved game for the same ids.
+A server can review an adventure inside a request: one with 75 rooms on three levels takes about 30 milliseconds. A search for a way to finish the adventure stops after [`ROUTE_SEARCH_LIMIT`][osrlib.crawl.review.ROUTE_SEARCH_LIMIT] steps, which takes up to about two seconds on a laptop. If the review can't tell by then whether the adventure can be finished, you get the `not_checked` finding. The rest of the time, validation included, grows in step with the document: one of 8 MB with 20,000 triggers takes under a second. Limit the size of the documents a server accepts. In a document that parses, validation refuses an id longer than [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH], 200 characters, and a [name][osrlib.crawl.adventure.MAX_NAME_LENGTH], a [text][osrlib.crawl.adventure.MAX_TEXT_LENGTH], or a [template][osrlib.crawl.adventure.MAX_TEMPLATE_LENGTH] over its limit, before it checks anything else, and [`load_game`][osrlib.persistence.load_game] refuses a saved game for the same ones.
 
 A document that doesn't parse costs a server much more than one that does, because pydantic records every problem it finds. The worst document in osrlib's own measurements, a list of thousands of empty objects where spells or monsters belong, takes about 2.5 GB of memory for each megabyte in `Adventure.model_validate`, and about 5 GB in [`load_game`][osrlib.persistence.load_game]. Set the size limit for uploads with that in mind, or parse them in a process with a memory limit. To report the error from `Adventure.model_validate`, give the number of problems from `error.error_count()`, which takes no more memory. `error.errors()` and `str(error)` each take about as much again as the error itself, so call them only for a small document. `load_game` raises a [`ContentValidationError`][osrlib.errors.ContentValidationError] whose message is always short, with the first 20 problems. Both refuse a document that has a key of more than 200 characters with many values under it before they parse it, because every problem under a key repeats the key.
 
 Validate an uploaded document before you call `find_unknown_fields` on it, because the location of each unknown field repeats every key on the way to it.
+
+A server that plays adventures other people wrote also needs to know how large a game can get. An adventure's triggers create at most 1,000 monsters for one command, and issue at most 1,000 commands, each of which can repeat a long text. This table shows the size of the save for adventures written to make it as large as the limits allow, with a party of four. The referee view is about the same size:
+
+| Size of the adventure | After one command | After 100 commands |
+| --- | --- | --- |
+| 0.1 MB | 76 MB | 7.6 GB |
+| 1 MB | 166 MB | 17 GB |
+| 8 MB | 190 MB | 19 GB |
+
+The first column of results is measured, and the second is the first multiplied by 100. To build and load the save of the last row after one command took 2.7 GB of memory. A larger party raises these numbers, because an event repeats a hazard's modifier for each member. One [`Rest`][osrlib.crawl.commands.Rest] of several days counts as a command for each day, except for what the triggers create. The largest player view measured was 19 MB after one command. An ordinary adventure comes nowhere near any of this: 1,000 goblins take about 3 MB in a save.
+
+So check the size of a save before you keep it, and end a game whose save passes a limit you choose. To keep the event log out of the save, which is up to half of it here, pass `include_event_log=False` to [`save_game`][osrlib.persistence.save_game].
 
 ## The complete program
 

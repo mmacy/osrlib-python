@@ -166,8 +166,11 @@ def test_the_message_names_the_costliest_keys():
 
 
 def test_a_long_key_with_a_few_values_always_loads():
-    """The keys of flags, of listeners, and of an ability's params are the caller's, with no limit on their length."""
-    adventure = _adventure(monsters=(_monster({KEY: [1, 2, 3]}),))
+    """The keys of flags and of listeners are the caller's, with no limit on their length.
+
+    A key of an ability's params counts toward the limit on the whole monster, so this one is half as long as that.
+    """
+    adventure = _adventure(monsters=(_monster({KEY[:10_000]: [1, 2, 3]}),))
     session = GameSession.new(build_party(), adventure, seed=1)
 
     class Notes:
