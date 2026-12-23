@@ -36,7 +36,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macOS is off for now: GitHub's hosted macOS runners keep failing to start, which cancels the job
+        # and blocks a release. To turn it back on, add `macos-latest` to this list.
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -129,7 +131,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macOS is off for now: GitHub's hosted macOS runners keep failing to start, which cancels the job
+        # and blocks a release. To turn it back on, add `macos-latest` to this list.
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
