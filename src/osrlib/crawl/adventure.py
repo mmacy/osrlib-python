@@ -617,7 +617,14 @@ class PartySpec(_Model):
     characters of levels 1 to 3". Pass it to
     [`generate_party`][osrlib.crawl.party_generation.generate_party] as `party_spec` to roll a party of
     the size and level it calls for, or read it to pick a party that suits the adventure, in a front end,
-    a converter, or a playtest. A session never reads it, so a party of any size and level can play.
+    a converter, or a playtest.
+
+    A session reads one field. In town, it refuses [`RollRecruit`][osrlib.crawl.commands.RollRecruit] and
+    [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit], which add a new player character, while the party has
+    `max_size` living player characters or more. Nothing else in a session checks a party against this:
+    [`GameSession.new`][osrlib.crawl.session.GameSession.new], [`AddMember`][osrlib.crawl.commands.AddMember],
+    [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer], and [`JoinParty`][osrlib.crawl.commands.JoinParty]
+    accept a party of any size and level.
 
     Attributes:
         min_level: The lowest character level the adventure is written for.
@@ -650,7 +657,8 @@ class PartySpec(_Model):
     """The fewest characters the adventure is written for, or `None` when it gives no number."""
     max_size: int | None = Field(default=None, ge=1)
     """The most characters the adventure is written for, or `None` when it gives no number. When
-    `min_size` is also given, it's `min_size` or more."""
+    `min_size` is also given, it's `min_size` or more. The players can't enrol a new player character while the party
+    has this many living ones. With `None`, enrolment has no limit."""
 
     @model_validator(mode="after")
     def _ranges_in_order(self) -> PartySpec:
@@ -1042,9 +1050,10 @@ class Adventure(_Model):
     name isn't URL-encoded, so encode it before you put it in a link."""
     party: PartySpec | None = None
     """The levels and number of characters the adventure is written for, or `None` when it
-    doesn't give one. A session never reads it. Pass it to
+    doesn't give one. Pass it to
     [`generate_party`][osrlib.crawl.party_generation.generate_party] to roll a party that suits the
-    adventure. See [`PartySpec`][osrlib.crawl.adventure.PartySpec]."""
+    adventure. During play, its `max_size` limits how many player characters the players can enrol. See
+    [`PartySpec`][osrlib.crawl.adventure.PartySpec]."""
     referee_sections: tuple[RefereeSection, ...] = ()
     """The adventure's headed sections of text for the referee, in the author's order: the
     background, a synopsis, notes on running it, the approach to the site, what happens afterwards,
@@ -1076,15 +1085,14 @@ class Adventure(_Model):
     on a level, and listening at doors.
 
     A bundled id can't be the same as a built-in id or another bundled id.
-    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports a repeated id instead
-    of letting one template replace the other, because the template id in a
-    session's events has to refer to one monster. Each treasure type letter in a bundled template's
-    `treasure` has to be a B/X treasure type, `A` to `V`, and `validate_adventure` reports one that
-    isn't. The players are never shown a bundled template's
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports a repeated id instead of letting one
+    template replace the other, because the template id in a session's events has to refer to one monster. Each treasure
+    type letter in a bundled template's `treasure` has to be a B/X treasure type, `A` to `V`, and `validate_adventure`
+    reports one that isn't. The players are never shown a bundled template's
     [`intro`][osrlib.core.monsters.MonsterTemplate.intro], which is for the referee. They're shown its
-    [`player_intro`][osrlib.core.monsters.MonsterTemplate.player_intro]. The guide
-    [Authoring custom classes, spells, monsters, and items](https://mmacy.github.io/osrlib-python/guides/authoring-custom-content/)
-    covers writing a monster template."""
+    [`player_intro`][osrlib.core.monsters.MonsterTemplate.player_intro]. The guide [Authoring custom classes, spells,
+    monsters, and items](https://mmacy.github.io/osrlib-python/guides/authoring-custom-content/) covers writing a
+    monster template."""
     items: tuple[ItemTemplate, ...] = ()
     """[`ItemTemplate`][osrlib.core.items.ItemTemplate]s the adventure adds to the built-in equipment
     catalog: weapons, armour, gear, and ammunition. In the sessions that play this adventure, they
@@ -1110,11 +1118,10 @@ class Adventure(_Model):
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports a repeated id instead of
     letting one template replace the other.
 
-    To give a new caster a bundled spell in their first spell book, pass a catalog with the same
-    spells to [`create_character`][osrlib.core.character.create_character] as `spell_catalog`. The
-    spells on a scroll that treasure rolls, and the spells of an NPC adventurer, come from the
-    built-in catalog only. The guide
-    [Authoring custom classes, spells, monsters, and items](https://mmacy.github.io/osrlib-python/guides/authoring-custom-content/)
+    To give a new caster a bundled spell in their first spell book, pass a catalog with the same spells to
+    [`create_character`][osrlib.core.character.create_character] as `spell_catalog`. The spells on a scroll that
+    treasure rolls, and the spells of an NPC adventurer, come from the built-in catalog only. The guide [Authoring
+    custom classes, spells, monsters, and items](https://mmacy.github.io/osrlib-python/guides/authoring-custom-content/)
     covers writing a spell and bundling it."""
     triggers: tuple[TriggerSpec, ...] = ()
     """The adventure's [`TriggerSpec`][osrlib.crawl.triggers.TriggerSpec]s: what happens when

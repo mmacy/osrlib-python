@@ -154,6 +154,12 @@ def sample_event(event_class, code):
             deserting=False,
         ),
         "LoyaltyChangedEvent": dict(character_id="character-0004", loyalty=7, previous_loyalty=None),
+        "RecruitRolledEvent": dict(
+            ability_rolls=dict(
+                scores=dict(str=9, int=9, wis=9, dex=9, con=9, cha=9),
+                rolls={ability: (3, 3, 3) for ability in ("str", "int", "wis", "dex", "con", "cha")},
+            )
+        ),
         "ApplicantsFoundEvent": dict(
             applicants=(
                 dict(

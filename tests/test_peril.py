@@ -36,6 +36,7 @@ from osrlib.crawl.commands import (
     EndTacticalTurn,
     EngageBattle,
     MakePlayerCharacter,
+    PromoteRetainer,
     ResolveBattleRound,
     RevokeControl,
     SessionMode,
@@ -667,6 +668,8 @@ class TestOnTheGrid:
             session_declare(),
             EndTacticalTurn(),
             EndEncounter(outcome="departed"),
+            # The deserter stays while no player character stands, and leaves when the mage becomes one.
+            PromoteRetainer(member_id=MAGE),
         ]
         straight = tactical_session(ruleset, engage=False)
         reloaded = tactical_session(ruleset, engage=False)
@@ -793,6 +796,8 @@ class TestSavesAndReplays:
             ),
             EndEncounter(outcome="departed"),
             TravelToTown(),
+            # The deserter stays while no player character stands, and leaves when the cleric becomes one.
+            PromoteRetainer(member_id=CLERIC),
         ]
 
     def played(self) -> tuple[GameSession, list]:

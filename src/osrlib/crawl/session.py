@@ -112,7 +112,7 @@ from pydantic import ConfigDict, Field
 
 from osrlib.core._params import _flag_param
 from osrlib.core.alignment import Alignment
-from osrlib.core.character import Character
+from osrlib.core.character import AbilityScoreRolls, Character
 from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN, GameClock, TimeUnit
 from osrlib.core.combat import incapacitated
 from osrlib.core.effects import (
@@ -1049,6 +1049,14 @@ class GameSession:
         [`SetReputation`][osrlib.crawl.commands.SetReputation] and
         [`SetHiringIllWill`][osrlib.crawl.commands.SetHiringIllWill]. A save contains it once it has anything in
         it."""
+        self.town_recruit: AbilityScoreRolls | None = None
+        """The ability scores of the recruit waiting in town, as the
+        [`AbilityScoreRolls`][osrlib.core.character.AbilityScoreRolls] that a
+        [`RollRecruit`][osrlib.crawl.commands.RollRecruit] rolled, or `None` when nobody is waiting. The recruit waits
+        until an [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit] makes a player character of them or the next
+        roll replaces them. The players see them as
+        [`PlayerView.town_recruit`][osrlib.crawl.views.PlayerView.town_recruit]. A save contains the scores while a
+        recruit waits."""
         self.treasure_snapshot_cp: int | None = None
         """What the party's treasure was worth, in copper pieces, when it left town, or `None`
         when no delve is under way. The award pays for the difference between this and what comes
@@ -1553,6 +1561,7 @@ class GameSession:
             from osrlib.crawl import (
                 _class_choice,
                 _hiring,
+                _lifecycle,
                 _tactical_actions,
                 _tactical_turns,
                 battle,
@@ -1566,6 +1575,7 @@ class GameSession:
                 **_companions._HANDLERS,
                 **_pay._HANDLERS,
                 **_class_choice._HANDLERS,
+                **_lifecycle._HANDLERS,
                 **exploration._HANDLERS,
                 **encounter._HANDLERS,
                 **battle._HANDLERS,
@@ -4105,7 +4115,8 @@ def _remove_one_member(
 
     - A `RemoveMember`, the reason `removed`, was refused if the member carried something the adventure depends
       on. For any other reason nothing refused the departure, so `_hand_over_needed` gives those things to the
-      first member still standing before the member goes. That's how a deserter, the reason `deserted`, leaves.
+      first member still standing before the member goes. That's how a deserter, the reason `deserted`, leaves, and
+      how `LeaveBehind`, the reasons `left_behind` and `retired`, takes a member out.
 
     Whatever the reason, and with a recipient or without, the treasure snapshot then drops by the smaller of what
     the member still carries and their entry in `treasure_baselines_cp`, which is deleted. The coin a member

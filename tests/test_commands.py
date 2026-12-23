@@ -250,6 +250,16 @@ def sample_command(command_class):
         "SettleRetainers": dict(bonuses=(dict(member_id="character-0004", bonus_cp=500),)),
         "DismissRetainer": dict(member_id="character-0004"),
         "PromoteRetainer": dict(member_id="character-0004"),
+        "LeaveBehind": dict(character_id="character-0004"),
+        "RollRecruit": dict(),
+        "EnrolRecruit": dict(
+            name="Ysolde",
+            class_id="magic_user",
+            alignment="neutral",
+            adjustment=dict(lowered={"wis": 2}, raised={"int": 1}),
+            starting_spell_ids=("sleep",),
+            extra_languages=("elvish",),
+        ),
         "ChooseClass": dict(character_id="character-0004", class_id="magic_user", spell_ids=("sleep",)),
     }
     return command_class(**samples[command_class.__name__])

@@ -26,9 +26,7 @@ from osrlib.core.validation import Rejection
 from osrlib.crawl._stated_hit_points import _creatures_with_stated_hit_points, _referee_companion_ids
 from osrlib.crawl.commands import _BONUS_LIMIT_CP, DismissRetainer, PromoteRetainer, SettleRetainers
 from osrlib.crawl.events import (
-    ControlChangedEvent,
     LoyaltyChangedEvent,
-    MemberKindChangedEvent,
     RetainerPaidEvent,
     RetainersSettledEvent,
     TreasureShareDueEvent,
@@ -41,8 +39,9 @@ from osrlib.crawl.party import (
     MemberLeaveReason,
     Party,
     RetainerRecord,
-    _drop_record,
+    _player_character_stands,
     _put_retainer,
+    _stands,
 )
 
 __all__ = []
@@ -525,7 +524,6 @@ def _dismiss_rejections(session, member_id: str) -> list[Rejection]:
     adventure depends on, which would leave the game inside the statue. The handler and the player view's
     `town_dismiss_rejections` both ask this. The check reads state and takes no draw.
     """
-    from osrlib.crawl.party import _stands
     from osrlib.crawl.session import _quest_item_carried, _quest_item_ids
 
     _, refusal = _retainer_refusal(session, member_id, allow_petrified=True)
@@ -573,15 +571,23 @@ def _handle_dismiss_retainer(session, command: DismissRetainer) -> tuple[list[Re
 def _promote_rejections(session, member_id: str) -> list[Rejection]:
     """Why the session would refuse a `PromoteRetainer` of `member_id`, or an empty list.
 
-    The checks, in order: an unknown member, a member who isn't a retainer, an employer who isn't dead, and a
-    retainer who is deserting. The handler and the player view's `promote_rejections` both ask this. The check reads
-    state and takes no draw.
+    An unknown member is refused first. While no player character stands, any retainer or companion who stands is
+    then accepted, whoever employs them and whether or not they're deserting, so the players can go on. For everyone
+    else, and at any other time, the checks are, in order: a member who isn't a retainer, an employer who isn't dead,
+    and a retainer who is deserting. The handler and the player view's `promote_rejections` both ask this. The check
+    reads state and takes no draw.
     """
     party: Party = session.party
     try:
-        party.member(member_id)
+        member = party.member(member_id)
     except ValueError:
         return [Rejection(code="session.command.unknown_member", params={"character": member_id})]
+    if (
+        party.kind_of(member_id) is not MemberKind.PLAYER_CHARACTER
+        and _stands(member)
+        and not _player_character_stands(party)
+    ):
+        return []
     record = party.retainer_record(member_id)
     if record is None:
         kind = party.kind_of(member_id)
@@ -601,17 +607,9 @@ def _handle_promote_retainer(session, command: PromoteRetainer) -> tuple[list[Re
     rejections = _promote_rejections(session, command.member_id)
     if rejections:
         return rejections, []
-    party: Party = session.party
-    previous_controller = party.controller_of(command.member_id)
-    _drop_record(party, command.member_id)
-    return [], [
-        MemberKindChangedEvent(
-            character_id=command.member_id, kind=MemberKind.PLAYER_CHARACTER, previous_kind=MemberKind.RETAINER
-        ),
-        ControlChangedEvent(
-            character_id=command.member_id, controller_id=command.member_id, previous_controller_id=previous_controller
-        ),
-    ]
+    from osrlib.crawl import _control
+
+    return [], _control._become_player_character(session.party, command.member_id)
 
 
 # ---------------------------------------------------------------------------- the player view
@@ -638,12 +636,13 @@ def _town_dismiss_rejections(session) -> dict[str, tuple[Rejection, ...]]:
 def _promote_rejections_by_member(session) -> dict[str, tuple[Rejection, ...]]:
     """The view's `promote_rejections`: what a `PromoteRetainer` of each member would get now.
 
-    A companion the referee controls has no entry, as in every map of what a member could do.
+    Unlike the maps of what a member could do, it has an entry for a companion the referee controls too, because one
+    can be promoted while no player character stands. The answer reads the member's kind, whether they're dead or
+    turned to stone, and who else stands, all of which the players see, so the entry tells them nothing of the sheet.
     """
     if session.mode not in PromoteRetainer.allowed_modes:
         return {}
-    members = _creatures_with_stated_hit_points(session)
-    return {_id(member): tuple(_promote_rejections(session, _id(member))) for member in members}
+    return {_id(member): tuple(_promote_rejections(session, _id(member))) for member in session.party.members}
 
 
 def _town_enter_dungeon_rejections(session) -> tuple[Rejection, ...]:

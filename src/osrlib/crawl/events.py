@@ -93,6 +93,7 @@ from pydantic import (
     model_validator,
 )
 
+from osrlib.core.character import AbilityScoreRolls
 from osrlib.core.effects import ModifierSpec
 from osrlib.core.events import (
     KERNEL_EVENT_CLASSES,
@@ -210,6 +211,7 @@ __all__ = [
     "QuestActivatedEvent",
     "QuestCompletedEvent",
     "QuestFailedEvent",
+    "RecruitRolledEvent",
     "ReputationChangedEvent",
     "RestEndedEvent",
     "RestedEvent",
@@ -4227,7 +4229,8 @@ class MemberAddedEvent(Event):
     """A new member joined the party during play.
 
     Emitted by [`AddMember`][osrlib.crawl.commands.AddMember], by an
-    [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] that an applicant accepts, and by
+    [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] that an applicant accepts, by
+    [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit], and by
     [`JoinParty`][osrlib.crawl.commands.JoinParty]. The member is already in the party, at the back
     of the marching order, so add them to the party on screen. Their full sheet is in the views,
     under `character_id`. The event doesn't say why they joined. The command does: read the `source`
@@ -4237,7 +4240,7 @@ class MemberAddedEvent(Event):
     terms.
 
     `kind` and `controller_id` say what the newcomer is and who gives their orders, so a client
-    that seats players can seat the member with the right one. A member that `AddMember` adds is
+    that seats players can seat the member with the right one. A member that `AddMember` or `EnrolRecruit` adds is
     a player character whose own player plays them. A member that `OfferRetainer` adds is a
     retainer, and their controller is the character who hired them. A member that `JoinParty` adds
     is a companion, and [`Ruleset.companion_control`][osrlib.core.ruleset.Ruleset.companion_control]
@@ -4270,7 +4273,8 @@ class MemberAddedEvent(Event):
     referee's event: the players' copy has `0` here, which means nothing, because the level is withheld from them."""
     kind: MemberKind = MemberKind.PLAYER_CHARACTER
     """What the new member is, as a [`MemberKind`][osrlib.crawl.party.MemberKind]: `player_character` for a
-    member that [`AddMember`][osrlib.crawl.commands.AddMember] adds, and on an event from a log written before
+    member that [`AddMember`][osrlib.crawl.commands.AddMember] or
+    [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit] adds, and on an event from a log written before
     the field existed."""
     controller_id: str | None = None
     """Who gives the new member's orders: the id of a player character, whose player gives them, or
@@ -4300,7 +4304,8 @@ class MemberRemovedEvent(Event):
     """A member left the party during play.
 
     Emitted by [`RemoveMember`][osrlib.crawl.commands.RemoveMember], by
-    [`LeaveParty`][osrlib.crawl.commands.LeaveParty], by [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer], by
+    [`LeaveParty`][osrlib.crawl.commands.LeaveParty], by [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind], by
+    [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer], by
     [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] for a retainer who quits, and by the session when a
     retainer who is deserting leaves. The member is already gone from the party and from the views, so take them
     off the party on screen. `reason` says why the member left. When `given_to` is set, the
@@ -4319,7 +4324,8 @@ class MemberRemovedEvent(Event):
     A deserter leaves at the end of the command after which no encounter is open, so this event can follow the
     events of any command, such as the round that won a battle. The deserter takes everything they carry. An
     item the adventure depends on passes to the first member still standing first, with an `ItemsGivenEvent`
-    just before this event, and `given_to` stays `None`, because the rest left with the deserter.
+    just before this event, and `given_to` stays `None`, because the rest left with the deserter. A member whom a
+    `LeaveBehind` takes out goes the same way.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.member.removed"})
@@ -4343,8 +4349,8 @@ class MemberRemovedEvent(Event):
     took their coins, gems, jewellery, and magic items, and anything the adventure depends on. The
     [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] just before this event lists them, and there's none
     when the leaving member carried none of those. A dismissed statue keeps its whole pack, so this is `None`. A
-    deserter takes everything except what the adventure depends on, and this stays `None` even when that passed to
-    another member."""
+    deserter, and a member whom a `LeaveBehind` takes out, takes everything except what the adventure depends on, and
+    this stays `None` even when that passed to another member."""
     removed_with: str | None = None
     """The id of the member whose removal took this one out of the party too: the employer of a
     retainer who left because the employer did. `None` for the member the command named, and on
@@ -4353,8 +4359,9 @@ class MemberRemovedEvent(Event):
     """Why the member left, as a [`MemberLeaveReason`][osrlib.crawl.party.MemberLeaveReason]: `removed` for a
     `RemoveMember`, the retainers it takes out included, `deserted` for a retainer who fled after a failed loyalty
     check, `quit` for a retainer who failed the loyalty check after an adventure, `dismissed` for a retainer their
-    employer let go, and `left` for a companion a `LeaveParty` took out. An event from a log written before the
-    field existed has `removed`."""
+    employer let go, `left` for a companion a `LeaveParty` took out, `left_behind` for a dead or petrified member a
+    `LeaveBehind` took out, and `retired` for a player character who was standing when it did. An event from a log
+    written before the field existed has `removed`."""
 
 
 class ControlChangedEvent(Event):
@@ -4418,7 +4425,8 @@ class MemberKindChangedEvent(Event):
 
     Emitted by the referee's [`SetRetainer`][osrlib.crawl.commands.SetRetainer] when it takes a player character
     or a companion into a character's service, and by
-    [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter] when it makes a retainer or a companion a
+    [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter] or a player's
+    [`PromoteRetainer`][osrlib.crawl.commands.PromoteRetainer] when it makes a retainer or a companion a
     player character. The member stays in the party, in the same place in the marching order, with the same
     sheet. What changes is who gives their orders, whether they're paid, and how much of an experience award they
     keep. A `SetRetainer` follows this event with a
@@ -4578,6 +4586,31 @@ class ApplicantsFoundEvent(Event):
     member whose purse paid nothing isn't listed, and it's empty when the search cost nothing."""
     payments_gp: tuple[int, ...] = ()
     """What each purse in `payers` paid, in gold pieces and in the same order. The entries sum to `fee_gp`."""
+
+
+class RecruitRolledEvent(Event):
+    """The party spent a day in town finding a new player character, and these are the newcomer's ability scores.
+
+    Emitted by [`RollRecruit`][osrlib.crawl.commands.RollRecruit], after the events of the day that passed. Show the
+    scores and let the player choose a class. The recruit waits in
+    [`PlayerView.town_recruit`][osrlib.crawl.views.PlayerView.town_recruit], which lists the choices each class asks
+    for, until an [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit] adds them to the party. A recruit who was
+    already waiting is gone.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"town.recruit.rolled"})
+    """The only message code this event uses."""
+
+    event_type: Literal["recruit_rolled"] = "recruit_rolled"
+    """The event type, `recruit_rolled`, which identifies this class in serialized form."""
+    code: str = "town.recruit.rolled"
+    """The message code, always `town.recruit.rolled`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the players choose the recruit's class from the scores."""
+    ability_rolls: AbilityScoreRolls
+    """The recruit's six ability scores and the dice behind each, as
+    [`roll_ability_scores`][osrlib.core.character.roll_ability_scores] rolled them by the ruleset's
+    [`ability_score_method`][osrlib.core.ruleset.Ruleset.ability_score_method]."""
 
 
 class OfferAnsweredEvent(Event):
@@ -5922,6 +5955,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     ClassChosenEvent,
     DeclarationDroppedEvent,
     EncounterRoundPassedEvent,
+    RecruitRolledEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 
