@@ -5,6 +5,7 @@ import pytest
 from osrlib.core.clock import GameClock, TimeUnit
 from osrlib.core.combat import apply_healing, natural_healing
 from osrlib.core.effects import (
+    EFFECTS_STREAM,
     Condition,
     EffectDefinition,
     EffectsLedger,
@@ -379,3 +380,86 @@ class TestMummyRot:
         events = natural_healing(victim, streams.get("effects"))
         assert events and events[0].code == "combat.healing.applied"
         assert 1 + 1 <= victim.current_hp <= 1 + 3
+
+
+class TestQuietRounds:
+    """`advance` passes over the rounds in which nothing happens, and gives what resolving every round gives."""
+
+    @staticmethod
+    def _state(seed: int):
+        """A ledger with a random mix of effects on three monsters: hurt, dead, petrified, or well."""
+        dice = RngStreams(master_seed=seed).get("dice")
+
+        def pick(low: int, high: int) -> int:
+            return low + dice.randbelow(high - low + 1)
+
+        streams = RngStreams(master_seed=seed)
+        clock, ledger, allocator = GameClock(rounds=50), EffectsLedger(), IdAllocator()
+        registry = {}
+        for number in range(3):
+            ref = f"monster-{number}"
+            monster = spawn_monster(load_monsters().get("troll"), id=ref, stream=streams.get("spawn"))
+            registry[ref] = monster
+            monster.current_hp = pick(1, monster.max_hp)
+            monster.last_damaged_round = [None, 45, 50, 70][pick(0, 3)]
+            monster.nonregen_damage = pick(0, 2)
+            troll = {"per_round": pick(1, 3), "delay_rounds": pick(0, 4), "revive": "2d6"}
+            definitions = [
+                regeneration_definition([troll, {**troll, "while_alive": True}][pick(0, 1)]),
+                EffectDefinition(kind="bless", duration_amount=pick(1, 90), duration_unit=TimeUnit.ROUND),
+                EffectDefinition(
+                    kind="stone",
+                    duration_amount=pick(1, 40),
+                    duration_unit=TimeUnit.ROUND,
+                    condition=Condition.PETRIFIED,
+                ),
+                EffectDefinition(
+                    kind="charm",
+                    duration_amount=pick(20, 200),
+                    duration_unit=TimeUnit.ROUND,
+                    condition=Condition.CHARMED,
+                    tick="charm_resave",
+                    tick_interval_rounds=pick(1, 30),
+                ),
+                EffectDefinition(
+                    kind="poison_onset", duration_amount=pick(1, 99), duration_unit=TimeUnit.ROUND, expiry="death"
+                ),
+            ]
+            for definition in definitions:
+                if pick(0, 2):
+                    ledger.attach(
+                        definition,
+                        ref,
+                        clock=clock,
+                        allocator=allocator,
+                        registry=registry,
+                        stream=streams.get(EFFECTS_STREAM),
+                    )
+            if not pick(0, 3):
+                kill(monster)
+        # A save can hold an effect that is already past its expiry, which ends in the first round.
+        for effect in ledger.effects:
+            if not pick(0, 9):
+                effect.expires_round = 10
+        return ledger, clock, registry, streams, allocator
+
+    @pytest.mark.parametrize("seed", range(60))
+    def test_the_result_is_the_one_every_round_gives(self, seed):
+        ledger, clock, registry, streams, allocator = self._state(seed)
+        events = ledger.advance(clock, 300, TimeUnit.ROUND, registry, stream=streams.get(EFFECTS_STREAM))
+        each, _, each_registry, each_streams, each_allocator = self._state(seed)
+        expected = []
+        for current_round in range(51, 351):
+            stream = each_streams.get(EFFECTS_STREAM)
+            expected.extend(each._resolve_round(current_round, each_registry, stream, each_allocator))
+        assert events == expected
+        assert ledger == each
+        assert registry == each_registry
+        assert streams.export_states() == each_streams.export_states()
+
+    def test_a_long_span_with_nothing_due_resolves_no_round(self, monkeypatch):
+        ledger, clock, allocator = EffectsLedger(), GameClock(), IdAllocator()
+        ledger.attach(EffectDefinition(kind="bless", permanent=True), "monster-0001", clock=clock, allocator=allocator)
+        monkeypatch.setattr(EffectsLedger, "_resolve_round", lambda *args: pytest.fail("resolved a quiet round"))
+        stream = RngStreams(master_seed=1).get(EFFECTS_STREAM)
+        assert ledger.advance(clock, 28, TimeUnit.DAY, {}, stream=stream) == []

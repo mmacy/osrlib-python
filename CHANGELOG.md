@@ -100,6 +100,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The player view of a save with thousands of treasure caches, traps, or features no longer takes minutes to build. Its time now grows with the size of the save, where it grew with the square or the cube: a 1.3 MB save with 2,000 caches on one cell took 36 seconds.
 - [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] now divides a pile or a cache of thousands of items in time that grows with the number of items, where it grew with the square.
 - The player view no longer raises `StopIteration` while a feature on offer has a price that asks for a gem or piece of jewellery that a [`GrantValuable`][osrlib.crawl.commands.GrantValuable] gives the party.
+- Commands that pass days of game time no longer take minutes in a session with hundreds of active effects.
 - Treasure that a game places in [`DungeonState.generated_caches`][osrlib.crawl.dungeon.DungeonState.generated_caches] under an id such as `cache-0001` is no longer replaced when the session rolls a cache and gives it the same id.
 
 ## [2.36.0] - 2026-12-21
