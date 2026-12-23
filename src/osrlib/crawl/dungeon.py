@@ -1445,7 +1445,8 @@ class FeatureUseSpec(_Model):
     [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec], or several in its
     [`uses`][osrlib.crawl.dungeon.FeatureSpec.uses]. The player view shows each use's `label`, so a client can
     offer a button for the act, and the players do it with [`UseFeature`][osrlib.crawl.commands.UseFeature] from the
-    feature's cell, or from anywhere in its area when the feature has no cell. The session reports the act with a
+    feature's cell, or from anywhere in its area when the feature has no cell, or from anywhere in town for a feature of
+    the town. The session reports the act with a
     [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent], and `turns` turns pass.
 
     The use does nothing else by itself. What the lever does is a trigger you write on a
@@ -1524,7 +1525,8 @@ class FeatureUseSpec(_Model):
     [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent], one at a time, as a
     [`Search`][osrlib.crawl.commands.Search]'s turn does: the clock and the effects advance, the turns count toward
     the party's next rest, and the wandering-monster checks run when they fall due. A check that opens an encounter
-    stops the time there, and the turns left aren't spent."""
+    stops the time there, and the turns left aren't spent. In town the turns pass as any time in town does: no
+    wandering-monster checks run, and the turns don't count toward the next rest."""
     id: str = Field(default="", max_length=200)
     """The use's id, such as `"ask_about_the_well"`, which a
     [`FeatureUsedPattern.use_id`][osrlib.crawl.triggers.FeatureUsedPattern.use_id] matches and
@@ -1581,8 +1583,9 @@ class FeatureSpec(_Model):
     """A keyed thing in a room: a treasure cache, a construction trick, or custom content.
 
     Put features on an [`AreaSpec`][osrlib.crawl.dungeon.AreaSpec], or on a
-    [`LevelSpec`][osrlib.crawl.dungeon.LevelSpec] for one outside any room. A feature is something in
-    the dungeon that the party can find and act on. Stairs aren't features: they are
+    [`LevelSpec`][osrlib.crawl.dungeon.LevelSpec] for one outside any room. A `custom` feature can also go in the
+    [`features`][osrlib.crawl.adventure.TownSpec.features] of the town, for a person or a place there. A feature is
+    something that the party can find and act on. Stairs aren't features: they are
     [`TransitionSpec`][osrlib.crawl.dungeon.TransitionSpec]s.
 
     osrlib runs one kind of feature for you, the `treasure_cache`. The party empties it with
@@ -1648,9 +1651,9 @@ class FeatureSpec(_Model):
 
     id: str
     """The feature's id. It has to be unique across the level, counting the features on the level
-    and on all its areas together. The id `"pile"` is reserved for the drop pile on a cell, and
-    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports a feature that
-    uses it.
+    and on all its areas together, or unique within the town for a feature of the town. The id `"pile"` is reserved for
+    the drop pile on a cell, and [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports a feature
+    that uses it.
 
     The `feature_id` of [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure],
     [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure],

@@ -94,7 +94,15 @@ from collections.abc import Iterable, Mapping
 from functools import cache
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 
-from pydantic import ConfigDict, Field, ValidationInfo, field_validator, model_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    ValidationInfo,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 import osrlib.core
 from osrlib.core._arguments import _require_collaborators
@@ -404,7 +412,21 @@ def _item_plural(name: str) -> str:
     return match["words"] + noun + match["space"] + tail
 
 
-class WeaponTemplate(_Model):
+class _EquipmentTemplate(_Model):
+    """The base of the four equipment templates, which leaves an unwritten `description` out of the serialized form."""
+
+    @model_serializer(mode="wrap")
+    def _omit_empty_description(self, handler: SerializerFunctionWrapHandler):
+        # The compiled catalogs and every saved stack embed a template, so one without the text serializes as it did
+        # before the field existed. The method has no return annotation on purpose: pydantic would build the
+        # serialization JSON schema from it, and with none it keeps the schema the fields give.
+        dumped = handler(self)
+        if not dumped.get("description"):
+            dumped.pop("description", None)
+        return dumped
+
+
+class WeaponTemplate(_EquipmentTemplate):
     """A mundane weapon, from the SRD's weapon table.
 
     One of the four kinds of equipment template. Get one from the compiled catalog with
@@ -465,6 +487,15 @@ class WeaponTemplate(_Model):
     """The three range bands, present exactly when `qualities` includes the missile quality."""
     material: Material = Material.STANDARD
     """What it's made of, for monsters that only silver or magic can hurt. Standard unless the weapon is silvered."""
+    description: str = ""
+    """What the players read about the item, such as the words of a letter or what a map shows, or an empty string, the
+    default, for none.
+
+    Write it for an item your adventure defines in [`Adventure.items`][osrlib.crawl.adventure.Adventure.items]. The
+    player view shows it with the item to whoever carries one, as the `description` of the item's `template` in
+    [`MemberView.inventory`][osrlib.crawl.views.MemberView.inventory]. It's text for the players, so leave out what
+    only the referee knows. No built-in item has one, and osrlib never reads it. When it's empty, the serialized
+    template leaves the field out."""
     overrides_applied: tuple[str, ...] = ()
     """Which fields were corrected when this row was compiled from the SRD text, as dotted paths. Empty when none were.
     osrlib doesn't read it during play.
@@ -492,7 +523,7 @@ class WeaponTemplate(_Model):
         return self
 
 
-class ArmourTemplate(_Model):
+class ArmourTemplate(_EquipmentTemplate):
     """A suit of body armour or the shield, from the SRD's armour table.
 
     Body armour sets a wearer's armour class outright and a shield adds a bonus to it, so
@@ -561,6 +592,15 @@ class ArmourTemplate(_Model):
     """How bulky the suit is, for the basic encumbrance movement rates. See
     [`ArmourCategory`][osrlib.core.items.ArmourCategory]. `None` on the shield.
     """
+    description: str = ""
+    """What the players read about the item, such as the words of a letter or what a map shows, or an empty string, the
+    default, for none.
+
+    Write it for an item your adventure defines in [`Adventure.items`][osrlib.crawl.adventure.Adventure.items]. The
+    player view shows it with the item to whoever carries one, as the `description` of the item's `template` in
+    [`MemberView.inventory`][osrlib.crawl.views.MemberView.inventory]. It's text for the players, so leave out what
+    only the referee knows. No built-in item has one, and osrlib never reads it. When it's empty, the serialized
+    template leaves the field out."""
     overrides_applied: tuple[str, ...] = ()
     """Which fields were corrected when this row was compiled from the SRD text, as dotted paths. Empty when none were.
     osrlib doesn't read it during play.
@@ -639,7 +679,7 @@ class CombatFacet(_Model):
         return self
 
 
-class GearTemplate(_Model):
+class GearTemplate(_EquipmentTemplate):
     """A piece of adventuring gear: a torch, a rope, a backpack, a flask of oil.
 
     Every item on the equipment list that isn't a weapon, armour, or ammunition is gear. Get
@@ -710,6 +750,15 @@ class GearTemplate(_Model):
     `light_radius_feet`, the tinder box's `light_chance_in_six`, and so on. The dungeon-crawl procedures in
     [`osrlib.crawl.exploration`][osrlib.crawl.exploration] read these.
     """
+    description: str = ""
+    """What the players read about the item, such as the words of a letter or what a map shows, or an empty string, the
+    default, for none.
+
+    Write it for an item your adventure defines in [`Adventure.items`][osrlib.crawl.adventure.Adventure.items]. The
+    player view shows it with the item to whoever carries one, as the `description` of the item's `template` in
+    [`MemberView.inventory`][osrlib.crawl.views.MemberView.inventory]. It's text for the players, so leave out what
+    only the referee knows. No built-in item has one, and osrlib never reads it. When it's empty, the serialized
+    template leaves the field out."""
     overrides_applied: tuple[str, ...] = ()
     """Which fields were corrected when this row was compiled from the SRD text, as dotted paths. Empty when none were.
     osrlib doesn't read it during play.
@@ -726,7 +775,7 @@ class GearTemplate(_Model):
         return value or _item_plural(info.data.get("display_name", ""))
 
 
-class AmmunitionTemplate(_Model):
+class AmmunitionTemplate(_EquipmentTemplate):
     """Ammunition for a missile weapon: arrows, quarrels, sling stones.
 
     Bought like gear, in lots: one purchase at the listed price delivers `lot_size`
@@ -793,6 +842,15 @@ class AmmunitionTemplate(_Model):
     crossbow, and sling stones for the sling. A shot reads the list from the built-in catalog's entry for the ammunition
     under an enchanted stack, and from a plain stack's own template.
     """
+    description: str = ""
+    """What the players read about the item, such as the words of a letter or what a map shows, or an empty string, the
+    default, for none.
+
+    Write it for an item your adventure defines in [`Adventure.items`][osrlib.crawl.adventure.Adventure.items]. The
+    player view shows it with the item to whoever carries one, as the `description` of the item's `template` in
+    [`MemberView.inventory`][osrlib.crawl.views.MemberView.inventory]. It's text for the players, so leave out what
+    only the referee knows. No built-in item has one, and osrlib never reads it. When it's empty, the serialized
+    template leaves the field out."""
     overrides_applied: tuple[str, ...] = ()
     """Which fields were corrected when this row was compiled from the SRD text, as dotted paths. Empty when none were.
     osrlib doesn't read it during play.

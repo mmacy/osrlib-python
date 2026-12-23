@@ -3,9 +3,9 @@
 A `custom` feature with a use is something the players choose to do, such as pulling a lever or asking the hermit
 about the well. The command checks that the feature is one the party reaches where it stands, that the use is one the
 players are offered, that any creatures the party has met are calm, that someone can act, the use's gate, and the use's
-price, in that order, and the player view's `MapFeatureView.uses` reads the same checks. An accepted use takes the
-gate's tolls and the price, reports the act, and spends the use's turns, or a round when it has none and an encounter
-is open. What the act does is the adventure's trigger.
+price, in that order. A party in town reaches every feature of the town. The player view's `MapFeatureView.uses` reads
+the same checks. An accepted use takes the gate's tolls and the price, reports the act, and spends the use's turns, or
+a round when it has none and an encounter is open. What the act does is the adventure's trigger.
 """
 
 import hmac
@@ -31,7 +31,7 @@ from osrlib.crawl._feature_handles import (
 )
 from osrlib.crawl._gating import _gate_refusal, _gate_success, _pay_toll
 from osrlib.crawl._odometer import _spend_turn
-from osrlib.crawl._party_location import _dungeon_coords, _level
+from osrlib.crawl._party_location import _level, _position
 from osrlib.crawl._party_members import _consumed_item_id, _remove_instance
 from osrlib.crawl._pay import _party_coin_cp, _paying_members
 from osrlib.crawl.commands import SessionMode, UseFeature
@@ -81,7 +81,7 @@ def _use_feature_rejections(
         return [Rejection(code="exploration.feature.unknown", params=params)], None
     if feature is None or feature.kind != "custom":
         return [Rejection(code="exploration.feature.not_usable", params=params)], None
-    use = _resolve_use(session, feature, use_id, params)
+    use = _resolve_use(session, target, feature, use_id, params)
     if isinstance(use, Rejection):
         return [use], None
     if session.encounter is not None and not _calm(session.encounter):
@@ -103,7 +103,11 @@ def _use_feature_rejections(
 
 
 def _resolve_use(
-    session, feature: FeatureSpec, use_id: str | None, params: dict[str, int | str | tuple[int | str, ...]]
+    session,
+    target: _ResolvedFeature,
+    feature: FeatureSpec,
+    use_id: str | None,
+    params: dict[str, int | str | tuple[int | str, ...]],
 ) -> FeatureUseSpec | Rejection:
     """Return the use on offer that `use_id` names, or the refusal, with `params` naming the feature.
 
@@ -119,9 +123,8 @@ def _resolve_use(
             return Rejection(code="exploration.feature.use_required", params=params)
         return Rejection(code="exploration.feature.not_usable", params=params)
     if use_id.startswith(_USE_HANDLE_PREFIX):
-        dungeon_id, level_number, _ = _dungeon_coords(session)
         for use in shown:
-            handle = _use_handle(session, dungeon_id, level_number, feature.id, use.id)
+            handle = _use_handle(session, target.dungeon_id, target.level_number, feature.id, use.id)
             if hmac.compare_digest(handle.encode(), use_id.encode()):
                 return use
     else:
@@ -136,9 +139,8 @@ def _handle_use_feature(session, command: UseFeature) -> tuple[list[Rejection], 
     if resolved is None:
         return rejections, []
     target, feature, use = resolved
-    dungeon_id, level_number, position = _dungeon_coords(session)
     # The party reaches an area's feature only from the area that owns its cell, so the area that lists it is that one.
-    area = _level(session).area_at(position)
+    area = None if target.dungeon_id is None else _level(session).area_at(_position(session))
     listed_by_area = area is not None and any(listed is feature for listed in area.features)
     # The tolls and the price are paid as the party acts, so their events come before the act's, as at a gated door.
     events: list[Event] = _pay_toll(session, use.requires)
@@ -149,9 +151,9 @@ def _handle_use_feature(session, command: UseFeature) -> tuple[list[Rejection], 
             feature_id=feature.id,
             feature_handle=target.public_id,
             use_id=use.id,
-            use_handle=_use_handle(session, dungeon_id, level_number, feature.id, use.id),
-            dungeon_id=dungeon_id,
-            level_number=level_number,
+            use_handle=_use_handle(session, target.dungeon_id, target.level_number, feature.id, use.id),
+            dungeon_id=target.dungeon_id,
+            level_number=target.level_number,
             area_id=area.id if listed_by_area and area is not None else None,
             label=use.label,
             narrative=_use_narrative(use),

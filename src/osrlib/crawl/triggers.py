@@ -36,7 +36,8 @@ A trigger has these parts:
   [`DungeonEnteredPattern`][osrlib.crawl.triggers.DungeonEnteredPattern],
   [`TownEnteredPattern`][osrlib.crawl.triggers.TownEnteredPattern]), the party working a feature
   ([`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern]), a member acquiring an item
-  ([`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern]), a monster defeated
+  ([`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern]), the party selling a valuable in town
+  ([`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern]), a monster defeated
   ([`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern]), a meeting with
   monsters opening, answering a parley, changing its stance, or ending
   ([`EncounterStartedPattern`][osrlib.crawl.triggers.EncounterStartedPattern],
@@ -111,6 +112,7 @@ __all__ = [
     "StanceChangedPattern",
     "TimeElapsedPattern",
     "TownEnteredPattern",
+    "TreasureSoldPattern",
     "TriggerPattern",
     "TriggerSpec",
 ]
@@ -331,7 +333,9 @@ class FeatureUsedPattern(_Model):
 
     It matches a [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent], which
     [`UseFeature`][osrlib.crawl.commands.UseFeature] emits when the session accepts the act. A feature id is unique
-    only within its level, so the pattern includes the dungeon, the level, and the feature. The feature has to be a
+    only within its level, so the pattern includes the dungeon, the level, and the feature. For a feature of the town,
+    one of [`TownSpec.features`][osrlib.crawl.adventure.TownSpec.features], leave out the dungeon and the level. The
+    feature has to be a
     `custom` feature with a [`use`][osrlib.crawl.dungeon.FeatureSpec.use] or
     [`uses`][osrlib.crawl.dungeon.FeatureSpec.uses], and
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports a pattern that names a feature without
@@ -347,6 +351,9 @@ class FeatureUsedPattern(_Model):
     use takes have passed. When a wandering check in those turns opens an encounter, the trigger fires with the
     encounter open, and a consequence that the session refuses in the `encounter` mode is dropped with a note.
 
+    Raises:
+        ValueError: If only one of `dungeon_id` and `level_number` is set.
+
     Examples:
         ```python
         from osrlib.crawl.triggers import FeatureUsedPattern
@@ -354,6 +361,10 @@ class FeatureUsedPattern(_Model):
         pulled = FeatureUsedPattern(dungeon_id="barrow", level_number=2, feature_id="rusted_lever")
         print(pulled.model_dump(mode="json", exclude_none=True))
         # {'pattern_type': 'feature_used', 'dungeon_id': 'barrow', 'level_number': 2, 'feature_id': 'rusted_lever'}
+
+        asked = FeatureUsedPattern(feature_id="patron", use_id="ask_reward")  # a person in town
+        print(asked.dungeon_id)
+        # None
         ```
     """
 
@@ -362,16 +373,23 @@ class FeatureUsedPattern(_Model):
     pattern_type: Literal["feature_used"] = "feature_used"
     """The discriminator value, `feature_used`. It appears in the document, and you
     never set it yourself."""
-    dungeon_id: str = Field(min_length=1)
-    """The id of the dungeon the feature is in."""
-    level_number: int = Field(ge=1)
-    """The 1-based number of the level the feature is on."""
+    dungeon_id: str | None = Field(default=None, min_length=1)
+    """The id of the dungeon the feature is in, or `None`, the default, for a feature of the town."""
+    level_number: int | None = Field(default=None, ge=1)
+    """The 1-based number of the level the feature is on, or `None`, the default, for a feature of the town. Set it
+    with `dungeon_id`, or leave out both."""
     feature_id: str = Field(min_length=1)
-    """The id of the feature, from its [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec] on that level or on one of
-    its areas."""
+    """The id of the feature, from its [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec] on that level, on one of
+    its areas, or in the town."""
     use_id: str | None = Field(default=None, min_length=1)
     """The [`id`][osrlib.crawl.dungeon.FeatureUseSpec.id] of the use to match, or `None`, the default, to match every
     use of the feature. `validate_adventure` reports an id that no use of the feature has."""
+
+    @model_validator(mode="after")
+    def _names_a_whole_place(self) -> FeatureUsedPattern:
+        if (self.dungeon_id is None) != (self.level_number is None):
+            raise ValueError("a feature_used pattern sets both dungeon_id and level_number, or neither for the town")
+        return self
 
 
 class ItemAcquiredPattern(_Model):
@@ -417,6 +435,58 @@ class ItemAcquiredPattern(_Model):
     [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] or
     [`GrantValuable.id`][osrlib.crawl.commands.GrantValuable.id]. For a magic item, write its catalog id, not an
     instance id."""
+
+
+class TreasureSoldPattern(_Model):
+    """A pattern that matches the party selling the valuable with the id `item_id` in town.
+
+    It matches a [`TreasureSoldEvent`][osrlib.crawl.events.TreasureSoldEvent], which
+    [`SellTreasure`][osrlib.crawl.commands.SellTreasure] emits. Use it for a buyer who wants the piece, for the quest
+    that ends or fails when the party takes the money instead, or for the news that gets around afterward.
+
+    The session refuses to sell a valuable the adventure still depends on. This pattern lifts that refusal for the
+    valuable it names, for as long as something can hear the sale: a trigger that is `repeatable` or hasn't fired, the
+    activation of an inactive quest, or, in an active quest, the failure clause, an objective that isn't complete, or
+    the reveal of a hidden one.
+
+    The conditions beside the pattern also have to hold once the sale is done, and the session works that out before it
+    sells anything. So a trigger that waits for a flag keeps the piece from being sold until the flag is set, as when a
+    buyer has to ask for it first.
+
+    A [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] for the piece itself doesn't hold after the sale, so
+    negate it or leave it out. One for something else, such as a letter of introduction, needs the party to carry it. A
+    [`PartyCoinCondition`][osrlib.crawl.gates.PartyCoinCondition] counts the price, unless a companion the referee
+    controls sells the piece. When one `SellTreasure` names several pieces, the conditions have to hold once all of them
+    are sold.
+
+    The roll of a trigger's [`chance_in_six`][osrlib.crawl.triggers.TriggerSpec.chance_in_six] comes after the sale, so
+    a trigger that rolls can miss a sale that went through.
+
+    `validate_adventure` reports this pattern in an adventure whose town lists its
+    [`offered_services`][osrlib.crawl.adventure.TownSpec.offered_services] without a `"treasure_buyer"`.
+
+    Examples:
+        ```python
+        from osrlib.crawl.quests import TriggerClause
+        from osrlib.crawl.triggers import TreasureSoldPattern
+
+        # A quest's failure clause: the party sold the idol it was hired to return.
+        betrayed = TriggerClause(pattern=TreasureSoldPattern(item_id="jade_idol"))
+        print(betrayed.pattern.model_dump(mode="json"))
+        # {'pattern_type': 'treasure_sold', 'item_id': 'jade_idol'}
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    pattern_type: Literal["treasure_sold"] = "treasure_sold"
+    """The discriminator value, `treasure_sold`. It appears in the document, and you
+    never set it yourself."""
+    item_id: str = Field(min_length=1)
+    """The authored id of a gem or piece of jewellery: the [`id`][osrlib.crawl.dungeon.ValuableSpec.id] of one the
+    adventure places in a cache, or the [`id`][osrlib.crawl.commands.GrantValuable.id] of one a `GrantValuable` gives.
+    A town buys nothing else, so [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports any other
+    id, that of an item in a catalog included."""
 
 
 class MonsterDefeatedPattern(_Model):
@@ -948,6 +1018,7 @@ TriggerPattern = Annotated[
     | TownEnteredPattern
     | FeatureUsedPattern
     | ItemAcquiredPattern
+    | TreasureSoldPattern
     | MonsterDefeatedPattern
     | FlagSetPattern
     | DawnDuskPattern

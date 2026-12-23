@@ -84,9 +84,11 @@ class TestEveryCommandDecides:
             assert isinstance(command_class.command_order, CommandOrder)
 
     @pytest.mark.parametrize("command_class", ALL_COMMAND_CLASSES, ids=lambda cls: cls.__name__)
-    def test_neither_is_a_field(self, command_class):
-        assert not {"command_kind", "command_order"} & set(command_class.model_fields)
-        assert not {"command_kind", "command_order"} & set(command_class.model_json_schema()["properties"])
+    def test_none_is_a_field(self, command_class):
+        class_attributes = {"command_kind", "command_order", "command_order_fields", "town_service"}
+        assert all(hasattr(command_class, name) for name in class_attributes)
+        assert not class_attributes & set(command_class.model_fields)
+        assert not class_attributes & set(command_class.model_json_schema()["properties"])
 
     @pytest.mark.parametrize("command_class", ALL_COMMAND_CLASSES, ids=lambda cls: cls.__name__)
     def test_a_referee_command_s_summary_says_so(self, command_class):

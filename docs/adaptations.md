@@ -1015,6 +1015,47 @@ The SRD leaves what a lever, a shrine, or a hermit does to the referee. An adven
 
 Locked by `test_priced_uses.py::TestSeveralUses`, `TestShownWhen`, `TestThePrice`, and `TestLeavingWithWhatAUseNeeds`, and, for an open encounter, by `test_calm_encounters.py::TestSeveralUsesInAnEncounter`.
 
+### Acts in town
+
+The SRD's base town is a place a referee describes. An adventure for osrlib puts its people in [`TownSpec.features`][osrlib.crawl.adventure.TownSpec.features], and the party deals with them through [`UseFeature`][osrlib.crawl.commands.UseFeature] ([#905](https://github.com/mmacy/osrlib-python/issues/905)). They work as [the acts of a feature in a dungeon](#the-acts-a-feature-offers-and-their-prices) do, with these differences:
+
+- The party reaches every feature of the town from anywhere in town, because osrlib has no map of it.
+- The turns an act takes pass as a rest in town does. The clock, effects, and provisions advance, no wandering monster comes, and the turns don't count toward fatigue.
+- A town takes only `custom` features, with no cell, no trap, and no treasure. The town has no map, nothing there springs a trap, and what the party is given is a trigger's consequence.
+- The player view lists the town's features in every mode, and says whether the session would accept an act only in town.
+
+Locked by `test_town_features.py::TestTownFeatures`, and by `TestAnActInEveryMode` for one feature in town, while exploring, and in an encounter.
+
+### The places a town lists
+
+The SRD leaves what a town offers to the referee. A town in osrlib offers all of its commands unless the author lists places in [`TownSpec.offered_services`][osrlib.crawl.adventure.TownSpec.offered_services], and then it offers only the kinds listed ([#905](https://github.com/mmacy/osrlib-python/issues/905)). osrlib's rulings:
+
+- The kinds are `outfitter`, `treasure_buyer`, `money_changer`, `temple`, and `hiring_hall`, one for each trade the commands do. Exchanging coins is separate from buying treasure, because the SRD gives a table of rates for coins and prices a valuable on its own.
+- A command of a missing kind is refused with `town.service.not_offered`, right after the check of the mode, so the players read the same reason whatever else is wrong with the command.
+- [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] and [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer] need no hiring hall. They're between the party and people it already employs, and a town that refused the settlement would keep the party from leaving, because [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] waits for it.
+- [`Rest`][osrlib.crawl.commands.Rest] and `EnterDungeon` need no place, so no list can strand a party in town.
+- An item of built-in gear in a price doesn't count as one the adventure depends on while the town has an outfitter, because the party can buy another. In a town without one, it counts.
+
+Locked by `test_town_features.py::TestServices`.
+
+### A valuable the adventure needs isn't for sale
+
+In the SRD a character sells what they like. A party in osrlib can't buy a sold valuable back, so a sale of the piece that a quest asks for would leave the quest open for good. [`SellTreasure`][osrlib.crawl.commands.SellTreasure] refuses it ([#900](https://github.com/mmacy/osrlib-python/issues/900), [#802](https://github.com/mmacy/osrlib-python/issues/802)). osrlib's rulings:
+
+- A valuable the adventure depends on is one that nobody leaves the party with: one that a gate, a price, a `shown_when`, a trigger that can still fire, or a clause of an unfinished quest names. A quest's failure clause doesn't count, because the party never needs it. Neither does the activation of a quest that's already active, an objective that's complete, or the `reveal_when` of an objective that's already revealed, because none of them can matter again. A `repeatable` trigger that has fired does count ([#938](https://github.com/mmacy/osrlib-python/issues/938)). The refusal is `town.sell.still_needed`, and it sells none of the pieces the command names.
+- A [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern] that names the piece lifts the refusal while something can still hear the sale: a trigger that's repeatable or hasn't fired, the activation of an inactive quest, or, in an active quest, the failure, an objective that isn't complete, or the reveal of a hidden one.
+- The conditions beside the pattern have to hold once the sale is done, so a sale that nothing would act on is refused. The session works that out before it sells anything. A buyer who has to ask first is a flag beside the pattern, and the town refuses the piece until the flag is set.
+- A sale takes the pieces from the party and adds their price to the carriers' purses. So a `has_item` condition for a piece being sold is false after the sale, and a `party_coin` condition counts the price. The price doesn't count when the seller is a companion the referee controls, whose purse the party can't spend from. The session reads every other condition as it stands, a `has_item` for anything else included.
+- The session judges a command that sells several pieces on all of them together. The player view's `town_sell_rejections` answers for each piece alone, so the two can differ.
+- When one command sells several pieces, each sale's trigger acts in turn, and what one does can stop another from hearing its sale. The session doesn't foresee that ([#948](https://github.com/mmacy/osrlib-python/issues/948)).
+- The session doesn't read a trigger's `chance_in_six` before the sale, because the roll comes after it. A trigger that rolls can miss a sale that went through.
+- `town.sell.still_needed` tells the players that a piece matters, as `party.remove.carries_quest_item` does when a member leaves. A sale the party couldn't undo would cost them more than the hint does.
+- A `TreasureSoldPattern` also counts as a mention of the valuable. A member can't leave with a piece that a quest asks the party to sell, and the party can't sell it before that quest is active.
+- The players' copy of the sale keeps the authored id of each piece, because the players already have it. The player view's inventory shows it for a piece that a member they see carries. The view never shows the inventory of a companion the referee controls, but the players' copy of `ItemAcquiredEvent` has the id when such a companion takes the piece.
+- Only valuables can be sold, so `validate_adventure` reports a pattern with any other id. It also reports the pattern when the town lists its places and has no `treasure_buyer`, because no sale could match it.
+
+Locked by `test_town_features.py::TestSales`, `TestAGrantedValuable`, `TestWhoMaySell`, `TestAValuableStillNeeded`, and `TestASaleThatIsHeard`, and by `test_remove_member_quest_items.py`, which has the test of the failure clause.
+
 ### Conditions on the party's coin and members
 
 A gate, a trigger, a quest clause, and a `shown_when` can test these two conditions. osrlib's rulings:
@@ -2976,7 +3017,7 @@ Locked by `test_npc.py`, `test_npc_magic_weapon.py`, `test_npc_spell_picks.py`, 
 
 ### Town services: full-value selling, coin exchange, and the temple's six services
 
-`SellTreasure` pays a valuable's exact rolled value to its carrier, because appraisal is exact: the engine knows each valuable's rolled value and doesn't estimate it (see [the treasure compiler](#the-treasure-compiler-entry-grammar-magic-clauses-and-treasureref-semantics)). Magic items have no fixed sale value, so the session refuses to sell one with `town.sell.no_fixed_value`. Pricing one is left to the game.
+`SellTreasure` pays a valuable's exact rolled value to its carrier, because appraisal is exact: the engine knows each valuable's rolled value and doesn't estimate it (see [the treasure compiler](#the-treasure-compiler-entry-grammar-magic-clauses-and-treasureref-semantics)). Magic items have no fixed sale value, so the session refuses to sell one with `town.sell.no_fixed_value`. Pricing one is left to the game. A valuable that the adventure still depends on isn't for sale ([A valuable the adventure needs isn't for sale](#a-valuable-the-adventure-needs-isnt-for-sale)).
 
 `ExchangeCoins` changes a member's coins at the rates of the SRD's "Coin Conversion Rates" table, whose "Value in cp" row is 500, 100, 50, 10, and 1 for pp, gp, ep, sp, and cp, with no fee ([#509](https://github.com/mmacy/osrlib-python/issues/509)). The SRD gives the rates and no rule for who exchanges coins or at what cost, so osrlib reads the rates as what any town pays. Value is never created or lost: the session refuses an exchange into one denomination that doesn't come to a whole number of coins with `town.exchange.inexact`, and an exchange `into="fewest"` gives the fewest coins of the same value, largest denomination first. The exchange takes no game time. It lets a party lighten its purses in town, because every coin weighs 1 whatever its metal. Locked by `test_town_coins.py`.
 
@@ -2991,7 +3032,7 @@ Locked by `test_npc.py`, `test_npc_magic_weapon.py`, `test_npc_spell_picks.py`, 
 
 An adventure can set a different price for any service in `TownSpec.healing_prices`, and a service it doesn't list costs the standard price ([#162](https://github.com/mmacy/osrlib-python/issues/162)). A price is 0 or more, and 0 makes the service free. The prices are part of the adventure, so a save contains them and a replayed purchase charges what it charged the first time. The standard table, `HEALING_SERVICES`, is read-only.
 
-Each service casts the real spell through the kernel and honours the windows in the death record: raise dead's day limit and the 14-day weakness. Remove curse also unsticks cursed equipment. Every service works in any town, whatever its `services` list says, because town size and cleric rosters are left to the game.
+Each service casts the real spell through the kernel and honours the windows in the death record: raise dead's day limit and the 14-day weakness. Remove curse also unsticks cursed equipment. Every service works in any town with a temple, whatever its free-text `services` says ([The places a town lists](#the-places-a-town-lists)).
 
 The temple cleric casts the first usage of the service's spell, unless the command names another in `spell_mode` ([#368](https://github.com/mmacy/osrlib-python/issues/368)). The temple sells cure light wounds in both of the SRD's usages: `heal`, the first, and `cure_paralysis`, which ends the member's paralysis. Every other service is sold in its spell's first usage alone. The other usages of the temple's spells are cure disease's `kill_green_slime`, neutralize poison's `items`, and raise dead's `destroy_undead`. The first two are manual usages, which the session can't resolve, so the party would pay for a cast that changes nothing. Raise dead's `destroy_undead` usage destroys an undead monster, and the patient is a party member, who is never undead. The temple refuses those three with `town.healing.mode_not_offered`, and a key the spell doesn't have with `magic.cast.unknown_mode`. The price is the same for every usage of a service.
 

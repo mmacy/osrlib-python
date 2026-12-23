@@ -213,6 +213,7 @@ Modes:
 Rejections:
 
 - `session.command.wrong_mode` - the party is not in town.
+- `town.service.not_offered` - the town lists its services, and none is of the kind `outfitter`.
 - `session.command.unknown_member` - `character_id` matches no party member.
 - `session.command.member_incapacitated` - the member can't act.
 - `session.command.member_confused` - the member is confused and can't be told to act.

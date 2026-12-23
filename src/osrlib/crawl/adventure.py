@@ -9,7 +9,10 @@ pass the adventure and a [`Party`][osrlib.crawl.party.Party] to
 
 The members, in the order you use them:
 
-- [`TownSpec`][osrlib.crawl.adventure.TownSpec]: the base town, where a session starts.
+- [`TownSpec`][osrlib.crawl.adventure.TownSpec]: the base town, where a session starts, with the people and places
+  the party can use there.
+- [`TownServiceSpec`][osrlib.crawl.adventure.TownServiceSpec]: one place in the town that serves the party, such as a
+  temple or a shop, with its name.
 - [`PartySpec`][osrlib.crawl.adventure.PartySpec]: the levels and number of characters the
   adventure is written for. osrlib doesn't read it.
 - [`RefereeSection`][osrlib.crawl.adventure.RefereeSection]: one headed section of text for the
@@ -112,6 +115,7 @@ from osrlib.crawl.commands import (
     SetHiddenState,
     SetTrapState,
     SpawnMonsters,
+    TownServiceKind,
 )
 from osrlib.crawl.dungeon import (
     AreaSpec,
@@ -156,6 +160,7 @@ from osrlib.crawl.triggers import (
     MonsterDefeatedPattern,
     ParleyAnsweredPattern,
     StanceChangedPattern,
+    TreasureSoldPattern,
     TriggerPattern,
     TriggerSpec,
 )
@@ -170,12 +175,16 @@ __all__ = [
     "RetainerCandidate",
     "RosterEntry",
     "TownRetainers",
+    "TownServiceSpec",
     "TownSpec",
     "UnknownField",
     "find_unknown_fields",
     "validate_adventure",
 ]
 
+
+_TOWN_REF = "town"
+"""What the reference of a feature of the town starts with, as in `"town:patron"`."""
 
 _APPLICANTS_LIMIT = 20
 """The most applicants a town's `applicants_dice` can roll for one search."""
@@ -354,6 +363,39 @@ class TownRetainers(_Model):
         return self
 
 
+class TownServiceSpec(_Model):
+    """One place in the town that serves the party: a shop, a temple, a buyer of treasure.
+
+    List them in [`TownSpec.offered_services`][osrlib.crawl.adventure.TownSpec.offered_services]. The kind says what the
+    party can do there, and the name and the description are what the players read. A town can list two places of one
+    kind, such as two temples. They do the same thing at the same prices.
+
+    Attributes:
+        kind: What the place does.
+        name: What the place is called.
+        description: What the players read about it.
+
+    Examples:
+        ```python
+        from osrlib.crawl.adventure import TownServiceSpec
+
+        chandler = TownServiceSpec(kind="outfitter", name="Odd's Chandlery", description="Rope, oil, and gossip.")
+        print(chandler.kind.value, chandler.name)
+        # outfitter Odd's Chandlery
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: TownServiceKind
+    """What the place does for the party, as a [`TownServiceKind`][osrlib.crawl.commands.TownServiceKind], such as
+    `"outfitter"` or `"temple"`."""
+    name: str = Field(min_length=1, max_length=200)
+    """What the place is called, such as `"The Shrine of the Lamp"`, from 1 to 200 characters. The players read it."""
+    description: str = ""
+    """What the players read about the place, or an empty string, the default, for none."""
+
+
 class TownSpec(_Model):
     """The base town: where the party is safe, buys gear, and comes back to.
 
@@ -367,14 +409,18 @@ class TownSpec(_Model):
         description: Text describing the town.
         description_when: Texts the players read in place of `description` while a condition holds.
         referee_notes: What the referee reads about the town, and the players never do.
-        services: The services the town offers, to list for the player.
+        services: The services the town offers, as text to list for the player.
+        offered_services: The places that serve the party, which decide the commands the town accepts.
+        features: The people and places the players can choose to do something with.
         travel_turns: The travel time from town to each dungeon.
         healing_prices: The town's temple prices, for the services it doesn't charge the standard price for.
         retainers: Who the party can hire in the town, or `None` for the defaults.
 
     Raises:
         ValueError: If a travel time in `travel_turns` is negative or more than 4,032 turns (28
-            days), or `healing_prices` has a negative price or a name that isn't a temple service.
+            days), or `healing_prices` has a negative price or a name that isn't a temple service. Also if one of
+            `features` isn't a `custom` feature, has a `cell`, a `trap`, or treasure, has the id `"pile"`, or shares
+            its id with another.
 
     Examples:
         ```python
@@ -415,9 +461,41 @@ class TownSpec(_Model):
     view never does."""
     services: tuple[str, ...] = ()
     """The services the town offers, as free-form strings like `("temple", "smith")`. osrlib doesn't
-    read them: the shop and temple commands work in any town. The session passes them to the player view as
-    [`PlayerView.town_services`][osrlib.crawl.views.PlayerView.town_services], so you can list them on
-    a town screen."""
+    read them, and they turn no command on or off, as `offered_services` does. The session passes them to the player
+    view as [`PlayerView.town_services`][osrlib.crawl.views.PlayerView.town_services], so you can list them on a town
+    screen."""
+    offered_services: tuple[TownServiceSpec, ...] = Field(default=(), max_length=50)
+    """The places in the town that serve the party, at most 50, in the order to show them, or an empty tuple, the
+    default.
+
+    A town that lists at least one offers only the kinds it lists. The session refuses the commands of every other
+    [`TownServiceKind`][osrlib.crawl.commands.TownServiceKind] with `town.service.not_offered`, so a village with a shop
+    and no temple is a village where nobody can buy a cure. A town that lists none offers every kind, as every town did
+    before osrlib had this field. The players see the places in
+    [`PlayerView.town_offered_services`][osrlib.crawl.views.PlayerView.town_offered_services], and the kinds on offer
+    in [`PlayerView.town_service_kinds`][osrlib.crawl.views.PlayerView.town_service_kinds].
+
+    Resting, paying retainers, and leaving for a dungeon need no place, so the party can do them in any town.
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports `healing_prices` in a town that lists its
+    services without a `"temple"`, `retainers` in one without a `"hiring_hall"`, and a
+    [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern] in the triggers or quests of an adventure whose
+    town has no `"treasure_buyer"`, because nobody could use them."""
+    features: tuple[FeatureSpec, ...] = ()
+    """The people and places in the town that the players can read about and do something with, such as the patron who
+    gives the job, in the order to show them. Each one is a `custom`
+    [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec] with the acts it offers in
+    [`use`][osrlib.crawl.dungeon.FeatureSpec.use] or [`uses`][osrlib.crawl.dungeon.FeatureSpec.uses], and it works as
+    one in a dungeon does: a `shown_when`, a gate, a price, and a text mean the same here.
+
+    The party reaches every one from anywhere in town, with [`UseFeature`][osrlib.crawl.commands.UseFeature]. The
+    players see them in [`PlayerView.town_features`][osrlib.crawl.views.PlayerView.town_features]. A trigger on a
+    [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern] with no `dungeon_id` and no `level_number` makes an
+    act do what you write. The turns an act takes pass as any time in town does: the clock and the effects advance, and
+    no wandering monster comes.
+
+    The town isn't a map and has nothing to open or spring, so the model raises `ValueError` for a feature of another
+    kind and for one with a `cell`, a `trap`, or treasure. Give things to the party with a trigger's consequences
+    instead. Ids are unique within the town, and a feature in a dungeon can have the same one."""
     travel_turns: Annotated[Mapping[str, Annotated[int, Field(ge=0, le=_ADVANCE_TURNS_LIMIT)]], FrozenMap] = FrozenMap()
     """How long the trip from town to each dungeon's entrance takes, in exploration turns, keyed by
     dungeon id. [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] and
@@ -447,21 +525,56 @@ class TownSpec(_Model):
     """Who the party can hire in the town, as a [`TownRetainers`][osrlib.crawl.adventure.TownRetainers]: the dice
     for how many applicants a [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] finds, the fee for the search,
     and the named candidates. `None`, the default, is a town with the defaults of `TownRetainers`: 1d4-1
-    applicants, no fee, and nobody named. The party can look for retainers in any town.
+    applicants, no fee, and nobody named. The party can look for retainers in any town with a hiring hall, as a town
+    whose `offered_services` is empty has.
 
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] checks each candidate's class, level, and
     gear. An adventure document written before osrlib had the field loads with `None`."""
 
     @model_serializer(mode="wrap")
-    def _omit_unset_retainers(self, handler: SerializerFunctionWrapHandler):
-        # A town that says nothing about hiring serializes as it did before the field existed, so a save of a game
-        # in such a town is byte for byte what an earlier version wrote. The method has no return annotation on
-        # purpose: pydantic would build the serialization JSON schema from it, and with none it keeps the schema
-        # the fields give.
+    def _omit_unset_fields(self, handler: SerializerFunctionWrapHandler):
+        # A town that says nothing about hiring, services, or features serializes as it did before the fields existed,
+        # so a save of a game in such a town is byte for byte what an earlier version wrote. The method has no return
+        # annotation on purpose: pydantic would build the serialization JSON schema from it, and with none it keeps the
+        # schema the fields give.
         dumped = handler(self)
         if self.retainers is None:
             dumped.pop("retainers", None)
+        for name in ("offered_services", "features"):
+            if not getattr(self, name):
+                dumped.pop(name, None)
         return dumped
+
+    @property
+    def service_kinds(self) -> tuple[TownServiceKind, ...]:
+        """Return the kinds of service the town offers, in the order `TownServiceKind` lists them.
+
+        They are the kinds in `offered_services`, or every kind for a town that lists none. The session refuses a
+        command whose [`town_service`][osrlib.crawl.commands.Command.town_service] isn't among them.
+        """
+        listed = {service.kind for service in self.offered_services}
+        return tuple(kind for kind in TownServiceKind if not listed or kind in listed)
+
+    @model_validator(mode="after")
+    def _features_fit_a_town(self) -> TownSpec:
+        """Refuse a feature that means something only on a map, which the town doesn't have."""
+        for feature in self.features:
+            subject = f"town feature {feature.id!r}"
+            if feature.kind != "custom":
+                raise ValueError(f"{subject} has kind {feature.kind!r}, and a town takes only custom features")
+            if feature.cell is not None:
+                raise ValueError(f"{subject} has a cell, and a town has no map")
+            if feature.trap is not None:
+                raise ValueError(f"{subject} has a trap, and nothing in a town springs one")
+            goods = (feature.item_ids, feature.magic_item_ids, feature.magic_items, feature.valuables)
+            if any(goods) or feature.coins.total_coins:
+                raise ValueError(f"{subject} contains treasure, and nothing in a town can be emptied")
+            if feature.id == "pile":
+                raise ValueError("feature id 'pile' is reserved for drop piles")
+        ids = [feature.id for feature in self.features]
+        if len(set(ids)) != len(ids):
+            raise ValueError("town feature ids must be unique")
+        return self
 
 
 class PartySpec(_Model):
@@ -1389,6 +1502,19 @@ def _validate_feature(
         )
     _validate_trap(feature.trap, level, subject, adventure, errors)
     _validate_feature_items(feature, owner, equipment, magic, spells, errors)
+    _validate_feature_acts(feature, owner, adventure, equipment, magic, errors)
+
+
+def _validate_feature_acts(
+    feature: FeatureSpec,
+    owner: str,
+    adventure: Adventure,
+    equipment: EquipmentCatalog,
+    magic: MagicItemCatalog,
+    errors: list[str],
+) -> None:
+    """Resolve what a feature's conditions, gates, and prices name, for a feature of a dungeon or of the town."""
+    subject = f"{owner}: feature {feature.id!r}"
     valuables = _valuable_ids(adventure)
     _validate_description_variants(feature.description_when, subject, adventure, equipment, magic, valuables, errors)
     for problem in _condition_problems(feature.shown_when, adventure, equipment, magic, valuables):
@@ -1674,6 +1800,15 @@ def _creature_id_resolves(template_id: str, monsters: MonsterCatalog) -> bool:
     return True
 
 
+def _use_pattern_problems(pattern: FeatureUsedPattern, feature: FeatureSpec, owner: str, where: str) -> list[str]:
+    """Return the line for a pattern on a feature with no use, or with a `use_id` no use of it has, or no lines."""
+    if not feature.all_uses:
+        return [f"{owner}: pattern references feature {pattern.feature_id!r} {where}, which has no use"]
+    if pattern.use_id is not None and all(use.id != pattern.use_id for use in feature.all_uses):
+        return [f"{owner}: pattern references unknown use {pattern.use_id!r} of feature {pattern.feature_id!r} {where}"]
+    return []
+
+
 def _validate_clause(
     pattern: TriggerPattern,
     conditions: tuple[ConditionSpec, ...],
@@ -1703,7 +1838,15 @@ def _validate_clause(
                 f"{owner}: pattern references unknown area {pattern.area_id!r} "
                 f"on {pattern.dungeon_id!r} level {pattern.level_number}"
             )
-    elif isinstance(pattern, FeatureUsedPattern):
+    elif isinstance(pattern, FeatureUsedPattern) and pattern.dungeon_id is None:
+        feature = next((feature for feature in adventure.town.features if feature.id == pattern.feature_id), None)
+        if feature is None:
+            errors.append(f"{owner}: pattern references unknown feature {pattern.feature_id!r} in the town")
+        else:
+            errors.extend(_use_pattern_problems(pattern, feature, owner, "in the town"))
+    elif (
+        isinstance(pattern, FeatureUsedPattern) and pattern.dungeon_id is not None and pattern.level_number is not None
+    ):
         level = _resolve_level(adventure, pattern.dungeon_id, pattern.level_number)
         features = () if level is None else (*level.features, *(f for area in level.areas for f in area.features))
         feature = next((feature for feature in features if feature.id == pattern.feature_id), None)
@@ -1714,15 +1857,19 @@ def _validate_clause(
                 f"{owner}: pattern references unknown feature {pattern.feature_id!r} "
                 f"on {pattern.dungeon_id!r} level {pattern.level_number}"
             )
-        elif not feature.all_uses:
+        else:
+            where = f"on {pattern.dungeon_id!r} level {pattern.level_number}"
+            errors.extend(_use_pattern_problems(pattern, feature, owner, where))
+    elif isinstance(pattern, TreasureSoldPattern):
+        if pattern.item_id not in _valuable_ids(adventure):
             errors.append(
-                f"{owner}: pattern references feature {pattern.feature_id!r} "
-                f"on {pattern.dungeon_id!r} level {pattern.level_number}, which has no use"
+                f"{owner}: pattern references {pattern.item_id!r}, which is no placed or granted valuable's id, "
+                "and a town buys only valuables"
             )
-        elif pattern.use_id is not None and all(use.id != pattern.use_id for use in feature.all_uses):
+        if TownServiceKind.TREASURE_BUYER not in adventure.town.service_kinds:
             errors.append(
-                f"{owner}: pattern references unknown use {pattern.use_id!r} of feature {pattern.feature_id!r} "
-                f"on {pattern.dungeon_id!r} level {pattern.level_number}"
+                f"{owner}: pattern waits for the sale of {pattern.item_id!r}, "
+                "and the town's offered_services list no treasure_buyer"
             )
     elif isinstance(pattern, DungeonEnteredPattern):
         try:
@@ -2080,6 +2227,15 @@ def _validate_town_retainers(town: TownSpec, equipment: EquipmentCatalog, errors
                 errors.append(f"{subject} carries unknown item {item_id!r}")
 
 
+def _validate_town_services(town: TownSpec, errors: list[str]) -> None:
+    """Report prices and people for hire that the town's own list of services puts out of the party's reach."""
+    kinds = town.service_kinds
+    if town.healing_prices and TownServiceKind.TEMPLE not in kinds:
+        errors.append("town sets healing_prices, and its offered_services list no temple")
+    if town.retainers is not None and TownServiceKind.HIRING_HALL not in kinds:
+        errors.append("town sets retainers, and its offered_services list no hiring_hall")
+
+
 def _character_defined(adventure: Adventure, character_ref: str) -> bool:
     """Whether the adventure's `characters` has one with this id."""
     return any(character.id == character_ref for character in adventure.characters)
@@ -2143,10 +2299,10 @@ def _play_reference_problems(
     table's monsters, each feature's item and magic item ids, the items its uses' prices ask for, and the spells it
     states for a scroll, where each
     transition and each trap's transition lead, each hidden stairs, trapdoor, or chute that shares its cell with
-    another, which play can't tell apart, the class, level, and gear of each named candidate for hire in the town,
-    and the class, level, gear, and shown class of each of the adventure's characters. A
-    [`GameSession`][osrlib.crawl.session.GameSession] runs them when it's
-    built, so [`load_game`][osrlib.persistence.load_game] refuses a save whose adventure fails one. The other checks of
+    another, which play can't tell apart, the items that the acts of the town's features ask for, the class, level, and
+    gear of each named candidate for hire in the town, and the class, level, gear, and shown class of each of the
+    adventure's characters. A [`GameSession`][osrlib.crawl.session.GameSession] runs them when it's built, so
+    [`load_game`][osrlib.persistence.load_game] refuses a save whose adventure fails one. The other checks of
     `validate_adventure` are authoring rules that play tolerates, such as an area with no cell of its own. `monsters`,
     `equipment`, and `spells` are the session's effective catalogs.
     """
@@ -2156,6 +2312,8 @@ def _play_reference_problems(
     _validate_town_retainers(adventure.town, equipment, errors)
     _validate_characters(adventure, equipment, magic, errors)
     valuables = _valuable_ids(adventure)
+    for feature in adventure.town.features:
+        _validate_feature_prices(feature, _TOWN_REF, equipment, magic, valuables, errors)
     for dungeon in adventure.dungeons:
         for level in dungeon.levels:
             owner = f"{dungeon.id} level {level.number}"
@@ -2219,7 +2377,11 @@ def _validate_canonical_references(adventure: Adventure, errors: list[str] | Non
             and `errors` is omitted.
     """
     problems = []
-    seen: dict[str, tuple[str, str, int, str, str]] = {}
+    # A feature of the town has the reference `"town:{id}"`, which an id with colons in it could make a dungeon's too.
+    seen: dict[str, tuple[str, str, int, str, str]] = {
+        f"{_TOWN_REF}:{feature.id}": ("feature", _TOWN_REF, 0, feature.id, f"town feature occurrence {index}")
+        for index, feature in enumerate(adventure.town.features, 1)
+    }
     for dungeon in adventure.dungeons:
         for level in dungeon.levels:
             entries = [
@@ -2282,6 +2444,11 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     - Each named candidate in the town's [`retainers`][osrlib.crawl.adventure.TownSpec.retainers] has a built-in
       class, the normal human included, a level that class has, and gear whose every id is a mundane item in
       `equipment` or among the bundled items.
+    - A town that lists its [`offered_services`][osrlib.crawl.adventure.TownSpec.offered_services] has a `"temple"` when
+      it sets `healing_prices`, a `"hiring_hall"` when it sets `retainers`, and a `"treasure_buyer"` when a trigger or
+      a quest clause has a [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern].
+    - What the conditions, gates, and prices of the town's [`features`][osrlib.crawl.adventure.TownSpec.features] name
+      resolves, as for a feature in a dungeon.
     - Each dungeon has at least one level whose `entrance` is set.
     - Each of the adventure's [`characters`][osrlib.crawl.adventure.Adventure.characters] has a unique id, a
       `class_id` that is one of the seven built-in classes, a `level` the class reaches, gear whose every id is an
@@ -2364,7 +2531,9 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     monster, or character its pattern refers to exists. The feature a
     [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern] names also has to have a
     [`use`][osrlib.crawl.dungeon.FeatureSpec.use] or [`uses`][osrlib.crawl.dungeon.FeatureSpec.uses], because the
-    party can't use any other, and a pattern's `use_id` has to be the id of one of them. The `template_id`
+    party can't use any other, and a pattern's `use_id` has to be the id of one of them. The valuable a
+    [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern] names has to be one the adventure places in a
+    cache or grants with a [`GrantValuable`][osrlib.crawl.commands.GrantValuable] that has an `id`. The `template_id`
     of a [`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern] or of an encounter pattern, such
     as a [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern], can also be
     `npc:<class_id>` for an NPC adventurer, and then the class has to be in
@@ -2479,6 +2648,9 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
         adventure.town.description_when, "town", adventure, effective_items, magic, valuables, errors
     )
     _validate_town_retainers(adventure.town, effective_items, errors)
+    _validate_town_services(adventure.town, errors)
+    for feature in adventure.town.features:
+        _validate_feature_acts(feature, _TOWN_REF, adventure, effective_items, magic, errors)
     far_cells = _passage_far_cells(adventure)
     for dungeon in adventure.dungeons:
         if not any(level.entrance is not None for level in dungeon.levels):

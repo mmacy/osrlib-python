@@ -113,11 +113,13 @@ The commands, grouped by what the party is doing:
   [`PickLock`][osrlib.crawl.commands.PickLock],
   [`WedgeDoor`][osrlib.crawl.commands.WedgeDoor], and
   [`ListenAtDoor`][osrlib.crawl.commands.ListenAtDoor].
-- Searching, treasure, and features (`exploring`): [`Search`][osrlib.crawl.commands.Search],
+- Searching, treasure, and features (`exploring`):
+  [`Search`][osrlib.crawl.commands.Search],
   [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure],
   [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap],
   [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure], and
-  [`UseFeature`][osrlib.crawl.commands.UseFeature], which also works in an `encounter` with calm monsters.
+  [`UseFeature`][osrlib.crawl.commands.UseFeature], which also works in `town` and in an `encounter` with calm
+  monsters.
 - Party, gear, and light (`town` and `exploring`):
   [`ReorderParty`][osrlib.crawl.commands.ReorderParty],
   [`PromoteRetainer`][osrlib.crawl.commands.PromoteRetainer],
@@ -409,6 +411,7 @@ __all__ = [
     "TakeItems",
     "TakeTacticalAction",
     "TakeTreasure",
+    "TownServiceKind",
     "TravelToTown",
     "TurnParty",
     "TurnUndead",
@@ -421,6 +424,32 @@ __all__ = [
     "WedgeDoor",
     "parse_command",
 ]
+
+
+class TownServiceKind(_StrEnum):
+    """What a place in town does for the party: each kind stands for the commands it makes legal.
+
+    An author lists the places of a town in
+    [`TownSpec.offered_services`][osrlib.crawl.adventure.TownSpec.offered_services], each with one of these kinds, and
+    the session then refuses the commands of every kind the town doesn't list. Each command that needs a kind names it
+    in [`Command.town_service`][osrlib.crawl.commands.Command.town_service]. A client reads the kinds on offer from
+    [`PlayerView.town_service_kinds`][osrlib.crawl.views.PlayerView.town_service_kinds]. The values appear in saved
+    documents, so a later release can add a kind but doesn't rename one within a schema version.
+    """
+
+    OUTFITTER = "outfitter"
+    """A shop that sells gear, with [`PurchaseEquipment`][osrlib.crawl.commands.PurchaseEquipment]."""
+    TREASURE_BUYER = "treasure_buyer"
+    """Someone who buys gems and jewellery, with [`SellTreasure`][osrlib.crawl.commands.SellTreasure]."""
+    MONEY_CHANGER = "money_changer"
+    """Someone who changes coins, with [`ExchangeCoins`][osrlib.crawl.commands.ExchangeCoins]."""
+    TEMPLE = "temple"
+    """A temple that heals, with [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing]."""
+    HIRING_HALL = "hiring_hall"
+    """Wherever people look for work, such as a tavern or a notice board, with
+    [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] and
+    [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer]. Paying and dismissing the retainers the party already has
+    needs no such place."""
 
 
 class SessionMode(_StrEnum):
@@ -729,6 +758,14 @@ class Command(_Model):
 
     It's a class attribute, not a field, so it never serializes. Every class whose `command_order` is `member` or
     `varies` sets it. It's empty for a party command and a referee command."""
+
+    town_service: ClassVar[TownServiceKind | None] = None
+    """The kind of place in town the command needs, or `None` for a command that needs none, as most do.
+
+    Read it from the class, like `PurchaseHealing.town_service`. It's a class attribute, not a field, so it never
+    serializes. The session refuses the command with `town.service.not_offered` when the kind isn't one of the town's
+    [`TownSpec.service_kinds`][osrlib.crawl.adventure.TownSpec.service_kinds]. It makes this check right after the
+    check of the mode. A town whose author listed no services offers every kind."""
 
     @classmethod
     def allowed_modes_under(cls, ruleset: Ruleset) -> frozenset[SessionMode]:
@@ -1852,17 +1889,19 @@ class TakeTreasure(Command):
 
 
 class UseFeature(Command):
-    """Work a feature where the party stands: pull the lever, ring the bell, turn the wheel.
+    """Work a feature where the party stands: pull the lever, ring the bell, ask the patron about the job.
 
-    The party must be in a dungeon (see [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]), exploring it or in an
-    encounter with calm monsters, ones whose stance is `indifferent` or `friendly`. The feature
-    is a `custom` [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec] with a
+    The party must be in a dungeon (see [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]) or in town. In a dungeon
+    it can be exploring, or in an encounter with calm monsters, ones whose stance is `indifferent` or `friendly`. In
+    town it reaches every feature of the town's [`features`][osrlib.crawl.adventure.TownSpec.features]. In a dungeon,
+    the feature is a `custom` [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec] with a
     [`use`][osrlib.crawl.dungeon.FeatureSpec.use] or several [`uses`][osrlib.crawl.dungeon.FeatureSpec.uses], and the
     party reaches it as [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] reaches a cache: from the feature's cell,
-    or from any cell of its area when the feature has no cell. The player view lists each act on offer in the feature's
-    [`uses`][osrlib.crawl.views.MapFeatureView.uses], with its label, its price, and the reasons the session would
-    refuse it now. The command takes the id of an act and never a sentence, so a game that lets players say what they do
-    has to pick one of these acts itself.
+    or from any cell of its area when the feature has no cell. The player view lists a town's features in
+    [`PlayerView.town_features`][osrlib.crawl.views.PlayerView.town_features] and a dungeon's on its map, and it lists
+    each act on offer in the feature's [`uses`][osrlib.crawl.views.MapFeatureView.uses], with its label, its price, and
+    the reasons the session would refuse it now. The command takes the id of an act and never a sentence, so a game that
+    lets players say what they do has to pick one of these acts itself.
 
     The party acts together, so the command names no member. Someone has to be able to act, and anyone can: a dead
     or petrified member doesn't stop the others. The act needs no light, because the party can feel for a lever it
@@ -1874,7 +1913,8 @@ class UseFeature(Command):
 
     The command does nothing to the dungeon by itself. It reports the act with a
     [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent], and then the use's
-    [`turns`][osrlib.crawl.dungeon.FeatureUseSpec.turns] pass. What the lever does is the adventure's trigger on a
+    [`turns`][osrlib.crawl.dungeon.FeatureUseSpec.turns] pass. In town they pass as any time in town does, with no
+    wandering-monster checks. What the lever does is the adventure's trigger on a
     [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern], which the
     [`Interpreter`][osrlib.crawl.interpreter.Interpreter] fires after the command. The party can use a feature any
     number of times.
@@ -1884,10 +1924,10 @@ class UseFeature(Command):
     one encounter round.
 
     Modes:
-        `exploring`, `encounter`
+        `town`, `exploring`, `encounter`
 
     Rejections:
-        - `session.command.wrong_mode` - the session is neither exploring a dungeon nor in an encounter.
+        - `session.command.wrong_mode` - the session is in a battle, or the game is over.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, or ambiguous, or names no feature that
           the party can reach where it stands. A feature elsewhere on the level, a construction trick the party
           hasn't found, and an id that no feature has all get this code, so the refusal never tells the players
@@ -1979,7 +2019,9 @@ class UseFeature(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING, SessionMode.ENCOUNTER})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TOWN, SessionMode.EXPLORING, SessionMode.ENCOUNTER}
+    )
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
@@ -3427,6 +3469,7 @@ class PurchaseEquipment(Command):
 
     Rejections:
         - `session.command.wrong_mode` - the party is not in town.
+        - `town.service.not_offered` - the town lists its services, and none is of the kind `outfitter`.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
         - `session.command.member_confused` - the member is confused and can't be told to act.
@@ -3478,6 +3521,7 @@ class PurchaseEquipment(Command):
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
     command_order_fields: ClassVar[tuple[str, ...]] = ("character_id",)
+    town_service: ClassVar[TownServiceKind | None] = TownServiceKind.OUTFITTER
 
     command_type: Literal["purchase_equipment"] = "purchase_equipment"
     character_id: str
@@ -3512,15 +3556,28 @@ class SellTreasure(Command):
     orders nobody, so `command_permission` allows the command and the session then refuses it. If your server reports
     the two refusals differently, it tells the player that the companion has the valuable. Answer both the same way.
 
+    The session also refuses to sell a valuable that the adventure still depends on, such as one that a quest asks the
+    party to bring somewhere, because the party couldn't get it back. An author who wants the sale to be the end of that
+    story writes a trigger or a quest clause with a [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern]
+    that names the valuable, and then the party can sell it while that trigger or clause would act on the sale. Read
+    [`PlayerView.town_sell_rejections`][osrlib.crawl.views.PlayerView.town_sell_rejections] to leave such a piece out of
+    a "sell everything" button, since one refused entry refuses the whole command. That map answers for each piece
+    alone, and the session judges a command on all its pieces together.
+
     Modes:
         `town`
 
     Rejections:
         - `session.command.wrong_mode` - the party is not in town.
+        - `town.service.not_offered` - the town lists its services, and none is of the kind `treasure_buyer`.
         - `town.sell.no_fixed_value` - an entry is a magic item, which has no fixed
           price.
         - `exploration.item.not_carried` - no member carries a valuable with that
           instance id, or `item_ids` lists the same instance id twice.
+        - `town.sell.still_needed` - an entry is a valuable the adventure still depends on, and no trigger or quest
+          clause that would act on the sale now names it. The `item` param has the entry's instance id.
+
+        A refused command sells nothing.
 
     Events:
         One [`TreasureSoldEvent`][osrlib.crawl.events.TreasureSoldEvent] for each member
@@ -3531,6 +3588,7 @@ class SellTreasure(Command):
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.VARIES
     command_order_fields: ClassVar[tuple[str, ...]] = ("item_ids[]",)
+    town_service: ClassVar[TownServiceKind | None] = TownServiceKind.TREASURE_BUYER
 
     command_type: Literal["sell_treasure"] = "sell_treasure"
     item_ids: tuple[str, ...] = Field(min_length=1)
@@ -3567,6 +3625,7 @@ class ExchangeCoins(Command):
 
     Rejections:
         - `session.command.wrong_mode` - the party is not in town.
+        - `town.service.not_offered` - the town lists its services, and none is of the kind `money_changer`.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
         - `session.command.member_confused` - the member is confused and can't be told to act.
@@ -3620,6 +3679,7 @@ class ExchangeCoins(Command):
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
     command_order_fields: ClassVar[tuple[str, ...]] = ("character_id",)
+    town_service: ClassVar[TownServiceKind | None] = TownServiceKind.MONEY_CHANGER
 
     command_type: Literal["exchange_coins"] = "exchange_coins"
     character_id: str
@@ -3709,6 +3769,7 @@ class PurchaseHealing(Command):
 
     Rejections:
         - `session.command.wrong_mode` - the party is not in town.
+        - `town.service.not_offered` - the town lists its services, and none is of the kind `temple`.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `magic.cast.unknown_mode` - `spell_mode` matches no usage of the service's spell.
         - `town.healing.mode_not_offered` - `spell_mode` names a usage the temple doesn't sell:
@@ -3744,6 +3805,7 @@ class PurchaseHealing(Command):
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN})
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
+    town_service: ClassVar[TownServiceKind | None] = TownServiceKind.TEMPLE
 
     command_type: Literal["purchase_healing"] = "purchase_healing"
     character_id: str
@@ -3833,6 +3895,7 @@ class SeekRetainers(Command):
 
     Rejections:
         - `session.command.wrong_mode` - the party is not in town.
+        - `town.service.not_offered` - the town lists its services, and none is of the kind `hiring_hall`.
         - `items.purchase.insufficient_funds` - the whole gold pieces in the party's purses add up to less than the
           town's search fee. The rejection has the fee as `cost_gp`.
 
@@ -3886,6 +3949,7 @@ class SeekRetainers(Command):
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN})
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
+    town_service: ClassVar[TownServiceKind | None] = TownServiceKind.HIRING_HALL
 
     command_type: Literal["seek_retainers"] = "seek_retainers"
 
@@ -3946,6 +4010,7 @@ class OfferRetainer(Command):
 
     Rejections:
         - `session.command.wrong_mode` - the party is not in town.
+        - `town.service.not_offered` - the town lists its services, and none is of the kind `hiring_hall`.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the character is dead, paralysed, petrified, or asleep.
         - `session.command.member_confused` - the character is confused, and can't be told to do anything.
@@ -4024,6 +4089,7 @@ class OfferRetainer(Command):
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
     command_order_fields: ClassVar[tuple[str, ...]] = ("character_id",)
+    town_service: ClassVar[TownServiceKind | None] = TownServiceKind.HIRING_HALL
 
     command_type: Literal["offer_retainer"] = "offer_retainer"
     character_id: str
@@ -7831,8 +7897,9 @@ class RemoveMember(Command):
     Without `give_to`, the session refuses to remove a member who carries an item the adventure
     depends on, because the party might then never open a door or finish a quest. The adventure
     depends on an item when its catalog id appears in a
-    [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] or an
-    [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern] anywhere in the adventure.
+    [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition], an
+    [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern], or a
+    [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern] anywhere in the adventure.
     That means the gate of a door, a stair, or a passage, a trigger, or any clause of a quest except its
     [`failure`][osrlib.crawl.quests.QuestSpec.failure]. A door's
     [`DoorSpec.key_item_id`][osrlib.crawl.dungeon.DoorSpec.key_item_id] counts too. The
@@ -7845,8 +7912,10 @@ class RemoveMember(Command):
     Some parts of an adventure can't matter again, and they stop protecting their items. A quest
     that [`GameSession.quests`][osrlib.crawl.session.GameSession.quests] shows as `completed` or `failed`
     protects nothing. A trigger protects nothing once it has fired, which means its id is in
-    `GameSession.fired_triggers`, unless it's `repeatable`. A quest that is still open protects
-    the items in all those clauses, even an objective that is already complete. A gate and a door's
+    `GameSession.fired_triggers`, unless it's `repeatable`. In a quest that is still open, the
+    [`activation`][osrlib.crawl.quests.QuestSpec.activation] stops protecting its items once the quest is active, and
+    an objective stops once it's complete, and so does its
+    [`reveal_when`][osrlib.crawl.quests.ObjectiveSpec.reveal_when] once it's revealed. A gate and a door's
     key always protect their item, because the party can come back to the door. An item named only
     in a keyed encounter's [`requires`][osrlib.crawl.dungeon.KeyedEncounter.requires] protects
     nothing, because it decides only whether the room's monsters are home. A quest that needs those

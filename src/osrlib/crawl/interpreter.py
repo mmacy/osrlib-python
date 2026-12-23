@@ -72,6 +72,7 @@ from osrlib.crawl.events import (
     ParleyAnsweredEvent,
     StanceChangedEvent,
     TimeElapsedEvent,
+    TreasureSoldEvent,
 )
 from osrlib.crawl.gates import ConditionSpec, flag_values_equal
 from osrlib.crawl.narrative import _speaker
@@ -95,6 +96,7 @@ from osrlib.crawl.triggers import (
     StanceChangedPattern,
     TimeElapsedPattern,
     TownEnteredPattern,
+    TreasureSoldPattern,
     TriggerPattern,
     TriggerSpec,
 )
@@ -183,7 +185,10 @@ def _matches_town_entered(event: Event) -> bool:
 
 
 def _matches_feature_used(pattern: FeatureUsedPattern, event: Event) -> bool:
-    """The party worked that feature, on that level, of that dungeon, by that use when the pattern names one."""
+    """The party worked that feature, on that level, of that dungeon, by that use when the pattern names one.
+
+    A pattern and an event for a feature of the town both have `None` for the dungeon and the level.
+    """
     return (
         isinstance(event, FeatureUsedEvent)
         and event.dungeon_id == pattern.dungeon_id
@@ -217,6 +222,11 @@ def _matches_item_acquired(pattern: ItemAcquiredPattern, event: Event, session: 
         if instance is not None and instance.template_id == pattern.item_id:
             return True
     return False
+
+
+def _matches_treasure_sold(pattern: TreasureSoldPattern, event: Event) -> bool:
+    """The party sold the valuable with that authored id, which the event has because the piece has left the party."""
+    return isinstance(event, TreasureSoldEvent) and pattern.item_id in event.valuable_authored_ids.values()
 
 
 def _matches_monster_defeated(pattern: MonsterDefeatedPattern, event: Event) -> bool:
@@ -371,6 +381,8 @@ def _matches(pattern: TriggerPattern, event: Event, session: GameSession) -> boo
         return _matches_feature_used(pattern, event)
     if isinstance(pattern, ItemAcquiredPattern):
         return _matches_item_acquired(pattern, event, session)
+    if isinstance(pattern, TreasureSoldPattern):
+        return _matches_treasure_sold(pattern, event)
     if isinstance(pattern, MonsterDefeatedPattern):
         return _matches_monster_defeated(pattern, event)
     if isinstance(pattern, DawnDuskPattern):

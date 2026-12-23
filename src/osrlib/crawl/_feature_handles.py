@@ -6,6 +6,7 @@ from hashlib import sha256
 
 from osrlib.crawl._hidden import _cache_unfound
 from osrlib.crawl._party_location import _area_ref, _cell_ref, _feature_ref, _features_here, _level, _position
+from osrlib.crawl.adventure import _TOWN_REF
 from osrlib.crawl.dungeon import _USE_HANDLE_PREFIX, FeatureSpec, FeatureUseSpec, GeneratedCache, Position, cell_ref
 
 __all__ = []
@@ -28,6 +29,10 @@ class _ResolvedFeature:
     feature: FeatureSpec | None = None
     cache_id: str | None = None
     ref: str | None = None
+    dungeon_id: str | None = None
+    """The dungeon the feature is in, or `None` in town."""
+    level_number: int | None = None
+    """The number of the feature's level, or `None` in town."""
     guarded: bool = False
     """Whether the monsters the party met in the area stand guard over this cache, so the feature commands refuse
     it with `exploration.feature.guarded`."""
@@ -41,8 +46,13 @@ def _player_handle_key(session) -> bytes:
     return hmac.digest(_SEED_KEY_DOMAIN, seed_bytes, sha256)
 
 
-def _encode_identity(dungeon_id: str, level_number: int, *item_ids: str) -> bytes:
-    """Encode one structured feature, use, or area identity without delimiter ambiguity."""
+def _encode_identity(dungeon_id: str | None, level_number: int | None, *item_ids: str) -> bytes:
+    """Encode one structured feature, use, or area identity without delimiter ambiguity.
+
+    A feature of the town has `None` for both, which encode as an empty dungeon id on level 0. A level's number is 1 or
+    more, so no feature of a dungeon has the same identity.
+    """
+    dungeon_id, level_number = dungeon_id or "", level_number or 0
     encoded = []
     for value in (dungeon_id.encode(), str(level_number).encode(), *(item_id.encode() for item_id in item_ids)):
         encoded.append(len(value).to_bytes(8, "big"))
@@ -50,13 +60,13 @@ def _encode_identity(dungeon_id: str, level_number: int, *item_ids: str) -> byte
     return b"".join(encoded)
 
 
-def _authored_feature_id(session, dungeon_id: str, level_number: int, feature_id: str) -> str:
+def _authored_feature_id(session, dungeon_id: str | None, level_number: int | None, feature_id: str) -> str:
     identity = _encode_identity(dungeon_id, level_number, feature_id)
     digest = hmac.digest(_player_handle_key(session), _AUTHORED_DOMAIN + identity, sha256)
     return _HANDLE_PREFIX + digest.hex()
 
 
-def _use_handle(session, dungeon_id: str, level_number: int, feature_id: str, use_id: str) -> str:
+def _use_handle(session, dungeon_id: str | None, level_number: int | None, feature_id: str, use_id: str) -> str:
     """Return the opaque `use:` handle of one use of a feature, which names it without its authored id.
 
     It's derived like a `feature:` handle, with the feature's id in the identity, so two features whose uses share an
@@ -307,8 +317,21 @@ def _guarded_here(session) -> bool:
     )
 
 
+def _town_feature_candidates(session) -> list[_ResolvedFeature]:
+    """The features of the town that the players see now, all of which a party in town reaches."""
+    return [
+        _ResolvedFeature(
+            raw_id=feature.id, public_id=_authored_feature_id(session, None, None, feature.id), feature=feature
+        )
+        for feature in session.adventure.town.features
+        if _feature_shown(session, feature)
+    ]
+
+
 def _current_feature_candidates(session) -> list[_ResolvedFeature]:
     location = session.dungeon_state.location
+    if location.kind == "town":
+        return _town_feature_candidates(session)
     if location.dungeon_id is None or location.level_number is None:
         return []
     dungeon_id = location.dungeon_id
@@ -325,6 +348,8 @@ def _current_feature_candidates(session) -> list[_ResolvedFeature]:
                 public_id=_authored_feature_id(session, dungeon_id, level_number, feature.id),
                 feature=feature,
                 ref=ref,
+                dungeon_id=dungeon_id,
+                level_number=level_number,
                 guarded=guarded and feature.kind == "treasure_cache" and feature.guarded,
             )
         )
@@ -337,6 +362,8 @@ def _current_feature_candidates(session) -> list[_ResolvedFeature]:
                 raw_id=cache_id,
                 public_id=_generated_feature_id(session, dungeon_id, level_number, cache_id),
                 cache_id=cache_id,
+                dungeon_id=dungeon_id,
+                level_number=level_number,
                 guarded=guarded,
             )
         )
@@ -375,12 +402,15 @@ def _session_feature_handles(session) -> dict[str, str]:
     """Return every feature's player handle, keyed by the reference the save uses for the feature.
 
     An authored feature's key is `"{dungeon}:{level}:{feature id}"`, for every feature the adventure
-    authors on a level or in an area. A generated cache's key is its id in the session's generated
-    caches, for every cache whose cell reference names a cell of the adventure. `load_game` refuses a
-    save with a cache whose cell reference names none, so only a caller that writes the overlay
+    authors on a level or in an area. A feature of the town has the key `"town:{feature id}"`. A generated cache's key
+    is its id in the session's generated caches, for every cache whose cell reference names a cell of the adventure.
+    `load_game` refuses a save with a cache whose cell reference names none, so only a caller that writes the overlay
     directly can leave one, and it has no level to derive a handle from.
     """
-    handles: dict[str, str] = {}
+    handles: dict[str, str] = {
+        f"{_TOWN_REF}:{feature.id}": _authored_feature_id(session, None, None, feature.id)
+        for feature in session.adventure.town.features
+    }
     for dungeon in session.adventure.dungeons:
         for level in dungeon.levels:
             features = [*level.features, *(feature for area in level.areas for feature in area.features)]
