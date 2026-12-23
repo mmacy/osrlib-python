@@ -296,7 +296,15 @@ from osrlib.crawl.gates import (
 )
 from osrlib.crawl.hiring import HiringState, _forget_member
 from osrlib.crawl.narrative import _speaker
-from osrlib.crawl.party import MemberKind, MemberLeaveReason, Party, _anyone_standing, _put_retainer, _stands
+from osrlib.crawl.party import (
+    MAX_PARTY_MEMBERS,
+    MemberKind,
+    MemberLeaveReason,
+    Party,
+    _anyone_standing,
+    _put_retainer,
+    _stands,
+)
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec
 from osrlib.crawl.triggers import (
     ACTOR_SELECTOR,
@@ -815,7 +823,9 @@ class GameSession:
         Raises:
             ValueError: If `player_handle_key` is shorter than 32 bytes, or if `ruleset` has `referee="absent"` with
                 `companion_control="referee"`.
-            ContentValidationError: If a party member has no id or an empty one, or two members have the same id,
+            ContentValidationError: If the party has more than
+                [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, or a member's id has more
+                than 200 characters. Also if a party member has no id or an empty one, or two members have the same id,
                 since the views and the commands address members by id, and
                 [`GameSession.new`][osrlib.crawl.session.GameSession.new] assigns them. It's raised if
                 [`Party.columns`][osrlib.crawl.party.Party.columns] is above 100, or above the number of members in a
@@ -837,6 +847,8 @@ class GameSession:
         # save with the pair wouldn't load.
         if ruleset.referee == "absent" and ruleset.companion_control == "referee":
             raise ValueError('companion_control "referee" needs a referee, and the ruleset\'s referee is "absent"')
+        # First among the checks of the party, because the others and everything after them look members up by id.
+        _refuse_oversized_party(party)
         problems = [
             f"party member {index} ({member.name!r}) has no id"
             for index, member in enumerate(party.members)
@@ -1218,8 +1230,9 @@ class GameSession:
         guess the seed.
 
         Args:
-            party: The party, in marching order. Members that have no id get one here, as
-                `character-NNNN`. Members that already have one, like a party loaded from an
+            party: The party, in marching order, with at most
+                [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members. Members that have no id
+                get one here, as `character-NNNN`. Members that already have one, like a party loaded from an
                 earlier session, keep it.
             adventure: The adventure content to play.
             seed: The master seed every random draw in the session comes from.
@@ -1239,8 +1252,10 @@ class GameSession:
                 bundled entry's id. The message lists every problem found, and no member has been
                 given an id. Fix the adventure and call again. The same adventure fails the same way
                 every time. Also if two members of the party arrive with the same id, or if
-                [`Party.columns`][osrlib.crawl.party.Party.columns] is above 100, or above the number of members in a
-                larger party. No member has been given an id then either.
+                [`Party.columns`][osrlib.crawl.party.Party.columns] is above 100. No member has been given an id then
+                either. The same goes for a party with more than
+                [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, and for a member who
+                arrives with an id of more than 200 characters.
             ValueError: If `player_handle_key` is shorter than 32 bytes, or if `ruleset` has
                 `referee="absent"` with `companion_control="referee"`. [`Ruleset`][osrlib.core.ruleset.Ruleset]
                 refuses that pair itself, so it gets here only from pydantic's `model_construct` or its deprecated
@@ -3924,13 +3939,37 @@ def _handle_set_carrying_treasure(
     return [], [CarryingTreasureSetEvent(character_id=_member_id(member), carrying=command.carrying)]
 
 
+# TODO(#964): when that pull request merges, replace this with `osrlib.crawl.adventure.MAX_ID_LENGTH`, the same number.
+_MAX_MEMBER_ID_LENGTH = 200
+"""The most characters a member's id can have. The views copy a member's id once for each other member."""
+
+
+def _refuse_oversized_party(party: Party) -> None:
+    """Raise `ContentValidationError` for a party over `MAX_PARTY_MEMBERS`, or with a member id that's too long.
+
+    The constructor calls it, so it covers a new session and a loaded save. It goes through the members once.
+    """
+    if len(party.members) > MAX_PARTY_MEMBERS:
+        raise ContentValidationError(
+            f"the party has {len(party.members)} members, and a party has at most {MAX_PARTY_MEMBERS}"
+        )
+    problems = [
+        f"party member {index}'s id is {len(member.id)} characters long, and an id has at most"
+        f" {_MAX_MEMBER_ID_LENGTH}: it starts with {member.id[:40]!r}"
+        for index, member in enumerate(party.members)
+        if member.id is not None and len(member.id) > _MAX_MEMBER_ID_LENGTH
+    ]
+    if problems:
+        raise ContentValidationError("the party has member ids that are too long:\n" + "\n".join(problems))
+
+
 def _join_party(session: GameSession, member: Character) -> Character:
     """Put a character with no id at the back of the marching order, give them the next member id, and return them.
 
-    The caller has checked that the character can join: no id, no effects, and no instance ids the session didn't
-    assign. The character joins as a player character, and a caller that adds a retainer or a companion writes the
-    record afterwards. The party takes the object it's given, so pass a copy of a character that something else
-    still refers to.
+    The caller has checked that the character can join: room in the party (`_party_full`), no id, no effects, and no
+    instance ids the session didn't assign. The character joins as a player character, and a caller that adds a
+    retainer or a companion writes the record afterwards. The party takes the object it's given, so pass a copy of a
+    character that something else still refers to.
     """
     _take_catalog_item_names(session.effective_equipment, member)
     taken = {existing.id for existing in session.party.members}
@@ -3960,6 +3999,9 @@ def _handle_add_member(session: GameSession, command: AddMember) -> tuple[list[R
     ]
     if carried:
         return [Rejection(code="party.add.carries_instances", params={"name": character.name, "item": carried[0]})], []
+    full = _party_members._party_full(session)
+    if full is not None:
+        return [full], []
     # The command keeps the character as it arrived, so the log replays the same addition.
     member = _join_party(session, character.model_copy(deep=True))
     member_id = _member_id(member)

@@ -17,6 +17,7 @@ from osrlib.core.items import (
 )
 from osrlib.core.ruleset import EncumbranceMode
 from osrlib.core.validation import Rejection
+from osrlib.crawl.party import MAX_PARTY_MEMBERS
 
 
 def _afraid(creature) -> bool:
@@ -30,6 +31,18 @@ def _afraid(creature) -> bool:
     no command that the member carries out. The call reads state and takes no draw.
     """
     return has_condition(creature, Condition.AFRAID)
+
+
+def _party_full(session) -> Rejection | None:
+    """The refusal of a command that would add a member to a party already at `MAX_PARTY_MEMBERS`, or `None`.
+
+    Each handler that calls `session._join_party` asks this among its refusals, before its first draw. The dead count,
+    because they're still in the party.
+    """
+    members = len(session.party.members)
+    if members < MAX_PARTY_MEMBERS:
+        return None
+    return Rejection(code="party.full", params={"members": members, "limit": MAX_PARTY_MEMBERS})
 
 
 def _member_able(session, character_id: str, *, afraid_may_act: bool = False) -> tuple[Any, list[Rejection]]:

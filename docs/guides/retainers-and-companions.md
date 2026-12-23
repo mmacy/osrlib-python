@@ -641,6 +641,7 @@ To say beforehand what the session would refuse, read [`PlayerView.promote_rejec
 - `party.leave_behind.employs_retainers`: the member has retainers in the party. Promote, dismiss, or leave behind each of them first.
 - `party.leave_behind.last_player_character`: no player character would stand. Promote or enrol somebody first.
 - `town.recruit.party_full`: the party has as many living player characters as the adventure's [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec.max_size] allows.
+- `party.full`: the party has [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, counting retainers, companions, and the dead. The session refuses an offer to an applicant and the commands [`AddMember`][osrlib.crawl.commands.AddMember] and [`JoinParty`][osrlib.crawl.commands.JoinParty] with the same code. Leave a dead member behind to make room.
 
 Neither recruit command says which player asked, because the session knows no players. The [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent] has the new member's id, so a server that seats players connects that id to the player who sent the command. At a table with a referee, `command_permission` refuses a player's `PromoteRetainer` or `LeaveBehind` for a member the referee controls, such as a deserter or a hidden companion, so the referee sends it.
 

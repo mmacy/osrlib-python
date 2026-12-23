@@ -4063,6 +4063,8 @@ class OfferRetainer(Command):
           allows. The rejection has that number as `limit`.
         - `town.hiring.applicant_level_too_high` - the applicant's level is above the character's. The rejection
           has the two levels as `applicant_level` and `level`.
+        - `party.full` - the party has [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, the
+          dead included. The rejection has the number as `members` and the most as `limit`.
 
         The session checks in this order and reports the first that fails.
 
@@ -4607,6 +4609,8 @@ class EnrolRecruit(Command):
         - `town.recruit.party_full` - the party has as many living player characters as the adventure's
           [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec], or more. The rejection has the number as
           `player_characters` and the most as `limit`.
+        - `party.full` - the party has [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, the
+          dead included. The rejection has the number as `members` and the most as `limit`.
         - `town.recruit.none_held` - no recruit is waiting.
         - `creation.class.unknown` - `class_id` isn't a built-in class with a first level. A normal human, at level 0,
           can't be enrolled. The rejection has the id as `class`.
@@ -8332,6 +8336,8 @@ class AddMember(Command):
           `asleep`, or a stat modifier.
         - `party.add.carries_instances` - the character carries a magic item or a valuable,
           equipped or not.
+        - `party.full` - the party has [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, the
+          dead included. The rejection has the number as `members` and the most as `limit`.
 
         The session checks in this order and reports the first that fails.
 
@@ -9070,6 +9076,8 @@ class JoinParty(Command):
           rejection has the id as `character_ref`.
         - `party.join.already_joined` - the character has joined in this session already. The rejection has the
           id as `character_ref` and the member they became as `character`.
+        - `party.full` - the party has [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, the
+          dead included. The rejection has the number as `members` and the most as `limit`.
 
         The session checks in this order and reports the first that fails.
 
@@ -9271,7 +9279,7 @@ class HoldUntilEncounterEnds(Command):
     `exploring` or `town` again, the session runs every held command inside that command, after its other steps and
     before any listener sees its events, so the companion has joined or left before the interpreter checks any
     trigger against the close. Each runs as it would on its own, with the same checks: one the session refuses then,
-    such as a `JoinParty` for a character who has joined since, is dropped with a
+    such as a `JoinParty` for a character who has joined since or into a full party, is dropped with a
     [`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent] for the referee, as the interpreter drops a
     consequence. When the party is wiped instead, the session is in `game_over`, and it drops every held command
     with a note. The command itself draws nothing, takes no time, and changes nothing but the list.

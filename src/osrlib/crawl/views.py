@@ -3548,6 +3548,8 @@ class PlayerView(_Model):
     - `town.hiring.retainer_limit_reached`: the member has as many living retainers as their
       [`retainer_limit`][osrlib.crawl.views.MemberView.retainer_limit].
     - `town.hiring.applicant_level_too_high`: the applicant's level is above the member's.
+    - `party.full`: the party has [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, the dead
+      included.
     - `town.service.not_offered`: the town has no hiring hall.
 
     The map has an entry for every member in [`party`][osrlib.crawl.views.PlayerView.party], the dead included, and
@@ -3695,6 +3697,8 @@ class PlayerView(_Model):
 
     - `town.recruit.party_full`: the party has as many living player characters as the adventure's
       [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec].
+    - `party.full`: the party has [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, the dead
+      included.
     - `creation.class.requirements_not_met`: a score is below the class's minimum.
 
     The map has an entry for each built-in class with a first level while the session is in the `"town"` mode and a

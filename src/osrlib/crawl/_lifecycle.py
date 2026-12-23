@@ -23,6 +23,7 @@ from osrlib.core.spells import MemorizedSpell, memorize_spells
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _control
 from osrlib.crawl._class_choice import _adventuring_classes
+from osrlib.crawl._party_members import _party_full
 from osrlib.crawl.commands import EnrolRecruit, LeaveBehind, RollRecruit
 from osrlib.crawl.events import MemberAddedEvent, RecruitRolledEvent
 from osrlib.crawl.party import MemberKind, MemberLeaveReason, Party, _player_character_stands, _stands
@@ -129,12 +130,16 @@ def _handle_roll_recruit(session, command: RollRecruit) -> tuple[list[Rejection]
 def _enrol_class_check(session, class_id: str) -> tuple[ClassDefinition | None, list[Rejection]]:
     """Return the class an enrolment names, or the reason the session refuses the recruit that class.
 
-    The checks, in order: `_roll_recruit_rejections` for the party's size, no recruit held, a class id that names no
+    The checks, in order: `_roll_recruit_rejections` for the adventure's limit on player characters, `_party_full` for
+    the session's limit on members, no recruit held, a class id that names no
     built-in class with a first level, and the class's ability score requirements. The class's choices play no part.
     """
     rejections = _roll_recruit_rejections(session)
     if rejections:
         return None, rejections
+    full = _party_full(session)
+    if full is not None:
+        return None, [full]
     if session.town_recruit is None:
         return None, [Rejection(code="town.recruit.none_held")]
     definition = next((known for known in _adventuring_classes() if known.id == class_id), None)

@@ -3098,7 +3098,7 @@ Locked by the phase 5 goldens and `test_treasure_kernel.py`.
 - **Level.** Every new character is of `min_level`, or level 1 for an adventure with no spec. A `min_level` above 14, the highest level any class reaches, gives characters of level 14.
 - **A party some players started.** The new characters bring the living characters already in the party up to that size, and there are none when that many are living. A dead one doesn't count.
 
-One call adds at most 100 characters, the limit an NPC party has. A larger `min_size` gives 100, and a larger count from the caller is refused.
+One call adds at most 100 characters, the limit an NPC party has. A larger `min_size` gives as many as bring the party, its dead included, to the [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] a session accepts, also 100, and a larger count from the caller is refused.
 
 Locked by `test_party_generation.py::TestSizeAndLevel`.
 

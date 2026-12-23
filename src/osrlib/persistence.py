@@ -1202,6 +1202,10 @@ def load_game(document: Mapping[str, object]) -> GameSession:
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] raises for that adventure. An id that isn't the
     adventure's, such as a flag key that a command set, has no such limit.
 
+    A save with a very large party doesn't load, though osrlib 2.37.0 and earlier could write one. The call refuses a
+    party with more than [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, the dead included,
+    and a member whose id has more than 200 characters.
+
     A newer osrlib can add event types and message codes within the same schema version. The
     call keeps an event as a dict when this osrlib doesn't define its type, or defines the type
     but not its code. The next save writes the dict back out unchanged, so the log loses no
@@ -1218,7 +1222,9 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         ContentValidationError: If the document isn't a save, if the envelope or the payload
             is malformed, if its schema version is below 1, if its adventure has an id longer than
             [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH], or if a logged command is of a type
-            this osrlib doesn't define. It's also raised when the dungeon state names something the
+            this osrlib doesn't define. It's raised for a party with more than
+            [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, or with a member id of more than 200
+            characters. It's also raised when the dungeon state names something the
             adventure doesn't have: a party location on a missing dungeon, level, or cell, a generated
             cache whose `cell_ref` names no cell, a generated cache whose `lair_area_ref` doesn't fit
             its `origin` and its cell, a drop pile keyed by a cell reference that names no cell, or a

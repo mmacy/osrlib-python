@@ -72,6 +72,7 @@ from osrlib.core.ruleset import Ruleset
 from osrlib.data import load_ability_tables
 
 __all__ = [
+    "MAX_PARTY_MEMBERS",
     "CompanionRecord",
     "LoyaltyCheckCause",
     "MemberKind",
@@ -79,6 +80,29 @@ __all__ = [
     "Party",
     "RetainerRecord",
 ]
+
+MAX_PARTY_MEMBERS = 100
+"""The most members a party in a session can have: 100.
+
+The number isn't a rule of the game. It keeps the time and the size of a
+[`PlayerView`][osrlib.crawl.views.PlayerView] within bounds, because the view answers some questions for every pair of
+members. No [`Ruleset`][osrlib.core.ruleset.Ruleset] option and no adventure changes it. An adventure's
+[`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec.max_size] is a separate limit, on the living player characters
+the players can enrol.
+
+Everyone in [`Party.members`][osrlib.crawl.party.Party.members] counts: player characters, retainers, and companions,
+whether they're alive, dead, or turned to stone, and whether or not the players see their sheets. A member who leaves
+for any [`MemberLeaveReason`][osrlib.crawl.party.MemberLeaveReason] stops counting, so a
+[`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] of a dead member makes room for a new one.
+
+A `Party` you build can have more members, but no session accepts it:
+
+- [`GameSession.new`][osrlib.crawl.session.GameSession.new] and [`load_game`][osrlib.persistence.load_game] raise
+  [`ContentValidationError`][osrlib.errors.ContentValidationError] for a party over the limit.
+- [`AddMember`][osrlib.crawl.commands.AddMember], [`JoinParty`][osrlib.crawl.commands.JoinParty],
+  [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit], and [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] are
+  refused with `party.full` while the party is at the limit.
+"""
 
 
 class MemberKind(_StrEnum):
@@ -411,7 +435,8 @@ class CompanionRecord(_Model):
 class Party(_Model):
     """The adventuring party, in marching order.
 
-    Construct one with at least one member and pass it to
+    Construct one with at least one member, and at most
+    [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS], and pass it to
     [`GameSession.new`][osrlib.crawl.session.GameSession.new], which assigns each member an id and
     keeps the party for the life of the session. To add a member during play, execute
     [`AddMember`][osrlib.crawl.commands.AddMember]. The methods return facts about the group as a
@@ -455,7 +480,8 @@ class Party(_Model):
 
     members: list[Character] = Field(min_length=1)
     """The party's characters, in marching order: index 0 walks in front and meets whatever the party
-    walks into first. At least one member is required.
+    walks into first. At least one member is required, and a session accepts at most
+    [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS].
     [`GameSession.new`][osrlib.crawl.session.GameSession.new] assigns ids when the party joins a
     session, so a member you just built has `None` as its `id` until then.
 
@@ -1012,10 +1038,12 @@ def _player_character_stands(party: Party, *, without: str | None = None) -> boo
     retainer in service does, and [`PromoteRetainer`][osrlib.crawl.commands.PromoteRetainer] takes any retainer or
     companion who stands. A command that takes a player character out of the party asks it `without` them.
     """
+    # The views ask this for every pair of members, so it reads the records once instead of each member's kind.
+    recorded = {record.member_id for record in (*party.retainers, *party.companions)}
     return any(
         _stands(member)
         for member in party.members
-        if member.id is not None and member.id != without and party.kind_of(member.id) is MemberKind.PLAYER_CHARACTER
+        if member.id is not None and member.id != without and member.id not in recorded
     )
 
 
