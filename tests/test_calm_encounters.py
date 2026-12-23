@@ -599,6 +599,11 @@ class _Shot:
 def _shoot(stance: ReactionResult, *, wand_id: str = "wand_of_fire_balls", seed: int = 7, **fields) -> _Shot:
     """The magic-user uses a wand on the den's goblins, each with more hit points than a fire ball can deal."""
     game = in_the_den(den(goblins(stance, **fields)), seed=seed)
+    return _Shot(game, _use_wand(game, wand_id))
+
+
+def _use_wand(game: GameSession, wand_id: str):
+    """The magic-user uses a new wand on the den's goblins, who get 90 hit points each."""
     for monster_id in game.encounter.groups[0].monster_ids:
         game.combatant(monster_id).max_hp = game.combatant(monster_id).current_hp = 90
     wand = MagicItemInstance(instance_id="magic-item-0901", template_id=wand_id, identified=True, charges_remaining=3)
@@ -607,7 +612,68 @@ def _shoot(stance: ReactionResult, *, wand_id: str = "wand_of_fire_balls", seed:
     group = game.encounter.groups[0]
     result = game.execute(UseItem(character_id=shooter.id, item_id=wand.instance_id, target_id=group.id))
     assert result.accepted, result.rejections
-    return _Shot(game, result)
+    return result
+
+
+def _agree(game: GameSession) -> None:
+    """Outside a battle and a chase, `PartWays` is accepted exactly when the player view shows a calm stance."""
+    if game.mode is not SessionMode.ENCOUNTER or game.encounter.pursuit is not None:
+        return
+    shown = game.view(Visibility.PLAYER).encounter.stance
+    assert reload(game).execute(PartWays()).accepted is (shown in ("indifferent", "friendly")), shown
+
+
+class TestAnAttackForgiven:
+    """Surprised monsters lose a round, so the party can talk to a group it attacked before that group strikes back."""
+
+    def _surprised(self, seed: int) -> GameSession:
+        shot = _shoot(ReactionResult.FRIENDLY, wand_id="wand_of_paralysation", seed=seed, aware=False, party_aware=True)
+        return shot.game
+
+    def _forgiven(self, game: GameSession) -> None:
+        stance = game.encounter.stance
+        assert not game.encounter.fought and game.keyed_group_state(DEN_REF) == "calm"
+        assert reload(game).execute(PartWays()).accepted
+        assert game.execute(UseFeature(feature_id="lever")).accepted
+        assert game.execute(EndEncounter(outcome="departed")).accepted
+        assert game.dungeon_state.keyed_groups[DEN_REF][0].stance == stance
+        out_and_back(game)
+        assert game.encounter is None
+
+    @pytest.mark.parametrize("cause", ["parley", "reroll"])
+    def test_a_group_brought_round_forgives_the_attack(self, cause):
+        """One parley makes the group uncertain. A second, or the roll after a `Wait`, can make it calm."""
+        for seed in range(80):
+            game = in_the_den(
+                den(goblins(ReactionResult.FRIENDLY, aware=False, party_aware=True), features=(lever(),)), seed=seed
+            )
+            _use_wand(game, "wand_of_paralysation")
+            if game.mode is not SessionMode.ENCOUNTER:
+                continue
+            assert game.encounter.fought and game.encounter.stance == "hostile"
+            assert game.execute(Parley(character_id=SPEAKER)).accepted
+            if game.mode is not SessionMode.ENCOUNTER or game.encounter.stance != "uncertain":
+                continue
+            assert game.encounter.fought, "an uncertain group hasn't forgiven anything"
+            result = game.execute(Parley(character_id=SPEAKER) if cause == "parley" else Wait())
+            changes = [event for event in result.events if event.code == "encounter.stance.changed"]
+            if [change.cause for change in changes] == [cause] and changes[0].stance in ("indifferent", "friendly"):
+                self._forgiven(game)
+                return
+        pytest.fail("no seed brought the goblins round")
+
+    def test_the_stance_the_players_see_and_part_ways_never_disagree(self):
+        """A walk of attacks, talk, and waiting over many seeds."""
+        calm_after_attack = 0
+        for seed in range(60):
+            game = self._surprised(seed)
+            for step in range(5):
+                _agree(game)
+                if game.mode is not SessionMode.ENCOUNTER:
+                    break
+                calm_after_attack += game.encounter.stance in ("indifferent", "friendly")
+                game.execute(Wait() if (seed + step) % 3 == 0 else Parley(character_id=SPEAKER))
+        assert calm_after_attack
 
 
 class TestAnAttackOutsideABattle:

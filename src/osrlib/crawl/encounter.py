@@ -498,10 +498,13 @@ class EncounterState(_Model):
     fought: bool = False
     """True once blows have been struck in this encounter: a battle has opened, whichever side started it.
 
-    An attack outside a battle, as with a wand, sets it too. `stance` can stay what it was when the party starts a
-    battle, so this field is what tells a group that is still calm from one
-    that the party has fought. When a keyed encounter ends after a fight, the area remembers its survivors as hostile
-    in [`KeyedGroupState.stance`][osrlib.crawl.dungeon.KeyedGroupState.stance], whatever `stance` says, unless the
+    An attack outside a battle, as with a wand, sets it too. When a parley or a new reaction roll then brings the group
+    to `"indifferent"` or `"friendly"` outside a battle, the group forgives the attack, and the field is False again.
+    `stance` can stay what it was when the party starts a battle, so this field is what tells a group that is still
+    calm from one that the party has fought.
+
+    When a keyed encounter ends after a fight, the area remembers its survivors as hostile in
+    [`KeyedGroupState.stance`][osrlib.crawl.dungeon.KeyedGroupState.stance], whatever `stance` says, unless the
     outcome is `"parley"`. For an encounter saved before the field existed, [`load_game`][osrlib.persistence.load_game]
     sets it when the save has an open battle. A chase in such a save that followed a battle looks the same as one that
     didn't, so there it's False."""
@@ -540,8 +543,18 @@ class EncounterState(_Model):
     encounter. An encounter saved before tactical battles existed loads with it None."""
 
 
+def _forgive_if_calm(state: EncounterState) -> None:
+    """Clear `fought` when talk or a reaction roll outside a battle has brought an attacked group to a calm stance.
+
+    The monsters show the players a calm stance, so the party can part from them and act in front of them, and the area
+    remembers them as calm (see the adaptations register).
+    """
+    if state.stance in _CALM_STANCES:
+        state.fought = False
+
+
 def _calm(state: EncounterState) -> bool:
-    """Whether the open encounter's monsters are calm: indifferent or friendly, never fought, and not in pursuit.
+    """Whether the open encounter's monsters are calm: indifferent or friendly, not fought, and not in pursuit.
 
     `PartWays`, `Wait`, `UseFeature`, and the `keyed_group` condition all ask this, so they can't disagree. The call
     reads state and takes no draw.
@@ -1373,6 +1386,7 @@ def _end_of_round(
         events.extend(reaction.events)
         if reaction.result.value != state.stance:
             state.stance = reaction.result.value
+            _forgive_if_calm(state)
             events.append(StanceChangedEvent(stance=state.stance, cause="reroll", **_encounter_facts(state)))
             if reaction.result is ReactionResult.ATTACKS:
                 events.extend(battle_module.start_battle(session, monsters_free_round=party_lost_beat))
@@ -1560,6 +1574,7 @@ def _handle_parley(session, command: Parley) -> tuple[list[Rejection], list[Even
         reaction = roll_reaction(modifier=member.npc_reaction_modifier, stream=session.streams.get(ENCOUNTER_STREAM))
         events.extend(reaction.events)
         state.stance = _parleyed_stance(before, reaction.result)
+        _forgive_if_calm(state)
     changed = state.stance != before
     if changed and state.stance == ReactionResult.HOSTILE.value:
         # Only an attacking group that the party talked down gets here. It still attacks unless it's talked down again.

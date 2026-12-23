@@ -1722,7 +1722,7 @@ class UseFeature(Command):
           [`shown_when`][osrlib.crawl.dungeon.FeatureUseSpec.shown_when] doesn't hold gets this code, as an id that
           no use has does.
         - `exploration.feature.not_calm` - an encounter is open, and its monsters aren't calm: their stance isn't
-          `indifferent` or `friendly`, the party has attacked them, or they're chasing the party. The `stance` param
+          `indifferent` or `friendly`, or they're chasing the party. The `stance` param
           is their stance.
         - `exploration.feature.nobody_able_to_act` - no living member can act, because each one is paralysed,
           petrified, asleep, or confused. The session checks the feature first, so a feature the party can't reach
@@ -4330,8 +4330,8 @@ class PartWays(Command):
         - `session.command.wrong_mode` - no encounter is open, or it has become a battle.
         - `encounter.none_active` - a second check behind the mode gate, which normal play never reaches.
         - `encounter.part_ways.mid_pursuit` - the monsters are chasing the party.
-        - `encounter.part_ways.not_calm` - the monsters' stance is `attacks`, `hostile`, or `uncertain`, or the
-          party has attacked them. The `stance` param is their stance.
+        - `encounter.part_ways.not_calm` - the monsters' stance is `attacks`, `hostile`, or `uncertain`. The
+          `stance` param is their stance.
 
         A refused command takes no draw, spends no time, and changes nothing. A party with nobody able to act isn't
         refused, because calm monsters let it be.
