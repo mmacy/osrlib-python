@@ -149,6 +149,7 @@ class TestRun:
         # The golden records the ruleset as it was written, so a flag added later reads back at its default.
         assert recorded_state_hash(session, recorded["ruleset"]) == recorded["final_state_sha256"], REGENERATE_HINT
 
+    @pytest.mark.slow
     def test_a_save_at_every_command_boundary_loads_back_and_plays_on_identically(self, case):
         # The run goes on from a loaded save after every command, and at each boundary its state is the straight
         # run's. So a save made at any boundary loads back to the straight run's state, and the commands after it

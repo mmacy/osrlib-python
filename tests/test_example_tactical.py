@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = REPO_ROOT / "examples" / "tactical_battle" / "scripts"
 SEED = 39
@@ -70,6 +72,7 @@ class TestScriptedBattle:
         # With no phases, the fighter strikes before the magic-user's sleep, so his blow is rolled.
         assert "character-0001 hits monster-0002 with Sword: rolled" in result.stdout
 
+    @pytest.mark.slow
     def test_the_run_is_deterministic(self):
         first = run_battle("--script", str(SCRIPTS / "battle.txt"))
         second = run_battle("--script", str(SCRIPTS / "battle.txt"))
@@ -103,6 +106,7 @@ class TestInput:
         assert "> move 3 40,40\n  (40,40 isn't a square this member can move to now (try opts))" in out
         assert "Outcome: the battle is not over (the session is in tactical mode)." in out
 
+    @pytest.mark.slow
     def test_the_end_of_input_at_a_confirmation_ends_the_battle(self, tmp_path):
         lines = "declare 4 sleep\nround\ncast 4 hd_budget a\n"
         script = tmp_path / "eof.txt"

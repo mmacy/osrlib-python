@@ -77,6 +77,7 @@ def path_to_stairs(generated: GeneratedLevel) -> int:
     return dist[generated.stairs_down]
 
 
+@pytest.mark.slow
 def test_most_rooms_have_two_or_more_exits() -> None:
     for size in SIZES:
         rooms = 0

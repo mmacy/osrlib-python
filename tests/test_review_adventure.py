@@ -1130,6 +1130,7 @@ class TestTheResult:
         crypt_below = DungeonSpec(id="crypt", levels=tuple(levels))
         return Adventure(name="The Crypt", town=TownSpec(name="Ford"), dungeons=(crypt_below,), quests=quests)
 
+    @pytest.mark.slow
     def test_an_adventure_too_large_only_for_blaming_a_gate(self):
         """The search knows before it goes past the gate whether the adventure can be finished."""
         deep = quest(LevelEnteredPattern(dungeon_id="crypt", level_number=30))
@@ -1408,7 +1409,7 @@ class TestTheRepository:
         else:
             self.check(adventure)
 
-    @pytest.mark.parametrize("size", ["small", "medium", "large"])
+    @pytest.mark.parametrize("size", ["small", "medium", pytest.param("large", marks=pytest.mark.slow)])
     def test_a_generated_one(self, size):
         for seed in range(5):
             generated = generate_adventure(name="Depths", town=TownSpec(name="Hollin"), seed=seed, size=size)

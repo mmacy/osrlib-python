@@ -15,6 +15,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "examples" / "tui_crawler" / "scripts" / "milestone.txt"
 MILESTONE_SEED = 39
@@ -84,6 +86,7 @@ class TestMilestonePlaythrough:
         assert out.index("purchases cure_light_wounds at the temple") < completion
         assert "(refused:" not in out, "the transcript runs clean end to end"
 
+    @pytest.mark.slow
     def test_scripted_run_is_deterministic(self):
         first = run_crawler("--seed", str(MILESTONE_SEED), "--script", str(SCRIPT))
         second = run_crawler("--seed", str(MILESTONE_SEED), "--script", str(SCRIPT))

@@ -126,6 +126,7 @@ def test_every_mapped_test_file_and_script_exists():
     assert missing == []
 
 
+@pytest.mark.slow
 def test_every_reader_of_a_mapped_file_is_in_its_rule():
     unlisted = []
     for file, constants in _scanned().items():
@@ -144,6 +145,7 @@ def test_every_reader_of_a_mapped_file_is_in_its_rule():
     assert unlisted == []
 
 
+@pytest.mark.slow
 def test_every_listed_test_still_reads_its_file():
     scanned = _scanned()
     stale = [
@@ -399,6 +401,7 @@ def test_every_gated_job_names_its_roots():
     assert missing == []
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("job", GATED)
 def test_no_import_from_a_job_reaches_a_skipped_path(job: str):
     settings = SCOPE["jobs"][job]
@@ -408,6 +411,7 @@ def test_no_import_from_a_job_reaches_a_skipped_path(job: str):
     assert crossings == []
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("job", GATED)
 def test_no_file_a_job_reaches_names_a_skipped_path(job: str):
     settings = SCOPE["jobs"][job]

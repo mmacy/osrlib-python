@@ -200,6 +200,7 @@ class TestSightLines:
         assert memory(pack) == lit_cells
 
 
+@pytest.mark.slow
 @settings(max_examples=80, deadline=None)
 @given(data=st.data())
 def test_seen_is_the_map_memory_the_creatures_and_the_open_lines(pack_battle, data):

@@ -253,6 +253,7 @@ def test_the_base_save_walks(name):
     assert _outcome(_base(name)) == "played"
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", BASES)
 def test_a_corrupted_saved_adventure_is_refused_when_it_loads_or_plays(name):
     outcomes = {"refused": 0, "played": 0}

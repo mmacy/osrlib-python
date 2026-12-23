@@ -326,6 +326,7 @@ def rest(field: DerivedField, edges: tuple[str, str]) -> tuple:
     )
 
 
+@pytest.mark.slow
 @SETTINGS
 @given(scenarios())
 def test_every_door_toggles_validates_and_toggles_back(scenario):

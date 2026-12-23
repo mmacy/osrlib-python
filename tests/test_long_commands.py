@@ -347,6 +347,7 @@ class TestALongRest:
         assert (event.reason, event.days) == (reason, 2)
         assert len(session.party.members) == 3
 
+    @pytest.mark.slow
     @pytest.mark.parametrize("seeds", [range(start, start + 50) for start in range(0, 300, 50)], ids=str)
     def test_a_replay_with_triggers_firing_gives_the_same_events(self, seeds):
         reasons = set()

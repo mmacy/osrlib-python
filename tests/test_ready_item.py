@@ -1032,6 +1032,7 @@ def _equipped_ids(member) -> list[str]:
     ]
 
 
+@pytest.mark.slow
 @settings(max_examples=150, deadline=None)
 @given(
     path=st.sampled_from(sorted(PATHS)),

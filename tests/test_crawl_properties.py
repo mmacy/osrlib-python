@@ -912,6 +912,7 @@ LONG_COMMANDS = {
 example runs."""
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("kind", LONG_COMMANDS)
 def test_fuzzed_commands_around_a_long_one_hold_the_invariants(kind):
     """A few commands, a long rest or a long wait, and a few more: nothing raises, and a refusal changes nothing.
@@ -1966,6 +1967,7 @@ def check_shown_edges(battlefield, squares: set[tuple[int, int]], tactical: dict
                 assert key in walls or key in exits, (square, side.value)
 
 
+@pytest.mark.slow
 @settings(max_examples=30, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(
     seed=st.integers(min_value=0, max_value=2**32),

@@ -338,6 +338,7 @@ class Walker:
 SAFER = ("falling_block", "mist", "pit", "scything_blade", "slide")
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ("size", "top_level", "seeds"),
     [

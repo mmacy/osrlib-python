@@ -175,6 +175,7 @@ def test_a_description_of_a_docstring_without_sections_is_the_reduced_docstring(
     assert _violations(description) == [], _name(cls)
 
 
+@pytest.mark.slow
 def test_no_field_description_ends_a_line_with_whitespace() -> None:
     # A field docstring of one line whose closing quotes sit on the next line ends in a line of spaces.
     offenders = [
@@ -377,6 +378,7 @@ _SPACE_RUN = re.compile(r"\S {2,}\S")
 _CODE = re.compile(r"```.*?```|~~~.*?~~~|``.+?``|`[^`\n]+`", re.DOTALL)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("mode", ["validation", "serialization"])
 def test_no_description_has_a_run_of_spaces_between_words(mode: str) -> None:
     # A paragraph break in a description is a blank line, `"\n\n"`. A viewer that shows each line break as a space

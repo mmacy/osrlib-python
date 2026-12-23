@@ -175,6 +175,7 @@ def test_no_public_value_renders_a_private_name():
     assert offenders == []
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     "path",
     [

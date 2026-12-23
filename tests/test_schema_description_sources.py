@@ -52,6 +52,7 @@ print(json.dumps({
 """
 
 
+@pytest.mark.slow
 def test_a_schema_from_an_installation_without_source_has_no_field_descriptions(tmp_path: Path) -> None:
     package = tmp_path / "osrlib"
     shutil.copytree(SOURCE, package, ignore=shutil.ignore_patterns("__pycache__"))
@@ -300,6 +301,7 @@ def test_the_check_for_a_span_joined_by_a_link(text: str, found: list[str]) -> N
     assert _spans_joined_by_a_link(text) == found
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("mode", ["validation", "serialization"])
 def test_no_osrlib_schema_has_a_span_joined_by_a_link(mode: Any) -> None:
     offenders = {
@@ -370,6 +372,7 @@ def _with_references(schema: dict[str, Any]) -> list[str]:
     return [path for path, text in _descriptions(schema) if _without_references(text) != text]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("mode", ["validation", "serialization"])
 def test_no_osrlib_schema_has_a_cross_reference_in_a_definition(mode: Any) -> None:
     offenders = {
