@@ -797,9 +797,13 @@ LONG_REST_FOOD = 60
 """The rations the fuzz packs for a long rest, enough for the four members to rest a fortnight."""
 
 
-def exploring_with_food(seed: int, ruleset: Ruleset) -> GameSession:
-    """The party at the way in to the delve with food and water, so a rest of several days is accepted."""
-    session = GameSession.new(build_party(), with_characters(build_adventure()), seed=seed, ruleset=ruleset)
+def exploring_with_food(seed: int, ruleset: Ruleset, wandering_chance: int) -> GameSession:
+    """The party at the way in to the delve with food and water, so a rest of several days is accepted.
+
+    With a `wandering_chance` of 0, nothing interrupts a rest that is the party's next command.
+    """
+    adventure = with_characters(build_adventure(wandering_chance))
+    session = GameSession.new(build_party(), adventure, seed=seed, ruleset=ruleset)
     plant_magic_items(session)
     for item_id, quantity in (("rations_iron", LONG_REST_FOOD), ("waterskin", 1)):
         assert session.execute(GrantItem(character_id="character-0003", item_id=item_id, quantity=quantity)).accepted
@@ -807,9 +811,9 @@ def exploring_with_food(seed: int, ruleset: Ruleset) -> GameSession:
     return session
 
 
-def in_a_chase(seed: int, ruleset: Ruleset) -> GameSession:
+def in_a_chase(seed: int, ruleset: Ruleset, wandering_chance: int) -> GameSession:
     """The party in flight from orcs that run as fast as it does, so a wait until the pursuit ends is accepted."""
-    session = exploring_with_food(seed, ruleset)
+    session = exploring_with_food(seed, ruleset, wandering_chance)
     orcs = SpawnMonsters(
         template_id="orc", count_fixed=3, distance_feet=60, stance=ReactionResult.HOSTILE, aware=True, party_aware=True
     )
@@ -823,10 +827,12 @@ LONG_COMMANDS = {
     "rest": (
         exploring_with_food,
         st.builds(Rest, kind=st.just("day"), days=st.integers(min_value=2, max_value=28), hidden=st.booleans()),
+        Rest(kind="day", days=2),
     ),
-    "wait": (in_a_chase, st.just(Wait(until_pursuit_ends=True))),
+    "wait": (in_a_chase, st.just(Wait(until_pursuit_ends=True)), Wait(until_pursuit_ends=True)),
 }
-"""Each long command, with the setup in which the session accepts it."""
+"""Each long command: the setup in which the session accepts it, the commands to draw from, and the one the explicit
+example runs."""
 
 
 @pytest.mark.parametrize("kind", LONG_COMMANDS)
@@ -834,10 +840,14 @@ def test_fuzzed_commands_around_a_long_one_hold_the_invariants(kind):
     """A few commands, a long rest or a long wait, and a few more: nothing raises, and a refusal changes nothing.
 
     The mixed fuzz draws long commands too, but the session refuses nearly all of them, because few sequences lead to
-    a chase or a stocked camp. This one starts there, and the count at the end fails if it stops reaching them.
+    a chase or a stocked camp. This one starts there.
+
+    When the long command comes first and no monsters wander, nothing can refuse it or cut it to one step, so every
+    such example has to run several steps, and the explicit example is always one of them. The test therefore fails if
+    the setup stops reaching long commands, whatever Hypothesis draws. In the other examples, the commands before the
+    long one or a wandering monster can stop it, so they assert only the invariants.
     """
-    setup, long_commands = LONG_COMMANDS[kind]
-    accepted = ran_several = 0
+    setup, long_commands, shortest = LONG_COMMANDS[kind]
 
     @settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
     @given(
@@ -846,19 +856,19 @@ def test_fuzzed_commands_around_a_long_one_hold_the_invariants(kind):
         long_command=long_commands,
         after=st.lists(command_strategy(), max_size=4),
         ruleset=st.sampled_from(COMPANION_FUZZ_RULESETS),
+        wandering_chance=st.sampled_from([0, 1]),
     )
-    def play(seed, before, long_command, after, ruleset):
-        nonlocal accepted, ran_several
-        session = setup(seed, ruleset)
+    @example(seed=0, before=[], long_command=shortest, after=[], ruleset=Ruleset(), wandering_chance=0)
+    def play(seed, before, long_command, after, ruleset, wandering_chance):
+        session = setup(seed, ruleset, wandering_chance)
         for command in (*before, long_command, *after):
             state, rounds, logged = session_state(session), session.clock.rounds, len(session.command_log)
             result = session.execute(command)  # must never raise
             if not result.accepted:
                 assert session_state(session) == state, (command.command_type, result.rejections)
-            elif command is long_command:
-                accepted += 1
-                ran = [type(entry) for entry in session.command_log[logged:]]
-                ran_several += ran.count(type(long_command)) > 1
+            if command is long_command and not before and wandering_chance == 0:
+                steps = [entry for entry in session.command_log[logged:] if isinstance(entry, type(long_command))]
+                assert result.accepted and len(steps) > 1, (ruleset, result.rejections, steps)
             assert session.clock.rounds >= rounds
             streams = session.streams.export_states()
             session.view(Visibility.PLAYER)
@@ -868,8 +878,6 @@ def test_fuzzed_commands_around_a_long_one_hold_the_invariants(kind):
         assert session_state(restored) == session_state(session)
 
     play()
-    print(f"long {kind}: {accepted} accepted, {ran_several} of more than one step")
-    assert accepted >= 20 and ran_several >= 5
 
 
 @settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
