@@ -135,7 +135,7 @@ from osrlib.core.character import Character, _armour_as_tested
 from osrlib.core.classes import level_title
 from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN
 from osrlib.core.combat import _HELPLESS, TargetingMode, _next_rest_day_heals
-from osrlib.core.effects import Condition, EffectsLedger, has_condition
+from osrlib.core.effects import Condition, EffectsLedger, ModifierSpec, has_condition
 from osrlib.core.events import Event
 from osrlib.core.frozen import _Model
 from osrlib.core.items import (
@@ -196,6 +196,7 @@ from osrlib.crawl._group_fields import _group_fields
 from osrlib.crawl._hidden import _cache_unfound, _transition_unfound
 from osrlib.crawl._hiring import _offer_rejections, _search_fee_gp, _seek_rejections
 from osrlib.crawl._items import _take_rejections
+from osrlib.crawl._lasting_modifiers import _is_lasting_modifier, _modifier_view_fields
 from osrlib.crawl._light import _burn_rounds, _lantern_free, _light_carry_rejection, _light_reveal, _party_open_flame
 from osrlib.crawl._movement import _most_columns, _party_columns_rejections
 from osrlib.crawl._party_location import _can_travel_to_town, _level
@@ -775,10 +776,11 @@ class MemberView(_Model):
     [`Character.effective_strength`][osrlib.core.character.Character.effective_strength] gives it.
     `melee_modifier` and `open_doors_chance` come from it.
 
-    It's `scores["str"]` unless an item sets the member's STR. So a fighter who rolled STR 11 and
-    wears gauntlets of ogre power has 18 here and 11 in `scores`. To show a player what the item
-    did, show both numbers. Like the armour class, it counts the gauntlets before the party
-    identifies them, while `inventory` still shows them as `"a curious device"`."""
+    It's `scores["str"]` unless an item, a spell, or a lasting modifier sets the member's STR. When several entries of
+    `PlayerView.effects` for the member have a `strength_set`, the one whose `value` is this number is in force. So a
+    fighter who rolled STR 11 and wears gauntlets of ogre power has 18 here and 11 in `scores`. To show a player what
+    the item did, show both numbers. Like the armour class, it counts the gauntlets before the party identifies them,
+    while `inventory` still shows them as `"a curious device"`."""
     melee_modifier: int = 0
     """The Strength modifier to melee attack rolls and melee damage, as
     [`Character.melee_modifier`][osrlib.core.character.Character.melee_modifier]. It's the
@@ -1125,7 +1127,8 @@ class MemberEffectView(_Model):
     [`EffectActiveCondition`][osrlib.crawl.gates.EffectActiveCondition] checks for. A spell's effect
     has the spell's id as its kind unless the spell's data gives it a kind of its own, and
     [`PlayerView.spell_names`][osrlib.crawl.views.PlayerView.spell_names] contains the name for a kind
-    that is a spell id."""
+    that is a spell id. For a bonus or a penalty that a trap or another hazard left on the member, it's
+    `"lasting_modifier"`, whichever one it is, and `label` says what the players know it as."""
     remaining_rounds: int | None
     """Rounds left before the effect expires, never below zero. `None` when the effect has no
     expiry, and for any effect a potion gave, because by the rules the referee tracks a potion's
@@ -1143,6 +1146,18 @@ class MemberEffectView(_Model):
     [`BattleDeclaration.weapon_id`][osrlib.crawl.commands.BattleDeclaration.weapon_id]). A torch lit
     from the pack is `False`, and an `attack` swings it only when it names `"torch"`. Always `False`
     for an effect that isn't a torch's light."""
+    modifier_handle: str = ""
+    """The opaque `modifier:` handle of a lasting modifier, the same as the `modifier_handle` of the
+    [`LastingModifierEvent`][osrlib.crawl.events.LastingModifierEvent] that laid it, or an empty string for any other
+    effect. The id the adventure's author gave it never appears."""
+    label: str = ""
+    """What the author calls a lasting modifier, such as `"The idol's curse"`, to show beside the member. Empty for any
+    other effect."""
+    modifiers: tuple[ModifierSpec, ...] = ()
+    """What a lasting modifier does to the member, such as a `value` of -2 on `attack_bonus`. Empty for any other
+    effect. Show it beside the member's numbers: [`MemberView`][osrlib.crawl.views.MemberView]'s attack,
+    saves, and armour class don't count it, as they don't count a spell's bonus. Its
+    [`effective_strength`][osrlib.crawl.views.MemberView.effective_strength] does count a `strength_set`."""
 
 
 class EdgeView(_Model):
@@ -1529,8 +1544,8 @@ class FeatureUseView(_Model):
     """Why the session would refuse a `UseFeature` of this act now, from the check the command makes, with the `code`
     and `params` the command's rejection would have. While the session is exploring or in an encounter, for a feature on
     the map, or in town, for a feature of the town, an empty tuple means that the session accepts it. In every other
-    mode the tuple is empty and says nothing, and the session refuses the command. The party acts together, so the
-    answer is the same for every member.
+    mode the tuple is empty and says nothing, and the session refuses the command. It's the answer to a command that
+    names no `character_id`. `member_rejections` has the answer for each member who could be named instead.
 
     Read it to grey out the button, or to show the reason. The codes you'll meet are these:
 
@@ -1545,6 +1560,17 @@ class FeatureUseView(_Model):
       gate's authored refusal text, such as "The lever is rusted fast", when the author wrote one.
     - `exploration.feature.cannot_pay`, for an act whose price the party can't pay in full. Its `refusal` param has
       the author's text for that, when the author wrote one."""
+    member_rejections: dict[str, tuple[Rejection, ...]] = {}
+    """Why the session would refuse a `UseFeature` of this act now with each party member as its `character_id`, keyed
+    by [`MemberView.id`][osrlib.crawl.views.MemberView.id].
+
+    Read it to ask the players who does the act, and to leave out the members who can't. An empty tuple means that the
+    session lets that member do it. In an encounter whose monsters aren't calm, every member gets
+    `exploration.feature.not_calm`, because the session checks that first. Otherwise a dead, paralysed, petrified, or
+    sleeping member gets `session.command.member_incapacitated`, a confused one gets
+    `session.command.member_confused`, and every other member gets what `rejections` holds. The map has an entry for
+    every party member, the dead included, on an act the party can reach while exploring, in an encounter, or in town,
+    and it's empty on every other act. A `PlayerView` that osrlib 2.36.0 or earlier built validates with it empty."""
 
 
 class MapFeatureView(_Model):
@@ -1582,6 +1608,9 @@ class MapFeatureView(_Model):
     the party hasn't entered."""
     trap_state: Literal["found", "sprung", "removed"] | None = None
     """The party's known trap state, or `None` when the party knows no trap state.
+
+    A `custom` feature's trap shows its state here too, once it has gone off or a referee has ruled on it in the party's
+    sight.
 
     It's `"found"` once a thief's [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure] has found the cache's
     trap, `"sprung"` once the trap has gone off, and `"removed"` once a thief's
@@ -3322,7 +3351,7 @@ class PlayerView(_Model):
     - `not_diseased`: *cure disease* for a member who isn't diseased.
     - `not_poisoned`: *neutralize poison* for a member who isn't poisoned and didn't die of poison in the last 10
       rounds.
-    - `not_cursed`: *remove curse* for a member with no curse that the spell lifts.
+    - `not_cursed`: *remove curse* for a member with no curse that the spell lifts, from an item or from a hazard.
     - `not_dead`: *raise dead* for a living member.
     - `dead_too_long`: *raise dead* for a member who has been dead longer than the highest-level temple cleric
       reaches.
@@ -4525,9 +4554,10 @@ def build_player_view(session) -> PlayerView:
     effects = tuple(
         MemberEffectView(
             character_id=effect.target_ref,
-            kind=effect.definition.kind,
+            kind=_LASTING_MODIFIER_VIEW_KIND if _is_lasting_modifier(effect) else effect.definition.kind,
             remaining_rounds=_effect_remaining_rounds(session, effect),
             **_light_fields(effect),
+            **(_modifier_view_fields(session, effect) if _is_lasting_modifier(effect) else {}),
         )
         for effect in session.ledger.effects
         if effect.target_ref in member_ids and (effect.target_ref not in hidden or effect.definition.kind == "light")
@@ -5336,6 +5366,9 @@ def _trap_state(session, ref: str, trapped: bool) -> Literal["found", "sprung", 
     return _known_trap_state(session.dungeon_state, ref)
 
 
+_LASTING_MODIFIER_VIEW_KIND = "lasting_modifier"
+"""The `MemberEffectView.kind` of every lasting modifier, because the ledger's kind has the author's id in it."""
+
 _TrapState = Literal["found", "sprung", "removed"]
 _TRAP_STATE_RANK: dict[str, int] = {"removed": 1, "found": 2, "sprung": 3}
 """Which known state an edge shows when it has more than one known trap, highest first. A sprung trap ranks first,
@@ -5553,12 +5586,21 @@ def _feature_use_views(
         rejections = (
             () if use_candidates is None else _use_feature_rejections(session, handle, use_handle, use_candidates)[0]
         )
+        member_rejections = {}
+        if use_candidates is not None and all(answer.code != "exploration.feature.unknown" for answer in rejections):
+            member_rejections = {
+                member.id: tuple(
+                    _use_feature_rejections(session, handle, use_handle, use_candidates, character_id=member.id)[0]
+                )
+                for member in session.party.members
+            }
         views.append(
             FeatureUseView(
                 id=use_handle,
                 label=use.label,
                 price=None if use.price is None else _price_view(session, use.price),
                 rejections=tuple(rejections),
+                member_rejections=member_rejections,
             )
         )
     return tuple(views)

@@ -296,7 +296,7 @@ from osrlib.core.spells import MemorizedSpell
 from osrlib.core.tables import _SPAWN_LIMIT, ReactionResult
 from osrlib.core.tactical import Battlefield
 from osrlib.core.validation import Rejection
-from osrlib.crawl.dungeon import _MAX_STATED_HIT_POINTS, Direction, PartyLocation
+from osrlib.crawl.dungeon import _MAX_STATED_HIT_POINTS, Direction, PartyLocation, TrapEffect
 from osrlib.errors import ContentValidationError
 
 __all__ = [
@@ -308,6 +308,7 @@ __all__ = [
     "AddMember",
     "AdvanceTime",
     "AnyCommand",
+    "ApplyHazard",
     "Approach",
     "AwardXP",
     "BattleDeclaration",
@@ -355,6 +356,7 @@ __all__ = [
     "LearnSpell",
     "LeaveParty",
     "LightSource",
+    "LiftModifier",
     "ListenAtDoor",
     "MakePlayerCharacter",
     "MarkTriggerFired",
@@ -1903,15 +1905,24 @@ class UseFeature(Command):
     the reasons the session would refuse it now. The command takes the id of an act and never a sentence, so a game that
     lets players say what they do has to pick one of these acts itself.
 
-    The party acts together, so the command names no member. Someone has to be able to act, and anyone can: a dead
-    or petrified member doesn't stop the others. The act needs no light, because the party can feel for a lever it
-    can't see, as it opens a door in the dark.
+    The party acts together, and one member does the act: the one in `character_id`, or the first living member in
+    marching order who can act when the command names nobody. It matters who when the feature has a
+    [`trap`][osrlib.crawl.dungeon.FeatureSpec.trap], which hits that member, or when a trigger's consequence addresses
+    [`ACTOR_SELECTOR`][osrlib.crawl.triggers.ACTOR_SELECTOR]. A dead or petrified member doesn't stop the others. The
+    act needs no light, because the party can feel for a lever it can't see, as it opens a door in the dark.
 
     When the use has a [`price`][osrlib.crawl.dungeon.FeatureUseSpec.price], the party pays all of it or the session
     refuses the use. The coin comes from the members' purses in marching order, and the items from their packs in the
     same order. A companion the referee controls pays nothing.
 
-    The command does nothing to the dungeon by itself. It reports the act with a
+    When the feature has a trap that hasn't sprung or been removed, the act can spring it, on the trap's own
+    [`chance_in_six`][osrlib.crawl.dungeon.TrapSpec.chance_in_six]. The trap springs after the payment and before the
+    act is reported, so a member the trap kills still did the act, and its triggers still fire. A trap that drops the
+    party into an encounter ends the act there, and the use's turns don't pass. A trap that moves the party away from
+    calm monsters ends that encounter first, as [`PartWays`][osrlib.crawl.commands.PartWays] does. Any other trap leaves
+    the encounter open and the monsters as calm as they were.
+
+    The command does nothing else to the dungeon by itself. It reports the act with a
     [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent], and then the use's
     [`turns`][osrlib.crawl.dungeon.FeatureUseSpec.turns] pass. In town they pass as any time in town does, with no
     wandering-monster checks. What the lever does is the adventure's trigger on a
@@ -1942,9 +1953,13 @@ class UseFeature(Command):
         - `exploration.feature.not_calm` - an encounter is open, and its monsters aren't calm: their stance isn't
           `indifferent` or `friendly`, or they're chasing the party. The `stance` param
           is their stance.
-        - `exploration.feature.nobody_able_to_act` - no living member can act, because each one is paralysed,
-          petrified, asleep, or confused. The session checks the feature first, so a feature the party can't reach
-          gets `exploration.feature.unknown` whatever state the party is in.
+        - `exploration.feature.nobody_able_to_act` - the command names no member, and no living member can act,
+          because each one is paralysed, petrified, asleep, or confused. The session checks the feature first, so a
+          feature the party can't reach gets `exploration.feature.unknown` whatever state the party is in.
+        - `session.command.unknown_member` - `character_id` matches no party member.
+        - `session.command.member_incapacitated` - the member in `character_id` is dead, paralysed, petrified, or
+          asleep.
+        - `session.command.member_confused` - the member in `character_id` is confused.
         - `exploration.feature.gate_refused` - the use has a gate
           ([`GateSpec`][osrlib.crawl.gates.GateSpec]) with a condition that doesn't hold. The rejection's `refusal`
           param has the gate's authored refusal text, when its author wrote one. The session checks the gate after
@@ -1958,7 +1973,11 @@ class UseFeature(Command):
     Events:
         An [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] for each item the use's gate takes as a
         toll, then an [`ItemsRemovedEvent`][osrlib.crawl.events.ItemsRemovedEvent] for each member who pays part of the
-        price, then the [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent], which includes the success texts of
+        price. When the feature has a trap to spring, a referee-visible
+        [`DetectionRolledEvent`][osrlib.crawl.events.DetectionRolledEvent] for the roll, and, when the trap springs, a
+        [`TrapEvent`][osrlib.crawl.events.TrapEvent] and the events of what it does, with an
+        [`EncounterEndedEvent`][osrlib.crawl.events.EncounterEndedEvent] before a move away from calm monsters. Then the
+        [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent], which includes the success texts of
         the gate and of the use when their author wrote them. Then the use's turns pass, with the turns' usual events,
         and a wandering check that opens an encounter stops them there with the encounter's events. In an encounter,
         the turns bring no wandering check, and a use with no turns brings the events of one encounter round.
@@ -2023,7 +2042,8 @@ class UseFeature(Command):
         {SessionMode.TOWN, SessionMode.EXPLORING, SessionMode.ENCOUNTER}
     )
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
-    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.VARIES
+    command_order_fields: ClassVar[tuple[str, ...]] = ("character_id",)
 
     command_type: Literal["use_feature"] = "use_feature"
     feature_id: str
@@ -2041,6 +2061,10 @@ class UseFeature(Command):
     refuses it with `exploration.feature.use_required` when the feature has more than one on offer. When the one use on
     offer changes between the view and the command, a command with no `use_id` does the new act, so a client should
     always send the handle of the act the player chose."""
+    character_id: str | None = Field(default=None, min_length=1)
+    """The member who acts, by [`MemberView.id`][osrlib.crawl.views.MemberView.id], or `None`, the default, for the
+    first living member in marching order who can act. Read
+    [`FeatureUseView.member_rejections`][osrlib.crawl.views.FeatureUseView.member_rejections] for who can."""
 
 
 class DropItems(Command):
@@ -3789,12 +3813,12 @@ class PurchaseHealing(Command):
           `cure_disease` it's `not_diseased`. For `neutralize_poison` it's `not_poisoned`, for
           a member who isn't poisoned and didn't die of poison in the last 10 rounds. For
           `remove_curse` it's `not_cursed`, for a member who carries no item whose curse has
-          been revealed and has no item curse's effect. For `raise_dead` it's `not_dead` for a
-          living member, `no_death_record` for a dead member whose death the session didn't
-          record, `caster_level_too_low` for a member a higher-level cleric could raise, and
-          `dead_too_long` for a member no temple cleric can raise, checked in that order. The
-          session checks the party's funds first, so a party that can't pay gets
-          `items.purchase.insufficient_funds` instead.
+          been revealed and has no item curse's effect and no
+          [`LastingModifier`][osrlib.crawl.dungeon.LastingModifier] marked as a curse. For `raise_dead` it's `not_dead`
+          for a living member, `no_death_record` for a dead member whose death the session didn't record,
+          `caster_level_too_low` for a member a higher-level cleric could raise, and `dead_too_long` for a member no
+          temple cleric can raise, checked in that order. The session checks the party's funds first, so a party that
+          can't pay gets `items.purchase.insufficient_funds` instead.
 
     Events:
         A [`HealingPurchasedEvent`][osrlib.crawl.events.HealingPurchasedEvent] listing
@@ -3816,7 +3840,8 @@ class PurchaseHealing(Command):
     service: HealingService
     """Which service to buy. Each works as the matching spell, cast by the temple cleric.
     `remove_curse` also frees the member from cursed items whose curse has been revealed, so they
-    can take them off."""
+    can take them off, and lifts each [`LastingModifier`][osrlib.crawl.dungeon.LastingModifier] whose
+    author marked it as a curse."""
     caster_level: int | None = None
     """The level of the temple cleric who casts the service, or `None` for the lowest level that
     can cast it, like level 2 for `cure_light_wounds` and level 7 for `raise_dead`.
@@ -7631,6 +7656,180 @@ def _list_referee_conditions(json_schema: JsonSchemaValue, handler: GetJsonSchem
     return json_schema
 
 
+class ApplyHazard(Command):
+    """Referee: strike members of the party with a trap's effect, with no trap: a curse, a gout of flame, a thorn.
+
+    Use it as a trigger's consequence for "whoever touches the idol must save versus spells or be cursed". The effect
+    is a [`TrapEffect`][osrlib.crawl.dungeon.TrapEffect], so it can call for a saving throw, deal damage, kill by
+    poison, give a condition for a time, and leave a [`LastingModifier`][osrlib.crawl.dungeon.LastingModifier] that a
+    [`LiftModifier`][osrlib.crawl.commands.LiftModifier] takes off later. For plain damage with no save, use
+    [`DamageMember`][osrlib.crawl.commands.DamageMember]. For a hazard that springs once, on a chance in six, put a
+    [`TrapSpec`][osrlib.crawl.dungeon.TrapSpec] on the area or the feature instead. A
+    `custom` feature's trap springs when the party works the feature.
+
+    The effect resolves as a sprung trap's does, on
+    [`EXPLORATION_STREAM`][osrlib.crawl.session.EXPLORATION_STREAM], for each member in the order `character_ids` names
+    them: the saving throw, then what a failed or passed save leaves of the kill, the damage, the fall, the condition,
+    and the lasting modifier. The durations of the last two roll on
+    [`EFFECTS_STREAM`][osrlib.core.effects.EFFECTS_STREAM]. A deal of damage makes no attack roll. It takes no time.
+
+    An effect with a [`transition`][osrlib.crawl.dungeon.TrapEffect.transition] moves the whole party when a member
+    fails the save, or always when there is no save, and then the arrival's own checks run, as after a trap's chute. The
+    session accepts one while the party explores a dungeon, and in an encounter with calm monsters, ones that are
+    `indifferent` or `friendly`. That encounter ends as `departed` before the party moves, as when a trap's chute moves
+    it. An [`EndEncounter`][osrlib.crawl.commands.EndEncounter] later in the same trigger then ends the encounter the
+    party landed in, or is dropped with a note when it landed in none. For a move with no save and no harm, use
+    [`PlaceParty`][osrlib.crawl.commands.PlaceParty]. As a quest's reward, one that moves the party is dropped with a
+    note when the quest completes in town, in front of monsters that aren't calm, or in a victory, so use it only for a
+    quest that can complete nowhere but in the dungeon.
+
+    In a trigger's consequence, an entry of `character_ids` is a selector:
+    [`ACTOR_SELECTOR`][osrlib.crawl.triggers.ACTOR_SELECTOR], `"@actor"`, for the member who did what the trigger
+    matched, [`FIRST_LIVING_SELECTOR`][osrlib.crawl.triggers.FIRST_LIVING_SELECTOR], `"@first"`, or
+    [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR], `"@party"`. An entry can also be the
+    [`id`][osrlib.crawl.adventure.CharacterSpec.id] of one of the adventure's characters, for that companion. The
+    interpreter sends one command for all of them, so the players read the text once. It passes over a dead or petrified
+    member, as a trap does, and a companion who isn't in the party.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`. An effect
+        that moves the party is accepted in `exploring`, and in `encounter` in front of calm monsters.
+
+    Rejections:
+        - `session.command.wrong_mode` - the effect has a `transition`, and the party is neither exploring a dungeon nor
+          in an encounter with calm monsters.
+        - `session.command.unknown_member` - an entry of `character_ids` matches no party member.
+        - `party.member.dead` - a member it names is dead.
+        - `party.member.petrified` - a member it names is turned to stone, which no trap harms.
+        - `session.command.unknown_location` - the effect's `transition` leads to a dungeon or a level that doesn't
+          exist.
+        - `session.command.out_of_bounds` - the effect's `transition` leads to a cell off the level's grid.
+
+    Events:
+        A [`HazardAppliedEvent`][osrlib.crawl.events.HazardAppliedEvent] with the author's `text`. Then, for each
+        member, a [`SavingThrowRolledEvent`][osrlib.core.events.SavingThrowRolledEvent] when the effect calls for a
+        save, the events of the kill, the damage, or the condition, and a
+        [`LastingModifierEvent`][osrlib.crawl.events.LastingModifierEvent] for a modifier it leaves. Then the events of
+        the move, when there is one, after the [`EncounterEndedEvent`][osrlib.crawl.events.EncounterEndedEvent] of an
+        encounter it leaves.
+
+    Examples:
+        ```python
+        from osrlib.core.combat import SaveCategory
+        from osrlib.core.effects import ModifierSpec
+        from osrlib.core.spells import SaveSpec
+        from osrlib.crawl.commands import ApplyHazard
+        from osrlib.crawl.dungeon import LastingModifier, TrapEffect
+        from osrlib.crawl.triggers import ACTOR_SELECTOR, FeatureUsedPattern, TriggerSpec
+
+        curse = LastingModifier(
+            id="idol_curse",
+            label="The idol's curse",
+            modifiers=(ModifierSpec(kind="attack_bonus", value=-2),),
+        )
+        touch = TriggerSpec(
+            id="touch-the-idol",
+            when=FeatureUsedPattern(dungeon_id="crypt", level_number=1, feature_id="idol"),
+            consequences=(
+                ApplyHazard(
+                    character_ids=(ACTOR_SELECTOR,),
+                    effect=TrapEffect(save=SaveSpec(category=SaveCategory.SPELLS, on_save="negates"), modifier=curse),
+                    text="The idol's eyes flare.",
+                ),
+            ),
+            repeatable=True,
+        )
+        print(touch.consequences[0].command_type)
+        # apply_hazard
+        ```
+    """
+
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
+
+    command_type: Literal["apply_hazard"] = "apply_hazard"
+    character_ids: tuple[str, ...] = Field(min_length=1)
+    """The members it strikes, each once, by [`MemberView.id`][osrlib.crawl.views.MemberView.id], in the order they
+    roll. In an adventure document, selectors and the ids of the adventure's characters instead."""
+    effect: TrapEffect
+    """What it does to each of them. See [`TrapEffect`][osrlib.crawl.dungeon.TrapEffect]."""
+    text: str = ""
+    """What the players read, such as "The idol's eyes flare." The
+    [`HazardAppliedEvent`][osrlib.crawl.events.HazardAppliedEvent] has it in `narrative`, as a sprung trap's event has
+    the trap's [`sprung_text`][osrlib.crawl.dungeon.TrapSpec.sprung_text]. It comes before the saving throws, so write
+    what happens whoever saves. Empty means the players read only the results."""
+
+    @field_validator("character_ids")
+    @classmethod
+    def _each_member_once(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return _distinct_members(value)
+
+
+class LiftModifier(Command):
+    """Referee: take a lasting modifier off members of the party, such as the curse an idol laid.
+
+    Use it as a trigger's consequence for the shrine, the cleric, or the brazier that ends what a hazard began. It names
+    a [`LastingModifier`][osrlib.crawl.dungeon.LastingModifier] by its authored
+    [`id`][osrlib.crawl.dungeon.LastingModifier.id], whichever trap or
+    [`ApplyHazard`][osrlib.crawl.commands.ApplyHazard] laid it. An
+    [`EffectActiveCondition`][osrlib.crawl.gates.EffectActiveCondition] with the same id in the use's
+    [`shown_when`][osrlib.crawl.dungeon.FeatureUseSpec.shown_when] offers the cure only while someone needs it.
+
+    In a trigger's consequence, each entry of `character_ids` is a selector, as in an `ApplyHazard`: `"@actor"`,
+    `"@first"`, or `"@party"`, or the [`id`][osrlib.crawl.adventure.CharacterSpec.id] of one of the adventure's
+    characters. The interpreter leaves out the members who don't carry the modifier, and when nobody it
+    names carries it, it drops the command with a note. A modifier stays on a member who dies, so `"@party"` and
+    `"@actor"` reach a dead member who carries it. `"@first"` is the first living member, who may not carry it.
+
+    The command draws nothing and takes no time. It's legal in every mode, `game_over` and `victory` included.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
+
+    Rejections:
+        - `session.command.unknown_member` - an entry of `character_ids` matches no party member.
+        - `party.modifier.not_carried` - a member it names doesn't carry the modifier.
+
+    Events:
+        For each member, a [`LastingModifierEvent`][osrlib.crawl.events.LastingModifierEvent] with the code
+        `party.modifier.lifted`, after the ledger's referee-visible
+        [`EffectReleasedEvent`][osrlib.core.events.EffectReleasedEvent].
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import LiftModifier
+        from osrlib.crawl.triggers import PARTY_SELECTOR
+
+        blessing = LiftModifier(character_ids=(PARTY_SELECTOR,), modifier_id="idol_curse")
+        print(blessing.model_dump(mode="json", exclude_defaults=True))
+        # {'character_ids': ['@party'], 'modifier_id': 'idol_curse'}
+        ```
+    """
+
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
+
+    command_type: Literal["lift_modifier"] = "lift_modifier"
+    character_ids: tuple[str, ...] = Field(min_length=1)
+    """The members to take it off, each once, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. In an adventure
+    document, selectors and the ids of the adventure's characters instead."""
+    modifier_id: str = Field(min_length=1)
+    """The authored [`LastingModifier.id`][osrlib.crawl.dungeon.LastingModifier.id].
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports an id that no trap and no `ApplyHazard` in
+    the adventure lays."""
+
+    @field_validator("character_ids")
+    @classmethod
+    def _each_member_once(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return _distinct_members(value)
+
+
+def _distinct_members(value: tuple[str, ...]) -> tuple[str, ...]:
+    if len(set(value)) != len(value):
+        raise ValueError("character_ids names a member twice")
+    return value
+
+
 class SetMemberCondition(Command):
     """Referee: put a condition on a party member, for a ruling such as "paralysed until I say otherwise".
 
@@ -10751,6 +10950,8 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     PartWays,
     Approach,
     ConcludeRest,
+    ApplyHazard,
+    LiftModifier,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.
@@ -10811,6 +11012,8 @@ CONSEQUENCE_COMMAND_CLASSES: tuple[type[Command], ...] = (
     JoinParty,
     LeaveParty,
     RollFlag,
+    ApplyHazard,
+    LiftModifier,
 )
 """The referee commands an adventure document may contain as authored consequences, in a
 fixed order.
@@ -10871,10 +11074,12 @@ The other referee commands are left out for these reasons:
 In an authored consequence, the `character_id` of a grant, a removal, an award, a `DamageMember`, or a
 `HealMember` is a selector, never a member id, because the session assigns member ids when it starts. The
 selectors are `"@party"` and `"@first"`, and a [`RemoveItem`][osrlib.crawl.commands.RemoveItem]
-can also use `"@carrier"`. The `member_id` of a [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty] is the
-selector `"@retainers"`. See [`osrlib.crawl.triggers`][osrlib.crawl.triggers] for the selectors. A
-`JoinParty` or a `LeaveParty` names its character by the id the adventure gave them, which is the same in every
-session."""
+can also use `"@carrier"`. Each of them can use `"@actor"` in a trigger whose pattern names a member, and so can the
+`character_ids` of an [`ApplyHazard`][osrlib.crawl.commands.ApplyHazard] or a
+[`LiftModifier`][osrlib.crawl.commands.LiftModifier], which take a tuple of selectors. The `member_id` of a
+[`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty] is the selector `"@retainers"`. See
+[`osrlib.crawl.triggers`][osrlib.crawl.triggers] for the selectors. A `JoinParty` or a `LeaveParty` names its character
+by the id the adventure gave them, which is the same in every session."""
 
 ConsequenceCommand = Annotated[
     GrantItem
@@ -10899,7 +11104,9 @@ ConsequenceCommand = Annotated[
     | CheckLoyalty
     | JoinParty
     | LeaveParty
-    | RollFlag,
+    | RollFlag
+    | ApplyHazard
+    | LiftModifier,
     Field(discriminator="command_type"),
 ]
 """The type of an authored consequence: a union of the classes in

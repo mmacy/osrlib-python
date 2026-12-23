@@ -113,7 +113,7 @@ Each encounter pattern takes an optional `template_id`, which matches when the e
 
 A referee's [`PlaceParty`][osrlib.crawl.commands.PlaceParty] matches the entry patterns only when it crosses into what they name, as a walk does. A placement to another cell of the level the party is on matches no level or dungeon pattern, a placement to another level of the same dungeon matches the level pattern and not the dungeon pattern, and a placement in town while the party is in town matches nothing. A placement into an area the party wasn't in matches `AreaEnteredPattern`, but it opens no keyed encounter.
 
-Add optional `conditions` using the same condition classes as [gates](#gating-a-door-or-a-stair) (`HasItemCondition`, `FlagEqualsCondition`, `EffectActiveCondition`, `FlagAtLeastCondition`, `TimeOfDayCondition`, `KeyedGroupCondition`, `PartyCoinCondition`, `MemberCondition`, and `AnyOfCondition`, each with an optional `negate`) to require live state checks at the moment `when` matches. All of them have to hold. For a state where either of two things is enough, use one `AnyOfCondition`. Trigger conditions cannot set `consumes=True`. A trigger has one pattern, so to fire on either of two events, write one trigger for each.
+Add optional `conditions` using the same condition classes as [gates](#gating-a-door-or-a-stair) (`HasItemCondition`, `FlagEqualsCondition`, `EffectActiveCondition`, `FlagAtLeastCondition`, `TimeOfDayCondition`, `KeyedGroupCondition`, `PartyCoinCondition`, `MemberCondition`, `TrapStateCondition`, and `AnyOfCondition`, each with an optional `negate`) to require live state checks at the moment `when` matches. All of them have to hold. For a state where either of two things is enough, use one `AnyOfCondition`. Trigger conditions cannot set `consumes=True`. A trigger has one pattern, so to fire on either of two events, write one trigger for each.
 
 ### Firing on a chance
 
@@ -811,13 +811,13 @@ print(session.clock.rounds - rounds)
 assert session.execute(MoveParty(direction=Direction.EAST)).accepted
 ```
 
-The party reaches a feature listed on an area without a `cell` from every cell of the area, a feature listed on an area with a `cell` only from that cell, and a feature listed on the level itself, which always has a cell, only from its cell. The session refuses a feature that isn't where the party stands, or doesn't exist, with `exploration.feature.unknown`, so the refusal never shows whether the feature is somewhere else. The session checks in this order: it refuses a feature out of reach with `exploration.feature.unknown`, a treasure cache, a construction trick, or a custom feature with no use on offer with `exploration.feature.not_usable`, a missing or unknown `use_id` with `exploration.feature.use_required` or `exploration.feature.use_unknown`, any act while an encounter is open whose monsters aren't calm with `exploration.feature.not_calm`, a party in which no living member can act, because each is paralysed, petrified, asleep, or confused, with `exploration.feature.nobody_able_to_act`, a use whose gate fails with `exploration.feature.gate_refused`, and last a use whose price the party can't pay with `exploration.feature.cannot_pay`. The feature comes first, so a feature out of reach answers `unknown` whatever state the party is in. A dead or petrified member doesn't stop the others, and the party needs no light, because a lever can be found by feel. A refused use draws no dice, passes no time, and changes nothing.
+The party reaches a feature listed on an area without a `cell` from every cell of the area, a feature listed on an area with a `cell` only from that cell, and a feature listed on the level itself, which always has a cell, only from its cell. The session refuses a feature that isn't where the party stands, or doesn't exist, with `exploration.feature.unknown`, so the refusal never shows whether the feature is somewhere else. The session checks in this order: it refuses a feature out of reach with `exploration.feature.unknown`, a treasure cache, a construction trick, or a custom feature with no use on offer with `exploration.feature.not_usable`, a missing or unknown `use_id` with `exploration.feature.use_required` or `exploration.feature.use_unknown`, any act while an encounter is open whose monsters aren't calm with `exploration.feature.not_calm`, a party in which no living member can act, because each is paralysed, petrified, asleep, or confused, with `exploration.feature.nobody_able_to_act` (or, when the command names a `character_id`, a member who isn't in the party with `session.command.unknown_member` and one who can't act with `session.command.member_incapacitated` or `session.command.member_confused`), a use whose gate fails with `exploration.feature.gate_refused`, and last a use whose price the party can't pay with `exploration.feature.cannot_pay`. The feature comes first, so a feature out of reach answers `unknown` whatever state the party is in. A dead or petrified member doesn't stop the others, and the party needs no light, because a lever can be found by feel. A refused use draws no dice, passes no time, and changes nothing.
 
-On an accepted use, the session takes the gate's toll first, from the first member in marching order who carries the item, a dead member included, as at a door, and then the use's price. Then it emits the `FeatureUsedEvent`, with the gate's `success` text and then the use's own in its `narrative`, and passes the use's `turns` as [`Search`][osrlib.crawl.commands.Search] passes its turn: the wandering checks run and the party's light burns down as the time passes, and a wandering encounter that opens stops the time that's left. The interpreter reads the command's events after all of that, so the trigger acts last, even when the time opened an encounter. A trigger's consequences can do anything a consequence does, including moving the party with `PlaceParty` or opening an encounter with `SpawnMonsters`.
+On an accepted use, the session takes the gate's toll first, from the first member in marching order who carries the item, a dead member included, as at a door, and then the use's price. If the feature has a `trap`, the trap gets its chance to spring next, as [Trapping a feature](#trapping-a-feature) describes. Then the session emits the `FeatureUsedEvent`, with the gate's `success` text and then the use's own in its `narrative`, and passes the use's `turns` as [`Search`][osrlib.crawl.commands.Search] passes its turn: the wandering checks run and the party's light burns down as the time passes, and a wandering encounter that opens stops the time that's left. The interpreter reads the command's events after all of that, so the trigger acts last, even when the time opened an encounter. A trigger's consequences can do anything a consequence does, including moving the party with `PlaceParty` or opening an encounter with `SpawnMonsters`.
 
 The party can use a feature any number of times, and each use emits its event. A trigger fires once unless it's `repeatable`. For a lever that works once, give the use a gate on a flag the trigger sets, such as a negated `FlagEqualsCondition` whose refusal reads "The lever is already down." To take the act off the players' list instead, put the same condition in the use's `shown_when`.
 
-The player view lists the feature by the same rules as any other feature, so the party sees it once it has entered the area, or seen the cell of a level feature. A [`MapFeatureView`][osrlib.crawl.views.MapFeatureView] of a feature lists each act on offer in its `uses`, with the label and the price, and while the session is exploring or in an encounter, each act's `rejections` hold what `UseFeature` would answer now. The view never shows the gate itself, only the refusal a client gets when it asks.
+The player view lists the feature by the same rules as any other feature, so the party sees it once it has entered the area, or seen the cell of a level feature. A [`MapFeatureView`][osrlib.crawl.views.MapFeatureView] of a feature lists each act on offer in its `uses`, with the label and the price, and while the session is exploring or in an encounter, each act's `rejections` hold what `UseFeature` would answer now, and its `member_rejections` hold the answer for each member the command could name. The view never shows the gate itself, only the refusal a client gets when it asks.
 
 ### Offering several acts
 
@@ -1219,6 +1219,188 @@ The town has no map, nothing to open, and nothing that springs, so [`TownSpec`][
 
 Every run of the consequence rolls again and replaces the flag's value, so a repeatable trigger tells a new rumour each time. The dice come from the stream [`RollDice`][osrlib.crawl.commands.RollDice] uses, so the rules' dice don't change, and only the referee sees the roll. For one thing that happens or doesn't, with no result to keep, use [`chance_in_six`](#firing-on-a-chance) instead.
 
+### Trapping a feature
+
+An idol that curses whoever touches it, a chest lid with a needle under it, and an altar that burns the unfaithful all strike one member, the one who acted. Put a [`TrapSpec`][osrlib.crawl.dungeon.TrapSpec] with `kind="treasure"` and `trigger="open"` in the `trap` of a `custom` feature, and the trap can spring each time the party works the feature, whichever act it chose, until it has sprung once. The chance is the trap's `chance_in_six`, 2 in 6 by default.
+
+The trap strikes the member that [`UseFeature.character_id`][osrlib.crawl.commands.UseFeature.character_id] names. When the command names nobody, it strikes the first living member in marching order who can act. A client can ask the players who does the act and read [`FeatureUseView.member_rejections`][osrlib.crawl.views.FeatureUseView.member_rejections] to leave out the members who can't. The [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent] states who acted in its `character_id`.
+
+Within one use, the session checks the gate, takes the price, springs the trap, and then emits the `FeatureUsedEvent` that the triggers match. A member the trap kills still did the act, so its triggers fire. A `custom` feature with a trap and no use fails validation, because nothing could spring the trap.
+
+The trap can also spring when the party works the feature in front of indifferent or friendly monsters. If it moves the party, the encounter ends first, as with [`PartWays`][osrlib.crawl.commands.PartWays]: a keyed group stays in its area and remembers its stance. Any other trap leaves the encounter open and the monsters' stance as it was.
+
+A trap has two texts for the players. [`sprung_text`][osrlib.crawl.dungeon.TrapSpec.sprung_text] is what they read when it springs, and [`found_text`][osrlib.crawl.dungeon.TrapSpec.found_text] is what they read when a search or a thief finds it. Each arrives in the `narrative` of the [`TrapEvent`][osrlib.crawl.events.TrapEvent]. A thief can only inspect a treasure cache, so a trap on a `custom` feature is never found before it springs. Validation refuses a `found_text` on one.
+
+To have a place read differently once its trap has sprung, give its `description_when` a [`TrapStateCondition`][osrlib.crawl.gates.TrapStateCondition], as [Change a description as the adventure changes](module-text.md#change-a-description-as-the-adventure-changes) shows. It needs no trigger and no flag.
+
+### Cursing the member who acts
+
+A trap springs once, on a chance. For a hazard that strikes every time, or that follows something other than a use, write an [`ApplyHazard`][osrlib.crawl.commands.ApplyHazard] consequence. Its `effect` is the same [`TrapEffect`][osrlib.crawl.dungeon.TrapEffect] a trap has, so it can call for a saving throw, deal damage, poison, or give a condition, and its `text` is what the players read. Its `character_ids` are selectors, and `"@actor"` is the member who did what the trigger matched.
+
+A `TrapEffect` can also leave a [`LastingModifier`][osrlib.crawl.dungeon.LastingModifier] on the member: a bonus or a penalty with an `id` for the adventure and a `label` for the players. It lasts for its duration or, with no duration, until a [`LiftModifier`][osrlib.crawl.commands.LiftModifier] names its `id`. An [`EffectActiveCondition`][osrlib.crawl.gates.EffectActiveCondition] whose `kind` is that `id` holds while a member has the modifier. Set its [`curse`][osrlib.crawl.dungeon.LastingModifier.curse] to `True`, and a cleric's *remove curse* lifts it too, whether a member casts the spell, someone reads it from a scroll, or the party buys it at the temple. Here an idol curses whoever touches it, and the cure is a shrine that offers a prayer only while someone needs it, or a cleric's *remove curse*:
+
+```python
+from osrlib.core.alignment import Alignment
+from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+from osrlib.core.effects import ModifierSpec
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import Adventure, TownSpec
+from osrlib.crawl.commands import (
+    ApplyHazard,
+    EnterDungeon,
+    GrantCoins,
+    LiftModifier,
+    PurchaseHealing,
+    TravelToTown,
+    UseFeature,
+)
+from osrlib.crawl.dungeon import (
+    AreaSpec,
+    DungeonSpec,
+    FeatureSpec,
+    FeatureUseSpec,
+    LastingModifier,
+    LevelSpec,
+    TrapEffect,
+    WanderingSpec,
+)
+from osrlib.crawl.events import player_copy
+from osrlib.crawl.gates import EffectActiveCondition
+from osrlib.crawl.interpreter import Interpreter
+from osrlib.crawl.narrative import NarrativeBlock
+from osrlib.crawl.party import Party
+from osrlib.crawl.session import GameSession
+from osrlib.crawl.triggers import ACTOR_SELECTOR, PARTY_SELECTOR, FeatureUsedPattern, TriggerSpec
+from osrlib.crawl.views import build_player_view
+from osrlib.messages import format_message
+
+curse = LastingModifier(
+    id="idol_curse",
+    label="The idol's curse",
+    modifiers=(ModifierSpec(kind="attack_bonus", value=-2),),
+    curse=True,  # *remove curse* lifts it, as well as the shrine
+)
+
+idol = FeatureSpec(
+    id="idol",
+    kind="custom",
+    description="A squat stone idol with chips of jet for eyes.",
+    use=FeatureUseSpec(label="Touch the idol"),
+)
+shrine = FeatureSpec(
+    id="shrine",
+    kind="custom",
+    description="A shrine to a kinder god, with a dry basin before it.",
+    use=FeatureUseSpec(
+        label="Pray to be freed of the curse",
+        shown_when=(EffectActiveCondition(kind="idol_curse"),),
+        narrative=NarrativeBlock(success="The basin fills with clear water, and drains again."),
+    ),
+)
+
+touched = TriggerSpec(
+    id="idol-curses",
+    when=FeatureUsedPattern(dungeon_id="crypt", level_number=1, feature_id="idol"),
+    consequences=(
+        ApplyHazard(
+            character_ids=(ACTOR_SELECTOR,),
+            effect=TrapEffect(modifier=curse),
+            text="The jet eyes flare, and a cold weight settles on your sword arm.",
+        ),
+    ),
+    repeatable=True,
+)
+prayed = TriggerSpec(
+    id="shrine-frees",
+    when=FeatureUsedPattern(dungeon_id="crypt", level_number=1, feature_id="shrine"),
+    consequences=(LiftModifier(character_ids=(PARTY_SELECTOR,), modifier_id="idol_curse"),),
+    repeatable=True,
+)
+
+level = LevelSpec(
+    number=1,
+    width=1,
+    height=1,
+    entrance=(0, 0),
+    areas=(AreaSpec(id="crypt_hall", name="Crypt hall", cells=((0, 0),), features=(idol, shrine)),),
+    wandering=WanderingSpec(chance_in_six=0),
+)
+adventure = Adventure(
+    name="The Jet-Eyed Idol",
+    town=TownSpec(name="Threshold"),
+    dungeons=(DungeonSpec(id="crypt", name="The crypt", levels=(level,)),),
+    triggers=(touched, prayed),
+)
+
+ruleset = Ruleset()
+stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+members = [
+    create_character(
+        name=name,
+        class_id="fighter",
+        alignment=Alignment.NEUTRAL,
+        ruleset=ruleset,
+        stream=stream,
+    ).character
+    for name in ("Hild", "Osric")
+]
+session = GameSession.new(Party(members=members), adventure, seed=7, ruleset=ruleset)
+session.register_listener(Interpreter(session))
+session.execute(EnterDungeon(dungeon_id="crypt"))
+
+
+def players_read(result):
+    copies = [player_copy(event) for event in result.events]
+    return "\n".join(format_message(copy) for copy in copies if copy is not None)
+
+
+# Osric touches the idol, and the curse falls on Osric alone.
+osric = session.party.members[1]
+print(players_read(session.execute(UseFeature(feature_id="idol", character_id=osric.id))))
+# The party acts: Touch the idol.
+# A hazard strikes character-0002. The jet eyes flare, and a cold weight settles on your sword arm.
+# character-0002 now carries The idol's curse.
+
+# The view shows who has it, what the author calls it, and what it does.
+(effect,) = build_player_view(session).effects
+print(effect.character_id, effect.label, [(change.kind, change.value) for change in effect.modifiers])
+# character-0002 The idol's curse [('attack_bonus', -2)]
+
+# Somebody has the curse now, so the shrine offers its prayer. It lifts the curse, and the offer goes.
+print(players_read(session.execute(UseFeature(feature_id="shrine"))))
+# The party acts: Pray to be freed of the curse. The basin fills with clear water, and drains again.
+# character-0002 is free of The idol's curse.
+print(build_player_view(session).effects)
+# ()
+print([len(feature.uses) for feature in build_player_view(session).explored[0].features])
+# [1, 0]
+
+# Osric touches the idol again, and this time the party goes to the temple. The cleric casts *remove curse*.
+session.execute(UseFeature(feature_id="idol", character_id=osric.id))
+session.execute(GrantCoins(character_id=osric.id, coins={"gp": 200}))
+session.execute(TravelToTown())
+healed = session.execute(PurchaseHealing(character_id=osric.id, service="remove_curse"))
+print([event.code for event in healed.events if event.code.startswith("party.modifier.")])
+# ['party.modifier.lifted']
+print(build_player_view(session).effects)
+# ()
+```
+
+The players never see the `id`. They see the `label` and the numbers in [`PlayerView.effects`][osrlib.crawl.views.PlayerView.effects], and a [`LastingModifierEvent`][osrlib.crawl.events.LastingModifierEvent] when the modifier is laid, is lifted, or runs out. The attack bonus, the saves, and the armour class on the member's sheet don't include it, as they don't include a spell's bonus, so show the entry beside them.
+
+A lasting modifier can change attack rolls, damage, saving throws, and armour class, or set the member's Strength. When two set a member's Strength, the one laid earliest applies. A member who passes the hazard's saving throw doesn't get it. It counts as a spell's modifier does: only the largest bonus and the largest penalty on a kind of roll apply. *Dispel magic* never ends one, and *remove curse* ends only one with `curse` set. One cast lifts every such curse from its target, together with the curses of their cursed items. The players aren't told which modifiers are curses, so name it in the `label`.
+
+An `ApplyHazard` works in every mode, in town too, unless its effect has a `transition`. One that moves the party works while the party is exploring a dungeon, and in an encounter with indifferent or friendly monsters. That encounter ends before the party moves, as when a trap's chute drops it, so an `EndEncounter` after the hazard finds nothing to end and is dropped with a note, unless the party landed in another encounter, which it then ends. In front of any other monsters, and in town, the session drops the hazard with a note. Validation follows the trigger's consequences in order and refuses such a hazard where the party would be in town or in an encounter:
+
+- In a trigger on an `EncounterStartedPattern`, a `StanceChangedPattern`, or a `ParleyAnsweredPattern`, put an `EndEncounter` before it. Without one, the hazard would run only when the monsters happen to be calm.
+- After a `SpawnMonsters` or a `SpawnNpcParty` in the same trigger, put an `EndEncounter` between the two.
+- In a trigger on a `TownEnteredPattern`, a `TreasureSoldPattern`, or a `FeatureUsedPattern` for a feature of the town, or after a `PlaceParty` to town, put a `PlaceParty` into a dungeon before it.
+
+A quest can complete anywhere, so validation accepts such a hazard as a quest's reward, unless an earlier reward puts the party in town or in an encounter. If the quest completes in town, in front of monsters that aren't calm, or in a victory, the interpreter drops the hazard with a note.
+
+A modifier stays on a member who dies, and they still have it if they're raised. A `LiftModifier` to `"@party"` or `"@actor"` frees the dead as well as the living, so a cure the party pays for always reaches whoever needs it.
+
 ### Consequences, selectors, and visibility
 
 When a trigger fires, `Interpreter` executes referee commands stamped with `source="trigger:{id}"` in this order:
@@ -1227,7 +1409,7 @@ When a trigger fires, `Interpreter` executes referee commands stamped with `sour
 2. Each command in `consequences`, in authored order.
 3. [`AddJournalEntry`][osrlib.crawl.commands.AddJournalEntry] with `narrative.journal` (if set).
 
-`consequences` accepts any [`ConsequenceCommand`][osrlib.crawl.commands.ConsequenceCommand]: `GrantItem` (for mundane equipment or unidentified magic items), `GrantCoins`, `GrantValuable` (for a gem or a piece of jewellery), `DamageMember`, `HealMember`, `RemoveItem`, `RemoveCoins`, `AwardXP`, `SetFlag`, `IncrementFlag`, `RollFlag` (which stores a dice total in a flag), `SpawnMonsters` (which adds reinforcements when an encounter is already open), `SpawnNpcParty`, `SetDoorState`, `SetTrapState`, `SetHiddenState` (which reveals a hidden cache or transition, such as stairs that appear when the party turns a statue), `PlaceParty`, `AdvanceTime`, `EndEncounter`, `ResolveArea`, `JoinParty`, `LeaveParty`, and `CheckLoyalty` (which has the party's retainers check loyalty).
+`consequences` accepts any [`ConsequenceCommand`][osrlib.crawl.commands.ConsequenceCommand]: `GrantItem` (for mundane equipment or unidentified magic items), `GrantCoins`, `GrantValuable` (for a gem or a piece of jewellery), `ApplyHazard` (which strikes members as a trap does), `LiftModifier` (which ends a lasting modifier), `DamageMember`, `HealMember`, `RemoveItem`, `RemoveCoins`, `AwardXP`, `SetFlag`, `IncrementFlag`, `RollFlag` (which stores a dice total in a flag), `SpawnMonsters` (which adds reinforcements when an encounter is already open), `SpawnNpcParty`, `SetDoorState`, `SetTrapState`, `SetHiddenState` (which reveals a hidden cache or transition, such as stairs that appear when the party turns a statue), `PlaceParty`, `AdvanceTime`, `EndEncounter`, `ResolveArea`, `JoinParty`, `LeaveParty`, and `CheckLoyalty` (which has the party's retainers check loyalty).
 
 A consequence can roll dice where a module's key does. Give `GrantCoins` a `coins_dice` such as `"1d6x100"` and a `denomination` in place of `coins` for "the idol pays 1d6 x 100 gold pieces", give `DamageMember` or `HealMember` an `amount_dice` such as `"1d6"` in place of `amount` for "the roof falls on the party" or "the spring heals 1d6", and give `AdvanceTime` an `n_dice` such as `"1d4"` in place of `n` for "1d4 turns pass". `SpawnMonsters` already rolls its `count_dice`. The session rolls the dice when it runs the command, on [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM], the stream `RollDice` uses, so the rules' streams draw as they would without the roll. The command log records the command with its expression, and a replay runs it at the same place in that stream, so it rolls the same. A roll below 1 counts as 1, and a document whose expression can't roll above 0, such as `"1d4-4"`, fails validation when it loads, because its dice would never change the result. With `character_id="@party"`, the interpreter issues one command for each living member in marching order, and each rolls its own dice, so each member takes their own 1d6. The referee sees the dice in a `DiceRolledEvent`, and the players see the coins, the damage, the healing, or what the time passing does.
 
@@ -1239,9 +1421,14 @@ Because character IDs are assigned per session, consequence commands that target
 
 - [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] (`"@party"`): expands to one command per living party member in marching order.
 - [`FIRST_LIVING_SELECTOR`][osrlib.crawl.triggers.FIRST_LIVING_SELECTOR] (`"@first"`): targets the first living party member in marching order.
+- [`ACTOR_SELECTOR`][osrlib.crawl.triggers.ACTOR_SELECTOR] (`"@actor"`): targets the member who did what the trigger matched. It's valid only in a trigger on a `FeatureUsedPattern` (who worked the feature), an `ItemAcquiredPattern` (who got the item), a `ParleyAnsweredPattern` (who spoke), or a `MemberJoinedPattern` (who joined). If that member is dead by then, a grant goes to the first living member whose pack the players see, and the interpreter drops a hazard, damage, or healing with a note. An `AwardXP` still pays the dead member, and a `LiftModifier` still frees them.
 - [`CARRIER_SELECTOR`][osrlib.crawl.triggers.CARRIER_SELECTOR] (`"@carrier"`, valid only on `RemoveItem`): targets the first living member in marching order carrying that item, or carrying the valuable that `item_id` names by its authored id. A magic item's catalog id works too, with a `quantity` of 1. A stack of magic ammunition counts as one item, so the removal takes the whole stack.
 - [`RETAINERS_SELECTOR`][osrlib.crawl.triggers.RETAINERS_SELECTOR] (`"@retainers"`, the only address a `CheckLoyalty` accepts, in its `member_id`): expands to one command per retainer who is alive and isn't deserting, in marching order.
 - A [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], such as `"marsh-guide"`: targets that companion, whether the players or the referee control them. When they aren't in the party, the command is dropped with a note. A `JoinParty` sent during an encounter waits, so a command for the same companion that follows it in the same consequences is dropped.
+
+An `ApplyHazard` and a `LiftModifier` take `"@party"`, `"@first"`, `"@actor"`, and a `CharacterSpec.id` in `character_ids`, and the interpreter sends one command for all the members they name, so the players read its text once. A hazard leaves out petrified members, and a lift leaves out members who don't have the modifier.
+
+A gift to `"@actor"` when someone joins the party can go to the wrong person. The referee controls a companion who joins, and the players can't see that companion's pack, so the grant goes to the first living member whose pack they do see. In a trigger on `MemberJoinedPattern(character_ref="guide")`, `GrantItem(character_id="@actor", item_id="rope")` gives the rope to the leader of the party and not to the guide. To have the guide arrive with a rope, list it with the rest of their gear in the `item_ids` of their entry in the adventure's `characters`.
 
 For a danger the session can't see, such as a dragon that wakes or a bridge that starts to give way, send `CheckLoyalty(member_id="@retainers", modifier=-1)`. Each retainer rolls 2d6 against their loyalty with the modifier added to the score, and one who fails deserts: the referee takes their orders, and they leave the party with what they carry once no encounter is open. A party with no retainers rolls nothing, and the interpreter records no note for it.
 
@@ -1444,7 +1631,7 @@ A quest has one `failure` clause. When several things can lose the quest, write 
 
 ### Rewards
 
-`QuestSpec.rewards` accepts the same [`ConsequenceCommand`][osrlib.crawl.commands.ConsequenceCommand] types and character selectors (`"@party"`, `"@first"`, `"@carrier"`, `"@retainers"`) as trigger consequences, executed in authored order *after* the quest completes with `source="quest:{id}"`. To remove a fetched quest item upon delivery, place `RemoveItem(character_id="@carrier", item_id=...)` first in `rewards`, with the item's catalog id, mundane or magic, or the valuable's authored id.
+`QuestSpec.rewards` accepts the same [`ConsequenceCommand`][osrlib.crawl.commands.ConsequenceCommand] types and character selectors (`"@party"`, `"@first"`, `"@carrier"`, `"@retainers"`) as trigger consequences, but not `"@actor"`, because no single member completes a quest. They're executed in authored order *after* the quest completes with `source="quest:{id}"`. To remove a fetched quest item upon delivery, place `RemoveItem(character_id="@carrier", item_id=...)` first in `rewards`, with the item's catalog id, mundane or magic, or the valuable's authored id.
 
 The interpreter pays the rewards only after a completion it decides. When the party earns a quest in a way no objective watches, such as talking a creature into leaving, the referee completes it with `CompleteQuest(quest_id=..., grant_rewards=True)`, and the session pays the same rewards in the same order: authored order, with selectors expanded, and with the interpreter's note, a `NoteRecordedEvent`, for each reward it drops. The rewards' events follow the completion in that command's result, and a bag of holding that a reward fills is identified right after that reward. The command log records the completion alone, so a replay pays the rewards again from it. A trigger that reacts to a reward fires after all the rewards are paid, because the interpreter sees the completion's events only once the command is done. After the interpreter's own completion, the same trigger fires right after that reward, so a trigger that draws dice can draw different results on the two paths. Without `grant_rewards`, a referee's `CompleteQuest` pays nothing. A quest that's already completed or failed refuses `CompleteQuest` with `session.command.quest_state`, so the rewards are never paid twice, and never for a failed quest.
 

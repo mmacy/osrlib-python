@@ -984,7 +984,7 @@ Every exploration command has a fixed cost in game time, except `UseFeature`, wh
 | `RemoveTreasureTrap` | One turn, osrlib's choice of a symmetric cost, where RAW is silent |
 | `PickLock` | One turn, osrlib's choice, where RAW is silent and the skill is delicate work. A pick at a door with no lock takes no time and no roll, osrlib's reading where RAW is silent |
 | `TakeTreasure` | One turn, RAW's turn for packing bags |
-| `UseFeature` | The use's authored `turns`, 0 by default. The turns pass as a `Search`'s turn does, and a wandering encounter stops the turns that are left |
+| `UseFeature` | The use's authored `turns`, 0 by default. They don't pass when the feature's trap drops the party into an encounter. The turns pass as a `Search`'s turn does, and a wandering encounter stops the turns that are left |
 | `MoveParty` | The odometer, for each cell |
 | A passage | The odometer, the cost of a step onto its landing cell |
 | `UseStairs` | The odometer, the cost of one unexplored cell (osrlib's choice) |
@@ -1072,6 +1072,73 @@ Locked by `test_priced_uses.py::TestConditions`.
 
 Locked by `test_priced_uses.py::TestRollFlag`.
 
+### A trap on a feature the party works
+
+The SRD's trigger is "an action which causes it to spring (e.g. turning a door handle, walking into a specific area)". Working a `custom` feature with [`UseFeature`][osrlib.crawl.commands.UseFeature] is such an action, so the feature's trap can spring then ([#895](https://github.com/mmacy/osrlib-python/issues/895)). osrlib's rulings:
+
+- The trap hits the member the command names, or the first living member in marching order who can act when it names nobody. With `affects="party"`, it hits everyone who isn't dead or petrified.
+- Every act the feature offers can spring it, on the trap's own `chance_in_six`, until it has sprung once. It can't reset, as a cache's trap can't.
+- Within one use, the session checks the gate, takes the price, springs the trap, and then reports the act. A refused act springs nothing. A member the trap kills still did the act, so the act's triggers fire.
+- The act's turns pass after the trap. When the trap's chute drops the party into an encounter, the turns don't pass.
+- The party can work a feature in front of calm creatures, and its trap can spring there too. A trap that moves the party ends that encounter as `"departed"` before the move, so a keyed group stays in its area at the stance it had, a wandering group is gone, and the landing runs its own arrival checks. The encounter's closing time passes, as at the end of any encounter. The act's turns then pass where the party lands, unless it lands in an encounter.
+- A trap or a hazard that harms the party and doesn't move it leaves the encounter open and the creatures' stance as it was. The harm is the room's doing, not an attack by the party on the creatures.
+- Nobody can find or remove the trap beforehand, because a thief inspects treasure caches only. A referee can disarm it with [`SetTrapState`][osrlib.crawl.commands.SetTrapState].
+- `validate_adventure` refuses a trap that nothing could spring: one on a `custom` feature with no use, and any on a `construction_trick` ([#939](https://github.com/mmacy/osrlib-python/issues/939)). A saved game that contains one loads and plays as before. It also refuses a `found_text` on a `custom` feature's trap, and a condition on that trap being `found`, because nobody can find it.
+- A trap's [`sprung_text`][osrlib.crawl.dungeon.TrapSpec.sprung_text] and [`found_text`][osrlib.crawl.dungeon.TrapSpec.found_text] reach the players when it springs and when it's found. A trap that rolls and doesn't spring tells the players nothing, unless they already knew of it.
+
+Locked by `test_hazards.py::TestTheMemberWhoActs`, `TestATrapOnACustomFeature`, `TestATrapInFrontOfCalmCreatures`, and `TestTrapTexts`.
+
+### A hazard with no trap
+
+[`ApplyHazard`][osrlib.crawl.commands.ApplyHazard] applies a trap's effect to the members a referee or an adventure names ([#904](https://github.com/mmacy/osrlib-python/issues/904)). osrlib's rulings:
+
+- It resolves as a sprung trap does, on the same streams: saves, damage, and falls on `exploration`, and durations on `effects`. The SRD says that "Damage inflicted by a triggered trap is usually automatic, without an attack roll", so a hazard makes no attack roll either. It rolls no chance of springing, because the author's trigger already decided that it happens.
+- One command strikes every member it names, in order, so the players read its text once, and a hazard that moves the party moves it once.
+- An adventure can name one of its companions by [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], as any consequence can. A companion who is dead, petrified, or not in the party is left out, so the others the command names are still struck, and the interpreter records a note only when nobody is left.
+- The `"@party"` and `"@first"` selectors pass over dead and petrified members, as a trap does. A hazard on an `"@actor"` who is dead is dropped with a note.
+- A hazard that moves the party works while the party explores a dungeon, and in front of calm creatures, whatever sent it: a use, the clock, a flag, or a referee. As with a trap's chute, the encounter ends as `"departed"` before the move. In front of any other creatures, and in town, the session refuses it. A hazard that doesn't move the party works in every mode, in town and in a fight.
+- An `EndEncounter` after such a hazard in the same trigger ends the encounter the party landed in. When it landed in none, the command is dropped with a note, because the hazard already ended the encounter.
+- The act's turns pass before the hazard that a use triggers, and after the trap that a use springs. A three-turn act in front of calm creatures therefore costs 180 rounds when a triggered hazard drops the party into an empty area, because those turns count toward the encounter's minimum of one turn, and 240 rounds when the feature's trap does, because the encounter ends first and the turns pass after it.
+- Validation follows a trigger's consequences in order, and refuses a hazard that moves the party where the pattern or an earlier consequence puts the party in town or in an encounter. A sale and an act on a feature of the town happen only in town, so their triggers start there. It follows a quest's rewards the same way, from a start it can't know, because a quest can complete anywhere. An encounter counts even though the hazard would run in front of calm creatures, because an author can't rely on their being calm. An `EndEncounter` before it makes it run every time. A trigger on an encounter ending can have one, because the encounter has closed by then.
+- `"@actor"` stands for the member the matched event names as doing something: using a feature, getting an item, speaking to monsters, or joining the party. Validation refuses it for a death or a departure, where the member can't be struck any more, and in a quest's rewards.
+- A grant to an actor who is dead, or whose pack the players don't see, goes to the first living member whose pack they do see. Otherwise a reward could vanish into a pack the players can't open. An `AwardXP` still pays a dead actor, because experience belongs to the person and stays with them if they're raised.
+
+Locked by `test_hazards.py::TestTheActorSelector`, `TestApplyHazard`, `TestAMovingHazardInFrontOfCalmCreatures`, `TestAnActInTown`, `TestACompanionNamedByTheirId`, and `TestATableWithNoReferee`.
+
+### Lasting modifiers
+
+The SRD has curses and withering effects but no general rule for a penalty that a place lays on a character. An adventure writes one as a [`LastingModifier`][osrlib.crawl.dungeon.LastingModifier]. osrlib's rulings:
+
+- It counts as a spell's modifier does: of the lasting modifiers and spell modifiers on one kind of roll, only the largest bonus and the largest penalty apply.
+- A member has a given modifier once. Laying it again replaces it and starts its duration over.
+- A member who passes the hazard's saving throw doesn't get it, even when the save only halves the damage. A member the hazard kills doesn't get it either.
+- It stays on a member who dies, and they still have it if they're raised. A cure therefore reaches the dead: the `"@party"` and `"@actor"` selectors of a `LiftModifier` select every member who has the modifier, dead or alive. `"@first"` is still the first living member. If a cure passed over the dead, a shrine would go on offering it, and taking its price, while it did nothing.
+- An [`EffectActiveCondition`][osrlib.crawl.gates.EffectActiveCondition] on its id counts every member, including a dead one and a companion the referee controls. An act shown while someone has the modifier can therefore hint to the players that such a companion has it.
+- When several modifiers set a member's Strength, the one laid earliest applies, whatever the scores, as with any effects that set Strength. Laying an id again counts as laying it then. The member's `effective_strength` in the player view shows which score is in force.
+- *Dispel magic* doesn't end it. Its duration does, or a [`LiftModifier`][osrlib.crawl.commands.LiftModifier], so the adventure decides what cures it. *Remove curse* ends only one the author marks as a [curse](#a-curse-that-remove-curse-lifts).
+- It can change attack rolls, damage, saving throws, and armour class by 1 to 20 either way, or set Strength. The engine refuses any other kind, and any narrowing the rules wouldn't read, when the document loads. A saving throw bonus can be narrowed to an element, but the saves that traps and hazards call for have no element, so it never counts for them.
+- The players see the author's label and the numbers, and never the authored id. They see nothing about a companion the referee controls.
+
+Locked by `test_hazards.py::TestLastingModifiers`.
+
+### A curse that remove curse lifts
+
+The SRD says of *remove curse*: "This spell removes a single curse from the subject. It may allow a character to discard a cursed magic item." An author marks a lasting modifier as a curse with [`LastingModifier.curse`][osrlib.crawl.dungeon.LastingModifier.curse], and the spell then lifts it. osrlib's rulings:
+
+- One cast lifts everything the spell can lift from its target: every modifier marked as a curse, and the curse of every cursed item. The SRD says "a single curse" and gives no way to choose which one, and osrlib's spell already freed a member from all their cursed items at once, so curses of both kinds follow that rule.
+- The spell does this from memory, from a scroll, in a battle, and at the temple. The reversed spell, *curse*, lifts nothing.
+- The players read the same `LastingModifierEvent` as for a `LiftModifier`. The [`SpellCastEvent`][osrlib.core.events.SpellCastEvent] has `manual` set to false when the cast lifted something. For a companion the referee controls, the players' copy reads the same whether or not there was a curse to lift.
+- The temple sells the service for a member who has one, and an [`EffectActiveCondition`][osrlib.crawl.gates.EffectActiveCondition] on its id stops holding once no member has it.
+- The mark is off by default, so a modifier without it is untouched by the spell, and the cast stays `manual` for the referee to rule on. The players aren't told of the mark. The author can say it in the label.
+
+Locked by `test_hazards.py::TestACurseAClericCanLift`, and for a companion the players can't see by `test_companion_secrets_and_removals.py`.
+
+### A condition on a trap reads what the party knows
+
+A [`TrapStateCondition`][osrlib.crawl.gates.TrapStateCondition] holds on the state the party last learned about a trap, which is the state the player view shows, and not on the trap's true state ([#917](https://github.com/mmacy/osrlib-python/issues/917)). A description that changed when a referee disarmed an undiscovered trap would tell the players that the trap exists. A found trap that then springs is `sprung` and no longer `found`.
+
+Locked by `test_hazards.py::TestTrapStateCondition`.
+
 ### Rest, fatigue, sleep, and provisions
 
 Resting clears fatigue and running exhaustion, a full night's sleep lets casters prepare spells, and the party eats and drinks once a day.
@@ -1114,13 +1181,13 @@ The Damage, Healing, and Death page says "For each full day of complete rest, a 
 - The rest stops when the party's rations won't feed every member at the next feeding, so the players decide before anyone goes hungry, not after. The SRD's Time, Weight, Movement page says "As game time passes, the referee should pay attention to resources that the party consumes. For example: food, water, fuel for light sources". It stops for water in the same way, when nobody carries a waterskin. In town nobody goes short, so neither stops a rest there.
 - The first day always runs, so a party with no food can still rest a day at a time.
 - The rest stops at the end of a day on which a member dies. The *Raise Dead* page says "The caster can raise a person that has been dead for no longer than four days per level of the caster above 7th", so days that pass unnoticed can put a dead member out of reach.
-- The rest stops when a member leaves the party, such as a retainer who deserts, or when anything else changes where the party stands, such as a trigger that opens an encounter or moves the party.
+- The rest stops when a member leaves the party, such as a retainer who deserts, or when anything else changes where the party stands, such as a trigger that opens an encounter or moves the party. A trap's effect from a trigger's `ApplyHazard` counts as any other cause does: one that kills a member ends the rest as a death, and one that drops the party elsewhere ends it as a change.
 - When the last day asked for passes, the rest is complete, whatever else happened that day.
 - When the session ends during the rest, in a loss or a victory, the rest ends with it. Nothing follows the session's ending, so there's no `RestEndedEvent` and no `ConcludeRest`.
 
 [`PlayerView.rests`][osrlib.crawl.views.PlayerView.rests] states what each kind of rest will do from now. It rolls nothing and says only that a day's hit points are rolled. `RestView.can_be_interrupted` is true for every rest in a dungeon, even on a level whose author turned the wandering checks off, because a false would tell the players so. `RestView.heals` leaves out a companion the referee controls, whose hit points the players don't see.
 
-Locked by `test_long_commands.py::TestALongRest` and `TestWhatARestWillDo`.
+Locked by `test_long_commands.py::TestALongRest` and `TestWhatARestWillDo`, and `test_hazards.py::TestATriggerDuringALongRest`.
 
 ### Doors: forcing, noise, swing-shut, locks
 
@@ -2803,7 +2870,7 @@ Equipping a shield while a shield is worn, or a suit of armour while a suit is w
 
 Until its curse is revealed, a worn cursed shield or suit of armour shows in the player view's armour class as the +1 item that the SRD says every test shows: its base item with a +1 enchantment. The monsters roll against the real armour class all along, and `Character.armour_class` and the referee view have the real number. Taking the item off before the first battle is legal, because the SRD binds the curse once the armour "has been used". A generated NPC adventurer knows no more than a player does, so it weighs a rolled shield or suit by the same reading: it wears a cursed one wherever it would wear the +1 item that the cursed one tests as, and fights at its real armour class. It weighs a cursed sword the same way, as a sword +1. Nothing in a battle reveals the curse on an NPC's armour, so the item drops as loot still unidentified. Locked by `test_unrevealed_curse_view.py`, `test_npc_cursed_armour.py`, and `test_npc_magic_weapon.py`.
 
-*Remove curse* frees each member it targets from the cursed items they carry. The item stays cursed and identified, but the member can put it down, and the effects of item curses, like the ring of weakness's, end.
+*Remove curse* frees each member it targets from the cursed items they carry, all of them in one cast, and from each [lasting modifier marked as a curse](#a-curse-that-remove-curse-lifts). The item stays cursed and identified, but the member can put it down, and the effects of item curses, like the ring of weakness's, end.
 
 - The session does this however the spell is cast: from memory or from a scroll, in a battle or outside one, by an NPC adventurer, and at the temple.
 - For a companion the referee controls, the players' copy of the event has `manual` set to false whether or not there was a curse to lift, so it says nothing about their pack. The referee's copy stays true to what happened.
@@ -3112,7 +3179,7 @@ Locked by `test_npc.py`, `test_npc_magic_weapon.py`, `test_npc_spell_picks.py`, 
 
 An adventure can set a different price for any service in `TownSpec.healing_prices`, and a service it doesn't list costs the standard price ([#162](https://github.com/mmacy/osrlib-python/issues/162)). A price is 0 or more, and 0 makes the service free. The prices are part of the adventure, so a save contains them and a replayed purchase charges what it charged the first time. The standard table, `HEALING_SERVICES`, is read-only.
 
-Each service casts the real spell through the kernel and honours the windows in the death record: raise dead's day limit and the 14-day weakness. Remove curse also unsticks cursed equipment. Every service works in any town with a temple, whatever its free-text `services` says ([The places a town lists](#the-places-a-town-lists)).
+Each service casts the real spell through the kernel and honours the windows in the death record: raise dead's day limit and the 14-day weakness. Remove curse also unsticks cursed equipment and lifts a lasting modifier marked as a curse. Every service works in any town with a temple, whatever its free-text `services` says ([The places a town lists](#the-places-a-town-lists)).
 
 The temple cleric casts the first usage of the service's spell, unless the command names another in `spell_mode` ([#368](https://github.com/mmacy/osrlib-python/issues/368)). The temple sells cure light wounds in both of the SRD's usages: `heal`, the first, and `cure_paralysis`, which ends the member's paralysis. Every other service is sold in its spell's first usage alone. The other usages of the temple's spells are cure disease's `kill_green_slime`, neutralize poison's `items`, and raise dead's `destroy_undead`. The first two are manual usages, which the session can't resolve, so the party would pay for a cast that changes nothing. Raise dead's `destroy_undead` usage destroys an undead monster, and the patient is a party member, who is never undead. The temple refuses those three with `town.healing.mode_not_offered`, and a key the spell doesn't have with `magic.cast.unknown_mode`. The price is the same for every usage of a service.
 
@@ -3124,7 +3191,7 @@ The temple refuses a service that would do nothing, with `town.healing.no_effect
 - The healing usage of cure light wounds or cure serious wounds on a member who is dead (`dead`), `weakened` (`weakened`), `diseased` (`diseased`), or at full hit points (`full_hit_points`), checked in that order. Neither condition lets a member heal by magic, so the spell would restore nothing.
 - Cure disease on a member who isn't diseased (`not_diseased`).
 - Neutralize poison on a member who is neither poisoned nor dead of poison within the spell's 10-round window (`not_poisoned`).
-- Remove curse on a member who carries no item whose curse has been revealed and has no item curse's effect, such as a ring of weakness's or a cursed scroll's (`not_cursed`). These are the things the spell lifts.
+- Remove curse on a member who carries no item whose curse has been revealed and has no item curse's effect, such as a ring of weakness's or a cursed scroll's, and no lasting modifier marked as a curse (`not_cursed`). These are the things the spell lifts.
 - Raise dead on a living member (`not_dead`), on a dead member whose death the session didn't record (`no_death_record`), or on a member dead longer than the spell reaches at the cleric's level. That case is `caster_level_too_low` when a higher temple cleric could raise the member, and `dead_too_long` when none could. The session judges the reach with the same check the spell uses when it resolves, so the temple and a cleric's cast can't disagree.
 
 The usage check runs first, the level check second, and the funds check third, so a party that can't pay gets `items.purchase.insufficient_funds`, not `town.healing.no_effect`. Like every refusal, these take no coin, no draw, and no time.

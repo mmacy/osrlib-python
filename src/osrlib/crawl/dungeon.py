@@ -38,7 +38,8 @@ The members, in the order you use them:
   [`FeatureUseSpec`][osrlib.crawl.dungeon.FeatureUseSpec] of a feature the players can work, the
   [`DescriptionVariant`][osrlib.crawl.dungeon.DescriptionVariant]s that change what the players read as the
   adventure changes, and a
-  [`TrapSpec`][osrlib.crawl.dungeon.TrapSpec] with its [`TrapEffect`][osrlib.crawl.dungeon.TrapEffect].
+  [`TrapSpec`][osrlib.crawl.dungeon.TrapSpec] with its [`TrapEffect`][osrlib.crawl.dungeon.TrapEffect], which can
+  lay a [`LastingModifier`][osrlib.crawl.dungeon.LastingModifier] on whoever it hits.
 - A level and its dungeon: [`TransitionSpec`][osrlib.crawl.dungeon.TransitionSpec],
   [`WanderingSpec`][osrlib.crawl.dungeon.WanderingSpec] with its
   [`WanderingTable`][osrlib.crawl.dungeon.WanderingTable] of
@@ -85,11 +86,12 @@ from pydantic import ConfigDict, Field, PrivateAttr, StrictInt, field_validator,
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core.alignment import Alignment
 from osrlib.core.clock import _ADVANCE_TURNS_LIMIT, TimeUnit
-from osrlib.core.combat import _MAX_FALL_FEET
-from osrlib.core.dice import _highest_total, parse
-from osrlib.core.effects import Condition
+from osrlib.core.combat import _MAX_FALL_FEET, SaveCategory
+from osrlib.core.dice import _highest_total, _lowest_total, parse
+from osrlib.core.effects import Condition, ModifierSpec
 from osrlib.core.frozen import FrozenMap, _Model
 from osrlib.core.items import Coins, EquipmentCatalog, ItemTemplate, MagicItemInstance, ValuableInstance
+from osrlib.core.monsters import Element
 from osrlib.core.spells import SaveSpec
 from osrlib.core.tables import _SPAWN_LIMIT, EncounterTable, EncounterTableRow, ReactionResult, _spawn_count_dice
 from osrlib.crawl.gates import ConditionSpec, GateSpec, _toll_item_ids
@@ -114,6 +116,7 @@ __all__ = [
     "KeyedEncounter",
     "KeyedGroupState",
     "KeyedMonster",
+    "LastingModifier",
     "LevelSpec",
     "MagicItemSpec",
     "PartyLocation",
@@ -726,11 +729,140 @@ class TransitionSpec(_Model):
         return self
 
 
+_LASTING_MODIFIER_KINDS = ("attack_bonus", "damage_bonus", "save_bonus", "ac_bonus", "strength_set")
+"""The modifier kinds a `LastingModifier` takes: the numbers the rules read off a party member at every roll."""
+
+_LASTING_MODIFIER_LIMIT = 20
+"""The most a lasting modifier adds or takes away, the span of the die it changes."""
+
+
+class LastingModifier(_Model):
+    """A bonus or a penalty that a hazard lays on a member and that stays with them, such as an idol's curse.
+
+    Put one in the [`modifier`][osrlib.crawl.dungeon.TrapEffect.modifier] of a
+    [`TrapEffect`][osrlib.crawl.dungeon.TrapEffect]. A trap that springs lays it, and so does an
+    [`ApplyHazard`][osrlib.crawl.commands.ApplyHazard] consequence. It lasts for its duration, or until something
+    lifts it when it has none. A [`LiftModifier`][osrlib.crawl.commands.LiftModifier] consequence that names its `id`
+    lifts it, so a shrine can remove what an idol laid. An
+    [`EffectActiveCondition`][osrlib.crawl.gates.EffectActiveCondition] whose `kind` is the `id` holds while a member
+    carries it.
+
+    A member carries a modifier once. When the same `id` is laid on them again, the new one replaces the old one and
+    its duration starts over. *Dispel magic* doesn't end it, and *remove curse* ends only one with
+    [`curse`][osrlib.crawl.dungeon.LastingModifier.curse] set, because the adventure states what does.
+
+    The players see that the member carries it, its `label`, and its `modifiers` in
+    [`PlayerView.effects`][osrlib.crawl.views.PlayerView.effects], and a
+    [`LastingModifierEvent`][osrlib.crawl.events.LastingModifierEvent] tells them when it's laid, lifted, or over. They
+    never see the `id`.
+
+    Raises:
+        ValueError: If a duration is a unit with no length, a length with no unit, or both dice and a fixed amount, if
+            `duration_dice` can roll below 1, or if an entry of `modifiers` isn't one that a member's rolls can use, as
+            `modifiers` describes.
+        ContentValidationError: If `duration_dice` isn't a valid dice expression.
+
+    Examples:
+        ```python
+        from osrlib.core.effects import ModifierSpec
+        from osrlib.crawl.dungeon import LastingModifier
+
+        curse = LastingModifier(
+            id="idol_curse",
+            label="The idol's curse: -2 to hit",
+            modifiers=(ModifierSpec(kind="attack_bonus", value=-2),),
+        )
+        print(curse.duration_unit)  # it lasts until something lifts it
+        # None
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str = Field(min_length=1)
+    """The name the adventure gives the modifier, such as `"idol_curse"`. `LiftModifier.modifier_id` and
+    `EffectActiveCondition.kind` refer to it. Two hazards that lay the same `id` lay the same modifier, so one lift
+    removes either. It's never shown to the players."""
+    label: str = Field(min_length=1)
+    """What the players read beside the member who carries it, such as `"The idol's curse"`."""
+    modifiers: tuple[ModifierSpec, ...] = Field(min_length=1)
+    """What it does, at least one [`ModifierSpec`][osrlib.core.effects.ModifierSpec]. The kinds are `attack_bonus`,
+    `damage_bonus`, `save_bonus`, and `ac_bonus`, each with a `value` from -20 to 20 that isn't 0, and `strength_set`,
+    whose `value` is the Strength score the member has while it lasts. When several set the member's Strength, the one
+    laid earliest applies, whatever its score, and laying an `id` again counts as laying it then. A negative bonus is a
+    penalty: -2 on `attack_bonus` is -2 to hit, and -2 on `ac_bonus` makes the member easier to hit. A `save_bonus` can
+    name the `save_categories` it covers, each a [`SaveCategory`][osrlib.core.combat.SaveCategory] value, or an
+    `element`, an [`Element`][osrlib.core.monsters.Element] value. The saves that traps and hazards call for have no
+    element, so a bonus with an `element` never counts for them. Every other field of the `ModifierSpec` stays at its
+    default, because the rules don't read it for these kinds.
+
+    A lasting modifier counts as a spell's does: of all the bonuses a member has from spells and lasting modifiers for
+    one kind of roll, only the largest counts, and so for the penalties."""
+    duration_unit: TimeUnit | None = None
+    """The unit the duration counts in: rounds, turns, or days. Leave the three duration fields unset for a modifier
+    that lasts until something lifts it."""
+    duration_amount: int | None = Field(default=None, ge=1)
+    """How long it lasts, as a fixed number of `duration_unit`. Set this or `duration_dice`, not both."""
+    duration_dice: str | None = None
+    """How long it lasts, as a dice expression that can't roll below 1. The session rolls it on the effects stream for
+    each member the modifier is laid on."""
+    curse: bool = False
+    """Whether *remove curse* lifts it, from a caster, a scroll, or the temple. `False`, the default, is a modifier the
+    spell doesn't touch, so only its duration or a [`LiftModifier`][osrlib.crawl.commands.LiftModifier] ends it. Set it
+    for a curse the party can take to any cleric of high enough level.
+
+    One cast lifts everything the spell can lift from its target: each of these curses, and the curse of each cursed
+    item. A cast for a member who carries one has [`manual`][osrlib.core.events.SpellCastEvent.manual] set to `False`,
+    and the temple sells the service for them. The players aren't told that a modifier is a curse, so say it in the
+    `label`."""
+
+    @field_validator("duration_dice")
+    @classmethod
+    def _dice_must_give_a_length(cls, value: str | None) -> str | None:
+        if value is not None and _lowest_total(parse(value)) < 1:
+            raise ValueError(f"a lasting modifier's duration dice can't roll below 1, got {value!r}")
+        return value
+
+    @field_validator("modifiers")
+    @classmethod
+    def _modifiers_must_count(cls, value: tuple[ModifierSpec, ...]) -> tuple[ModifierSpec, ...]:
+        for spec in value:
+            if spec.kind not in _LASTING_MODIFIER_KINDS:
+                raise ValueError(f"a lasting modifier's kind is one of {_LASTING_MODIFIER_KINDS}, got {spec.kind!r}")
+            if spec.kind != "strength_set" and not 1 <= abs(spec.value) <= _LASTING_MODIFIER_LIMIT:
+                raise ValueError(
+                    f"a lasting modifier's value is from -{_LASTING_MODIFIER_LIMIT} to {_LASTING_MODIFIER_LIMIT} "
+                    f"and isn't 0, got {spec.value}"
+                )
+            if spec.dice is not None or spec.versus_other_alignment or spec.melee_only or spec.from_item:
+                raise ValueError(
+                    "a lasting modifier has no dice and isn't narrowed to melee or an alignment or marked as an item's"
+                )
+            if (spec.element is not None or spec.save_categories) and spec.kind != "save_bonus":
+                raise ValueError("only a save_bonus is narrowed to an element or to save categories")
+            if spec.element is not None and spec.element not in tuple(Element):
+                raise ValueError(f"unknown element {spec.element!r}")
+            unknown = [category for category in spec.save_categories if category not in tuple(SaveCategory)]
+            if unknown:
+                raise ValueError(f"unknown save categories {unknown}")
+        return value
+
+    @model_validator(mode="after")
+    def _duration_is_whole(self) -> LastingModifier:
+        if self.duration_amount is not None and self.duration_dice is not None:
+            raise ValueError("a lasting modifier's duration is dice or a fixed amount, not both")
+        if (self.duration_amount is not None or self.duration_dice is not None) != (self.duration_unit is not None):
+            raise ValueError("a lasting modifier's duration needs a unit and either dice or a fixed amount")
+        return self
+
+
 class TrapEffect(_Model):
-    """What a trap does when it springs.
+    """What a trap does when it springs, or what an adventure's hazard does.
 
     Put one in the `effect` of a [`TrapSpec`][osrlib.crawl.dungeon.TrapSpec], which sets when the
-    trap springs and whom it hits. The fields combine: a dart trap deals damage, a pit deals falling
+    trap springs and whom it hits, or in the `effect` of an
+    [`ApplyHazard`][osrlib.crawl.commands.ApplyHazard] consequence, which a trigger applies. The fields combine: a dart
+    trap deals damage, a pit deals falling
     damage and can add a condition, and a poison gas trap calls for a saving throw and kills by poison on a
     failure.
     For a trap that your own code resolves, leave the other fields unset and describe the trap in
@@ -739,7 +871,7 @@ class TrapEffect(_Model):
     The session rolls a trap's damage, saves, and falls on its exploration stream. It makes no attack
     roll for a trap, so the damage always applies unless a save reduces it.
 
-    A passed save always spares the victim from `kills` and from `condition`, whatever the save's
+    A passed save always spares the victim from `kills`, from `condition`, and from `modifier`, whatever the save's
     `on_save` is, because B/X has no half death or half blindness. `on_save` affects only
     the damage: `"negates"` spares the victim from all of it, and `"half"` halves it.
 
@@ -753,6 +885,7 @@ class TrapEffect(_Model):
         condition_duration_dice: The condition's duration, rolled.
         condition_duration_amount: The condition's duration, fixed.
         condition_duration_unit: The unit the duration counts in.
+        modifier: A bonus or a penalty a failed save leaves on the victim.
         fall_feet: How far the victim falls.
         transition: Where the trap moves the party.
         manual: A description of a trap your own code resolves.
@@ -794,8 +927,8 @@ class TrapEffect(_Model):
     """The saving throw the victim rolls, or `None` for a trap that allows none. Its `category` is the
     saving throw to roll, and its `on_save` sets what a passed save does to the damage:
     `"negates"` spares the victim from all of it, and `"half"` halves both the `damage_dice` damage
-    and the falling damage, rounding down. A passed save always spares the victim from `kills` and
-    `condition`."""
+    and the falling damage, rounding down. A passed save always spares the victim from `kills`,
+    `condition`, and `modifier`."""
     kills: bool = False
     """Whether the trap kills a victim who fails the save, like a poison gas trap. A victim who
     passes the save survives, whatever `on_save` is. With no `save`, the trap kills every victim.
@@ -841,6 +974,11 @@ class TrapEffect(_Model):
     checks it as it checks a level's transitions: it has to stand on the grid of the trap's level and
     lead to a cell on the grid of a level that exists. It also reports a transition whose `kind` is
     `"passage"`."""
+    modifier: LastingModifier | None = None
+    """A bonus or a penalty that stays with a victim who fails the save, such as an idol's curse, or `None`. A victim
+    who passes the save doesn't get it. With no `save`, every victim gets it. A victim the effect kills doesn't. It
+    has a duration of its own, apart from the condition's. See
+    [`LastingModifier`][osrlib.crawl.dungeon.LastingModifier]."""
     manual: str | None = None
     """A description of a trap your own code resolves, or `None`. osrlib never reads it. Use it for a
     trap whose effect is the referee's call rather than a die roll."""
@@ -880,8 +1018,8 @@ class TrapSpec(_Model):
 
     A trap can be in two places, and its `kind` sets which. A room trap goes on an
     [`AreaSpec`][osrlib.crawl.dungeon.AreaSpec] and covers the whole area. A treasure trap goes on a
-    [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec] and guards that one cache. Each of the two
-    models accepts only one kind of trap.
+    [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec]: a cache, which it guards, or a `custom` feature the players can
+    work, such as an idol that stings the hand that turns it. Each of the two models accepts only one kind of trap.
 
     A trap doesn't always spring. Each time the party does the thing that springs it, the session
     rolls a d6, and the trap springs on a roll equal to or under its `chance_in_six`. The default, 2, is
@@ -892,7 +1030,8 @@ class TrapSpec(_Model):
     [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure]. A room trap that the party has found
     no longer springs, so the party walks around it. For a treasure trap that the party has found,
     the session still rolls when the party opens the cache, until a thief takes it out with
-    [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap]. Only a referee disarms a room trap, with
+    [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap]. A thief inspects only a cache, so the trap on a
+    `custom` feature can't be found or removed that way. Only a referee disarms it or a room trap, with
     `SetTrapState`.
 
     The traps you write are the only traps in the game. Treasure the session rolls is never trapped.
@@ -904,6 +1043,8 @@ class TrapSpec(_Model):
         affects: Whom it hits.
         chance_in_six: The chance, in six, that it springs each time the party triggers it.
         resets: Whether a room trap arms itself again after it springs.
+        sprung_text: What the players read when it springs.
+        found_text: What the players read when a search or an inspection finds it.
 
     Raises:
         ValueError: If `kind` is `"treasure"` and `trigger` is not `"open"`, or if `kind` is `"treasure"`
@@ -948,7 +1089,7 @@ class TrapSpec(_Model):
     model_config = ConfigDict(frozen=True)
 
     kind: Literal["room", "treasure"]
-    """`"room"` for a trap over an area, or `"treasure"` for a trap on a cache.
+    """`"room"` for a trap over an area, or `"treasure"` for a trap on a cache or a `custom` feature.
     [`AreaSpec`][osrlib.crawl.dungeon.AreaSpec] accepts only room traps, and
     [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec] accepts only treasure traps."""
     trigger: Literal["enter", "open", "leave"]
@@ -971,7 +1112,8 @@ class TrapSpec(_Model):
     - `"open"` on a room trap: the party opens or forces a door on an edge of one of the area's
       cells, from either side, like a blade that drops when the door swings.
     - `"open"` on a treasure trap: the party opens the cache with
-      [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure].
+      [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure], or does any of the acts of a `custom` feature with
+      [`UseFeature`][osrlib.crawl.commands.UseFeature].
 
     A treasure trap has to use `"open"`, because there is nothing to walk into or out of on a cache."""
     effect: TrapEffect
@@ -980,8 +1122,9 @@ class TrapSpec(_Model):
     """Whom the effect hits. `"party"` hits every living member, like poison gas filling a room.
     `"triggerer"`, the default, hits one character: the member named in the
     [`ForceDoor`][osrlib.crawl.commands.ForceDoor] or [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure]
-    that sprang it, the thief whose [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap]
-    failed, or otherwise the first living member in marching order."""
+    that sprang it, the member who acted in a [`UseFeature`][osrlib.crawl.commands.UseFeature], the thief whose
+    [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] failed, or otherwise the first living member in
+    marching order."""
     chance_in_six: int = Field(default=2, ge=1, le=6)
     """The chance, in six, that the trap springs each time the party does the thing that triggers it. The
     session rolls a d6, and the trap springs on a roll equal to or under this number. The default, 2, is the
@@ -1002,8 +1145,25 @@ class TrapSpec(_Model):
     `False`, is a trap that springs once.
 
     Only a room trap can reset. The party empties a cache the first time it opens it, so a treasure trap
-    has no next opening to spring on, and a treasure trap with `resets` set is refused. The player view
+    has no next opening to spring on, and a treasure trap with `resets` set is refused. For a `custom` feature that
+    strikes every time it's worked, write a repeatable trigger with an
+    [`ApplyHazard`][osrlib.crawl.commands.ApplyHazard] consequence instead of a trap. The player view
     and the player events never show this field."""
+    sprung_text: str = ""
+    """What the players read when the trap springs, such as "The flagstone tips, and the floor is gone." The
+    [`TrapEvent`][osrlib.crawl.events.TrapEvent] at `exploration.trap.sprung` has it in `narrative`. Write what
+    happens whoever is hit and whatever they roll, because the text comes before the saving throw and the damage.
+    Empty means you wrote none."""
+    found_text: str = ""
+    """What the players read when a [`Search`][osrlib.crawl.commands.Search] or an
+    [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure] finds the trap, such as "A hair-thin wire crosses the
+    third step." The [`TrapEvent`][osrlib.crawl.events.TrapEvent] at `exploration.trap.found` has it in `narrative`.
+    Empty means you wrote none. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] refuses one on a
+    `custom` feature's trap, because nobody can find that trap.
+
+    To change what the area or the feature reads as from then on, give it a
+    [`DescriptionVariant`][osrlib.crawl.dungeon.DescriptionVariant] with a
+    [`TrapStateCondition`][osrlib.crawl.gates.TrapStateCondition]."""
 
     @model_validator(mode="after")
     def _treasure_traps_spring_on_open(self) -> TrapSpec:
@@ -1742,8 +1902,14 @@ class FeatureSpec(_Model):
     """Named gems and jewellery in the cache. See
     [`ValuableSpec`][osrlib.crawl.dungeon.ValuableSpec]."""
     trap: TrapSpec | None = None
-    """A trap guarding the cache, or `None`. It has to be a treasure trap, which can spring when the
-    party opens the cache. A thief finds it with
+    """A trap on the feature, or `None`. It has to be a treasure trap, which can spring when the
+    party opens the cache, or works a `custom` feature with [`UseFeature`][osrlib.crawl.commands.UseFeature]. The
+    trap of a `custom` feature hits the member who acted, and any of the feature's uses can spring it, before the
+    use's own text and its triggers. It needs a use to spring on, so
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] refuses one on a `custom` feature with none. It
+    refuses any trap on a `construction_trick`, because nothing springs one there.
+
+    A thief finds a cache's trap with
     [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure] and takes it out with
     [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap]. Each character gets one try at
     each, until a referee's [`SetTrapState`][osrlib.crawl.commands.SetTrapState] arms a trap the party

@@ -29,6 +29,7 @@ from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.commands import (
     ALL_COMMAND_CLASSES,
     AddMember,
+    ApplyHazard,
     Approach,
     BattleDeclaration,
     CommandKind,
@@ -43,6 +44,7 @@ from osrlib.crawl.commands import (
     GrantControl,
     GrantItem,
     JoinParty,
+    LiftModifier,
     MakePlayerCharacter,
     MoveCombatant,
     MoveParty,
@@ -65,7 +67,7 @@ from osrlib.crawl.commands import (
     UseFeature,
     WedgeDoor,
 )
-from osrlib.crawl.dungeon import Direction
+from osrlib.crawl.dungeon import Direction, TrapEffect
 from osrlib.crawl.events import ControlChangedEvent, MemberAddedEvent, RetainerSetEvent, player_copy
 from osrlib.crawl.party import CompanionRecord, LoyaltyCheckCause, MemberKind
 from osrlib.crawl.session import GameSession
@@ -173,6 +175,43 @@ class TestThePermission:
         permission = session.command_permission(DropItems(character_id=MAGE, item_ids=("torch",)))
         assert permission.allowed
         assert permission.members == (OrderedMember(member_id=MAGE, controller_id=LEAD),)
+
+    def test_a_feature_is_worked_by_the_member_named_or_by_the_party(self):
+        session = records([retainer(MAGE, LEAD, controller_id=None)], [CompanionRecord(member_id=CLERIC)])
+        together = session.command_permission(UseFeature(feature_id="lever"))
+        assert (together.allowed, together.members) == (True, ())
+
+        # A server compares each controller with the seat that sent the command, and refuses a seat that isn't one.
+        named = session.command_permission(UseFeature(feature_id="lever", character_id=THIEF))
+        assert named.allowed
+        assert named.members == (OrderedMember(member_id=THIEF, controller_id=THIEF),)
+        assert LEAD not in {member.controller_id for member in named.members}
+
+        for member_id in (MAGE, CLERIC):
+            refused = session.command_permission(UseFeature(feature_id="lever", character_id=member_id))
+            assert not refused.allowed
+            assert codes(refused) == ["party.control.referee_controls"]
+
+    def test_a_feature_worked_by_a_deserter_is_refused(self):
+        session = battle_session(engage=False)
+        hire(session)
+        desert(session)
+        permission = session.command_permission(UseFeature(feature_id="lever", character_id=MAGE))
+        assert codes(permission) == ["party.control.deserting"]
+        assert session.command_permission(UseFeature(feature_id="lever")).allowed
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            ApplyHazard(character_ids=(LEAD,), effect=TrapEffect(damage_dice="1d6")),
+            LiftModifier(character_ids=(LEAD,), modifier_id="idol_curse"),
+        ],
+        ids=lambda command: command.command_type,
+    )
+    def test_the_hazard_commands_are_the_referee_s_and_order_nobody(self, command):
+        permission = new_session().command_permission(command)
+        assert (permission.allowed, permission.members) == (False, ())
+        assert codes(permission) == ["session.command.referee_only"]
 
     def test_each_refused_member_gets_a_rejection(self):
         session = records(companions=[CompanionRecord(member_id=MAGE), CompanionRecord(member_id=CLERIC)])

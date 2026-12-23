@@ -524,6 +524,7 @@ class TestTheEvent:
             "area_id": "gatehouse",
             "label": "Pull the lever",
             "narrative": "The crowbar bites, and the lever groans down.",
+            "character_id": "character-0001",
         }
         copy_ = player_copy(event)
         assert copy_.feature_id == "" and copy_.feature_handle == shown(session, "lever").id

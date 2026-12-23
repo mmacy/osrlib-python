@@ -64,11 +64,12 @@ A trigger has these parts:
   [`FIRST_LIVING_SELECTOR`][osrlib.crawl.triggers.FIRST_LIVING_SELECTOR] in place of a character
   id. A [`RemoveItem`][osrlib.crawl.commands.RemoveItem] can also take
   [`CARRIER_SELECTOR`][osrlib.crawl.triggers.CARRIER_SELECTOR], which stands for the member
-  who carries the item. A pattern, a condition, or a removal names a gem or piece of jewellery by the
-  id its author gave it, on the placed piece or the grant, where it would name an item by its catalog id.
-  A [`JoinParty`][osrlib.crawl.commands.JoinParty] or a [`LeaveParty`][osrlib.crawl.commands.LeaveParty] names
-  one of the adventure's [`characters`][osrlib.crawl.adventure.Adventure.characters] by its id, and so does a
-  member pattern.
+  who carries the item. When the pattern matches something one member did,
+  [`ACTOR_SELECTOR`][osrlib.crawl.triggers.ACTOR_SELECTOR] stands for that member. A pattern, a condition, or a removal
+  names a gem or piece of jewellery by the id its author gave it, on the placed piece or the grant, where it would name
+  an item by its catalog id. A [`JoinParty`][osrlib.crawl.commands.JoinParty] or a
+  [`LeaveParty`][osrlib.crawl.commands.LeaveParty] names one of the adventure's
+  [`characters`][osrlib.crawl.adventure.Adventure.characters] by its id, and so does a member pattern.
 - A narrative block ([`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock]) contains the
   trigger's text. `fired` is a line for the referee, and `journal` is a line for the players.
   Write `journal` for the text the players should see.
@@ -91,6 +92,7 @@ from osrlib.crawl.narrative import NarrativeBlock
 from osrlib.crawl.party import MemberKind, MemberLeaveReason
 
 __all__ = [
+    "ACTOR_SELECTOR",
     "CARRIER_SELECTOR",
     "FIRST_LIVING_SELECTOR",
     "PARTY_SELECTOR",
@@ -129,7 +131,8 @@ Write it as the `character_id` of a
 rewards. An adventure document can't contain real character ids, because a session assigns
 them when it starts. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] rejects
 any other `character_id` in those commands. So each of them in a document uses this selector,
-[`FIRST_LIVING_SELECTOR`][osrlib.crawl.triggers.FIRST_LIVING_SELECTOR], or, in a `RemoveItem`,
+[`FIRST_LIVING_SELECTOR`][osrlib.crawl.triggers.FIRST_LIVING_SELECTOR],
+[`ACTOR_SELECTOR`][osrlib.crawl.triggers.ACTOR_SELECTOR], or, in a `RemoveItem`,
 [`CARRIER_SELECTOR`][osrlib.crawl.triggers.CARRIER_SELECTOR].
 
 Before the [`Interpreter`][osrlib.crawl.interpreter.Interpreter] runs the command, it replaces
@@ -195,6 +198,34 @@ only on a `RemoveItem`. A grant or an award doesn't depend on what a member carr
 [`RemoveCoins`][osrlib.crawl.commands.RemoveCoins] uses
 [`FIRST_LIVING_SELECTOR`][osrlib.crawl.triggers.FIRST_LIVING_SELECTOR] or
 [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR]."""
+
+ACTOR_SELECTOR = "@actor"
+"""The selector to write in a trigger's consequence that applies to the member who did what the trigger matched.
+
+Use it for "whoever touches the idol": a trigger on a
+[`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern] whose
+[`ApplyHazard`][osrlib.crawl.commands.ApplyHazard] strikes `"@actor"`. Write it as the `character_id` of any command
+that takes [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR], or as an entry of the `character_ids` of an
+`ApplyHazard` or a [`LiftModifier`][osrlib.crawl.commands.LiftModifier].
+
+The member is the one the matched event names:
+
+- For a `FeatureUsedPattern`, the member who worked the feature, which
+  [`UseFeature.character_id`][osrlib.crawl.commands.UseFeature.character_id] can name.
+- For an [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern], the member who got the item.
+- For a [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern], the member who spoke.
+- For a [`MemberJoinedPattern`][osrlib.crawl.triggers.MemberJoinedPattern], the member who joined.
+
+[`validate_adventure`][osrlib.crawl.adventure.validate_adventure] refuses it in a trigger with any other pattern,
+because no member there did anything, and in a quest's rewards, because a referee can complete a quest with no event at
+all. A [`MemberDiedPattern`][osrlib.crawl.triggers.MemberDiedPattern] and a
+[`MemberLeftPattern`][osrlib.crawl.triggers.MemberLeftPattern] are among the others, because their member is dead or
+gone.
+
+The member can be dead by the time the consequence runs, because the trap on the feature killed them. The interpreter
+then drops a hazard, damage, or healing for them with a note. A grant goes to the first living member whose pack the
+players see instead, as it does when the member is a companion the referee controls. An
+[`AwardXP`][osrlib.crawl.commands.AwardXP] still pays the dead member, and a `LiftModifier` still frees them."""
 
 RETAINERS_SELECTOR = "@retainers"
 """The `member_id` to write in an authored [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty], which has every

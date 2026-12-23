@@ -26,6 +26,8 @@ from osrlib.crawl.dungeon import Direction
 from osrlib.errors import ContentValidationError
 
 REFEREE_COMMANDS = {
+    "apply_hazard",
+    "lift_modifier",
     "grant_item",
     "grant_coins",
     "award_xp",
@@ -221,6 +223,8 @@ def sample_command(command_class):
         "ClearMemberCondition": dict(character_id="pc-1", condition="paralysed"),
         "SetHiddenState": dict(dungeon_id="delve", level_number=1, feature_id="flagstone", found=True),
         "IncrementFlag": dict(key="crypt.skeletons_destroyed", by=2),
+        "ApplyHazard": dict(character_ids=("pc-1", "pc-2"), effect=dict(damage_dice="1d6"), text="A dart flies."),
+        "LiftModifier": dict(character_ids=("pc-1",), modifier_id="idol_curse"),
         "RollFlag": dict(key="crypt.rumour", expression="1d3"),
         "ResolveArea": dict(dungeon_id="delve", level_number=1, area_id="room_a"),
         "GrantValuable": dict(character_id="pc-1", kind="gem", name="Black pearl", value_gp=100),

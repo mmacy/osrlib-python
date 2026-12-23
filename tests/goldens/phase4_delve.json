@@ -2047,6 +2047,7 @@
       "direction": null,
       "event_type": "trap",
       "feature_id": null,
+      "narrative": null,
       "trap_ref": "halls:1:pit_hall",
       "visibility": "player"
     },

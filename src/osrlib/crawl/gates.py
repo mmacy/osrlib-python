@@ -49,7 +49,9 @@ conditions.
 - [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition]: a session flag has a given
   value. You write flags with [`SetFlag`][osrlib.crawl.commands.SetFlag].
 - [`EffectActiveCondition`][osrlib.crawl.gates.EffectActiveCondition]: a party member has an
-  active effect of a given kind. Use it when the party has to invoke an item, not only carry it.
+  active effect of a given kind, or carries a hazard's
+  [`LastingModifier`][osrlib.crawl.dungeon.LastingModifier]. Use it when the party has to invoke an item, not only
+  carry it, or to test for a curse the adventure laid.
 - [`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition]: a session flag holds a whole
   number at least as large as a given value. You count with
   [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] and test the count with this condition.
@@ -61,6 +63,8 @@ conditions.
   a given value.
 - [`MemberCondition`][osrlib.crawl.gates.MemberCondition]: a living member has a given class, level, or alignment,
   or is a character the adventure wrote.
+- [`TrapStateCondition`][osrlib.crawl.gates.TrapStateCondition]: the party knows that a trap has been found, has
+  sprung, or has been removed.
 - [`AnyOfCondition`][osrlib.crawl.gates.AnyOfCondition]: at least one of a list of the other conditions holds.
 
 Every condition has a `negate` field. With `negate=True`, the condition holds exactly when it would
@@ -111,10 +115,15 @@ __all__ = [
     "PartyCoinCondition",
     "SingleConditionSpec",
     "TimeOfDayCondition",
+    "TrapStateCondition",
     "condition_holds",
     "first_holder",
     "flag_values_equal",
 ]
+
+
+_LASTING_MODIFIER_PREFIX = "lasting_modifier:"
+"""What the effect kind of every lasting modifier starts with, before the modifier's authored id."""
 
 
 class HasItemCondition(_Model):
@@ -235,6 +244,10 @@ class EffectActiveCondition(_Model):
     records every active effect. An effect attached to a location doesn't count, because
     `condition_holds` checks only party members for this condition.
 
+    Use it as well for a [`LastingModifier`][osrlib.crawl.dungeon.LastingModifier] that a trap or an
+    [`ApplyHazard`][osrlib.crawl.commands.ApplyHazard] laid, with the modifier's `id` as the `kind`, so a priest offers
+    to lift a curse only while someone carries it.
+
     Examples:
         ```python
         from osrlib.crawl.gates import EffectActiveCondition
@@ -251,8 +264,10 @@ class EffectActiveCondition(_Model):
     """The discriminator value, `effect_active`. It appears in every document that
     includes this condition, and you never set it yourself."""
     kind: str = Field(min_length=1)
-    """The effect kind to look for, like `"fatigue"`, or the `kind` of an
-    [`EffectDefinition`][osrlib.core.effects.EffectDefinition] you wrote. Effect kinds
+    """The effect kind to look for, like `"fatigue"`, the `kind` of an
+    [`EffectDefinition`][osrlib.core.effects.EffectDefinition] you wrote, or the `id` of a
+    [`LastingModifier`][osrlib.crawl.dungeon.LastingModifier] in the adventure. Every member counts, a dead one and
+    a companion the referee controls included. Effect kinds
     come from data, not from a fixed list, so osrlib doesn't check this value against a
     catalog. A misspelled kind never matches."""
     negate: bool = False
@@ -498,6 +513,74 @@ class MemberCondition(_Model):
         return self
 
 
+class TrapStateCondition(_Model):
+    """A condition that holds while the party knows a trap to be in a given state: found, sprung, or removed.
+
+    Use it to change what a place reads as once its trap has gone off, with no trigger and no flag: give the area a
+    [`DescriptionVariant`][osrlib.crawl.dungeon.DescriptionVariant] with this condition, and the pit reads as open from
+    the moment the lid gives way.
+
+    It reads what the party last learned about the trap, the `trap_state` the player view shows, not the trap's true
+    state, so a text that depends on it never tells the players something they haven't found out. A trap that a
+    referee's [`SetTrapState`][osrlib.crawl.commands.SetTrapState] disarmed or sprang before the party knew of it is in
+    none of the states.
+
+    A trap has one state at a time: a found trap that then springs is `"sprung"` and no longer `"found"`. For either
+    of two states, list two of these conditions in an [`AnyOfCondition`][osrlib.crawl.gates.AnyOfCondition].
+
+    Raises:
+        ValueError: If both `area_id` and `feature_id` are set, or neither.
+
+    Examples:
+        ```python
+        from osrlib.core.effects import EffectsLedger
+        from osrlib.crawl.dungeon import DescriptionVariant
+        from osrlib.crawl.gates import TrapStateCondition, condition_holds
+
+        sprung = TrapStateCondition(dungeon_id="crypt", level_number=1, area_id="landing", state="sprung")
+        open_pit = DescriptionVariant(condition=sprung, text="A ten-foot pit gapes where the landing was.")
+
+        known = {"crypt:1:landing": "sprung"}
+        print(condition_holds(sprung, members=[], flags={}, ledger=EffectsLedger(), known_trap_states=known))
+        # True
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    condition_type: Literal["trap_state"] = "trap_state"
+    """The discriminator value, `trap_state`. It appears in every document that
+    includes this condition, and you never set it yourself."""
+    dungeon_id: str = Field(min_length=1)
+    """The id of the dungeon the trap is in."""
+    level_number: StrictInt
+    """The number of the level the trap is on."""
+    area_id: str | None = Field(default=None, min_length=1)
+    """The id of the area whose room trap this is, or `None` for a trap on a feature. Set exactly one of `area_id` and
+    `feature_id`. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports an area or a feature that
+    doesn't exist or has no trap, and a `state` of `"found"` for a `custom` feature, whose trap nobody can find."""
+    feature_id: str | None = Field(default=None, min_length=1)
+    """The id of the cache or the `custom` feature whose trap this is, or `None` for an area's trap."""
+    state: Literal["found", "sprung", "removed"]
+    """The state that satisfies the condition: `"found"` for a trap the party has found and believes armed, `"sprung"`
+    for one it has seen go off, one that [`resets`][osrlib.crawl.dungeon.TrapSpec.resets] included, and `"removed"`
+    for one a thief or a referee has disarmed."""
+    negate: StrictBool = False
+    """Whether the condition holds while the party doesn't know the trap to be in `state`, instead of while it does. A
+    trap the party knows nothing of satisfies it."""
+
+    @property
+    def trap_ref(self) -> str:
+        """Return the reference of the trap, the key of its entry in `GameSession.known_trap_states`."""
+        return f"{self.dungeon_id}:{self.level_number}:{self.area_id or self.feature_id}"
+
+    @model_validator(mode="after")
+    def _names_one_trap(self) -> TrapStateCondition:
+        if (self.area_id is None) == (self.feature_id is None):
+            raise ValueError("a trap_state condition names exactly one of area_id or feature_id")
+        return self
+
+
 SingleConditionSpec = Annotated[
     HasItemCondition
     | FlagEqualsCondition
@@ -506,7 +589,8 @@ SingleConditionSpec = Annotated[
     | TimeOfDayCondition
     | KeyedGroupCondition
     | PartyCoinCondition
-    | MemberCondition,
+    | MemberCondition
+    | TrapStateCondition,
     Field(discriminator="condition_type"),
 ]
 """Every condition except [`AnyOfCondition`][osrlib.crawl.gates.AnyOfCondition], discriminated on `condition_type`.
@@ -569,6 +653,7 @@ ConditionSpec = Annotated[
     | KeyedGroupCondition
     | PartyCoinCondition
     | MemberCondition
+    | TrapStateCondition
     | AnyOfCondition,
     Field(discriminator="condition_type"),
 ]
@@ -582,7 +667,8 @@ Its members are [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition]
 [`TimeOfDayCondition`][osrlib.crawl.gates.TimeOfDayCondition] (`time_of_day`),
 [`KeyedGroupCondition`][osrlib.crawl.gates.KeyedGroupCondition] (`keyed_group`),
 [`PartyCoinCondition`][osrlib.crawl.gates.PartyCoinCondition] (`party_coin`),
-[`MemberCondition`][osrlib.crawl.gates.MemberCondition] (`member`), and
+[`MemberCondition`][osrlib.crawl.gates.MemberCondition] (`member`),
+[`TrapStateCondition`][osrlib.crawl.gates.TrapStateCondition] (`trap_state`), and
 [`AnyOfCondition`][osrlib.crawl.gates.AnyOfCondition] (`any_of`).
 Annotate a field with this alias when you write your own model that contains authored
 conditions. Pydantic then picks the member from the `condition_type` value in the
@@ -711,6 +797,11 @@ def _consumes(condition: ConditionSpec) -> bool:
     return isinstance(condition, HasItemCondition) and condition.consumes
 
 
+def _lasting_modifier_kind(modifier_id: str) -> str:
+    """The effect kind the ledger holds a `LastingModifier` under."""
+    return _LASTING_MODIFIER_PREFIX + modifier_id
+
+
 def _toll_item_ids(conditions: Iterable[ConditionSpec]) -> list[str]:
     """The item each condition with `consumes=True` takes, in the order of the conditions."""
     return [
@@ -743,6 +834,7 @@ def condition_holds(
     coin_cp: int | None = None,
     joined_characters: Mapping[str, str] | None = None,
     keyed_group_state: Callable[[str], str] | None = None,
+    known_trap_states: Mapping[str, str] | None = None,
 ) -> bool:
     """Evaluate one condition against live session state.
 
@@ -789,6 +881,10 @@ def condition_holds(
             [`GameSession.keyed_group_state`][osrlib.crawl.session.GameSession.keyed_group_state]. Only a
             [`KeyedGroupCondition`][osrlib.crawl.gates.KeyedGroupCondition] calls it, and the other conditions accept
             `None`, the default.
+        known_trap_states: What the party knows of each trap it knows, from
+            [`GameSession.known_trap_states`][osrlib.crawl.session.GameSession.known_trap_states]. Only a
+            [`TrapStateCondition`][osrlib.crawl.gates.TrapStateCondition] reads it, and the other conditions accept
+            `None`, the default.
 
     Returns:
         True when the condition holds right now.
@@ -796,7 +892,8 @@ def condition_holds(
     Raises:
         ValueError: If `condition`, or a condition an `AnyOfCondition` lists, needs an argument that is `None`:
             `daytime` for a `TimeOfDayCondition`, `coin_cp` for a `PartyCoinCondition`, `keyed_group_state` for a
-            `KeyedGroupCondition`, or `joined_characters` for a `MemberCondition` with a `character_ref`.
+            `KeyedGroupCondition`, `joined_characters` for a `MemberCondition` with a `character_ref`, or
+            `known_trap_states` for a `TrapStateCondition`.
 
     Examples:
         ```python
@@ -823,6 +920,7 @@ def condition_holds(
                 coin_cp=coin_cp,
                 joined_characters=joined_characters,
                 keyed_group_state=keyed_group_state,
+                known_trap_states=known_trap_states,
             )
             for alternative in condition.conditions
         ]
@@ -845,6 +943,10 @@ def condition_holds(
         if condition.character_ref is not None and joined_characters is None:
             raise ValueError("a member condition with a character_ref needs joined_characters, from the session")
         return any(_member_matches(member, condition, joined_characters) for member in members) != condition.negate
+    if isinstance(condition, TrapStateCondition):
+        if known_trap_states is None:
+            raise ValueError("a trap_state condition needs known_trap_states, from session.known_trap_states")
+        return (known_trap_states.get(condition.trap_ref) == condition.state) != condition.negate
     holds = _holds_unnegated(condition, members=members, flags=flags, ledger=ledger, valuable_ids=valuable_ids)
     return holds != condition.negate
 
@@ -881,7 +983,10 @@ def _holds_unnegated(
     if isinstance(condition, FlagAtLeastCondition):
         stored = flags.get(condition.key)
         return isinstance(stored, int) and not isinstance(stored, bool) and stored >= condition.value
-    return any(member.id is not None and ledger.active_on(member.id, condition.kind) for member in members)
+    # A lasting modifier's effect has a kind in a namespace of its own, so an id an author picks never collides with a
+    # kind the engine reads, such as `light`.
+    kinds = (condition.kind, _lasting_modifier_kind(condition.kind))
+    return any(member.id is not None and ledger.active_on(member.id, kind) for member in members for kind in kinds)
 
 
 def flag_values_equal(stored: str | int | bool, expected: str | int | bool) -> bool:

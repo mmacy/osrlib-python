@@ -20,6 +20,7 @@ import pytest
 from pydantic import BaseModel, TypeAdapter
 
 from crawl_fixtures import build_party
+from osrlib.core.effects import ModifierSpec
 from osrlib.core.events import (
     HitPointsReportedEvent,
     LevelDrainedEvent,
@@ -63,6 +64,7 @@ from osrlib.crawl.events import (
     ALL_EVENT_CLASSES,
     AnyEvent,
     FeatureUsedEvent,
+    LastingModifierEvent,
     MonsterDefeatedEvent,
     SearchCompletedEvent,
     SearchFind,
@@ -550,6 +552,15 @@ def full_events():
             dungeon_id="crypt",
             level_number=1,
             label="Turn the idol",
+            character_id="character-0001",
+        ),
+        LastingModifierEvent(
+            code="party.modifier.laid",
+            character_id="character-0001",
+            modifier_id="demon_curse",
+            modifier_handle="modifier:00",
+            label="The idol's curse",
+            modifiers=(ModifierSpec(kind="attack_bonus", value=-2),),
         ),
         SearchCompletedEvent(
             code="exploration.search.found",
@@ -596,7 +607,7 @@ def test_every_withheld_field_is_blank_in_the_copy_and_kept_in_the_event(event):
         )
         assert any(value != blank for value in values_at(event.model_dump(), path)), "the fixture sets every field"
     assert event.model_dump(mode="json") == stored
-    for authored in ("lich_crypt", "cursed_idol", "doppelganger", "shapechanger", "3HD"):
+    for authored in ("lich_crypt", "cursed_idol", "doppelganger", "shapechanger", "3HD", "demon_curse"):
         assert authored not in json.dumps(copy.model_dump(mode="json")) + format_message(copy)
 
 
@@ -733,6 +744,9 @@ _allow(
     "ListenedEvent.character_id",
     "SearchCompletedEvent.character_id",
     "TrapEvent.character_id",
+    "FeatureUsedEvent.character_id",
+    "HazardAppliedEvent.character_ids",
+    "LastingModifierEvent.character_id",
     "ItemAcquiredEvent.character_id",
     "ItemAcquiredEvent.payers",
     "ItemConsumedEvent.character_id",
@@ -840,6 +854,10 @@ _allow(
 _allow(
     "a value from a fixed set that osrlib defines, like a direction, a kind, or an outcome",
     "DamageDealtEvent.keys",
+    "LastingModifierEvent.modifiers.kind",
+    "LastingModifierEvent.modifiers.dice",
+    "LastingModifierEvent.modifiers.element",
+    "LastingModifierEvent.modifiers.save_categories",
     "DamageAbsorbedEvent.keys",
     "SavingThrowRolledEvent.category",
     "ConditionGainedEvent.condition",
@@ -888,6 +906,7 @@ _allow(
     "TrapEvent.area_handle",
     "FeatureUsedEvent.feature_handle",
     "FeatureUsedEvent.use_handle",
+    "LastingModifierEvent.modifier_handle",
     "UndeadTurnedEvent.types.family_id",
     "MonsterDefeatedEvent.family_id",
 )
@@ -1064,6 +1083,9 @@ _allow(
 _allow(
     "text the adventure's author wrote for the players to read at that moment",
     "PartyMovedEvent.narrative",
+    "TrapEvent.narrative",
+    "HazardAppliedEvent.narrative",
+    "LastingModifierEvent.label",
     "LocationEnteredEvent.narrative",
     "DoorEvent.narrative",
     "JournalEntryAddedEvent.text",
