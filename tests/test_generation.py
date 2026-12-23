@@ -229,7 +229,13 @@ SETTINGS_CASES = {
 }
 
 
-@pytest.mark.parametrize("settings", [pytest.param(s, id=name) for name, s in SETTINGS_CASES.items()])
+@pytest.mark.parametrize(
+    "settings",
+    [
+        pytest.param(s, id=name, marks=[pytest.mark.slow] if name == "largest grid" else [])
+        for name, s in SETTINGS_CASES.items()
+    ],
+)
 def test_settings_keep_every_guarantee(settings: LayoutSettings) -> None:
     for seed in range(3):
         check_level(check_deterministic(settings, seed), settings)

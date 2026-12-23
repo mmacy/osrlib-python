@@ -544,7 +544,11 @@ def _sweep_spells(substitutions) -> tuple[Counter[str], list[str]]:
 SPELL_FAMILIES = sorted(READ_KEYS)
 
 
-@pytest.mark.parametrize("family", SPELL_FAMILIES)
+@pytest.mark.parametrize(
+    "family",
+    # The attach family has several times the params of any other.
+    [pytest.param(family, marks=pytest.mark.slow) if family == "attach" else family for family in SPELL_FAMILIES],
+)
 def test_a_malformed_spell_effect_param_is_refused_at_load_or_plays(family):
     """Each substitution is refused when the adventure loads, or play runs without raising (no third way).
 
@@ -557,6 +561,7 @@ def test_a_malformed_spell_effect_param_is_refused_at_load_or_plays(family):
     assert unread == []
 
 
+@pytest.mark.slow
 def test_the_sweep_reaches_the_reader_of_each_built_in_param():
     """An unchanged copy of each built-in spell, cast as the sweep casts it, has each param that play reads read.
 
@@ -776,6 +781,7 @@ def _saved_substitutions() -> Iterator[tuple[str, str, object]]:
                 yield label, key, value
 
 
+@pytest.mark.slow
 def test_a_malformed_saved_effect_param_is_refused_at_load_or_plays():
     """Each substitution in a save's ledger is refused by `load_game`, or the save plays without raising."""
     outcomes: Counter[str] = Counter()

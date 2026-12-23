@@ -2,7 +2,8 @@
 # (a tag push triggers no CI run, so the release re-runs the gate itself).
 # When editing those jobs here, mirror the change there by hand. The path filters,
 # the changes job, and the needs and if lines that read it are CI-only and stay out
-# of release.yml, and so does the scoped-tests job.
+# of release.yml, and so do the scoped-tests job and the test step's --max-fast-seconds
+# limit, which is a check on new tests and not on a release.
 
 name: CI
 
@@ -73,7 +74,7 @@ jobs:
           TESTS: ${{ needs.changes.outputs.tests }}
         run: |
           read -ra tests <<< "$TESTS"
-          uv run pytest "${tests[@]}"
+          uv run pytest --slow "${tests[@]}"
 
   test:
     needs: changes
@@ -103,8 +104,10 @@ jobs:
       - name: Type check
         run: uv run pyright
 
+      # --slow runs the tests that a plain run skips. --max-fast-seconds fails the run when a test that isn't
+      # marked slow takes longer than the limit, which keeps the plain run that developers use short.
       - name: Test
-        run: uv run pytest -n auto --dist worksteal
+        run: uv run pytest -n auto --dist worksteal --slow --max-fast-seconds=10
 
   # Installs the lowest pydantic that pyproject.toml allows, so the floor can't drift below
   # what osrlib imports with. The job is scoped like the test job and reads its verdict,
@@ -138,7 +141,7 @@ jobs:
 
       - name: Test the models
         run: >
-          uv run --no-sync pytest -n auto --dist worksteal
+          uv run --no-sync pytest -n auto --dist worksteal --slow
           tests/test_documents.py tests/test_adventure_party.py tests/test_adventure_items.py
           tests/test_save_types.py tests/test_session.py
 

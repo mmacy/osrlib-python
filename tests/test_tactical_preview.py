@@ -261,6 +261,7 @@ def _squares(battlefield):
     return [(x, y) for y in range(oy, oy + battlefield.height) for x in range(ox, ox + battlefield.width)]
 
 
+@pytest.mark.slow
 @settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(
     seed=st.integers(min_value=0, max_value=2**32),
@@ -300,6 +301,7 @@ def test_the_previews_change_nothing_and_agree_with_execute(seed, ruleset, suppl
             session.execute(data.draw(tactical_command(session)))
 
 
+@pytest.mark.slow
 @settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(
     fighter=st.tuples(st.integers(1, 10), st.integers(0, 3)),
@@ -939,6 +941,7 @@ def declare_magic(session, data) -> None:
     assert result.accepted, result.rejections
 
 
+@pytest.mark.slow
 @settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
 @given(data=st.data())
 def test_the_magic_previews_change_nothing_and_agree_with_execute(data):
@@ -1230,6 +1233,7 @@ def check_hazard_move(session, member_id: str, preview, move) -> None:
         assert not copy.ledger.active_on(member_id, "web")
 
 
+@pytest.mark.slow
 @settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(data=st.data())
 def test_planned_moves_agree_with_execute_around_webs_and_burning_oil(data):
@@ -1458,6 +1462,7 @@ class TestTheMonsterPreviews:
         assert {option.target_id for option in preview_tactical_turn(session, MAGIC_USER).body_attacks} == {far}
 
 
+@pytest.mark.slow
 @settings(max_examples=30, deadline=None, suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
 @given(data=st.data())
 def test_the_previews_of_flasks_and_blows_at_bodies_agree_with_execute(data):

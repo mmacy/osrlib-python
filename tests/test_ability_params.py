@@ -203,6 +203,7 @@ def _substitutions(tag: str) -> Iterator[tuple[MonsterTemplate, dict[str, object
                 yield template, {**COMPANIONS.get(key, {}), key: value}
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("tag", sorted(READ_KEYS))
 def test_a_malformed_param_is_refused_at_load_or_plays(tag):
     """Each substitution is refused when the template is built, or the battle runs without raising (no third way)."""
@@ -402,6 +403,7 @@ def _shadowed(template: MonsterTemplate, tag: str, patch: dict[str, object], sha
     return document
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("shadow", ["gaze", "manual"])
 @pytest.mark.parametrize("tag", HIT_TAGS)
 def test_a_malformed_ability_a_hit_never_uses_loads_and_plays_ahead_of_the_one_it_uses(tag, shadow):

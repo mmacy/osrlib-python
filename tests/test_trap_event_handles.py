@@ -6,6 +6,8 @@ tests reach every treasure-trap code through play and check that a handle never 
 view lists its feature.
 """
 
+import pytest
+
 from crawl_fixtures import build_party
 from osrlib.core.events import Visibility
 from osrlib.core.items import Coins
@@ -125,6 +127,7 @@ def test_taking_the_cache_reports_its_handle_whether_the_trap_springs_or_not():
     raise AssertionError(f"reached only {seen}")
 
 
+@pytest.mark.slow
 def test_every_removal_outcome_reports_the_handle():
     seen = set()
     for ruleset in (Ruleset(), Ruleset(failed_trap_removal_springs=False)):

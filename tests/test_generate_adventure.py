@@ -282,6 +282,7 @@ class TestDeterminism:
         assert first == second
         assert first.model_dump_json() == second.model_dump_json()
 
+    @pytest.mark.slow
     def test_two_processes_with_different_hash_seeds_give_the_same_adventure(self) -> None:
         script = (
             "from osrlib.crawl.adventure import TownSpec\n"
@@ -400,6 +401,7 @@ class TestNpcParties:
                         return generated, i, area, seed
         raise AssertionError("precondition: no seed below 400 rolled an NPC party")
 
+    @pytest.mark.slow
     def test_each_npc_party_row_has_a_trigger_that_spawns_it_at_the_far_side_of_the_room(self) -> None:
         found = 0
         for seed in range(40):

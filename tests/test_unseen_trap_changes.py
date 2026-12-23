@@ -447,6 +447,7 @@ def _removed_chest(session) -> bool:
     return "exploration.trap.removed" in codes(removed)
 
 
+@pytest.mark.slow
 def test_a_thief_who_has_not_tried_finds_a_removed_chest_trap_re_armed_unseen():
     seed = seeds_where(
         lambda session: (
@@ -678,6 +679,7 @@ PAIRS = {
 }
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", list(PAIRS))
 def test_an_unseen_change_is_invisible_until_the_party_meets_the_trap(name):
     traps, setup, change, trap_ref = PAIRS[name]
@@ -688,6 +690,7 @@ def test_an_unseen_change_is_invisible_until_the_party_meets_the_trap(name):
         assert set(tally) != {"identical to the end"}, tally
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("state", ["disarmed", "sprung"])
 def test_an_unwitnessed_and_a_witnessed_ruling_on_a_trap_the_party_does_not_know_are_alike(state):
     for traps, area, feature, ref in (

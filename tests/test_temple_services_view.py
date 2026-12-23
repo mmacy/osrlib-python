@@ -245,7 +245,10 @@ def test_the_view_agrees_with_the_purchase_at_every_level(state, service):
         assert party_gold(game) == gold
 
 
-@pytest.mark.parametrize("state", ["dead_today", "dead_three_days", "dead_beyond_any_cleric", "wounded"])
+@pytest.mark.parametrize(
+    "state",
+    ["dead_today", "dead_three_days", pytest.param("dead_beyond_any_cleric", marks=pytest.mark.slow), "wounded"],
+)
 def test_raise_dead_once_sold_at_a_level_is_sold_at_every_higher_level(state):
     """The view's search relies on this: whether the temple sells a service never gets worse with the level."""
     lowest, highest = levels("raise_dead")

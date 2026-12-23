@@ -737,6 +737,7 @@ class TestAWonBattle:
         )
         assert session_state(replayed) == session_state(won)
 
+    @pytest.mark.slow
     def test_a_save_at_every_command_boundary_plays_on_identically(self, won):
         from crawl_fixtures import build_party
 

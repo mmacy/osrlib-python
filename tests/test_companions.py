@@ -1245,6 +1245,7 @@ def _use_the_companions(game: GameSession) -> None:
     load_game(json.loads(json.dumps(save_game(game))))
 
 
+@pytest.mark.slow
 def test_a_save_with_a_corrupted_companion_block_is_refused_or_plays():
     # A load that isn't refused has to give a session that builds its views and takes commands without raising.
     session = hold_session()

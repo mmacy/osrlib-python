@@ -485,6 +485,7 @@ def test_a_level_without_a_leave_trap_rolls_nothing_on_the_way_out():
 # Pairs of worlds: a hall with a leave trap and one without.
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("trap", [leave_trap(chance_in_six=2), leave_trap(chance_in_six=2, resets=True)])
 def test_a_leave_trap_shows_the_players_nothing_until_the_party_meets_it(trap):
     pool = [

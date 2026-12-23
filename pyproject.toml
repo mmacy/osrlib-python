@@ -106,6 +106,10 @@ known-first-party = ["osrlib"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# tests/conftest.py skips a test marked slow unless --slow is passed. --strict-markers makes a misspelled
+# marker an error, so a slow test can't land in the fast tier by a typo.
+addopts = ["--strict-markers"]
+markers = ["slow: takes seconds to run, and runs only with --slow"]
 
 [tool.pyright]
 include = ["src", "examples"]

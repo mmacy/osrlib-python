@@ -629,6 +629,7 @@ def _timed_outcome(document: dict) -> str:
         signal.signal(signal.SIGALRM, previous)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", BASES)
 def test_a_corrupted_save_is_refused_when_it_loads_or_plays(name):
     """Each corruption of an id, an id-keyed map, a state mapping, or a whole number that `_sweep` keeps is refused by

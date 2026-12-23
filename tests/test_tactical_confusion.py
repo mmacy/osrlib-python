@@ -688,6 +688,7 @@ def confusing_party():
 
 
 class TestAScriptedBattle:
+    @pytest.mark.slow
     @ordering
     def test_the_command_log_replays_and_a_save_at_every_boundary_plays_on(self, ruleset):
         session = confusion_battle(ruleset)

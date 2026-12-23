@@ -291,6 +291,7 @@ class TestTheRule:
             result = copy.deepcopy(session).execute(command)
             assert answer(result.rejections) == expected, name
 
+    @pytest.mark.slow
     @pytest.mark.parametrize("start", [(6, 1), (7, 0), (6, 3), (7, 2)])
     def test_every_short_path_gets_the_same_answer_on_every_level_that_looks_the_same(self, sessions, start):
         placed = {name: arranged(session, wat=start) for name, session in sessions.items()}
@@ -568,6 +569,7 @@ class TestTheWalk:
         assert (blocked.square, blocked.problem, blocked.cost) == ((9, 0), "occupied", 0)
         assert moved.cost == spent == 5
 
+    @pytest.mark.slow
     @pytest.mark.parametrize("level", list(LEVELS))
     def test_every_path_the_check_accepts_executes(self, battles, level):
         for start in ((7, 0), (7, 3)):
@@ -645,6 +647,7 @@ class TestAWallTheViewLists:
                 assert max(x for x, _ in path) == 7, (name, path)
                 assert checked(placed, MoveCombatant(character_id=WAT, path=path)) == [], (name, path)
 
+    @pytest.mark.slow
     def test_no_refusal_says_blocked_or_out_of_bounds_of_a_square_the_party_has_not_seen(self, battles):
         for name, battle in battles.items():
             for start in ((6, 1), (7, 0), (7, 3)):

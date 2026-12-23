@@ -21,6 +21,9 @@ from test_schema_model_descriptions import _model_descriptions, _violations
 
 REPO = Path(__file__).resolve().parent.parent
 
+# Every test here reads the site that the `site` fixture builds, and the build takes tens of seconds.
+pytestmark = pytest.mark.slow
+
 # The page's content, without the navigation, the search, and the scripts around it.
 _ARTICLE = re.compile(r"<article\b[^>]*>(.*?)</article>", re.DOTALL)
 

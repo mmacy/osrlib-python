@@ -171,7 +171,7 @@ uv sync
 uv run ruff format --check
 uv run ruff check
 uv run pyright
-uv run pytest
+uv run pytest --slow
 uv run mkdocs build --strict
 ```
 

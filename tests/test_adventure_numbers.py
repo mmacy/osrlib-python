@@ -286,6 +286,7 @@ def test_the_base_documents_play():
     assert _timed(_documents()) == "played"
 
 
+@pytest.mark.slow
 def test_a_huge_negative_or_zero_number_in_an_adventure_or_a_class_is_refused_or_plays():
     outcomes = {"refused": 0, "played": 0}
     for path, value, documents in _cases():

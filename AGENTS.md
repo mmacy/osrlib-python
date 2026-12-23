@@ -28,7 +28,10 @@ Check these contracts before changing the code they govern:
 
 ## Testing expectations
 
-- Run `uv run pytest -n 4` before committing. CI runs the suite in parallel with `pytest-xdist` (`-n auto --dist worksteal`), so all tests must be isolated and order-independent.
+- Run `uv run pytest -n 4` before committing. It runs the fast tier and skips the tests marked `slow`. CI adds `--slow` and runs the suite in parallel with `pytest-xdist` (`-n auto --dist worksteal`), so all tests must be isolated and order-independent.
+- When you change code that a `slow` test covers, also run that test's file with `--slow`.
+- Keep the suite lean. A bug fix gets one reproduction test, added to an existing file where one fits. Don't add a sweep, a fuzzer, or a run-time search for a seed to cover one bug; pin the seed as a constant and assert the precondition it was chosen for.
+- Mark a test `@pytest.mark.slow` when it takes more than about a second on a development machine. CI fails any other test that takes more than 10 seconds (`--max-fast-seconds`).
 - Assert table fidelity directly against SRD values, and scope golden-seed scenario tests per RNG stream.
 - Explain any golden-file changes in the commit message.
 

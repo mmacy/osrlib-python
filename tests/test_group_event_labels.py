@@ -277,6 +277,7 @@ def test_every_group_count_matches_a_client_s_bookkeeping(scenario):
         run(seed, new_seen())
 
 
+@pytest.mark.slow
 def test_the_scenarios_reach_every_kind_of_group_event():
     seen = new_seen()
     for run, seeds in SCENARIOS.values():

@@ -233,7 +233,9 @@ def test_the_base_save_plays(name):
     assert _outcome(_base(name)) == "played"
 
 
-@pytest.mark.parametrize("name", BASES)
+@pytest.mark.parametrize(
+    "name", [pytest.param(name, marks=pytest.mark.slow) if name == "battle" else name for name in BASES]
+)
 def test_a_wrong_json_type_anywhere_in_a_save_is_refused_or_plays(name):
     outcomes = {"refused": 0, "played": 0}
     for case, document in _cases(_base(name)):

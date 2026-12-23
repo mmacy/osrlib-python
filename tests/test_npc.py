@@ -2,6 +2,8 @@
 
 from collections import Counter
 
+import pytest
+
 from crawl_fixtures import build_adventure, build_party
 from osrlib.core.items import MagicItemInstance, WeaponQuality, _wielded_qualities
 from osrlib.core.monsters import IdAllocator
@@ -243,6 +245,7 @@ class TestNpcStatistics:
         expected = {roll: trials / 8 for roll in range(1, 9)}
         assert chi_square(counts, expected) < CHI_SQUARE_CRITICAL[7]
 
+    @pytest.mark.slow
     def test_alignment_bands(self):
         trials = 3_000
         counts = Counter(party_for(seed, count=1).alignment.value for seed in range(trials))

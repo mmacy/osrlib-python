@@ -811,6 +811,7 @@ class TestEndingEveryTurnOrdersTheMembersWhoseTurnsEnd:
         assert ordered == turns_ended(session, result) == (member_id,)
 
 
+@pytest.mark.slow
 @settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(commands=st.lists(command_strategy(include_pending=True), min_size=1, max_size=12))
 def test_fuzzed_commands_always_get_an_answer_made_of_members(commands):

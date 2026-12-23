@@ -981,6 +981,7 @@ class TestAScriptedBattle:
         )
         assert session_state(replayed) == session_state(played)
 
+    @pytest.mark.slow
     def test_a_save_at_every_command_boundary_loads_and_plays_on_identically(self, played):
         log = played.command_log
         for index in range(len(log) + 1):

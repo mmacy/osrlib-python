@@ -194,6 +194,7 @@ def test_the_fuzz_draws_every_phase_21_command():
     assert not PHASE_21_COMMANDS & PENDING_COMMANDS
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("point", POINTS)
 @settings(
     max_examples=20, deadline=None, suppress_health_check=[HealthCheck.too_slow, HealthCheck.function_scoped_fixture]

@@ -366,6 +366,7 @@ def wide_movement_case(draw):
     return field, start, goal, budget, blocking, pass_through, stopping
 
 
+@pytest.mark.slow
 @settings(max_examples=400, deadline=None)
 @given(wide_movement_case())
 def test_a_shortest_path_is_the_one_a_whole_map_flood_finds(case):
@@ -375,6 +376,7 @@ def test_a_shortest_path_is_the_one_a_whole_map_flood_finds(case):
     assert shortest_path(field, start, goal, budget=budget, **occupancy) == expected
 
 
+@pytest.mark.slow
 @settings(max_examples=400, deadline=None)
 @given(wide_movement_case(), st.data())
 def test_nearest_is_the_cheapest_of_the_reachable_goals(case, data):
