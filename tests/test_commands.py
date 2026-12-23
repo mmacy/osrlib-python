@@ -73,6 +73,7 @@ REFEREE_COMMANDS = {
     "join_party",
     "leave_party",
     "hold_until_encounter_ends",
+    "conclude_rest",
 }
 
 # The referee commands that move the party or put monsters in front of it, each legal only
@@ -203,6 +204,7 @@ def sample_command(command_class):
         "CompleteObjective": dict(quest_id="the-idol", objective_id="recover-idol"),
         "CompleteQuest": dict(quest_id="the-idol"),
         "FailQuest": dict(quest_id="the-idol"),
+        "ConcludeRest": dict(reason="food", days=3, days_asked=14, rounds_total=25_920),
         "EndEncounter": dict(outcome="parley", resolve_area=True),
         "RemoveItem": dict(character_id="pc-1", item_id="torch", quantity=2),
         "RemoveCoins": dict(character_id="pc-1", coins={"gp": 5}),
@@ -359,6 +361,8 @@ class TestConsequenceCensus:
             "set_hiring_ill_will",
             # What the interpreter sends for an authored `join_party` or `leave_party` during a fight.
             "hold_until_encounter_ends",
+            # What the session writes at the end of a rest of several days.
+            "conclude_rest",
         }
 
     def test_the_consequence_classes_are_a_subset_of_the_command_census(self):

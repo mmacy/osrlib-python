@@ -1439,6 +1439,8 @@ def _handle_wait(session, command: Wait) -> tuple[list[Rejection], list[Event]]:
     state = session.encounter
     if state is None:
         return [Rejection(code="encounter.none_active")], []
+    if command.until_pursuit_ends and state.pursuit is None:
+        return [Rejection(code="encounter.wait.no_pursuit")], []
     if state.kind == "wandering" and not state.joined and _calm(state) and not _none_left(session):
         # Wandering monsters are on their way somewhere, so calm ones go when the party lets them. A group the referee
         # added isn't, so an encounter with one goes on.
@@ -2926,6 +2928,26 @@ def _party_area_ref(session) -> str | None:
     return None if area is None else _area_ref(session, area.id)
 
 
+def _way_back(session, state: EncounterState):
+    """The cell a party that gets away by no door goes back to, as far as the party knows, or None when it stays put.
+
+    It's the cell the party stepped in from, while the party still stands in the encounter's area, next to that cell,
+    and the cell is outside the area. It doesn't read whether the edge between them is still passable or whether a
+    trap springs as the party leaves, so `_leave_keyed_area` checks those. `EncounterView.evade_returns_to` shows it.
+    """
+    from osrlib.crawl._party_location import _level
+    from osrlib.crawl.dungeon import Direction, step
+
+    location = session.dungeon_state.location
+    target = state.entered_from
+    if target is None or _party_area_ref(session) != state.area_ref:
+        return None
+    level = _level(session)
+    if not level.in_bounds(target) or level.area_at(target) is level.area_at(location.position):
+        return None
+    return target if any(step(location.position, side) == target for side in Direction) else None
+
+
 def _leave_keyed_area(session, state: EncounterState) -> list[Event]:
     """Move a party that got away from a keyed area's monsters back to the cell it stepped in from.
 
@@ -2942,16 +2964,13 @@ def _leave_keyed_area(session, state: EncounterState) -> list[Event]:
     from osrlib.crawl.dungeon import Direction, PartyLocation, step
     from osrlib.crawl.events import PartyMovedEvent
 
+    target = _way_back(session, state)
+    if target is None:
+        return []
     location = session.dungeon_state.location
-    target = state.entered_from
-    if target is None or _party_area_ref(session) != state.area_ref:
-        return []
-    level = session.adventure.dungeon(location.dungeon_id).level(location.level_number)
-    old_area = level.area_at(location.position)
-    if not level.in_bounds(target) or level.area_at(target) is old_area:
-        return []
-    direction = next((side for side in Direction if step(location.position, side) == target), None)
-    if direction is None or not _step_passable(session, direction):
+    old_area = _party_area(session)
+    direction = next(side for side in Direction if step(location.position, side) == target)
+    if not _step_passable(session, direction):
         return []
     from osrlib.crawl import _arrival
 

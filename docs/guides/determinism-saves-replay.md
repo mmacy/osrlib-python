@@ -61,6 +61,8 @@ Pass `recorded_engine_version` to `replay_game` when you want it to verify that 
 
 `replay_game` runs with no listeners registered. Commands that listeners issued during original play (such as trigger consequences from [`Interpreter`][osrlib.crawl.interpreter.Interpreter] or XP awards from a custom listener) are already in `command_log`, so re-executing the log reproduces all state changes those commands caused.
 
+The log never contains a command that does the work of several, which is a [`Rest`][osrlib.crawl.commands.Rest] with `days` above 1 or a [`Wait`][osrlib.crawl.commands.Wait] with `until_pursuit_ends`. It contains the one-day rests or the one-round waits that ran, with any commands that listeners ran between them. After a long rest, the session writes a [`ConcludeRest`][osrlib.crawl.commands.ConcludeRest] to the log, which emits the [`RestEndedEvent`][osrlib.crawl.events.RestEndedEvent] in the replay as it did in the game. The session writes that command itself, so your client never sends it.
+
 Replay does not rebuild two listener outputs that bypass `command_log`: a listener's private `listener_state` dict and any events a listener returned directly from `handle`. In a replayed session, `listener_state` is empty and `event_log` omits listener-returned events:
 
 - Use [`load_game`][osrlib.persistence.load_game] instead of `replay_game` when resuming play and preserving `listener_state` and `event_log`.

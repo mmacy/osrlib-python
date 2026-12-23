@@ -133,7 +133,8 @@ from pydantic import (
 from osrlib.core.abilities import AbilityScore
 from osrlib.core.character import Character, _armour_as_tested
 from osrlib.core.classes import level_title
-from osrlib.core.combat import _HELPLESS, TargetingMode
+from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN
+from osrlib.core.combat import _HELPLESS, TargetingMode, _next_rest_day_heals
 from osrlib.core.effects import Condition, EffectsLedger, has_condition
 from osrlib.core.events import Event
 from osrlib.core.frozen import _Model
@@ -222,6 +223,7 @@ from osrlib.crawl.commands import (
     OfferRetainer,
     PurchaseHealing,
     ReadyItem,
+    Rest,
     Search,
     SeekRetainers,
     SessionMode,
@@ -259,8 +261,11 @@ from osrlib.crawl.encounter import (
     _group_kind,
     _group_labels,
     _turn_undead_rejections,
+    _way_back,
 )
 from osrlib.crawl.exploration import (
+    _EXHAUSTION_REST_TURNS,
+    _REST_TURNS,
     EXHAUSTED_KIND,
     FATIGUE_KIND,
     HEALING_SERVICES,
@@ -316,6 +321,7 @@ __all__ = [
     "QuestView",
     "ReadyItemOption",
     "RefereeView",
+    "RestView",
     "RetainerView",
     "SpellModeView",
     "SuppliesView",
@@ -2462,6 +2468,24 @@ class EncounterView(_Model):
     reaction to it each round. The tuple is
     empty in a battle, where the session refuses an `EngageBattle` with `session.command.wrong_mode`, and an
     `EncounterView` that osrlib 2.18.0 built validates with it empty."""
+    evade_returns_to: Position | None = None
+    """The cell the party goes back to when it gets away from this encounter without naming a door, or `None` when it
+    will stay where it is.
+
+    A party gets away with an [`Evade`][osrlib.crawl.commands.Evade], a retreat from a battle, or an escape from the
+    chase that follows either. When a step from outside a keyed area opened the encounter, the party goes back to the
+    cell it stepped in from. It stays where it is after a wandering or a spawned encounter, when it came into the area
+    another way, such as by a stair, and when it opened the encounter with an
+    [`Approach`][osrlib.crawl.commands.Approach]. Show the cell before the players choose to run.
+
+    The field reads only what the party knows: where it came from, and that it's still in the area and next to that
+    cell. It doesn't say whether the way back is still open, whether a trap springs as the party leaves, or whether the
+    adventure has already settled the area's encounter, and any of those can keep the party where it is.
+
+    The field is about a flight that names no door. A party that runs through a door, with
+    [`Evade.through`][osrlib.crawl.commands.Evade.through], or that leaves a tactical battle by an exit of the map, goes
+    to the cell beyond that door or exit instead, whatever this field says. It's `None` once such a flight is under way.
+    An `EncounterView` that osrlib 2.36.0 or earlier built validates with `None`."""
     tactical: TacticalView | None = None
     """Player-filtered tactical grid state while the session is in `tactical` mode, or `None` in every other mode
     (including abstract battles).
@@ -2698,7 +2722,13 @@ class TacticalView(_Model):
     """Party member IDs eligible to act right now in round order (`()` between rounds or during monster turns).
 
     A confused member who didn't make the round's saving throw is left out, because the session takes their turn. A
-    command that names them gets `session.command.member_confused`."""
+    command that names them gets `session.command.member_confused`. `session_played` lists such members."""
+    session_played: tuple[str, ...] = ()
+    """The ids of the party members whose turns the session plays this round, in marching order (`()` between rounds).
+
+    They're the confused members on the field who didn't make the round's saving throw: whatever they declared is
+    void, and the *confusion* spell's behaviour table decides what they do. A member stays listed after the session has
+    taken their turn, until the round ends or they can no longer act. Show it to explain why a member has no turn."""
     movement_left: dict[str, int] = {}
     """Remaining movement points this round keyed by party member ID (or full round budget between rounds; cardinal
     steps cost `2`, diagonal steps cost `3`). A companion the referee controls has no entry, because the players
@@ -2927,6 +2957,62 @@ class SuppliesView(_Model):
     [`PlayerView.deprivation`][osrlib.crawl.views.PlayerView.deprivation] under `water_days`, which shows a member
     only after they have gone short. A `SuppliesView` that osrlib 2.16.0 or earlier built validates with this
     empty."""
+
+
+class RestView(_Model):
+    """What one kind of rest will do if the party starts it now.
+
+    You get one for each kind from [`PlayerView.rests`][osrlib.crawl.views.PlayerView.rests]. Show it before the players
+    choose, so they know how long the rest takes, when it ends, and what they get for it. Send the choice as a
+    [`Rest`][osrlib.crawl.commands.Rest].
+
+    The view states what's certain, and rolls nothing. What a rest restores depends on the rest running to its end, and
+    where `can_be_interrupted` is true, something might interrupt it, which nobody can say in advance. The hit points of
+    a full day are rolled when the day ends. An event during the rest, such as a poison that runs its course, can change
+    the rest too.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: Literal["turn", "night", "day"]
+    """The kind of rest, to send as [`Rest.kind`][osrlib.crawl.commands.Rest.kind]."""
+    rounds: int
+    """How long the rest lasts from now, in rounds. A turn is 60 rounds, a night 48 turns, and a day 144 turns, whatever
+    the hour, so a night that starts in the morning ends in the afternoon. A rest ends on a whole turn, so when the
+    clock is partway through a turn, the time already spent in it counts and the rest is that much shorter."""
+    ends_clock_rounds: int
+    """Where the clock will stand when the rest ends, on the count that
+    [`PlayerView.clock_rounds`][osrlib.crawl.views.PlayerView.clock_rounds] shows. With
+    [`Rest.days`][osrlib.crawl.commands.Rest.days], each day after the first adds 8,640 rounds."""
+    ends_hour: int
+    """The hour of the day when the rest ends, from 0 to 23, on the clock that
+    [`PlayerView.hour`][osrlib.crawl.views.PlayerView.hour] shows. A day ends at the hour it started, or up to one turn
+    before it."""
+    counts_as_sleep: bool
+    """Whether the rest counts as sleep, which casters need before
+    [`PrepareSpells`][osrlib.crawl.commands.PrepareSpells]. A night and a day do."""
+    clears_fatigue: bool
+    """Whether the rest will lift the penalty that [`PlayerView.fatigued`][osrlib.crawl.views.PlayerView.fatigued]
+    shows. It's false when nobody is fatigued. One full turn of rest is enough."""
+    clears_exhaustion: bool
+    """Whether the rest will lift the penalty that [`PlayerView.exhausted`][osrlib.crawl.views.PlayerView.exhausted]
+    shows, from everyone who has it. It's false when nobody is exhausted. Exhaustion takes three turns of rest, and
+    turns the party has already rested count."""
+    heals: tuple[str, ...] = ()
+    """The ids of the members who will regain hit points when the rest ends, in marching order. Each regains
+    `healing_dice`, up to their maximum. Only a full day heals, and the list leaves out a member who is dead, unhurt, or
+    kept from healing, and one with a disease or a curse that slows healing whose next hit points are more than a day
+    away. A companion the referee controls is never listed, because the players don't see their hit points."""
+    healing_dice: str | None = None
+    """The dice each member in `heals` rolls for hit points, `"1d3"`, or `None` when `heals` is empty."""
+    feedings: int = 0
+    """How many times the party eats and drinks during the rest. The session feeds the party at the start of each new
+    day of the clock, so a full day has one feeding, and a shorter rest has one when it runs past that moment. Compare
+    it with [`SuppliesView.food_days`][osrlib.crawl.views.SuppliesView.food_days] to warn a party whose food is
+    running out."""
+    can_be_interrupted: bool = False
+    """Whether monsters can interrupt the rest. It's true for every rest in a dungeon and false in town. It says nothing
+    about how likely that is here, or whether it will happen."""
 
 
 class SpellModeView(_Model):
@@ -3224,17 +3310,19 @@ class PlayerView(_Model):
     catalog. The services and usages are the same as there, in the same order. The session fills it in every mode,
     like `town_healing_prices`, and a `PlayerView` that osrlib 2.11.0 or earlier built validates with it empty."""
     town_healing_funds_gp: int | None = None
-    """The whole gold pieces that the party's purses can pay toward a temple fee now.
+    """The whole gold pieces that the party's purses can pay now toward a temple fee or a purchase of equipment.
 
     The temple sells a service the party can pay for when the service's price in
     [`town_healing_prices`][osrlib.crawl.views.PlayerView.town_healing_prices] is at most this number, and it refuses
     one that costs more with `items.purchase.insufficient_funds`. The session computes this number with the function
-    its funds check uses, so the two can't disagree. Each purse pays in whole gold pieces of its total value, across
+    its funds check uses, so the two can't disagree. A
+    [`PurchaseEquipment`][osrlib.crawl.commands.PurchaseEquipment] draws on the same funds: the shop refuses a total
+    above this number with the same code. Each purse pays in whole gold pieces of its total value, across
     every coin type, and any value below a gold piece stays in the purse, so this is the sum over the party, dead
     members included, of each purse's value rounded down to a gold piece. For example, two members who each have 12
-    gp and 5 sp give 24, not 25. Whoever is treated, the total is the same, because the patient's purse only pays
-    first. The purse of a companion the referee controls isn't counted and never pays, because the players don't
-    see it.
+    gp and 5 sp give 24, not 25. Whoever is treated or buys, the total is the same, because the patient's or the
+    buyer's purse only pays first. The purse of a companion the referee controls isn't counted and never pays, because
+    the players don't see it.
 
     The session fills it in every mode, like `town_healing_prices`. A `PlayerView` that osrlib 2.10.0 built has no
     `town_healing_funds_gp`, and it validates with `None`, which means the view doesn't state the funds, not that
@@ -3450,6 +3538,16 @@ class PlayerView(_Model):
     [`GameSession.hour`][osrlib.crawl.session.GameSession.hour] reports it. The players see it everywhere,
     underground too, because the view already shows how much time has passed and the party keeps count of the hours.
     A `PlayerView` that osrlib 2.18.0 built has no `hour`, and it validates with `None`."""
+    start_hour: int | None = None
+    """The hour of the day when play started, from 0 to 23, the adventure's
+    [`start_hour`][osrlib.crawl.adventure.Adventure.start_hour]. Use it to turn any count on the session's clock into an
+    hour: `(start_hour + rounds // 360) % 24`. A `PlayerView` that osrlib 2.36.0 or earlier built has no `start_hour`,
+    and it validates with `None`."""
+    rests: tuple[RestView, ...] = ()
+    """What each kind of rest will do if the party starts it now, in the order `"turn"`, `"night"`, `"day"`.
+
+    It's empty when the session wouldn't accept a [`Rest`][osrlib.crawl.commands.Rest]: in an encounter or a battle, and
+    once the session has ended. A `PlayerView` that osrlib 2.36.0 or earlier built validates with this empty."""
     daytime: bool | None = None
     """Whether it's day by the adventure's hours of dawn and dusk, as
     [`GameSession.daytime`][osrlib.crawl.session.GameSession.daytime] reports it. On a level whose
@@ -4391,6 +4489,8 @@ def build_player_view(session) -> PlayerView:
         clock_rounds=session.clock.rounds,
         hour=session.hour,
         daytime=session.daytime,
+        start_hour=session.adventure.start_hour,
+        rests=_rest_views(session),
         mode=session.mode.value,
         explored=explored,
         dungeons=tuple(_entered_dungeons(session)),
@@ -4652,6 +4752,46 @@ _PROVISION_SUPPLIES = ("rations_standard", "rations_iron", "waterskin")
 _TRACKED_SUPPLIES = frozenset(
     {"torch", "lantern", "oil_flask", "tinder_box", "rations_standard", "rations_iron", "waterskin"}
 )
+
+
+def _rest_views(session) -> tuple[RestView, ...]:
+    """The view's `rests`: what `_handle_rest` will do for each kind from the session as it stands, with no draw."""
+    if session.mode not in Rest.allowed_modes:
+        return ()
+    now = session.clock.rounds
+    members = session.party.members
+    fatigued = any(session.ledger.active_on(member.id, FATIGUE_KIND) for member in members)
+    exhaustion = [
+        effect.state.get("rest_turns", 0)
+        for member in members
+        for effect in session.ledger.active_on(member.id, EXHAUSTED_KIND)
+    ]
+    healing = tuple(
+        member.id
+        for member in _creatures_with_stated_hit_points(session)
+        if member.id is not None and _next_rest_day_heals(member, session.ledger)
+    )
+    views = []
+    for kind, turns in _REST_TURNS.items():
+        # The first turn of a rest is what's left of the turn in progress, as `advance_turns` counts it.
+        ends = (now // ROUNDS_PER_TURN + turns) * ROUNDS_PER_TURN
+        heals = healing if kind == "day" else ()
+        views.append(
+            RestView(
+                kind=kind,
+                rounds=ends - now,
+                ends_clock_rounds=ends,
+                ends_hour=session._hour_at(ends),
+                counts_as_sleep=kind != "turn",
+                clears_fatigue=fatigued,
+                clears_exhaustion=bool(exhaustion) and min(exhaustion) + turns >= _EXHAUSTION_REST_TURNS,
+                heals=heals,
+                healing_dice="1d3" if heals else None,
+                feedings=max(0, ends // ROUNDS_PER_DAY - session._provisions_day),
+                can_be_interrupted=session.dungeon_state.location.kind == "dungeon",
+            )
+        )
+    return tuple(views)
 
 
 def _supplies_view(session) -> SuppliesView:
@@ -5860,6 +6000,7 @@ def _encounter_view(session) -> EncounterView | None:
         in_battle=battle is not None,
         battle_round=battle.round if battle is not None else None,
         pursuit_gap_feet=state.pursuit.gap_feet if state.pursuit is not None else None,
+        evade_returns_to=_way_back(session, state) if state.fled_through is None else None,
         declarers=tuple(member.id for member in declarers),
         front_rank=ranks[0] if ranks else (),
         ranks=ranks,
@@ -5917,7 +6058,7 @@ def _tactical_view(session) -> TacticalView | None:
         _shown_exits,
         _shown_walls,
     )
-    from osrlib.crawl._tactical_turns import _acting_members, _block, _individual
+    from osrlib.crawl._tactical_turns import _acting_members, _block, _individual, _session_played
 
     grid = _grid(session)
     if grid is None:
@@ -5973,6 +6114,7 @@ def _tactical_view(session) -> TacticalView | None:
         left=tuple(left.id for left in grid.left if _is_member(session, left.id)),
         round_open=round_ is not None,
         acting=_acting_members(session, grid),
+        session_played=_session_played(session, grid),
         phase=round_.phase if round_ is not None else None,
         casting=_casting_members(grid),
         npc_casting=tuple(

@@ -195,6 +195,7 @@ from osrlib.crawl.commands import (
     CommandResult,
     CompleteObjective,
     CompleteQuest,
+    ConcludeRest,
     DamageMember,
     EndEncounter,
     FailQuest,
@@ -269,6 +270,7 @@ from osrlib.crawl.events import (
     QuestActivatedEvent,
     QuestCompletedEvent,
     QuestFailedEvent,
+    RestEndedEvent,
     TimeAdvancedEvent,
     TimeElapsedEvent,
     TrapStateSetEvent,
@@ -1009,8 +1011,12 @@ class GameSession:
         self._listener_calls: dict[str, int] = {}
         self.command_log: list[Command] = []
         """Every accepted command, in order. Refused commands are absent, because they changed
-        nothing. [`replay_game`][osrlib.persistence.replay_game] re-executes this list from the
-        master seed to rebuild the session."""
+        nothing. A [`Rest`][osrlib.crawl.commands.Rest] of several days and a
+        [`Wait`][osrlib.crawl.commands.Wait] with `until_pursuit_ends` are here as the one-day rests and
+        the one-round waits that ran, and a long rest closes with a
+        [`ConcludeRest`][osrlib.crawl.commands.ConcludeRest].
+        [`replay_game`][osrlib.persistence.replay_game] re-executes this list from the master seed to
+        rebuild the session."""
         self.event_log: list[Event | dict] = []
         """Everything that has happened, in order. Entries are events. A session restored from a
         save may also contain a raw mapping for an event this version of the library has no class
@@ -1583,6 +1589,10 @@ class GameSession:
         and a [`GameOverEvent`][osrlib.crawl.events.GameOverEvent] closes the result. A session
         that has already ended stays in its mode.
 
+        A [`Rest`][osrlib.crawl.commands.Rest] of several days and a [`Wait`][osrlib.crawl.commands.Wait] with
+        `until_pursuit_ends` run as the one-day rests or the one-round waits they stand for, each with every step
+        above, and the command log lists those. When the session ends partway through, the command stops there.
+
         The session then settles who may see each event. A
         [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent] about a party member comes back with
         player visibility, because the player's view states each member's hit points, so a player's client can follow
@@ -1651,6 +1661,18 @@ class GameSession:
             print(again.accepted, again.rejections[0].code)
             # False session.command.wrong_mode
             ```
+        """
+        from osrlib.crawl import _long_commands
+
+        if _long_commands._is_long(command):
+            return _long_commands._run(self, command)
+        return self._execute_one(command)
+
+    def _execute_one(self, command: Command) -> CommandResult:
+        """Carry out one short command, with everything `execute` does for it.
+
+        `execute` calls this once for most commands, and `_long_commands` calls it once for each day of a long rest and
+        each round of a wait for a pursuit's end.
         """
         handler = self._handler_table().get(type(command))
         if handler is None:
@@ -2467,7 +2489,11 @@ class GameSession:
             # 18 False
             ```
         """
-        return (self.adventure.start_hour + self.clock.rounds // _ROUNDS_PER_HOUR) % 24
+        return self._hour_at(self.clock.rounds)
+
+    def _hour_at(self, rounds: int) -> int:
+        """Return the hour of the day when the clock reads `rounds`, from 0 to 23."""
+        return (self.adventure.start_hour + rounds // _ROUNDS_PER_HOUR) % 24
 
     def _condition_holds(self, condition: ConditionSpec) -> bool:
         """Evaluate an authored condition against this session, the hour included.
@@ -4376,6 +4402,17 @@ def _handle_roll_flag(session: GameSession, command: RollFlag) -> tuple[list[Rej
     ]
 
 
+def _handle_conclude_rest(session: GameSession, command: ConcludeRest) -> tuple[list[Rejection], list[Event]]:
+    return [], [
+        RestEndedEvent(
+            reason=command.reason,
+            days=command.days,
+            days_asked=command.days_asked,
+            rounds_total=command.rounds_total,
+        )
+    ]
+
+
 def _handle_mark_trigger_fired(session: GameSession, command: MarkTriggerFired) -> tuple[list[Rejection], list[Event]]:
     # The fired marks record whether a trigger has fired, so a repeat mark adds
     # nothing. The event is emitted every time, because a repeatable trigger's every
@@ -5390,6 +5427,7 @@ _REFEREE_HANDLERS = {
     AwardXP: _handle_award_xp,
     SetFlag: _handle_set_flag,
     MarkTriggerFired: _handle_mark_trigger_fired,
+    ConcludeRest: _handle_conclude_rest,
     AddJournalEntry: _handle_add_journal_entry,
     RecordNote: _handle_record_note,
     SpawnMonsters: _handle_spawn_monsters,

@@ -250,6 +250,7 @@ def sample_event(event_class, code):
         ),
         "LightEvent": dict(character_id="pc-1", source="torch"),
         "RestedEvent": dict(kind="night"),
+        "RestEndedEvent": dict(reason="completed", days=3, days_asked=3, rounds_total=25920),
         "FatigueEvent": dict(),
         "ProvisionsEvent": dict(character_id="pc-1", kind="food"),
         "WanderingCheckEvent": dict(chance=2, roll=5, encounter=False),

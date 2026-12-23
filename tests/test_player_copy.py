@@ -734,6 +734,7 @@ _allow(
     "SearchCompletedEvent.character_id",
     "TrapEvent.character_id",
     "ItemAcquiredEvent.character_id",
+    "ItemAcquiredEvent.payers",
     "ItemConsumedEvent.character_id",
     "ItemsDroppedEvent.character_id",
     "ItemsGivenEvent.character_id",

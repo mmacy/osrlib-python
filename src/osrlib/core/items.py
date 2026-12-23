@@ -3706,10 +3706,14 @@ def purchase(inventory: Inventory, template: ItemTemplate, lots: int = 1) -> Ite
     if rejections:
         raise ValueError(f"illegal purchase: {[rejection.code for rejection in rejections]}")
     inventory.purse.spend(template.cost_gp * lots)
-    lot_size = template.lot_size if isinstance(template, GearTemplate | AmmunitionTemplate) else 1
-    instance = ItemInstance(template=template, quantity=lot_size * lots)
+    instance = ItemInstance(template=template, quantity=_lot_quantity(template) * lots)
     inventory.items.append(instance)
     return instance
+
+
+def _lot_quantity(template: ItemTemplate) -> int:
+    """How many units one purchase of an item at its listed price delivers."""
+    return template.lot_size if isinstance(template, GearTemplate | AmmunitionTemplate) else 1
 
 
 def _wielded_qualities(instance: ItemInstance | MagicItemInstance) -> tuple[WeaponQuality, ...]:
