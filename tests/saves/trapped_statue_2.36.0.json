@@ -1,0 +1,547 @@
+{
+  "engine_version": "2.36.0",
+  "kind": "save",
+  "payload": {
+    "adventure": {
+      "dawn_hour": 6,
+      "description": "",
+      "dungeons": [
+        {
+          "description": "",
+          "id": "hut",
+          "levels": [
+            {
+              "areas": [
+                {
+                  "cells": [
+                    [
+                      0,
+                      0
+                    ]
+                  ],
+                  "description": "",
+                  "description_when": [],
+                  "encounter": null,
+                  "features": [
+                    {
+                      "cell": null,
+                      "coins": {
+                        "cp": 0,
+                        "ep": 0,
+                        "gp": 0,
+                        "pp": 0,
+                        "sp": 0
+                      },
+                      "description": "A squat idol.",
+                      "description_emptied": "",
+                      "description_when": [],
+                      "guarded": true,
+                      "hidden": false,
+                      "id": "idol",
+                      "item_ids": [],
+                      "kind": "custom",
+                      "magic_item_ids": [],
+                      "magic_items": [],
+                      "referee_notes": "",
+                      "trap": {
+                        "affects": "triggerer",
+                        "chance_in_six": 6,
+                        "effect": {
+                          "condition": null,
+                          "condition_duration_amount": null,
+                          "condition_duration_dice": null,
+                          "condition_duration_unit": null,
+                          "damage_dice": "1d4",
+                          "fall_feet": null,
+                          "kills": false,
+                          "manual": null,
+                          "poison": false,
+                          "save": null,
+                          "transition": null,
+                          "volley_dice": null
+                        },
+                        "kind": "treasure",
+                        "resets": false,
+                        "trigger": "open"
+                      },
+                      "use": null,
+                      "valuables": []
+                    },
+                    {
+                      "cell": null,
+                      "coins": {
+                        "cp": 0,
+                        "ep": 0,
+                        "gp": 0,
+                        "pp": 0,
+                        "sp": 0
+                      },
+                      "description": "A lever.",
+                      "description_emptied": "",
+                      "description_when": [],
+                      "guarded": true,
+                      "hidden": false,
+                      "id": "lever",
+                      "item_ids": [],
+                      "kind": "custom",
+                      "magic_item_ids": [],
+                      "magic_items": [],
+                      "referee_notes": "",
+                      "trap": null,
+                      "use": {
+                        "label": "Pull the lever",
+                        "requires": null,
+                        "turns": 0
+                      },
+                      "valuables": []
+                    }
+                  ],
+                  "id": "hut",
+                  "name": "Hut",
+                  "referee_notes": "",
+                  "trap": null,
+                  "treasure": null
+                },
+                {
+                  "cells": [
+                    [
+                      1,
+                      0
+                    ]
+                  ],
+                  "description": "",
+                  "description_when": [],
+                  "encounter": null,
+                  "features": [],
+                  "id": "pit",
+                  "name": "Pit",
+                  "referee_notes": "",
+                  "trap": {
+                    "affects": "triggerer",
+                    "chance_in_six": 6,
+                    "effect": {
+                      "condition": null,
+                      "condition_duration_amount": null,
+                      "condition_duration_dice": null,
+                      "condition_duration_unit": null,
+                      "damage_dice": "1d2",
+                      "fall_feet": null,
+                      "kills": false,
+                      "manual": null,
+                      "poison": false,
+                      "save": null,
+                      "transition": null,
+                      "volley_dice": null
+                    },
+                    "kind": "room",
+                    "resets": false,
+                    "trigger": "enter"
+                  },
+                  "treasure": null
+                }
+              ],
+              "description": "",
+              "edges": {
+                "1,0:west": {
+                  "door": null,
+                  "kind": "open"
+                }
+              },
+              "entrance": [
+                0,
+                0
+              ],
+              "features": [],
+              "guidance": "",
+              "height": 1,
+              "light": "dark",
+              "name": "",
+              "number": 1,
+              "referee_notes": "",
+              "transitions": [],
+              "wandering": {
+                "chance_in_six": 0,
+                "enabled": true,
+                "interval_turns": 2,
+                "table": null
+              },
+              "width": 2
+            }
+          ],
+          "name": "Hut",
+          "referee_notes": ""
+        }
+      ],
+      "dusk_hour": 18,
+      "hooks": [],
+      "items": [],
+      "monsters": [],
+      "name": "Hut",
+      "party": null,
+      "quests": [],
+      "referee_sections": [],
+      "roster": [],
+      "spells": [],
+      "start_hour": 8,
+      "town": {
+        "description": "",
+        "description_when": [],
+        "healing_prices": {},
+        "name": "Town",
+        "referee_notes": "",
+        "services": [],
+        "travel_turns": {}
+      },
+      "triggers": [
+        {
+          "chance_in_six": null,
+          "conditions": [],
+          "consequences": [
+            {
+              "command_type": "set_flag",
+              "key": "pulled",
+              "source": null,
+              "value": true
+            }
+          ],
+          "id": "pull",
+          "name": "",
+          "narrative": null,
+          "repeatable": false,
+          "when": {
+            "dungeon_id": "hut",
+            "feature_id": "lever",
+            "level_number": 1,
+            "pattern_type": "feature_used"
+          }
+        }
+      ]
+    },
+    "allocator": {
+      "counters": {
+        "character": 4
+      }
+    },
+    "battle": null,
+    "clock_rounds": 0,
+    "command_log": [
+      {
+        "command_type": "enter_dungeon",
+        "dungeon_id": "hut",
+        "source": null
+      }
+    ],
+    "death_records": {},
+    "defeated_monsters": [],
+    "deprivation": {},
+    "dungeon_state": {
+      "doors": {},
+      "emptied_caches": [],
+      "entry_checked_area": "hut:1:hut",
+      "entry_found_away": null,
+      "explored": {
+        "hut:1": [
+          [
+            0,
+            0
+          ]
+        ]
+      },
+      "found_caches": [],
+      "found_transitions": [],
+      "found_traps": [],
+      "found_tricks": [],
+      "generated_caches": {},
+      "generated_lair_hoards": [],
+      "generated_treasure_areas": [],
+      "inspect_attempts": {},
+      "keyed_groups": {},
+      "listen_attempts": {},
+      "location": {
+        "dungeon_id": "hut",
+        "facing": "north",
+        "kind": "dungeon",
+        "level_number": 1,
+        "position": [
+          0,
+          0
+        ]
+      },
+      "lock_failures": {},
+      "piles": {},
+      "removal_attempts": {},
+      "removed_traps": [],
+      "reset_traps": [],
+      "resolved_encounters": [],
+      "search_attempts": {},
+      "seen": {},
+      "sprung_traps": [],
+      "trap_beliefs": {},
+      "trap_doors": {},
+      "unnoticed_traps": []
+    },
+    "encounter": null,
+    "event_log": [
+      {
+        "area_name": "",
+        "code": "exploration.location.entered",
+        "display_name": "Hut",
+        "dungeon_id": null,
+        "event_type": "location_entered",
+        "level_number": 1,
+        "location_id": "hut",
+        "location_kind": "dungeon",
+        "narrative": null,
+        "transition_ref": null,
+        "via": "entrance",
+        "visibility": "player"
+      },
+      {
+        "area_name": "Hut",
+        "code": "exploration.location.entered",
+        "display_name": "",
+        "dungeon_id": "hut",
+        "event_type": "location_entered",
+        "level_number": 1,
+        "location_id": "hut",
+        "location_kind": "area",
+        "narrative": null,
+        "transition_ref": null,
+        "via": null,
+        "visibility": "player"
+      }
+    ],
+    "exploration": {
+      "alerted_areas": [],
+      "heard_areas": [],
+      "last_prepared_sleep": {},
+      "noise_since_check": false,
+      "odometer_thirds": 0,
+      "provisions_day": 0,
+      "sleep_count": 0,
+      "turns_since_rest": 0,
+      "wandering_counter": 0
+    },
+    "fired_triggers": [],
+    "flag_rounds": {},
+    "flags": {},
+    "journal": [],
+    "ledger": {
+      "effects": []
+    },
+    "listener_state": {
+      "osrlib.interpreter": {}
+    },
+    "master_seed": 5,
+    "mode": "exploring",
+    "monsters": [],
+    "npcs": [],
+    "party": {
+      "columns": null,
+      "members": [
+        {
+          "alignment": "lawful",
+          "carrying_treasure": false,
+          "class_id": "fighter",
+          "conditions": [],
+          "current_hp": 6,
+          "custom_class": null,
+          "extra_languages": [],
+          "id": "character-0001",
+          "inventory": {
+            "items": [],
+            "purse": {
+              "cp": 0,
+              "ep": 0,
+              "gp": 0,
+              "pp": 0,
+              "sp": 0
+            },
+            "rings": [],
+            "shield": null,
+            "valuables": [],
+            "wielded": [],
+            "worn_armour": null
+          },
+          "level": 1,
+          "max_hp": 6,
+          "memorized_spells": [],
+          "name": "Brakk",
+          "nonregen_damage": 0,
+          "race": "human",
+          "scores": {
+            "cha": 11,
+            "con": 11,
+            "dex": 11,
+            "int": 11,
+            "str": 11,
+            "wis": 11
+          },
+          "spell_book": [],
+          "stat_modifiers": [],
+          "xp": 0
+        },
+        {
+          "alignment": "lawful",
+          "carrying_treasure": false,
+          "class_id": "thief",
+          "conditions": [],
+          "current_hp": 6,
+          "custom_class": null,
+          "extra_languages": [],
+          "id": "character-0002",
+          "inventory": {
+            "items": [],
+            "purse": {
+              "cp": 0,
+              "ep": 0,
+              "gp": 0,
+              "pp": 0,
+              "sp": 0
+            },
+            "rings": [],
+            "shield": null,
+            "valuables": [],
+            "wielded": [],
+            "worn_armour": null
+          },
+          "level": 1,
+          "max_hp": 6,
+          "memorized_spells": [],
+          "name": "Sable",
+          "nonregen_damage": 0,
+          "race": "human",
+          "scores": {
+            "cha": 11,
+            "con": 11,
+            "dex": 11,
+            "int": 11,
+            "str": 11,
+            "wis": 11
+          },
+          "spell_book": [],
+          "stat_modifiers": [],
+          "xp": 0
+        },
+        {
+          "alignment": "lawful",
+          "carrying_treasure": false,
+          "class_id": "cleric",
+          "conditions": [],
+          "current_hp": 6,
+          "custom_class": null,
+          "extra_languages": [],
+          "id": "character-0003",
+          "inventory": {
+            "items": [],
+            "purse": {
+              "cp": 0,
+              "ep": 0,
+              "gp": 0,
+              "pp": 0,
+              "sp": 0
+            },
+            "rings": [],
+            "shield": null,
+            "valuables": [],
+            "wielded": [],
+            "worn_armour": null
+          },
+          "level": 1,
+          "max_hp": 6,
+          "memorized_spells": [],
+          "name": "Wynn",
+          "nonregen_damage": 0,
+          "race": "human",
+          "scores": {
+            "cha": 11,
+            "con": 11,
+            "dex": 11,
+            "int": 11,
+            "str": 11,
+            "wis": 13
+          },
+          "spell_book": [],
+          "stat_modifiers": [],
+          "xp": 0
+        },
+        {
+          "alignment": "lawful",
+          "carrying_treasure": false,
+          "class_id": "magic_user",
+          "conditions": [],
+          "current_hp": 6,
+          "custom_class": null,
+          "extra_languages": [],
+          "id": "character-0004",
+          "inventory": {
+            "items": [],
+            "purse": {
+              "cp": 0,
+              "ep": 0,
+              "gp": 0,
+              "pp": 0,
+              "sp": 0
+            },
+            "rings": [],
+            "shield": null,
+            "valuables": [],
+            "wielded": [],
+            "worn_armour": null
+          },
+          "level": 1,
+          "max_hp": 6,
+          "memorized_spells": [],
+          "name": "Elara",
+          "nonregen_damage": 0,
+          "race": "human",
+          "scores": {
+            "cha": 11,
+            "con": 11,
+            "dex": 11,
+            "int": 11,
+            "str": 11,
+            "wis": 11
+          },
+          "spell_book": [
+            "sleep"
+          ],
+          "stat_modifiers": [],
+          "xp": 0
+        }
+      ]
+    },
+    "player_effect_ids": {},
+    "quests": {},
+    "rng_streams": {},
+    "ruleset": {
+      "ability_score_method": "3d6",
+      "aoe_friendly_fire": true,
+      "back_stab_engaged_foe": true,
+      "back_stab_needs_both_skills": true,
+      "combat_mode": "abstract",
+      "companion_control": "referee",
+      "deprivation_penalties": false,
+      "encumbrance": "basic",
+      "failed_trap_removal_springs": true,
+      "forced_doors_stay_unstuck": false,
+      "formation_width_limit": true,
+      "hd5_counts_as_magical": false,
+      "hp_reroll_at_first_level": false,
+      "individual_initiative": false,
+      "magic_item_death_save": true,
+      "max_hp_at_first_level": false,
+      "readying_takes_action": true,
+      "retainer_adventure_checks": true,
+      "retainer_peril_checks": true,
+      "retainer_xp_pct": 50,
+      "tactical_side_turns": "phases",
+      "thac0_arithmetic": false,
+      "variable_weapon_damage": true,
+      "weapon_reload": false,
+      "xp_award_timing": "on_return"
+    },
+    "treasure_snapshot_cp": 0
+  },
+  "schema_version": 5
+}

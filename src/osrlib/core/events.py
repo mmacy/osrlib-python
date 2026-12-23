@@ -1425,7 +1425,7 @@ class SpellCastEvent(Event):
 
     A [`GameSession`][osrlib.crawl.session.GameSession] sets it whether or not there's a curse to lift. The players'
     copy from [`player_copy`][osrlib.crawl.events.player_copy] has False in `manual`, so it doesn't say whether the
-    companion carried a cursed item. The serialized event has the key only when it's true."""
+    companion carried a curse. The serialized event has the key only when it's true."""
 
     @model_serializer(mode="wrap")
     def _omit_an_open_sheet(self, handler: SerializerFunctionWrapHandler):

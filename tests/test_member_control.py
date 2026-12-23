@@ -53,6 +53,7 @@ from osrlib.crawl.commands import (
     TakeItems,
     TakeTacticalAction,
     TakeTreasure,
+    UseFeature,
     WakeMember,
     parse_command,
 )
@@ -409,7 +410,6 @@ PARTY_COMMANDS = {
     "OpenDoor",
     "CloseDoor",
     "WedgeDoor",
-    "UseFeature",
     "Approach",
     "PartWays",
     "UseStairs",
@@ -458,6 +458,7 @@ MEMBER_COMMANDS = {
 the player character who takes a companion's orders."""
 
 OTHER_COMMANDS = {
+    "UseFeature",
     "TakeTreasure",
     "Evade",
     "ResolveBattleRound",
@@ -554,10 +555,16 @@ class TestTheCommandCensus:
             for command_class in ALL_COMMAND_CLASSES
             if "character_id" in command_class.model_fields and command_class.__name__ not in REFEREE_CLASSES
         }
-        assert with_actor == MEMBER_COMMANDS | {"PurchaseHealing", "EndTacticalTurn"}
+        assert with_actor == MEMBER_COMMANDS | {"PurchaseHealing", "EndTacticalTurn", "UseFeature"}
 
 
 class TestTheOtherCommands:
+    def test_a_feature_orders_the_member_named_to_use_it(self):
+        session = new_session()
+        assert session.ordered_members(UseFeature(feature_id="lever")) == ()
+        assert session.ordered_members(UseFeature(feature_id="lever", character_id=THIEF)) == (THIEF,)
+        assert session.ordered_members(UseFeature(feature_id="lever", character_id=STRANGER)) == ()
+
     def test_a_member_named_only_as_a_recipient_a_source_or_a_target_is_given_no_order(self):
         session = new_session()
         give = GiveItems(character_id=MAGE, recipient_id=LEAD, coins={"gp": 1})

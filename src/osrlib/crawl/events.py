@@ -93,6 +93,7 @@ from pydantic import (
     model_validator,
 )
 
+from osrlib.core.effects import ModifierSpec
 from osrlib.core.events import (
     KERNEL_EVENT_CLASSES,
     AttackRolledEvent,
@@ -157,6 +158,7 @@ __all__ = [
     "GameOverEvent",
     "GroupMoraleSetEvent",
     "GroupMovedEvent",
+    "HazardAppliedEvent",
     "HealingPurchasedEvent",
     "HiddenStateSetEvent",
     "HideAttemptedEvent",
@@ -174,6 +176,7 @@ __all__ = [
     "ItemsRemovedEvent",
     "ItemsTakenEvent",
     "JointSpellEvent",
+    "LastingModifierEvent",
     "JournalEntryAddedEvent",
     "LightEvent",
     "ListenedEvent",
@@ -714,6 +717,7 @@ class TrapEvent(Event):
     [`ForceDoor`][osrlib.crawl.commands.ForceDoor],
     [`Search`][osrlib.crawl.commands.Search],
     [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure],
+    [`UseFeature`][osrlib.crawl.commands.UseFeature],
     [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure], and
     [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap]. A trap that
     fires resolves at once, so its saves and damage follow in the same result as
@@ -732,7 +736,7 @@ class TrapEvent(Event):
     unless a thief has removed it with
     [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap], because finding a
     treasure trap doesn't disarm it. That is why `exploration.trap.safe`, a known trap
-    getting its chance and not springing, appears only for a treasure cache.
+    getting its chance and not springing, appears only for a trap on a feature.
 
     A thief who fails to remove a treasure trap springs it, unless
     [`Ruleset.failed_trap_removal_springs`][osrlib.core.ruleset.Ruleset.failed_trap_removal_springs]
@@ -773,8 +777,8 @@ class TrapEvent(Event):
     for a room trap and `feature_id` for a treasure trap instead."""
     character_id: str | None = None
     """The member the event is about. For `exploration.trap.sprung` and `exploration.trap.safe`,
-    it's the member who set the trap off: the one who forced the door, reached into the cache, or
-    tried to remove the trap. For a trap that springs when the party enters its area or opens its
+    it's the member who set the trap off: the one who forced the door, reached into the cache, worked
+    the feature, or tried to remove the trap. For a trap that springs when the party enters its area or opens its
     door with [`OpenDoor`][osrlib.crawl.commands.OpenDoor], it's the first living member in
     marching order. It's set even when the trap hits the whole party. For
     `exploration.trap.removed` and `exploration.trap.removal_failed`, and for a treasure trap
@@ -793,11 +797,11 @@ class TrapEvent(Event):
     area, and on every treasure trap. osrlib 2.14.1 and earlier left it `None` on a trap sprung at a
     door."""
     feature_id: str | None = None
-    """The `feature:` handle of the treasure cache whose trap this is, the
+    """The `feature:` handle of the treasure cache or the `custom` feature whose trap this is, the
     [`MapFeatureView.id`][osrlib.crawl.views.MapFeatureView.id] under which the player view lists the
-    cache, so you can tell which listed cache the event is about without reading the authored id in
-    `trap_ref`. It's set on every code for a treasure trap, and `None` for a room trap. The cache's
-    commands act only on a cache where the party stands, which the player view lists, so the handle
+    feature, so you can tell which listed feature the event is about without reading the authored id in
+    `trap_ref`. It's set on every code for a treasure trap, and `None` for a room trap. The feature
+    commands act only on a feature where the party stands, which the player view lists, so the handle
     here is always one the view already shows."""
     area_handle: str | None = None
     """The `area:` handle of the area whose room trap this is, and `None` for a treasure trap.
@@ -807,6 +811,12 @@ class TrapEvent(Event):
     or found on the threshold, identifies an area the party may not have entered yet, so the view may not
     list the handle until the party walks in. Until then, `direction` states which side of the searched
     cell the trap is beyond. An event recorded by osrlib 2.14.1 or earlier has this field `None`."""
+    narrative: str | None = None
+    """What the trap's author wrote for the players: the trap's
+    [`sprung_text`][osrlib.crawl.dungeon.TrapSpec.sprung_text] on `exploration.trap.sprung`, its
+    [`found_text`][osrlib.crawl.dungeon.TrapSpec.found_text] on `exploration.trap.found`, and `None` on every other
+    code and where the author wrote none. [`format_message`][osrlib.messages.format_message] adds it after the line it
+    builds from the code. An event that osrlib 2.36.0 or earlier wrote has it `None`."""
 
 
 class FeatureUsedEvent(Event):
@@ -815,7 +825,9 @@ class FeatureUsedEvent(Event):
     Emitted by [`UseFeature`][osrlib.crawl.commands.UseFeature] for a `custom` feature with a
     [`FeatureUseSpec`][osrlib.crawl.dungeon.FeatureUseSpec]. When the use's gate takes an item as its toll, an
     [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] comes before this event. When the use has a price, an
-    [`ItemsRemovedEvent`][osrlib.crawl.events.ItemsRemovedEvent] for each member who paid part of it does too. The turns
+    [`ItemsRemovedEvent`][osrlib.crawl.events.ItemsRemovedEvent] for each member who paid part of it does too. When the
+    feature has a trap, a [`TrapEvent`][osrlib.crawl.events.TrapEvent] and what the trap did come after the payment and
+    before this event, and a member the trap killed still did the act. The turns
     the use takes pass after it, with the turns' usual events.
 
     The event is the fact that the act happened. What the act does is the adventure's: a trigger on a
@@ -860,6 +872,11 @@ class FeatureUsedEvent(Event):
     """The id of the area that lists the feature, an area the party stands in, or `None` for a feature listed on
     the level itself or in the town. It's the feature's
     [`MapFeatureView.area_id`][osrlib.crawl.views.MapFeatureView.area_id]."""
+    character_id: str | None = None
+    """The member who acted: the one [`UseFeature.character_id`][osrlib.crawl.commands.UseFeature.character_id] named,
+    or the first living member in marching order who could act when it named nobody. A trap on the feature hits them,
+    and [`ACTOR_SELECTOR`][osrlib.crawl.triggers.ACTOR_SELECTOR] stands for them in a trigger's consequences. It's
+    `None` on an event that osrlib 2.36.0 or earlier wrote."""
     label: str
     """The use's authored [`FeatureUseSpec.label`][osrlib.crawl.dungeon.FeatureUseSpec.label], such as
     `"Pull the lever"`, the text the player view offered for the act."""
@@ -868,6 +885,72 @@ class FeatureUsedEvent(Event):
     use's own [`narrative`][osrlib.crawl.dungeon.FeatureUseSpec.narrative]. When only one is written, it's that one,
     and when neither is, it's `None`. The author wrote this text, not the engine, and
     [`format_message`][osrlib.messages.format_message] adds it after the line it builds from the code."""
+
+
+class HazardAppliedEvent(Event):
+    """An adventure's hazard struck one or more members of the party: a curse, a gout of flame, a poisoned thorn.
+
+    Emitted by [`ApplyHazard`][osrlib.crawl.commands.ApplyHazard], which an adventure's trigger or a referee sends. The
+    hazard resolves at once, so the saves, the damage, the conditions, and the lasting modifiers of every member it
+    strikes follow in the same result, as they follow a sprung trap's
+    [`TrapEvent`][osrlib.crawl.events.TrapEvent].
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"party.hazard.applied"})
+    """The only message code this event uses."""
+
+    event_type: Literal["hazard_applied"] = "hazard_applied"
+    """The event type, `hazard_applied`, which identifies this class in serialized form."""
+    code: str = "party.hazard.applied"
+    """The message code, always `party.hazard.applied`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party feels the hazard, as it feels a trap go off."""
+    character_ids: tuple[str, ...]
+    """The members the hazard struck, in the order it struck them. A member who saves is among them."""
+    narrative: str | None = None
+    """What the author wrote for the players in [`ApplyHazard.text`][osrlib.crawl.commands.ApplyHazard.text], such as
+    "The idol's eyes flare, and a cold weight settles on your arm.", or `None` when they wrote nothing.
+    [`format_message`][osrlib.messages.format_message] adds it after the line it builds from the code."""
+
+
+class LastingModifierEvent(Event):
+    """A lasting bonus or penalty was laid on a member, was lifted, or ran out.
+
+    A trap or an [`ApplyHazard`][osrlib.crawl.commands.ApplyHazard] whose effect has a
+    [`LastingModifier`][osrlib.crawl.dungeon.LastingModifier] lays one, and a
+    [`LiftModifier`][osrlib.crawl.commands.LiftModifier] lifts it. One with a duration also ends by itself as time
+    passes. While a member carries it, [`PlayerView.effects`][osrlib.crawl.views.PlayerView.effects] lists it under the
+    same `modifier_handle`.
+
+    Laying a modifier the member already carries replaces it, with one `party.modifier.laid` event and no
+    `party.modifier.lifted`. The event for a companion the referee controls has referee visibility, because the players
+    don't see what is on that companion's sheet.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset(
+        {"party.modifier.laid", "party.modifier.lifted", "party.modifier.expired"}
+    )
+    """`party.modifier.laid` when a hazard lays the modifier, `.lifted` when a `LiftModifier` takes it off, and
+    `.expired` when its duration runs out."""
+
+    event_type: Literal["lasting_modifier"] = "lasting_modifier"
+    """The event type, `lasting_modifier`, which identifies this class in serialized form."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the players know what their characters carry."""
+    character_id: str
+    """The member who carries the modifier, or carried it."""
+    modifier_id: str
+    """The authored [`LastingModifier.id`][osrlib.crawl.dungeon.LastingModifier.id]. The players' copy that
+    [`player_copy`][osrlib.crawl.events.player_copy] returns has it empty. Read `modifier_handle` in a client that
+    shows the event to players."""
+    modifier_handle: str
+    """The opaque `modifier:` handle of the modifier, the
+    [`MemberEffectView.modifier_handle`][osrlib.crawl.views.MemberEffectView.modifier_handle] of its entry in the
+    player view. It's the same for every member who carries the modifier and in every view and event of the session."""
+    label: str
+    """What the author calls it for the players, such as `"The idol's curse"`."""
+    modifiers: tuple[ModifierSpec, ...]
+    """What it does, or did, such as -2 on `attack_bonus`."""
 
 
 class ItemAcquiredEvent(Event):
@@ -5731,6 +5814,8 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     SearchCompletedEvent,
     TrapEvent,
     FeatureUsedEvent,
+    HazardAppliedEvent,
+    LastingModifierEvent,
     ItemAcquiredEvent,
     ItemConsumedEvent,
     ItemsDroppedEvent,
@@ -5935,6 +6020,7 @@ def parse_any_event(data: Mapping[str, object]) -> Event | None:
 _WITHHELD_FROM_PLAYERS: dict[type[Event], dict[str, object]] = {
     TrapEvent: {"trap_ref": ""},
     FeatureUsedEvent: {"feature_id": "", "use_id": ""},
+    LastingModifierEvent: {"modifier_id": ""},
     SearchCompletedEvent: {"found": ()},
     MonsterDefeatedEvent: {"template_id": "", "xp": 0},
     UndeadTurnedEvent: {"types.template_id": "", "types.column": None, "types.threshold": None},
@@ -6106,6 +6192,8 @@ def player_copy(event: Event | Mapping[str, object]) -> Event | dict | None:
     - [`SearchCompletedEvent.found`][osrlib.crawl.events.SearchCompletedEvent.found] is empty. Read `finds`.
     - [`FeatureUsedEvent.feature_id`][osrlib.crawl.events.FeatureUsedEvent.feature_id] and its `use_id` are empty.
       Read `feature_handle` and `use_handle`.
+    - [`LastingModifierEvent.modifier_id`][osrlib.crawl.events.LastingModifierEvent.modifier_id] is empty. Read
+      `modifier_handle`.
     - [`MonsterDefeatedEvent.template_id`][osrlib.crawl.events.MonsterDefeatedEvent.template_id] is empty and its
       `xp` is `0`. Read `family_id` and `group_id`.
     - In each entry of [`UndeadTurnedEvent.types`][osrlib.core.events.UndeadTurnedEvent.types], `template_id` is

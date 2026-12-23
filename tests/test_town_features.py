@@ -1141,6 +1141,7 @@ class TestASaleThatIsHeard:
             "time_of_day": "as it stands, because a sale takes no time",
             "member": "as it stands, because a sale gives no experience",
             "keyed_group": "as it stands, because a sale moves no monster",
+            "trap_state": "as it stands, because a sale finds, springs, and removes no trap",
         }
         union, *_ = get_args(ConditionSpec)
         assert {cls.model_fields["condition_type"].default for cls in get_args(union)} == set(after_a_sale)

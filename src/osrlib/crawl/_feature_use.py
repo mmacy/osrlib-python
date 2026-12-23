@@ -2,16 +2,19 @@
 
 A `custom` feature with a use is something the players choose to do, such as pulling a lever or asking the hermit
 about the well. The command checks that the feature is one the party reaches where it stands, that the use is one the
-players are offered, that any creatures the party has met are calm, that someone can act, the use's gate, and the use's
-price, in that order. A party in town reaches every feature of the town. The player view's `MapFeatureView.uses` reads
-the same checks. An accepted use takes the gate's tolls and the price, reports the act, and spends the use's turns, or
-a round when it has none and an encounter is open. What the act does is the adventure's trigger.
+players are offered, that any creatures the party has met are calm, that the member named, or anyone, can act, the
+use's gate, and the use's price, in that order. A party in town reaches every feature of the town. The player view's
+`MapFeatureView.uses` reads the same checks. An accepted use takes the gate's tolls and the price, gives the feature's
+trap its chance to spring, reports the act, and spends the use's turns, or a round when it has none and an encounter is
+open. What the act does is the adventure's trigger.
 """
 
 import hmac
 from typing import NamedTuple
 
 from osrlib.core.character import Character
+from osrlib.core.combat import incapacitated
+from osrlib.core.effects import Condition, has_condition
 from osrlib.core.events import Event
 from osrlib.core.items import (
     Coins,
@@ -22,6 +25,7 @@ from osrlib.core.items import (
 )
 from osrlib.core.validation import Rejection
 from osrlib.crawl import gates
+from osrlib.crawl._arrival import _feature_trap_check
 from osrlib.crawl._feature_handles import (
     _USE_HANDLE_PREFIX,
     _resolve_current_feature,
@@ -32,11 +36,11 @@ from osrlib.crawl._feature_handles import (
 from osrlib.crawl._gating import _gate_refusal, _gate_success, _pay_toll
 from osrlib.crawl._odometer import _spend_turn
 from osrlib.crawl._party_location import _level, _position
-from osrlib.crawl._party_members import _consumed_item_id, _remove_instance
+from osrlib.crawl._party_members import _consumed_item_id, _member_able, _remove_instance
 from osrlib.crawl._pay import _party_coin_cp, _paying_members
-from osrlib.crawl.commands import SessionMode, UseFeature
+from osrlib.crawl.commands import UseFeature
 from osrlib.crawl.dungeon import FeatureSpec, FeatureUseSpec, PriceSpec
-from osrlib.crawl.encounter import _calm, _nobody_able_to_act, _pass_round, _spend_act_turns
+from osrlib.crawl.encounter import _calm, _pass_round, _spend_act_turns
 from osrlib.crawl.events import FeatureUsedEvent, ItemsRemovedEvent
 
 
@@ -46,10 +50,17 @@ class _ResolvedUse(NamedTuple):
     target: _ResolvedFeature
     feature: FeatureSpec
     use: FeatureUseSpec
+    actor: Character
+    """The member who acts."""
 
 
 def _use_feature_rejections(
-    session, feature_id: str, use_id: str | None = None, candidates: list[_ResolvedFeature] | None = None
+    session,
+    feature_id: str,
+    use_id: str | None = None,
+    candidates: list[_ResolvedFeature] | None = None,
+    *,
+    character_id: str | None = None,
 ) -> tuple[list[Rejection], _ResolvedUse | None]:
     """Return why the session refuses a `UseFeature` of `feature_id` now, or no rejection and the use it names.
 
@@ -58,7 +69,8 @@ def _use_feature_rejections(
     1. `exploration.feature.unknown` for an id that names no feature the party reaches where it stands.
     2. The use, among those on offer now (see `_resolve_use`).
     3. `exploration.feature.not_calm` while an encounter is open whose monsters aren't calm (see `encounter._calm`).
-    4. `exploration.feature.nobody_able_to_act` when no living member can act.
+    4. The member in `character_id`, as `_member_able` checks a member who is told to act. When `character_id` is
+       `None`, `exploration.feature.nobody_able_to_act` when no living member can act.
     5. `exploration.feature.gate_refused` for a use whose gate the party doesn't meet, as a door checks its gate.
     6. `exploration.feature.cannot_pay` for a use whose price the party can't pay in full.
 
@@ -88,8 +100,14 @@ def _use_feature_rejections(
         return [Rejection(code="exploration.feature.not_calm", params={"stance": session.encounter.stance or ""})], None
     if use_id is not None:
         params["use"] = use_id
-    if _nobody_able_to_act(session):
-        return [Rejection(code="exploration.feature.nobody_able_to_act")], None
+    if character_id is not None:
+        actor, unable = _member_able(session, character_id)
+        if unable:
+            return unable, None
+    else:
+        actor = _first_able_member(session)
+        if actor is None:
+            return [Rejection(code="exploration.feature.nobody_able_to_act")], None
     refusal = _gate_refusal(session, use.requires)
     if refusal is not None:
         if refusal:
@@ -99,7 +117,23 @@ def _use_feature_rejections(
         if use.narrative is not None and use.narrative.refusal:
             params["refusal"] = use.narrative.refusal
         return [Rejection(code="exploration.feature.cannot_pay", params=params)], None
-    return [], _ResolvedUse(target, feature, use)
+    return [], _ResolvedUse(target, feature, use, actor)
+
+
+def _first_able_member(session) -> Character | None:
+    """The first living member in marching order who can choose what they do, or `None` when nobody can.
+
+    It's `None` exactly when `encounter._nobody_able_to_act` is true: each member is paralysed, petrified, asleep, or
+    confused.
+    """
+    return next(
+        (
+            member
+            for member in session.party.living_members()
+            if not incapacitated(member) and not has_condition(member, Condition.CONFUSED)
+        ),
+        None,
+    )
 
 
 def _resolve_use(
@@ -135,10 +169,12 @@ def _resolve_use(
 
 
 def _handle_use_feature(session, command: UseFeature) -> tuple[list[Rejection], list[Event]]:
-    rejections, resolved = _use_feature_rejections(session, command.feature_id, command.use_id)
+    rejections, resolved = _use_feature_rejections(
+        session, command.feature_id, command.use_id, character_id=command.character_id
+    )
     if resolved is None:
         return rejections, []
-    target, feature, use = resolved
+    target, feature, use, actor = resolved
     # The party reaches an area's feature only from the area that owns its cell, so the area that lists it is that one.
     area = None if target.dungeon_id is None else _level(session).area_at(_position(session))
     listed_by_area = area is not None and any(listed is feature for listed in area.features)
@@ -146,6 +182,11 @@ def _handle_use_feature(session, command: UseFeature) -> tuple[list[Rejection], 
     events: list[Event] = _pay_toll(session, use.requires)
     if use.price is not None:
         events.extend(_pay_price(session, use.price))
+    # The trap springs on the act, so whoever it kills still acted. It can also move the party, so everything the act's
+    # event says about the place was read before it.
+    in_front_of = session.encounter
+    if target.ref is not None:
+        events.extend(_feature_trap_check(session, feature, target.ref, target.public_id, triggerer=actor))
     events.append(
         FeatureUsedEvent(
             feature_id=feature.id,
@@ -155,13 +196,16 @@ def _handle_use_feature(session, command: UseFeature) -> tuple[list[Rejection], 
             dungeon_id=target.dungeon_id,
             level_number=target.level_number,
             area_id=area.id if listed_by_area and area is not None else None,
+            character_id=actor.id,
             label=use.label,
             narrative=_use_narrative(use),
         )
     )
-    if session.mode is SessionMode.ENCOUNTER:
-        # An act in front of calm creatures takes its turns, with no wandering check, or else the encounter's round.
-        events.extend(_spend_act_turns(session, use.turns) if use.turns else _pass_round(session))
+    if session.encounter is not None:
+        # A chute can land the party among other monsters, and the act's time doesn't pass in front of them.
+        if session.encounter is in_front_of and session.party.living_members():
+            # An act in front of calm creatures takes its turns, with no wandering check, or else the encounter's round.
+            events.extend(_spend_act_turns(session, use.turns) if use.turns else _pass_round(session))
     elif use.turns:
         turn_events, _ = _spend_turn(session, turns=use.turns)
         events.extend(turn_events)

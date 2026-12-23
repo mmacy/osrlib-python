@@ -37,6 +37,7 @@ from osrlib.core.spells import (
 )
 from osrlib.core.validation import Rejection
 from osrlib.crawl._doors import _dispel_doors, _door_spell_outcome, _door_spell_rejections
+from osrlib.crawl._lasting_modifiers import _is_curse, _lift_effect
 from osrlib.crawl._party_location import _cell_ref, _location
 from osrlib.crawl._party_members import _living_member, _member_able, _named_spell_target
 from osrlib.crawl.commands import CastSpell, LearnSpell, PrepareSpells
@@ -457,7 +458,8 @@ def _cast_outcomes(
 
     - A *silence 15' radius* whose target saves leaves a stationary silence in the party's cell (see
       `_stationary_silence`).
-    - *Remove curse* frees each member it targets from the cursed items they carry (see `_lift_curses`). The reversed
+    - *Remove curse* frees each member it targets from the cursed items they carry and from the lasting modifiers
+      their author marked as curses (see `_lift_curses`). The reversed
       spell, *curse*, frees nothing. `result.reversed` says which form the kernel cast.
     - A *dispel magic* at a cell ends the holds and wizard locks on the doors on that cell's sides, with the
       survival roll a ledger effect gets (see `_doors._dispel_doors`). Only a cell target reaches a door, and a
@@ -587,23 +589,29 @@ its onset, and the cursed scroll's slow healing."""
 def _has_curse_to_lift(session, member) -> bool:
     """Return whether *remove curse* would lift anything from the member, which is what `_lift_curses` changes.
 
-    That's a carried item whose curse has been revealed, or an effect of a kind in `_ITEM_CURSE_EFFECT_KINDS` on the
-    member. The temple refuses the service when this is false. The check only reads the session.
+    That's a carried item whose curse has been revealed, an effect of a kind in `_ITEM_CURSE_EFFECT_KINDS` on the
+    member, or a lasting modifier whose author marked it as a curse. The temple refuses the service when this is false.
+    The check only reads the session.
     """
     if any(
         isinstance(instance, MagicItemInstance) and instance.cursed_revealed
         for instance in member.inventory.all_instances()
     ):
         return True
-    return any(effect.definition.kind in _ITEM_CURSE_EFFECT_KINDS for effect in session.ledger.active_on(member.id))
+    return any(
+        effect.definition.kind in _ITEM_CURSE_EFFECT_KINDS or _is_curse(effect)
+        for effect in session.ledger.active_on(member.id)
+    )
 
 
 def _lift_curses(session, member) -> list[Event]:
-    """*Remove curse* lifts the bearer's item curses: stuck items become discardable.
+    """*Remove curse* lifts every curse the member carries: stuck items become discardable, and marked modifiers end.
 
     The item stays cursed and identified, the stuck marker clears, and item
     curse effects (the Ring of Weakness's STR set, the cursed scroll's slow
-    healing) release. `_has_curse_to_lift` says whether this changes anything.
+    healing) release. A lasting modifier marked as a curse is lifted with the event a
+    [`LiftModifier`][osrlib.crawl.commands.LiftModifier] gives. `_has_curse_to_lift` says whether this changes
+    anything.
     """
     events: list[Event] = []
     for instance in member.inventory.all_instances():
@@ -612,6 +620,8 @@ def _lift_curses(session, member) -> list[Event]:
     for effect in list(session.ledger.active_on(member.id)):
         if effect.definition.kind in _ITEM_CURSE_EFFECT_KINDS:
             events.extend(session.ledger.release(effect.effect_id, session.registry()))
+        elif _is_curse(effect):
+            events.extend(_lift_effect(session, effect))
     return events
 
 

@@ -9,6 +9,7 @@ import json
 
 import pytest
 
+from osrlib.core.effects import ModifierSpec
 from osrlib.core.events import (
     KERNEL_EVENT_CLASSES,
     AttackRolledEvent,
@@ -114,6 +115,14 @@ def sample_event(event_class, code):
             area_id="room_a",
             label="Pull the lever",
             narrative="The lever groans down.",
+        ),
+        "HazardAppliedEvent": dict(character_ids=("pc-1", "pc-2"), narrative="The idol's eyes flare."),
+        "LastingModifierEvent": dict(
+            character_id="pc-1",
+            modifier_id="idol_curse",
+            modifier_handle="modifier:00",
+            label="The idol's curse",
+            modifiers=(ModifierSpec(kind="attack_bonus", value=-2),),
         ),
         "ItemAcquiredEvent": dict(character_id="pc-1", item_ids=("torch",), coins_gp_value=100),
         "ItemConsumedEvent": dict(character_id="pc-1", item_id="iron_spikes"),

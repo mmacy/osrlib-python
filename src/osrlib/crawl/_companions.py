@@ -57,6 +57,7 @@ from osrlib.crawl.events import (
     CommandHeldEvent,
     ItemAcquiredEvent,
     ItemsRemovedEvent,
+    LastingModifierEvent,
     MemberAddedEvent,
     ProvisionsEvent,
     XpAwardedEvent,
@@ -343,6 +344,7 @@ _SHEET_EVENTS: dict[type[Event], str] = {
     SpellForgottenEvent: "caster_id",
     ItemsRemovedEvent: "character_id",
     ClassChosenEvent: "character_id",
+    LastingModifierEvent: "character_id",
 }
 """The player events that state what is on a member's sheet, with the field that names the member.
 
@@ -350,7 +352,8 @@ An experience award states the award after the class's adjustment, which the pri
 leaves. A new level and an energy drain state the level and the hit points gained or lost. The three spell events
 state what is in a caster's memory or book. A referee's removal states what was in the pack. A normal human's choice
 of a class states the class, the experience, and the hit points; the party sees the new class in the companion's
-`CompanionView`, under the class the author wrote for the players to see when there is one. A grant is here too, by
+`CompanionView`, under the class the author wrote for the players to see when there is one. A lasting modifier states
+what it does to the numbers of the sheet. A grant is here too, by
 its origin, and so is the daily feeding of a companion, which states what is in their pack: see
 `_states_a_hidden_sheet`.
 
@@ -388,7 +391,7 @@ def _sheet_flags(event: Event, hidden: frozenset[str]) -> dict[str, bool]:
     armour, a save's modifier and target state class, level, and Wisdom, and the movement left states the load. The
     event keeps every number for the referee and carries a flag, and `player_copy` blanks the numbers the flag names.
     A *remove curse* cast at such a companion is another: whether the session resolved it states whether they carried
-    a cursed item. A member's meal from a hidden companion's pack is the same kind of event: the party sees the member
+    a curse. A member's meal from a hidden companion's pack is the same kind of event: the party sees the member
     fed, and the flag keeps the giver out of the copy.
     """
     if isinstance(event, AttackRolledEvent):
@@ -399,8 +402,8 @@ def _sheet_flags(event: Event, hidden: frozenset[str]) -> dict[str, bool]:
     elif isinstance(event, SavingThrowRolledEvent):
         flags = {"target_sheet_hidden": event.target_id in hidden}
     elif isinstance(event, SpellCastEvent):
-        # The session clears `manual` when *remove curse* finds a curse, which would tell the players what is in the
-        # pack. The flag goes on every such cast at a hidden companion, cursed or not.
+        # The session clears `manual` when *remove curse* finds a curse, which would tell the players what is on the
+        # sheet. The flag goes on every such cast at a hidden companion, cursed or not.
         removes = event.spell_id in _REMOVE_CURSE_SPELL_IDS and not event.reversed
         flags = {"target_sheet_hidden": removes and not hidden.isdisjoint(event.target_ids)}
     elif isinstance(event, CombatantMovedEvent):

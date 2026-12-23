@@ -579,8 +579,8 @@ def _no_effect_reason(
     - *Cure disease*: `not_diseased`.
     - *Neutralize poison*: `not_poisoned`, for a member who isn't poisoned and isn't dead of poison within the
       spell's revival window.
-    - *Remove curse*: `not_cursed`, for a member with no carried item whose curse has been revealed and no item
-      curse's effect.
+    - *Remove curse*: `not_cursed`, for a member with no carried item whose curse has been revealed, no item
+      curse's effect, and no lasting modifier marked as a curse.
     - *Raise dead*: `not_dead` for a living member, then `no_death_record` for a dead member the session has no
       record of the death for, then `caster_level_too_low` when a higher temple cleric could raise the member, then
       `dead_too_long` when no temple cleric could.

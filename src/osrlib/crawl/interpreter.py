@@ -356,6 +356,13 @@ def _matches_member_died(pattern: MemberDiedPattern, event: Event, session: Game
     return event.target_id not in session.monsters and event.target_id not in session.npcs
 
 
+def _actor(event: Event) -> str | None:
+    """The member that `@actor` stands for: the one who did what a trigger matched, or `None` when nobody did."""
+    if isinstance(event, FeatureUsedEvent | ItemAcquiredEvent | ParleyAnsweredEvent | MemberAddedEvent):
+        return event.character_id
+    return None
+
+
 def _matches(pattern: TriggerPattern, event: Event, session: GameSession) -> bool:
     """Whether one event satisfies one authored pattern.
 
@@ -444,7 +451,7 @@ class Interpreter:
        `fired` text. It comes first, so a trigger that fires only once can't fire again on the
        events of its consequences.
     2. The consequences, in the order the trigger lists them. The interpreter replaces the
-       selectors `@party`, `@first`, `@carrier`, and `@retainers` with the ids of the living
+       selectors `@party`, `@first`, `@actor`, `@carrier`, and `@retainers` with the ids of the
        members they select, so the log records real character ids and a replay matches.
     3. [`AddJournalEntry`][osrlib.crawl.commands.AddJournalEntry] with the narrative's
        `journal` text, when it has one. It comes last, so the entry records the clock time
@@ -643,7 +650,7 @@ class Interpreter:
                 if trigger.chance_in_six is not None and not self._chance_passes(trigger, depth):
                     # A failed roll changes nothing else, so a once-only trigger can fire on a later match.
                     continue
-                self._fire(trigger, depth)
+                self._fire(trigger, event, depth)
             for quest in self._quests:
                 self._advance(quest, event, depth)
         return [], state
@@ -684,7 +691,7 @@ class Interpreter:
         chance = trigger.chance_in_six or 0
         return any(isinstance(event, DiceRolledEvent) and event.total <= chance for event in result.events)
 
-    def _fire(self, trigger: TriggerSpec, depth: int) -> None:
+    def _fire(self, trigger: TriggerSpec, event: Event, depth: int) -> None:
         """Issue one firing's whole batch, one level deeper than the event that fired it."""
         owner = _Owner("trigger", trigger.id)
         narrative = trigger.narrative
@@ -701,7 +708,7 @@ class Interpreter:
                 ),
                 owner,
             )
-            self._issue_authored(trigger.consequences, owner, "consequence")
+            self._issue_authored(trigger.consequences, owner, "consequence", _actor(event))
             if narrative is not None and narrative.journal:
                 self._issue(AddJournalEntry(text=narrative.journal, speaker=speaker), owner)
         finally:
@@ -791,13 +798,17 @@ class Interpreter:
 
     # ------------------------------------------------------------------ issuing
 
-    def _issue_authored(self, authored: Sequence[Command], owner: _Owner, slot: str) -> None:
+    def _issue_authored(
+        self, authored: Sequence[Command], owner: _Owner, slot: str, actor_id: str | None = None
+    ) -> None:
         """Issue an authored sequence, a trigger's consequences or a quest's rewards, each as its own command.
 
         The expansion, the order, and the notes for a dropped command are the session's, shared with a referee's
         `CompleteQuest` that grants the rewards, so both pay a quest's rewards the same way.
         """
-        _issue_authored(self._session, authored, owner.label, slot, lambda command: self._issue(command, owner))
+        _issue_authored(
+            self._session, authored, owner.label, slot, lambda command: self._issue(command, owner), actor_id
+        )
 
     def _truncated(self, owner: _Owner, what: str, depth: int) -> None:
         """Record what the depth limit suppressed. No state changed, so it can happen again."""

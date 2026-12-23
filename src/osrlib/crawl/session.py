@@ -122,6 +122,7 @@ from osrlib.core.effects import (
     Condition,
     EffectsLedger,
     _light_radius_feet,
+    has_condition,
 )
 from osrlib.core.events import (
     ConditionGainedEvent,
@@ -155,6 +156,7 @@ from osrlib.crawl import (
     _control,
     _doors,
     _hidden,
+    _lasting_modifiers,
     _party_location,
     _party_members,
     _pay,
@@ -188,6 +190,7 @@ from osrlib.crawl.commands import (
     AddJournalEntry,
     AddMember,
     AdvanceTime,
+    ApplyHazard,
     AwardXP,
     CheckLoyalty,
     ClearMemberCondition,
@@ -209,6 +212,7 @@ from osrlib.crawl.commands import (
     IncrementFlag,
     JoinParty,
     LeaveParty,
+    LiftModifier,
     MarkTriggerFired,
     PlaceParty,
     RecordNote,
@@ -254,6 +258,7 @@ from osrlib.crawl.events import (
     FlagSetEvent,
     GameOverEvent,
     GroupMoraleSetEvent,
+    HazardAppliedEvent,
     ItemAcquiredEvent,
     ItemsGivenEvent,
     ItemsRemovedEvent,
@@ -292,6 +297,7 @@ from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.party import MemberKind, MemberLeaveReason, Party, _anyone_standing, _put_retainer, _stands
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec
 from osrlib.crawl.triggers import (
+    ACTOR_SELECTOR,
     CARRIER_SELECTOR,
     FIRST_LIVING_SELECTOR,
     PARTY_SELECTOR,
@@ -2518,6 +2524,7 @@ class GameSession:
             coin_cp=self.spendable_coin_cp,
             joined_characters=self.joined_characters,
             keyed_group_state=self.keyed_group_state,
+            known_trap_states=self.known_trap_states,
         )
 
     def keyed_group_state(self, area_ref: str) -> Literal["calm", "present", "gone"]:
@@ -2595,6 +2602,23 @@ class GameSession:
         return _party_coin_cp(self)
 
     @property
+    def known_trap_states(self) -> dict[str, Literal["found", "sprung", "removed"]]:
+        """Return what the party knows of each trap it knows, by the trap's reference.
+
+        A reference is `"{dungeon}:{level}:{area or feature id}"`, as in
+        [`DungeonState`][osrlib.crawl.dungeon.DungeonState], and the state is the `trap_state` the player view shows:
+        what the party last learned, not what a referee has changed since. A trap the party doesn't know of isn't there.
+        Pass it as the `known_trap_states` of [`condition_holds`][osrlib.crawl.gates.condition_holds] to answer a
+        [`TrapStateCondition`][osrlib.crawl.gates.TrapStateCondition] as the session does. Changing the dictionary
+        changes nothing in the session.
+        """
+        state = self.dungeon_state
+        refs = dict.fromkeys(
+            (*state.found_traps, *state.sprung_traps, *state.removed_traps, *state.reset_traps, *state.trap_beliefs)
+        )
+        return {ref: known for ref in refs if (known := _known_trap_state(state, ref)) is not None}
+
+    @property
     def daytime(self) -> bool:
         """Return whether it's day: the hour is at or after the adventure's `dawn_hour` and before its `dusk_hour`.
 
@@ -2650,6 +2674,11 @@ class GameSession:
             for effect in self.ledger.effects
             if effect.definition.kind in LIGHT_EFFECT_KINDS
         }
+        modifiers = {
+            effect.effect_id: effect
+            for effect in self.ledger.effects
+            if _lasting_modifiers._is_lasting_modifier(effect)
+        }
         events = self.ledger.advance(
             self.clock,
             n,
@@ -2670,6 +2699,8 @@ class GameSession:
                         source=source,
                     )
                 )
+            elif isinstance(event, EffectExpiredEvent) and event.effect_id in modifiers:
+                out.append(_lasting_modifiers._modifier_event(self, modifiers[event.effect_id], "expired"))
         out.extend(_doors._expire_holds(self))
         # Each dawn and dusk gets a referee event wherever the party is, for the adventure's triggers. On a level open
         # to the sky, the daylight changes the party's light, and the players hear of it first, as they hear of a torch
@@ -4643,6 +4674,7 @@ def _issue_authored(
     label: str,
     slot: str,
     issue: Callable[[Command], CommandResult],
+    actor_id: str | None = None,
 ) -> None:
     """Issue an authored sequence, a trigger's consequences or a quest's rewards, through `issue`.
 
@@ -4651,14 +4683,15 @@ def _issue_authored(
     selects nobody, gets a [`RecordNote`][osrlib.crawl.commands.RecordNote] that names `label` (like
     `quest the-idol`), the command's position in `slot`, its type, and the rejection code or the reason. The
     interpreter passes an `issue` that executes each command as its own logged command, and a referee's
-    `CompleteQuest` with `grant_rewards` passes one that applies it inside the completion.
+    `CompleteQuest` with `grant_rewards` passes one that applies it inside the completion. `actor_id` is the member the
+    actor selector stands for: the one named by the event that fired the trigger, or `None` for a quest's rewards.
 
     A `JoinParty` or a `LeaveParty` during an encounter or a battle is issued inside a `HoldUntilEncounterEnds`, with
     the stamp of `label` as its source, so the session runs it when the encounter closes instead of refusing it.
     """
     for position, command in enumerate(authored):
         site = f"{slot} {position}"
-        for expanded in _expand_selectors(session, command, label, site, issue):
+        for expanded in _expand_selectors(session, command, label, site, issue, actor_id):
             if isinstance(expanded, JoinParty | LeaveParty) and session.mode in _companions._HOLDING_MODES:
                 # A companion joins and leaves only out of a fight, so the session holds the command until the fight
                 # is over instead of dropping it. It runs later with the stamp of whoever authored it.
@@ -4674,7 +4707,12 @@ _PACK_COMMANDS = (GrantItem, GrantCoins, GrantValuable, RemoveItem, RemoveCoins)
 
 
 def _expand_selectors(
-    session: GameSession, command: Command, label: str, site: str, issue: Callable[[Command], CommandResult]
+    session: GameSession,
+    command: Command,
+    label: str,
+    site: str,
+    issue: Callable[[Command], CommandResult],
+    actor_id: str | None,
 ) -> list[Command]:
     """Resolve an authored command's party selector into the commands it stands for.
 
@@ -4691,7 +4729,16 @@ def _expand_selectors(
     see that pack, so a grant that went there would vanish from their sight. An award, damage, or healing lands on
     the person, so those selectors still count the companion. The carrier selector looks for the item in every
     living member's pack, the companion's included, because the party handed it to them.
+
+    The actor selector stands for `actor_id`. The member can have died since they acted, because a trap sprang on them,
+    so damage to them is refused and noted like damage to any dead member. A grant to a dead actor, or to one whose pack
+    the players don't see, goes to the first living member whose pack they do see. A removal takes from the actor.
+
+    An `ApplyHazard` and a `LiftModifier` name several members at once, so their selectors expand inside the one
+    command (see `_expand_members`).
     """
+    if isinstance(command, ApplyHazard | LiftModifier):
+        return _expand_members(session, command, label, site, issue, actor_id)
     if isinstance(command, CheckLoyalty):
         if command.member_id != RETAINERS_SELECTOR:
             return [command]
@@ -4700,7 +4747,7 @@ def _expand_selectors(
         command, GrantItem | GrantCoins | AwardXP | RemoveItem | RemoveCoins | DamageMember | HealMember | GrantValuable
     ):
         return [command]
-    selectors = (PARTY_SELECTOR, FIRST_LIVING_SELECTOR, CARRIER_SELECTOR)
+    selectors = (PARTY_SELECTOR, FIRST_LIVING_SELECTOR, CARRIER_SELECTOR, ACTOR_SELECTOR)
     if command.character_id not in selectors and _character_defined(session.adventure, command.character_id):
         # One of the adventure's characters, named by the id the document knows them by.
         member_id = session.joined_characters.get(command.character_id)
@@ -4718,6 +4765,18 @@ def _expand_selectors(
     if isinstance(command, _PACK_COMMANDS) and command.character_id in (PARTY_SELECTOR, FIRST_LIVING_SELECTOR):
         hidden = _referee_companion_ids(session)
         living = [member for member in living if member.id not in hidden]
+    if command.character_id == ACTOR_SELECTOR:
+        if actor_id is None:
+            _note_drop(label, site, command, f"nobody acted for {ACTOR_SELECTOR}", issue)
+            return []
+        if isinstance(command, GrantItem | GrantCoins | GrantValuable):
+            hidden = _referee_companion_ids(session)
+            seen = [member.id for member in living if member.id not in hidden]
+            if not seen:
+                _note_drop(label, site, command, f"no living member for {ACTOR_SELECTOR}", issue)
+                return []
+            actor_id = actor_id if actor_id in seen else seen[0]
+        return [command.model_copy(update={"character_id": actor_id})]
     if command.character_id == PARTY_SELECTOR:
         return [command.model_copy(update={"character_id": member.id}) for member in living]
     if command.character_id == FIRST_LIVING_SELECTOR:
@@ -4761,6 +4820,65 @@ def _carried_magic_item(members: Sequence[Character], item_id: str) -> tuple[Cha
             if isinstance(instance, MagicItemInstance) and instance.template_id == item_id and instance.quantity > 0:
                 return member, instance
     return None
+
+
+def _expand_members(
+    session: GameSession,
+    command: ApplyHazard | LiftModifier,
+    label: str,
+    site: str,
+    issue: Callable[[Command], CommandResult],
+    actor_id: str | None,
+) -> list[Command]:
+    """Resolve the selectors of a command that names several members, into one command that names each member once.
+
+    One command for all of them means one line of text for the players, and one move of the party for a hazard that
+    moves it. A hazard passes over a member who doesn't stand, dead or turned to stone, as a sprung trap does.
+
+    A lift reaches the members who carry the modifier, the dead included: a modifier stays on a member who dies, and an
+    `EffectActiveCondition` still counts it, so a cure that passed over the dead would be offered, paid for, and do
+    nothing. The first living selector still means the first living member, who may not carry it.
+
+    The id of one of the adventure's characters stands for that companion, whoever controls them, and is left out under
+    the same rules, or when the companion isn't in the party.
+
+    When nobody is left, the command is dropped with a note. Any other entry stays as it is, for the session to refuse.
+    """
+    members = session.party.members
+    first = [_member_id(member) for member in session.party.living_members()[:1]]
+    if isinstance(command, ApplyHazard):
+        reachable = [_member_id(member) for member in members if _stands(member)]
+        first = reachable[:1]
+    else:
+        reachable = [
+            member_id
+            for member_id in map(_member_id, members)
+            if _lasting_modifiers._carried(session, member_id, command.modifier_id)
+        ]
+    named: list[str] = []
+    away: list[str] = []
+    for entry in command.character_ids:
+        if entry == PARTY_SELECTOR:
+            named.extend(reachable)
+        elif entry == FIRST_LIVING_SELECTOR:
+            named.extend(member_id for member_id in first if member_id in reachable)
+        elif entry == ACTOR_SELECTOR:
+            named.extend(member_id for member_id in reachable if member_id == actor_id)
+        elif _character_defined(session.adventure, entry):
+            joined = session.joined_characters.get(entry)
+            named.extend(member_id for member_id in reachable if member_id == joined)
+            if all(member.id != joined for member in members):
+                away.append(entry)
+        else:
+            named.append(entry)
+    if not named:
+        if len(away) == len(command.character_ids):
+            reason = f"{', '.join(away)} {'is' if len(away) == 1 else 'are'} not in the party"
+        else:
+            reason = "nobody it names carries the modifier" if isinstance(command, LiftModifier) else "nobody to strike"
+        _note_drop(label, site, command, reason, issue)
+        return []
+    return [command.model_copy(update={"character_ids": tuple(dict.fromkeys(named))})]
 
 
 def _note_drop(label: str, site: str, command: Command, reason: str, issue: Callable[[Command], CommandResult]) -> None:
@@ -5408,6 +5526,66 @@ def _handle_heal_member(session: GameSession, command: HealMember) -> tuple[list
     return [], [rolled, *apply_healing(member, amount, source=command.healing_source)]
 
 
+def _handle_apply_hazard(session: GameSession, command: ApplyHazard) -> tuple[list[Rejection], list[Event]]:
+    from osrlib.crawl import _arrival
+    from osrlib.crawl.encounter import _calm
+
+    transition = command.effect.transition
+    calm = session.mode is SessionMode.ENCOUNTER and session.encounter is not None and _calm(session.encounter)
+    if transition is not None and session.mode is not SessionMode.EXPLORING and not calm:
+        # A party in town has no cell to fall from, and monsters that aren't calm don't let it leave. Calm ones do, as
+        # when a trap's chute drops the party, and `_apply_effect` ends that encounter before the move.
+        return [
+            Rejection(
+                code="session.command.wrong_mode",
+                params={"command": command.command_type, "mode": session.mode.value},
+            )
+        ], []
+    victims = []
+    for character_id in command.character_ids:
+        try:
+            member = session.member(character_id)
+        except ValueError:
+            return [Rejection(code="session.command.unknown_member", params={"character": character_id})], []
+        if has_condition(member, Condition.DEAD):
+            return _dead_member(member), []
+        if has_condition(member, Condition.PETRIFIED):
+            return [Rejection(code="party.member.petrified", params={"character": character_id})], []
+        victims.append(member)
+    if transition is not None:
+        try:
+            level = session.adventure.dungeon(transition.to_dungeon_id).level(transition.to_level_number)
+        except ValueError:
+            return [
+                Rejection(code="session.command.unknown_location", params={"dungeon": transition.to_dungeon_id})
+            ], []
+        if not level.in_bounds(transition.to_position):
+            return [Rejection(code="session.command.out_of_bounds")], []
+    events: list[Event] = [HazardAppliedEvent(character_ids=command.character_ids, narrative=command.text or None)]
+    struck, _ = _arrival._apply_effect(session, command.effect, victims)
+    return [], [*events, *struck]
+
+
+def _handle_lift_modifier(session: GameSession, command: LiftModifier) -> tuple[list[Rejection], list[Event]]:
+    for character_id in command.character_ids:
+        try:
+            session.member(character_id)
+        except ValueError:
+            return [Rejection(code="session.command.unknown_member", params={"character": character_id})], []
+        if not _lasting_modifiers._carried(session, character_id, command.modifier_id):
+            return [
+                Rejection(
+                    code="party.modifier.not_carried",
+                    params={"character": character_id, "modifier": command.modifier_id},
+                )
+            ], []
+    return [], [
+        event
+        for character_id in command.character_ids
+        for event in _lasting_modifiers._lift_modifier(session, character_id, command.modifier_id)
+    ]
+
+
 def _referee_condition_effects(session: GameSession, member: Character, condition: Condition) -> list[ActiveEffect]:
     return [
         effect
@@ -5523,6 +5701,8 @@ _REFEREE_HANDLERS = {
     RemoveMember: _handle_remove_member,
     DamageMember: _handle_damage_member,
     HealMember: _handle_heal_member,
+    ApplyHazard: _handle_apply_hazard,
+    LiftModifier: _handle_lift_modifier,
     SetMemberCondition: _handle_set_member_condition,
     ClearMemberCondition: _handle_clear_member_condition,
     GrantValuable: _handle_grant_valuable,

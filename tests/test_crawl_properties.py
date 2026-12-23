@@ -19,11 +19,13 @@ from crawl_fixtures import (
 )
 from osrlib.core.abilities import AbilityScore
 from osrlib.core.character import Character
-from osrlib.core.effects import ActiveCondition, Condition
+from osrlib.core.clock import TimeUnit
+from osrlib.core.combat import SaveCategory
+from osrlib.core.effects import ActiveCondition, Condition, ModifierSpec
 from osrlib.core.events import Visibility
 from osrlib.core.items import Coins, MagicItemInstance
 from osrlib.core.ruleset import Ruleset
-from osrlib.core.spells import MemorizedSpell
+from osrlib.core.spells import MemorizedSpell, SaveSpec
 from osrlib.core.tables import ReactionResult
 from osrlib.core.tactical import Battlefield
 from osrlib.crawl import encounter as encounter_module
@@ -59,7 +61,7 @@ from osrlib.crawl.commands import (
     TakeTacticalAction,
     Wait,
 )
-from osrlib.crawl.dungeon import Direction, PartyLocation, edge_key
+from osrlib.crawl.dungeon import Direction, LastingModifier, PartyLocation, TransitionSpec, TrapEffect, edge_key
 from osrlib.crawl.narrative import NarrativeBlock
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
 from osrlib.crawl.session import GameSession
@@ -145,6 +147,40 @@ FUZZ_CHARACTERS = (
 """The people the fuzz can put in the party with `JoinParty` and take out with `LeaveParty`: one the session
 generates whole and gives the class kit, and one with stated hit points and gear. The ids appear nowhere else, so a
 player view that contains one has leaked the author's id."""
+
+FUZZ_CURSE = LastingModifier(
+    id="fuzz-curse",
+    label="The hag's curse",
+    modifiers=(ModifierSpec(kind="attack_bonus", value=-20), ModifierSpec(kind="damage_bonus", value=-20)),
+    duration_unit=TimeUnit.TURN,
+    duration_amount=2,
+)
+"""A modifier the fuzz lays and lifts. Its id, like a character's, must never reach the player view."""
+
+_FUZZ_FALL = TransitionSpec(
+    kind="chute",
+    position=(0, 0),
+    to_dungeon_id="delve",
+    to_level_number=1,
+    to_position=(1, 0),
+    to_facing=Direction.EAST,
+)
+HAZARD_EFFECTS = (
+    TrapEffect(kills=True, poison=True, save=SaveSpec(category=SaveCategory.DEATH)),
+    TrapEffect(
+        damage_dice="1d4",
+        save=SaveSpec(category=SaveCategory.SPELLS, on_save="half"),
+        condition=Condition.BLIND,
+        condition_duration_dice="1d6",
+        condition_duration_unit=TimeUnit.TURN,
+        modifier=FUZZ_CURSE,
+    ),
+    TrapEffect(modifier=FUZZ_CURSE),
+    TrapEffect(transition=_FUZZ_FALL, fall_feet=10),
+    TrapEffect(transition=_FUZZ_FALL.model_copy(update={"to_level_number": 9})),
+)
+"""The effects the fuzz strikes members with: a killing poison, one with every other part, a curse alone, a fall that
+moves the party, and one that leads to no level."""
 
 
 def with_characters(adventure):
@@ -244,6 +280,29 @@ def command_strategy(*, include_pending: bool = False):
             if name == "GrantControl":
                 fields["character_id"] = st.sampled_from(CHARACTER_IDS)
             samples.append(st.builds(command_class, **fields))
+            continue
+        if name == "ApplyHazard":
+            # Every part a trap's effect can have, a move that lands on the grid and off it, and a modifier one more
+            # hazard replaces, on one member or two.
+            samples.append(
+                st.builds(
+                    command_class,
+                    character_ids=st.lists(st.sampled_from(CHARACTER_IDS), min_size=1, max_size=2, unique=True).map(
+                        tuple
+                    ),
+                    effect=st.sampled_from(HAZARD_EFFECTS),
+                    text=st.sampled_from(["", "A dart flies."]),
+                )
+            )
+            continue
+        if name == "LiftModifier":
+            samples.append(
+                st.builds(
+                    command_class,
+                    character_ids=st.sampled_from(CHARACTER_IDS).map(lambda member_id: (member_id,)),
+                    modifier_id=st.sampled_from([FUZZ_CURSE.id, "x"]),
+                )
+            )
             continue
         if name == "OfferRetainer":
             # The ids reach the applicants of the first searches and one nobody for hire has, and the terms run from
@@ -1167,6 +1226,7 @@ def test_the_player_view_never_leaks(seed, commands, ruleset):
     assert not says_loyalty(blob)
     # The ids an author gives the adventure's characters are the author's, whoever joined.
     assert "fuzz-guide" not in blob and "fuzz-captive" not in blob
+    assert FUZZ_CURSE.id not in blob, "the players see a lasting modifier by its label and its handle"
     # A companion the referee controls has the reduced form and no sheet, and everyone else has a sheet.
     hidden = {record.member_id for record in session.party.companions if record.controller_id is None}
     assert {companion.id for companion in view.companions} == hidden

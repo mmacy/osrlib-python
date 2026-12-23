@@ -6,11 +6,12 @@ import pytest
 
 import positions_fixtures as pf
 from crawl_fixtures import build_party
-from osrlib.core.effects import Condition
+from osrlib.core.effects import Condition, ModifierSpec
 from osrlib.core.items import MagicItemInstance
 from osrlib.core.spells import MemorizedSpell
 from osrlib.crawl.adventure import Adventure, CharacterSpec, TownSpec, validate_adventure
 from osrlib.crawl.commands import (
+    ApplyHazard,
     CastSpell,
     EnterDungeon,
     EquipItem,
@@ -21,8 +22,17 @@ from osrlib.crawl.commands import (
     UseFeature,
     UseItem,
 )
-from osrlib.crawl.dungeon import DungeonSpec, FeatureSpec, FeatureUseSpec, LevelSpec, PriceItemSpec, PriceSpec
-from osrlib.crawl.events import NoteRecordedEvent, player_copy
+from osrlib.crawl.dungeon import (
+    DungeonSpec,
+    FeatureSpec,
+    FeatureUseSpec,
+    LastingModifier,
+    LevelSpec,
+    PriceItemSpec,
+    PriceSpec,
+    TrapEffect,
+)
+from osrlib.crawl.events import LastingModifierEvent, NoteRecordedEvent, player_copy
 from osrlib.crawl.gates import HasItemCondition
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.session import GameSession, _quest_item_ids
@@ -32,6 +42,9 @@ from osrlib.errors import ContentValidationError
 from osrlib.messages import format_message
 
 # Hidden packs under *remove curse*.
+
+
+HEX = LastingModifier(id="hex", label="A hex", modifiers=(ModifierSpec(kind="attack_bonus", value=-2),), curse=True)
 
 
 def companion_game(*, cursed: bool, battle: bool) -> tuple[GameSession, str, str]:
@@ -80,9 +93,11 @@ def scroll_for(game: GameSession) -> tuple[str, MagicItemInstance]:
     return wren.id, scroll
 
 
-def cast(path: str, *, cursed: bool) -> list:
+def cast(path: str, *, cursed: bool, hexed: bool = False) -> list:
     battle = path.startswith("battle")
     game, knight, tam = companion_game(cursed=cursed, battle=battle)
+    if hexed:
+        assert game.execute(ApplyHazard(character_ids=(knight,), effect=TrapEffect(modifier=HEX))).accepted
     if path == "cast":
         game.member(tam).memorized_spells = (MemorizedSpell(spell_id="remove_curse_c"),)
         result = game.execute(CastSpell(character_id=tam, spell_id="remove_curse_c", mode="cast", targets=(knight,)))
@@ -121,8 +136,11 @@ def casts(events) -> list:
 
 
 @pytest.mark.parametrize("path", ["cast", "scroll", "battle cast", "battle scroll"])
-def test_the_players_cant_tell_whether_a_hidden_companion_was_cursed(path):
-    cursed, clean = cast(path, cursed=True), cast(path, cursed=False)
+@pytest.mark.parametrize("curse", ["item", "modifier"])
+def test_the_players_cant_tell_whether_a_hidden_companion_was_cursed(path, curse):
+    by_item = curse == "item"
+    cursed, clean = cast(path, cursed=by_item, hexed=not by_item), cast(path, cursed=False)
+    assert any(isinstance(event, LastingModifierEvent) for event in cursed) is not by_item
     assert [event.manual for event in casts(cursed)] == [False]
     assert [event.manual for event in casts(clean)] == [True]
     seen = [[copy for event in events if (copy := player_copy(event)) is not None] for events in (cursed, clean)]

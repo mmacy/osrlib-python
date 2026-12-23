@@ -74,7 +74,7 @@ walks through a complete program you can run.
 
 import re
 import unicodedata
-from collections.abc import Iterable, Mapping, Set
+from collections.abc import Iterable, Mapping, Sequence, Set
 from typing import Annotated, Literal, NamedTuple
 
 from pydantic import (
@@ -108,10 +108,12 @@ from osrlib.core.spells import SpellCatalog, SpellTemplate
 from osrlib.crawl._authored_scrolls import _authored_scroll_state, _scroll_problem_line
 from osrlib.crawl._unknown_fields import _location, _unknown_fields
 from osrlib.crawl.commands import (
+    ApplyHazard,
     AwardXP,
     CheckLoyalty,
     ConsequenceCommand,
     DamageMember,
+    EndEncounter,
     GrantCoins,
     GrantItem,
     GrantValuable,
@@ -119,14 +121,17 @@ from osrlib.crawl.commands import (
     HealMember,
     JoinParty,
     LeaveParty,
+    LiftModifier,
     PlaceParty,
     RemoveCoins,
     RemoveItem,
     ResolveArea,
+    SessionMode,
     SetDoorState,
     SetHiddenState,
     SetTrapState,
     SpawnMonsters,
+    SpawnNpcParty,
     TownServiceKind,
 )
 from osrlib.crawl.dungeon import (
@@ -150,10 +155,12 @@ from osrlib.crawl.gates import (
     HasItemCondition,
     KeyedGroupCondition,
     MemberCondition,
+    TrapStateCondition,
     _leaf_conditions,
 )
 from osrlib.crawl.quests import QuestSpec
 from osrlib.crawl.triggers import (
+    ACTOR_SELECTOR,
     CARRIER_SELECTOR,
     FIRST_LIVING_SELECTOR,
     PARTY_SELECTOR,
@@ -172,6 +179,7 @@ from osrlib.crawl.triggers import (
     MonsterDefeatedPattern,
     ParleyAnsweredPattern,
     StanceChangedPattern,
+    TownEnteredPattern,
     TreasureSoldPattern,
     TriggerPattern,
     TriggerSpec,
@@ -1615,6 +1623,13 @@ def _validate_feature(
             f"which is listed before area {area.id!r}, so the party can't reach the feature"
         )
     _validate_trap(feature.trap, level, subject, adventure, errors)
+    if feature.trap is not None and feature.kind == "construction_trick":
+        errors.append(f"{subject} has a trap, and nothing springs a trap on a construction trick")
+    if feature.trap is not None and feature.kind == "custom":
+        if not feature.all_uses:
+            errors.append(f"{subject} has a trap and no use to spring it")
+        if feature.trap.found_text:
+            errors.append(f"{subject} trap has a found_text, and nobody can find a trap on a custom feature")
     _validate_feature_items(feature, owner, equipment, magic, spells, errors)
     _validate_feature_acts(feature, owner, adventure, equipment, magic, errors)
 
@@ -1723,6 +1738,60 @@ def _dangling_condition_item(
     return None
 
 
+def _trap_reference_problem(
+    adventure: Adventure, reference: SetTrapState | TrapStateCondition
+) -> tuple[Literal["references", "names"], str] | None:
+    """Return what is wrong with a reference to a trap, as a verb and what it names, or `None` when it resolves.
+
+    The verb is `references` for a level, an area, or a feature that doesn't exist, and `names` for one with no trap.
+    """
+    level = _resolve_level(adventure, reference.dungeon_id, reference.level_number)
+    if level is None:
+        return "references", f"unknown {reference.dungeon_id!r} level {reference.level_number}"
+    if reference.area_id is not None:
+        kind, place_id, places = "area", reference.area_id, level.areas
+    else:
+        kind, place_id = "feature", reference.feature_id
+        places = (*level.features, *(feature for area in level.areas for feature in area.features))
+    place = next((place for place in places if place.id == place_id), None)
+    if place is None:
+        return "references", f"unknown {kind} {place_id!r}"
+    if place.trap is None:
+        return "names", f"{kind} {place_id!r}, which has no trap"
+    if isinstance(reference, TrapStateCondition) and reference.state == "found":
+        if isinstance(place, FeatureSpec) and place.kind == "custom":
+            return "names", f"feature {place_id!r}, a custom feature, whose trap nobody can find"
+    return None
+
+
+def _laid_modifier_ids(adventure: Adventure) -> set[str]:
+    """Return the id of every lasting modifier the adventure lays, from its traps and its `ApplyHazard`s."""
+    effects = [consequence.effect for consequence in _authored_hazards(adventure)]
+    for dungeon in adventure.dungeons:
+        for level in dungeon.levels:
+            features = (*level.features, *(feature for area in level.areas for feature in area.features))
+            effects.extend(place.trap.effect for place in (*level.areas, *features) if place.trap is not None)
+    return {effect.modifier.id for effect in effects if effect.modifier is not None}
+
+
+def _authored_hazards(adventure: Adventure) -> list[ApplyHazard]:
+    return [
+        command
+        for commands in (
+            *(trigger.consequences for trigger in adventure.triggers),
+            *(quest.rewards for quest in adventure.quests),
+        )
+        for command in commands
+        if isinstance(command, ApplyHazard)
+    ]
+
+
+def _validate_hazard_target(hazard: ApplyHazard, site: str, adventure: Adventure, errors: list[str]) -> None:
+    """Check that the transition in a hazard's effect, when it has one, leads to a cell on the grid of a level."""
+    if hazard.effect.transition is not None:
+        _validate_transition_target(hazard.effect.transition, f"{site} transition", adventure, errors)
+
+
 def _condition_problems(
     conditions: Iterable[ConditionSpec],
     adventure: Adventure,
@@ -1745,6 +1814,10 @@ def _condition_problems(
         misplaced = _dangling_condition_area(condition, adventure)
         if misplaced is not None:
             problems.append(misplaced)
+        if isinstance(condition, TrapStateCondition):
+            problem = _trap_reference_problem(adventure, condition)
+            if problem is not None:
+                problems.append(problem[1])
         if not isinstance(condition, MemberCondition):
             continue
         if condition.class_id is not None:
@@ -2017,12 +2090,14 @@ def _validate_consequence(
     equipment: EquipmentCatalog,
     magic: MagicItemCatalog,
     errors: list[str],
+    no_actor: str | None,
 ) -> None:
     """Resolve one authored consequence's references and its character addressing.
 
     Every consequence in a document goes through this function, a trigger's consequences and a
     quest's rewards alike. `site` is the subject at the start of each error line, like
-    `trigger 'reward': consequence 0` or `quest 'the-idol': reward 0`.
+    `trigger 'reward': consequence 0` or `quest 'the-idol': reward 0`. `no_actor` says why nobody acted, for a
+    consequence that can't address the actor, and is `None` for one that can.
     """
     if isinstance(
         consequence,
@@ -2034,12 +2109,28 @@ def _validate_consequence(
         selectors = (PARTY_SELECTOR, FIRST_LIVING_SELECTOR)
         if isinstance(consequence, RemoveItem):
             selectors = (*selectors, CARRIER_SELECTOR)
-        if consequence.character_id not in selectors and not _character_defined(adventure, consequence.character_id):
+        if consequence.character_id == ACTOR_SELECTOR:
+            if no_actor is not None:
+                errors.append(f"{site} addresses {ACTOR_SELECTOR!r}, but {no_actor}")
+        elif consequence.character_id not in selectors and not _character_defined(adventure, consequence.character_id):
             errors.append(
                 f"{site} names character {consequence.character_id!r}; an authored "
                 f"{consequence.command_type} addresses {' or '.join(repr(selector) for selector in selectors)}, "
                 "or one of the adventure's characters by id"
             )
+    if isinstance(consequence, ApplyHazard | LiftModifier):
+        for character_id in consequence.character_ids:
+            if character_id == ACTOR_SELECTOR:
+                if no_actor is not None:
+                    errors.append(f"{site} addresses {ACTOR_SELECTOR!r}, but {no_actor}")
+            elif character_id not in (PARTY_SELECTOR, FIRST_LIVING_SELECTOR) and not _character_defined(
+                adventure, character_id
+            ):
+                errors.append(
+                    f"{site} names character {character_id!r}; an authored {consequence.command_type} addresses "
+                    f"{PARTY_SELECTOR!r}, {FIRST_LIVING_SELECTOR!r}, {ACTOR_SELECTOR!r}, or one of the adventure's "
+                    "characters by id"
+                )
     if isinstance(consequence, CheckLoyalty) and consequence.member_id != RETAINERS_SELECTOR:
         # A document can't know who a party will have hired, so an authored check is for every retainer.
         errors.append(
@@ -2072,22 +2163,17 @@ def _validate_consequence(
         elif level.edge((consequence.x, consequence.y), consequence.direction).kind is not EdgeKind.DOOR:
             errors.append(f"{site} names no door at ({consequence.x}, {consequence.y}) {consequence.direction.value}")
     elif isinstance(consequence, SetTrapState):
-        level = _resolve_level(adventure, consequence.dungeon_id, consequence.level_number)
-        if level is None:
-            errors.append(f"{site} references unknown {consequence.dungeon_id!r} level {consequence.level_number}")
-        elif consequence.area_id is not None:
-            area = next((area for area in level.areas if area.id == consequence.area_id), None)
-            if area is None:
-                errors.append(f"{site} references unknown area {consequence.area_id!r}")
-            elif area.trap is None:
-                errors.append(f"{site} names area {consequence.area_id!r}, which has no trap")
-        else:
-            features = (*level.features, *(feature for area in level.areas for feature in area.features))
-            feature = next((feature for feature in features if feature.id == consequence.feature_id), None)
-            if feature is None:
-                errors.append(f"{site} references unknown feature {consequence.feature_id!r}")
-            elif feature.trap is None:
-                errors.append(f"{site} names feature {consequence.feature_id!r}, which has no trap")
+        problem = _trap_reference_problem(adventure, consequence)
+        if problem is not None:
+            errors.append(f"{site} {problem[0]} {problem[1]}")
+    elif isinstance(consequence, ApplyHazard):
+        transition = consequence.effect.transition
+        if transition is not None and transition.kind == "passage":
+            errors.append(f"{site} has a transition that is a passage")
+        _validate_hazard_target(consequence, site, adventure, errors)
+    elif isinstance(consequence, LiftModifier):
+        if consequence.modifier_id not in _laid_modifier_ids(adventure):
+            errors.append(f"{site} lifts modifier {consequence.modifier_id!r}, which nothing in the adventure lays")
     elif isinstance(consequence, SetHiddenState):
         level = _resolve_level(adventure, consequence.dungeon_id, consequence.level_number)
         if level is None:
@@ -2169,10 +2255,59 @@ def _validate_trigger(
     """Resolve one trigger's pattern, condition, and consequence references."""
     owner = f"trigger {trigger.id!r}"
     _validate_clause(trigger.when, trigger.conditions, owner, adventure, monsters, equipment, magic, errors)
+    no_actor = None
+    if not isinstance(
+        trigger.when, FeatureUsedPattern | ItemAcquiredPattern | ParleyAnsweredPattern | MemberJoinedPattern
+    ):
+        no_actor = f"its {trigger.when.pattern_type} pattern names no member who acted"
     for position, consequence in enumerate(trigger.consequences):
-        _validate_consequence(
-            consequence, f"{owner}: consequence {position}", adventure, monsters, equipment, magic, errors
-        )
+        site = f"{owner}: consequence {position}"
+        _validate_consequence(consequence, site, adventure, monsters, equipment, magic, errors, no_actor)
+    _validate_hazard_modes(trigger.consequences, _starting_mode(trigger.when), f"{owner}: consequence", errors)
+
+
+def _starting_mode(when: TriggerPattern) -> SessionMode | None:
+    """The mode a trigger on this pattern always fires in, or `None` for a pattern that can match in several.
+
+    An `encounter_ended` trigger is one of those, because it fires once the encounter has closed. So is a
+    `feature_used` trigger on a feature of a dungeon, which the party can work in front of calm monsters.
+    """
+    if isinstance(when, TownEnteredPattern | TreasureSoldPattern):
+        return SessionMode.TOWN
+    if isinstance(when, FeatureUsedPattern) and when.dungeon_id is None:
+        return SessionMode.TOWN
+    if isinstance(when, EncounterStartedPattern | StanceChangedPattern | ParleyAnsweredPattern):
+        return SessionMode.ENCOUNTER
+    return None
+
+
+def _validate_hazard_modes(
+    consequences: Sequence[ConsequenceCommand], mode: SessionMode | None, site: str, errors: list[str]
+) -> None:
+    """Refuse a hazard that moves the party at a place in a list of consequences where the session can't rely on it.
+
+    The session drops such a hazard in town, and in an encounter unless the monsters are calm, which an author can't
+    count on. So this walks a trigger's consequences or a quest's rewards in order and tracks the mode the party is
+    in, from `mode`, the one the list starts in. `None` is a mode nothing settles, which accepts the hazard. The walk
+    follows what the session does with each consequence: a `PlaceParty` is refused in an encounter, a spawn is refused
+    in town, and an `EndEncounter` does nothing with no encounter open. `site` is what an error calls a consequence,
+    before its position.
+    """
+    reasons = {
+        SessionMode.TOWN: "in town, where no hazard moves it; put a place_party into a dungeon before it",
+        SessionMode.ENCOUNTER: "while an encounter is open, where it runs only when the monsters happen to be calm; "
+        "put an end_encounter before it",
+    }
+    for position, consequence in enumerate(consequences):
+        if isinstance(consequence, PlaceParty) and mode is not SessionMode.ENCOUNTER:
+            mode = SessionMode.TOWN if consequence.location.kind == "town" else SessionMode.EXPLORING
+        elif isinstance(consequence, SpawnMonsters | SpawnNpcParty) and mode is not SessionMode.TOWN:
+            mode = SessionMode.ENCOUNTER
+        elif isinstance(consequence, EndEncounter) and mode is SessionMode.ENCOUNTER:
+            mode = SessionMode.EXPLORING
+        elif isinstance(consequence, ApplyHazard) and consequence.effect.transition is not None:
+            if mode is not None and mode in reasons:
+                errors.append(f"{site} {position} moves the party with a hazard {reasons[mode]}")
 
 
 def _validate_quest(
@@ -2189,7 +2324,7 @@ def _validate_quest(
     completion, and each hidden objective's reveal. The failure is labelled apart from the activation, and the
     reveal apart from the completion, so an error line shows which of the two is unresolved. Rewards
     go through the shared consequence check, so a quest's reward and a trigger's consequence are held to the same
-    references and the same party-selector rule.
+    references and the same party-selector rule, and through the same walk for a hazard that moves the party.
     """
     owner = f"quest {quest.id!r}"
     if quest.activation is not None:
@@ -2224,7 +2359,11 @@ def _validate_quest(
                 errors,
             )
     for position, reward in enumerate(quest.rewards):
-        _validate_consequence(reward, f"{owner}: reward {position}", adventure, monsters, equipment, magic, errors)
+        site = f"{owner}: reward {position}"
+        no_actor = "a quest's rewards have no member who acted"
+        _validate_consequence(reward, site, adventure, monsters, equipment, magic, errors, no_actor)
+    # A quest can complete in any mode.
+    _validate_hazard_modes(quest.rewards, None, f"{owner}: reward", errors)
 
 
 def _validate_bundled_treasure(adventure: Adventure, errors: list[str]) -> None:
@@ -2412,10 +2551,11 @@ def _play_reference_problems(
     monsters and the areas, each level's entrance, each keyed encounter's monsters and alignment, each wandering
     table's monsters, each feature's item and magic item ids, the items its uses' prices ask for, and the spells it
     states for a scroll, where each
-    transition and each trap's transition lead, each hidden stairs, trapdoor, or chute that shares its cell with
-    another, which play can't tell apart, the items that the acts of the town's features ask for, the class, level, and
-    gear of each named candidate for hire in the town, and the class, level, gear, and shown class of each of the
-    adventure's characters. A [`GameSession`][osrlib.crawl.session.GameSession] runs them when it's built, so
+    transition, each trap's transition, and each authored hazard's transition lead, each hidden stairs, trapdoor, or
+    chute that shares its cell with another, which play can't tell apart, the items that the acts of the town's features
+    ask for, the class, level, and gear of each named candidate for hire in the town, and the class, level, gear, and
+    shown class of each of the adventure's characters. A [`GameSession`][osrlib.crawl.session.GameSession] runs them
+    when it's built, so
     [`load_game`][osrlib.persistence.load_game] refuses a save whose adventure fails one. The other checks of
     `validate_adventure` are authoring rules that play tolerates, such as an area with no cell of its own. `monsters`,
     `equipment`, and `spells` are the session's effective catalogs.
@@ -2449,6 +2589,8 @@ def _play_reference_problems(
                     transition, f"{owner}: transition at {transition.position}", adventure, errors
                 )
             _validate_hidden_transitions(level, owner, errors)
+    for hazard in _authored_hazards(adventure):
+        _validate_hazard_target(hazard, "apply_hazard", adventure, errors)
     return errors
 
 
@@ -2605,8 +2747,9 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     - No two passages share a cell and side.
     - What each condition of a gate on a door, a transition, or a feature's use names resolves: the item id of a
       `has_item` condition to an item or an authored valuable id, the class of a `member` condition to a built-in
-      class that reaches its `min_level`, its `character_ref` to one of the adventure's `characters`, and the area of
-      a `keyed_group` condition to an area with a keyed encounter. The
+      class that reaches its `min_level`, its `character_ref` to one of the adventure's `characters`, the area of
+      a `keyed_group` condition to an area with a keyed encounter, and the area or the feature of a `trap_state`
+      condition to one that has a trap. The
       alternatives of an `any_of` condition get the same checks.
     - Each door's `key_item_id` resolves to an item.
     - Each item in the [`price`][osrlib.crawl.dungeon.FeatureUseSpec.price] of a use resolves to an item or an
@@ -2623,6 +2766,11 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     - No area trap and no feature trap moves the party through a passage.
     - The transition in an area trap or a feature trap gets the same checks as a level's
       transitions: it stands on the grid and leads to a cell on the grid of a level that exists.
+    - A `custom` feature with a trap has a [`use`][osrlib.crawl.dungeon.FeatureSpec.use] or
+      [`uses`][osrlib.crawl.dungeon.FeatureSpec.uses], because the trap springs when the party works the feature.
+      Its trap has no [`found_text`][osrlib.crawl.dungeon.TrapSpec.found_text], and no `trap_state` condition asks
+      whether it's `found`, because nobody can find it. A `construction_trick` has no trap, because nothing springs
+      one. A save made before these checks existed still loads and plays, and such a trap never springs.
 
     It checks what the party meets and finds:
 
@@ -2661,6 +2809,13 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     - A spawned monster resolves.
     - A door-state change refers to an edge where a door stands.
     - A party placement is on the grid.
+    - A hazard's transition leads to a cell on the grid of a level that exists and isn't a passage. A hazard that
+      moves the party doesn't come where a trigger's pattern or its earlier consequences put the party in town or in an
+      encounter. The patterns that match only in town are `town_entered`, `treasure_sold`, and a `feature_used` for a
+      feature of the town. In town, put a `PlaceParty` into a dungeon before it, and in an encounter an
+      `EndEncounter`. In an encounter the session runs such a hazard only when the monsters happen to be calm.
+    - A lifted modifier is the `id` of a [`LastingModifier`][osrlib.crawl.dungeon.LastingModifier] that a trap or an
+      [`ApplyHazard`][osrlib.crawl.commands.ApplyHazard] in the adventure lays.
     - The character a [`JoinParty`][osrlib.crawl.commands.JoinParty] or a
       [`LeaveParty`][osrlib.crawl.commands.LeaveParty] names is one of the adventure's `characters`.
 
@@ -2677,7 +2832,9 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     [`"@party"`][osrlib.crawl.triggers.PARTY_SELECTOR] and
     [`"@first"`][osrlib.crawl.triggers.FIRST_LIVING_SELECTOR]. A
     [`RemoveItem`][osrlib.crawl.commands.RemoveItem] also accepts
-    [`"@carrier"`][osrlib.crawl.triggers.CARRIER_SELECTOR]. A
+    [`"@carrier"`][osrlib.crawl.triggers.CARRIER_SELECTOR]. Each of them accepts
+    [`"@actor"`][osrlib.crawl.triggers.ACTOR_SELECTOR] in a trigger whose pattern is a `feature_used`, an
+    `item_acquired`, a `parley_answered`, or a `member_joined`, and nowhere else. A
     [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty] accepts only
     [`"@retainers"`][osrlib.crawl.triggers.RETAINERS_SELECTOR], in its `member_id`.
 

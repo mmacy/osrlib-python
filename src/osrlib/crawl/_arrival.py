@@ -3,7 +3,8 @@
 After a step, a stair, a passage, the way in from town, or a trap's slide puts the party on a cell, the engine checks
 the cell for a new area, the effects on it, the area's treasure, the area's trap, and its keyed encounter, in that
 order. A slide can drop the party into another trapped area, so the trap functions and `_relocate` call each other.
-Opening a door and opening a treasure cache spring their traps through the same `_spring_check`.
+Opening a door, opening a treasure cache, and working a feature spring their traps through the same `_spring_check`.
+A hazard that a trigger applies strikes through `_apply_effect`, as a trap does.
 """
 
 from typing import Literal
@@ -24,6 +25,7 @@ from osrlib.core.tables import ReactionResult
 from osrlib.core.validation import Rejection
 from osrlib.crawl._descriptions import _current_description
 from osrlib.crawl._feature_handles import _area_handle
+from osrlib.crawl._lasting_modifiers import _lay_modifier
 from osrlib.crawl._light import _CELL_FEET
 from osrlib.crawl._party_location import _area_ref, _cell_ref, _dungeon_coords, _level, _location, _position
 from osrlib.crawl._treasure import (
@@ -35,10 +37,13 @@ from osrlib.crawl._treasure import (
 from osrlib.crawl.dungeon import (
     AreaSpec,
     Direction,
+    FeatureSpec,
     PartyLocation,
     Position,
+    TrapEffect,
     TrapSpec,
     _edge_ref_parts,
+    _known_trap_state,
     _learn_trap,
     _trap_found,
     edge_ref,
@@ -173,11 +178,42 @@ def _spring_check(
                 feature_id=feature_id,
                 area_handle=area_handle,
                 direction=None if direction is None else direction.value,
+                narrative=trap.sprung_text or None,
             )
         )
         effect_events, relocated = _trap_effect(session, trap, triggerer=triggerer)
         events.extend(effect_events)
     return events, check.passed, relocated
+
+
+def _feature_trap_check(session, feature: FeatureSpec, trap_ref: str, handle: str, *, triggerer) -> list[Event]:
+    """The trap on a feature, as the party opens the cache or works the custom feature: its chance in six to spring.
+
+    `trap_ref` is the feature's reference, and `handle` its `feature:` handle. A trap that has sprung or been removed
+    rolls nothing. A found one still rolls, because finding a treasure trap doesn't disarm it.
+    """
+    from osrlib.crawl.session import EXPLORATION_STREAM
+
+    trap = feature.trap
+    if trap is None:
+        return []
+    state = session.dungeon_state
+    safe = TrapEvent(code="exploration.trap.safe", trap_ref=trap_ref, character_id=triggerer.id, feature_id=handle)
+    if trap_ref not in state.sprung_traps and trap_ref not in state.removed_traps:
+        events, sprung, _ = _spring_check(session, trap, trap_ref, triggerer=triggerer, feature_id=handle)
+        if not sprung and _trap_found(state, trap_ref):
+            # The party knows the trap is there and sees it fail to fire. An
+            # unknown trap that doesn't spring stays referee-only (no leak).
+            _learn_trap(state, trap_ref)
+            events.append(safe)
+        return events
+    if _known_trap_state(state, trap_ref) == "found":
+        # The party believes a found trap guards the feature, but it was disarmed or sprung while the party wasn't
+        # looking. The spring die is thrown as for the trap the party believes in, so the change never moves a draw,
+        # and the result is ignored. The players see the trap fail to fire, as they would at an armed one.
+        detection_check(trap.chance_in_six, stream=session.streams.get(EXPLORATION_STREAM))
+        return [safe]
+    return []
 
 
 def _record_trap_door(session, trap_ref: str, door: str) -> None:
@@ -366,14 +402,24 @@ def _resolve_trap(session, trap: TrapSpec, *, triggerer) -> list[Event]:
 
 
 def _trap_effect(session, trap: TrapSpec, *, triggerer) -> tuple[list[Event], bool]:
-    """Resolve a sprung trap's effect: damage is automatic, with no attack roll.
+    """Resolve a sprung trap's effect on the members it hits, as `_apply_effect` does."""
+    # A trap that hits the whole party hits the members who stand, so a statue the party carries is spared, as a dead
+    # member's body is.
+    victims = [triggerer] if trap.affects == "triggerer" else _walkers(session)
+    return _apply_effect(session, trap.effect, victims)
+
+
+def _apply_effect(session, effect: TrapEffect, victims) -> tuple[list[Event], bool]:
+    """Resolve a `TrapEffect` on the given members: damage is automatic, with no attack roll.
+
+    A sprung trap and an `ApplyHazard` both resolve here, so a hazard strikes exactly as a trap does.
 
     A passed save spares the victim outright when it negates, and always spares
-    them from the kill and the condition, whatever `on_save` is, the rule
+    them from the kill, the condition, and the lasting modifier, whatever `on_save` is, the rule
     [`_resolve_kill`][osrlib.core.spells] and [`_resolve_attachment`][osrlib.core.spells]
     apply on the spell side. A passed `half` save halves damage, rolled and
     falling alike. A transition moves the whole party when at least one victim
-    fails the save, and always when the trap allows no save.
+    fails the save, and always when the effect allows no save.
 
     Draws run on the exploration stream, since these are the trap
     procedure's dice. Durations rolled when a condition attaches run on the effects stream
@@ -385,10 +431,6 @@ def _trap_effect(session, trap: TrapSpec, *, triggerer) -> tuple[list[Event], bo
     from osrlib.crawl.session import EXPLORATION_STREAM
 
     stream = session.streams.get(EXPLORATION_STREAM)
-    # A trap that hits the whole party hits the members who stand, so a statue the party carries is spared, as a dead
-    # member's body is.
-    victims = [triggerer] if trap.affects == "triggerer" else _walkers(session)
-    effect = trap.effect
     events: list[Event] = []
     # A chute with no save takes everyone. With a save, it takes the party only
     # when some victim fails it.
@@ -468,8 +510,11 @@ def _trap_effect(session, trap: TrapSpec, *, triggerer) -> tuple[list[Event], bo
                 stream=session.streams.get(EFFECTS_STREAM),
             )
             events.extend(attach_events)
+        if effect.modifier is not None and not passed and not has_condition(victim, Condition.DEAD):
+            events.extend(_lay_modifier(session, victim, effect.modifier))
     transition = effect.transition if someone_failed else None
     if transition is not None:
+        events.extend(_leave_calm_creatures(session))
         # A slide relocates the whole party. The party model has one location,
         # so a trap transition moves everyone or no one.
         events.extend(
@@ -483,6 +528,23 @@ def _trap_effect(session, trap: TrapSpec, *, triggerer) -> tuple[list[Event], bo
             )
         )
     return events, transition is not None
+
+
+def _leave_calm_creatures(session) -> list[Event]:
+    """End the encounter with calm creatures as `departed` before a trap moves the party away, and return the events.
+
+    A keyed group stays in its area and is remembered at its stance, and a wandering group is gone. The call comes
+    before the move because `end_encounter` reads where the party stands. When the trap left no one standing, the
+    encounter closes as it does for any fallen party. With no encounter open, or with creatures that aren't calm, it
+    does nothing.
+    """
+    from osrlib.crawl import encounter as encounter_module
+
+    if session.encounter is None or not encounter_module._calm(session.encounter):
+        return []
+    if not _walkers(session):
+        return encounter_module._abandon_encounter(session)
+    return encounter_module.end_encounter(session, "departed")
 
 
 def _relocate(

@@ -304,6 +304,7 @@ def _reveal(session, member, kind: str, events: list[Event]) -> tuple[list[str],
                         character_id=member.id,
                         direction=bearing,
                         area_handle=area_handle,
+                        narrative=None if candidate.trap is None else candidate.trap.found_text or None,
                     )
                 )
     elif kind == "construction":
@@ -458,16 +459,18 @@ def _handle_inspect_treasure(session, command: InspectTreasure) -> tuple[list[Re
         )
     ]
     state = session.dungeon_state
-    trapped = (
-        feature is not None
-        and feature.trap is not None
-        and ref not in state.sprung_traps
-        and ref not in state.removed_traps
-    )
-    if result.passed and trapped and not _trap_found(state, ref):
+    trap = None if feature is None else feature.trap
+    armed = ref not in state.sprung_traps and ref not in state.removed_traps
+    if result.passed and trap is not None and armed and not _trap_found(state, ref):
         _record_find(state, ref)
         events.append(
-            TrapEvent(code="exploration.trap.found", trap_ref=ref, character_id=member.id, feature_id=target.public_id)
+            TrapEvent(
+                code="exploration.trap.found",
+                trap_ref=ref,
+                character_id=member.id,
+                feature_id=target.public_id,
+                narrative=trap.found_text or None,
+            )
         )
     else:
         events.append(
@@ -599,7 +602,13 @@ def _handle_remove_treasure_trap(session, command: RemoveTreasureTrap) -> tuple[
         _learn_trap(state, ref)
         state.sprung_traps.append(ref)
         events.append(
-            TrapEvent(code="exploration.trap.sprung", trap_ref=ref, character_id=member.id, feature_id=target.public_id)
+            TrapEvent(
+                code="exploration.trap.sprung",
+                trap_ref=ref,
+                character_id=member.id,
+                feature_id=target.public_id,
+                narrative=feature.trap.sprung_text or None,
+            )
         )
         events.extend(_resolve_trap(session, feature.trap, triggerer=member))
     turn_events, _ = _spend_turn(session)
