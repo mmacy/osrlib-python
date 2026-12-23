@@ -169,7 +169,9 @@ from osrlib.crawl._player_effect_ids import _forget_ended_effects, _stamp_player
 from osrlib.crawl._stated_hit_points import _referee_companion_ids, _show_stated_hit_points
 from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.adventure import (
+    _INSTANCE_ID_SHAPE,
     Adventure,
+    _dangling_condition_item,
     _effective_equipment,
     _effective_monsters,
     _effective_spells,
@@ -1487,10 +1489,12 @@ class GameSession:
 
     @property
     def valuable_ids(self) -> frozenset[str]:
-        """Return the authored ids of the gems and jewellery the adventure places in its caches.
+        """Return the authored ids of the gems and jewellery the adventure places in its caches or grants.
 
         Each is the [`id`][osrlib.crawl.dungeon.ValuableSpec.id] of a
-        [`ValuableSpec`][osrlib.crawl.dungeon.ValuableSpec], and the set leaves out pieces with none. In this session
+        [`ValuableSpec`][osrlib.crawl.dungeon.ValuableSpec], or the
+        [`id`][osrlib.crawl.commands.GrantValuable.id] of a `GrantValuable` in a trigger's consequences or a quest's
+        rewards, and the set leaves out pieces with none. In this session
         such an id names the valuable and nothing else: a
         [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition], an
         [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern], and a
@@ -3442,6 +3446,16 @@ def _handle_grant_valuable(session: GameSession, command: GrantValuable) -> tupl
         member = session.member(command.character_id)
     except ValueError:
         return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
+    if command.id:
+        # An id a catalog item or an instance also has would make a removal by it take the wrong thing.
+        named = HasItemCondition(item_id=command.id)
+        reason = None
+        if _INSTANCE_ID_SHAPE.fullmatch(command.id):
+            reason = "instance_id"
+        elif _dangling_condition_item(named, session.effective_equipment, load_magic_items(), frozenset()) is None:
+            reason = "item_id"
+        if reason is not None:
+            return [Rejection(code="session.command.valuable_id", params={"id": command.id, "reason": reason})], []
     if command.value_gp is None:
         # A rolled piece is made as the treasure tables make one, on the treasure stream, and then takes the
         # command's name, phrase, and weight.
@@ -3450,7 +3464,8 @@ def _handle_grant_valuable(session: GameSession, command: GrantValuable) -> tupl
         )
         name = command.name or piece.name
         weight = piece.weight_coins if command.weight_coins is None else command.weight_coins
-        piece = piece.model_copy(update={"name": name, "phrase": command.phrase, "weight_coins": weight})
+        update = {"name": name, "phrase": command.phrase, "weight_coins": weight, "authored_id": command.id}
+        piece = piece.model_copy(update=update)
     else:
         weight = command.weight_coins
         if weight is None:
@@ -3460,6 +3475,7 @@ def _handle_grant_valuable(session: GameSession, command: GrantValuable) -> tupl
             kind=command.kind,
             name=command.name,
             phrase=command.phrase,
+            authored_id=command.id,
             value_gp=command.value_gp,
             weight_coins=weight,
         )
@@ -3471,6 +3487,7 @@ def _handle_grant_valuable(session: GameSession, command: GrantValuable) -> tupl
             item_ids=(piece.instance_id,),
             item_quantities={piece.instance_id: 1},
             origin="grant",
+            valuable_authored_ids={piece.instance_id: piece.authored_id} if piece.authored_id else {},
             **_goods_name_fields([piece]),
         )
     ]

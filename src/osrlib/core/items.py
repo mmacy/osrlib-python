@@ -2194,9 +2194,9 @@ class ValuableInstance(_Model):
     authored_id: str = ""
     """The id the adventure's author gave the piece, like `"abbot_seal_ring"`, or empty for a piece with none. The
     session copies it from the [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] that placed the piece, as it
-    copies `name`, and the piece keeps it wherever it goes. It's empty for a piece that treasure generation rolls, for
-    a piece a referee grants, for a piece placed with no id, and for a piece from a save written before the field
-    existed.
+    copies `name`, or from the [`GrantValuable.id`][osrlib.crawl.commands.GrantValuable.id] that granted it, and the
+    piece keeps it wherever it goes. It's empty for a piece that treasure generation rolls, for a piece placed or
+    granted with no id, and for a piece from a save written before the field existed.
 
     A trigger, a condition, or a removal in the adventure names the piece by this id, as
     [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] describes. An

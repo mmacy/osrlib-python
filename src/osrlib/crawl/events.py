@@ -949,7 +949,8 @@ class ItemAcquiredEvent(Event):
     """The authored id of each gem and piece of jewellery in `item_ids` that has one, keyed by the same instance id,
     such as `{"valuable-0007": "jade_idol"}`. It's the
     [`ValuableInstance.authored_id`][osrlib.core.items.ValuableInstance.authored_id] that the adventure gave the piece
-    with [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id], which the player view's inventory also shows. An
+    with [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] or
+    [`GrantValuable.id`][osrlib.crawl.commands.GrantValuable.id], which the player view's inventory also shows. An
     [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern] that names a valuable matches on it, so the
     match depends on the event alone and not on where the piece is by the time the trigger is tested. It's empty on an
     event that lists no such piece, and on an event from a log written before the field existed."""

@@ -1063,9 +1063,10 @@ class ValuableSpec(_Model):
     the piece, a removal, or a gate that takes it as its toll ends that.
 
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] checks that no other valuable in the adventure has
-    the same id, that no item in the equipment catalog (the built-in items plus the adventure's bundled ones) or the
-    magic-item catalog has it, and that it isn't shaped like an instance id the session gives out, such as
-    `"valuable-0002"`, so one id names one thing. In play the id names the valuable and nothing else: a condition, a
+    the same id, placed or granted by a [`GrantValuable`][osrlib.crawl.commands.GrantValuable], that no item in the
+    equipment catalog (the built-in items plus the adventure's bundled ones) or the magic-item catalog has it, and
+    that it isn't shaped like an instance id the session gives out, such as `"valuable-0002"`, so one id names one
+    thing. In play the id names the valuable and nothing else: a condition, a
     pattern, or a removal that names it looks only at valuables, so an item with the same catalog id that a member
     brings in, such as gear another adventure bundled, doesn't satisfy the condition, isn't taken as a toll or by the
     removal, and doesn't match the pattern. A piece in a [`ContentPack`][osrlib.crawl.content_pack.ContentPack]

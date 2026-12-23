@@ -1448,8 +1448,8 @@ def _dangling_condition_item(
 ) -> str | None:
     """Return the condition's item id when no item the party could carry has that id, else `None`.
 
-    The domain is the composed equipment catalog, the magic-item catalog, and `valuables`, the authored ids of the
-    adventure's placed valuables, which is exactly what `has_item` evaluates against, so a condition on an id in none
+    The domain is the composed equipment catalog, the magic-item catalog, and `valuables`, the adventure's
+    authored valuable ids, which is exactly what `has_item` evaluates against, so a condition on an id in none
     of them can never be satisfied and is a dangling reference. A caller whose id can't name a valuable, a door's key or
     a granted item, passes an empty set. It returns `None` for every other condition kind: flag keys and
     effect kinds are open domains and get no check, because a flag that is never written is
@@ -1563,12 +1563,34 @@ def _placed_valuables(adventure: Adventure) -> list[tuple[str, str, ValuableSpec
     return placed
 
 
-def _valuable_ids(adventure: Adventure) -> frozenset[str]:
-    """Return the authored ids of the adventure's placed valuables, the ids a pattern, a condition, or a removal names.
+def _authored_valuables(adventure: Adventure) -> list[tuple[str, str]]:
+    """Return each authored valuable id with the place that states it, as an error line names it, in order.
 
-    A valuable with no id has none to name, so the empty string is never in the set.
+    The places are the valuables in caches, then each `GrantValuable` in a trigger's consequences, then each in a
+    quest's rewards. A valuable or a grant with no id is left out.
     """
-    return frozenset(valuable.id for _, _, valuable in _placed_valuables(adventure) if valuable.id)
+    stated = [
+        (f"{owner}: feature {feature_id!r} valuable {valuable.id!r}", valuable.id)
+        for owner, feature_id, valuable in _placed_valuables(adventure)
+        if valuable.id
+    ]
+    sequences = [(f"trigger {trigger.id!r}: consequence", trigger.consequences) for trigger in adventure.triggers]
+    sequences.extend((f"quest {quest.id!r}: reward", quest.rewards) for quest in adventure.quests)
+    stated.extend(
+        (f"{owner} {position} valuable {command.id!r}", command.id)
+        for owner, commands in sequences
+        for position, command in enumerate(commands)
+        if isinstance(command, GrantValuable) and command.id
+    )
+    return stated
+
+
+def _valuable_ids(adventure: Adventure) -> frozenset[str]:
+    """Return the adventure's authored valuable ids, the ids a pattern, a condition, or a removal names.
+
+    They're the ids of the valuables it places and of the valuables it grants.
+    """
+    return frozenset(valuable_id for _, valuable_id in _authored_valuables(adventure))
 
 
 def _validate_valuable_ids(
@@ -1581,20 +1603,17 @@ def _validate_valuable_ids(
     `item_acquired` pattern, and a `remove_item` can each read it one way.
     """
     seen: set[str] = set()
-    for owner, feature_id, valuable in _placed_valuables(adventure):
-        if not valuable.id:
-            continue
-        site = f"{owner}: feature {feature_id!r} valuable {valuable.id!r}"
-        if valuable.id in seen:
+    for site, valuable_id in _authored_valuables(adventure):
+        if valuable_id in seen:
             errors.append(f"{site}: id is not unique among the adventure's valuables")
-        seen.add(valuable.id)
+        seen.add(valuable_id)
         for catalog, name in ((equipment, "the equipment catalog"), (magic, "the magic-item catalog")):
             try:
-                catalog.get(valuable.id)
+                catalog.get(valuable_id)
             except ValueError:
                 continue
             errors.append(f"{site}: id is also an item id in {name}")
-        if _INSTANCE_ID_SHAPE.fullmatch(valuable.id):
+        if _INSTANCE_ID_SHAPE.fullmatch(valuable_id):
             errors.append(f"{site}: id has the form of an instance id the session gives out")
 
 
@@ -2279,13 +2298,13 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     - No passage leads to the cell it stands on, or to any passage's far cell.
     - No two passages share a cell and side.
     - What each condition of a gate on a door, a transition, or a feature's use names resolves: the item id of a
-      `has_item` condition to an item or a placed valuable's `id`, the class of a `member` condition to a built-in
+      `has_item` condition to an item or an authored valuable id, the class of a `member` condition to a built-in
       class that reaches its `min_level`, its `character_ref` to one of the adventure's `characters`, and the area of
       a `keyed_group` condition to an area with a keyed encounter. The
       alternatives of an `any_of` condition get the same checks.
     - Each door's `key_item_id` resolves to an item.
-    - Each item in the [`price`][osrlib.crawl.dungeon.FeatureUseSpec.price] of a use resolves to an item or a placed
-      valuable's `id`, and a price asks for a valuable once.
+    - Each item in the [`price`][osrlib.crawl.dungeon.FeatureUseSpec.price] of a use resolves to an item or an
+      authored valuable id, and a price asks for a valuable once.
 
     Every other condition in the document gets the checks a gate's conditions get: those of the description variants
     of the town, each area, each keyed encounter, and each feature, the `shown_when` of each feature and use, the
@@ -2308,9 +2327,10 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     - The monster ids in the level's `wandering.table`, when it has one, resolve.
     - The ids in each feature's `item_ids` and `magic_item_ids` resolve, and so does the `template_id` of each of
       its `magic_items`.
-    - Each placed valuable's [`id`][osrlib.crawl.dungeon.ValuableSpec.id], when it's set, is unique among the
-      adventure's valuables, isn't an id in the equipment catalog or the magic-item catalog, and doesn't have the form
-      of an instance id the session gives out, like `"valuable-0002"`.
+    - Each authored valuable id, the [`id`][osrlib.crawl.dungeon.ValuableSpec.id] of a placed valuable or the
+      [`id`][osrlib.crawl.commands.GrantValuable.id] of a `GrantValuable` in a trigger or a quest, when it's set,
+      is unique among the adventure's valuables, isn't an id in the equipment catalog or the magic-item catalog,
+      and doesn't have the form of an instance id the session gives out, like `"valuable-0002"`.
     - Each placed item that states `spell_ids` is a spell scroll, the number of spells is the number the scroll
       holds, every spell is in the spell catalog (the built-in spells and the adventure's bundled ones), and the
       spells are all on the magic-user list or all on the cleric list.
@@ -2323,11 +2343,11 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     of a [`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern] or of an encounter pattern, such
     as a [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern], can also be
     `npc:<class_id>` for an NPC adventurer, and then the class has to be in
-    [`load_classes`][osrlib.data.load_classes]`()`. An item a pattern or a condition names can be a placed valuable's
-    `id`. For each of the trigger's consequences, it checks that:
+    [`load_classes`][osrlib.data.load_classes]`()`. An item a pattern or a condition names can be an authored
+    valuable id. For each of the trigger's consequences, it checks that:
 
     - A granted item is in the equipment catalog or the magic item catalog.
-    - A removed item is in one of those catalogs or is a placed valuable's `id`, and a removal of a valuable has a
+    - A removed item is in one of those catalogs or is an authored valuable id, and a removal of a valuable has a
       `quantity` of 1.
     - A grant that states `spell_ids` grants a spell scroll, and the spells fit it as a placed scroll's do.
     - A spawned monster resolves.

@@ -252,6 +252,7 @@
   "session.command.unknown_monster": "The referee tried to spawn monsters using a template id that doesn't exist in the monster catalog.",
   "session.command.unknown_objective": "A quest lifecycle command referenced an objective id that the named quest doesn't define.",
   "session.command.unknown_quest": "A quest lifecycle command referenced a quest id that the adventure doesn't define; quest ids resolve against the adventure's own quest specs.",
+  "session.command.valuable_id": "A referee granted a gem or piece of jewellery with `GrantValuable` and gave it an `id` that can't name a valuable. The `id` param is the id, and the `reason` param is `item_id` when an item in the equipment or magic item catalog has it, or `instance_id` when it has the form of an instance id the session gives out, such as `valuable-0002`.",
   "session.command.wrong_mode": "The command isn't legal in the session's current mode, such as sending a battle-only command while the session isn't in battle.",
   "tactical.action.casting": "`TakeTacticalAction` specifies an action other than the spell or scroll read declared for the round (or `\"hold\"`). `params`: `character`.",
   "tactical.action.missile_adjacent": "A missile attack or thrown flask targets an adjacent square (missile attacks require distance greater than 5 feet). `params`: `target`, `character`.",

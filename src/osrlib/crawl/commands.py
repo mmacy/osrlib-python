@@ -6632,11 +6632,14 @@ class GrantValuable(Command):
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
+        - `session.command.valuable_id` - `id` can't name a valuable. The `reason` param is `item_id` when an item in
+          the equipment or magic-item catalog has it, and `instance_id` when it's shaped like an instance id the
+          session gives out, such as `"valuable-0002"`.
 
     Events:
         [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent] with `origin` `"grant"`, the piece's instance id
-        in `item_ids`, its kind in `item_names`, and, when it has a name of its own, that name and its phrase in
-        `valuable_names` and `valuable_phrases`.
+        in `item_ids`, its kind in `item_names`, its `id` in `valuable_authored_ids` when the command has one, and,
+        when the piece has a name of its own, that name and its phrase in `valuable_names` and `valuable_phrases`.
 
     Examples:
         ```python
@@ -6674,6 +6677,28 @@ class GrantValuable(Command):
     weight_coins: StrictInt | None = Field(default=None, ge=0, le=10_000)
     """What the piece weighs in coins, a whole number from 0 to 10,000, or `None`, the default, for the weight the
     treasure encumbrance rows give its kind: 1 coin for a gem and 10 for a piece of jewellery, as for a rolled piece."""
+    id: str = Field(default="", max_length=200)
+    """The id you give the piece, like `"signet_ring"`, at most 200 characters, so a trigger, a condition, or a removal
+    can name it, as [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] names a piece placed in a cache. Empty,
+    the default, for a piece nothing names. The member's piece has it in
+    [`authored_id`][osrlib.core.items.ValuableInstance.authored_id].
+
+    In a consequence or a reward, [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] holds it to the
+    rules of `ValuableSpec.id`: no cache valuable and no other `GrantValuable` in the adventure has it, no item in the
+    equipment or magic-item catalog has it, and it isn't shaped like an instance id. One command can still make several
+    pieces with one id: `"@party"` gives each member one, and a repeatable trigger grants another each time. Then a
+    condition holds while any member carries one of them, and a removal takes one.
+
+    The serialized command has the key only when it's set."""
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_id(self, handler: SerializerFunctionWrapHandler):
+        # A grant with no id serializes as it did before the field existed, so command logs, saves, adventure
+        # documents, and golden files don't change. No return annotation, so pydantic keeps the fields' schema.
+        dumped = handler(self)
+        if not self.id:
+            dumped.pop("id", None)
+        return dumped
 
 
 class RemoveItem(Command):

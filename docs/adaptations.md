@@ -2625,6 +2625,14 @@ The session records a defeated NPC adventurer under `npc:<class_id>`, and a patt
 
 Locked by `test_bundled_npc_prefix.py`.
 
+### A granted valuable's id is one of the adventure's valuable ids
+
+A [`GrantValuable`][osrlib.crawl.commands.GrantValuable] in a trigger or a quest can give its piece an `id`, so a later condition, pattern, or removal can name a reward. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] holds it to the rules of a placed valuable's id, so no two places in an adventure state the same one. One place can still make several pieces with one id, through `@party` or a repeatable trigger. Then a condition holds while a member carries any of them, and each removal takes one.
+
+The session refuses a command's `id` that a catalog item has or that has the form of an instance id, with `session.command.valuable_id`, because a removal by that id would take the wrong thing.
+
+Locked by `test_granted_valuable_id.py`.
+
 ### Treasure weight covers coins, valuables, and the five priced magic categories
 
 `treasure_weight_coins` counts the weight of a character's treasure, in coins: the purse, valuables, and the magic items that the heading calls priced, which are the kinds the SRD's encumbrance table gives a weight.

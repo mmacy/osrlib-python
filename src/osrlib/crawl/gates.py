@@ -769,7 +769,7 @@ def condition_holds(
         daytime: Whether it's day, from `session.daytime`. Only a
             [`TimeOfDayCondition`][osrlib.crawl.gates.TimeOfDayCondition] reads it, and the other conditions
             accept `None`, the default.
-        valuable_ids: The authored ids of the adventure's placed valuables, from
+        valuable_ids: The adventure's authored valuable ids, from
             [`GameSession.valuable_ids`][osrlib.crawl.session.GameSession.valuable_ids]. A
             [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] whose `item_id` is one of them looks only at the
             members' valuables, so an item with the same catalog id, such as gear another adventure bundled, never
@@ -931,7 +931,7 @@ def first_holder(
     Args:
         members: The party, in marching order, from `session.party.members`.
         item_id: The catalog id to look for, or a valuable's authored id.
-        valuable_ids: The authored ids of the adventure's placed valuables, from
+        valuable_ids: The adventure's authored valuable ids, from
             [`GameSession.valuable_ids`][osrlib.crawl.session.GameSession.valuable_ids]. When `item_id` is one of
             them, only a valuable with that authored id counts, as in
             [`condition_holds`][osrlib.crawl.gates.condition_holds].
