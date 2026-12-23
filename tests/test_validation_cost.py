@@ -337,8 +337,10 @@ def _instructions(call: Callable[[], object]) -> int:
         if code.co_filename.startswith(PACKAGE) and threading.get_ident() == thread:
             count += 1
 
+    # The collector stays off for the call and nothing collects first: with the collector off, nothing an earlier
+    # test left is cleaned up during the count, and a full collection in a process that holds the whole suite
+    # takes most of a second.
     collecting = gc.isenabled()
-    gc.collect()
     gc.disable()
     monitoring.use_tool_id(tool, "test_validation_cost")
     try:
