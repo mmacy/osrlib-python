@@ -354,6 +354,10 @@ class AttackRolledEvent(Event):
     any attack hits a monster with no armour class, like green slime. On an automatic hit, `roll`, `total`,
     `required`, and `defender_ac` are `None`.
 
+    A blow that lands and does nothing, because the target can't be harmed by what hit it, is still a hit here: the
+    [`DamageAbsorbedEvent`][osrlib.core.events.DamageAbsorbedEvent] with the code `combat.damage.absorbed` that
+    follows reports that it did nothing.
+
     A [`GameSession`][osrlib.crawl.session.GameSession] marks an attack by or on a companion the referee controls,
     whose sheet the players don't see, with `attacker_sheet_hidden` or `defender_sheet_hidden`. The players' copy
     from [`player_copy`][osrlib.crawl.events.player_copy] then leaves out the numbers that state that sheet, and
