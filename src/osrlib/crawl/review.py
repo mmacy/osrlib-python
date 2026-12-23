@@ -378,8 +378,11 @@ def review_adventure(
     the best wherever it can't tell. So what it reports as impossible is impossible, and it can miss a problem. For
     example, it assumes that:
 
-    - The party beats every monster, opens every lock, finds every secret, wins every roll, and has any level, class,
-      alignment, coin, and built-in item.
+    - The party survives, beats every monster, opens every lock, finds every secret, wins every roll, and has any
+      level, class, alignment, coin, and built-in item.
+    - Somebody new can join, as a retainer the party hires or as a player character the players enrol with
+      [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit]. The review doesn't read
+      [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec.max_size], which can refuse the second.
     - The party doesn't bring one of the adventure's own items or valuables with it.
     - Conditions don't get in each other's way. It misses a quest that needs a flag to have two values at once, an item
       that something else uses up first, or a deadline that comes too soon.
@@ -1314,7 +1317,7 @@ class _Play:
         return _any(ways)
 
     def _character(self, character_ref: str | None) -> _Label | None:
-        """A client can add a player character of its own, and the party can hire a retainer, so anybody might join."""
+        """The players can enrol a new player character or hire a retainer, so somebody might always join or leave."""
         return _FREE if character_ref is None else self._fact(("joined", character_ref))
 
     # What a consequence does.
