@@ -108,6 +108,7 @@ from osrlib.core.monsters import MonsterCatalog, MonsterTemplate
 from osrlib.core.npc import _KITS
 from osrlib.core.spells import SpellCatalog, SpellTemplate
 from osrlib.crawl._authored_scrolls import _authored_scroll_state, _Lookup, _scroll_problem_line
+from osrlib.crawl._id_lengths import _refuse_overlong_ids
 from osrlib.crawl._unknown_fields import _location, _unknown_fields
 from osrlib.crawl.commands import (
     ApplyHazard,
@@ -190,6 +191,7 @@ from osrlib.data import load_classes, load_magic_items, load_spells, load_treasu
 from osrlib.errors import ContentValidationError
 
 __all__ = [
+    "MAX_ID_LENGTH",
     "Adventure",
     "AdventureLength",
     "CharacterSpec",
@@ -206,6 +208,14 @@ __all__ = [
     "validate_adventure",
 ]
 
+
+MAX_ID_LENGTH = 200
+"""The most characters an id in an adventure may have: 200.
+
+[`validate_adventure`][osrlib.crawl.adventure.validate_adventure] refuses an adventure with a longer one. So do a new
+session and, for the adventure in a saved game, [`load_game`][osrlib.persistence.load_game]. The limit covers the id of
+everything you author, each reference to one, and each flag key. Names, descriptions, and other text have no such limit.
+If your editor makes an id from a name, cut it to this length."""
 
 _TOWN_REF = "town"
 """What the reference of a feature of the town starts with, as in `"town:patron"`."""
@@ -1252,33 +1262,34 @@ class Adventure(_Model):
         """A day from hour 0 to 24 has no dawn or dusk, so a clause that waits for one could never match."""
         if self.dawn_hour % 24 != self.dusk_hour % 24:
             return self
-        for owner, pattern in self._patterns():
+        for (owner, *ids), pattern in self._patterns():
             if isinstance(pattern, DawnDuskPattern):
                 raise ValueError(
-                    f"{owner} waits for {pattern.moment}, and a day from dawn_hour {self.dawn_hour} to dusk_hour "
-                    f"{self.dusk_hour} has neither dawn nor dusk"
+                    f"{owner.format(*ids)} waits for {pattern.moment}, and a day from dawn_hour {self.dawn_hour} to "
+                    f"dusk_hour {self.dusk_hour} has neither dawn nor dusk"
                 )
         return self
 
-    def _patterns(self) -> list[tuple[str, TriggerPattern]]:
+    def _patterns(self) -> list[tuple[tuple[str, ...], TriggerPattern]]:
         """Every authored pattern with the clause that holds it, in document order.
 
         The triggers' patterns come first, then each quest's activation and failure, and each objective's completion and
-        reveal.
+        reveal. A clause is a format string and the ids that go into it. An error puts it together, because this runs
+        before anything has checked the length of an id, and each objective's clause has the quest's id in it.
         """
-        clauses: list[tuple[str, TriggerPattern]] = [
-            (f"trigger {trigger.id!r}", trigger.when) for trigger in self.triggers
+        clauses: list[tuple[tuple[str, ...], TriggerPattern]] = [
+            (("trigger {!r}", trigger.id), trigger.when) for trigger in self.triggers
         ]
         for quest in self.quests:
             if quest.activation is not None:
-                clauses.append((f"quest {quest.id!r} activation", quest.activation.pattern))
+                clauses.append((("quest {!r} activation", quest.id), quest.activation.pattern))
             if quest.failure is not None:
-                clauses.append((f"quest {quest.id!r} failure", quest.failure.pattern))
+                clauses.append((("quest {!r} failure", quest.id), quest.failure.pattern))
             for objective in quest.objectives:
-                clauses.append((f"quest {quest.id!r} objective {objective.id!r}", objective.when.pattern))
+                clauses.append((("quest {!r} objective {!r}", quest.id, objective.id), objective.when.pattern))
                 if objective.reveal_when is not None:
                     clauses.append(
-                        (f"quest {quest.id!r} objective {objective.id!r} reveal", objective.reveal_when.pattern)
+                        (("quest {!r} objective {!r} reveal", quest.id, objective.id), objective.reveal_when.pattern)
                     )
         return clauses
 
@@ -1481,6 +1492,24 @@ def _first_by_id[Key, Entry](entries: Iterable[tuple[Key, Entry]]) -> dict[Key, 
     return found
 
 
+class _Label:
+    """The name of an area or a feature in an error line, like `crypt level 1: area 'pit'`.
+
+    A validation checks every area and feature of a document and reports few of them, so the text is put together only
+    when an error line has it.
+    """
+
+    __slots__ = ("_item_id", "_kind", "_owner")
+
+    def __init__(self, owner: str, kind: str, item_id: str) -> None:
+        self._owner = owner
+        self._kind = kind
+        self._item_id = item_id
+
+    def __str__(self) -> str:
+        return f"{self._owner}: {self._kind} {self._item_id!r}"
+
+
 class _LevelReferences:
     """What the rest of a document can name on one level, each collected the first time something asks for it."""
 
@@ -1664,7 +1693,9 @@ def _validate_transition_target(transition: TransitionSpec, site: str, refs: _Re
         errors.append(f"{site} has its target cell {transition.to_position} out of bounds")
 
 
-def _validate_trap(trap: TrapSpec | None, level: LevelSpec, subject: str, refs: _References, errors: list[str]) -> None:
+def _validate_trap(
+    trap: TrapSpec | None, level: LevelSpec, subject: _Label, refs: _References, errors: list[str]
+) -> None:
     """Check the transition in a trap's effect, for a trap on an area or on a feature.
 
     A trap's transition is a forced relocation, and a passage is something the party walks through
@@ -1679,11 +1710,11 @@ def _validate_trap(trap: TrapSpec | None, level: LevelSpec, subject: str, refs: 
     _validate_transition(transition, level, _trap_transition_site(subject, transition), refs, errors)
 
 
-def _trap_transition_site(subject: str, transition: TransitionSpec) -> str:
+def _trap_transition_site(subject: _Label, transition: TransitionSpec) -> str:
     return f"{subject} trap transition at {transition.position}"
 
 
-def _validate_trap_target(trap: TrapSpec | None, subject: str, refs: _References, errors: list[str]) -> None:
+def _validate_trap_target(trap: TrapSpec | None, subject: _Label, refs: _References, errors: list[str]) -> None:
     """Check that the transition in a trap's effect, when it has one, leads to a cell on the grid of a level."""
     if trap is None or trap.effect.transition is None:
         return
@@ -1762,7 +1793,7 @@ def _validate_feature(
 ) -> None:
     """Check one feature, listed on `area`, whose cells are `area_cells`, or on the level when `area` is `None`."""
     level = on_level.level
-    subject = f"{owner}: feature {feature.id!r}"
+    subject = _Label(owner, "feature", feature.id)
     if feature.cell is None:
         if area is None:
             errors.append(f"{owner}: level-scope feature {feature.id!r} needs a cell")
@@ -1789,7 +1820,7 @@ def _validate_feature(
 
 def _validate_feature_acts(feature: FeatureSpec, owner: str, refs: _References, errors: list[str]) -> None:
     """Resolve what a feature's conditions, gates, and prices name, for a feature of a dungeon or of the town."""
-    subject = f"{owner}: feature {feature.id!r}"
+    subject = _Label(owner, "feature", feature.id)
     _validate_description_variants(feature.description_when, subject, refs, errors)
     for problem in _condition_problems(feature.shown_when, refs):
         errors.append(f"{subject} shown_when references {problem}")
@@ -1986,7 +2017,7 @@ def _dangling_condition_area(condition: ConditionSpec, refs: _References) -> str
 
 
 def _validate_description_variants(
-    variants: tuple[DescriptionVariant, ...], subject: str, refs: _References, errors: list[str]
+    variants: tuple[DescriptionVariant, ...], subject: str | _Label, refs: _References, errors: list[str]
 ) -> None:
     """Resolve what each variant's condition names."""
     for index, variant in enumerate(variants):
@@ -2475,6 +2506,11 @@ def _validate_area_contents(area: AreaSpec, owner: str, refs: _References, error
             )
 
 
+def _quoted_name(name: str) -> str:
+    """Return a name as an error line quotes it, cut when it's long, because each problem of the thing repeats it."""
+    return repr(name) if len(name) <= MAX_ID_LENGTH else repr(name[:MAX_ID_LENGTH] + "…")
+
+
 def _validate_wandering(level: LevelSpec, owner: str, refs: _References, errors: list[str]) -> None:
     """Check that the monster ids in a level's wandering table, when it has one, resolve."""
     if level.wandering.table is None:
@@ -2486,7 +2522,9 @@ def _validate_wandering(level: LevelSpec, owner: str, refs: _References, errors:
             try:
                 refs.monsters.get(monster_id)
             except ValueError:
-                errors.append(f"{owner}: wandering row {row.name!r} references unknown monster {monster_id!r}")
+                errors.append(
+                    f"{owner}: wandering row {_quoted_name(row.name)} references unknown monster {monster_id!r}"
+                )
 
 
 def _validate_town_retainers(refs: _References, errors: list[str]) -> None:
@@ -2610,14 +2648,14 @@ def _play_reference_problems(
             owner = f"{dungeon.id} level {level.number}"
             _validate_entrance(level, owner, errors)
             for area in level.areas:
-                _validate_trap_target(area.trap, f"{owner}: area {area.id!r}", refs, errors)
+                _validate_trap_target(area.trap, _Label(owner, "area", area.id), refs, errors)
                 _validate_area_contents(area, owner, refs, errors)
                 for feature in area.features:
-                    _validate_trap_target(feature.trap, f"{owner}: feature {feature.id!r}", refs, errors)
+                    _validate_trap_target(feature.trap, _Label(owner, "feature", feature.id), refs, errors)
                     _validate_feature_items(feature, owner, refs, errors)
                     _validate_feature_prices(feature, owner, refs, errors)
             for feature in level.features:
-                _validate_trap_target(feature.trap, f"{owner}: feature {feature.id!r}", refs, errors)
+                _validate_trap_target(feature.trap, _Label(owner, "feature", feature.id), refs, errors)
                 _validate_feature_items(feature, owner, refs, errors)
                 _validate_feature_prices(feature, owner, refs, errors)
             _validate_wandering(level, owner, refs, errors)
@@ -2883,10 +2921,13 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     It checks quest ids and trigger ids separately, so a quest can have the same id as a trigger.
 
     The time grows with the number of entries in the document. On a laptop, a document of 8 MB with 20,000 triggers and
-    600 dungeons takes about a fifth of a second, so a server that limits the size of an upload can validate it inside a
-    request. Ids have no maximum length, and the function writes the ids of the dungeon and the area or feature into a
-    label for each entry it checks, so a server that takes uploads from strangers should also refuse a document with an
-    id thousands of characters long.
+    600 dungeons takes about a quarter of a second, so a server that limits the size of an upload can validate it inside
+    a request.
+
+    An id has at most [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH] characters. The function checks that
+    first, for each id, each reference to one, and each flag key, and an adventure with a longer one gets no other check
+    until you shorten it. The error lists the first 20 with the path and the length of each, and counts the rest. A
+    saved game with a longer id in its adventure doesn't load either.
 
     Args:
         adventure: The adventure to check.
@@ -2930,6 +2971,7 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
         # crypt level 1: area 'hall' references unknown monster 'grue'
         ```
     """
+    _refuse_overlong_ids(adventure)
     errors: list[str] = []
     magic = load_magic_items()
     effective, conflicts = _effective_monsters(adventure, monsters)
@@ -2985,6 +3027,7 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
                     errors.append(f"{owner}: id {area_id!r} names both an area and a feature")
             claimed: dict[Position, AreaSpec] = {}
             for area in level.areas:
+                subject = _Label(owner, "area", area.id)
                 for cell in area.cells:
                     if not level.in_bounds(cell):
                         errors.append(f"{owner}: area {area.id!r} cell {cell} is out of bounds")
@@ -2999,11 +3042,10 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
                     claimed.setdefault(cell, area)
                 if area.trap is not None and area.trap.trigger == "open" and not _area_has_boundary_door(area, level):
                     errors.append(f"{owner}: area {area.id!r} has an open-trigger trap and no door on its boundary")
-                _validate_trap(area.trap, level, f"{owner}: area {area.id!r}", refs, errors)
+                _validate_trap(area.trap, level, subject, refs, errors)
                 _validate_area_contents(area, owner, refs, errors)
-                subject = f"{owner}: area {area.id!r}"
                 _validate_description_variants(area.description_when, subject, refs, errors)
-                if area.encounter is not None:
+                if area.encounter is not None and area.encounter.description_when:
                     _validate_description_variants(
                         area.encounter.description_when, f"{subject} encounter", refs, errors
                     )
@@ -3025,7 +3067,7 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
                 for row in level.wandering.table.rows:
                     if row.requires is not None:
                         for problem in _condition_problems((row.requires,), refs):
-                            errors.append(f"{owner}: wandering row {row.name!r} requires {problem}")
+                            errors.append(f"{owner}: wandering row {_quoted_name(row.name)} requires {problem}")
             for key, edge in level.edges.items():
                 if not _edge_key_on_grid(key, level):
                     errors.append(f"{owner}: edge key {key!r} is not the edge_key of a side of a cell on the grid")

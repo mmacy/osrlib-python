@@ -120,6 +120,7 @@ from osrlib.core.rng import RngStreams, RngStreamState
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl import _companions, _peril
 from osrlib.crawl._feature_handles import _dungeon_state_reference_problems
+from osrlib.crawl._id_lengths import _refuse_overlong_ids
 from osrlib.crawl._light import _mark_lights_without_lanterns
 from osrlib.crawl._player_effect_ids import _map_live_effects_to_themselves
 from osrlib.crawl.adventure import Adventure, _disguise_problem, _validate_canonical_references
@@ -1075,6 +1076,12 @@ def load_game(document: Mapping[str, object]) -> GameSession:
     covers it, and treasure found after the load that leaves with a member earns nothing. A save written outside a
     delve has no snapshot and loads as before.
 
+    One kind of older save doesn't load. Up to 2.36.0, an id in an adventure could have any length. The call refuses a
+    save whose adventure has an id or a flag key longer than
+    [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH], 200 characters, with the error that
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] raises for that adventure. An id that isn't the
+    adventure's, such as a flag key that a command set, has no such limit.
+
     A newer osrlib can add event types and message codes within the same schema version. The
     call keeps an event as a dict when this osrlib doesn't define its type, or defines the type
     but not its code. The next save writes the dict back out unchanged, so the log loses no
@@ -1089,7 +1096,8 @@ def load_game(document: Mapping[str, object]) -> GameSession:
 
     Raises:
         ContentValidationError: If the document isn't a save, if the envelope or the payload
-            is malformed, if its schema version is below 1, or if a logged command is of a type
+            is malformed, if its schema version is below 1, if its adventure has an id longer than
+            [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH], or if a logged command is of a type
             this osrlib doesn't define. It's also raised when the dungeon state names something the
             adventure doesn't have: a party location on a missing dungeon, level, or cell, a generated
             cache whose `cell_ref` names no cell, a generated cache whose `lair_area_ref` doesn't fit
@@ -1171,6 +1179,8 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         saved = _SavePayload.model_validate(payload)
         player_handle_key = bytes.fromhex(saved.player_handle_key) if saved.player_handle_key is not None else None
         adventure = saved.adventure
+        # Everything below, the views, and play copy the adventure's ids into keys and references.
+        _refuse_overlong_ids(adventure)
         _validate_canonical_references(adventure)
         session = GameSession(
             party=saved.party,

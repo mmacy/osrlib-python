@@ -1,0 +1,456 @@
+"""The limit on the length of an id in an adventure, which validation and the load of a save enforce (#961).
+
+Validation, the views, and play put ids into keys, labels, and references. One very long id in a document of a few
+megabytes used to be copied once for each area and feature, which took all the memory of the process.
+"""
+
+import json
+import re
+import tracemalloc
+import typing
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from pydantic import BaseModel
+
+import osrlib.crawl.session as session_module
+from crawl_fixtures import build_party
+from osrlib.core.ruleset import Ruleset
+from osrlib.core.tables import MonsterEncounterEntry
+from osrlib.crawl import _id_lengths
+from osrlib.crawl.adventure import (
+    MAX_ID_LENGTH,
+    Adventure,
+    CharacterSpec,
+    RetainerCandidate,
+    RosterEntry,
+    TownRetainers,
+    TownSpec,
+    validate_adventure,
+)
+from osrlib.crawl.commands import (
+    ApplyHazard,
+    EnterDungeon,
+    GrantItem,
+    GrantValuable,
+    LiftModifier,
+    RemoveItem,
+    SetFlag,
+)
+from osrlib.crawl.dungeon import (
+    AreaSpec,
+    Direction,
+    DoorSpec,
+    DungeonSpec,
+    Edge,
+    EdgeKind,
+    FeatureSpec,
+    FeatureUseSpec,
+    KeyedEncounter,
+    KeyedMonster,
+    LastingModifier,
+    LevelSpec,
+    TrapEffect,
+    ValuableSpec,
+    WanderingRow,
+    WanderingSpec,
+    WanderingTable,
+    edge_key,
+)
+from osrlib.crawl.gates import FlagEqualsCondition, HasItemCondition
+from osrlib.crawl.narrative import NarrativeBlock
+from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
+from osrlib.crawl.review import review_adventure
+from osrlib.crawl.session import GameSession
+from osrlib.crawl.triggers import AreaEnteredPattern, FeatureUsedPattern, TownEnteredPattern, TriggerSpec
+from osrlib.data import (
+    load_equipment,
+    load_monsters,
+    load_spells,
+)
+from osrlib.errors import ContentValidationError
+from osrlib.persistence import load_game, save_game
+
+SAVES = Path(__file__).parent / "saves"
+
+KINDS = (
+    "area",
+    "candidate",
+    "character",
+    "dungeon",
+    "feature",
+    "flag",
+    "item",
+    "modifier",
+    "monster",
+    "objective",
+    "quest",
+    "roster",
+    "spell",
+    "table",
+    "town feature",
+    "trigger",
+    "use",
+    "valuable",
+    "granted valuable",
+)
+"""Every kind of thing an adventure gives an id."""
+
+SAID_AT_PARSE = {"use", "granted valuable"}
+"""The kinds whose own model limits the id, so that a longer one never makes an adventure."""
+
+TEXTS = frozenset(
+    # Text that a person reads, which is stored once and never put into a key or a label.
+    "author based_on completion cover description description_emptied descriptor display_name display_name_plural "
+    "document_version failure fired found_text guidance hooks intro journal label license_notice manual name "
+    "offer page phrase player_intro progress prose referee_notes refusal special speaker sprung_text "
+    "success text title "
+    # A list of the town's services for the players to read.
+    "services "
+    # Dice, which the parser limits.
+    "amount_dice applicants_dice coins_dice condition_duration_dice count_dice damage damage_dice dice duration_dice "
+    "expression hd_budget_dice n_dice variant_dice volley_dice "
+    # Words that osrlib defines or that the models check against a list, and notes on where data came from.
+    "categories condition duration effects element letters overrides_applied parenthetical range role save_as "
+    "save_categories shape source spell_list tag "
+    # A flag's value and the parameters of an ability or an effect.
+    "value params".split()
+)
+"""The string fields of an adventure that aren't ids."""
+
+
+def _string_fields(model: type[BaseModel], seen: set[type]) -> Iterator[tuple[type, str]]:
+    """Yield each field of a model, and of the models in it, that can hold a string."""
+    if model in seen:
+        return
+    seen.add(model)
+    for name, field in model.model_fields.items():
+        found: list[type] = []
+        if _reaches_string(field.annotation, found):
+            yield model, name
+        for nested in found:
+            yield from _string_fields(nested, seen)
+
+
+def _reaches_string(annotation: object, models: list[type]) -> bool:
+    if annotation is str:
+        return True
+    if isinstance(annotation, typing.TypeAliasType):
+        return _reaches_string(annotation.__value__, models)
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        models.append(annotation)
+        return False
+    if typing.get_origin(annotation) is typing.Literal:
+        return False
+    arguments = typing.get_args(annotation)
+    origin = typing.get_origin(annotation)
+    if isinstance(origin, type) and issubclass(origin, typing.Mapping):
+        arguments = arguments[1:]  # A load shortens the keys of every mapping.
+    return any([_reaches_string(argument, models) for argument in arguments])
+
+
+def test_every_string_field_is_an_id_or_a_text():
+    """A new field has to go into one of the two lists, so an id can't be left out of the limit."""
+    fields = set(_string_fields(Adventure, set()))
+    names = {name for _, name in fields}
+    ids = {name for name in names if _id_lengths._is_id_field(name)}
+    unlisted = {(model.__name__, name) for model, name in fields if name not in ids | TEXTS | {_id_lengths._KIND_FIELD}}
+    assert not unlisted, "add each to `_ID_FIELDS` in `_id_lengths.py`, or to `TEXTS` here"
+    assert not ids & TEXTS
+    assert names >= TEXTS | _id_lengths._ID_FIELDS, "a listed field is gone"
+
+
+def test_every_text_that_players_read_can_be_long(monkeypatch):
+    texts = {
+        name: name + " text" * 100 for name, field in NarrativeBlock.model_fields.items() if field.annotation is str
+    }
+    assert len(texts) >= 8
+    trigger = TriggerSpec(id="t", when=TownEnteredPattern(), narrative=NarrativeBlock(**texts))
+    adventure = _adventure(_ids()).model_copy(update={"triggers": (trigger,)})
+    validate_adventure(adventure, load_monsters(), load_equipment())
+    session = load_game(_save_from_before(monkeypatch, adventure))
+    assert session.adventure == adventure
+
+
+def test_every_mapping_of_an_adventure_with_authored_keys_is_checked():
+    seen: set[type] = set()
+    list(_string_fields(Adventure, seen))
+    keyed = {
+        name
+        for model in seen
+        for name, field in model.model_fields.items()
+        if "FrozenMap" in repr(field) and re.search(r"Mapping\[(typing\.)?(Annotated\[)?str", repr(field.annotation))
+    }
+    # The keys of the other two are the names of an ability's, an item's, an effect's, or a target's parameters.
+    assert keyed == {*_id_lengths._KEYED_FIELDS, "params", "dimensions"}
+
+
+def _table(table_id: str, **fields) -> WanderingTable:
+    entry = MonsterEncounterEntry(monster_ids=("goblin",))
+    row = WanderingRow(**{"roll": 1, "roll_max": 20, "name": "Goblins", "count_fixed": 1, "entry": entry, **fields})
+    return WanderingTable(id=table_id, label="T", min_level=1, rows=(row,))
+
+
+def _adventure(ids: dict[str, str]) -> Adventure:
+    """Build an adventure that names each of its things in more than one place."""
+    monster = load_monsters().get("goblin").model_copy(update={"id": ids["monster"], "family_id": ids["monster"]})
+    item = load_equipment().get("dagger").model_copy(update={"id": ids["item"]})
+    spell = load_spells().get("fire_ball").model_copy(update={"id": ids["spell"]})
+    encounter = KeyedEncounter(monsters=(KeyedMonster(template_id=ids["monster"], count_fixed=1),))
+    here = {"dungeon_id": ids["dungeon"], "level_number": 1}
+    level = LevelSpec(
+        number=1,
+        width=3,
+        height=1,
+        entrance=(0, 0),
+        edges={
+            edge_key((0, 0), Direction.EAST): Edge(kind=EdgeKind.OPEN),
+            edge_key((1, 0), Direction.EAST): Edge(
+                kind=EdgeKind.DOOR, door=DoorSpec(locked=True, key_item_id=ids["item"])
+            ),
+        },
+        wandering=WanderingSpec(enabled=False, table=_table(ids["table"])),
+        areas=(
+            AreaSpec(id=ids["area"], cells=((0, 0), (1, 0))),
+            AreaSpec(id="den", cells=((2, 0),), encounter=encounter),
+        ),
+        features=(
+            FeatureSpec(
+                id=ids["feature"],
+                kind="treasure_cache",
+                cell=(0, 0),
+                item_ids=(ids["item"],),
+                valuables=(ValuableSpec(id=ids["valuable"], kind="gem", value_gp=5),),
+            ),
+        ),
+    )
+    gem = GrantValuable(character_id="@party", kind="gem", name="Opal", value_gp=1, id=ids["granted valuable"])
+    modifiers = ({"kind": "attack_bonus", "value": -1},)
+    curse = TrapEffect(modifier=LastingModifier(id=ids["modifier"], label="Curse", modifiers=modifiers))
+    return Adventure(
+        name="A",
+        town=TownSpec(
+            name="T",
+            travel_turns={ids["dungeon"]: 1},
+            retainers=TownRetainers(candidates=(RetainerCandidate(id=ids["candidate"], name="R", class_id="fighter"),)),
+            features=(
+                FeatureSpec(id=ids["town feature"], kind="custom", uses=(FeatureUseSpec(id=ids["use"], label="Ask"),)),
+            ),
+        ),
+        dungeons=(DungeonSpec(id=ids["dungeon"], levels=(level,)),),
+        monsters=(monster,),
+        items=(item,),
+        spells=(spell,),
+        characters=(CharacterSpec(id=ids["character"], name="C", class_id="thief", item_ids=(ids["item"],)),),
+        roster=(RosterEntry(id=ids["roster"], name="N"),),
+        triggers=(
+            TriggerSpec(
+                id=ids["trigger"],
+                when=AreaEnteredPattern(area_id=ids["area"], **here),
+                conditions=(HasItemCondition(item_id=ids["valuable"]),),
+                consequences=(
+                    SetFlag(key=ids["flag"], value=1),
+                    ApplyHazard(character_ids=("@party",), effect=curse),
+                    LiftModifier(character_ids=("@party",), modifier_id=ids["modifier"]),
+                    GrantItem(character_id="@party", item_id="spell_scroll_1", spell_ids=(ids["spell"],)),
+                    gem,
+                    RemoveItem(character_id="@party", item_id=ids["granted valuable"]),
+                ),
+            ),
+            TriggerSpec(id="other", when=FeatureUsedPattern(feature_id=ids["town feature"], use_id=ids["use"])),
+        ),
+        quests=(
+            QuestSpec(
+                id=ids["quest"],
+                name="Q",
+                objectives=(
+                    ObjectiveSpec(
+                        id=ids["objective"],
+                        when=TriggerClause(
+                            pattern=TownEnteredPattern(), conditions=(FlagEqualsCondition(key=ids["flag"], value=1),)
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
+def _ids(**changed: str) -> dict[str, str]:
+    return {kind: kind.replace(" ", "_") + "9" for kind in KINDS} | changed
+
+
+def _refusal(adventure: Adventure) -> list[str]:
+    with pytest.raises(ContentValidationError) as caught:
+        validate_adventure(adventure, load_monsters(), load_equipment())
+    title, *lines = str(caught.value).split("\n")
+    assert title == "adventure validation failed:"
+    return lines
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_longest_id_is_accepted_and_one_more_character_is_refused(kind):
+    longest = "x" * MAX_ID_LENGTH
+    validate_adventure(_adventure(_ids(**{kind: longest})), load_monsters(), load_equipment())
+    if kind in SAID_AT_PARSE:
+        with pytest.raises(ValueError, match="at most 200 characters"):
+            _adventure(_ids(**{kind: longest + "x"}))
+        return
+    lines = _refusal(_adventure(_ids(**{kind: longest + "x"})))
+    assert lines
+    assert all(
+        line.endswith(f" is 201 characters long, and an id has at most 200: it starts with {'x' * 40!r}")
+        for line in lines
+    )
+
+
+def test_the_public_limit_is_the_one_that_is_checked():
+    assert _id_lengths._MAX_LENGTH == MAX_ID_LENGTH
+
+
+def test_an_overlong_id_is_reported_alone_with_its_path():
+    long = "y" * 300
+    adventure = _adventure(_ids(dungeon=long, trigger=long))
+    # The unknown monster is a second problem, which the refusal leaves for the next validation.
+    level = adventure.dungeons[0].levels[0].model_copy(update={"entrance": (9, 9)})
+    dungeon = adventure.dungeons[0].model_copy(update={"levels": (level,)})
+    problem = f"is 300 characters long, and an id has at most 200: it starts with {'y' * 40!r}"
+    assert _refusal(adventure.model_copy(update={"dungeons": (dungeon,)})) == [
+        f"a key of town.travel_turns {problem}",
+        f"dungeons[0].id {problem}",
+        f"triggers[0].id {problem}",
+        f"triggers[0].when.dungeon_id {problem}",
+    ]
+
+
+@pytest.mark.parametrize(("count", "last"), [(20, None), (21, "1 more id is"), (50, "30 more ids are")])
+def test_only_the_first_twenty_are_listed(count, last):
+    flags = tuple(SetFlag(key="z" * 201, value=1) for _ in range(count))
+    trigger = TriggerSpec(id="t", when=TownEnteredPattern(), consequences=flags)
+    base = _adventure(_ids())
+    lines = _refusal(base.model_copy(update={"triggers": (trigger,)}))
+    assert len(lines) == 20 + (last is not None)
+    if last is not None:
+        assert lines[-1] == f"{last} longer than 200 characters"
+
+
+def _wide(length: int, count: int) -> Adventure:
+    """One dungeon with an id of `length` characters and `count` areas, each with a cache."""
+    areas = tuple(
+        AreaSpec(id=f"a{x}", cells=((x, 0),), features=(FeatureSpec(id=f"f{x}", kind="treasure_cache", cell=(x, 0)),))
+        for x in range(count)
+    )
+    edges = {edge_key((x, 0), Direction.EAST): Edge(kind=EdgeKind.OPEN) for x in range(count - 1)}
+    level = LevelSpec(
+        number=1,
+        width=count,
+        height=1,
+        entrance=(0, 0),
+        areas=areas,
+        edges=edges,
+        wandering=WanderingSpec(enabled=False),
+    )
+    return Adventure(name="A", town=TownSpec(name="T"), dungeons=(DungeonSpec(id="d" * length, levels=(level,)),))
+
+
+def _peak(call) -> int:
+    tracemalloc.start()
+    try:
+        call()
+        return tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+
+def test_a_refusal_takes_little_memory():
+    # A copy of the id for each area and feature would come to 800 MB.
+    adventure = _wide(400_000, 1_000)
+    validate = lambda: _refusal(adventure)  # noqa: E731
+    assert _peak(validate) < 20_000_000
+    for start in (
+        lambda: GameSession.new(build_party(), adventure, seed=1),
+        lambda: review_adventure(adventure, load_monsters(), load_equipment(), Ruleset()),
+    ):
+        with pytest.raises(ContentValidationError, match="400000 characters long"):
+            start()
+
+
+def _save_from_before(monkeypatch, adventure: Adventure, *played) -> dict:
+    """Return a save as a release without the limit wrote it, after some commands."""
+    with monkeypatch.context() as patch:
+        patch.setattr(session_module, "validate_adventure", lambda *_: None)
+        session = GameSession.new(build_party(), adventure, seed=1)
+    for command in played:
+        assert session.execute(command).accepted
+    return json.loads(json.dumps(save_game(session, include_event_log=True)))
+
+
+def _load_refusal(saved: dict) -> list[str]:
+    with pytest.raises(ContentValidationError) as caught:
+        load_game(saved)
+    title, *lines = str(caught.value).split("\n")
+    assert title == "adventure validation failed:"
+    return lines
+
+
+@pytest.mark.parametrize("kind", sorted(set(KINDS) - SAID_AT_PARSE))
+def test_a_save_is_refused_for_the_same_ids_as_its_adventure(kind, monkeypatch):
+    longest = _adventure(_ids(**{kind: "x" * MAX_ID_LENGTH}))
+    saved = _save_from_before(monkeypatch, longest)
+    assert save_game(load_game(saved), include_event_log=True) == saved
+    adventure = _adventure(_ids(**{kind: "x" * (MAX_ID_LENGTH + 1)}))
+    assert _load_refusal(_save_from_before(monkeypatch, adventure)) == _refusal(adventure)
+
+
+def test_a_save_with_an_overlong_id_gets_no_other_check(monkeypatch):
+    saved = _save_from_before(monkeypatch, _wide(300, 2), EnterDungeon(dungeon_id="d" * 300))
+    saved["payload"]["dungeon_state"]["location"]["position"] = [9, 9]
+    problem = f"is 300 characters long, and an id has at most 200: it starts with {'d' * 40!r}"
+    assert _load_refusal(saved) == [f"dungeons[0].id {problem}"]
+
+
+def _with_objectives(length: int, count: int) -> Adventure:
+    """One quest with an id of `length` characters and `count` objectives."""
+    when = TriggerClause(pattern=TownEnteredPattern())
+    objectives = tuple(ObjectiveSpec(id=f"o{index}", when=when) for index in range(count))
+    quest = QuestSpec(id="q" * length, name="Q", objectives=objectives)
+    return _adventure(_ids()).model_copy(update={"quests": (quest,), "triggers": ()})
+
+
+@pytest.mark.parametrize("build", [_wide, _with_objectives])
+def test_the_refusal_of_a_save_takes_little_memory(build, monkeypatch):
+    # The load copies the document, so the bound leaves room for the id a few times over. Once for each area or
+    # objective would come to 120 MB.
+    saved = _save_from_before(monkeypatch, build(400_000, 300))
+    assert _peak(lambda: _load_refusal(saved)) < 20_000_000
+
+
+def test_what_a_command_or_a_character_brings_has_no_limit():
+    """A session that starts from an adventure within the limit always writes a save that loads."""
+    long = "k" * 5_000
+    party = build_party()
+    party.members[0].id = long
+    session = GameSession.new(party, _adventure(_ids()), seed=1)
+    for command in (
+        SetFlag(key=long, value=long),
+        GrantValuable(character_id=long, kind="gem", name=long[:200], value_gp=5),
+        GrantItem(character_id=long, item_id="torch"),
+        EnterDungeon(dungeon_id="dungeon9"),
+    ):
+        assert session.execute(command).accepted
+    saved = json.loads(json.dumps(save_game(session, include_event_log=True)))
+    loaded = load_game(saved)
+    assert save_game(loaded, include_event_log=True) == saved
+    assert loaded.view("player") == session.view("player")
+
+
+def test_a_long_name_is_cut_in_the_lines_that_repeat_it():
+    base = _adventure(_ids())
+    level = base.dungeons[0].levels[0]
+    condition = HasItemCondition(item_id="grue")
+    table = _table("t", name="n" * 300, requires=condition)
+    level = level.model_copy(update={"wandering": WanderingSpec(enabled=False, table=table)})
+    dungeon = base.dungeons[0].model_copy(update={"levels": (level,)})
+    lines = _refusal(base.model_copy(update={"dungeons": (dungeon,)}))
+    assert lines == [f"dungeon9 level 1: wandering row {'n' * 200 + '…'!r} requires unknown item 'grue'"]
