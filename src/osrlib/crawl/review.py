@@ -192,10 +192,16 @@ finished.
 
 A step is one cell the party can reach, one test of whether something can happen yet, one condition or pattern in that
 test, or one fact or range of numbers it looks up. So the limit bounds the time of the search, whatever is in the
-adventure. The review stops the search at the limit and returns one `review.search.incomplete` finding in place of any
-`review.gate.never_opens`, `review.quest.never_starts`, or `review.quest.objective_never_completes` one, because it
-hasn't seen the whole adventure. Every other finding is still there. A large generated adventure of 75 areas takes about
-1,600 steps.
+adventure. A large generated adventure of 75 areas takes about 1,600 steps.
+
+The review stops the search at the limit. What it returns then depends on what the search still had to learn:
+
+- **Whether the adventure can be finished.** The review returns one `review.search.incomplete` finding in place of any
+  `review.gate.never_opens`, `review.quest.never_starts`, or `review.quest.objective_never_completes` one.
+- **Which gate is the reason.** The review already knows which quests can't start and which objectives can't be
+  completed. It reports each of those, and no `review.gate.never_opens` finding.
+
+Every other finding is still there.
 """
 
 FindingCode = Literal[
@@ -402,7 +408,8 @@ def review_adventure(
     search whatever the document has in it, and on a laptop a search that reaches the cap takes up to about two seconds.
     A large generated adventure of 75 areas takes about 30 milliseconds in all, so a server can call the review inside
     a request. A server that accepts uploads should limit their size, which bounds the rest. When the search reaches the
-    cap, the review returns a `review.search.incomplete` finding.
+    cap before it can tell whether the adventure can be finished, the review returns a `review.search.incomplete`
+    finding.
 
     Args:
         adventure: The adventure to review.
@@ -566,14 +573,17 @@ class _Review:
             for needed in _quest_clauses(index, quest)
             if play.clause(needed.clause) is None
         ]
+        if play.gave_up:
+            self.report("review.search.incomplete", _NOT_CHECKED, ("quests", quests[0][0]), limit=ROUTE_SEARCH_LIMIT)
+            return
         gates: list[_Label | None] = []
         if dead:
             # Let the party through the gates it can't open, to learn which of the dead clauses are behind one.
             play.run_past_gates()
             gates = [play.clause(needed.clause) for _, _, needed in dead]
         if play.gave_up:
-            self.report("review.search.incomplete", _NOT_CHECKED, ("quests", quests[0][0]), limit=ROUTE_SEARCH_LIMIT)
-            return
+            # The clauses are dead all the same. Only the gate to blame is unknown.
+            gates = [None] * len(dead)
         objective = "review.quest.objective_never_completes"
         lost = Counter(index for index, _, needed in dead if needed.code == objective)
         blamed: dict[_Label, tuple[ReviewSeverity, str]] = {}
@@ -750,8 +760,9 @@ def _readable(place: TownSpec | DungeonSpec | LevelSpec | AreaSpec | FeatureSpec
     if place.description_when:
         return True
     if isinstance(place, TownSpec):
-        # The players always see the name of a service.
-        return bool(place.offered_services) or any(_readable(feature) for feature in place.features)
+        # The players always see the names of both kinds of service.
+        named = bool(place.offered_services) or any(service.strip() for service in place.services)
+        return named or any(_readable(feature) for feature in place.features)
     if place.trap is not None and (place.trap.sprung_text.strip() or place.trap.found_text.strip()):
         return True
     if isinstance(place, FeatureSpec):
@@ -1177,7 +1188,8 @@ class _Play:
             return
 
         def test() -> _Label | None:
-            ways = [_all(need() for need in self._conditions(gate.all_conditions))]
+            # One at a time, because a retest often stops at the first of many.
+            ways = [_all(self._holds(condition) for condition in gate.all_conditions)]
             if door is not None:
                 ways.append(self._fact(("door", *door)))
                 if self.tactical:
@@ -1328,8 +1340,13 @@ class _Play:
                 _CONSEQUENCES[type(command)](self, command, label)
 
     def _join(self, command: JoinParty, label: _Label) -> None:
-        self._add(("joined", command.character_ref), label)
-        self._get_items(self._own_things[command.character_ref], label)
+        """Add a character and what they bring, once: a second join adds nothing."""
+        joined = ("joined", command.character_ref)
+        if joined not in self.facts:
+            self._add(joined, label)
+            item_ids = self._own_things[command.character_ref]
+            self._step(len(item_ids))
+            self._get_items(item_ids, label)
 
     def _place_party(self, command: PlaceParty, label: _Label) -> None:
         location = command.location

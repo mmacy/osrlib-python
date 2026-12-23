@@ -504,6 +504,41 @@ class TestTheWay:
         (gate,) = [finding for finding in review(adventure) if finding.code == "review.gate.never_opens"]
         assert (gate.severity, gate.params) == (UNFINISHABLE, {"quest_id": "stopped"})
 
+    def test_two_gates_with_a_quest_behind_each(self):
+        """Each shut gate is a finding of its own."""
+        shut = Edge(
+            kind=EdgeKind.DOOR, door=DoorSpec(requires=GateSpec(condition=MemberCondition(character_ref="ana")))
+        )
+        names = ("west", "hall", "east")
+        level = LevelSpec(
+            number=1,
+            width=3,
+            height=1,
+            entrance=(1, 0),
+            wandering=QUIET,
+            edges={edge_key((x, 0), Direction.EAST): shut for x in range(2)},
+            areas=tuple(AreaSpec(id=name, cells=((x, 0),)) for x, name in enumerate(names)),
+        )
+        adventure = Adventure(
+            name="The Crypt",
+            town=TownSpec(name="Ford"),
+            dungeons=(DungeonSpec(id="crypt", levels=(level,)),),
+            characters=(CharacterSpec(id="ana", name="Ana", class_id="thief"),),
+            quests=tuple(
+                quest(AreaEnteredPattern(dungeon_id="crypt", level_number=1, area_id=name)).model_copy(
+                    update={"id": name}
+                )
+                for name in ("west", "east")
+            ),
+        )
+        found = review(adventure)
+        assert {finding.code for finding in found} == {"review.gate.never_opens"}
+        blamed = {finding.params["quest_id"]: finding.path[5] for finding in found}
+        assert blamed == {
+            "west": edge_key((0, 0), Direction.EAST),
+            "east": edge_key((1, 0), Direction.EAST),
+        }
+
     def test_a_dungeon_entered_on_its_second_level(self):
         second = BELOW.model_copy(update={"entrance": (0, 0)})
         adventure = crypt(
@@ -813,6 +848,8 @@ class TestTextForAReferee:
 
         assert town(features=(FeatureSpec(id="well", kind="custom", description="A well."),)) == []
         assert town(offered_services=(TownServiceSpec(kind="temple", name="The White Hart"),)) == []
+        assert town(services=("smith",)) == []
+        assert len(town(services=(" ",))) == 1
         assert len(town(features=(FeatureSpec(id="well", kind="custom"),))) == 1
 
     @pytest.mark.parametrize("text", ["sprung_text", "found_text"])
@@ -1047,20 +1084,64 @@ class TestTheResult:
         ]
 
     def test_whatever_the_limit_the_search_answers_or_says_it_didnt(self, monkeypatch):
-        """No limit leaves half an answer, whether the search stops before or after it goes through the shut gates."""
-        search = {code for code in get_args(FindingCode) if code.startswith(("review.quest", "review.gate"))}
-        whole = review(broken_everywhere())
-        answers = []
+        """A higher limit goes from no answer, to what is dead, to which gate is the reason, with no half answer."""
+        whole = summary(broken_everywhere())
+        others = [finding for finding in whole if finding[0] != UNFINISHABLE]
+        dead = [(*OBJECTIVE[:2], f"quests[0].objectives[{index}]") for index in range(2)]
+        stages = [[(NOT_CHECKED, "review.search.incomplete", "quests[0]"), *others], [*dead, *others], whole]
+        reached = []
         for limit in range(1, 60):
             monkeypatch.setattr(review_module, "ROUTE_SEARCH_LIMIT", limit)
-            found = review(broken_everywhere())
-            stopped = [finding for finding in found if finding.severity == NOT_CHECKED]
-            assert [finding for finding in found if finding not in stopped] == [
-                finding for finding in whole if not stopped or finding.code not in search
-            ]
-            answers.append(len(stopped))
-        assert set(answers) == {0, 1}
-        assert answers == sorted(answers, reverse=True)
+            reached.append(stages.index(summary(broken_everywhere())))
+        assert set(reached) == {0, 1, 2}
+        assert reached == sorted(reached)
+
+    @staticmethod
+    def past_a_shut_stair(*quests: QuestSpec) -> Adventure:
+        """A first level the search finishes, and more cells below its shut stair than the search may visit."""
+        side = 60
+        edges = {
+            edge_key((x, y), direction): Edge(kind=EdgeKind.OPEN)
+            for x in range(side)
+            for y in range(side)
+            for direction, inside in ((Direction.EAST, x + 1 < side), (Direction.SOUTH, y + 1 < side))
+            if inside
+        }
+        levels = []
+        for number in range(1, 31):
+            down = DOWN.model_copy(
+                update={
+                    "position": (side - 1, side - 1),
+                    "to_level_number": number + 1,
+                    "requires": GateSpec(condition=flag()) if number == 1 else None,
+                }
+            )
+            levels.append(
+                LevelSpec(
+                    number=number,
+                    width=side,
+                    height=side,
+                    entrance=(0, 0) if number == 1 else None,
+                    wandering=QUIET,
+                    edges=edges,
+                    transitions=(down,) if number < 30 else (),
+                )
+            )
+        crypt_below = DungeonSpec(id="crypt", levels=tuple(levels))
+        return Adventure(name="The Crypt", town=TownSpec(name="Ford"), dungeons=(crypt_below,), quests=quests)
+
+    def test_an_adventure_too_large_only_for_blaming_a_gate(self):
+        """The search knows before it goes past the gate whether the adventure can be finished."""
+        deep = quest(LevelEnteredPattern(dungeon_id="crypt", level_number=30))
+        unset = (NEVER, "review.flag.never_set", "dungeons[0].levels[0].transitions[0].requires.condition")
+        assert summary(self.past_a_shut_stair(deep)) == [OBJECTIVE, unset]
+        other = quest(HOME).model_copy(update={"id": "other"})
+        assert summary(self.past_a_shut_stair(deep, other)) == [unset, (NEVER, *OBJECTIVE[1:])]
+
+    def test_an_incomplete_search_names_the_first_quest_that_ends_the_adventure(self, monkeypatch):
+        monkeypatch.setattr(review_module, "ROUTE_SEARCH_LIMIT", 1)
+        errand = quest(HOME, concludes_adventure=False).model_copy(update={"id": "errand"})
+        assert summary(crypt(quests=(errand, quest(HOME)))) == [(NOT_CHECKED, "review.search.incomplete", "quests[1]")]
 
     def test_a_grid_is_never_walked_past_what_is_drawn(self):
         """A level can say it's a billion cells wide. Only the cells the party can reach count."""
@@ -1166,6 +1247,46 @@ class TestTheCostOfTheSearch:
         assert play.gave_up
         assert play.steps == ROUTE_SEARCH_LIMIT + 1
         assert summary(adventure)[0] == (NOT_CHECKED, "review.search.incomplete", "quests[0]")
+
+    def test_a_character_who_joins_many_times(self):
+        """Only the first join brings anything, and the search counts what it reads."""
+        ana = CharacterSpec(id="ana", name="Ana", class_id="thief", item_ids=("rope",) * 60_000)
+        joins = trigger(HOME, *[JoinParty(character_ref="ana")] * 9_000)
+        play = self.play(crypt(characters=(ana,), triggers=(joins,), quests=(quest(HOME),)))
+        assert not play.gave_up
+        assert 60_000 < play.steps < 60_100
+
+    def test_a_gate_with_many_conditions_that_opens_late(self, monkeypatch):
+        """A retest that stops at the first condition doesn't go through the others, which no step would count."""
+        prepared = []
+        conditions = review_module._Play._conditions
+
+        def spy(play: review_module._Play, given: tuple[ConditionSpec, ...]):
+            prepared.append(len(given))
+            return conditions(play, given)
+
+        monkeypatch.setattr(review_module._Play, "_conditions", spy)
+        gate = GateSpec(conditions=(flag("r", -1), *(flag("s", 1) for _ in range(500))))
+        triggers = tuple(self.chain(100, SetFlag(key="r", value=0)))
+        play = self.play(crypt(door=DoorSpec(requires=gate), triggers=triggers, quests=(quest(HOME),)))
+        assert not play.gave_up
+        assert sum(prepared) < 1_000
+
+    def test_every_character_a_pattern_reads_counts(self):
+        people = tuple(CharacterSpec(id=f"c{index}", name="Ana", class_id="thief") for index in range(50))
+        waits = tuple(trigger(MemberJoinedPattern(kind=MemberKind.COMPANION), id=f"t{index}") for index in range(50))
+        play = self.play(crypt(characters=people, triggers=waits, quests=(quest(HOME),)))
+        assert play.steps >= 50 * 50
+
+    def test_a_pattern_counts(self):
+        """A trigger costs the test, its pattern, and each fact the pattern reads."""
+        without, town = self.play(crypt()), self.play(crypt(triggers=(trigger(HOME),)))
+        area = self.play(crypt(triggers=(trigger(HOME), trigger(VAULT, id="u"))))
+        slain = MonsterDefeatedPattern(template_id="orc")
+        orc = self.play(crypt(triggers=(trigger(HOME), trigger(slain, id="u"))))
+        assert town.steps - without.steps == 2
+        assert area.steps - town.steps == 3
+        assert orc.steps - town.steps == 4
 
     def test_what_nothing_new_can_change_isnt_tested_again(self):
         """A thousand triggers wait for something else while a chain runs beside them."""
