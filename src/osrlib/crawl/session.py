@@ -1957,13 +1957,16 @@ class GameSession:
         - `party.control.referee_controls` - the command orders a retainer or a companion the referee controls. The
           rejection has the member's id as `character`.
         - `party.control.deserting` - the command orders a deserting retainer whose orders passed to the referee, as
-          they do when a loyalty check fails. The rejection has the member's id as `character`. In a battle, any player
-          may send the orders the session accepts for a deserter, because the round needs them. So
-          [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound],
-          [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound],
-          [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant], and
-          [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] never get this code, and the deserter's
-          `controller_id` in `members` is `None`. The session refuses a deserter any weapon, spell, or other action.
+          they do when a loyalty check fails. The rejection has the member's id as `character`.
+
+          In a battle, any player may send what the round needs from such a deserter to close: the deserter's own entry
+          in a [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] or a
+          [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound], and an
+          [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn]. Those don't get this code, and the deserter's
+          `controller_id` in `members` is `None`. The referee gives every other order, so a
+          [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] for the deserter gets it, and so does a round in
+          which another member names the deserter in
+          [`replacement_id`][osrlib.crawl.commands.BattleDeclaration.replacement_id].
 
         With [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee] set to `"absent"`, the players give the orders
         of every member, so only `session.command.referee_only` is left. Your own game logic, such as the

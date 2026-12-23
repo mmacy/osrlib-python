@@ -18,6 +18,7 @@ import json
 
 import pytest
 from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
 from pydantic import ValidationError
 
 from companion_fixtures import CLERIC, FIRST_JOINED, GUIDE, LEAD, MAGE, PLAYER_RUN, THIEF, people_session
@@ -70,12 +71,13 @@ from osrlib.messages import format_message
 from osrlib.persistence import load_game, save_game, session_state
 from test_add_member import SEED, frozen_state, new_session, session_in, stream_states
 from test_battle import battle_session, hold_all
+from test_command_kinds import ids_at
 from test_crawl_properties import RECRUIT_SHAPES, command_strategy, recruit
 from test_desertion import desert, deserter_in_battle, deserter_on_grid, hire, retreat, round_with, to_turn
 from test_member_control import ALL_MODES, assert_free, assert_refused, round_is_open, with_member_ids
 from test_party_records import party_with, retainer
 from test_pursuit_doors import at_the_door, meet
-from test_tactical_battle import ALL_RULESETS, RULESET_IDS, acting
+from test_tactical_battle import ALL_RULESETS, RULESET_IDS, acting, where
 
 NO_REFEREE = Ruleset(referee="absent")
 
@@ -204,7 +206,39 @@ class TestThePermission:
         assert stream_states(session) == streams
 
 
-FLIGHT_COMMANDS = (ResolveBattleRound, DeclareTacticalRound, MoveCombatant, EndTacticalTurn)
+CLOSES_THE_ROUND = {
+    ("resolve_battle_round", "declarations[].character_id"),
+    ("declare_tactical_round", "declarations[].character_id"),
+    ("end_tactical_turn", "character_id"),
+}
+"""The only fields of a command's JSON in which a player may name a deserter the referee controls."""
+
+
+def may_name_the_deserter(command) -> bool:
+    """Whether every field of the command that orders the magic-user is one of `CLOSES_THE_ROUND`."""
+    document = command.model_dump(mode="json")
+    fields = {
+        (document["command_type"], path)
+        for path in type(command).command_order_fields
+        if MAGE in ids_at(document, path)
+    }
+    return bool(fields) and fields <= CLOSES_THE_ROUND
+
+
+ROUNDS_WITH_TRADES = st.builds(
+    ResolveBattleRound,
+    declarations=st.lists(
+        st.builds(
+            BattleDeclaration,
+            character_id=st.sampled_from((LEAD, THIEF, CLERIC, MAGE)),
+            action=st.just("move"),
+            move=st.sampled_from(("fighting_withdrawal", "retreat")),
+            replacement_id=st.sampled_from((None, LEAD, THIEF, CLERIC, MAGE)),
+        ),
+        max_size=4,
+    ).map(tuple),
+)
+"""Rounds in which members name each other as replacements, which `command_strategy` seldom draws."""
 
 
 def mixed_party_in(mode: str, ruleset: Ruleset, *, deserting: bool) -> GameSession:
@@ -224,7 +258,7 @@ def mixed_party_in(mode: str, ruleset: Ruleset, *, deserting: bool) -> GameSessi
 @pytest.mark.parametrize("ruleset", [Ruleset(), NO_REFEREE], ids=["referee", "no_referee"])
 @pytest.mark.parametrize("mode", ["town", "exploring", "encounter", "battle"])
 @settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
-@given(command=command_strategy(include_pending=True))
+@given(command=st.one_of(command_strategy(include_pending=True), ROUNDS_WITH_TRADES))
 def test_the_permission_agrees_with_ordered_members_and_the_view(mode, ruleset, deserting, command):
     session = mixed_party_in(mode, ruleset, deserting=deserting)
     state = frozen_state(session)
@@ -241,20 +275,20 @@ def test_the_permission_agrees_with_ordered_members_and_the_view(mode, ruleset, 
         member.member_id
         for member in permission.members
         if ordered_by[member.member_id] is None
-        and not (deserting and member.member_id == MAGE and isinstance(command, FLIGHT_COMMANDS))
+        and not (deserting and member.member_id == MAGE and may_name_the_deserter(command))
     ]
     kind = type(command).command_kind
     assert [r.params["character"] for r in permission.rejections if "character" in r.params] == refused
     assert permission.allowed == (kind is CommandKind.PLAY and not refused)
 
 
-# ---------------------------------------------------------------------- a deserter's flight
+# ---------------------------------------------------------------------- a deserter in a battle
 
 
 class TestADeserterInABattle:
-    """In a battle, any player may send what the session accepts for a deserter, because the round needs it."""
+    """In a battle, any player may send what the round needs from a deserter to close, and the referee the rest."""
 
-    def test_an_abstract_round_with_the_flight_is_allowed_and_resolves(self):
+    def test_an_abstract_round_with_the_deserter_s_own_entry_is_allowed_and_resolves(self):
         session = deserter_in_battle()
         round_ = ResolveBattleRound(declarations=round_with(session, retreat()))
 
@@ -265,27 +299,53 @@ class TestADeserterInABattle:
         assert session.execute(round_).accepted
 
     @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
-    def test_a_tactical_round_is_allowed_and_closes(self, ruleset):
+    def test_a_tactical_round_closes_with_only_what_players_may_send(self, ruleset):
         session = deserter_on_grid(ruleset)
-        flight = (OrderedMember(member_id=MAGE, controller_id=None),)
+        start = where(session, MAGE)
 
         def send(command):
             permission = session.command_permission(command)
-            assert permission.allowed
-            assert permission.members == flight
+            assert permission.allowed, permission.rejections
             result = session.execute(command)
             assert result.accepted, result.rejections
+            return permission
 
-        send(DeclareTacticalRound(declarations=(TacticalDeclaration(character_id=MAGE, gaze_defense="avert_eyes"),)))
+        guard = TacticalDeclaration(character_id=MAGE, gaze_defense="avert_eyes")
+        opened = send(DeclareTacticalRound(declarations=(guard,)))
+        assert opened.members == (OrderedMember(member_id=MAGE, controller_id=None),)
+        ended = []
+        while round_is_open(session):
+            assert len(ended) < 8, "the round stays open"
+            ended.append(acting(session)[0])
+            send(EndTacticalTurn(character_id=ended[-1]))
+
+        assert MAGE in ended, "precondition: the deserter had a turn to end"
+        assert where(session, MAGE) == start
+
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_a_player_may_not_move_a_deserter_and_the_referee_can(self, ruleset):
+        session = deserter_on_grid(ruleset)
+        assert session.execute(DeclareTacticalRound()).accepted
         to_turn(session, MAGE)
         turn = preview_tactical_turn(session, MAGE)
-        send(MoveCombatant(character_id=MAGE, path=turn.path(turn.moves[0].square)))
-        send(EndTacticalTurn(character_id=MAGE))
-        for _ in range(8):
-            if not round_is_open(session):
-                break
-            assert session.execute(EndTacticalTurn(character_id=acting(session)[0])).accepted
-        assert not round_is_open(session), "nothing holds the round open"
+        move = MoveCombatant(character_id=MAGE, path=turn.path(turn.moves[0].square))
+
+        permission = session.command_permission(move)
+
+        assert codes(permission) == ["party.control.deserting"]
+        assert permission.members == (OrderedMember(member_id=MAGE, controller_id=None),)
+        assert session.execute(move).accepted, "the session can't tell who sent it"
+
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_with_no_referee_the_employer_s_player_moves_the_deserter(self, ruleset):
+        absent = ruleset.model_copy(update={"referee": "absent", "companion_control": "player"})
+        session = deserter_on_grid(absent)
+        assert session.execute(DeclareTacticalRound()).accepted
+        to_turn(session, MAGE)
+        turn = preview_tactical_turn(session, MAGE)
+        permission = session.command_permission(MoveCombatant(character_id=MAGE, path=turn.path(turn.moves[0].square)))
+        assert permission.allowed
+        assert permission.members == (OrderedMember(member_id=MAGE, controller_id=LEAD),)
 
     @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
     def test_every_turn_at_once_is_allowed_with_a_deserter_among_them(self, ruleset):
@@ -339,6 +399,28 @@ class TestATradeOrdersTheReplacement:
         permission = session.command_permission(ResolveBattleRound(declarations=(self.withdrawal(CLERIC),)))
         assert codes(permission) == ["party.control.referee_controls"]
         assert permission.rejections[0].params == {"character": CLERIC}
+
+    @pytest.mark.parametrize("whole", [False, True], ids=["one_player_s_part", "the_whole_round"])
+    def test_a_deserter_the_referee_controls_is_refused_as_a_replacement(self, whole):
+        # A deserter who can't move holds, so the session accepts the trade and puts them in the front rank.
+        session = deserter_in_battle(distance=5)
+        assert session.execute(SetMemberCondition(character_id=MAGE, condition="entangled")).accepted
+        trade = self.withdrawal(MAGE)
+        complete = hold_all(session, except_ids=(LEAD,), extra=(trade,))
+        round_ = ResolveBattleRound(declarations=complete if whole else (trade,))
+
+        permission = session.command_permission(round_)
+
+        assert OrderedMember(member_id=MAGE, controller_id=None) in permission.members
+        assert codes(permission) == ["party.control.deserting"]
+        assert permission.rejections[0].params == {"character": MAGE}
+        assert session.preview(ResolveBattleRound(declarations=complete)) == (), "precondition: the session accepts it"
+
+    def test_with_no_referee_a_deserter_s_trade_is_the_employer_s_to_agree_to(self):
+        session = deserter_in_battle(distance=5, ruleset=NO_REFEREE)
+        permission = session.command_permission(ResolveBattleRound(declarations=(self.withdrawal(MAGE),)))
+        assert permission.allowed
+        assert permission.members[1] == OrderedMember(member_id=MAGE, controller_id=LEAD)
 
 
 # ---------------------------------------------------------------------- the view

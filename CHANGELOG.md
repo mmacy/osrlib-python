@@ -28,7 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Every command class now states who sends it in [`Command.command_kind`][osrlib.crawl.commands.Command.command_kind] and whose order it is in [`Command.command_order`][osrlib.crawl.commands.Command.command_order], with the path to each field that decides in [`Command.command_order_fields`][osrlib.crawl.commands.Command.command_order_fields]. A host or a client no longer needs its own list of commands ([#924](https://github.com/mmacy/osrlib-python/pull/924)).
 - A game with no referee can say so: with the new [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee] set to `"absent"`, the players give the orders of every member, a deserting retainer and every companion included. Nothing else about the rules changes, and `{"referee": "absent"}` alone is a valid ruleset ([#924](https://github.com/mmacy/osrlib-python/pull/924)).
 - [`MemberView.ordered_by`][osrlib.crawl.views.MemberView.ordered_by] is the player character whose player may give a member's orders, or `None` when no player may, so a client can tell whose screen offers the member's actions ([#924](https://github.com/mmacy/osrlib-python/pull/924)).
-- [`RetainerSetEvent.cause`][osrlib.crawl.events.RetainerSetEvent.cause] tells the players why a retainer deserts, and the event's message says so. It's there for every desertion, including one in a game with no referee ([#924](https://github.com/mmacy/osrlib-python/pull/924)).
+- [`RetainerSetEvent.cause`][osrlib.crawl.events.RetainerSetEvent.cause] tells the players why a retainer deserts, and the event's message says so. It's set for every desertion from a failed check, including one in a game with no referee ([#924](https://github.com/mmacy/osrlib-python/pull/924)).
 
 ### Changed
 
@@ -41,6 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An item used on monsters outside a battle that damages or kills one, puts a condition on one, or makes one roll a saving throw now turns them hostile, so they fight back. Before, the survivors kept the stance they had, as after a fire ball, a wand of fear, or a *web* ([#925](https://github.com/mmacy/osrlib-python/pull/925)).
 - [`validate_adventure`][osrlib.crawl.adventure.validate_adventure], and so [`GameSession.new`][osrlib.crawl.session.GameSession.new], refuses a bundled monster whose id starts with `npc:`, which would be recorded as an NPC adventurer when the party defeats it ([#927](https://github.com/mmacy/osrlib-python/pull/927)).
 - [`GameSession.ordered_members`][osrlib.crawl.session.GameSession.ordered_members] now returns the members who carry the valuables a [`SellTreasure`][osrlib.crawl.commands.SellTreasure] names, and the member a [`BattleDeclaration.replacement_id`][osrlib.crawl.commands.BattleDeclaration.replacement_id] trades places with. A server can then stop a player from selling another member's goods or moving another player's member in the marching order ([#924](https://github.com/mmacy/osrlib-python/pull/924)).
+- Players now learn why a retainer the referee controls deserts. The [`RetainerSetEvent`][osrlib.crawl.events.RetainerSetEvent] they already received for such a desertion had no cause, and now it has one ([#924](https://github.com/mmacy/osrlib-python/pull/924)).
 
 ### Fixed
 

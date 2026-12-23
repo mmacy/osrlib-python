@@ -99,6 +99,10 @@ paths = ["docs/guides/authoring-custom-content.md"]
 tests = ["tests/test_feature_description_docs.py", "tests/test_view_valuable_phrases.py"]
 
 [[prose]]
+paths = ["docs/guides/retainers-and-companions.md"]
+tests = ["tests/test_several_players_guide.py"]
+
+[[prose]]
 paths = ["docs/guides/ruleset-options.md"]
 tests = ["tests/test_creation_house_rules.py"]
 

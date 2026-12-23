@@ -1045,8 +1045,9 @@ class MemberView(_Model):
 
     It's the member's own id for a player character, the employer's for a retainer, and the controller's for a
     companion. It's `None` for a retainer whose orders the referee took, which the session does when the retainer
-    fails a loyalty check and deserts. In a battle, any player may still send such a deserter's flight, as
-    `command_permission` describes, so offer it to every player.
+    fails a loyalty check and deserts. In a battle, any player may still send what the round needs from such a
+    deserter to close, which `command_permission` lists, so offer that to every player.
+
     With [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee] set to `"absent"`, a deserter keeps the
     employer's id until they leave, and `None` means only that the party has no player character left.
 

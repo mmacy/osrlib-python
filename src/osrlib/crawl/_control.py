@@ -25,7 +25,6 @@ from osrlib.crawl.commands import (
     EndTacticalTurn,
     GrantControl,
     MakePlayerCharacter,
-    MoveCombatant,
     OrderedMember,
     ResolveBattleRound,
     RevokeControl,
@@ -498,10 +497,17 @@ def _ordered_by(session, member_id: str) -> str | None:
     return None if _order_refusal(session, member_id) is not None else session.party.controller_of(member_id)
 
 
-_FLIGHT_COMMANDS = (ResolveBattleRound, DeclareTacticalRound, MoveCombatant, EndTacticalTurn)
-"""The commands with which a deserter flees a battle. The round needs them, or it never closes, so any player may send
-them for a deserter whose orders the referee has. `TakeTacticalAction` isn't here, because the session refuses every
-action of a deserter's, and it refuses a weapon or a spell in the declarations."""
+def _closes_the_round(command: Command, member_id: str) -> bool:
+    """Whether the command gives a deserter only what a battle's round needs from them to close.
+
+    That's their own entry among the round's declarations, or the end of their turn on the grid. A round never closes
+    without it, so any player may send it for a deserter whose orders the referee has. The referee gives every other
+    order: a move on the grid, and a trade of places with a member who falls back and names the deserter, whether or
+    not the deserter has an entry of their own in the same round.
+    """
+    if isinstance(command, ResolveBattleRound):
+        return all(declaration.replacement_id != member_id for declaration in command.declarations)
+    return isinstance(command, DeclareTacticalRound | EndTacticalTurn)
 
 
 def _command_permission(session, command: Command) -> CommandPermission:
@@ -512,7 +518,7 @@ def _command_permission(session, command: Command) -> CommandPermission:
         rejections.append(Rejection(code="session.command.referee_only", params={"command_type": command.command_type}))
     for member_id in ordered:
         refusal = _order_refusal(session, member_id)
-        if refusal is None or (refusal.code == "party.control.deserting" and isinstance(command, _FLIGHT_COMMANDS)):
+        if refusal is None or (refusal.code == "party.control.deserting" and _closes_the_round(command, member_id)):
             continue
         rejections.append(refusal)
     return CommandPermission(
