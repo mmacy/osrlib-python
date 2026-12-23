@@ -32,6 +32,10 @@ such name gets the id instead.
 `format_message` only builds a string. It reads no files, makes no calls, and changes nothing,
 so you can call it on any event from any source.
 
+[`format_finding`][osrlib.messages.format_finding] does the same for the findings of
+[`review_adventure`][osrlib.crawl.review.review_adventure], which says what's wrong with an adventure before anyone
+plays it.
+
 Typical usage:
 
 ```python
@@ -44,7 +48,7 @@ print(format_message(event))
 ```
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from osrlib.core.events import (
@@ -62,8 +66,10 @@ from osrlib.core.events import (
     UndeadTurnedEvent,
 )
 from osrlib.crawl.events import HealingPurchasedEvent
+from osrlib.crawl.review import FindingCode, ReviewFinding
 
 __all__ = [
+    "format_finding",
     "format_message",
 ]
 
@@ -1433,3 +1439,93 @@ def format_message(event: Event) -> str:
     line = event.code if template is None else template(event)
     narrative = getattr(event, "narrative", None)
     return f"{line} {narrative}" if narrative else line
+
+
+_REFEREE_FIELDS = {
+    "referee_notes": "This note is for a referee",
+    "referee_sections": "The adventure's background is for a referee",
+    "fired": "This trigger's line is for a referee",
+}
+"""What each text for a referee is, by the field the document has it in."""
+
+_FINDINGS: dict[FindingCode, Callable[[Mapping[str, str | int | bool]], str]] = {
+    "review.gate.never_opens": lambda params: (
+        "Nothing in the adventure can open this gate, and something the quest "
+        f"{params['quest_id']} needs lies behind it."
+    ),
+    "review.quest.never_starts": lambda params: (
+        f"Nothing in the adventure can start the quest {params['quest_id']}, which concludes the adventure."
+    ),
+    "review.quest.objective_never_completes": lambda params: (
+        f"Nothing in the adventure can complete the objective {params['objective_id']} of the quest "
+        f"{params['quest_id']}, which concludes the adventure."
+    ),
+    "review.flag.never_set": lambda params: (
+        f"This reads the flag {params['key']}, and nothing in the adventure sets it."
+    ),
+    "review.flag.value_never_set": lambda params: (
+        f"This compares the flag {params['key']} with {params['value']!r}, and nothing in the adventure sets it to "
+        "that."
+    ),
+    "review.flag.never_reached": lambda params: (
+        f"This waits for the flag {params['key']} to reach {params['value']}, and nothing in the adventure sets it "
+        "that high."
+    ),
+    "review.condition.never_holds": lambda params: "This waits for night, and the adventure's day lasts all 24 hours.",
+    "review.pattern.never_matches": lambda params: (
+        f"Nothing in the game can match this {params['pattern_type']} pattern."
+    ),
+    "review.character.disguise_ignored": lambda params: (
+        f"{params['character_id']} appears as another class, but with no referee the players see the real one."
+    ),
+    "review.text.referee_only": lambda params: (
+        f"{_REFEREE_FIELDS.get(str(params['field']), 'This text is for a referee')}, and the players have nothing to "
+        "read in its place."
+    ),
+    "review.trap.needs_ruling": lambda params: "A referee has to decide what this trap does.",
+    "review.spell.not_applied": lambda params: (
+        f"The {params['item_id']} has the spell {params['spell_id']}, whose effect a referee has to apply."
+    ),
+    "review.monster.no_player_text": lambda params: (
+        f"The players have nothing to read about the monster {params['monster_id']} when they meet it."
+    ),
+}
+
+
+def format_finding(finding: ReviewFinding) -> str:
+    """Format a finding of an adventure review as a line of default English.
+
+    Call it on each [`ReviewFinding`][osrlib.crawl.review.ReviewFinding] that
+    [`review_adventure`][osrlib.crawl.review.review_adventure] returns, and show the line to an author beside the
+    finding's [`location`][osrlib.crawl.review.ReviewFinding.location], or to the players before they start. The line
+    says what's wrong and not where, and names quests, flags, and monsters by their ids. A line can give away what the
+    adventure has in store, so for players you might show only the count of findings by
+    [`severity`][osrlib.crawl.review.ReviewFinding.severity].
+
+    To write your own wording, choose it by the finding's `code` and fill it from its `params`.
+
+    Args:
+        finding: A finding from `review_adventure`, or one you loaded from its JSON.
+
+    Returns:
+        One sentence, with no trailing newline.
+
+    Raises:
+        KeyError: If you built the finding by hand without a param that its code has.
+
+    Examples:
+        ```python
+        from osrlib.crawl.review import ReviewFinding, ReviewSeverity
+        from osrlib.messages import format_finding
+
+        finding = ReviewFinding(
+            code="review.flag.never_set",
+            severity=ReviewSeverity.NEVER_HAPPENS,
+            path=("triggers", 0, "conditions", 0),
+            params={"key": "bell_rung"},
+        )
+        print(f"{finding.location}: {format_finding(finding)}")
+        # triggers[0].conditions[0]: This reads the flag bell_rung, and nothing in the adventure sets it.
+        ```
+    """
+    return _FINDINGS[finding.code](finding.params)

@@ -1611,7 +1611,7 @@ Each quest defines at least one [`ObjectiveSpec`][osrlib.crawl.quests.ObjectiveS
 
 Set `completion` to `"all"` (the default, requiring every objective) or `"any"` (completing the quest as soon as the first objective finishes).
 
-Set `concludes_adventure=True` on the main quest whose completion should end the adventure. When that quest finishes, the session closes any open encounter or battle, transitions to the terminal `victory` mode (rejecting further play commands while still accepting referee commands), and emits [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent] (`session.adventure.completed`) with the quest's completion beat. Completing a quest with `concludes_adventure=True` is the only way a session enters `victory`.
+Set `concludes_adventure=True` on the main quest whose completion should end the adventure. When that quest finishes, the session closes any open encounter or battle, transitions to the terminal `victory` mode (rejecting further play commands while still accepting referee commands), and emits [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent] (`session.adventure.completed`) with the quest's completion beat. Completing a quest with `concludes_adventure=True` is the only way a session enters `victory`. To check before play that the party can complete it, [review the adventure](../getting-started/building-an-adventure.md#review-the-adventure).
 
 ### When a quest fails
 

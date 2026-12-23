@@ -16,6 +16,8 @@ The crawl framework has these modules:
 - [`osrlib.crawl.adventure`][osrlib.crawl.adventure]: combine dungeons and a town into an
   [`Adventure`][osrlib.crawl.adventure.Adventure], the document a session plays, and check it with
   [`validate_adventure`][osrlib.crawl.adventure.validate_adventure].
+- [`osrlib.crawl.review`][osrlib.crawl.review]: find what's wrong with an adventure that loads, such as a last quest
+  nobody can complete, a trigger that waits for a flag nothing sets, or a text only a referee would read.
 - [`osrlib.crawl.party`][osrlib.crawl.party]: put characters in a
   [`Party`][osrlib.crawl.party.Party], in marching order. The session moves the party as one group.
 - [`osrlib.crawl.party_generation`][osrlib.crawl.party_generation]: roll a ready-made party of the size and
