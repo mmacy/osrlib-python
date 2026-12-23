@@ -58,12 +58,18 @@ from osrlib.crawl.dungeon import (
     WanderingTable,
     edge_key,
 )
-from osrlib.crawl.gates import FlagEqualsCondition, HasItemCondition
+from osrlib.crawl.gates import EffectActiveCondition, FlagEqualsCondition, HasItemCondition
 from osrlib.crawl.narrative import NarrativeBlock
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
 from osrlib.crawl.review import review_adventure
 from osrlib.crawl.session import GameSession
-from osrlib.crawl.triggers import AreaEnteredPattern, FeatureUsedPattern, TownEnteredPattern, TriggerSpec
+from osrlib.crawl.triggers import (
+    AreaEnteredPattern,
+    FeatureUsedPattern,
+    TimeElapsedPattern,
+    TownEnteredPattern,
+    TriggerSpec,
+)
 from osrlib.data import (
     load_equipment,
     load_monsters,
@@ -155,10 +161,10 @@ def test_every_string_field_is_an_id_or_a_text():
     fields = set(_string_fields(Adventure, set()))
     names = {name for _, name in fields}
     ids = {name for name in names if _id_lengths._is_id_field(name)}
-    unlisted = {(model.__name__, name) for model, name in fields if name not in ids | TEXTS | {_id_lengths._KIND_FIELD}}
+    unlisted = {(model.__name__, name) for model, name in fields if name not in ids | TEXTS}
     assert not unlisted, "add each to `_ID_FIELDS` in `_id_lengths.py`, or to `TEXTS` here"
     assert not ids & TEXTS
-    assert names >= TEXTS | _id_lengths._ID_FIELDS, "a listed field is gone"
+    assert names >= TEXTS | _id_lengths._ID_FIELDS | _id_lengths._KIND_FIELDS, "a listed field is gone"
 
 
 def test_every_text_that_players_read_can_be_long(monkeypatch):
@@ -197,6 +203,20 @@ def _adventure(ids: dict[str, str]) -> Adventure:
     monster = load_monsters().get("goblin").model_copy(update={"id": ids["monster"], "family_id": ids["monster"]})
     item = load_equipment().get("dagger").model_copy(update={"id": ids["item"]})
     spell = load_spells().get("fire_ball").model_copy(update={"id": ids["spell"]})
+    arrow = load_equipment().get("arrows").model_copy(update={"id": "bolt9", "fired_by": (ids["item"],)})
+    cure = load_spells().get("cure_light_wounds")
+    modes = tuple(
+        mode.model_copy(
+            update={
+                "effect": mode.effect.model_copy(
+                    update={"cures_effect_kinds": (f"lasting_modifier:{ids['modifier']}",)}
+                )
+            }
+        )
+        for mode in cure.modes
+        if mode.effect is not None and mode.effect.kind == "cure"
+    )
+    lift = cure.model_copy(update={"id": "lift9", "modes": modes})
     encounter = KeyedEncounter(monsters=(KeyedMonster(template_id=ids["monster"], count_fixed=1),))
     here = {"dungeon_id": ids["dungeon"], "level_number": 1}
     level = LevelSpec(
@@ -240,15 +260,18 @@ def _adventure(ids: dict[str, str]) -> Adventure:
         ),
         dungeons=(DungeonSpec(id=ids["dungeon"], levels=(level,)),),
         monsters=(monster,),
-        items=(item,),
-        spells=(spell,),
+        items=(item, arrow),
+        spells=(spell, lift),
         characters=(CharacterSpec(id=ids["character"], name="C", class_id="thief", item_ids=(ids["item"],)),),
         roster=(RosterEntry(id=ids["roster"], name="N"),),
         triggers=(
             TriggerSpec(
                 id=ids["trigger"],
                 when=AreaEnteredPattern(area_id=ids["area"], **here),
-                conditions=(HasItemCondition(item_id=ids["valuable"]),),
+                conditions=(
+                    HasItemCondition(item_id=ids["valuable"]),
+                    EffectActiveCondition(kind=f"lasting_modifier:{ids['modifier']}"),
+                ),
                 consequences=(
                     SetFlag(key=ids["flag"], value=1),
                     ApplyHazard(character_ids=("@party",), effect=curse),
@@ -259,6 +282,7 @@ def _adventure(ids: dict[str, str]) -> Adventure:
                 ),
             ),
             TriggerSpec(id="other", when=FeatureUsedPattern(feature_id=ids["town feature"], use_id=ids["use"])),
+            TriggerSpec(id="late", when=TimeElapsedPattern(turns=6, since_flag=ids["flag"])),
         ),
         quests=(
             QuestSpec(
@@ -303,6 +327,22 @@ def test_the_longest_id_is_accepted_and_one_more_character_is_refused(kind):
         line.endswith(f" is 201 characters long, and an id has at most 200: it starts with {'x' * 40!r}")
         for line in lines
     )
+
+
+@pytest.mark.parametrize(
+    ("kind", "path"),
+    [
+        ("modifier", "spells[1].modes[0].effect.cures_effect_kinds[0]"),
+        ("modifier", "triggers[0].conditions[1].kind"),
+        ("modifier", "triggers[0].consequences[2].modifier_id"),
+        ("item", "items[1].fired_by[0]"),
+        ("flag", "triggers[2].when.since_flag"),
+    ],
+)
+def test_a_field_that_names_an_id_has_the_limit_of_the_id(kind, path):
+    """The id of a modifier counts without the prefix that an effect's kind has before it."""
+    lines = _refusal(_adventure(_ids(**{kind: "x" * (MAX_ID_LENGTH + 1)})))
+    assert f"{path} is 201 characters long, and an id has at most 200: it starts with {'x' * 40!r}" in lines
 
 
 def test_the_public_limit_is_the_one_that_is_checked():

@@ -27,23 +27,23 @@ _ID_SUFFIXES = ("_id", "_ids", "_ref")
 
 # `tests/test_id_lengths.py` goes through every string field of an adventure and fails for one that neither these names
 # nor its own list of texts has.
-_ID_FIELDS = frozenset({"appears_as", "cures_effect_kinds", "fired_by", "id", "key", "since_flag"})
-"""The fields of an adventure whose strings are ids, besides the ones that `_ID_SUFFIXES` covers."""
+_ID_FIELDS = frozenset({"appears_as", "fired_by", "id", "key", "since_flag"})
+"""The fields of an adventure whose strings are ids, besides those that `_ID_SUFFIXES` and `_KIND_FIELDS` cover."""
 
-_KIND_FIELD = "kind"
-"""An effect's kind, which has the id of a lasting modifier in it after `_LASTING_MODIFIER_PREFIX`."""
+_KIND_FIELDS = frozenset({"cures_effect_kinds", "kind"})
+"""The fields with kinds of effects. A lasting modifier's kind is its id after `_LASTING_MODIFIER_PREFIX`."""
 
 _KEYED_FIELDS = frozenset({"edges", "travel_turns"})
 """The mappings of an adventure whose keys are ids or go into error lines as ids do."""
 
 
 def _is_id_field(name: str) -> bool:
-    return name in _ID_FIELDS or name.endswith(_ID_SUFFIXES)
+    return name in _ID_FIELDS or name in _KIND_FIELDS or name.endswith(_ID_SUFFIXES)
 
 
 def _measured(name: str, value: str) -> str:
     """Return the part of a field's string whose length counts, which leaves out the prefix of an effect's kind."""
-    return value.removeprefix(_LASTING_MODIFIER_PREFIX) if name == _KIND_FIELD else value
+    return value.removeprefix(_LASTING_MODIFIER_PREFIX) if name in _KIND_FIELDS else value
 
 
 type _Overlong = tuple[tuple[str | int, ...], str, bool]
@@ -55,9 +55,9 @@ def _plan(model: type[BaseModel]) -> tuple[tuple[str, bool], ...]:
     """Return the fields of an adventure's model that can hold an id, each with whether its strings are ids."""
     fields = model.model_fields.items()
     return tuple(
-        (name, _is_id_field(name) or name == _KIND_FIELD)
+        (name, _is_id_field(name))
         for name, field in fields
-        if _is_id_field(name) or name == _KIND_FIELD or name in _KEYED_FIELDS or _holds_model(field.annotation)
+        if _is_id_field(name) or name in _KEYED_FIELDS or _holds_model(field.annotation)
     )
 
 
