@@ -1968,6 +1968,9 @@ class UseFeature(Command):
         - `session.command.member_incapacitated` - the member in `character_id` is dead, paralysed, petrified, or
           asleep.
         - `session.command.member_confused` - the member in `character_id` is confused.
+        - `session.command.member_afraid` - during an encounter, the member in `character_id` is afraid and fleeing.
+        - `session.command.member_deserting` - during an encounter, the member in `character_id` is a retainer who is
+          deserting while a player character stands.
         - `exploration.feature.gate_refused` - the use has a gate
           ([`GateSpec`][osrlib.crawl.gates.GateSpec]) with a condition that doesn't hold. The rejection's `refusal`
           param has the gate's authored refusal text, when its author wrote one. The session checks the gate after

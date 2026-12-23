@@ -1433,11 +1433,12 @@ class LightEvent(Event):
     """A light source was lit, went out, failed to catch, or burned away.
 
     Emitted by [`LightSource`][osrlib.crawl.commands.LightSource],
-    [`ExtinguishSource`][osrlib.crawl.commands.ExtinguishSource],
-    [`UseItem`][osrlib.crawl.commands.UseItem] for an item that glows, and
-    [`RemoveMember`][osrlib.crawl.commands.RemoveMember] for each light that leaves the party with a member. The session
-    also emits the expiry form whenever a light runs out as time passes, which can happen
-    inside any command that passes time.
+    [`ExtinguishSource`][osrlib.crawl.commands.ExtinguishSource], and
+    [`UseItem`][osrlib.crawl.commands.UseItem] for an item that glows. The session also emits it for each light that
+    leaves the party with a member, whatever the reason they leave: a
+    [`RemoveMember`][osrlib.crawl.commands.RemoveMember], a [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind], or a
+    retainer who deserts, for example. It emits the expiry form whenever a light runs out as time passes, which can
+    happen inside any command that passes time.
 
     Without light, the session refuses several commands with
     `exploration.action.requires_light`. Searching and listening at a door also work for
@@ -1458,17 +1459,17 @@ class LightEvent(Event):
             "exploration.light.dusk",
         }
     )
-    """`exploration.light.lit` when a source catches, `.extinguished` when it's put out on
-    purpose, `.failed` when a tinder box doesn't catch, `.expired` when a burning source runs
-    out on the clock, and `.left_party` when a light still burning on a member after a
-    [`RemoveMember`][osrlib.crawl.commands.RemoveMember] hands over their goods leaves the party with them. The
-    `.left_party` event comes after the [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent], one for each
-    light, and its `character_id` is the member who left. A light that moved to the member's `give_to` with its item,
-    as a burning lantern's or torch's does, still burns in the party and gets no such event. `.dawn` and `.dusk` come
-    when time passing makes it day or night while the party stands on a level whose
-    [`light`][osrlib.crawl.dungeon.LevelSpec.light] is `"open_sky"`, so daylight lights the party or stops lighting
-    it. Their `source` is `"daylight"` and their `character_id` is `None`. A span of time that passes several dawns
-    and dusks has one event for each, in order."""
+    """`exploration.light.lit` when a source catches, `.extinguished` when it's put out on purpose, `.failed` when a
+    tinder box doesn't catch, `.expired` when a burning source runs out on the clock, and `.left_party` when a member
+    leaves the party with a light still burning on them, such as with a
+    [`RemoveMember`][osrlib.crawl.commands.RemoveMember] or a [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind], or by
+    deserting. The `.left_party` event comes after the [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent],
+    one for each light, and its `character_id` is the member who left. A light that passed to another member with its
+    item, as a burning lantern's or torch's does, still burns in the party and gets no such event. `.dawn` and `.dusk`
+    come when time passing makes it day or night while the party stands on a level whose
+    [`light`][osrlib.crawl.dungeon.LevelSpec.light] is `"open_sky"`, so daylight lights the party or stops lighting it.
+    Their `source` is `"daylight"` and their `character_id` is `None`. A span of time that passes several dawns and
+    dusks has one event for each, in order."""
 
     event_type: Literal["light"] = "light"
     """The event type, `light`, which identifies this class in serialized form."""
@@ -4374,7 +4375,8 @@ class ControlChangedEvent(Event):
     member's orders: [`SetRetainer`][osrlib.crawl.commands.SetRetainer] gives a new retainer's orders to the
     employer, and [`MakePlayerCharacter`][osrlib.crawl.commands.MakePlayerCharacter] gives the member their own.
     A companion passes to another player character, or to the referee, with this event, when the player character
-    who controlled them leaves with [`RemoveMember`][osrlib.crawl.commands.RemoveMember] or becomes a retainer.
+    who controlled them leaves with [`RemoveMember`][osrlib.crawl.commands.RemoveMember] or
+    [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind], or becomes a retainer.
     [`Ruleset.companion_control`][osrlib.core.ruleset.Ruleset.companion_control] says which. With
     [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee] set to `"absent"`, the session also emits it at the end
     of a command that brings in a player character for a companion who had no controller.
