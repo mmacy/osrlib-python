@@ -472,13 +472,12 @@ class TestDefeatAndExperience:
 
 class TestResolvingTheArea:
     @pytest.mark.parametrize("mode", LIVE_MODES)
-    @pytest.mark.parametrize("outcome", OUTCOMES)
-    def test_without_the_flag_the_guards_are_back_next_time(self, outcome, mode):
+    def test_without_the_flag_the_guards_are_back_next_time(self, mode):
         game = new_game()
         guardroom_in(game, mode)
         first_guards = list(game.encounter.groups[0].monster_ids)
         game.encounter.stance = "uncertain"  # guards that part calm would open no encounter
-        assert game.execute(end(outcome)).accepted
+        assert game.execute(end("departed")).accepted
         assert game.dungeon_state.resolved_encounters == []
         result = step_out_and_back(game)
         assert "encounter.started" in codes(result.events)
@@ -486,6 +485,19 @@ class TestResolvingTheArea:
         assert game.encounter.area_ref == GUARDROOM_REF
         # The same guards are back: the area keeps the monsters it spawned.
         assert game.encounter.groups[0].monster_ids == first_guards
+
+    @pytest.mark.parametrize("mode", LIVE_MODES)
+    def test_a_parley_without_the_flag_leaves_guards_the_party_can_pass(self, mode):
+        game = new_game()
+        guardroom_in(game, mode)
+        guards = list(game.encounter.groups[0].monster_ids)
+        assert game.execute(end("parley")).accepted
+        assert game.dungeon_state.resolved_encounters == []
+        assert "encounter.started" not in codes(step_out_and_back(game).events)
+        assert game.mode is SessionMode.EXPLORING
+        assert game.execute(Approach()).accepted
+        assert game.encounter.area_ref == GUARDROOM_REF
+        assert game.encounter.groups[0].monster_ids == guards
 
     @pytest.mark.parametrize("mode", LIVE_MODES)
     @pytest.mark.parametrize("outcome", OUTCOMES)
@@ -525,13 +537,13 @@ class TestResolvingTheArea:
         assert game.mode is SessionMode.EXPLORING
 
     def test_the_flag_never_resolves_the_area_the_party_stands_in_for_a_spawned_encounter(self):
-        # The party parleys past the guardroom's goblins without resolving it, so it
+        # The party leaves the guardroom's goblins without resolving it, so it
         # stands in an unresolved keyed area. A spawned encounter there didn't come
         # from the area, so closing it with the flag leaves the area alone.
         game = new_game()
         walk_into_guardroom(game)
         game.encounter.stance = "uncertain"  # guards that part calm would open no encounter
-        assert game.execute(end("parley")).accepted
+        assert game.execute(end("departed")).accepted
         spawn_goblins(game)
         assert game.execute(end("departed", resolve_area=True)).accepted
         assert game.dungeon_state.resolved_encounters == []

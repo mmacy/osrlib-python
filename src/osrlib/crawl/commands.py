@@ -4258,7 +4258,8 @@ class Wait(Command):
     `attacks`, `hostile`, `uncertain`, `indifferent`, or `friendly`. Waiting spends a round
     to see what the monsters do. Monsters whose stance is `uncertain` roll a new reaction,
     and `hostile` monsters attack once their patience runs out. Wandering monsters whose stance is
-    `indifferent` or `friendly` go their way when the party waits, so the encounter ends as `departed`.
+    `indifferent` or `friendly` go their way when the party waits, so the encounter ends as `departed`,
+    unless a `SpawnMonsters` has added a group to them.
     Calm monsters of any other kind stay, and [`PartWays`][osrlib.crawl.commands.PartWays] ends the
     encounter with them. During a pursuit after an
     [`Evade`][osrlib.crawl.commands.Evade], waiting runs one round of the pursuit instead.
@@ -8741,8 +8742,12 @@ class EndEncounter(Command):
     `EncounterEndedEvent` closes both. To know the fight is over, check the session's mode.
 
     The monsters keyed to an area of the adventure that are still standing stay in the area, and
-    the encounter opens with them again the next time the party walks in, until every one of them
-    is slain or driven off. The party stays where it is. To clear the area, set `resolve_area` to
+    remember how the encounter ended. The outcome `"parley"` makes a truce that lasts: the group is
+    left `indifferent`, or `friendly` when that was its stance, even after a fight. The party can then
+    walk past it, and meet it again with [`Approach`][osrlib.crawl.commands.Approach]. The outcome
+    `"departed"` leaves the group at its stance, or hostile when the party fought it, and a group
+    that isn't `indifferent` or `friendly` meets the party again the next time it walks in. The party
+    stays where it is. To clear the area, set `resolve_area` to
     `True`, which marks the area resolved and forgets its monsters. The command is legal only while
     an encounter is open. To resolve an area at any other time, send
     [`ResolveArea`][osrlib.crawl.commands.ResolveArea].
@@ -8790,8 +8795,8 @@ class EndEncounter(Command):
     resolve_area: bool = False
     """Whether to mark the area the encounter came from as resolved, so its keyed monsters don't
     appear when the party next walks in and no longer guard its treasure caches. With `False`, the
-    default, the area stays unresolved, and the monsters still standing are there the next time the
-    party enters it. A wandering or spawned encounter didn't come from an area, so the flag does
+    default, the area stays unresolved, and the monsters still standing stay there and guard its
+    caches. A wandering or spawned encounter didn't come from an area, so the flag does
     nothing for it."""
 
 

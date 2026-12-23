@@ -493,7 +493,10 @@ class ParleyAnsweredPattern(_Model):
     the monsters keep.
 
     A parley moves the stance at most one step, so an uncertain group answers `"indifferent"` before it can answer
-    `"friendly"`. A trigger with `stance="friendly"` can therefore need more than one parley.
+    `"friendly"`. A trigger with `stance="friendly"` can therefore need more than one parley. A parley never turns
+    monsters hostile, so `stance="hostile"` matches only a group that was hostile already and that the party didn't
+    talk round. `stance="attacks"` matches nothing, because monsters that attack open a battle before the party can
+    parley.
 
     The interpreter reads a command's events after the command is done, so the trigger fires after the parley's
     encounter round has ended, and after any battle that the round opened. A parley opens a battle only with a group
@@ -551,7 +554,10 @@ class StanceChangedPattern(_Model):
     [`Parley`][osrlib.crawl.commands.Parley] that changed it, `"reroll"` for an uncertain stance rolled again at the
     end of an encounter round, `"turn_failed"` for undead that a
     [`TurnUndead`][osrlib.crawl.commands.TurnUndead] didn't turn, which attack, and `"attacked"` for monsters that the
-    party hurt outside a battle, as with a wand of fire balls, which turn hostile.
+    party attacked outside a battle with an item, such as a wand, which turn hostile.
+
+    A parley never takes a stance below `"uncertain"`, so `cause="parley"` with `stance="hostile"` or
+    `stance="attacks"` matches nothing.
 
     The event comes only when the stance changes. To react to the party talking the creatures round, whether or
     not their stance moved, use a [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern].

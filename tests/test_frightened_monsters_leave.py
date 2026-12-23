@@ -4,6 +4,9 @@ The OSE SRD's wand of fear says creatures in the cone "will flee from the wielde
 rounds". In a battle, a group whose living members are all afraid runs and is gone past `FLEE_EXIT_FEET`. Outside a
 battle, such a group gets away as the encounter round closes. An encounter whose monsters are all slain or gone ends
 in victory through `end_encounter`, which records each routed monster's experience as it does after a battle.
+
+The wand is an attack, so the monsters that don't run turn hostile and open a battle as the round ends
+(`test_calm_encounters.py`). `_hold_the_attack` keeps the encounter outside a battle where a test needs one to go on.
 """
 
 from osrlib.core.effects import Condition, EffectDefinition, has_condition
@@ -43,6 +46,11 @@ def _goblins(count: int, seed: int, stance: ReactionResult = ReactionResult.INDI
     return session
 
 
+def _hold_the_attack(session: GameSession) -> None:
+    """Keep hostile monsters from attacking at their deadline, as `EncounterState.evading` does."""
+    session.encounter.evading = True
+
+
 def _frighten(session: GameSession, group_id: str):
     result = session.execute(UseItem(character_id=MAGIC_USER, item_id=FEAR, target_id=group_id))
     assert result.accepted, result.rejections
@@ -80,6 +88,7 @@ def test_the_issues_repro_a_frightened_goblin_leaves_and_the_encounter_ends_in_v
 def test_the_frightened_half_of_a_group_leaves_and_the_rest_stay_until_slain():
     """Seed 6: the wand frightens one of two goblins. It breaks away and gets away, and the other goblin stays."""
     session = _goblins(2, seed=6)
+    _hold_the_attack(session)
     original = session.encounter.groups[0]
     goblin_ids = list(original.monster_ids)
 
@@ -118,6 +127,7 @@ def test_one_group_leaves_and_the_encounter_goes_on_with_the_other():
         distance_feet=30,
         pinned_stance=ReactionResult.INDIFFERENT,
     )
+    _hold_the_attack(session)
     _wand(session, FEAR, "wand_of_fear")
     goblin_group, orc_group = session.encounter.groups
     goblin_ids = list(goblin_group.monster_ids)
@@ -168,6 +178,7 @@ def test_a_group_that_got_away_stays_out_of_the_battle_the_others_open():
 def test_a_frightened_goblin_that_cant_move_stays_until_it_can():
     """A goblin caught in a web can't run, so it stays in the encounter afraid, and leaves once the web is gone."""
     session = _goblins(1, seed=1)
+    _hold_the_attack(session)
     group = session.encounter.groups[0]
     (goblin_id,) = group.monster_ids
     web = EffectDefinition(kind="web", condition=Condition.ENTANGLED)
@@ -191,6 +202,7 @@ def test_a_frightened_goblin_that_cant_move_stays_until_it_can():
 def test_a_webbed_goblin_is_left_behind_by_the_frightened_goblin_beside_it():
     """Seed 1 frightens both goblins. The one in a web stays behind as its own group, and the other gets away."""
     session = _goblins(2, seed=1)
+    _hold_the_attack(session)
     group = session.encounter.groups[0]
     stuck_id, runner_id = group.monster_ids
     web = EffectDefinition(kind="web", condition=Condition.ENTANGLED)
@@ -209,6 +221,7 @@ def test_a_webbed_goblin_is_left_behind_by_the_frightened_goblin_beside_it():
 def test_leaving_draws_nothing():
     """The round in which a frightened goblin gets away and the encounter ends takes no draw from any stream."""
     session = _goblins(1, seed=1)
+    _hold_the_attack(session)
     group = session.encounter.groups[0]
     (goblin_id,) = group.monster_ids
     web = EffectDefinition(kind="web", condition=Condition.ENTANGLED)

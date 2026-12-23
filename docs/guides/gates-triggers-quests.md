@@ -358,7 +358,7 @@ for direction in (Direction.EAST, Direction.WEST, Direction.WEST):
     assert session.mode is SessionMode.EXPLORING
 ```
 
-A parley moves the stance one step toward the result it rolls: from uncertain to indifferent, and from indifferent to friendly. An uncertain group therefore needs at least two good answers before it's friendly, so match `"indifferent"` when a civil answer is enough. Talk alone never takes a stance below uncertain.
+A parley moves the stance one step toward the result it rolls: from uncertain to indifferent, and from indifferent to friendly. An uncertain group therefore needs at least two good answers before it's friendly, so match `"indifferent"` when a civil answer is enough. Talk alone never takes a stance below uncertain, so a `ParleyAnsweredPattern` with `stance="hostile"` matches only a group that was hostile already, and one with `stance="attacks"` matches nothing.
 
 The interpreter reads a command's events after the command is done, so the trigger acts after the parley's encounter round has ended, and after any battle that the round opened. A parley's round opens a battle only with a group that was already hostile, that the party didn't talk round, and whose attack is due. The trigger's `EndEncounter` then ends that battle with the trigger's outcome, so a trigger that ends the encounter on a `"hostile"` answer calls off a fight that may have begun.
 

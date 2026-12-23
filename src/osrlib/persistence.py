@@ -1261,6 +1261,9 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             # A chase saved before groups kept their distances in step with it resumes from the gap.
             _restore_chase_distances(session.encounter)
         session.battle = saved.battle
+        if session.encounter is not None and session.battle is not None:
+            # A save from before `EncounterState.fought` existed says nothing of the fight its open battle shows.
+            session.encounter.fought = True
         _restore_morale_checks_held(session)
         problems = _open_state_problems(session)
         if problems:

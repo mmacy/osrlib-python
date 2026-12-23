@@ -144,6 +144,7 @@ def test_an_afraid_member_beside_an_unshaken_one_breaks_away_and_is_routed():
     session = quiet_session(seed=6)
     start(session, count=2, distance=30, pinned_stance=ReactionResult.INDIFFERENT)
     give_wand(session)
+    session.encounter.evading = True  # the wand turns the other goblin hostile, and it holds its attack
     goblins = session.encounter.groups[0]
 
     result = session.execute(UseItem(character_id=MAGIC_USER, item_id=WAND_ID, target_id=goblins.id))

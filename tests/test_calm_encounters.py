@@ -24,23 +24,27 @@ from pydantic import ValidationError
 
 from crawl_fixtures import DEN_REF, build_den_adventure, build_party
 from osrlib.core.character import party_to_document
-from osrlib.core.effects import Condition, EffectsLedger, has_condition, kill
+from osrlib.core.effects import Condition, EffectDefinition, EffectsLedger, has_condition, kill
 from osrlib.core.events import Visibility
 from osrlib.core.items import MagicItemInstance
 from osrlib.core.ruleset import Ruleset
-from osrlib.core.tables import ReactionResult
+from osrlib.core.tables import MonsterEncounterEntry, ReactionResult
 from osrlib.crawl.adventure import validate_adventure
 from osrlib.crawl.commands import (
     AdvanceTime,
     Approach,
+    BattleDeclaration,
     EndEncounter,
     EngageBattle,
     EnterDungeon,
     Evade,
+    GrantItem,
+    LightSource,
     MoveParty,
     Parley,
     PartWays,
     ResolveArea,
+    ResolveBattleRound,
     SessionMode,
     SetFlag,
     SpawnMonsters,
@@ -58,6 +62,8 @@ from osrlib.crawl.dungeon import (
     KeyedEncounter,
     KeyedGroupState,
     KeyedMonster,
+    WanderingRow,
+    WanderingTable,
 )
 from osrlib.crawl.encounter import _parleyed_stance
 from osrlib.crawl.events import EncounterRoundPassedEvent, EncounterStartedEvent, ParleyAnsweredEvent
@@ -80,14 +86,16 @@ def goblins(stance: ReactionResult | None = ReactionResult.INDIFFERENT, **fields
     return KeyedEncounter(monsters=(KeyedMonster(template_id="goblin", count_fixed=3),), stance=stance, **fields)
 
 
-def den(encounter: KeyedEncounter | None = None, *, features: tuple = (), area: dict | None = None, **fields):
-    """The den adventure, with `features` added to the den and `area` updating its fields."""
+def den(
+    encounter: KeyedEncounter | None = None, *, features: tuple = (), area: dict | None = None, light=None, **fields
+):
+    """The den adventure, with `features` added to the den, `area` updating its fields, and `light` on its level."""
     adventure = build_den_adventure(encounter or goblins(), **fields)
     (dungeon,) = adventure.dungeons
     level, below = dungeon.levels
     (room,) = level.areas
     room = room.model_copy(update={"features": (*room.features, *features), **(area or {})})
-    level = level.model_copy(update={"areas": (room,)})
+    level = level.model_copy(update={"areas": (room,), "light": light or level.light})
     return adventure.model_copy(update={"dungeons": (dungeon.model_copy(update={"levels": (level, below)}),)})
 
 
@@ -214,6 +222,12 @@ class TestWait:
             game.execute(MoveParty(direction=direction))
         assert game.encounter.kind == "wandering"
         game.encounter.stance = stance.value
+        joined = reload(game)
+        spawn(joined, ReactionResult.INDIFFERENT)
+        for each in (joined, reload(joined)):
+            waited = each.execute(Wait())
+            assert of_type(waited, EncounterRoundPassedEvent) and len(each.encounter.groups) == 2
+            assert each.execute(PartWays()).accepted and each.encounter is None
         result = game.execute(Wait())
         (ended,) = [event for event in result.events if event.code == "encounter.ended"]
         assert ended.outcome == "departed"
@@ -288,8 +302,100 @@ class TestTheGroupRemembers:
         assert game.encounter.fought and game.keyed_group_state(DEN_REF) == "present"
         assert game.execute(EndEncounter(outcome="departed")).accepted
         assert game.dungeon_state.keyed_groups[DEN_REF][0].stance is ReactionResult.HOSTILE
+        result = out_and_back(game)
+        assert "encounter.reaction.rolled" not in codes(result)
+        assert game.encounter.stance == "hostile" and not game.encounter.fought
+
+    def test_a_retreat_from_a_battle_leaves_them_hostile_too(self):
+        ended = set()
+        for seed in range(20):
+            game = in_the_den(den(goblins(ReactionResult.FRIENDLY)), seed=seed)
+            assert game.execute(EngageBattle()).accepted
+            rounds = 0
+            while game.encounter is not None and game.mode is not SessionMode.GAME_OVER and rounds < 60:
+                rounds += 1
+                if game.mode is SessionMode.BATTLE:
+                    if rounds > 3:
+                        break
+                    retreat = tuple(
+                        BattleDeclaration(character_id=member_id, action="move", move="retreat")
+                        for member_id in game.view(Visibility.PLAYER).encounter.declarers
+                    )
+                    assert game.execute(ResolveBattleRound(declarations=retreat)).accepted
+                else:
+                    assert game.execute(Wait()).accepted
+            if game.mode is not SessionMode.EXPLORING or DEN_REF not in game.dungeon_state.keyed_groups:
+                continue
+            ended.add(next(event.outcome for event in reversed(game.event_log) if event.code == "encounter.ended"))
+            assert game.dungeon_state.keyed_groups[DEN_REF][0].stance is ReactionResult.HOSTILE
+            assert game.dungeon_state.location.position == (5, 0)
+            assert game.execute(MoveParty(direction=EAST)).accepted
+            assert game.encounter is not None and game.encounter.stance == "hostile"
+            break
+        assert ended & {"evaded", "escaped"}
+
+    @pytest.mark.parametrize("fixed", [False, True])
+    def test_a_group_left_hostile_reopens_hostile_whatever_the_author_wrote(self, fixed):
+        shot = _shoot(ReactionResult.FRIENDLY, stance_fixed=fixed)
+        game = shot.game
+        game.execute(EndEncounter(outcome="departed"))
+        game = reload(game)
         out_and_back(game)
-        assert game.encounter is not None
+        assert game.encounter.stance == "hostile" and game.encounter.stance_fixed is fixed
+        assert rejected(game.execute(PartWays())) == ["encounter.part_ways.not_calm"]
+        game.execute(EndEncounter(outcome="departed"))
+        assert game.dungeon_state.keyed_groups[DEN_REF][0].stance is ReactionResult.HOSTILE
+
+    def test_a_group_left_attacking_reopens_hostile(self):
+        game = in_the_den(den(goblins(ReactionResult.ATTACKS)))
+        game.execute(EndEncounter(outcome="departed"))
+        assert game.dungeon_state.keyed_groups[DEN_REF][0].stance is ReactionResult.ATTACKS
+        out_and_back(game)
+        assert game.encounter.stance == "hostile"
+
+    def test_zombies_always_attack_on_sight_on_a_later_visit_too(self):
+        zombies = KeyedEncounter(monsters=(KeyedMonster(template_id="zombie", count_fixed=2),), party_aware=True)
+        game = in_the_den(den(zombies))
+        game.execute(EndEncounter(outcome="departed"))
+        out_and_back(game)
+        assert game.encounter.stance == "attacks" and game.mode is SessionMode.BATTLE
+
+    def test_an_uncertain_record_takes_the_authors_stance_again(self):
+        game = in_the_den()
+        game.encounter.stance = "uncertain"
+        game.execute(EndEncounter(outcome="departed"))
+        out_and_back(game)
+        assert game.encounter.stance == "indifferent"
+
+    @pytest.mark.parametrize("fought", [False, True])
+    @pytest.mark.parametrize("stance", list(ReactionResult))
+    def test_a_parley_the_author_ends_is_a_truce_that_lasts(self, stance, fought):
+        game = in_the_den(den(goblins(stance)))
+        if fought and game.mode is SessionMode.ENCOUNTER:
+            assert game.execute(EngageBattle()).accepted
+        assert game.execute(EndEncounter(outcome="parley")).accepted
+        kept = ReactionResult.FRIENDLY if stance is ReactionResult.FRIENDLY else ReactionResult.INDIFFERENT
+        assert game.dungeon_state.keyed_groups[DEN_REF][0].stance is kept
+        out_and_back(game)
+        assert game.encounter is None and den_view(game).groups[0].stance == kept.value
+        assert game.execute(Approach()).accepted
+        assert game.encounter.stance == kept.value
+        assert game.execute(PartWays()).accepted
+
+    def test_a_save_in_a_battle_from_before_the_field_loads_as_fought(self):
+        game = in_the_den(den(goblins(ReactionResult.FRIENDLY)))
+        assert game.execute(EngageBattle()).accepted
+        document = json.loads(json.dumps(save_game(game)))
+        del document["payload"]["encounter"]["fought"]
+        restored = load_game(document)
+        assert restored.encounter.fought and restored.keyed_group_state(DEN_REF) == "present"
+        restored.execute(EndEncounter(outcome="departed"))
+        assert restored.dungeon_state.keyed_groups[DEN_REF][0].stance is ReactionResult.HOSTILE
+
+    def test_a_save_outside_a_battle_from_before_the_field_loads_as_not_fought(self):
+        document = json.loads(json.dumps(save_game(in_the_den())))
+        del document["payload"]["encounter"]["fought"]
+        assert not load_game(document).encounter.fought
 
     def test_calm_goblins_the_referee_has_killed_leave_the_room_empty(self):
         game = in_the_den()
@@ -425,6 +531,17 @@ class TestParley:
             outcomes.add((answered.stance, answered.changed, game.mode.value))
         assert outcomes == {("uncertain", True, "encounter"), ("hostile", False, "battle")}
 
+    def test_an_attacking_group_talked_down_to_hostile_has_a_deadline(self):
+        """Play opens a battle before a party can parley with an attacking group, so the test sets the stance."""
+        for seed in range(30):
+            game = in_the_den(seed=seed)
+            game.encounter.stance = "attacks"
+            result = game.execute(Parley(character_id=SPEAKER))
+            if of_type(result, ParleyAnsweredEvent)[0].stance == "hostile":
+                assert game.encounter.hostile_deadline == 1 and game.mode is SessionMode.BATTLE
+                return
+        pytest.fail("no parley talked the goblins down")
+
     def test_a_parley_doesnt_bring_a_later_deadline_on(self):
         for seed in range(30):
             game = in_the_den(den(goblins(ReactionResult.HOSTILE)), seed=seed)
@@ -479,9 +596,9 @@ class _Shot:
     result: object
 
 
-def _shoot(stance: ReactionResult, *, wand_id: str = "wand_of_fire_balls", **fields) -> _Shot:
+def _shoot(stance: ReactionResult, *, wand_id: str = "wand_of_fire_balls", seed: int = 7, **fields) -> _Shot:
     """The magic-user uses a wand on the den's goblins, each with more hit points than a fire ball can deal."""
-    game = in_the_den(den(goblins(stance, **fields)))
+    game = in_the_den(den(goblins(stance, **fields)), seed=seed)
     for monster_id in game.encounter.groups[0].monster_ids:
         game.combatant(monster_id).max_hp = game.combatant(monster_id).current_hp = 90
     wand = MagicItemInstance(instance_id="magic-item-0901", template_id=wand_id, identified=True, charges_remaining=3)
@@ -503,7 +620,44 @@ class TestAnAttackOutsideABattle:
         shot.game.execute(EndEncounter(outcome="departed"))
         assert shot.game.dungeon_state.keyed_groups[DEN_REF][0].stance is ReactionResult.HOSTILE
 
-    def test_a_wand_that_hurts_nobody_leaves_the_stance_alone(self):
+    @pytest.mark.parametrize(
+        ("spell_id", "seed", "happened"),
+        [
+            pytest.param("disintegrate", 7, ["effects.condition.gained", "combat.death.permanent"], id="kill"),
+            pytest.param("web", 7, ["effects.condition.gained"], id="condition"),
+            pytest.param("death_spell", 8, ["combat.save.passed"], id="save-made"),
+            pytest.param("charm_person", 7, ["combat.save.failed"], id="save-failed"),
+        ],
+    )
+    def test_a_scroll_that_deals_no_damage_is_an_attack(self, spell_id, seed, happened):
+        game = in_the_den(den(goblins(ReactionResult.FRIENDLY), light="daylight"), seed=seed)
+        scroll = MagicItemInstance(
+            instance_id="magic-item-0901",
+            template_id="spell_scroll_1",
+            identified=True,
+            state={"spell_list": "magic_user", "spells": (spell_id,)},
+        )
+        reader = next(member for member in game.party.members if member.class_id == "magic_user")
+        reader.inventory.items.append(scroll)
+        group = game.encounter.groups[0]
+        result = game.execute(
+            UseItem(character_id=reader.id, item_id=scroll.instance_id, targets=(group.monster_ids[0],))
+        )
+        assert result.accepted, result.rejections
+        assert "combat.damage.dealt" not in codes(result) and set(happened) <= set(codes(result))
+        assert game.encounter.stance == "hostile" and game.encounter.fought
+        assert rejected(game.execute(PartWays())) == ["session.command.wrong_mode"], "the survivors opened a battle"
+        game.execute(EndEncounter(outcome="departed"))
+        assert game.dungeon_state.keyed_groups[DEN_REF][0].stance is ReactionResult.HOSTILE
+
+    @pytest.mark.parametrize("wand_id", ["wand_of_paralysation", "wand_of_fear"])
+    def test_a_wand_that_disables_the_goblins_is_an_attack(self, wand_id):
+        """Seed 8: one of the three goblins makes its save against either wand."""
+        shot = _shoot(ReactionResult.FRIENDLY, wand_id=wand_id, seed=8)
+        assert {"combat.save.passed", "combat.save.failed", "effects.condition.gained"} <= set(codes(shot.result))
+        assert shot.game.encounter.fought and shot.game.mode is SessionMode.BATTLE
+
+    def test_a_wand_that_touches_nobody_leaves_the_stance_alone(self):
         shot = _shoot(ReactionResult.FRIENDLY, wand_id="wand_of_enemy_detection")
         assert "encounter.stance.changed" not in codes(shot.result)
         assert shot.game.encounter.stance == "friendly" and not shot.game.encounter.fought
@@ -543,6 +697,52 @@ class TestUseFeature:
         assert "exploration.wandering.checked" not in codes(result)
         assert game.mode is SessionMode.ENCOUNTER
         assert game.execute(PartWays()).accepted
+
+    def test_the_turns_count_toward_rest_as_they_do_while_exploring(self):
+        rests = []
+        for stance in (ReactionResult.INDIFFERENT, None):
+            game = in_the_den(den(goblins(), features=(lever(turns=3),)))
+            if stance is None:
+                game.execute(PartWays())
+            before, rounds = game.turns_since_rest, game.clock.rounds
+            assert game.execute(UseFeature(feature_id="lever")).accepted
+            rests.append((game.turns_since_rest - before, game.clock.rounds - rounds))
+        assert rests == [(3, 180), (3, 180)]
+
+    def test_turns_past_the_limit_tire_the_party(self):
+        game = in_the_den(den(goblins(), features=(lever(turns=6),)))
+        assert "exploration.fatigue.gained" in codes(game.execute(UseFeature(feature_id="lever")))
+        assert game.mode is SessionMode.ENCOUNTER
+
+    def test_a_torch_burns_out_during_the_turns(self):
+        game = in_the_den(den(goblins(), features=(lever(turns=7),)))
+        bearer = game.party.members[0].id
+        for item_id in ("torch", "tinder_box"):
+            assert game.execute(GrantItem(character_id=bearer, item_id=item_id)).accepted
+        game.execute(PartWays())
+        for _ in range(40):
+            if game.party_light()[0]:
+                break
+            game.execute(LightSource(character_id=bearer, item_id="torch"))
+        assert game.party_light()[0] and game.execute(Approach()).accepted
+        result = game.execute(UseFeature(feature_id="lever"))
+        assert result.accepted and "exploration.light.expired" in codes(result)
+        assert not game.party_light()[0] and game.mode is SessionMode.ENCOUNTER
+
+    def test_a_party_that_dies_during_the_turns_stops_there(self):
+        game = in_the_den(den(goblins(), features=(lever(turns=3),)))
+        poison = EffectDefinition(
+            kind="poison",
+            condition=Condition.POISONED,
+            duration_unit=TimeUnit.ROUND,
+            duration_amount=70,
+            expiry="death",
+        )
+        for member in game.party.members:
+            game.ledger.attach(poison, member.id, clock=game.clock, allocator=game.allocator, registry=game.registry())
+        rounds = game.clock.rounds
+        game.execute(UseFeature(feature_id="lever"))
+        assert game.mode is SessionMode.GAME_OVER and 70 <= game.clock.rounds - rounds <= 120
 
     @pytest.mark.parametrize("stance", NOT_CALM)
     def test_any_other_stance_refuses_it_and_the_view_says_so(self, stance):
@@ -639,7 +839,25 @@ class TestTheKeyedGroupCondition:
             update={"id": "bare", "cells": ((3, 0),), "encounter": None, "features": (), "description_when": ()}
         )
         stair = level.transitions[0].model_copy(update={"requires": gate})
-        level = level.model_copy(update={"areas": (*level.areas, bare), "transitions": (stair,)})
+        row = WanderingRow(
+            roll=1,
+            name="Rats",
+            entry=MonsterEncounterEntry(kind="monster", monster_ids=("giant_rat",)),
+            count_fixed=1,
+            requires=condition,
+        )
+        table = WanderingTable(
+            id="rats",
+            label="Rats",
+            min_level=1,
+            max_level=1,
+            dice="1d2",
+            rows=(row, row.model_copy(update={"roll": 2, "requires": None})),
+        )
+        wandering = level.wandering.model_copy(update={"table": table})
+        level = level.model_copy(
+            update={"areas": (*level.areas, bare), "transitions": (stair,), "wandering": wandering}
+        )
         adventure = adventure.model_copy(
             update={
                 "town": adventure.town.model_copy(update={"description_when": (variant,)}),
@@ -649,8 +867,9 @@ class TestTheKeyedGroupCondition:
         with pytest.raises(ContentValidationError) as caught:
             self._validate(adventure)
         lines = [entry for entry in str(caught.value).splitlines() if line in entry]
-        # The town, the area, the encounter's text, its requires, the feature's text and gate, the stair, the trigger.
-        assert len(lines) == 8, "\n".join(lines[6:])
+        # The town, the area, the encounter's text, its requires, the feature's text and gate, the stair, the
+        # trigger, the wandering row.
+        assert len(lines) == 9, "\n".join(lines[6:])
 
     def _validate(self, adventure) -> None:
         from osrlib.data import load_equipment, load_monsters

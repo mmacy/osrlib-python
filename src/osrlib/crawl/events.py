@@ -1802,7 +1802,8 @@ class StanceChangedEvent(Event):
     - `"parley"`: a [`Parley`][osrlib.crawl.commands.Parley] moved it one step.
     - `"reroll"`: an uncertain stance was rolled again at the end of an encounter round.
     - `"turn_failed"`: undead that a [`TurnUndead`][osrlib.crawl.commands.TurnUndead] didn't turn attack.
-    - `"attacked"`: the party hurt the monsters outside a battle, as with a wand of fire balls, and they turn hostile.
+    - `"attacked"`: the party used an item on the monsters outside a battle that damaged or killed one, put a
+      condition on one, or made one roll a saving throw, and they turn hostile.
 
     It's `None` on an event that osrlib 2.28.0 or earlier wrote."""
     monster_ids: tuple[str, ...] = ()

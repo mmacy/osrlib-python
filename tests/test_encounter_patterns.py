@@ -774,7 +774,8 @@ def test_an_end_after_the_party_dies_in_the_same_firing_is_dropped_with_a_note()
 def test_an_end_on_an_answer_that_opened_a_battle_calls_the_battle_off():
     """Hostile goblins that the parley leaves hostile (seed 2) reach their deadline as its round ends.
 
-    The round opens a battle before the trigger fires, and no parley opens one any other way.
+    The round opens a battle before the trigger fires, and no parley opens one any other way. A `Wait` does, as the
+    next test shows.
     """
     calm = TriggerSpec(
         id="calm",
@@ -798,6 +799,38 @@ def test_an_end_on_an_answer_that_opened_a_battle_calls_the_battle_off():
     assert game.mode is SessionMode.EXPLORING
     assert game.battle is None and game.encounter is None
     assert game.fired_triggers == ["calm", "ended-by-parley"]
+
+
+def test_an_end_on_a_wait_that_rerolled_to_attacks_calls_the_battle_off():
+    """An uncertain group rolls again as the party waits, and one that comes up attacking opens a battle at once."""
+    calm = TriggerSpec(
+        id="calm",
+        when=StanceChangedPattern(template_id="goblin", stance="attacks", cause="reroll"),
+        consequences=(EndEncounter(outcome="parley"),),
+    )
+    for seed in range(200):
+        game = new_game(burrow(triggers=(calm,)), seed=seed)
+        assert game.execute(
+            SpawnMonsters(
+                template_id="goblin",
+                count_fixed=2,
+                distance_feet=120,
+                stance=ReactionResult.UNCERTAIN,
+                aware=True,
+                party_aware=True,
+            )
+        ).accepted
+        result = game.execute(Wait())
+        if any(event.stance == "attacks" for event in of_type(result, StanceChangedEvent)):
+            break
+    else:
+        pytest.fail("no seed rerolled the goblins to attacks")
+    codes = [event.code for event in result.events]
+    assert codes.index("battle.started") < codes.index("session.trigger.fired") < codes.index("encounter.ended")
+    assert [event.outcome for event in of_type(result, EncounterEndedEvent)] == ["parley"]
+    assert game.mode is SessionMode.EXPLORING
+    assert game.battle is None and game.encounter is None
+    assert game.fired_triggers == ["calm"]
 
 
 @pytest.mark.parametrize("combat_mode", ["abstract", "tactical"])

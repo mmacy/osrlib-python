@@ -1979,7 +1979,10 @@ class KeyedEncounter(_Model):
     in [`KeyedGroupState.stance`][osrlib.crawl.dungeon.KeyedGroupState.stance], and the party walks in and out with no
     encounter. The player view lists the group in the room
     ([`EnteredAreaView.groups`][osrlib.crawl.views.EnteredAreaView.groups]), and an
-    [`Approach`][osrlib.crawl.commands.Approach] meets it again at that stance.
+    [`Approach`][osrlib.crawl.commands.Approach] meets it again at that stance. A group the party left hostile, as after
+    a fight, meets it hostile on the next visit, whatever `stance` says. An
+    [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with the outcome `"parley"` leaves the group at least
+    indifferent.
 
     When every one of the area's monsters is slain or routed, the area is clear, and no monsters spawn when
     the party enters it again. A referee's [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with
@@ -2093,8 +2096,8 @@ class KeyedEncounter(_Model):
     [`ParleyAnsweredEvent`][osrlib.crawl.events.ParleyAnsweredEvent], so a
     [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern] matches every parley with them.
     Set it for mindless guardians, for monsters that can't be talked round, or for a creature whose answer
-    the adventure's triggers write. The stance holds on every
-    visit, because each meeting takes it from this encounter. The players learn it only by parleying: no
+    the adventure's triggers write. The stance holds on every visit, until the party attacks: a group left
+    hostile meets the party hostile from then on. The players learn it only by parleying: no
     rejection and no view field shows it beforehand."""
 
     distance_feet: int | None = Field(default=None, ge=0, le=120)
@@ -3247,12 +3250,15 @@ class KeyedGroupState(_Model):
     started with. Loading a save refuses a line that isn't one of the area's."""
     stance: ReactionResult | None = None
     """The stance the area's encounter ended with, or `None` while the encounter is open, before it first ends, and in a
-    record from a save made before the field existed. An encounter that came to a battle leaves its survivors
-    `"hostile"`, or `"attacks"` when that was their stance.
+    record from a save made before the field existed. An encounter in which the party fought the group leaves it
+    `"hostile"`, or `"attacks"` when that was its stance. One that ended with the outcome `"parley"` leaves it at
+    least `"indifferent"`, even after a fight.
 
     A group left `"indifferent"` or `"friendly"` lets the party be: no encounter opens when the party walks in, and an
-    [`Approach`][osrlib.crawl.commands.Approach] opens one at this stance. After any other stance, and with `None`, the
-    next entry opens the encounter with the author's stance or a new reaction roll."""
+    [`Approach`][osrlib.crawl.commands.Approach] opens one at this stance. A group left `"hostile"` or `"attacks"` opens
+    the next encounter `"hostile"`, with no reaction roll and whatever the author's stance, except that monsters of a
+    kind that always attacks, with no stance from the author, attack at once again. After `"uncertain"`, and with
+    `None`, the next entry opens the encounter with the author's stance or a new reaction roll."""
 
 
 def _pile_goods(

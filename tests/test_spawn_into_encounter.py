@@ -206,10 +206,11 @@ class TestSpawnInEncounter:
     def test_the_encounter_is_joined_not_reopened(self):
         session = in_encounter()
         rounds_before = session.clock.rounds
-        encounter_before = session.encounter.model_dump(exclude={"groups"})
+        encounter_before = session.encounter.model_dump(exclude={"groups", "joined"})
         result = session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=30))
         assert result.accepted
-        assert session.encounter.model_dump(exclude={"groups"}) == encounter_before
+        assert session.encounter.model_dump(exclude={"groups", "joined"}) == encounter_before
+        assert session.encounter.joined
         assert session.clock.rounds == rounds_before
         assert session.battle is None
         codes = [event.code for event in result.events]

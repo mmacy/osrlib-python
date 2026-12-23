@@ -192,7 +192,7 @@ class TestEntering:
         game = new_game()
         enter_den(game)
         first = monster_ids(game)
-        assert game.execute(EndEncounter(outcome="parley")).accepted
+        assert game.execute(EndEncounter(outcome="departed")).accepted
         result = step_out_and_back(game)
         assert started(result)
         assert monster_ids(game) == first
@@ -212,7 +212,7 @@ class TestEntering:
         game = new_game()
         enter_den(game)
         first = monster_ids(game)
-        assert game.execute(EndEncounter(outcome="parley")).accepted
+        assert game.execute(EndEncounter(outcome="departed")).accepted
         place(game, 5)
         assert game.dungeon_state.entry_checked_area is None
         result = game.execute(MoveParty(direction=EAST))
@@ -220,10 +220,10 @@ class TestEntering:
         assert monster_ids(game) == first
         assert game.encounter.entered_from == (5, 0)
 
-    def test_a_placement_back_inside_the_same_area_after_a_parley_opens_nothing(self):
+    def test_a_placement_back_inside_the_same_area_after_an_end_opens_nothing(self):
         game = new_game()
         enter_den(game)
-        assert game.execute(EndEncounter(outcome="parley")).accepted
+        assert game.execute(EndEncounter(outcome="departed")).accepted
         place(game, 8)
         assert game.dungeon_state.entry_checked_area == DEN_REF
         assert not started(game.execute(MoveParty(direction=WEST)))
@@ -689,7 +689,7 @@ class TestRolledAreaTreasure:
         assert game.execute(EnterDungeon(dungeon_id="den")).accepted
         enter_den(game)
         assert any(cache.origin == "area" for cache in game.dungeon_state.generated_caches.values())
-        assert game.execute(EndEncounter(outcome="parley")).accepted
+        assert game.execute(EndEncounter(outcome="departed")).accepted
         level_view = next(entry for entry in game.view(Visibility.PLAYER).explored if entry.level_number == 1)
         handle = next(feature.id for feature in level_view.features if feature.kind == "generated_cache")
         assert game.view(Visibility.PLAYER).features_here == (handle,)
