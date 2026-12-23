@@ -115,7 +115,7 @@ print([monster.current_hp for monster in referee.monsters])
 ```
 """
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from copy import deepcopy
 from typing import Annotated, Any, Literal, NamedTuple, get_args
 
@@ -192,16 +192,23 @@ from osrlib.crawl._feature_handles import (
     _town_feature_candidates,
     _use_handle,
 )
-from osrlib.crawl._feature_use import _use_feature_rejections
+from osrlib.crawl._feature_use import _use_feature_rejections, _use_rejections_by_member
 from osrlib.crawl._group_fields import _group_fields
 from osrlib.crawl._hidden import _cache_unfound, _transition_unfound
 from osrlib.crawl._hiring import _offer_rejections, _search_fee_gp, _seek_rejections
-from osrlib.crawl._items import _take_rejections
+from osrlib.crawl._items import _take_source_rejection
 from osrlib.crawl._lasting_modifiers import _is_lasting_modifier, _modifier_view_fields
 from osrlib.crawl._light import _burn_rounds, _lantern_free, _light_carry_rejection, _light_reveal, _party_open_flame
+from osrlib.crawl._member_facts import _MemberFacts
 from osrlib.crawl._movement import _most_columns, _party_columns_rejections
 from osrlib.crawl._party_location import _can_travel_to_town, _level
-from osrlib.crawl._party_members import _load_limit_coins, _member_movement_rate, _member_unable, _slowed_rate
+from osrlib.crawl._party_members import (
+    _load_limit_coins,
+    _member_able,
+    _member_movement_rate,
+    _member_unable,
+    _slowed_rate,
+)
 from osrlib.crawl._readings import _Readings
 from osrlib.crawl._readying import _ready_item_rejections, _ready_rejections, _readyable_ids
 from osrlib.crawl._search import _inspect_rejections, _remove_trap_rejections, _search_rejections
@@ -219,7 +226,7 @@ from osrlib.crawl._town import (
     _temple_offer,
     _temple_spell,
 )
-from osrlib.crawl._waking import _wake_rejections
+from osrlib.crawl._waking import _sleeper_rejection
 from osrlib.crawl.adventure import Adventure
 from osrlib.crawl.battle import BattleState, _rank_width
 from osrlib.crawl.commands import (
@@ -3683,9 +3690,12 @@ class PlayerView(_Model):
     `PlayerView` that osrlib 2.36.0 or before built validates with `None`."""
     town_roll_recruit_rejections: tuple[Rejection, ...] = ()
     """Why the session would refuse a [`RollRecruit`][osrlib.crawl.commands.RollRecruit] now. An empty tuple in the
-    `"town"` mode means the session accepts it. The one code you'll meet is `town.recruit.party_full`, for a party
-    with as many living player characters as the adventure's
-    [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec].
+    `"town"` mode means the session accepts it. The codes you'll meet:
+
+    - `town.recruit.party_full`: the party has as many living player characters as the adventure's
+      [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec].
+    - `party.full`: the party has [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, the dead
+      included.
 
     Outside the `"town"` mode the tuple is empty, because the session refuses every `RollRecruit` there with
     `session.command.wrong_mode`. A `PlayerView` that osrlib 2.36.0 or before built validates with it empty."""
@@ -4681,6 +4691,16 @@ def build_player_view(session) -> PlayerView:
         assert "flags" not in player.model_dump()  # a player view never includes the session flags
         ```
     """
+    # The checks read each member's facts from here while the view is built, and nothing changes them meanwhile.
+    session._member_facts = _MemberFacts(session)
+    try:
+        return _player_view(session)
+    finally:
+        session._member_facts = None
+
+
+def _player_view(session) -> PlayerView:
+    """Build the view for `build_player_view`, which has set the session's `_MemberFacts`."""
     # The one list of the creatures whose hit points this view states, which also decides the hit points events that
     # `GameSession.execute` shows the players.
     members = tuple(_member_view(session, member) for member in _creatures_with_stated_hit_points(session))
@@ -4852,37 +4872,35 @@ def _sheet_members(session) -> list[Any]:
 
 
 def _take_items_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]]]:
-    """The view's `take_items_rejections`, from `_take_rejections`, the check `TakeItems` makes of its members."""
+    """The view's `take_items_rejections`, from the checks `_take_rejections` makes of the members of a `TakeItems`."""
     if session.mode not in TakeItems.allowed_modes:
         return {}
-    members = session.party.members
-    # The players give no orders to a companion the referee controls, so none of them is a taker here.
-    takers = _sheet_members(session)
-    return {
-        source.id: {
-            taker.id: tuple(_take_rejections(session, taker.id, source.id)[2])
-            for taker in takers
-            if taker is not source
-        }
-        for source in members
-    }
+    return _pair_rejections(session, _take_source_rejection)
 
 
 def _wake_member_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]]]:
-    """The view's `wake_member_rejections`, from `_wake_rejections`, the check `WakeMember` makes of its members."""
+    """The view's `wake_member_rejections`, from the checks `_wake_rejections` makes for a `WakeMember`."""
     if session.mode not in WakeMember.allowed_modes:
         return {}
-    members = session.party.members
-    # The players give no orders to a companion the referee controls, so none of them is a waker here.
-    wakers = _sheet_members(session)
-    return {
-        sleeper.id: {
-            waker.id: tuple(_wake_rejections(session, waker.id, sleeper.id)[2])
-            for waker in wakers
-            if waker is not sleeper
-        }
-        for sleeper in members
-    }
+    return _pair_rejections(session, lambda sleeper: _sleeper_rejection(session, sleeper))
+
+
+def _pair_rejections(
+    session, target_rejection: Callable[[Any], Rejection | None]
+) -> dict[str, dict[str, tuple[Rejection, ...]]]:
+    """What a command that one member carries out on another would get, by the other's id and then the actor's.
+
+    The actor's refusal, from `_member_able`, comes before the target's. Each is worked out once for each member, and
+    a pair only chooses between them, so nothing of a member's is read for each pair. The players give no orders to a
+    companion the referee controls, so none of them is an actor here.
+    """
+    actors = [(member.id, tuple(_member_able(session, member.id)[1])) for member in _sheet_members(session)]
+    answers = {}
+    for target in session.party.members:
+        refused = target_rejection(target)
+        of_target = () if refused is None else (refused,)
+        answers[target.id] = {actor_id: unable or of_target for actor_id, unable in actors if actor_id != target.id}
+    return answers
 
 
 def _party_columns_offers(session) -> dict[str, tuple[Rejection, ...]]:
@@ -5774,23 +5792,16 @@ def _feature_use_views(
     views = []
     for use in _shown_uses(session, feature):
         use_handle = _use_handle(session, dungeon_id, level_number, feature.id, use.id)
-        rejections = (
-            () if use_candidates is None else _use_feature_rejections(session, handle, use_handle, use_candidates)[0]
-        )
-        member_rejections = {}
-        if use_candidates is not None and all(answer.code != "exploration.feature.unknown" for answer in rejections):
-            member_rejections = {
-                member.id: tuple(
-                    _use_feature_rejections(session, handle, use_handle, use_candidates, character_id=member.id)[0]
-                )
-                for member in session.party.members
-            }
+        rejections: tuple[Rejection, ...] = ()
+        member_rejections: dict[str, tuple[Rejection, ...]] = {}
+        if use_candidates is not None:
+            rejections, member_rejections = _use_rejections_by_member(session, handle, use_handle, use_candidates)
         views.append(
             FeatureUseView(
                 id=use_handle,
                 label=use.label,
                 price=None if use.price is None else _price_view(session, use.price),
-                rejections=tuple(rejections),
+                rejections=rejections,
                 member_rejections=member_rejections,
             )
         )

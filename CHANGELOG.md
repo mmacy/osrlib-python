@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- A party now has at most [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, counting retainers, companions, and the dead, and a member's id has at most 200 characters, because the player view's size and time grow with the square of the party. In a full party every command that adds a member, and a [`RollRecruit`][osrlib.crawl.commands.RollRecruit], is refused with `party.full`, and **a saved game or a new session with a party over either limit is refused** ([#977](https://github.com/mmacy/osrlib-python/pull/977)).
+- [`generate_party`][osrlib.crawl.party_generation.generate_party] now raises `ValueError` for a `count` that takes the party over 100 members, and [`generate_npc_party`][osrlib.core.npc.generate_npc_party], [`GameSession.spawn`][osrlib.crawl.session.GameSession.spawn], and [`select_encounter_individuals`][osrlib.core.tables.select_encounter_individuals] raise it for a `count` over 100, the limit commands and encounter tables have. A huge `count` used to run for as long as it took ([#977](https://github.com/mmacy/osrlib-python/pull/977)).
+
 ### Fixed
 
 - A server that loads saves from its players can no longer be sent one that crashes or hangs it after it loads. [`load_game`][osrlib.persistence.load_game] now refuses, with [`ContentValidationError`][osrlib.errors.ContentValidationError], a save that no session could have written: an open encounter or battle that doesn't match the mode, a repeated group or monster in the encounter, an unknown stance, a malformed door in `trap_doors`, or a party more than 100 columns wide. ([#975](https://github.com/mmacy/osrlib-python/pull/975))
@@ -20,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] no longer raises `ValueError` at a pile with an item that only another adventure defines, such as a letter a character brought along and dropped. The item stays in the pile, and the party takes the rest. ([#975](https://github.com/mmacy/osrlib-python/pull/975))
 - `load_game` now refuses a save whose stacks hold more than 1,000,000 items in all, and an effect whose `attacks_multiplier` is above 100. Either could use all of a server's memory or time in one command. ([#975](https://github.com/mmacy/osrlib-python/pull/975))
 - Treasure that a game places in [`DungeonState.generated_caches`][osrlib.crawl.dungeon.DungeonState.generated_caches] under an id such as `cache-0001` is no longer replaced when the session rolls a cache and gives it the same id. ([#975](https://github.com/mmacy/osrlib-python/pull/975))
+- The player view of a large party, or of a town with hundreds of features, now builds in a fraction of a second. It took over 30 seconds for some saves of less than 1 MB, and its answers are the same ([#977](https://github.com/mmacy/osrlib-python/pull/977)).
 
 ## [2.37.0] - 2026-12-23
 
@@ -93,7 +99,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The game now ends in defeat when the last member standing is a retainer who quits at a [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers], where a party of bodies and statues used to stay in town. To play on, promote the retainer before you settle ([#952](https://github.com/mmacy/osrlib-python/pull/952)).
 - When a deserting retainer leaves with an item the adventure depends on, it now passes to a member whose pack the players can see, not to a companion the referee controls. That companion receives it only when nobody else stands ([#952](https://github.com/mmacy/osrlib-python/pull/952)).
 - An id or a flag key in an adventure can have at most [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH] characters, which is 200, because validation, the views, and play repeat an id for each thing that names it, and one very long id in a document of a few megabytes made validation use gigabytes of memory. A new session refuses an adventure with a longer one, and so does [`load_game`][osrlib.persistence.load_game]: **a saved game whose adventure has an id over 200 characters no longer loads** ([#964](https://github.com/mmacy/osrlib-python/pull/964)).
-- A party now has at most [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, counting retainers, companions, and the dead, and a member's id has at most 200 characters, because the player view's size and time grow with the square of the party. In a full party every command that adds a member is refused with `party.full`, and **a saved game or a new session with a party over either limit is refused**.
 
 ### Fixed
 

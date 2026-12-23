@@ -133,7 +133,7 @@ from osrlib.crawl.commands import Command, JoinParty, LeaveParty, SessionMode, p
 from osrlib.crawl.dungeon import DroppedItem, DungeonState
 from osrlib.crawl.encounter import EncounterState, _restore_chase_distances
 from osrlib.crawl.events import parse_any_event
-from osrlib.crawl.hiring import HiringState
+from osrlib.crawl.hiring import HiringState, _refuse_oversized_hiring
 from osrlib.crawl.party import CompanionRecord, Party, RetainerRecord
 from osrlib.crawl.session import (
     DeathRecord,
@@ -1196,15 +1196,17 @@ def load_game(document: Mapping[str, object]) -> GameSession:
     covers it, and treasure found after the load that leaves with a member earns nothing. A save written outside a
     delve has no snapshot and loads as before.
 
-    One kind of older save doesn't load. Up to 2.36.0, an id in an adventure could have any length. The call refuses a
+    Some older saves don't load. Up to 2.36.0, an id in an adventure could have any length. The call refuses a
     save whose adventure has an id or a flag key longer than
     [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH], 200 characters, with the error that
-    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] raises for that adventure. An id that isn't the
-    adventure's, such as a flag key that a command set, has no such limit.
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] raises for that adventure. A flag key that a
+    command sets has no such limit.
 
-    A save with a very large party doesn't load, though osrlib 2.37.0 and earlier could write one. The call refuses a
-    party with more than [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, the dead included,
-    and a member whose id has more than 200 characters.
+    A save with a very large party doesn't load either, though osrlib 2.37.0 and earlier could write one. The call
+    refuses a party with more than [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, the dead
+    included, and a member whose id is longer than `MAX_ID_LENGTH`. It also refuses a save with more than 120 applicants
+    for hire, the most a town can have, or an applicant whose id is longer than `MAX_ID_LENGTH`. Play can't write either
+    of those.
 
     A newer osrlib can add event types and message codes within the same schema version. The
     call keeps an event as a dict when this osrlib doesn't define its type, or defines the type
@@ -1223,8 +1225,12 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             is malformed, if its schema version is below 1, if its adventure has an id longer than
             [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH], or if a logged command is of a type
             this osrlib doesn't define. It's raised for a party with more than
-            [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, or with a member id of more than 200
-            characters. It's also raised when the dungeon state names something the
+            [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, for more than 120
+            applicants for hire, and for a member or an applicant whose id is longer than `MAX_ID_LENGTH`.
+            When a save breaks several limits, the error reports the first in this order: the length of the
+            adventure's ids, the applicants, the number of members, the length of their ids, a member with no id or
+            a repeated one, and the party's `columns`. The checks of the id counters and the dungeon state come after.
+            It's also raised when the dungeon state names something the
             adventure doesn't have: a party location on a missing dungeon, level, or cell, a generated
             cache whose `cell_ref` names no cell, a generated cache whose `lair_area_ref` doesn't fit
             its `origin` and its cell, a drop pile keyed by a cell reference that names no cell, or a
@@ -1249,7 +1255,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             - An encounter whose `stance` isn't a [`ReactionResult`][osrlib.core.tables.ReactionResult], two encounter
               groups with the same id, a group with a party member's id, or a monster or NPC adventurer listed twice
               in the encounter's groups.
-            - A `columns` of the party above 100, or above the number of members in a larger party.
+            - A `columns` of the party above 100, the most members a party can have.
             - A counter of the [`IdAllocator`][osrlib.core.monsters.IdAllocator] below 0 or above 10**12, or one lower
               than the number in an id the session has given to a monster, an NPC adventurer, an encounter group, or an
               effect. The session would give that id out again.
@@ -1338,6 +1344,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         # Everything below, the views, and play copy the adventure's ids into keys and references.
         _refuse_overlong_ids(adventure)
         _validate_canonical_references(adventure)
+        _refuse_oversized_hiring(saved.hiring)
         session = GameSession(
             party=saved.party,
             adventure=adventure,
@@ -1565,16 +1572,18 @@ def replay_game(
             before it runs any command. Load the save instead, which works across engine
             versions.
         ContentValidationError: If `party_document` isn't a valid party document, if `retainers` or `companions`
-            has a record the party refuses, such as one that names no member, if
-            `adventure` fails the checks [`GameSession.new`][osrlib.crawl.session.GameSession.new]
-            runs, if `commands` is a string, a mapping, or a value that can't be iterated, if a logged
-            command isn't a mapping, is of a type this
+            has a record the party refuses, such as one that names no member, if `adventure` or the starting party
+            fails the checks [`GameSession.new`][osrlib.crawl.session.GameSession.new] runs, if `commands` is a string,
+            a mapping, or a value that can't be iterated, if a logged command isn't a mapping, is of a type this
             osrlib doesn't define, or has fields that don't fit that type, or if the session rejects
             a logged command. The log contains
             only commands the original session accepted, so a rejection means the replay no
             longer matches the game it was meant to reproduce. Check that you passed the
             starting party, the same ruleset and seed, and the original player-handle key
-            when the log contains handles.
+            when the log contains handles. The checks of the party refuse one with more than
+            [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, a member who arrives with an id
+            longer than [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH], 200 characters, and two members who
+            arrive with the same id.
         osrlib.errors.SaveVersionError: If a newer osrlib wrote `party_document`.
 
     Examples:

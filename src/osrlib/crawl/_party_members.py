@@ -67,8 +67,22 @@ def _member_able(session, character_id: str, *, afraid_may_act: bool = False) ->
        leaves the party. `afraid_may_act` doesn't skip this check, because a deserter keeps what they carry.
 
     Each rejection has the member's id as `character`. Checks 2 to 5 are `_member_unable` for the session's moment.
+    While a player view is being built, the answer comes from the session's `_MemberFacts` after the first time.
     The call reads state and takes no draw.
     """
+    facts = session._member_facts
+    if facts is None:
+        return _read_member_able(session, character_id, afraid_may_act)
+    key = (character_id, afraid_may_act)
+    known = facts.able.get(key)
+    if known is None:
+        member, rejections = _read_member_able(session, character_id, afraid_may_act)
+        known = facts.able[key] = (member, tuple(rejections))
+    return known[0], list(known[1])
+
+
+def _read_member_able(session, character_id: str, afraid_may_act: bool) -> tuple[Any, list[Rejection]]:
+    """Work out `_member_able`'s answer from the session."""
     from osrlib.crawl import _peril
 
     try:

@@ -112,7 +112,7 @@ from osrlib.core.items import (
 from osrlib.core.monsters import MonsterHitDice
 from osrlib.core.rng import RngStream, StreamName
 from osrlib.core.spells import MemorizedSpell, caster_profile
-from osrlib.core.tables import xp_band_label
+from osrlib.core.tables import _SPAWN_LIMIT, xp_band_label
 from osrlib.core.treasure import MagicItemType, generate_magic_item, generate_treasure
 from osrlib.data import load_classes, load_combat_tables, load_encounter_tables, load_equipment, load_spells
 
@@ -882,7 +882,7 @@ def generate_npc_party(
     Args:
         kind: `"basic"` for a party of levels 1 to 3, or `"expert"` for a higher-level party,
             whose level dice depend on the class rolled.
-        count: How many adventurers appear, 1 or more. Roll it from the `count_dice` of the
+        count: How many adventurers appear, from 1 to 100. Roll it from the `count_dice` of the
             encounter table row for the party.
         npc_stream: The stream for the members, usually
             `streams.get(`[`NPC_PARTY_STREAM`][osrlib.core.npc.NPC_PARTY_STREAM]`)`.
@@ -898,7 +898,7 @@ def generate_npc_party(
 
     Raises:
         ValueError: If `kind` is neither `"basic"` nor `"expert"`, or `count` isn't an integer
-            (`True` and `False` are refused) or is less than 1. Neither stream advances, and the allocator
+            (`True` and `False` are refused) from 1 to 100. Neither stream advances, and the allocator
             assigns no id.
             Also if `npc_stream` isn't an `RngStream`, `treasure_stream` isn't an `RngStream`, or
             `allocator` isn't an `IdAllocator`.
@@ -934,6 +934,8 @@ def generate_npc_party(
     _require_int("count", count)
     if count < 1:
         raise ValueError(f"count must be positive, got {count}")
+    if count > _SPAWN_LIMIT:
+        raise ValueError(f"an NPC party has at most {_SPAWN_LIMIT} members, got {count}")
     classes = load_classes()
     alignment = _roll_alignment(npc_stream)
     members: list[Character] = []

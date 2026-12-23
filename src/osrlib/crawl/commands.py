@@ -4537,6 +4537,9 @@ class RollRecruit(Command):
         - `town.recruit.party_full` - the party has as many living player characters as the adventure's
           [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec], or more. The rejection has the number as
           `player_characters` and the most as `limit`. A character turned to stone counts as living.
+        - `party.full` - the party has [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, the
+          dead included, so it has no room for the recruit. The rejection has the number as `members` and the most as
+          `limit`.
 
     Events:
         The events of the day that passes, such as a [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] or a

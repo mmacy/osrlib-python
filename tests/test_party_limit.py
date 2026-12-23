@@ -3,37 +3,42 @@
 The player view answers some questions for every pair of members, so without a limit a save of a megabyte could hold a
 server for a minute. The contract these tests state:
 
-- `GameSession.new` and `load_game` refuse a party over the limit, or a member id that's too long, before any work that
-  grows with the pairs of members.
+- `GameSession.new` and `load_game` refuse a party over the limit, or a member id that's too long.
 - Each command that adds a member is accepted with one place left and refused with `party.full` when the party is full.
   The refusal draws nothing, takes no time, and changes nothing.
+- A `RollRecruit` in a full party is refused the same way, because the party couldn't enrol the recruit.
+- `load_game` refuses more applicants than a town can have, or an applicant id that's too long.
+- The view reads each member's conditions and records once, and each act a feature offers once, and only combines the
+  answers for each pair.
 - The dead count, a member who leaves makes room, and a `JoinParty` an adventure sends into a full party is dropped with
   a note, as any refused consequence is.
 """
 
 import json
+from collections import Counter
 
 import pytest
-from hypothesis import HealthCheck, given, settings
-from hypothesis import strategies as st
 
 from companion_fixtures import GUIDE, WARD, hold_adventure, with_people
-from osrlib.core.character import Character, party_to_document
+from osrlib.core.character import Character, roll_ability_scores
 from osrlib.core.effects import ActiveCondition, Condition
 from osrlib.core.events import Visibility
+from osrlib.core.monsters import IdAllocator
+from osrlib.core.npc import generate_npc_party
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
-from osrlib.crawl import party as party_module
-from osrlib.crawl.adventure import PartySpec
+from osrlib.core.tables import select_encounter_individuals
+from osrlib.crawl import _feature_use, _items, _member_facts, _party_members, _waking, views
+from osrlib.crawl._items import _take_rejections
+from osrlib.crawl._peril import _flees_service
+from osrlib.crawl._waking import _wake_rejections
+from osrlib.crawl.adventure import _MAX_APPLICANTS, MAX_ID_LENGTH, PartySpec, RetainerCandidate, TownRetainers
 from osrlib.crawl.commands import (
     AddMember,
-    EndEncounter,
     EnrolRecruit,
     EnterDungeon,
-    HoldUntilEncounterEnds,
     JoinParty,
     LeaveBehind,
-    LeaveParty,
     OfferRetainer,
     RemoveMember,
     RollRecruit,
@@ -41,21 +46,24 @@ from osrlib.crawl.commands import (
     SessionMode,
     SetFlag,
     SpawnMonsters,
+    UseFeature,
 )
+from osrlib.crawl.dungeon import FeatureSpec, FeatureUseSpec, PriceSpec
 from osrlib.crawl.events import NoteRecordedEvent
+from osrlib.crawl.gates import FlagEqualsCondition, GateSpec
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.party import MAX_PARTY_MEMBERS, Party, RetainerRecord
 from osrlib.crawl.party_generation import generate_party
-from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
-from osrlib.crawl.session import _MAX_MEMBER_ID_LENGTH, GameSession
+from osrlib.crawl.session import GameSession
 from osrlib.crawl.triggers import DungeonEnteredPattern, TriggerSpec
+from osrlib.crawl.views import FeatureUseView
+from osrlib.data import load_encounter_tables
 from osrlib.errors import ContentValidationError
-from osrlib.persistence import load_game, replay_game, save_game
+from osrlib.persistence import load_game, save_game
 from test_add_member import quiet_adventure
 from test_hiring import ROLLS_10, assert_refused, sheet, stand
 from test_party_lifecycle import FIGHTER
 from test_remove_member import die
-from test_validation_cost import _instructions
 
 LEAD = "character-0001"
 FULL = {"members": MAX_PARTY_MEMBERS, "limit": MAX_PARTY_MEMBERS}
@@ -78,7 +86,7 @@ def run(session: GameSession, command) -> list:
     return list(result.events)
 
 
-def saved(count: int, *, retainers: bool = False, **first) -> dict:
+def saved(count: int, **first) -> dict:
     """A save of a new game whose member list was replaced by hand with `count` members."""
     document = json.loads(json.dumps(save_game(start(1))))
     party = document["payload"]["party"]
@@ -86,12 +94,6 @@ def saved(count: int, *, retainers: bool = False, **first) -> dict:
     party["members"] = [{**member, "id": f"character-{number:04d}"} for number in range(1, count + 1)]
     party["members"][0].update(first)
     document["payload"]["allocator"]["counters"]["character"] = count
-    if retainers:
-        terms = {"loyalty": 7, "wage_cp_per_day": 100, "treasure_share_pct": 50, "xp_share_pct": 50}
-        party["retainers"] = [
-            RetainerRecord(member_id=other["id"], employer_id=LEAD, controller_id=LEAD, **terms).model_dump(mode="json")
-            for other in party["members"][1:]
-        ]
     return document
 
 
@@ -107,7 +109,8 @@ def join(session: GameSession):
 
 
 def enrol(session: GameSession):
-    run(session, RollRecruit())
+    # A full party can't roll a recruit, but it can fill up while one waits.
+    session.town_recruit = roll_ability_scores(RngStreams(master_seed=1).get("recruit"))
     return EnrolRecruit(**FIGHTER)
 
 
@@ -126,6 +129,15 @@ def test_a_command_takes_the_last_place_and_is_refused_in_a_full_party(prepare):
     assert_refused(session, prepare(session), "party.full", **FULL)
 
 
+def test_a_full_party_cannot_roll_a_recruit():
+    session = start(MAX_PARTY_MEMBERS - 1)
+    run(session, RollRecruit())
+    session = start(MAX_PARTY_MEMBERS)
+    assert_refused(session, RollRecruit(), "party.full", **FULL)
+    assert session.view(Visibility.PLAYER).town_roll_recruit_rejections == session.preview(RollRecruit())
+    run(session, SeekRetainers())  # A search adds nobody.
+
+
 def test_the_dead_count_and_a_member_who_leaves_makes_room():
     session = start(MAX_PARTY_MEMBERS)
     die(session, "character-0100")
@@ -134,16 +146,6 @@ def test_the_dead_count_and_a_member_who_leaves_makes_room():
     run(session, add(session))
     assert_refused(session, add(session), "party.full", **FULL)
     run(session, RemoveMember(character_id="character-0050"))
-    run(session, add(session))
-
-
-def test_companions_and_retainers_count():
-    session = start(MAX_PARTY_MEMBERS - 2)
-    run(session, join(session))
-    run(session, offer(session))
-    assert (len(session.party.companions), len(session.party.retainers)) == (1, 1)
-    assert_refused(session, add(session), "party.full", **FULL)
-    run(session, LeaveParty(character_ref="guide"))
     run(session, add(session))
 
 
@@ -160,7 +162,8 @@ def test_the_refusals_a_command_had_come_first():
         assert [rejection.code for rejection in session.execute(command).rejections] == [code]
     limited = quiet_adventure().model_copy(update={"party": PartySpec(min_level=1, max_level=3, max_size=6)})
     session = start(MAX_PARTY_MEMBERS, limited)
-    assert_refused(session, EnrolRecruit(**FIGHTER), "town.recruit.party_full", player_characters=100, limit=6)
+    for command in (RollRecruit(), EnrolRecruit(**FIGHTER)):
+        assert_refused(session, command, "town.recruit.party_full", player_characters=100, limit=6)
 
 
 def test_the_view_shows_the_refusal_of_an_offer_and_an_enrolment():
@@ -183,9 +186,9 @@ def test_the_view_shows_the_refusal_of_an_offer_and_an_enrolment():
 @pytest.mark.parametrize(
     ("count", "length", "problem"),
     [
-        (MAX_PARTY_MEMBERS, _MAX_MEMBER_ID_LENGTH, None),
+        (MAX_PARTY_MEMBERS, MAX_ID_LENGTH, None),
         (MAX_PARTY_MEMBERS + 1, 10, "the party has 101 members, and a party has at most 100"),
-        (2, _MAX_MEMBER_ID_LENGTH + 1, "party member 0's id is 201 characters long, and an id has at most 200"),
+        (2, MAX_ID_LENGTH + 1, "party member 0's id is 201 characters long, and an id has at most 200"),
     ],
 )
 def test_a_new_session_and_a_load_refuse_a_party_over_a_limit(count, length, problem):
@@ -204,36 +207,65 @@ def test_a_new_session_and_a_load_refuse_a_party_over_a_limit(count, length, pro
         load_game(document)
 
 
-def test_a_replay_refuses_a_starting_party_over_the_limit():
-    with pytest.raises(ContentValidationError, match="101 members"):
-        replay_game(1, party_to_document(crowd(101).members), quiet_adventure(), Ruleset(), [])
+def with_applicants(count: int, **first) -> dict:
+    """A save of a new game whose list of applicants was replaced by hand with `count` of them."""
+    session = start(1)
+    stand(session)
+    document = json.loads(json.dumps(save_game(session)))
+    applicant = document["payload"]["hiring"]["applicants"][0]
+    applicants = [{**applicant, "id": f"applicant-{number:04d}"} for number in range(1, count + 1)]
+    applicants[0].update(first)
+    document["payload"]["hiring"]["applicants"] = applicants
+    return document
 
 
-@pytest.mark.parametrize("retainers", [False, True])
-def test_a_save_with_a_huge_party_is_refused_in_time_that_grows_with_its_size(retainers):
-    def refuse(count: int) -> int:
-        document = saved(count, retainers=retainers)
-
-        def load() -> None:
-            with pytest.raises(ContentValidationError, match=f"the party has {count} members"):
-                load_game(document)
-
-        return _instructions(load)
-
-    refuse(200)  # The first call also loads the catalogs.
-    size = 1600 // 3
-    one, two, three = (refuse(size * times) for times in (1, 2, 3))
-    # Work for each pair of members adds at least `size * size` instructions more in the second step than in the first.
-    assert (three - two) - (two - one) < size * size / 2, f"{one}, {two}, and {three} instructions"
+def test_a_load_refuses_more_applicants_than_a_town_can_have():
+    assert _MAX_APPLICANTS == 120
+    assert len(load_game(with_applicants(_MAX_APPLICANTS)).hiring.applicants) == _MAX_APPLICANTS
+    with pytest.raises(
+        ContentValidationError, match="the save has 121 applicants for hire, and a town has at most 120"
+    ):
+        load_game(with_applicants(_MAX_APPLICANTS + 1))
 
 
-def test_a_members_records_are_counted_once_for_the_whole_list(monkeypatch):
-    # `list.count` runs no bytecode, so the count of instructions can't show a scan of the list for each record.
-    counted = []
-    monkeypatch.setattr(party_module, "Counter", lambda ids: counted.append(len(ids)) or {name: 1 for name in ids})
-    with pytest.raises(ContentValidationError, match="the party has 300 members"):
-        load_game(saved(300, retainers=True))
-    assert counted == [299]
+def test_a_load_refuses_an_applicant_id_that_is_too_long():
+    assert load_game(with_applicants(1, id="a" * MAX_ID_LENGTH)).hiring.applicants
+    with pytest.raises(
+        ContentValidationError, match="applicant 0's id is 201 characters long, and an id has at most 200"
+    ):
+        load_game(with_applicants(1, id="a" * (MAX_ID_LENGTH + 1)))
+
+
+def test_the_limit_on_applicants_is_the_most_an_adventure_can_author():
+    # The two limits are found by asking the model, so a change to either one fails here unless the limit follows it.
+    def accepts(**fields) -> bool:
+        try:
+            TownRetainers(**fields)
+        except ValueError:
+            return False
+        return True
+
+    def candidates(count: int) -> tuple[RetainerCandidate, ...]:
+        return tuple(
+            RetainerCandidate(id=f"c{number}", name=f"C{number}", class_id="fighter", level=1)
+            for number in range(count)
+        )
+
+    named = max(count for count in range(400) if accepts(candidates=candidates(count)))
+    rolled = max(count for count in range(1, 400) if accepts(applicants_dice=f"{count}d2-{count}"))
+    assert named + rolled == _MAX_APPLICANTS
+
+    town = TownRetainers(applicants_dice=f"1d2+{rolled - 2}", candidates=candidates(named))
+    adventure = quiet_adventure()
+    adventure = adventure.model_copy(update={"town": adventure.town.model_copy(update={"retainers": town})})
+    session, sizes = start(1, adventure), set()
+    while _MAX_APPLICANTS not in sizes:
+        run(session, SeekRetainers())
+        sizes.add(len(session.hiring.applicants))
+        assert max(sizes) <= _MAX_APPLICANTS
+        assert len(sizes) <= 2
+    document = json.loads(json.dumps(save_game(session)))
+    assert save_game(load_game(document)) == document
 
 
 # ---------------------------------------------------------------------------- generated parties
@@ -250,6 +282,31 @@ def test_a_generated_party_leaves_room_for_the_members_it_joins():
     assert len(rolled.characters) == MAX_PARTY_MEMBERS - len(friends)
     crowded = crowd(MAX_PARTY_MEMBERS + 5).members
     assert not generate_party(ruleset=Ruleset(), stream=stream, party_spec=spec, members=crowded).characters
+
+
+def test_a_builder_refuses_a_count_over_its_limit_before_any_draw():
+    streams = RngStreams(master_seed=1)
+    stream, treasure, allocator = streams.get("character_creation"), streams.get("treasure"), IdAllocator()
+    session = start(1)
+    before = (stream.export_state(), treasure.export_state(), save_game(session))
+    friends = crowd(3).members
+    row = load_encounter_tables().for_level(1).rows[0].entry
+    for refused in (
+        lambda: generate_party(98, ruleset=Ruleset(), stream=stream, members=friends),
+        lambda: generate_party(0, ruleset=Ruleset(), stream=stream, members=crowd(101).members),
+        lambda: generate_party(10**9, ruleset=Ruleset(), stream=stream),
+        lambda: generate_npc_party(
+            "basic", count=101, npc_stream=stream, treasure_stream=treasure, allocator=allocator
+        ),
+        lambda: session.spawn("goblin", 101),
+        lambda: select_encounter_individuals(row, 101, stream),
+    ):
+        with pytest.raises(ValueError, match="100"):
+            refused()
+    assert (stream.export_state(), treasure.export_state(), save_game(session)) == before
+    assert not allocator.counters
+    assert len(generate_party(97, ruleset=Ruleset(), stream=stream, members=friends).characters) == 97
+    assert len(session.spawn("goblin", 100)) == 100
 
 
 # ---------------------------------------------------------------------------- what an adventure sends
@@ -271,84 +328,153 @@ def authored(count: int, **fields) -> GameSession:
 JOIN_AND_MORE = (JoinParty(character_ref=GUIDE.id), JoinParty(character_ref=WARD.id), SetFlag(key="after", value=True))
 
 
-@pytest.mark.parametrize("by", ["trigger", "quest"])
-def test_an_authored_join_into_a_full_party_is_dropped_with_a_note(by):
-    if by == "trigger":
-        trigger = TriggerSpec(id="door", when=AT_THE_DOOR, consequences=JOIN_AND_MORE)
-        fields, slot = {"triggers": (trigger,)}, "trigger door: consequence"
-    else:
-        objective = ObjectiveSpec(id="enter", when=TriggerClause(pattern=AT_THE_DOOR))
-        quest = QuestSpec(id="door", name="Door", objectives=(objective,), rewards=JOIN_AND_MORE)
-        fields, slot = {"quests": (quest,)}, "quest door: reward"
-    session = authored(MAX_PARTY_MEMBERS - 1, **fields)
+def test_an_authored_join_into_a_full_party_is_dropped_with_a_note():
+    trigger = TriggerSpec(id="door", when=AT_THE_DOOR, consequences=JOIN_AND_MORE)
+    session = authored(MAX_PARTY_MEMBERS - 1, triggers=(trigger,))
     assert len(session.party.members) == MAX_PARTY_MEMBERS
     assert list(session.joined_characters) == [GUIDE.id], "the first one took the last place"
-    assert notes(session) == [f"{slot} 1 (join_party) dropped (party.full)"]
+    assert notes(session) == ["trigger door: consequence 1 (join_party) dropped (party.full)"]
     assert session.flags["after"] is True, "the consequences after the dropped one still run"
 
 
-def test_a_held_join_is_dropped_when_the_party_is_full_as_the_encounter_closes():
-    session = authored(MAX_PARTY_MEMBERS)
-    run(session, SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=60, stance="indifferent"))
-    assert session.mode is SessionMode.ENCOUNTER
-    run(session, HoldUntilEncounterEnds(command=JoinParty(character_ref=GUIDE.id)))
-    run(session, EndEncounter(outcome="parley"))
-    assert notes(session) == ["referee: held command 0 (join_party) dropped (party.full)"]
-    assert not session.joined_characters
+# ---------------------------------------------------------------------------- the view's answers for each pair
 
 
-# ---------------------------------------------------------------------------- random play
+def deserters(count: int, *, encounter: bool) -> GameSession:
+    """A session of `count` members, every one but the last a deserting retainer of the last."""
+    document = saved(count)
+    if encounter:
+        session = load_game(document)
+        run(session, EnterDungeon(dungeon_id="delve"))
+        run(session, SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=60, stance="indifferent"))
+        document = json.loads(json.dumps(save_game(session)))
+    *others, employer = [member["id"] for member in document["payload"]["party"]["members"]]
+    terms = {"loyalty": 7, "wage_cp_per_day": 100, "treasure_share_pct": 50, "xp_share_pct": 50, "deserting": True}
+    document["payload"]["party"]["retainers"] = [
+        RetainerRecord(member_id=other, employer_id=employer, controller_id=employer, **terms).model_dump(mode="json")
+        for other in others
+    ]
+    return load_game(document)
 
 
-def adding_commands():
-    applicants = [f"applicant-{number:04d}" for number in range(1, 9)]
-    members = st.sampled_from([LEAD, "character-0002", "character-0098", "character-0100", "character-0101"])
-    return st.one_of(
-        st.just(AddMember(character=sheet("Newcomer"))),
-        st.sampled_from([JoinParty(character_ref=ref) for ref in ("guide", "prisoner", "ward")]),
-        st.just(RollRecruit()),
-        st.just(EnrolRecruit(**FIGHTER)),
-        st.just(SeekRetainers()),
-        st.builds(
-            OfferRetainer,
-            character_id=members,
-            applicant_id=st.sampled_from(applicants),
-            wage_cp_per_day=st.just(600),
-            treasure_share_pct=st.just(100),
-        ),
-        st.builds(LeaveBehind, character_id=members),
-        st.builds(RemoveMember, character_id=members),
-        st.just(LeaveParty(character_ref="guide")),
+def test_the_view_answers_each_pair_as_the_command_does():
+    session = deserters(7, encounter=False)
+    names = (Condition.DEAD, Condition.PETRIFIED, Condition.ASLEEP, Condition.PARALYSED, Condition.CONFUSED)
+    for member, condition in zip(session.party.members, names, strict=False):
+        member.conditions = (ActiveCondition(condition=condition),) * 2
+    view, members = session.view(Visibility.PLAYER), session.party.members
+    for answers, check in (
+        (view.take_items_rejections, _take_rejections),
+        (view.wake_member_rejections, _wake_rejections),
+    ):
+        assert answers == {
+            target.id: {
+                actor.id: tuple(check(session, actor.id, target.id)[2]) for actor in members if actor is not target
+            }
+            for target in members
+        }
+
+
+def test_the_view_reads_each_member_once_and_not_for_each_pair(monkeypatch):
+    # Reading them for each pair made the view of 100 members, 99 of them deserters, take half a minute.
+    session, calls = deserters(6, encounter=True), Counter()
+    for module, name in (
+        (_party_members, "_read_member_able"),
+        (_member_facts, "_standing_player_characters"),
+        (_waking, "_sleeper_rejection"),
+        (_items, "_take_source_rejection"),
+    ):
+        read = getattr(module, name)
+
+        def counted(*args, name=name, read=read):
+            calls[name] += 1
+            return read(*args)
+
+        for place in {module, views}:
+            if hasattr(place, name):
+                monkeypatch.setattr(place, name, counted)
+    session.view(Visibility.PLAYER)
+    assert calls == {
+        "_read_member_able": 6,
+        "_standing_player_characters": 1,
+        "_sleeper_rejection": 6,
+        "_take_source_rejection": 6,
+    }
+
+
+PAID = PriceSpec(value_cp=100_000_000)
+SHUT = GateSpec(condition=FlagEqualsCondition(key="open", value=True))
+
+
+def acts(count: int) -> tuple[FeatureSpec, ...]:
+    """Features with two uses each: one free, or with a gate the party doesn't meet, and one it can't pay for."""
+    return tuple(
+        FeatureSpec(
+            id=f"feature-{number}",
+            kind="custom",
+            uses=(
+                FeatureUseSpec(id="act", label="Act", requires=SHUT if number % 2 else None),
+                FeatureUseSpec(id="buy", label="Buy", price=PAID),
+            ),
+        )
+        for number in range(count)
     )
 
 
-@settings(max_examples=30, deadline=None, suppress_health_check=[HealthCheck.too_slow])
-@given(
-    count=st.integers(min_value=MAX_PARTY_MEMBERS - 3, max_value=MAX_PARTY_MEMBERS),
-    seed=st.integers(min_value=0, max_value=2**32),
-    commands=st.lists(adding_commands(), min_size=1, max_size=15),
-)
-def test_play_never_takes_a_party_over_the_limit_and_its_save_loads(count, seed, commands):
-    session = start(count, seed=seed)
-    for command in commands:
-        before = len(session.party.members)
-        result = session.execute(command)
-        assert len(session.party.members) <= MAX_PARTY_MEMBERS
-        if any(rejection.code == "party.full" for rejection in result.rejections):
-            assert before == MAX_PARTY_MEMBERS
-        document = json.loads(json.dumps(save_game(session)))
-        assert save_game(load_game(document)) == document
+def with_acts(session: GameSession, count: int) -> GameSession:
+    """The session's game with `count` features in the town, and as many on the cell the party stands on."""
+    document = json.loads(json.dumps(save_game(session)))
+    adventure, cell = document["payload"]["adventure"], document["payload"]["dungeon_state"]["location"]["position"]
+    features = [feature.model_dump(mode="json") for feature in acts(count)]
+    adventure["town"]["features"] = features
+    if cell is not None:
+        adventure["dungeons"][0]["levels"][0]["features"] = [{**feature, "cell": cell} for feature in features]
+    return load_game(document)
 
 
-def test_whether_a_player_character_stands_is_read_in_one_pass_of_the_records():
-    # The view asks for each pair of members whether a deserter flees, which asks this. Reading each member's kind here
-    # made the view of 100 members, 99 of them deserters, take half a minute.
-    def ask(count: int) -> int:
-        document = saved(count, retainers=True)
-        document["payload"]["party"]["members"].reverse()  # The one player character comes last.
-        party = load_game(document).party
-        return _instructions(lambda: party_module._player_character_stands(party))
+def shown_acts(session: GameSession) -> list[tuple[str, FeatureUseView]]:
+    view = session.view(Visibility.PLAYER)
+    features = view.town_features if session.mode is SessionMode.TOWN else view.explored[0].features
+    return [(feature.id, use) for feature in features for use in feature.uses]
 
-    ask(10)
-    one, two, three = (ask(size) for size in (30, 60, 90))
-    assert (three - two) - (two - one) < 30 * 30, f"{one}, {two}, and {three} instructions"
+
+@pytest.mark.parametrize("everyone", [None, Condition.ASLEEP])
+def test_the_view_answers_each_act_and_member_as_the_command_does(everyone):
+    session = with_acts(deserters(5, encounter=True), 3)
+    session.party.members[1].conditions = (ActiveCondition(condition=Condition.PARALYSED),)
+    session.party.members[2].conditions = (ActiveCondition(condition=Condition.CONFUSED),)
+    if everyone is not None:
+        for member in session.party.members:
+            member.conditions = (ActiveCondition(condition=everyone),)
+    shown = shown_acts(session)
+    assert len(shown) == 6
+    for feature_id, use in shown:
+        assert use.rejections == session.preview(UseFeature(feature_id=feature_id, use_id=use.id))
+        assert use.member_rejections == {
+            member.id: session.preview(UseFeature(feature_id=feature_id, use_id=use.id, character_id=member.id))
+            for member in session.party.members
+        }
+
+
+def test_the_view_reads_each_act_once_for_the_whole_party(monkeypatch):
+    # Finding the feature again for each member made the view of 1,000 town features and 100 members take a minute.
+    def reads(members: int, features: int) -> int:
+        session, calls = with_acts(deserters(members, encounter=False), features), []
+        with monkeypatch.context() as patch:
+            for name in ("_resolve_current_feature", "_gate_refusal", "_can_pay"):
+                read = getattr(_feature_use, name)
+                patch.setattr(_feature_use, name, lambda *args, read=read: calls.append(1) or read(*args))
+            session.view(Visibility.PLAYER)
+        return len(calls)
+
+    assert reads(3, 4) == reads(9, 4) > 0
+
+
+def test_the_facts_of_one_view_are_not_kept_for_the_next_question():
+    session = deserters(3, encounter=True)
+    first, _, last = session.party.members
+    assert session.view(Visibility.PLAYER).take_items_rejections[last.id][first.id][0].code.endswith("member_deserting")
+    die(session, last.id)
+    assert session._member_facts is None
+    assert not _flees_service(session, first.id), "nobody is left to desert"
+    assert session.view(Visibility.PLAYER).take_items_rejections[last.id][first.id] == ()

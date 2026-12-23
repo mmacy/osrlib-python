@@ -97,11 +97,15 @@ for any [`MemberLeaveReason`][osrlib.crawl.party.MemberLeaveReason] stops counti
 
 A `Party` you build can have more members, but no session accepts it:
 
-- [`GameSession.new`][osrlib.crawl.session.GameSession.new] and [`load_game`][osrlib.persistence.load_game] raise
+- [`GameSession.new`][osrlib.crawl.session.GameSession.new], [`load_game`][osrlib.persistence.load_game], and
+  [`replay_game`][osrlib.persistence.replay_game] raise
   [`ContentValidationError`][osrlib.errors.ContentValidationError] for a party over the limit.
 - [`AddMember`][osrlib.crawl.commands.AddMember], [`JoinParty`][osrlib.crawl.commands.JoinParty],
   [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit], and [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] are
-  refused with `party.full` while the party is at the limit.
+  refused with `party.full` while the party is at the limit, and so is
+  [`RollRecruit`][osrlib.crawl.commands.RollRecruit], because the party couldn't enrol the recruit it rolled.
+- [`generate_party`][osrlib.crawl.party_generation.generate_party] raises `ValueError` for a `count` that takes the
+  party it's given over the limit.
 """
 
 
@@ -1031,19 +1035,14 @@ def _anyone_standing(party: Party) -> bool:
     return any(_stands(member) for member in party.members)
 
 
-def _player_character_stands(party: Party, *, without: str | None = None) -> bool:
-    """Whether any player character stands, not counting the member with the id `without`.
+def _standing_player_characters(party: Party) -> frozenset[str]:
+    """The ids of the player characters who stand, which means they are neither dead nor petrified.
 
-    While none does, nobody is left for a deserting retainer to leave, so the deserter stays and takes orders as a
-    retainer in service does, and [`PromoteRetainer`][osrlib.crawl.commands.PromoteRetainer] takes any retainer or
-    companion who stands. A command that takes a player character out of the party asks it `without` them.
+    It reads the records once and each player character's conditions once.
     """
-    # The views ask this for every pair of members, so it reads the records once instead of each member's kind.
     recorded = {record.member_id for record in (*party.retainers, *party.companions)}
-    return any(
-        _stands(member)
-        for member in party.members
-        if member.id is not None and member.id != without and member.id not in recorded
+    return frozenset(
+        member.id for member in party.members if member.id is not None and member.id not in recorded and _stands(member)
     )
 
 

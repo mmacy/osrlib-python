@@ -4,6 +4,8 @@ The player view imports the checks, and the session module imports the view, so 
 the session module at its top: the two handlers that need its helpers import them when they run.
 """
 
+from collections.abc import Collection
+
 from osrlib.core.abilities import AbilityScore
 from osrlib.core.character import Character
 from osrlib.core.clock import TURNS_PER_DAY
@@ -361,16 +363,18 @@ def _applicant_check(
     applicant: Applicant,
     limit_refusal: Rejection | None,
     full_refusal: Rejection | None,
+    refused: Collection[str],
 ) -> list[Rejection]:
     """Return the reason the session refuses an offer from an employer who can make one to this applicant, or nothing.
 
     `member` is the member with `character_id`, who has passed `_employer_check`, and `limit_refusal` is their
     `_limit_refusal`, which the caller works out once for the employer however many applicants it asks about.
-    `full_refusal` is the party's `_party_full`, the same for every pair. The checks, in order: the applicant has
+    `full_refusal` is the party's `_party_full`, the same for every pair, and `refused` has the ids in
+    `Applicant.refused`, as a set when the caller asks about many characters. The checks, in order: the applicant has
     refused this character, the character is at their limit, the applicant is of a higher level than the character,
     and the party is full.
     """
-    if character_id in applicant.refused:
+    if character_id in refused:
         refusal = Rejection(
             code="town.hiring.offer_already_refused", params={"character": character_id, "applicant": applicant.id}
         )
@@ -415,7 +419,7 @@ def _offer_check(session, character_id: str, applicant_id: str) -> tuple[Charact
     if applicant is None:
         return None, None, [Rejection(code="town.hiring.unknown_applicant", params={"applicant": applicant_id})]
     rejections = _applicant_check(
-        character_id, member, applicant, _limit_refusal(session, character_id), _party_full(session)
+        character_id, member, applicant, _limit_refusal(session, character_id), _party_full(session), applicant.refused
     )
     if rejections:
         return None, None, rejections
@@ -430,6 +434,7 @@ def _offer_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]]]:
     """
     applicants = session.hiring.applicants
     full_refusal = _party_full(session)
+    pairs = [(applicant, frozenset(applicant.refused)) for applicant in applicants]
     answers: dict[str, dict[str, tuple[Rejection, ...]]] = {}
     for member_id in [member.id for member in session.party.members if member.id is not None]:
         employer, rejections = _employer_check(session, member_id)
@@ -439,8 +444,10 @@ def _offer_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]]]:
             continue
         limit_refusal = _limit_refusal(session, member_id)
         answers[member_id] = {
-            applicant.id: tuple(_applicant_check(member_id, employer, applicant, limit_refusal, full_refusal))
-            for applicant in applicants
+            applicant.id: tuple(
+                _applicant_check(member_id, employer, applicant, limit_refusal, full_refusal, refused_by)
+            )
+            for applicant, refused_by in pairs
         }
     return answers
 
