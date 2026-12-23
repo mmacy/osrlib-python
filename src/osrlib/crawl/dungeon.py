@@ -78,7 +78,7 @@ print(crypt.level(1).edge((0, 0), Direction.NORTH).kind)
 ```
 """
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import ConfigDict, Field, PrivateAttr, StrictInt, field_validator, model_validator
@@ -94,6 +94,7 @@ from osrlib.core.items import Coins, EquipmentCatalog, ItemTemplate, MagicItemIn
 from osrlib.core.monsters import Element
 from osrlib.core.spells import SaveSpec
 from osrlib.core.tables import _SPAWN_LIMIT, EncounterTable, EncounterTableRow, ReactionResult, _spawn_count_dice
+from osrlib.crawl._ref_lists import _RefList
 from osrlib.crawl.gates import ConditionSpec, GateSpec, _toll_item_ids
 from osrlib.crawl.narrative import NarrativeBlock
 
@@ -3486,6 +3487,34 @@ def _known_trap_state(state: DungeonState, ref: str) -> Literal["found", "sprung
     return _records_trap_state(state, ref)
 
 
+class _KnownTrapStates(Mapping[str, Literal["found", "sprung", "removed"]]):
+    """What the party knows of each trap, by the trap's reference, worked out for each reference when it's asked for.
+
+    Building the whole mapping for one condition takes a step for each trap in the save.
+    """
+
+    def __init__(self, state: DungeonState) -> None:
+        self._state = state
+
+    def _refs(self) -> dict[str, None]:
+        state = self._state
+        return dict.fromkeys(
+            (*state.found_traps, *state.sprung_traps, *state.removed_traps, *state.reset_traps, *state.trap_beliefs)
+        )
+
+    def __getitem__(self, ref: str) -> Literal["found", "sprung", "removed"]:
+        known = _known_trap_state(self._state, ref)
+        if known is None:
+            raise KeyError(ref)
+        return known
+
+    def __iter__(self) -> Iterator[str]:
+        return (ref for ref in self._refs() if _known_trap_state(self._state, ref) is not None)
+
+    def __len__(self) -> int:
+        return sum(1 for _ in self)
+
+
 def _trap_found(state: DungeonState, ref: str) -> bool:
     """Whether the party has found a trap and still believes it armed, so it doesn't spring and no search finds it.
 
@@ -3521,8 +3550,9 @@ class DungeonState(_Model):
     - [`cell_ref`][osrlib.crawl.dungeon.cell_ref] keys drop piles, like `"cell:crypt:1:2,3"`.
 
     Constructing the state raises `pydantic.ValidationError` for an `explored` or `seen` key that isn't of the
-    `"{dungeon}:{level}"` form with a whole-number level, and for a `doors` key that isn't of the `edge_ref` form with
-    whole numbers, because the views and the session split these keys to read them. A key that is well formed but
+    `"{dungeon}:{level}"` form with a whole-number level, and for a `doors` key or a reference in `trap_doors` that
+    isn't of the `edge_ref` form with whole numbers and a side of the cell, because the views and the session split
+    these references to read them. A key that is well formed but
     refers to a dungeon or a level the adventure doesn't have still loads, and the views pass over it.
 
     `explored` and `seen` are both maps of cells, and they mean different things. `explored` contains
@@ -3570,7 +3600,7 @@ class DungeonState(_Model):
     # pickles, and saves all leave it out. A copy or a loaded save has none until a session takes it.
     __slots__ = ("_new_door",)
 
-    model_config = ConfigDict(validate_assignment=True)
+    model_config = ConfigDict(validate_assignment=True, validate_default=True)
 
     location: PartyLocation = PartyLocation(kind="town")
     """Where the party is: in town, or on a dungeon cell. A new session starts in town."""
@@ -3777,6 +3807,32 @@ class DungeonState(_Model):
     def _door_keys_parse(cls, value: dict[str, DoorState]) -> dict[str, DoorState]:
         for ref in value:
             _edge_ref_parts(ref)
+        return value
+
+    @field_validator(
+        "sprung_traps",
+        "removed_traps",
+        "found_traps",
+        "unnoticed_traps",
+        "reset_traps",
+        "found_tricks",
+        "found_caches",
+        "found_transitions",
+        "emptied_caches",
+        "generated_treasure_areas",
+        "generated_lair_hoards",
+        "resolved_encounters",
+    )
+    @classmethod
+    def _refs_are_quick_to_find(cls, value: list[str]) -> list[str]:
+        return _RefList(value)
+
+    @field_validator("trap_doors")
+    @classmethod
+    def _trap_door_refs_parse(cls, value: dict[str, list[str]]) -> dict[str, list[str]]:
+        for refs in value.values():
+            for ref in refs:
+                Direction(_edge_ref_parts(ref)[3])
         return value
 
     def is_explored(self, dungeon_id: str, level_number: int, position: Position) -> bool:

@@ -456,7 +456,11 @@ def _sweep(name: str) -> Iterator[tuple[tuple, str, object, dict]]:
             if audited:
                 cases.extend(_corruptions(value, kind))
             if kind == "leaf" and _numeric(path, value):
-                cases.extend(("set", new) for new in NUMERIC if not (audited and new == -1))
+                # An id counter at its limit of 10**12 loads, and the next id takes the session past the limit, so its
+                # own save is refused. The sweep takes the first number that is refused.
+                huge = 10**12 + 1 if path[:2] == ("allocator", "counters") else 10**12
+                numbers = (huge if new == 10**12 else new for new in NUMERIC)
+                cases.extend(("set", new) for new in numbers if not (audited and new == -1))
             pattern = sweep_patterns.pattern(document["payload"], path, KIND, keyed=KEYED)
             for op, new in cases:
                 key = (pattern, op, repr(new))

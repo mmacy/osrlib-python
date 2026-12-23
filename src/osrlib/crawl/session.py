@@ -168,12 +168,14 @@ from osrlib.crawl._authored_scrolls import _authored_scroll_state
 from osrlib.crawl._feature_handles import _parse_cell_location
 from osrlib.crawl._light import _CELL_FEET
 from osrlib.crawl._player_effect_ids import _forget_ended_effects, _stamp_player_effect_ids
+from osrlib.crawl._ref_lists import _RefList
 from osrlib.crawl._stated_hit_points import _referee_companion_ids, _show_stated_hit_points
 from osrlib.crawl._town import _holds_after_sale, _Sale, _service_refusal
 from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.adventure import (
     _INSTANCE_ID_SHAPE,
     Adventure,
+    _authored_pieces,
     _character_defined,
     _dangling_condition_item,
     _effective_equipment,
@@ -181,7 +183,6 @@ from osrlib.crawl.adventure import (
     _effective_spells,
     _play_reference_problems,
     _validate_canonical_references,
-    _valuable_ids,
     validate_adventure,
 )
 from osrlib.crawl.battle import BattleState
@@ -240,6 +241,7 @@ from osrlib.crawl.dungeon import (
     DungeonState,
     EdgeKind,
     _known_trap_state,
+    _KnownTrapStates,
     _learn_trap,
     _level_key_parts,
     _records_trap_state,
@@ -387,6 +389,10 @@ RECRUIT_STREAM = StreamName.RECRUIT
 [`CHARACTER_CREATION_STREAM`][osrlib.core.character.CHARACTER_CREATION_STREAM], which usually rolls the starting
 characters, so a recruit isn't a copy of one of them when the party and the session have the same seed.
 """
+
+_MOST_COLUMNS = 100
+"""The most columns a party of fewer members can be set to stand in. The player view answers for each number of columns
+up to the one in force, so the setting needs a limit of its own."""
 
 LIGHT_EFFECT_KINDS = frozenset({"light", "continual_light"})
 """The effect kinds that give the party light: a lit torch or lantern, and the light spells.
@@ -811,8 +817,9 @@ class GameSession:
                 `companion_control="referee"`.
             ContentValidationError: If a party member has no id, or two members have the same id,
                 since the views and the commands address members by id, and
-                [`GameSession.new`][osrlib.crawl.session.GameSession.new] assigns them. It's raised
-                too if the adventure bundles monster, item, or spell ids that
+                [`GameSession.new`][osrlib.crawl.session.GameSession.new] assigns them. It's raised if
+                [`Party.columns`][osrlib.crawl.party.Party.columns] is above 100, or above the number of members in a
+                larger party. It's raised too if the adventure bundles monster, item, or spell ids that
                 collide with the built-in catalogs or with each other, or if it fails one of the
                 checks of [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] whose
                 failure would make a command raise: a bundled monster's or an area's treasure type
@@ -843,6 +850,9 @@ class GameSession:
 
         if problems:
             raise ContentValidationError("party members need session ids:\n" + "\n".join(problems))
+        most_columns = max(_MOST_COLUMNS, len(party.members))
+        if party.columns is not None and party.columns > most_columns:
+            raise ContentValidationError(f"party columns is {party.columns}, and it can be at most {most_columns}")
         _validate_canonical_references(adventure)
         self.party = party
         """The party, in marching order. The order determines who is in the front rank in a fight.
@@ -869,9 +879,10 @@ class GameSession:
         if lines := spell_conflicts.lines("spell"):
             raise ContentValidationError("adventure bundles colliding spell ids:\n" + "\n".join(lines))
         self._spell_catalog = spells
-        # The adventure never changes in a session, so its authored valuable ids are read once, here, where a new
+        # The adventure never changes in a session, so its authored valuables are read once, here, where a new
         # session and a loaded save are both built.
-        self._valuable_ids = _valuable_ids(adventure)
+        self._authored_pieces = _authored_pieces(adventure)
+        self._valuable_ids = frozenset(self._authored_pieces)
         if lines := _play_reference_problems(adventure, catalog, equipment, load_magic_items(), spells):
             raise ContentValidationError("adventure refers to what play can't find:\n" + "\n".join(lines))
         # The player view's usages of each spell form, keyed by spell id and whether the form is the reverse, and the
@@ -1149,6 +1160,10 @@ class GameSession:
         self.battle: BattleState | None = None
         """The battle under way, as a [`BattleState`][osrlib.crawl.battle.BattleState], or `None`.
         It contains the round number and the rest of the battle's state from one round to the next."""
+        # Every trigger and area asks whether it's in one of these, so each is quick to search. The fields above show
+        # plain lists, because the reference pages render their values.
+        for name in ("fired_triggers", "alerted_areas", "heard_areas"):
+            setattr(self, name, _RefList())
         self._provisions_day = 0
         self._handlers: dict[type[Command], Any] | None = None
         # Runtime extension points that you register again after a load, like listeners.
@@ -1223,8 +1238,9 @@ class GameSession:
                 bundles a monster, item, or spell whose id is already a built-in id or another
                 bundled entry's id. The message lists every problem found, and no member has been
                 given an id. Fix the adventure and call again. The same adventure fails the same way
-                every time. Also if two members of the party arrive with the same id. No member has
-                been given an id then either.
+                every time. Also if two members of the party arrive with the same id, or if
+                [`Party.columns`][osrlib.crawl.party.Party.columns] is above 100, or above the number of members in a
+                larger party. No member has been given an id then either.
             ValueError: If `player_handle_key` is shorter than 32 bytes, or if `ruleset` has
                 `referee="absent"` with `companion_control="referee"`. [`Ruleset`][osrlib.core.ruleset.Ruleset]
                 refuses that pair itself, so it gets here only from pydantic's `model_construct` or its deprecated
@@ -2546,7 +2562,7 @@ class GameSession:
             coin_cp=self.spendable_coin_cp,
             joined_characters=self.joined_characters,
             keyed_group_state=self.keyed_group_state,
-            known_trap_states=self.known_trap_states,
+            known_trap_states=_KnownTrapStates(self.dungeon_state),
         )
 
     def keyed_group_state(self, area_ref: str) -> Literal["calm", "present", "gone"]:
@@ -2634,11 +2650,7 @@ class GameSession:
         [`TrapStateCondition`][osrlib.crawl.gates.TrapStateCondition] as the session does. Changing the dictionary
         changes nothing in the session.
         """
-        state = self.dungeon_state
-        refs = dict.fromkeys(
-            (*state.found_traps, *state.sprung_traps, *state.removed_traps, *state.reset_traps, *state.trap_beliefs)
-        )
-        return {ref: known for ref in refs if (known := _known_trap_state(state, ref)) is not None}
+        return {ref: known for ref, known in _KnownTrapStates(self.dungeon_state).items()}
 
     @property
     def daytime(self) -> bool:

@@ -28,6 +28,7 @@ from osrlib.crawl import gates
 from osrlib.crawl._arrival import _feature_trap_check
 from osrlib.crawl._feature_handles import (
     _USE_HANDLE_PREFIX,
+    _FeatureCandidates,
     _resolve_current_feature,
     _ResolvedFeature,
     _shown_uses,
@@ -58,7 +59,7 @@ def _use_feature_rejections(
     session,
     feature_id: str,
     use_id: str | None = None,
-    candidates: list[_ResolvedFeature] | None = None,
+    candidates: _FeatureCandidates | None = None,
     *,
     character_id: str | None = None,
 ) -> tuple[list[Rejection], _ResolvedUse | None]:

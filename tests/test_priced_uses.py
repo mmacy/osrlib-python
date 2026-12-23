@@ -75,7 +75,7 @@ from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.narrative import NarrativeBlock
 from osrlib.crawl.quests import TriggerClause
 from osrlib.crawl.session import ADJUDICATION_STREAM, GameSession
-from osrlib.crawl.triggers import FeatureUsedPattern, FlagSetPattern, TriggerSpec
+from osrlib.crawl.triggers import FeatureUsedPattern, FlagSetPattern, TownEnteredPattern, TriggerSpec
 from osrlib.crawl.views import build_player_view
 from osrlib.data import load_equipment, load_magic_items, load_monsters
 from osrlib.errors import ContentValidationError, SaveVersionError
@@ -447,6 +447,18 @@ class TestThePrice:
         assert session.execute(TakeTreasure(feature_id="chest")).accepted
         payment, _ = use(session).events
         assert payment.valuable_names and all(not member.inventory.valuables for member in session.party.members)
+
+    @pytest.mark.parametrize(("name", "shown"), [("Abbot's ring", "Abbot's ring"), ("", "jewellery")])
+    def test_the_view_names_a_valuable_that_only_a_grant_gives(self, name, shown):
+        """The player view raised `StopIteration`, because it looked for the piece among the ones in caches."""
+        grant = GrantValuable(character_id="@first", id="abbots_ring", kind="jewellery", name=name)
+        trigger = TriggerSpec(id="gift", when=TownEnteredPattern(), consequences=(grant,))
+        hermit = FeatureSpec(
+            id="hermit", kind="custom", use=FeatureUseSpec(label="Give", price=PriceSpec(items=(RING,)))
+        )
+        session = start(build(hermit, triggers=(trigger,)))
+        (item,) = features(session)[0].uses[0].price.items
+        assert (item.item_id, item.name) == ("", shown)
 
     def test_the_pack_pays_before_the_hand_and_a_worn_magic_item_loses_its_effect(self):
         ring = PriceSpec(items=(PriceItemSpec(item_id="ring_of_regeneration"),))

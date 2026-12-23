@@ -2065,12 +2065,33 @@ def _authored_valuables(adventure: Adventure) -> list[tuple[str, str]]:
     return stated
 
 
+def _authored_pieces(adventure: Adventure) -> dict[str, ValuableSpec | GrantValuable]:
+    """Return what states each authored valuable, by the valuable's id: the one in a cache, or the grant that gives it.
+
+    The first in `_authored_valuables`'s order wins, though validation refuses a new adventure that states an id twice.
+    """
+    grants = (
+        command
+        for commands in (
+            *(trigger.consequences for trigger in adventure.triggers),
+            *(quest.rewards for quest in adventure.quests),
+        )
+        for command in commands
+        if isinstance(command, GrantValuable)
+    )
+    pieces: dict[str, ValuableSpec | GrantValuable] = {}
+    for piece in (*(spec for _, _, spec in _placed_valuables(adventure)), *grants):
+        if piece.id:
+            pieces.setdefault(piece.id, piece)
+    return pieces
+
+
 def _valuable_ids(adventure: Adventure) -> frozenset[str]:
     """Return the adventure's authored valuable ids, the ids a pattern, a condition, or a removal names.
 
     They're the ids of the valuables it places and of the valuables it grants.
     """
-    return frozenset(valuable_id for _, valuable_id in _authored_valuables(adventure))
+    return frozenset(_authored_pieces(adventure))
 
 
 def _validate_valuable_ids(refs: _References, errors: list[str]) -> None:

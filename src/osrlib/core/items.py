@@ -3178,10 +3178,14 @@ def _loose_treasure_coins(inventory: Inventory) -> int:
     total += sum(valuable.weight_coins for valuable in inventory.valuables)
     for instance in inventory.all_instances():
         if isinstance(instance, MagicItemInstance):
-            template = magic_item_template(instance)
-            if template.category in _TREASURE_CATEGORIES:
-                total += template.weight_coins * instance.quantity
+            total += _loose_magic_coins(instance)
     return total
+
+
+def _loose_magic_coins(instance: MagicItemInstance) -> int:
+    """Return what a magic item weighs as treasure, in coins, which is 0 for one that weighs as equipment or nothing."""
+    template = magic_item_template(instance)
+    return template.weight_coins * instance.quantity if template.category in _TREASURE_CATEGORIES else 0
 
 
 _TREASURE_CATEGORIES = frozenset(
@@ -3390,11 +3394,17 @@ def equipment_weight_coins(inventory: Inventory) -> int:
         # 540
         ```
     """
+    total, has_gear = _equipment_parts(inventory.all_instances())
+    return total + MISC_GEAR_WEIGHT_COINS if has_gear else total
+
+
+def _equipment_parts(instances: Iterable[ItemInstance | MagicItemInstance]) -> tuple[int, bool]:
+    """Return what the weapons, armour, and ammunition among these items weigh, in coins, and whether any is gear."""
     from osrlib.data import load_equipment
 
     total = 0
     has_gear = False
-    for instance in inventory.all_instances():
+    for instance in instances:
         if isinstance(instance, MagicItemInstance):
             template = magic_item_template(instance)
             base_id = _magic_base_item_id(instance)
@@ -3411,9 +3421,7 @@ def equipment_weight_coins(inventory: Inventory) -> int:
             total += template.weight_coins * instance.quantity
         else:
             has_gear = True
-    if has_gear:
-        total += MISC_GEAR_WEIGHT_COINS
-    return total
+    return total, has_gear
 
 
 def tracked_weight_coins(inventory: Inventory, mode: EncumbranceMode) -> int:
@@ -3456,6 +3464,53 @@ def _tracked_weight(inventory: Inventory, mode: EncumbranceMode, *, unidentified
     if mode is EncumbranceMode.BASIC:
         return treasure
     return treasure + equipment_weight_coins(inventory)
+
+
+class _HaulWeight:
+    """What a carrier's load weighs as a haul is packed, kept up item by item.
+
+    It gives the weight that `_tracked_weight` gives with the unidentified bags of holding counted, under the basic or
+    the detailed mode. That function reads the whole inventory, so asking it before each item of a haul takes time that
+    grows with the square of the haul.
+    """
+
+    def __init__(self, inventory: Inventory, mode: EncumbranceMode) -> None:
+        self._detailed = mode is EncumbranceMode.DETAILED
+        self._loose = _loose_treasure_coins(inventory)
+        self._bags = _bags_of_holding(inventory, unidentified=True)
+        self._equipment = equipment_weight_coins(inventory) if self._detailed else 0
+        self._has_gear = self._detailed and _equipment_parts(inventory.all_instances())[1]
+
+    @property
+    def coins(self) -> int:
+        """The weight the encumbrance mode counts, in coins."""
+        return _packed_weight(self._loose, self._bags) + self._equipment
+
+    def coins_with(self, goods: ItemInstance | MagicItemInstance | ValuableInstance) -> int:
+        """Return what the load would weigh with one more item or valuable in it."""
+        loose, bags, equipment, _ = self._parts(goods)
+        return _packed_weight(self._loose + loose, self._bags + bags) + self._equipment + equipment
+
+    def add(self, goods: ItemInstance | MagicItemInstance | ValuableInstance) -> None:
+        """Count one more item or valuable."""
+        loose, bags, equipment, has_gear = self._parts(goods)
+        self._loose += loose
+        self._bags += bags
+        self._equipment += equipment
+        self._has_gear = self._has_gear or has_gear
+
+    def _parts(
+        self, goods: ItemInstance | MagicItemInstance | ValuableInstance
+    ) -> tuple[int, list[tuple[int, int]], int, bool]:
+        """Return what one more item adds: its treasure weight, its bags, its equipment weight, and if it's gear."""
+        if isinstance(goods, ValuableInstance):
+            return goods.weight_coins, [], 0, False
+        equipment, has_gear = _equipment_parts((goods,)) if self._detailed else (0, False)
+        if has_gear and not self._has_gear:
+            equipment += MISC_GEAR_WEIGHT_COINS
+        if not isinstance(goods, MagicItemInstance):
+            return 0, [], equipment, has_gear
+        return _loose_magic_coins(goods), _bag_figures(goods) if _is_bag_of_holding(goods) else [], equipment, False
 
 
 _BASIC_RATES: dict[ArmourCategory | None, tuple[int, int]] = {

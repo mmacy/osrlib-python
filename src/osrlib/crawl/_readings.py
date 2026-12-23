@@ -11,7 +11,7 @@ from collections.abc import Callable, Hashable, Sequence
 from typing import Any
 
 from osrlib.core.validation import Rejection
-from osrlib.crawl._feature_handles import _current_feature_candidates
+from osrlib.crawl._feature_handles import _current_feature_candidates, _FeatureCandidates
 from osrlib.crawl._light import _requires_light
 from osrlib.crawl._party_members import _living_member, _member_able
 
@@ -101,6 +101,6 @@ class _Readings:
             found = self._member_answers[key] = check(self, character_id)
         return found
 
-    def feature_candidates(self) -> list:
+    def feature_candidates(self) -> _FeatureCandidates:
         """Return `_current_feature_candidates`'s answer, the features the feature commands resolve against here."""
         return self.once(("feature_candidates",), lambda: _current_feature_candidates(self.session))

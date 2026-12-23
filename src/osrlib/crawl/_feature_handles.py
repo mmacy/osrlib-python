@@ -1,6 +1,7 @@
 """Opaque player feature, use, and area handles, and current-location feature resolution."""
 
 import hmac
+from collections.abc import Iterable
 from dataclasses import dataclass
 from hashlib import sha256
 
@@ -45,6 +46,31 @@ class _ResolvedFeature:
     guarded: bool = False
     """Whether the monsters the party met in the area stand guard over this cache, so the feature commands refuse
     it with `exploration.feature.guarded`."""
+
+
+class _FeatureCandidates(list[_ResolvedFeature]):
+    """The features the feature commands resolve against, with a lookup by id that takes the same time for any number.
+
+    The player view resolves the handle of every feature here, so a search of the list for each one would take time
+    that grows with the square of their number. The lookup is built the first time it's asked for, so finish the list
+    first.
+    """
+
+    def __init__(self, candidates: Iterable[_ResolvedFeature] = ()) -> None:
+        super().__init__(candidates)
+        self._by_id: dict[str, list[_ResolvedFeature]] | None = None
+
+    def only(self, identifier: str) -> _ResolvedFeature | None:
+        """Return the one candidate that a handle or a raw id names, or `None` when none or several have it."""
+        if self._by_id is None:
+            self._by_id = {}
+            for candidate in self:
+                self._by_id.setdefault(candidate.public_id, []).append(candidate)
+                # An identifier that starts like a handle is read as a handle, so such a raw id names nothing.
+                if not candidate.raw_id.startswith(_HANDLE_PREFIX):
+                    self._by_id.setdefault(candidate.raw_id, []).append(candidate)
+        matches = self._by_id.get(identifier, ())
+        return matches[0] if len(matches) == 1 else None
 
 
 def _player_handle_key(session) -> bytes:
@@ -160,13 +186,14 @@ def _dungeon_state_reference_problems(session) -> list[str]:
     location = state.location
     if location.kind == "dungeon":
         problems.extend(_location_problems(session, location))
+    area_cells: dict[str, frozenset[Position]] = {}
     for cache_id, cache in state.generated_caches.items():
         parsed_cell = _parse_cell_location(session, cache.cell_ref)
         if parsed_cell is None:
             problems.append(
                 f"generated cache {cache_id!r} has cell_ref {cache.cell_ref!r}, which names no cell of the adventure"
             )
-        problem = _lair_reference_problem(session, cache, parsed_cell)
+        problem = _lair_reference_problem(session, cache, parsed_cell, area_cells)
         if problem is not None:
             problems.append(f"generated cache {cache_id!r} {problem}")
     for ref in state.piles:
@@ -226,12 +253,15 @@ def _location_problems(session, location) -> list[str]:
     return []
 
 
-def _lair_reference_problem(session, cache: GeneratedCache, parsed_cell) -> str | None:
+def _lair_reference_problem(
+    session, cache: GeneratedCache, parsed_cell, area_cells: dict[str, frozenset[Position]]
+) -> str | None:
     """Return what is wrong with a cache's `lair_area_ref` for its `origin`, or `None` when nothing is.
 
     Area and legacy caches have no lair reference. A lair cache's reference names an area with a keyed encounter on
     the cache's level whose cells include the cache's cell. Whether the encounter is resolved isn't checked, because a
-    lair cache stays hidden until it is, in normal play.
+    lair cache stays hidden until it is, in normal play. `area_cells` keeps each area's cells, by its reference, from
+    one cache to the next.
     """
     ref = cache.lair_area_ref
     if cache.origin != "lair":
@@ -249,46 +279,63 @@ def _lair_reference_problem(session, cache: GeneratedCache, parsed_cell) -> str 
     if parsed_cell is None:
         return None
     dungeon_id, level_number, position = parsed_cell
-    if (dungeon_id, level_number) != (area_dungeon_id, area_level_number) or position not in area.cells:
+    if ref not in area_cells:
+        area_cells[ref] = frozenset(area.cells)
+    if (dungeon_id, level_number) != (area_dungeon_id, area_level_number) or position not in area_cells[ref]:
         return f"has lair_area_ref {ref!r}, an area whose cells don't include its cell_ref {cache.cell_ref!r}"
     return None
 
 
-def _lair_cache_available(session, cache: GeneratedCache) -> bool:
-    parsed_cache = _parse_cell_location(session, cache.cell_ref)
-    parsed_area = _area_at_ref(session, cache.lair_area_ref or "")
-    if parsed_cache is None or parsed_area is None:
-        return False
-    dungeon_id, level_number, position = parsed_cache
-    area_dungeon_id, area_level_number, area = parsed_area
-    return (
-        (dungeon_id, level_number) == (area_dungeon_id, area_level_number)
-        and area.encounter is not None
-        and position in area.cells
-        and cache.lair_area_ref in session.dungeon_state.resolved_encounters
-    )
+class _CacheFinder:
+    """Whether players may see and act on each of a session's generated caches.
 
+    Build one for each run through the caches and drop it afterwards, because it doesn't notice a change to the
+    session. It reads the cells of a lair's area, and the areas on a cell, once for all of the caches there.
+    """
 
-def _cache_available(session, cache: GeneratedCache) -> bool:
-    """Return whether players may see and act on a generated cache."""
-    parsed = _parse_cell_location(session, cache.cell_ref)
-    if parsed is None:
-        return False
-    dungeon_id, level_number, position = parsed
-    if cache.origin == "area":
-        return cache.lair_area_ref is None
-    if cache.origin == "lair":
-        return _lair_cache_available(session, cache)
-    if cache.lair_area_ref is not None:
-        return False
-    index = _adventure_index(session)
-    for area in index.areas_by_cell(index.level(dungeon_id, level_number)).get(position, ()):
-        if area.encounter is None:
-            continue
-        ref = f"{dungeon_id}:{level_number}:{area.id}"
-        if ref not in session.dungeon_state.resolved_encounters:
+    def __init__(self, session) -> None:
+        self._session = session
+        self._area_cells: dict[str, frozenset[Position]] = {}
+        self._cleared: dict[tuple[str, int, Position], bool] = {}
+
+    def available(self, cache: GeneratedCache) -> bool:
+        """Return whether players may see and act on a generated cache."""
+        parsed = _parse_cell_location(self._session, cache.cell_ref)
+        if parsed is None:
             return False
-    return True
+        if cache.origin == "area":
+            return cache.lair_area_ref is None
+        if cache.origin == "lair":
+            return self._lair_available(cache.lair_area_ref or "", parsed)
+        if cache.lair_area_ref is not None:
+            return False
+        if parsed not in self._cleared:
+            self._cleared[parsed] = self._every_encounter_resolved(*parsed)
+        return self._cleared[parsed]
+
+    def _lair_available(self, ref: str, place: tuple[str, int, Position]) -> bool:
+        parsed_area = _area_at_ref(self._session, ref)
+        if parsed_area is None:
+            return False
+        dungeon_id, level_number, area = parsed_area
+        if ref not in self._area_cells:
+            self._area_cells[ref] = frozenset(area.cells)
+        return (
+            place[:2] == (dungeon_id, level_number)
+            and area.encounter is not None
+            and place[2] in self._area_cells[ref]
+            and ref in self._session.dungeon_state.resolved_encounters
+        )
+
+    def _every_encounter_resolved(self, dungeon_id: str, level_number: int, position: Position) -> bool:
+        """Return whether the keyed encounter of every area on a cell is resolved."""
+        index = _adventure_index(self._session)
+        resolved = self._session.dungeon_state.resolved_encounters
+        return all(
+            f"{dungeon_id}:{level_number}:{area.id}" in resolved
+            for area in index.areas_by_cell(index.level(dungeon_id, level_number)).get(position, ())
+            if area.encounter is not None
+        )
 
 
 def _guarded_here(session) -> bool:
@@ -299,7 +346,7 @@ def _guarded_here(session) -> bool:
     and nothing tells the players the monsters are there: one whose monsters the party has never met, which a
     referee's `PlaceParty` can put the party in without opening its encounter, and one whose entry check found the
     monsters away, which `DungeonState.entry_found_away` latches for the stay. A lair hoard stays hidden until the
-    area is resolved in either case, through `_lair_cache_available`, and it doesn't exist before the monsters are
+    area is resolved in either case, through `_CacheFinder`, and it doesn't exist before the monsters are
     met.
     """
     from osrlib.core.effects import Condition, has_condition
@@ -318,26 +365,26 @@ def _guarded_here(session) -> bool:
     )
 
 
-def _town_feature_candidates(session) -> list[_ResolvedFeature]:
+def _town_feature_candidates(session) -> _FeatureCandidates:
     """The features of the town that the players see now, all of which a party in town reaches."""
-    return [
+    return _FeatureCandidates(
         _ResolvedFeature(
             raw_id=feature.id, public_id=_authored_feature_id(session, None, None, feature.id), feature=feature
         )
         for feature in session.adventure.town.features
         if _feature_shown(session, feature)
-    ]
+    )
 
 
-def _current_feature_candidates(session) -> list[_ResolvedFeature]:
+def _current_feature_candidates(session) -> _FeatureCandidates:
     location = session.dungeon_state.location
     if location.kind == "town":
         return _town_feature_candidates(session)
+    candidates = _FeatureCandidates()
     if location.dungeon_id is None or location.level_number is None:
-        return []
+        return candidates
     dungeon_id = location.dungeon_id
     level_number = location.level_number
-    candidates = []
     guarded = _guarded_here(session)
     for feature in _features_here(session):
         ref = _feature_ref(session, feature)
@@ -355,8 +402,9 @@ def _current_feature_candidates(session) -> list[_ResolvedFeature]:
             )
         )
     location_ref = _cell_ref(session)
+    finder = _CacheFinder(session)
     for cache_id, cache in session.dungeon_state.generated_caches.items():
-        if cache.cell_ref != location_ref or not _cache_available(session, cache):
+        if cache.cell_ref != location_ref or not finder.available(cache):
             continue
         candidates.append(
             _ResolvedFeature(
@@ -429,7 +477,7 @@ def _session_feature_handles(session) -> dict[str, str]:
 
 
 def _resolve_current_feature(
-    session, identifier: str, candidates: list[_ResolvedFeature] | None = None
+    session, identifier: str, candidates: _FeatureCandidates | None = None
 ) -> _ResolvedFeature | None:
     """Resolve a public handle or unambiguous legacy raw id at the current location.
 
@@ -440,12 +488,4 @@ def _resolve_current_feature(
         return None
     if candidates is None:
         candidates = _current_feature_candidates(session)
-    if identifier.startswith(_HANDLE_PREFIX):
-        matches = [
-            candidate
-            for candidate in candidates
-            if hmac.compare_digest(candidate.public_id.encode(), identifier.encode())
-        ]
-    else:
-        matches = [candidate for candidate in candidates if candidate.raw_id == identifier]
-    return matches[0] if len(matches) == 1 else None
+    return candidates.only(identifier)

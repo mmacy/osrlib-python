@@ -118,11 +118,13 @@ from osrlib.core.frozen import _Model
 from osrlib.core.monsters import IdAllocator, MonsterInstance
 from osrlib.core.rng import RngStreams, RngStreamState
 from osrlib.core.ruleset import Ruleset
+from osrlib.core.tables import ReactionResult
 from osrlib.crawl import _companions, _peril
 from osrlib.crawl._feature_handles import _dungeon_state_reference_problems
 from osrlib.crawl._id_lengths import _refuse_overlong_ids
 from osrlib.crawl._light import _mark_lights_without_lanterns
 from osrlib.crawl._player_effect_ids import _map_live_effects_to_themselves
+from osrlib.crawl._ref_lists import _RefList
 from osrlib.crawl.adventure import Adventure, _disguise_problem, _validate_canonical_references
 from osrlib.crawl.battle import BattleState
 from osrlib.crawl.commands import Command, JoinParty, LeaveParty, SessionMode, parse_command
@@ -520,18 +522,25 @@ def _migrate(payload: dict, from_version: int) -> dict:
 
 
 def _open_state_problems(session: GameSession) -> list[str]:
-    """Return a message for each encounter or battle that the session's mode says is open and the save lacks.
+    """Return a message for each way the mode, the open encounter, and the open battle of a save disagree.
 
     The session opens an encounter whenever it enters `encounter` mode, and an encounter and a battle whenever it
     enters `battle` or `tactical` mode, and only a battle in `tactical` mode has a grid, so these come from a
     hand-edited or damaged save. The grid's own checks are those of `_grid_problems`. In such a session, the
     encounter and battle commands refuse with `encounter.none_active` or `battle.none_active`, and play can't go on.
+    The session also closes both before it enters any other mode, gives each group an id of its own, puts each monster
+    in one group, and gives an encounter a stance as it opens. A save that breaks one of these makes a later view or
+    battle round raise.
     """
     problems = []
     if session.mode in _BATTLE_MODES + (SessionMode.ENCOUNTER,) and session.encounter is None:
         problems.append(f"mode is {session.mode.value!r}, and the save has no open encounter")
     if session.mode in _BATTLE_MODES and session.battle is None:
         problems.append(f"mode is {session.mode.value!r}, and the save has no open battle")
+    if session.mode not in _BATTLE_MODES + (SessionMode.ENCOUNTER,) and session.encounter is not None:
+        problems.append(f"mode is {session.mode.value!r}, and the save has an open encounter")
+    if session.mode not in _BATTLE_MODES and session.battle is not None:
+        problems.append(f"mode is {session.mode.value!r}, and the save has an open battle")
     if session.battle is not None:
         if session.mode is SessionMode.TACTICAL and session.battle.grid is None:
             problems.append("mode is 'tactical', and the save's battle has no grid")
@@ -549,8 +558,21 @@ def _open_state_problems(session: GameSession) -> list[str]:
             f"after the clock's round {session.clock.rounds}"
         )
     if session.encounter is not None:
+        if session.encounter.stance not in _STANCES:
+            problems.append(f"the encounter's stance is {session.encounter.stance!r}, which is no reaction result")
+        party_ids = {member.id for member in session.party.members}
+        group_ids: set[str] = set()
+        grouped: set[str] = set()
         for group in session.encounter.groups:
+            if group.id in group_ids:
+                problems.append(f"the encounter has two groups with the id {group.id!r}")
+            group_ids.add(group.id)
+            if group.id in party_ids:
+                problems.append(f"the encounter has a group with the id {group.id!r}, which a party member has")
             for combatant_id in group.monster_ids:
+                if combatant_id in grouped:
+                    problems.append(f"encounter group {group.id!r} names {combatant_id!r}, which a group names already")
+                grouped.add(combatant_id)
                 if session.combatant(combatant_id) is None:
                     problems.append(
                         f"encounter group {group.id!r} names {combatant_id!r}, which is no monster or NPC in the save"
@@ -776,6 +798,9 @@ _BATTLE_MODES = (SessionMode.BATTLE, SessionMode.TACTICAL)
 _DUNGEON_MODES = (SessionMode.EXPLORING, SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL)
 """The modes the session is in only while the party stands in a dungeon."""
 
+_STANCES = frozenset(ReactionResult)
+"""The stances an open encounter can have. The session gives it one as it opens, before any command ends."""
+
 
 class _SavePayload(_Model):
     """The JSON type of every field of a save payload that `load_game` reads.
@@ -967,6 +992,78 @@ def _treasure_baselines(saved: _SavePayload) -> dict[str, int]:
     return {member_id: recorded.get(member_id, inferred_cp) for member_id, inferred_cp in inferred.items()}
 
 
+_NUMBER_LIMIT = 10**1000
+"""Past this, a whole number in a save's state is refused. Python refuses to write a number of more than 4,300 digits as
+text, and play adds and multiplies what a save holds, so the limit leaves the results room."""
+
+_UNREAD_NUMBERS = frozenset({"master_seed", "adventure", "flags", "listener_state", "command_log", "event_log"})
+"""The fields of a save whose numbers play never computes with. A flag and a listener's state can hold any number."""
+
+
+def _long_number_problem(saved: _SavePayload) -> str | None:
+    """Return what's wrong when a whole number in a save's state is past `_NUMBER_LIMIT`, or `None`.
+
+    It reads the validated payload, because a number can also arrive as text. The walk keeps its own stack, so it
+    doesn't matter how deep the payload nests.
+    """
+    waiting: list[tuple[str, object]] = [
+        (name, getattr(saved, name)) for name in type(saved).model_fields if name not in _UNREAD_NUMBERS
+    ]
+    while waiting:
+        path, value = waiting.pop()
+        if isinstance(value, int):
+            if not -_NUMBER_LIMIT <= value <= _NUMBER_LIMIT:
+                return f"{path} is a number of more than 1,000 digits"
+        elif isinstance(value, _Model):
+            waiting.extend((f"{path}.{name}", field) for name, field in value.__dict__.items())
+        elif isinstance(value, Mapping):
+            waiting.extend((f"{path}.{key}", entry) for key, entry in value.items())
+        elif isinstance(value, list | tuple):
+            waiting.extend((f"{path}.{index}", entry) for index, entry in enumerate(value))
+    return None
+
+
+_MOST_IDS = 10**12
+"""The highest id counter a save can have, far past what any game reaches. Each new id has the counter's digits in it,
+so a counter of any size would let a save make ids too long to use, or a number too long for Python to write as text."""
+
+
+def _id_counter_problems(saved: _SavePayload) -> list[str]:
+    """What's wrong with a save's id counters: one out of range, or one behind an id the session gave out.
+
+    The session counts up from each counter, so a counter lower than an id in use makes the session give that id again:
+    a new monster group would share its id with one in the encounter, and a new monster would take the place of one that
+    is still alive. The check covers what only the session creates, by the ids of the session's own form, such as
+    `monster-0012`. Members, applicants, and generated caches need no check, because the session skips an id that one
+    of them has. Magic items and valuables can't have one, because a party can bring its own into a new session.
+    """
+    counters = saved.allocator.counters
+    problems = [
+        f"the counter of {prefix!r} ids is out of range: it can be from 0 to {_MOST_IDS}"
+        for prefix, count in counters.items()
+        if not 0 <= count <= _MOST_IDS
+    ]
+    if problems:
+        return problems
+    given_out: dict[str, Iterable[str | None]] = {
+        "monster": (monster.id for monster in saved.monsters),
+        "npc": (npc.id for npc in saved.npcs),
+        "group": () if saved.encounter is None else (group.id for group in saved.encounter.groups),
+        "effect": (effect.effect_id for effect in saved.ledger.effects),
+        "player-effect": saved.player_effect_ids.values(),
+    }
+    for prefix, ids in given_out.items():
+        # A longer number is past any counter, so the session never gives that id out.
+        numbers = [int(own[1]) for id_ in ids if (own := re.fullmatch(rf"{prefix}-([0-9]{{4,13}})", id_ or ""))]
+        highest = max(numbers, default=0)
+        if highest > counters.get(prefix, 0):
+            problems.append(
+                f"the counter of {prefix!r} ids is {counters.get(prefix, 0)}, and the save already has"
+                f" {f'{prefix}-{highest:04d}'!r}"
+            )
+    return problems
+
+
 def _joined_character_problems(
     joined: dict[str, str], adventure: Adventure, member_ids: set[str], allocator: IdAllocator
 ) -> list[str]:
@@ -1112,7 +1209,24 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             hiding member who isn't in the party, a party member has no id, or
             `exploration.provisions_day` isn't the clock's day, since the session settles food and water
             for each day the clock enters and the next command would settle every day between them. A
-            number that `int()` can't read, such as an infinity, is refused too. The models also refuse
+            number that `int()` can't read, such as an infinity, is refused too.
+
+            The call also raises it for a save that no session could have written and that would make a view or a
+            later command raise or run without end:
+
+            - An open encounter in a mode other than `encounter`, `battle`, and `tactical`, or an open battle in a
+              mode other than `battle` and `tactical`.
+            - An encounter whose `stance` isn't a [`ReactionResult`][osrlib.core.tables.ReactionResult], two encounter
+              groups with the same id, a group with a party member's id, or a monster or NPC adventurer listed twice
+              in the encounter's groups.
+            - A `columns` of the party above 100, or above the number of members in a larger party.
+            - A counter of the [`IdAllocator`][osrlib.core.monsters.IdAllocator] below 0 or above 10**12, or one lower
+              than the number in an id the session has given to a monster, an NPC adventurer, an encounter group, or an
+              effect. The session would give that id out again.
+            - A whole number of more than 1,000 digits in the state of the party, the dungeons, or play. The
+              adventure, the flags, the listeners' state, and the logs can contain one.
+
+            The models also refuse
             other values that play couldn't use, and the call raises this error for them: a
             [`MagicItemInstance`][osrlib.core.items.MagicItemInstance] whose template or base item isn't
             in the built-in catalogs, a malformed
@@ -1177,6 +1291,9 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         # Every field's JSON type is checked here, before any of it reaches a session, so a wrong type anywhere in
         # the payload is refused with its path, and the views, which read the same types, can't fail on it later.
         saved = _SavePayload.model_validate(payload)
+        problem = _long_number_problem(saved)
+        if problem is not None:
+            raise ContentValidationError(f"save failed validation: {problem}")
         player_handle_key = bytes.fromhex(saved.player_handle_key) if saved.player_handle_key is not None else None
         adventure = saved.adventure
         # Everything below, the views, and play copy the adventure's ids into keys and references.
@@ -1192,6 +1309,9 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         )
         session.mode = saved.mode
         session.clock = GameClock(rounds=saved.clock_rounds)
+        problems = _id_counter_problems(saved)
+        if problems:
+            raise ContentValidationError("save allocator failed validation:\n" + "\n".join(problems))
         session.allocator = saved.allocator
         session.ledger = saved.ledger
         session.dungeon_state = saved.dungeon_state
@@ -1221,7 +1341,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         if problems:
             raise ContentValidationError("save flag_rounds failed validation:\n" + "\n".join(problems))
         session.flag_rounds = saved.flag_rounds
-        session.fired_triggers = saved.fired_triggers
+        session.fired_triggers = _RefList(saved.fired_triggers)
         member_ids = {member.id for member in saved.party.members if member.id is not None}
         problems = _joined_character_problems(saved.joined_characters, adventure, member_ids, saved.allocator)
         if problems:
@@ -1263,8 +1383,8 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         session.noise_since_check = exploration.noise_since_check
         session.sleep_count = exploration.sleep_count
         session.last_prepared_sleep = dict(exploration.last_prepared_sleep)
-        session.alerted_areas = list(exploration.alerted_areas)
-        session.heard_areas = list(exploration.heard_areas)
+        session.alerted_areas = _RefList(exploration.alerted_areas)
+        session.heard_areas = _RefList(exploration.heard_areas)
         session._provisions_day = exploration.provisions_day
         if session._provisions_day != session.clock.days:
             # The session settles food and water for each day the clock enters, in the same call that moves the

@@ -697,7 +697,7 @@ def test_a_save_with_a_lair_cache_whose_area_does_not_exist_is_refused():
     ids=["lair with no area", "area with an area", "legacy with an area", "lair on an area with no encounter"],
 )
 def test_a_save_with_a_cache_whose_lair_reference_does_not_fit_its_origin_is_refused(origin, lair_area_ref, message):
-    # Each of these caches sits on a real cell, and `_cache_available` would never show it to the party standing there.
+    # Each of these caches sits on a real cell, and `_CacheFinder` would never show it to the party standing there.
     session = new_session()
     session.dungeon_state.generated_caches["cache-0009"] = GeneratedCache(
         cell_ref=cell_ref("vault", 1, (4, 0)),

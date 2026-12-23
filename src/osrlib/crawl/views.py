@@ -180,13 +180,13 @@ from osrlib.crawl._doors import _door_reading, _held, _known_doors_here, _listen
 from osrlib.crawl._feature_handles import (
     _area_handle,
     _authored_feature_id,
-    _cache_available,
+    _CacheFinder,
     _current_cache_handles,
     _current_feature_candidates,
     _feature_shown,
+    _FeatureCandidates,
     _generated_feature_id,
     _parse_cell_location,
-    _ResolvedFeature,
     _session_feature_handles,
     _shown_uses,
     _town_feature_candidates,
@@ -220,7 +220,7 @@ from osrlib.crawl._town import (
     _temple_spell,
 )
 from osrlib.crawl._waking import _wake_rejections
-from osrlib.crawl.adventure import Adventure, _placed_valuables
+from osrlib.crawl.adventure import Adventure
 from osrlib.crawl.battle import BattleState, _rank_width
 from osrlib.crawl.commands import (
     REFEREE_CONDITIONS,
@@ -4904,7 +4904,7 @@ class _AttemptRejections(NamedTuple):
     """The view's `search_rejections`."""
     handles: frozenset[str]
     """The handles `_current_cache_handles` gives, which `features_here` lists in the map's order."""
-    candidates: list[_ResolvedFeature] | None = None
+    candidates: _FeatureCandidates | None = None
     """The features the feature commands resolve against where the party stands, for the `UseFeature` check that
     `_authored_feature_views` makes of each usable feature, or `None` outside the modes that accept a `UseFeature`,
     where the view gives no answers."""
@@ -5799,8 +5799,12 @@ def _price_view(session, price: PriceSpec) -> PriceView:
     for item in price.items:
         item_id = ""
         if item.item_id in session.valuable_ids:
-            spec = next(spec for _, _, spec in _placed_valuables(session.adventure) if spec.id == item.item_id)
-            own = _valuable_own_names(ValuableInstance(instance_id="", **spec.model_dump(exclude={"id"})))
+            spec = session._authored_pieces[item.item_id]
+            # A grant can leave its value and weight to a roll, and the names depend on neither.
+            piece = ValuableInstance(
+                instance_id="", kind=spec.kind, name=spec.name, phrase=spec.phrase, value_gp=0, weight_coins=0
+            )
+            own = _valuable_own_names(piece)
             names = (own[0], own[0]) if own is not None else (spec.kind, spec.kind)
         else:
             try:
@@ -5829,8 +5833,9 @@ def _generated_feature_views(session, dungeon_id, level_number, level, generated
     """The caches among `generated`, the ones `_generated_caches_by_level` gives for the level, that the party knows."""
     features = []
     areas_by_cell = _adventure_index(session).areas_by_cell(level)
+    finder = _CacheFinder(session)
     for cache_id, cache, cell in generated:
-        if cell not in known or not _cache_available(session, cache):
+        if cell not in known or not finder.available(cache):
             continue
         area = _first_area(areas_by_cell, cell)
         handle = _generated_feature_id(session, dungeon_id, level_number, cache_id)
