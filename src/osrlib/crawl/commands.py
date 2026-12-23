@@ -4584,8 +4584,9 @@ class EnrolRecruit(Command):
     [`hp_reroll_at_first_level`][osrlib.core.ruleset.Ruleset.hp_reroll_at_first_level] and
     [`max_hp_at_first_level`][osrlib.core.ruleset.Ruleset.max_hp_at_first_level]. The new member goes to the back of the
     marching order with the gold and no gear, so buy some with
-    [`PurchaseEquipment`][osrlib.crawl.commands.PurchaseEquipment]. The event has the new member's id. If your game
-    seats players, connect that id to the player who asked, because the command doesn't say who they are.
+    [`PurchaseEquipment`][osrlib.crawl.commands.PurchaseEquipment]. A magic-user or an elf arrives with their starting
+    spell memorized, in its normal form, and can cast it on the first day. The event has the new member's id. If your
+    game seats players, connect that id to the player who asked, because the command doesn't say who they are.
 
     The command is open to a party with no player character standing. The recruit then stands, so each retainer who was
     deserting and can move leaves the party at the end of the command. The command takes no game time. A refused command
@@ -4659,7 +4660,7 @@ class EnrolRecruit(Command):
     starting_spell_ids: tuple[str, ...] = ()
     """The spells in the new character's spell book, by id: exactly one first-level spell for a magic-user or an elf,
     from [`RecruitClassView.starting_spell_ids`][osrlib.crawl.views.RecruitClassView.starting_spell_ids], and none for
-    every other class."""
+    every other class. The new character has it memorized."""
     extra_languages: tuple[str, ...] = ()
     """The extra languages a high INT allows, by id, from
     [`RecruitClassView.extra_language_ids`][osrlib.crawl.views.RecruitClassView.extra_language_ids]. The player can

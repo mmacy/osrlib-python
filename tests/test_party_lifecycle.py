@@ -27,10 +27,12 @@ from osrlib.core.events import Visibility
 from osrlib.core.items import equip
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
+from osrlib.core.spells import MemorizedSpell
 from osrlib.crawl.adventure import PartySpec
 from osrlib.crawl.battle import preview_battle_round
 from osrlib.crawl.commands import (
     BattleDeclaration,
+    CastSpell,
     CheckLoyalty,
     ClearMemberCondition,
     DamageMember,
@@ -672,7 +674,8 @@ class TestEnrolRecruit:
             )
         ]
         member = session.party.members[-1]
-        assert member == expected.model_copy(update={"id": "character-0005"})
+        ready = (MemorizedSpell(spell_id="sleep"),)
+        assert member == expected.model_copy(update={"id": "character-0005", "memorized_spells": ready})
         assert member.inventory.purse.gp >= 30 and member.inventory.items == []
         assert session.party.kind_of(member.id) is MemberKind.PLAYER_CHARACTER
         assert session.town_recruit is None
@@ -689,6 +692,13 @@ class TestEnrolRecruit:
         run(session, PurchaseEquipment(character_id="character-0005", item_ids=("dagger",)))
         run(session, EquipItem(character_id="character-0005", item_id="dagger"))
         run(session, EnterDungeon(dungeon_id="delve"))
+
+    def test_a_new_caster_can_cast_on_the_first_day(self):
+        session = held(town(), int=12)
+        choices = {"name": "Ysolde", "class_id": "magic_user", "alignment": "neutral"}
+        run(session, EnrolRecruit(**choices, starting_spell_ids=("shield",)))
+        run(session, CastSpell(character_id="character-0005", spell_id="shield", mode="shield"))
+        assert session.party.members[-1].memorized_spells == ()
 
     def test_every_choice_reaches_the_sheet(self):
         session = held(town(), int=13, wis=12)

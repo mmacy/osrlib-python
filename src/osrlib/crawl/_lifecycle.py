@@ -20,6 +20,7 @@ from osrlib.core.character import (
 from osrlib.core.classes import ClassDefinition
 from osrlib.core.clock import TURNS_PER_DAY
 from osrlib.core.events import Event
+from osrlib.core.spells import MemorizedSpell, memorize_spells
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _control
 from osrlib.crawl._class_choice import _adventuring_classes
@@ -195,6 +196,10 @@ def _handle_enrol_recruit(session, command: EnrolRecruit) -> tuple[list[Rejectio
         extra_languages=command.extra_languages,
         ability_rolls=session.town_recruit,
     )
+    ready = [MemorizedSpell(spell_id=spell_id) for spell_id in command.starting_spell_ids]
+    if ready:
+        # As `generate_party` does, so a new caster can cast on the first day.
+        memorize_spells(created.character, definition, session.effective_spells, ready)
     session.town_recruit = None
     member = _join_party(session, created.character)
     member_id = _control._member_id(member)

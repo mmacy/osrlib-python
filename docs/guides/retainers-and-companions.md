@@ -634,7 +634,7 @@ print([rejection.code for rejection in session.view(Visibility.PLAYER).town_roll
 # ['town.recruit.party_full']
 ```
 
-[`RecruitView`][osrlib.crawl.views.RecruitView] has everything the player's choices need: the classes, how far each one lets the player trade ability points, the spells for a starting spell book, and the languages. The recruit waits as long as the party likes, across an adventure too, and a save includes them. A new `RollRecruit` replaces them.
+[`RecruitView`][osrlib.crawl.views.RecruitView] has everything the player's choices need: the classes, how far each one lets the player trade ability points, the spells for a starting spell book, and the languages. A magic-user or an elf arrives with their starting spell memorized. The recruit waits as long as the party likes, across an adventure too, and a save includes them. A new `RollRecruit` replaces them.
 
 To say beforehand what the session would refuse, read [`PlayerView.promote_rejections`][osrlib.crawl.views.PlayerView.promote_rejections], [`PlayerView.town_leave_behind_rejections`][osrlib.crawl.views.PlayerView.town_leave_behind_rejections], [`PlayerView.town_roll_recruit_rejections`][osrlib.crawl.views.PlayerView.town_roll_recruit_rejections], and [`PlayerView.town_enrol_recruit_rejections`][osrlib.crawl.views.PlayerView.town_enrol_recruit_rejections]. The most common refusals are:
 
