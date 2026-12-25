@@ -1,4 +1,4 @@
-"""Upgrade the JSON in a flat save. Only play state changes. Authored content and the logs keep their ids."""
+"""Convert schema 5 save data to nested blocks without rewriting IDs in the adventure or logs."""
 
 import re
 from collections.abc import Iterator
@@ -24,7 +24,7 @@ def _worth(member: dict) -> int:
 
 
 def _baselines(party: dict, snapshot: int, written: dict) -> dict:
-    """Recover omitted shares as schema 5 did, counting retainers' records before what everyone else carries."""
+    """Infer missing treasure baselines from retainer records first, then from other members' coins and valuables."""
     records = {r["member_id"]: r.get("treasure_baseline_cp") for r in party.get("retainers", ())}
     known = {}
     carried = {}
@@ -47,7 +47,7 @@ def _baselines(party: dict, snapshot: int, written: dict) -> dict:
 
 
 def _expedition(old: dict) -> dict | None:
-    """Open a missing trip at today's valuation and keep any defeats since the placement."""
+    """Restore the trip, using current treasure as the starting value if the snapshot is missing."""
     snapshot = old.get("treasure_snapshot_cp")
     wages = old.get("adventure_wages_cp", 0)
     written = old.get("treasure_baselines_cp", {})
@@ -74,7 +74,7 @@ def _expedition(old: dict) -> dict | None:
 
 
 def _inventory(pack: dict) -> Iterator[tuple[str, dict, bool]]:
-    """Yield the items in Inventory.all_instances order and the valuables, marking equipped items."""
+    """Yield magic items in inventory lookup order, then valuables. Mark equipped items."""
     for item in pack.get("items", ()):
         if item.get("instance_type") == "magic_item":
             yield "magic-item", item, False
@@ -92,7 +92,7 @@ def _inventory(pack: dict) -> Iterator[tuple[str, dict, bool]]:
 
 
 def _treasure(old: dict) -> Iterator[dict]:
-    """Yield loose treasure in a fixed order, including that of live and resting encounter groups."""
+    """Yield piles, caches, and treasure from keyed groups and the open encounter in a fixed order."""
     dungeon = old["dungeon_state"]
     for field in ("piles", "generated_caches"):
         stores = dungeon.get(field, {})
@@ -142,7 +142,7 @@ def _allocate(counters: dict, prefix: str) -> str:
 
 
 def _repair_references(old: dict, first: dict[tuple[str, str], str]) -> None:
-    """Keep sword flames and declarations with the first matching item on their own bearer."""
+    """Update sword light effects and pending declarations to use the bearer's first matching item."""
     for effect in old["ledger"]["effects"]:
         definition = effect["definition"]
         params = definition.get("params", {})
@@ -196,7 +196,7 @@ def _repair_items(old: dict, people: list[dict], counters: dict, effects: dict) 
 
 
 def _repair_grants(creature: dict, effects: dict, old: dict, counters: dict) -> None:
-    """Remove grants from a different effect or creature. A statue gets its own permanent effect."""
+    """Drop conditions and modifiers with stale effect IDs. Give each affected statue a new petrification effect."""
     target = creature.get("id")
 
     def source(key: str) -> dict:
@@ -237,7 +237,7 @@ def _repair_grants(creature: dict, effects: dict, old: dict, counters: dict) -> 
 
 
 def _repair_identities(old: dict) -> None:
-    """Reserve all live ids before assigning any, without inspecting the logs or arbitrary listener data."""
+    """Advance counters before issuing replacement IDs. Leave logs and listener data untouched."""
     counters = old["allocator"].setdefault("counters", {})
     if any(not isinstance(count, int) or count < 0 for count in counters.values()):
         raise ContentValidationError("save id counters must be non-negative integers")

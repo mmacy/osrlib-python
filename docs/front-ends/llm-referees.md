@@ -102,7 +102,9 @@ assert "session.monsters.spawned" in codes
 assert any(event.visibility is Visibility.REFEREE for event in result.events)
 ```
 
-To inspect current session state between commands, call [`session.view(Visibility.REFEREE)`][osrlib.crawl.session.GameSession.view]. The returned [`RefereeView`][osrlib.crawl.views.RefereeView] exposes typed fields for the full party, `monsters` (including `current_hp`), `npcs`, `flags`, `fired_triggers`, `quests` (including inactive quests and hidden objectives), `dungeon_state`, `ledger`, `command_log`, `event_log`, `feature_handles`, which maps each feature's save reference to the player handle the party sees, so the model can send the same `feature_id` a player would, and `clear_member_condition_rejections`, which says which of each member's conditions `ClearMemberCondition` would end. It omits `master_seed`, `rng_streams`, and the player-handle key, which appear only in save documents. Serialize the snapshot for a referee prompt with `view.model_dump(mode="json")` (see [Views and visibility](../guides/views-and-visibility.md)):
+Call [`session.view(Visibility.REFEREE)`][osrlib.crawl.session.GameSession.view] between commands. The [`RefereeView`][osrlib.crawl.views.RefereeView] has flat fields for the party, monsters and their hit points, NPCs, flags, fired triggers, quests (including hidden objectives), dungeon state, active effects, and both logs. Use `feature_handles` to send the same `feature_id` a player would and `clear_member_condition_rejections` to tell which conditions `ClearMemberCondition` can end.
+
+Serialize this [snapshot](../guides/views-and-visibility.md) for a referee prompt with `view.model_dump(mode="json")`. It omits the master seed, RNG stream positions, player-handle key, and effect ID mapping. To resume play later, store the [save document](../guides/determinism-saves-replay.md#saves) separately.
 
 ```{.python .no-run}
 # RefereeView includes flags and monster hit points, omitting RNG state and master_seed.
