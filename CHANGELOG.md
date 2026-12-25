@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Replay a game from its save alone with `osrlib.persistence.replay_session(document)`. New games record the starting state in `GameSession.opening`, which adds roughly the size of the party to each save ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
 - Inspect the party, setting, and adventure separately through `GameSession.party_state`, `GameSession.setting_state`, and `GameSession.adventure_state`. The new `osrlib.crawl.states` module defines the state models and six records you can still import by name from `osrlib.crawl.session` ([#1015](https://github.com/mmacy/osrlib-python/pull/1015)).
 
 ### Changed

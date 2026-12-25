@@ -651,7 +651,7 @@ The adaptations register has the rulings: [a deserter with no player character l
 
 ## Saves and replay
 
-A save contains both records and everything the session tracks for hiring and pay, so [`load_game`][osrlib.persistence.load_game] restores a game with retainers and companions as it does any other. A party that starts play with records, such as a retainer from an earlier adventure, needs them passed to [`replay_game`][osrlib.persistence.replay_game] in its `retainers` and `companions` arguments, as [Determinism, saves, and replay](determinism-saves-replay.md) describes. A game in which nobody hires a retainer and no companion joins makes no new draw and saves exactly as it did before osrlib had retainers.
+[`load_game`][osrlib.persistence.load_game] restores current retainer and companion records, including hiring and pay. [`replay_session`][osrlib.persistence.replay_session] uses the records from the opening, before the first command. If you use [`replay_game`][osrlib.persistence.replay_game] for a separate log or a save from before 3.0, pass copies of the starting records as `retainers` and `companions`. See [Determinism, saves, and replay](determinism-saves-replay.md).
 
 ## Where next
 

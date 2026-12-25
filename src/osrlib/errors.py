@@ -20,7 +20,8 @@ Each subclass stands for one failure, with the response it needs:
 - [`ContentValidationError`][osrlib.errors.ContentValidationError]: a document, dice
   expression, or adventure is malformed, or the session rejects a command during a replay. For malformed input,
   show the message and stop, because the same input fails the same way. For a refused replay,
-  check that you passed the starting party, adventure, ruleset, and seed the game began with.
+  check the opening and engine version. If you supplied the starting party, adventure, ruleset,
+  and seed separately, check them against the original game.
 - [`SaveVersionError`][osrlib.errors.SaveVersionError]: a document is well formed but a newer
   osrlib wrote it. Tell the player to upgrade.
 - [`ReplayVersionError`][osrlib.errors.ReplayVersionError]: you're replaying a command log
@@ -88,10 +89,9 @@ class OsrlibError(Exception):
 
 
 class ContentValidationError(OsrlibError):
-    """Raised when content passed to the library is malformed.
+    """Raised when osrlib rejects content or can't replay a game.
 
-    osrlib can't parse what it read, so it can't recover. Show the message, which describes
-    what was wrong, and stop using that input. Retrying with the same input fails the same way.
+    Check the message for the invalid input or the command that failed.
 
     osrlib raises it where it reads input from outside the library:
 
@@ -111,9 +111,11 @@ class ContentValidationError(OsrlibError):
       structure is inconsistent or whose bundled monsters or items reuse a built-in id.
     - The loaders in [`osrlib.data`][osrlib.data], when the data included in the package fails
       model validation.
-    - [`replay_game`][osrlib.persistence.replay_game], when the log contains a command type
-      this version doesn't recognize, or when the session rejects a logged command during the
-      replay. A rejection means the replay has diverged from the game it was meant to reproduce.
+    - [`replay_session`][osrlib.persistence.replay_session], when the save is invalid or its
+      [`opening`][osrlib.crawl.session.GameSession.opening] is missing or invalid. For a save
+      from before 3.0, use [`replay_game`][osrlib.persistence.replay_game] with the starting party document.
+    - Both replay functions, when a logged command is unknown, malformed, or rejected.
+      A rejection means play has diverged from the original game.
 
     A document that's well formed but stamped with a newer schema version raises
     [`SaveVersionError`][osrlib.errors.SaveVersionError] instead, and the player can fix that
@@ -149,6 +151,7 @@ class SaveVersionError(OsrlibError):
     osrlib's readers upgrade it to the current format.
 
     You get it from [`load_game`][osrlib.persistence.load_game],
+    [`replay_session`][osrlib.persistence.replay_session],
     [`Character.from_document`][osrlib.core.character.Character.from_document],
     [`party_from_document`][osrlib.core.character.party_from_document],
     [`replay_game`][osrlib.persistence.replay_game] by way of its party document,

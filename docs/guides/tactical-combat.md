@@ -261,7 +261,7 @@ Every tactical battle ends with [`BattleEndedEvent`][osrlib.crawl.events.BattleE
 
 ## Save in the middle of a round
 
-[`save_game`][osrlib.persistence.save_game], [`load_game`][osrlib.persistence.load_game], and [`replay_game`][osrlib.persistence.replay_game] work between any two commands, including mid-round. [`BattleState.grid`][osrlib.crawl.battle.BattleState.grid] serializes [`TacticalBattle`][osrlib.crawl.tactical.TacticalBattle] and [`TacticalRound`][osrlib.crawl.tactical.TacticalRound] (battlefield, positions, facings, initiative order, completed turns, remaining movement, declarations, and phase), and a client restoring mid-round can rebuild its UI directly from [`TacticalView`][osrlib.crawl.views.TacticalView].
+[`save_game`][osrlib.persistence.save_game], [`load_game`][osrlib.persistence.load_game], and [`replay_session`][osrlib.persistence.replay_session] work between any two commands, including mid-round. Replay starts from the opening, so it reproduces the party's initial formation even if the players never issued a formation command. [`BattleState.grid`][osrlib.crawl.battle.BattleState.grid] serializes [`TacticalBattle`][osrlib.crawl.tactical.TacticalBattle] and [`TacticalRound`][osrlib.crawl.tactical.TacticalRound] (battlefield, positions, facings, initiative order, completed turns, remaining movement, declarations, and phase), and a client restoring mid-round can rebuild its UI directly from [`TacticalView`][osrlib.crawl.views.TacticalView].
 
 ## The complete program
 

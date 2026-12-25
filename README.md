@@ -117,7 +117,7 @@ Running the script prints `The party moves to (1, 0), facing east.` and checks t
 - **Map edges and travel.** Unlisted cell boundaries are walls. Setting `"1,0:west"` to `EdgeKind.OPEN` opens the west wall of `(1, 0)`, which is the shared boundary crossed when moving east from `entrance=(0, 0)`. `"crypt"` in `travel_turns={"crypt": 1}` matches `DungeonSpec(id="crypt", ...)` and `EnterDungeon(dungeon_id="crypt")`, advancing the clock by `1` ten-minute exploration turn on entry.
 - **Session streams vs. creation streams.** `GameSession.new(..., seed=7)` creates a fresh set of session RNG streams from `seed`, separate from the `creation` stream used before play. If rolled ability scores miss a class's minimums, `create_character` advances `stream` and raises `ValueError`. Retry with the same `stream` instance so the next attempt draws fresh rolls.
 - **Player visibility and command rejections.** Pass each event to `player_copy`. Skip the event if the function returns `None` (referee only). Otherwise, show players the copy, which clears IDs that could reveal hidden information. Render screens from `session.view(Visibility.PLAYER)` instead of reading `session` attributes directly. If a rule blocks a command, such as walking into a wall, `result.accepted` is `False` and `result.rejections` lists `Rejection` objects with a `code` and `params`. The session state, RNG streams, and clock stay unchanged.
-- **Replay.** To audit or replay the game with `replay_game`, save the result of `party_to_document(party.members)` (from `osrlib.core.character`) *before* calling `GameSession.new`. `GameSession.new` assigns session IDs to `party.members`. The document contains only the characters. If the party starts with retainers or companions, save copies of the `party.retainers` and `party.companions` records at the same time.
+- **Replay.** Pass the same `document` to `replay_session` from `osrlib.persistence` to run the commands again. You don't need to save the starting party separately.
 
 For a step-by-step walkthrough of this program, see the [Quickstart guide](https://mmacy.github.io/osrlib-python/getting-started/quickstart/).
 
@@ -161,13 +161,11 @@ assert rolls_a == rolls_b
 
 Call `save_game` to get a JSON-compatible dictionary with the `schema_version`, `engine_version`, adventure, current party, explored dungeon state, RNG stream positions, `command_log`, and `event_log`. Call `load_game` to upgrade older save formats and restore the session without running the commands again. JSON saves omit Python objects such as event listeners and custom monster AI policies (`action_policies`). Register them again before you run the next command.
 
-**To audit or reproduce a game** with `replay_game`, save the starting party separately. The session save contains the current party, which can change during play.
+**To reproduce a bug**, call `replay_session(document)` with the whole save. It starts from `GameSession.opening`, the state before the first command, and runs the accepted commands in order. The opening adds roughly the size of the starting party to the save and appears in neither view.
 
-1. Before `GameSession.new` assigns member IDs, save the party document with `party_to_document`. Copy any starting retainer and companion records, too.
-2. If you pass a `player_handle_key` to `GameSession.new`, keep it for replay.
-3. Use the same `engine_version` for replay. Pass the original master seed, starting party document, adventure, `Ruleset`, and `command_log` to `replay_game`. Include the same key if you used one. Pass any starting records as `retainers` and `companions`. Without those records, osrlib treats every starting member as a player character.
+Use the same osrlib version for replay. Both replay functions use built-in monster policies and skip direct edits. They repeat commands that listeners issued, but omit private listener state and events that listeners returned directly.
 
-The replay starts a new session and runs every logged command, including those issued by listeners. This reproduces all state changes made by commands. The replay omits private `listener_state` dictionaries and events that listeners returned directly.
+**For a separate command log or a save from before 3.0**, use `replay_game` with the original seed, starting party document, adventure, ruleset, and commands. Older saves have no opening, even after migration. See [how to record the starting party](https://mmacy.github.io/osrlib-python/guides/determinism-saves-replay/#replay-from-a-seed-and-command-log).
 
 ## Documentation
 
@@ -178,7 +176,7 @@ The [documentation site](https://mmacy.github.io/osrlib-python/) includes guides
 - **[Putting a module's text in an adventure](https://mmacy.github.io/osrlib-python/guides/module-text/)**. Convert a printed module by placing boxed text, the key, and referee notes in the appropriate fields. Check which fields players can read.
 - **[Sessions, commands, and events](https://mmacy.github.io/osrlib-python/guides/sessions-commands-events/)**. Run the command and event loop, see which commands each session mode allows, handle rejections, serialize data to JSON, and read the event log.
 - **[Views and visibility](https://mmacy.github.io/osrlib-python/guides/views-and-visibility/)**. Build player and referee views, render maps and character sheets, and filter events before showing them to players.
-- **[Determinism, saves, and replay](https://mmacy.github.io/osrlib-python/guides/determinism-saves-replay/)**. Save and load sessions, upgrade older saves, and replay a game from its starting party, seed, and command log.
+- **[Determinism, saves, and replay](https://mmacy.github.io/osrlib-python/guides/determinism-saves-replay/)**. Save and load sessions, upgrade older saves, and replay a game from a save or a separate command log.
 - **[Tactical combat](https://mmacy.github.io/osrlib-python/guides/tactical-combat/)**. Compare combat modes and see how movement, attacks, and spell areas work on the battlefield. Build a turn loop that previews each member's legal moves and attacks.
 - **[Generating dungeons](https://mmacy.github.io/osrlib-python/guides/dungeon-generation/)**. Generate a stocked dungeon from a seed in one call and see what the dice put in each room. You can also generate the layout and populate rooms separately.
 - **[Gates, triggers, and quests](https://mmacy.github.io/osrlib-python/guides/gates-triggers-quests/)**. Set conditions on doors and transitions, script responses to events, and register the built-in `Interpreter` listener to advance quests to a `victory` ending.

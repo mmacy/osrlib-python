@@ -79,7 +79,7 @@ def recorded_state_hash(session: GameSession, recorded_ruleset: dict) -> str:
     into a new golden.
     """
     state = session_state(session, include_event_log=False)
-    # The goldens predate openings, and the state they record is the state play left behind.
+    # The recorded hashes predate openings.
     del state["run"]["opening"]
     ruleset = state["run"]["ruleset"]
     defaults = Ruleset().model_dump(mode="json")
@@ -196,8 +196,8 @@ def test_a_refused_command_is_refused_again_and_changes_nothing(case, index):
 
 
 def test_a_replay_from_a_save_keeps_the_formation_the_party_started_with():
-    # The milestone forms two abreast before its battle. Here the party arrives that way instead, which a party
-    # document doesn't record (#1008) and the run's opening does.
+    # Start two abreast and omit the command that would set the formation before battle.
+    # The opening records the initial formation. A party document omits it (#1008).
     case = ("phase20_tactical_milestone_phases", "milestone_phases")
     recorded, scenario = golden(case), RUNS[case]
     commands = [entry for entry in recorded["command_log"] if entry["command_type"] != "set_party_columns"]

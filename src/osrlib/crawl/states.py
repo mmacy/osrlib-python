@@ -8,7 +8,8 @@ Read these three blocks on [`GameSession`][osrlib.crawl.session.GameSession] to 
   [`TownState`][osrlib.crawl.states.TownState], where you can find applicants and the recruit waiting in town.
 - [`AdventureState`][osrlib.crawl.states.AdventureState] tracks changes to the map, creatures, flags, and quests.
 
-The seed, random streams, mode, current encounter and battle, and logs belong to the run itself.
+The seed, random streams, mode, current encounter and battle, logs, and
+[`opening`][osrlib.crawl.session.GameSession.opening] belong to the run itself.
 You can still read individual fields directly on `GameSession`. For example,
 [`GameSession.flags`][osrlib.crawl.session.GameSession.flags] and
 [`AdventureState.flags`][osrlib.crawl.states.AdventureState.flags] refer to the same dictionary.
@@ -107,10 +108,11 @@ def _adventure_key(name: str) -> str:
 
 
 class _Opening(_Model):
-    """What a session started from, as JSON, so a save can be replayed with no other input.
+    """The initial state and settings for replaying a saved game.
 
-    Only the shape is checked here. [`replay_session`][osrlib.persistence.replay_session] loads the three states
-    with the checks a save's states get.
+    [`load_game`][osrlib.persistence.load_game] checks the fields here.
+    [`replay_session`][osrlib.persistence.replay_session] also validates the contents
+    of the state and ruleset dictionaries before executing commands.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -130,8 +132,10 @@ class _Opening(_Model):
     adventure_digest: str
     """The SHA-256 of the adventure's JSON."""
     engine_version: str
-    """The osrlib that took the opening. The digest is compared only under the same one, because a later release
-    can write an adventure with more fields."""
+    """The osrlib version that recorded the opening.
+
+    Compare digests only within the same version because a later release can add fields to the adventure.
+    """
 
 
 # ---------------------------------------------------------------------------- the records the blocks contain
