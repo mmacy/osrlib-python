@@ -308,7 +308,8 @@ def _conclusion(old: dict) -> dict:
     """Date an existing win to the saved round and credit the first concluding quest completed in the log."""
     if old["mode"] != "victory":
         return {}
-    concluding = {quest["id"] for quest in old["adventure"].get("quests", ()) if quest.get("concludes_adventure")}
+    # `_win_on_completion` has marked the quests that conclude the adventure.
+    concluding = {quest["id"] for quest in old["adventure"].get("quests", ()) if "wins_on" in quest}
     completed = (entry["quest_id"] for entry in old["command_log"] if entry.get("command_type") == "complete_quest")
     return {
         "concluded_by": next((quest_id for quest_id in completed if quest_id in concluding), None),

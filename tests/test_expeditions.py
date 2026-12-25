@@ -362,6 +362,18 @@ class TestWinningOnCompletion:
         assert [event.quest_id for event in of(events, AdventureCompletedEvent)] == ["third"]
         assert session.adventure_state.concluded_by == "third"
 
+    def test_what_waits_for_the_fight_to_end_has_no_part_in_the_win(self):
+        first = ending("first", rewards=(HOME, JoinParty(character_ref="guide")))
+        session = play(first, ending("second", wins_on="completion"))
+        run(session, ENTER, GrantCoins(character_id=LEAD, coins=Coins(gp=80)), GOBLINS, SetFlag(key="first", value=1))
+        assert len(session.held_commands) == 2
+        events = run(session, SetFlag(key="second", value=1))
+        assert [event.quest_id for event in of(events, AdventureCompletedEvent)] == ["second"]
+        (award,) = of(events, AdventureXpAwardEvent)
+        assert (award.share, award.survivors) == (20, (LEAD, SECOND, THIRD, FOURTH))
+        assert session.dungeon_state.location.kind == "dungeon"
+        assert len(session.party.members) == 4 and not session.held_commands
+
     def test_an_adventure_is_won_once(self):
         session = play(ending("first", wins_on="completion"), ending("second", wins_on="completion"))
         run(session, SetFlag(key="first", value=1))
@@ -389,11 +401,23 @@ class TestSaving:
         assert session_state(loaded) == session_state(session)
         assert [rejection.code for rejection in loaded.preview(EndExpedition())] == ["party.fallen"]
 
-    def test_a_save_whose_ending_names_no_concluding_quest_doesnt_load(self):
+    @pytest.mark.parametrize(
+        ("block", "damage", "message"),
+        [
+            ("adventure_state", {"concluded_by": "errand"}, "'errand', which is no quest that concludes"),
+            ("adventure_state", {"concluded_by": "last"}, "'last', a quest that isn't completed"),
+            ("adventure_state", {"concluded_round": 10**6}, "concluded_round is 1000000, after the clock"),
+            ("adventure_state", {"won_round": 10**6}, "won_round is 1000000, after the clock"),
+            ("run", {"held_commands": [TOWN.model_dump(mode="json")]}, "doesn't set ends_expedition"),
+        ],
+    )
+    def test_a_save_with_an_ending_or_a_way_home_that_play_cant_reach_doesnt_load(self, block, damage, message):
         session = play(ending(), ending("errand", concludes_adventure=False))
+        run(session, ENTER, GOBLINS)
         document = json.loads(json.dumps(save_game(session)))
-        document["payload"]["adventure_state"]["concluded_by"] = "errand"
-        with pytest.raises(ContentValidationError, match="concluded_by names 'errand'"):
+        load_game(document)
+        document["payload"][block].update(damage)
+        with pytest.raises(ContentValidationError, match=message):
             load_game(document)
 
 

@@ -68,12 +68,14 @@ class TestStamping:
         assert check_document(document, "character") == {}
 
     def test_an_adventure_from_before_schema_6_wins_as_its_concluding_quest_completes(self):
-        quests = [{"id": "last", "concludes_adventure": True}, {"id": "errand", "concludes_adventure": False}]
+        # The model reads the flag from a number or a word too, and `wins_on` meant nothing before schema 6.
+        flags = [True, 1, "true", False, 0, "false"]
+        quests = [{"id": str(flag), "concludes_adventure": flag, "wins_on": "return"} for flag in flags]
         document = stamp_document("adventure", {"name": "X", "quests": quests})
         assert check_document(document, "adventure")["quests"] == quests
         document["schema_version"] = 5
         upgraded = check_document(document, "adventure")["quests"]
-        assert upgraded == [{**quests[0], "wins_on": "completion"}, quests[1]]
+        assert [quest.get("wins_on") for quest in upgraded] == ["completion"] * 3 + [None] * 3
         assert document["payload"]["quests"] == quests
 
     def test_empty_kind_raises(self):

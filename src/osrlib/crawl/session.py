@@ -90,7 +90,6 @@ print(restored.view(Visibility.PLAYER) == view)
 import re
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from functools import partial
 from operator import attrgetter
 from typing import Any, Literal, Protocol, overload
 
@@ -1558,9 +1557,10 @@ class GameSession:
     def _carry_out(self, command: Command, handler: Callable) -> tuple[list[Rejection], list[Event]]:
         """Run a command's handler, settle everything it set off, and return its rejections or its events.
 
-        A quest's victory check and each reward granted by `CompleteQuest` also pass through here.
-        Handle deaths and release held commands before the next reward, as between interpreter commands.
+        Each reward granted by `CompleteQuest` also passes through here. Handle deaths and release held
+        commands before the next reward, as between interpreter commands.
         """
+        begun = self.clock.rounds
         # A command other than a round, sent while a battle is open, states the ranks it changes, as a round does.
         between_rounds = (
             self.battle is not None
@@ -1633,6 +1633,10 @@ class GameSession:
         self._record_deaths(events)
         if self._party_lost_a_member(events):
             events.extend(self._end_on_party_wipe())
+        if isinstance(command, CompleteQuest):
+            # The win counts the fight's casualties and deserters, and comes before anything held for the fight's end:
+            # a held trip home would win by another quest, and a held companion would take a share of the trip.
+            events.extend(_expeditions._win_by_completion(self, command, begun))
         # A held `LeaveParty` can take out a companion the referee controls, and everything this command did before it
         # ran still happened while the players couldn't see that companion's sheet, so their events are withheld too.
         hidden_before = _referee_companion_ids(self)
@@ -1664,13 +1668,12 @@ class GameSession:
             return refused
         if (refused := _service_refused(self, command)) is not None:
             return refused
-        begun = self.clock.rounds
         rejections, events = self._carry_out(command, handler)
         if rejections:
             return CommandResult(accepted=False, rejections=tuple(rejections))
         self.command_log.append(command)
-        if isinstance(command, CompleteQuest):
-            events.extend(_follow_completion(self, command, begun))
+        if isinstance(command, CompleteQuest) and command.grant_rewards:
+            events.extend(_pay_rewards_inline(self, self.adventure.quest(command.quest_id)))
         self.event_log.extend(events)
         # The two lists do different things. `accumulated` is what the listeners are dispatched
         # over: this command's events plus what earlier listeners authored. A
@@ -5024,18 +5027,6 @@ def _handle_complete_quest(session: GameSession, command: CompleteQuest) -> tupl
     if spec.concludes_adventure:
         events.extend(_expeditions._conclude_adventure(session, spec))
     return [], events
-
-
-def _follow_completion(session: GameSession, command: CompleteQuest, completed_round: int) -> list[Event]:
-    """Check for victory before paying any rewards the referee requested."""
-    spec = session.adventure.quest(command.quest_id)
-    events: list[Event] = []
-    if spec.concludes_adventure:
-        win = partial(_expeditions._win_by_completion, completed_round=completed_round)
-        _, events = session._carry_out(command, win)
-    if command.grant_rewards:
-        events.extend(_pay_rewards_inline(session, spec))
-    return events
 
 
 def _handle_fail_quest(session: GameSession, command: FailQuest) -> tuple[list[Rejection], list[Event]]:

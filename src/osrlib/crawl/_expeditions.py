@@ -119,20 +119,22 @@ def _wins_here(session, quest: QuestSpec) -> bool:
     return quest.wins_on == "completion" and not session.mode.terminal and _can_carry_on(session)
 
 
-def _win_by_completion(session, command: CompleteQuest, *, completed_round: int) -> tuple[list[Rejection], list[Event]]:
-    """Settle a win on completion, or check for a win in town.
+def _win_by_completion(session, command: CompleteQuest, completed_round: int) -> list[Event]:
+    """Settle a win on completion, or check for a win in town, if the quest concludes the adventure.
 
     A quest that wins here takes precedence over a pending return. Record its completion
     before the encounter's closing turn and its victory after that turn.
     """
     state = session.adventure_state
     quest = session.adventure.quest(command.quest_id)
-    if state.won_round is not None or not _wins_here(session, quest):
-        return [], _win_if_home(session)
+    if not quest.concludes_adventure or state.won_round is not None:
+        return []
+    if not _wins_here(session, quest):
+        return _win_if_home(session)
     if state.concluded_by != quest.id:
         state.concluded_by = quest.id
         state.concluded_round = completed_round
-    return [], [*_settle_expedition(session), *_win(session)]
+    return [*_settle_expedition(session), *_win(session)]
 
 
 def _win_if_home(session) -> list[Event]:

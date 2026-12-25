@@ -64,6 +64,8 @@ from collections.abc import Mapping
 from importlib import metadata
 from typing import Final
 
+from pydantic import TypeAdapter, ValidationError
+
 from osrlib.errors import ContentValidationError, SaveVersionError
 
 __all__ = [
@@ -197,12 +199,26 @@ def stamp_document(kind: str, payload: Mapping[str, object]) -> dict[str, object
     }
 
 
+_FLAG = TypeAdapter(bool)
+
+
 def _win_on_completion(adventure: dict) -> None:
-    """Apply the pre-schema-6 victory rule to a private copy of an adventure."""
+    """Apply the pre-schema-6 victory rule to a private copy of an adventure.
+
+    Those engines had no `wins_on`, so drop a value that's already there. Read the flag as the model
+    does, including `1` and `"true"`. Leave malformed values for validation to refuse.
+    """
     quests = adventure.get("quests")
     for quest in quests if isinstance(quests, list | tuple) else ():
-        if isinstance(quest, dict) and quest.get("concludes_adventure") is True:
-            quest.setdefault("wins_on", "completion")
+        if not isinstance(quest, dict):
+            continue
+        quest.pop("wins_on", None)
+        try:
+            concludes = _FLAG.validate_python(quest.get("concludes_adventure", False))
+        except ValidationError:
+            continue
+        if concludes:
+            quest["wins_on"] = "completion"
 
 
 def check_document(document: Mapping[str, object], expected_kind: str) -> dict[str, object]:

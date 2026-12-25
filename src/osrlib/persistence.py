@@ -884,8 +884,8 @@ def _check_setting_state(state: SettingState) -> None:
             raise ContentValidationError("a template in the save is over a limit:\n" + "\n".join(lines))
 
 
-def _check_adventure_state(state: AdventureState, adventure: Adventure) -> None:
-    """Check creature ids, the templates carried by monsters and adventurers, and the quest that wins on the return."""
+def _check_adventure_state(state: AdventureState) -> None:
+    """Check creature ids and the templates carried by monsters and adventurers."""
     monsters, npcs = list(state.monsters.values()), list(state.npcs.values())
     if lines := _template_lines(monsters=monsters, npcs=npcs):
         raise ContentValidationError("a template in the save is over a limit:\n" + "\n".join(lines))
@@ -895,11 +895,24 @@ def _check_adventure_state(state: AdventureState, adventure: Adventure) -> None:
     for key, npc in state.npcs.items():
         if not npc.id or key != npc.id:
             raise ContentValidationError(f"an NPC in the save carries no id or an id different from {key!r}")
-    concluding = {quest.id for quest in adventure.quests if quest.concludes_adventure}
-    if state.concluded_by is not None and state.concluded_by not in concluding:
-        raise ContentValidationError(
-            f"save concluded_by names {state.concluded_by!r}, which is no quest that concludes the adventure"
-        )
+
+
+def _check_ending(state: AdventureState, adventure: Adventure, clock: int) -> None:
+    """Check that the quest an adventure ends by is one that concludes it and is complete, and that no round is ahead.
+
+    The party's return to town wins by that quest, and a round of winning means that the adventure is won already.
+    """
+    ending = state.concluded_by
+    if ending is not None:
+        if not any(quest.id == ending and quest.concludes_adventure for quest in adventure.quests):
+            raise ContentValidationError(
+                f"save concluded_by names {ending!r}, which is no quest that concludes the adventure"
+            )
+        if ending not in state.quests or state.quests[ending].status != "completed":
+            raise ContentValidationError(f"save concluded_by names {ending!r}, a quest that isn't completed")
+    for field, at in (("concluded_round", state.concluded_round), ("won_round", state.won_round)):
+        if at is not None and at > clock:
+            raise ContentValidationError(f"save {field} is {at}, after the clock's round {clock}")
 
 
 _NUMBER_LIMIT = 10**1000
@@ -1205,7 +1218,9 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             [`RefereeView`][osrlib.crawl.views.RefereeView] reads, so a value that passes the load
             doesn't make a view raise later. A field that an older release didn't write still loads with
             its default. It's raised for a save with a `treasure_baselines_cp` entry for an id that is no member's,
-            and for one whose `concluded_by` names no quest that concludes the adventure.
+            for one whose `concluded_by` isn't a completed quest that concludes the adventure, for one whose
+            `concluded_round` or `won_round` is after the clock's round, and for a held `PlaceParty` that doesn't set
+            `ends_expedition`.
         osrlib.errors.SaveVersionError: If the document's schema version is newer than this osrlib
             reads. Tell the player to upgrade osrlib. The file itself is fine.
 
@@ -1256,7 +1271,8 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         _refuse_over_limits(adventure)
         _validate_canonical_references(adventure)
         _check_setting_state(setting)
-        _check_adventure_state(state, adventure)
+        _check_adventure_state(state)
+        _check_ending(state, adventure, party.clock.rounds)
         if state.key not in setting.towns:
             raise ContentValidationError(f"save setting_state has no town for adventure_state.key {state.key!r}")
         session = GameSession(
@@ -1308,6 +1324,8 @@ def load_game(document: Mapping[str, object]) -> GameSession:
                 f"save held_commands holds {len(run.held_commands)} command(s) in the mode"
                 f" {run.mode.value!r}, and only an open encounter holds any"
             )
+        if any(isinstance(held, PlaceParty) and not held.ends_expedition for held in run.held_commands):
+            raise ContentValidationError("save held_commands holds a place_party that doesn't set ends_expedition")
         session.held_commands = list(run.held_commands)
         _peril._sync_treasure_baselines(session)
         session.encounter = run.encounter
