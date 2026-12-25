@@ -3,6 +3,7 @@
 from crawl_fixtures import build_adventure, build_party
 from osrlib.core.clock import TimeUnit
 from osrlib.core.events import Visibility
+from osrlib.crawl._feature_handles import _session_feature_handles
 from osrlib.crawl.adventure import CharacterSpec
 from osrlib.crawl.commands import (
     AddJournalEntry,
@@ -18,6 +19,7 @@ from osrlib.crawl.commands import (
 )
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.views import RefereeView, build_referee_view
+from osrlib.persistence import session_state
 
 WITHHELD = ("master_seed", "rng_streams", "player_handle_key", "player_effect_ids")
 """The save keys a referee view never contains."""
@@ -51,14 +53,60 @@ def played_session(player_handle_key: bytes | None = None) -> GameSession:
 
 class TestTheRefereeViewIsTyped:
     def test_the_dump_keeps_its_flat_fields(self):
-        view = build_referee_view(played_session())
-        dumped = view.model_dump(mode="json")
-        assert not {"party_state", "adventure_state", "setting_state", "run"} & dumped.keys()
-        assert dumped["party"]["members"][0]["id"] == "character-0001"
-        assert dumped["monsters"][0]["template"]["id"] == "goblin"
-        assert dumped["flags"] == {"secret_wiring": True}
-        assert dumped["command_log"] == [command.model_dump(mode="json") for command in view.command_log]
-        assert dumped["event_log"] == [event.model_dump(mode="json") for event in view.event_log]
+        session = played_session()
+        session.heard_areas.append("delve:1:room_a")
+        session.party_state.reputation = {"character-0001": -1}
+        blocks = session_state(session)
+        party = blocks["party_state"]
+        trip = party["expedition"]
+        state = blocks["adventure_state"]
+        town = blocks["setting_state"]["towns"][state["key"]]
+        run = blocks["run"]
+        expected = {
+            **{key: run[key] for key in ("ruleset", "mode", "encounter", "battle", "command_log", "event_log")},
+            **{key: party[key] for key in ("party", "allocator", "ledger", "death_records", "deprivation")},
+            **{key: trip[key] for key in ("defeated_monsters", "treasure_snapshot_cp", "treasure_baselines_cp")},
+            **{
+                key: state[key]
+                for key in ("flags", "flag_rounds", "fired_triggers", "journal", "quests", "listener_state")
+            },
+            "adventure": blocks["adventure"],
+            "clock_rounds": party["clock"]["rounds"],
+            "dungeon_state": state["dungeon"],
+            "monsters": list(state["monsters"].values()),
+            "npcs": list(state["npcs"].values()),
+            "hiring": {
+                "applicants": town["applicants"],
+                "departed_candidates": town["departed_candidates"],
+                "ill_will": town["ill_will"],
+                "reputation": party["reputation"],
+            },
+            "exploration": {
+                **{
+                    key: party[key]
+                    for key in ("turns_since_rest", "sleep_count", "last_prepared_sleep", "provisions_day")
+                },
+                **{
+                    key: state[key]
+                    for key in (
+                        "odometer_thirds",
+                        "wandering_counter",
+                        "noise_since_check",
+                        "alerted_areas",
+                        "heard_areas",
+                    )
+                },
+            },
+            "feature_handles": _session_feature_handles(session),
+            "clear_member_condition_rejections": {member["id"]: {} for member in party["party"]["members"]},
+        }
+        view = build_referee_view(session)
+        assert RefereeView.model_fields.keys() == expected.keys() | set(WRITTEN_ONCE_FILLED)
+        assert view.model_dump(mode="json") == expected
+        assert view.joined_characters == state["joined_characters"]
+        assert view.held_commands == tuple(run.get("held_commands", []))
+        assert view.town_recruit == town["recruit"]
+        assert view.adventure_wages_cp == trip["wages_cp"]
 
     def test_an_omitted_group_is_in_the_dump_once_it_is_set(self):
         guide = CharacterSpec(id="guide", name="Brenna", class_id="fighter")

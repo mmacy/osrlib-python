@@ -83,7 +83,7 @@ from typing import Annotated, cast
 from pydantic import ConfigDict, Field, ValidationError
 
 from osrlib import _schema_6
-from osrlib._parsing import _costly_keys_problem, _parse_problems, _quoted
+from osrlib._parsing import _MOST_IDS, _costly_keys_problem, _parse_problems, _quoted
 from osrlib.core.effects import Condition, has_condition
 from osrlib.core.frozen import _Model
 from osrlib.core.items import ItemInstance, MagicItemInstance
@@ -104,8 +104,8 @@ from osrlib.crawl.encounter import EncounterState, _restore_chase_distances
 from osrlib.crawl.events import parse_any_event
 from osrlib.crawl.hiring import _refuse_oversized_hiring
 from osrlib.crawl.party import CompanionRecord, Party, RetainerRecord
-from osrlib.crawl.session import GameSession, _take_catalog_item_names
-from osrlib.crawl.states import AdventureState, PartyState, SettingState
+from osrlib.crawl.session import GameSession, _check_party, _take_catalog_item_names
+from osrlib.crawl.states import AdventureState, Expedition, PartyState, SettingState
 from osrlib.crawl.tactical import TacticalBattle
 from osrlib.errors import ContentValidationError, ReplayVersionError
 from osrlib.versioning import SCHEMA_VERSION, check_document, engine_version, stamp_document
@@ -280,9 +280,9 @@ def migrate_5_to_6(payload: dict) -> dict:
     value for the trip. Recorded defeats still count toward the next award.
 
     When magic items or valuables share an instance ID, the first in lookup order retains it.
-    Later instances get new IDs. For example, if two members each have one sword with the
-    same ID, the migration updates the second member's sword light effect and the `item_id`
-    of a pending tactical declaration that names that sword.
+    Later instances get new IDs. A sword light follows a sword that can produce it, preferring
+    the current bearer. In a pending tactical declaration, `item_id` follows the first matching
+    item the member carries and `weapon_id` follows the first matching weapon they wield.
 
     The migration drops stale effect references on equipment and removes
     conditions and modifiers the referenced effect doesn't grant to that creature. A petrified
@@ -402,10 +402,13 @@ def session_state(session: GameSession, *, include_event_log: bool = True) -> di
             copy.deepcopy(entry) if isinstance(entry, dict) else entry.model_dump(mode="json")
             for entry in session.event_log
         ]
+    # Listener data is opaque. JSON-mode serialization would turn non-finite floats into nulls.
+    adventure_state = session.adventure_state.model_dump(mode="json", exclude={"listener_state"})
+    adventure_state["listener_state"] = copy.deepcopy(session.listener_state)
     return {
         "party_state": session.party_state.model_dump(mode="json"),
         "setting_state": session.setting_state.model_dump(mode="json"),
-        "adventure_state": session.adventure_state.model_dump(mode="json"),
+        "adventure_state": adventure_state,
         "adventure": session.adventure.model_dump(mode="json"),
         "run": run,
     }
@@ -784,9 +787,9 @@ class _Run(_Model):
     held_commands: list[Annotated[JoinParty | LeaveParty, Field(discriminator="command_type")]] = []
     """The `JoinParty` and `LeaveParty` commands held until the open encounter closes, in order. A save lacks it
     while nothing is held, and so does every save that osrlib 2.33.0 or earlier wrote."""
-    encounter: EncounterState | None = None
+    encounter: EncounterState | None
     """The open encounter, or null."""
-    battle: BattleState | None = None
+    battle: BattleState | None
     """The open battle, or null."""
     rng_streams: dict[str, RngStreamState]
     """Each RNG stream's position, by stream name."""
@@ -837,23 +840,60 @@ def _flag_round_problems(flag_rounds: dict[str, int], flags: dict[str, str | int
     return problems
 
 
-def _check_party_state(state: PartyState) -> None:
-    """Check that the party has settled each day and recorded a consistent trip."""
+_LEGACY_DEFAULTS: dict[type[_Model], frozenset[str]] = {
+    PartyState: frozenset({"player_effect_ids"}),
+    AdventureState: frozenset({"flag_rounds", "fired_triggers", "journal", "quests", "joined_characters"}),
+}
+"""State fields that can be absent after migrating an older save."""
+
+
+def _require_saved_fields(block: _Model, path: str) -> None:
+    """Refuse missing state even when a new game would supply a default."""
+    model = type(block)
+    missing = model.model_fields.keys() - block.model_fields_set - _LEGACY_DEFAULTS.get(model, frozenset())
+    if missing:
+        raise ContentValidationError(f"save {path} is missing required fields: {', '.join(sorted(missing))}")
+
+
+def _check_party_state(state: PartyState) -> int:
+    """Validate a party block on its own or in a save. Return its contribution to the save's item count."""
+    _require_saved_fields(state, "party_state")
+    items = _check_numbers(party_state=state)
+    _check_party(state.party)
+    problems = [
+        f"the counter of {prefix!r} ids is out of range: it can be from 0 to {_MOST_IDS}"
+        for prefix, count in state.allocator.counters.items()
+        if not 0 <= count <= _MOST_IDS
+    ]
+    if problems:
+        raise ContentValidationError("save allocator failed validation:\n" + "\n".join(problems))
+    _check_issued_ids(
+        state.allocator,
+        {
+            "effect": (effect.effect_id for effect in state.ledger.effects),
+            "player-effect": state.player_effect_ids.values(),
+        },
+    )
     if state.provisions_day != state.clock.days:
         raise ContentValidationError(
             f"save party_state failed validation: provisions_day is {state.provisions_day}, "
             f"and the clock is on day {state.clock.days}"
         )
-    trip = state.expedition
-    if trip is None:
-        return
+    if state.expedition is not None:
+        _check_expedition(state.expedition, state.party)
+    return items
+
+
+def _check_expedition(trip: Expedition, party: Party) -> None:
+    """Check the trip's snapshot and the starting value recorded for each member."""
+    _require_saved_fields(trip, "party_state.expedition")
     if trip.treasure_snapshot_cp is None:
         if trip.wages_cp:
             raise ContentValidationError("save wages_cp is above 0 with no treasure_snapshot_cp")
         if trip.treasure_baselines_cp:
             raise ContentValidationError("save treasure_baselines_cp is set with no treasure_snapshot_cp")
         return
-    ids = {member.id for member in state.party.members if member.id is not None}
+    ids = {member.id for member in party.members if member.id is not None}
     strangers = sorted(trip.treasure_baselines_cp.keys() - ids)
     if strangers:
         raise ContentValidationError(f"save treasure_baselines_cp names {strangers!r}, who are no party members")
@@ -864,7 +904,9 @@ def _check_party_state(state: PartyState) -> None:
 
 def _check_setting_state(state: SettingState) -> None:
     """Check the applicants of each saved town."""
-    for town in state.towns.values():
+    _require_saved_fields(state, "setting_state")
+    for key, town in state.towns.items():
+        _require_saved_fields(town, f"setting_state.towns.{key}")
         _refuse_oversized_hiring(town.applicants)
         if lines := _template_lines(applicants=town.applicants):
             raise ContentValidationError("a template in the save is over a limit:\n" + "\n".join(lines))
@@ -872,6 +914,7 @@ def _check_setting_state(state: SettingState) -> None:
 
 def _check_adventure_state(state: AdventureState) -> None:
     """Check creature ids and the templates carried by monsters and adventurers."""
+    _require_saved_fields(state, "adventure_state")
     monsters, npcs = list(state.monsters.values()), list(state.npcs.values())
     if lines := _template_lines(monsters=monsters, npcs=npcs):
         raise ContentValidationError("a template in the save is over a limit:\n" + "\n".join(lines))
@@ -895,8 +938,8 @@ _UNREAD_NUMBERS = frozenset({"master_seed", "flags", "listener_state", "command_
 """The fields of a save whose numbers play never computes with. A flag and a listener's state can hold any number."""
 
 
-def _number_problem(**blocks: _Model) -> str | None:
-    """Return what's wrong when a whole number in a save's state is past `_NUMBER_LIMIT`, or its stacks hold too much.
+def _check_numbers(*, items: int = 0, **blocks: _Model) -> int:
+    """Check number and stack limits, returning the cumulative item count across the blocks checked so far.
 
     A stack is an item in a pack, a pile, or a cache, and it counts for its `quantity`.
 
@@ -909,32 +952,28 @@ def _number_problem(**blocks: _Model) -> str | None:
         for name, value in block.__dict__.items()
         if name not in _UNREAD_NUMBERS
     ]
-    items = 0
     while waiting:
         path, value = waiting.pop()
         if isinstance(value, ItemInstance | MagicItemInstance | DroppedItem):
             items += value.quantity
             if items > _MOST_ITEMS:
-                return f"its stacks hold more than {_MOST_ITEMS:,} items, counting {path}"
+                raise ContentValidationError(
+                    f"save failed validation: its stacks hold more than {_MOST_ITEMS:,} items, counting {path}"
+                )
         if isinstance(value, int):
             if not -_NUMBER_LIMIT <= value <= _NUMBER_LIMIT:
-                return f"{path} is a number of more than 1,000 digits"
+                raise ContentValidationError(f"save failed validation: {path} is a number of more than 1,000 digits")
         elif isinstance(value, _Model):
             waiting.extend((f"{path}.{name}", field) for name, field in value.__dict__.items())
         elif isinstance(value, Mapping):
             waiting.extend((f"{path}.{key}", entry) for key, entry in value.items())
         elif isinstance(value, list | tuple):
             waiting.extend((f"{path}.{index}", entry) for index, entry in enumerate(value))
-    return None
+    return items
 
 
-_MOST_IDS = 10**12
-"""The highest id counter a save can have, far past what any game reaches. Each new id has the counter's digits in it,
-so a counter of any size would let a save make ids too long to use, or a number too long for Python to write as text."""
-
-
-def _id_counter_problems(saved: _SavePayload) -> list[str]:
-    """What's wrong with a save's id counters: one out of range, or one behind an id the session gave out.
+def _check_issued_ids(allocator: IdAllocator, given_out: Mapping[str, Iterable[str | None]]) -> None:
+    """Reject a counter behind an id the session gave out.
 
     The session counts up from each counter, so a counter lower than an id in use makes the session give that id again:
     a new monster group would share its id with one in the encounter, and a new monster would take the place of one that
@@ -942,21 +981,8 @@ def _id_counter_problems(saved: _SavePayload) -> list[str]:
     `monster-0012`. Members, applicants, and generated caches need no check, because the session skips an id that one
     of them has. Magic items and valuables can't have one, because a party can bring its own into a new session.
     """
-    counters = saved.party_state.allocator.counters
-    problems = [
-        f"the counter of {prefix!r} ids is out of range: it can be from 0 to {_MOST_IDS}"
-        for prefix, count in counters.items()
-        if not 0 <= count <= _MOST_IDS
-    ]
-    if problems:
-        return problems
-    given_out: dict[str, Iterable[str | None]] = {
-        "monster": saved.adventure_state.monsters,
-        "npc": saved.adventure_state.npcs,
-        "group": () if saved.run.encounter is None else (group.id for group in saved.run.encounter.groups),
-        "effect": (effect.effect_id for effect in saved.party_state.ledger.effects),
-        "player-effect": saved.party_state.player_effect_ids.values(),
-    }
+    counters = allocator.counters
+    problems = []
     for prefix, ids in given_out.items():
         # A longer number is past any counter, so the session never gives that id out.
         numbers = [int(own[1]) for id_ in ids if (own := re.fullmatch(rf"{prefix}-([0-9]{{4,13}})", id_ or ""))]
@@ -966,7 +992,8 @@ def _id_counter_problems(saved: _SavePayload) -> list[str]:
                 f"the counter of {prefix!r} ids is {counters.get(prefix, 0)}, and the save already has"
                 f" {f'{prefix}-{highest:04d}'!r}"
             )
-    return problems
+    if problems:
+        raise ContentValidationError("save allocator failed validation:\n" + "\n".join(problems))
 
 
 def _joined_character_problems(
@@ -1169,8 +1196,10 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             own id, or a disguised template. A saved adventure that breaks only an authoring rule that play
             tolerates, such as an area with no cell of its own, still loads. A retry with the same document fails
             the same way. Model validation errors include the field path, for example
-            `adventure_state.heard_areas` for an invalid list of area references. Older saves
-            can omit fields with defaults. When `party_state.expedition` has a treasure snapshot,
+            `adventure_state.heard_areas` for an invalid list of area references. An error during
+            migration can occur before model validation and omit the path. The state blocks require
+            every field except `player_effect_ids`, `flag_rounds`, `fired_triggers`, `journal`, `quests`,
+            and `joined_characters`, which older saves can lack. When `party_state.expedition` has a treasure snapshot,
             `treasure_baselines_cp` must have exactly one entry per party member. Without a
             snapshot, the baselines must be empty and `wages_cp` must be zero.
         osrlib.errors.SaveVersionError: If the schema version exceeds
@@ -1212,15 +1241,14 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             raise ContentValidationError(f"save payload failed validation: {problem}")
         saved = _SavePayload.model_validate(payload)
         party, setting, state, run = saved.party_state, saved.setting_state, saved.adventure_state, saved.run
-        problem = _number_problem(party_state=party, setting_state=setting, adventure_state=state, run=run)
-        if problem is not None:
-            raise ContentValidationError(f"save failed validation: {problem}")
         player_handle_key = bytes.fromhex(run.player_handle_key) if run.player_handle_key is not None else None
         adventure = saved.adventure
         # Everything below, the views, and play copy the adventure's ids into keys and references, and repeat its names,
         # texts, and templates.
         _refuse_over_limits(adventure)
         _validate_canonical_references(adventure)
+        items = _check_party_state(party)
+        _check_numbers(items=items, setting_state=setting, adventure_state=state, run=run)
         _check_setting_state(setting)
         _check_adventure_state(state)
         if state.key not in setting.towns:
@@ -1233,7 +1261,6 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             master_seed=run.master_seed,
             player_handle_key=player_handle_key,
         )
-        _check_party_state(party)
         if "quests" not in state.model_fields_set:
             state.quests = session.quests
         session.party_state = party
@@ -1242,9 +1269,14 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         session.mode = run.mode
         # The setter links doors in the loaded dungeon to this adventure and indexes held doors.
         session.dungeon_state = state.dungeon
-        problems = _id_counter_problems(saved)
-        if problems:
-            raise ContentValidationError("save allocator failed validation:\n" + "\n".join(problems))
+        _check_issued_ids(
+            party.allocator,
+            {
+                "monster": state.monsters,
+                "npc": state.npcs,
+                "group": () if run.encounter is None else (group.id for group in run.encounter.groups),
+            },
+        )
         problems = _dungeon_state_reference_problems(session)
         if problems:
             raise ContentValidationError("save dungeon_state failed validation:\n" + "\n".join(problems))
