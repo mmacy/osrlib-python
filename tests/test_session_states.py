@@ -104,15 +104,20 @@ SCRATCH = {
 
 NO_FORWARD = {
     ("party_state", "expedition"),
+    ("party_state", "fallen"),
     ("party_state", "provisions_day"),
     ("party_state", "reputation"),
     ("party_state", "start_hour"),
+    ("party_state.expedition", "members"),
     ("setting_state", "towns"),
     ("_town_state", "applicants"),
     ("_town_state", "departed_candidates"),
     ("_town_state", "ill_will"),
+    ("adventure_state", "concluded_by"),
+    ("adventure_state", "concluded_round"),
     ("adventure_state", "dungeon"),
     ("adventure_state", "key"),
+    ("adventure_state", "won_round"),
 }
 """Fields outside _FORWARDS, including those read through the hiring and dungeon_state properties."""
 
@@ -152,7 +157,7 @@ def slay_goblins(session: GameSession, count: int = 2) -> list:
 
 
 def place_in_delve(session: GameSession) -> None:
-    """Move the party from town into the dungeon as a referee, which opens no trip."""
+    """Move the party from town into the dungeon as a referee, which opens a trip as walking there does."""
     location = PartyLocation(kind="dungeon", dungeon_id="delve", level_number=1, position=(0, 0), facing=Direction.EAST)
     assert session.execute(PlaceParty(location=location)).accepted
 
@@ -243,23 +248,24 @@ class TestTheTrip:
     def test_a_party_the_referee_placed_is_still_paid_for_its_kills(self):
         session = new_session()
         place_in_delve(session)
-        assert session.party_state.expedition is None
+        worth = session.party_valuation_cp()
         slay_goblins(session)
         loaded = load_game(json.loads(json.dumps(save_game(session))))
         for game in (session, loaded):
             assert [record.xp for record in game.defeated_monsters] == [5, 5]
-            assert game.treasure_snapshot_cp is None
+            assert game.treasure_snapshot_cp == worth
             events = game.execute(TravelToTown()).events
             (award,) = [event for event in events if isinstance(event, AdventureXpAwardEvent)]
             assert (award.monster_xp, award.treasure_xp) == (10, 0)
             assert game.party_state.expedition is None
 
-    def test_an_immediate_award_leaves_no_trip_open_for_a_placed_party(self):
+    def test_an_immediate_award_takes_the_kills_and_leaves_the_trip_open(self):
         session = new_session(ruleset=Ruleset(xp_award_timing=XpAwardTiming.IMMEDIATE))
         place_in_delve(session)
         events = slay_goblins(session)
         assert [event.award for event in events if isinstance(event, XpAwardedEvent)] == [2, 2, 2, 2]
-        assert session.party_state.expedition is None
+        assert session.party_state.expedition is not None
+        assert session.defeated_monsters == []
 
 
 class TestATownsApplicants:

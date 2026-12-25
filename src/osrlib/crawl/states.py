@@ -51,7 +51,7 @@ session = GameSession.new(Party(members=[hild]), adventure, seed=7)
 print(session.adventure_state.key, list(session.setting_state.towns))
 # a-first-delve ['a-first-delve']
 
-# EnterDungeon opens a trip and records the value of the party's treasure in copper pieces.
+# A trip is open from the moment the party leaves town until it's settled.
 print(session.party_state.expedition)
 # None
 session.execute(EnterDungeon(dungeon_id="crypt"))
@@ -277,26 +277,32 @@ class DeprivationState(_Model):
 
 
 class Expedition(_Model):
-    """Treasure, retainer wages, and defeated monsters for one trip from town.
+    """One trip from town: who is on it, their starting treasure, the retainer wages paid, and the defeated monsters.
 
-    Read [`PartyState.expedition`][osrlib.crawl.states.PartyState.expedition] to check for an open trip.
-    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] calls
-    [`GameSession.snapshot_treasure`][osrlib.crawl.session.GameSession.snapshot_treasure] to open one.
-    [`TravelToTown`][osrlib.crawl.commands.TravelToTown] closes it and calculates the retainers' shares.
-    By default, the party receives experience on return. With immediate awards, it receives monster XP
+    Read [`PartyState.expedition`][osrlib.crawl.states.PartyState.expedition] to check for an open trip. One opens when
+    the party goes from town into a dungeon, by [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] or by a
+    [`PlaceParty`][osrlib.crawl.commands.PlaceParty], so a trip is open whenever the party explores. It stays open
+    until something settles it. That pays the experience award, makes the retainers' shares due, and closes it:
+
+    - [`TravelToTown`][osrlib.crawl.commands.TravelToTown], the walk home.
+    - [`EndExpedition`][osrlib.crawl.commands.EndExpedition], for a party that a `PlaceParty` put in town.
+    - A `PlaceParty` with [`ends_expedition`][osrlib.crawl.commands.PlaceParty.ends_expedition] set.
+    - Winning the adventure where the party stands, for a quest whose
+      [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] is `"completion"`.
+
+    By default, the party receives experience when the trip is settled. With immediate awards, it receives monster XP
     at the end of each encounter.
-
-    [`PlaceParty`][osrlib.crawl.commands.PlaceParty] changes the party's location without opening or closing a trip.
-    If the party defeats a creature with no trip open, the engine records the defeat in a new trip without a
-    treasure snapshot. The defeat earns XP, but treasure doesn't count toward the return award.
     """
 
     model_config = ConfigDict(validate_assignment=True)
 
-    treasure_snapshot_cp: int | None = None
-    """What the party's treasure was worth when it left town, in copper pieces, or `None` for a trip that counts only
-    defeated monsters. See [`GameSession.treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp].
-    """
+    members: list[str]
+    """The ids of everyone who has been on the trip: the party as it set out, and each member who joined in the dungeon
+    or went back in with the others. Only they share in what the trip earns. A member who joins in town while the trip
+    is open isn't here. An id stays when its member leaves the party."""
+    treasure_snapshot_cp: int
+    """What the party's treasure was worth when it left town, in copper pieces. See
+    [`GameSession.treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp]."""
     treasure_baselines_cp: dict[str, Annotated[int, Field(ge=0)]] = {}
     """What each member brought on the trip, in copper pieces, keyed by member id. See
     [`GameSession.treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp]."""
@@ -354,7 +360,13 @@ class PartyState(_Model):
     provisions_day: int = 0
     """The number of days processed for food and water. After each command this equals `clock.days`."""
     expedition: Expedition | None = None
-    """The current [`Expedition`][osrlib.crawl.states.Expedition], or `None` between trips."""
+    """The current [`Expedition`][osrlib.crawl.states.Expedition], or `None` between trips. A trip can be open in
+    town, after a [`PlaceParty`][osrlib.crawl.commands.PlaceParty]."""
+    fallen: list[str] = []
+    """The ids of the members the party had when nobody was left standing, in marching order, or empty when the party
+    hasn't fallen. It empties when one of them stands again, and nothing else empties it. A member who joins afterwards
+    isn't in it, so newcomers can help with a rescue and can't take over. Until then, the session refuses to enter a
+    dungeon or to end the trip with `party.fallen`, and the adventure can't be won."""
 
 
 class TownState(_Model):
@@ -415,6 +427,15 @@ class AdventureState(_Model):
     underscores, starting with a letter or digit. A new game derives the key from
     [`Adventure.name`][osrlib.crawl.adventure.Adventure.name]. For example, `"The Mines of Ash"` becomes
     `"the-mines-of-ash"`. If no usable characters remain, the key is `"adventure"`."""
+    concluded_by: str | None = None
+    """The id of the quest that concluded the adventure, or `None` before one has completed. It's the first quest with
+    [`concludes_adventure`][osrlib.crawl.quests.QuestSpec.concludes_adventure] to complete, unless a later one wins on
+    completion before the party gets home."""
+    concluded_round: int | None = Field(default=None, ge=0)
+    """The round in which that quest completed, or `None`."""
+    won_round: int | None = Field(default=None, ge=0)
+    """The round in which the adventure was won, or `None` while it hasn't been. An adventure is won once. See
+    [`QuestSpec.wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] for when that is."""
     dungeon: DungeonState = Field(default_factory=DungeonState)
     """What play has changed on the adventure's maps, and where the party is. See
     [`GameSession.dungeon_state`][osrlib.crawl.session.GameSession.dungeon_state]."""

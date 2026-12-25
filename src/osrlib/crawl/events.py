@@ -3415,15 +3415,18 @@ class NpcPartySpawnedEvent(Event):
 class AdventureXpAwardEvent(Event):
     """The experience award for a trip to the dungeon: what the party earned and what each survivor gets.
 
-    Emitted by [`TravelToTown`][osrlib.crawl.commands.TravelToTown] under the default
-    ruleset, where experience is awarded for making it back. Each survivor's
+    Emitted by the command that settles the trip, such as
+    [`TravelToTown`][osrlib.crawl.commands.TravelToTown] or
+    [`EndExpedition`][osrlib.crawl.commands.EndExpedition], under the default
+    ruleset, where experience is awarded for making it back. The survivors are the living members
+    who were on the trip. Each survivor's
     [`XpAwardedEvent`][osrlib.crawl.events.XpAwardedEvent] follows it, each followed by
     a [`CharacterLeveledUpEvent`][osrlib.crawl.events.CharacterLeveledUpEvent] when that
     member gains a level.
 
     Treasure counts as the gain in the value of the party's coins, gems, and jewellery
     since it left town, so goods still lying in the dungeon are worth nothing yet. The session
-    emits no event when nobody came back alive or when the delve earned nothing.
+    emits no event when nobody came back alive or when the trip earned nothing.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.xp.adventure_award"})
@@ -4054,10 +4057,10 @@ class QuestCompletedEvent(Event):
     active, not that every objective was completed.
 
     A quest's rewards arrive after this event, as the events of the commands that pay
-    them, or, for a referee's `CompleteQuest` with `grant_rewards`, in the same result. When the
-    quest concludes the adventure, an
+    them, or, for a referee's `CompleteQuest` with `grant_rewards`, in the same result. When
+    completing the quest wins the adventure, an
     [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent] follows
-    in the same result.
+    in the same result, before the rewards.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.quest.completed"})
@@ -4122,15 +4125,17 @@ class QuestFailedEvent(Event):
 class AdventureCompletedEvent(Event):
     """The adventure is over and the party won.
 
-    Emitted by [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest] when the quest
-    that concludes the adventure completes, right after that quest's
-    [`QuestCompletedEvent`][osrlib.crawl.events.QuestCompletedEvent], with the same
-    text. The session mode becomes `victory`, which is final: the session refuses play
+    Emitted once in a game, by the command that wins the adventure. That's
+    [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest] for a quest that wins on completion, and for one that
+    completes in town with no trip open. For a quest that completes away from home and wins on the return, it's the
+    command that settles the party's trip in town, such as
+    [`TravelToTown`][osrlib.crawl.commands.TravelToTown]. See
+    [`QuestSpec.wins_on`][osrlib.crawl.quests.QuestSpec.wins_on]. It comes after the events of the trip's settlement.
+    The session mode becomes `victory`, which is final: the session refuses play
     commands and never leaves that mode, so you can show a closing screen.
 
-    A session that has already ended doesn't end twice. When a party that has already
-    fallen completes the quest, the quest completes with no `AdventureCompletedEvent`,
-    and the session stays in `game_over`.
+    A quest that a fallen party completes emits no `AdventureCompletedEvent`. The win waits until a member who
+    fell stands again and the trip is settled.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.adventure.completed"})
@@ -4750,11 +4755,11 @@ class IllWillChangedEvent(Event):
 
 
 class CommandHeldEvent(Event):
-    """The session is holding a `JoinParty` or a `LeaveParty` until the open encounter closes.
+    """The session is holding a command until the open encounter closes.
 
     Emitted by [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds], which the
     [`Interpreter`][osrlib.crawl.interpreter.Interpreter] sends when a trigger or a quest's reward brings a
-    companion in or takes one away during a fight. The held command is in
+    companion in, takes one away, or brings the party home during a fight. The held command is in
     [`RefereeView.held_commands`][osrlib.crawl.views.RefereeView.held_commands] until it runs, and its own events,
     such as a [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent], come in the result of the command that
     closes the encounter.
@@ -4768,11 +4773,12 @@ class CommandHeldEvent(Event):
     code: str = "session.command.held"
     """The message code, always `session.command.held`."""
     visibility: Visibility = Visibility.REFEREE
-    """Referee visibility: the players learn who joins or leaves when it happens."""
+    """Referee visibility: the players learn what it does when it happens."""
     command_type: str
-    """The held command's type: `join_party` or `leave_party`."""
-    character_ref: str
-    """The id of the adventure's character the held command names."""
+    """The held command's type: `join_party`, `leave_party`, or `place_party`."""
+    character_ref: str | None = None
+    """The id of the adventure's character that a held `join_party` or `leave_party` names, or `None` for a
+    `place_party`, which names nobody."""
 
 
 class ClassChosenEvent(Event):
@@ -4873,18 +4879,19 @@ class WagePaidEvent(Event):
 class TreasureShareDueEvent(Event):
     """A retainer's share of the treasure the party brought home came due.
 
-    Emitted by [`TravelToTown`][osrlib.crawl.commands.TravelToTown], after the experience award, for each living
-    retainer whose share is more than nothing, in marching order. The share is added to what the retainer is owed,
-    and [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] pays it.
+    Emitted by the command that settles a trip, such as [`TravelToTown`][osrlib.crawl.commands.TravelToTown] or
+    [`EndExpedition`][osrlib.crawl.commands.EndExpedition], after the experience award, for each living retainer who
+    was on the trip and whose share is more than nothing, in marching order. The share is added to what the retainer is
+    owed, and [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] pays it.
 
     The OSE SRD's Retainers page says "Fractional shares of treasure are calculated by dividing the treasure by the
     total number of shares". The treasure is `gain_cp`, what the party's coins, gems, and jewellery gained in value
     since it left town, with the wages paid during the adventure added back, which is the gain the experience award
-    counts. Each living player character holds 100 shares, each retainer in service holds their `treasure_share_pct`,
-    and a companion, a retainer turned to stone or deserting, and the dead hold none. The retainer's share is
-    `gain_cp * treasure_share_pct // total_shares`, rounded down to the copper piece. For example, 5 player
-    characters and a retainer on a half share hold 550 shares between them, so of 2,750 gp the retainer's share is
-    250 gp, and a player character's would be 500 gp.
+    counts. Of the members who were on the trip, each living player character holds 100 shares, each retainer in
+    service holds their `treasure_share_pct`, and a companion, a retainer turned to stone or deserting, and the dead
+    hold none. The retainer's share is `gain_cp * treasure_share_pct // total_shares`, rounded down to the copper
+    piece. For example, 5 player characters and a retainer on a half share hold 550 shares between them, so of 2,750 gp
+    the retainer's share is 250 gp, and a player character's would be 500 gp.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"town.retainers.share_due"})

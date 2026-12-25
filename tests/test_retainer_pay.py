@@ -484,9 +484,10 @@ class TestWagesAndTheAward:
         session = session_of()
         hire(session)
         give(session, LEAD, gp=5)
-        session.snapshot_treasure()
-        session.adventure_wages_cp = 999
         run(session, EnterDungeon(dungeon_id="delve"))
+        session.adventure_wages_cp = 999
+        for command in (TravelToTown(), SettleRetainers(), EnterDungeon(dungeon_id="delve")):
+            run(session, command)
         assert session.adventure_wages_cp == 0
 
     @pytest.mark.parametrize("days", [1, 3])

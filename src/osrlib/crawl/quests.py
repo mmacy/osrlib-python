@@ -324,13 +324,35 @@ class QuestSpec(_Model):
     objective that wasn't complete stays incomplete, even when the same event matched its
     clause."""
     concludes_adventure: bool = False
-    """Whether completing this quest ends the adventure. The session moves to `victory`
-    mode and emits an
-    [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent] before the
-    interpreter runs the first reward. A reward that `victory` mode doesn't allow, like
+    """Whether completing this quest concludes the adventure, so that the party can win it.
+    [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] says when it wins. The session then settles the
+    trip, moves to `victory` mode, and emits an
+    [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent].
+
+    The rewards come after the quest completes, so when that also wins the adventure, they run in `victory`.
+    A reward that `victory` mode doesn't allow, like
     [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] or
     [`PlaceParty`][osrlib.crawl.commands.PlaceParty], is rejected, and the interpreter drops
     it and records a note. Grants and experience awards still apply."""
+    wins_on: Literal["return", "completion"] = "return"
+    """When completing this quest wins the adventure. Only a quest with
+    [`concludes_adventure`][osrlib.crawl.quests.QuestSpec.concludes_adventure] set can win one, so
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] refuses `"completion"` on any other.
+
+    With `"return"`, the default, the adventure is won once the quest is complete, the party is in town, and no trip
+    is open. When the quest completes in a dungeon, play goes on: the party finishes its fight, walks home, and is paid
+    for its trip, and then it wins. A party that falls on the way has lost. When nothing in the adventure lets the party
+    walk home, bring it back with a [`PlaceParty`][osrlib.crawl.commands.PlaceParty] reward that has
+    [`ends_expedition`][osrlib.crawl.commands.PlaceParty.ends_expedition] set, or use `"completion"`.
+
+    With `"completion"`, the adventure is won the moment the quest completes, wherever the party is, because you're
+    saying that the party is safe there. An open encounter or battle ends as an
+    [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with the outcome `departed` ends it, the party is paid for its
+    trip where it stands, and the session moves to `victory`.
+
+    An adventure document written by osrlib 2.38.0 or before has no `wins_on`, and its concluding quests win on
+    completion, as they did then. [`check_document`][osrlib.versioning.check_document] writes the field into the
+    payload it returns for such a document, and [`load_game`][osrlib.persistence.load_game] into a save's adventure."""
     narrative: NarrativeBlock | None = None
     """The quest's text. osrlib reads three fields of the block: `offer`, the line shown and
     added to the journal when the quest starts, `completion`, the line shown and added

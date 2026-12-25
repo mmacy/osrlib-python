@@ -725,7 +725,7 @@ class TestEvents:
 
 class TestVictory:
     def test_the_concluding_completion_ends_the_adventure(self):
-        session = active_session(build_quest(concludes_adventure=True))
+        session = active_session(build_quest(concludes_adventure=True, wins_on="completion"))
         run(
             session,
             EnterDungeon(dungeon_id="delve"),
@@ -736,7 +736,8 @@ class TestVictory:
         assert result.accepted
         assert session.mode is SessionMode.VICTORY
         assert session.encounter is None and session.battle is None
-        assert [event.code for event in result.events] == ["session.quest.completed", "session.adventure.completed"]
+        codes = [event.code for event in result.events]
+        assert (codes[0], codes[-1]) == ("session.quest.completed", "session.adventure.completed")
 
     def test_a_quest_that_does_not_conclude_the_adventure_transitions_nothing(self):
         session = active_session()

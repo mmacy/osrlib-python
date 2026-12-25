@@ -482,9 +482,10 @@ class Interpreter:
        checked against the objectives' state. When the rule holds, the interpreter executes
        [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest], followed by the rewards in the
        order the quest lists them, with selectors replaced as they are for a trigger's
-       consequences. When the quest concludes the adventure, the session is already in `victory`
+       consequences. When completing the quest wins the adventure, the session is already in `victory`
        before the first reward, so a reward that is illegal there, like spawning monsters, is
-       dropped with a note.
+       dropped with a note. See [`QuestSpec.wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] for when a
+       quest wins it.
 
     Each check runs against the state the earlier commands left. A flag an earlier firing set can
     satisfy a later clause's condition for the same event, and a quest completed or failed earlier in

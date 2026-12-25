@@ -375,9 +375,8 @@ class RetainerRecord(_Model):
     unsettled: bool = False
     """Whether the retainer came back from an adventure and the party hasn't settled with them yet.
 
-    The session sets it for each retainer who is neither dead, turned to stone, nor deserting when the party travels
-    back to town with
-    [`TravelToTown`][osrlib.crawl.commands.TravelToTown], and
+    The session sets it for each retainer who was on the party's trip, and is neither dead, turned to stone, nor
+    deserting, when the trip is settled, as [`TravelToTown`][osrlib.crawl.commands.TravelToTown] settles it, and
     [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] clears it once it has paid what it can and rolled
     the retainer's loyalty check for the adventure. For a retainer who has since died, been turned to stone, or
     begun to desert, the settlement clears it with no payment and no check. While a retainer who is neither dead,
@@ -386,7 +385,7 @@ class RetainerRecord(_Model):
     written before osrlib had the field loads with it `False`."""
     adventure_share_cp: int = Field(default=0, ge=0)
     """The retainer's share of the treasure from the last adventure, in copper pieces: what the session added to
-    `owed_cp` when the party last travelled back to town with the retainer. 0 after an adventure that brought home
+    `owed_cp` when the last trip the retainer was on was settled. 0 after an adventure that brought home
     no treasure, and for a retainer who hasn't been on one.
 
     A bonus in [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] of more than nothing and at least the

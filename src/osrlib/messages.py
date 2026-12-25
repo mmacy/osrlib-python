@@ -1301,7 +1301,9 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "session.member.control_changed": _control_changed,
     "session.retainer.deserting": _deserting,
     "session.command.held": lambda event: (
-        f"The {event.command_type} of {event.character_ref} waits until the encounter is over."
+        f"The {event.command_type}"
+        + (f" of {event.character_ref}" if event.character_ref is not None else "")
+        + " waits until the encounter is over."
     ),
     "session.member.kind_changed": lambda event: (
         f"{event.character_id} is now a {_kind_name(event.kind)}"

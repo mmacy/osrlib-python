@@ -47,6 +47,7 @@ from osrlib.crawl.commands import (
     HoldUntilEncounterEnds,
     JoinParty,
     LeaveParty,
+    PlaceParty,
     SessionMode,
     TakeControl,
 )
@@ -277,14 +278,15 @@ def _handle_take_control(session, command: TakeControl) -> tuple[list[Rejection]
 
 
 _HOLDING_MODES = frozenset({SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL})
-"""The modes in which the session holds an authored `JoinParty` or `LeaveParty`: the modes of an open encounter."""
+"""The modes in which the session holds an authored command that has to wait: the modes of an open encounter."""
 
 
 def _handle_hold(session, command: HoldUntilEncounterEnds) -> tuple[list[Rejection], list[Event]]:
     # The command's modes are the holding modes, so the session has refused it already outside an encounter.
     held = command.command
     session.held_commands.append(held)
-    return [], [CommandHeldEvent(command_type=held.command_type, character_ref=held.character_ref)]
+    character_ref = None if isinstance(held, PlaceParty) else held.character_ref
+    return [], [CommandHeldEvent(command_type=held.command_type, character_ref=character_ref)]
 
 
 def _run_held_commands(session) -> list[Event]:

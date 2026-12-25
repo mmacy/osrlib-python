@@ -48,6 +48,7 @@ from osrlib.crawl.commands import (
     LightSource,
     MoveCombatant,
     MoveParty,
+    PlaceParty,
     Rest,
     RetainerBonus,
     SessionMode,
@@ -371,14 +372,20 @@ def command_strategy(*, include_pending: bool = False):
             )
             continue
         if name == "HoldUntilEncounterEnds":
-            # The held command names a character to join or leave, one of `FUZZ_CHARACTERS` or nobody, and carries a
-            # trigger's stamp or none, so the fuzz holds commands that run, that the session drops, and that a wipe
-            # drops.
+            # The held command names a character to join or leave, one of `FUZZ_CHARACTERS` or nobody, or brings the
+            # party home, and carries a trigger's stamp or none, so the fuzz holds commands that run, that the session
+            # drops, and that a wipe drops.
             ref = st.sampled_from(["fuzz-guide", "fuzz-captive", "nobody"])
             stamp = st.sampled_from([None, "trigger:lever-east"])
             held = st.one_of(
                 st.builds(JoinParty, character_ref=ref, source=stamp),
                 st.builds(LeaveParty, character_ref=ref, source=stamp),
+                st.builds(
+                    PlaceParty,
+                    location=st.just(PartyLocation(kind="town")),
+                    ends_expedition=st.just(True),
+                    source=stamp,
+                ),
             )
             samples.append(st.builds(command_class, command=held))
             continue
@@ -1121,6 +1128,8 @@ TACTICAL_VIEW_KEYS = {
 
 
 PLAYER_VIEW_KEYS = {
+    "expedition_open",
+    "party_fallen",
     "adventure_name",
     "adventure_description",
     "town_name",
