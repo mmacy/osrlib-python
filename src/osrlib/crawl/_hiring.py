@@ -29,8 +29,9 @@ from osrlib.crawl.events import (
     OfferAnsweredEvent,
     RetainerHiredEvent,
 )
-from osrlib.crawl.hiring import Applicant, HiringState, _set_reputation
+from osrlib.crawl.hiring import Applicant, _set_reputation
 from osrlib.crawl.party import MemberKind, RetainerRecord, _put_retainer
+from osrlib.crawl.states import TownState
 
 _WAGE_CP_PER_LEVEL = 100
 """The daily fee an applicant asks for each of their levels, in copper pieces: the OSE SRD's example of a standard
@@ -180,7 +181,7 @@ def _next_applicant_id(session) -> str:
     The allocator counts up and never repeats, so the loop runs once in a session that osrlib wrote. It guards a
     loaded save whose counter is behind its applicants.
     """
-    taken = {applicant.id for applicant in session.hiring.applicants}
+    taken = {applicant.id for applicant in session._town_state.applicants}
     applicant_id = session.allocator.allocate("applicant")
     while applicant_id in taken:
         applicant_id = session.allocator.allocate("applicant")
@@ -263,7 +264,7 @@ def _handle_seek_retainers(session, command: SeekRetainers) -> tuple[list[Reject
     rejections = _seek_rejections(session)
     if rejections:
         return rejections, []
-    state: HiringState = session.hiring
+    town: TownState = session._town_state
     fee = _search_fee_gp(session)
     payers = _fee_payers(session, fee)
     for payer, share in payers:
@@ -271,8 +272,8 @@ def _handle_seek_retainers(session, command: SeekRetainers) -> tuple[list[Reject
     events, _ = session.advance_turns(TURNS_PER_DAY)
     # The hiring stream comes into being here, after the last refusal, so a refused search leaves no trace of it.
     stream = session.streams.get(HIRING_STREAM)
-    staying = [applicant for applicant in state.applicants if applicant.candidate_id is not None]
-    here = {applicant.candidate_id for applicant in staying} | set(state.departed_candidates)
+    staying = [applicant for applicant in town.applicants if applicant.candidate_id is not None]
+    here = {applicant.candidate_id for applicant in staying} | set(town.departed_candidates)
     retainers = session.adventure.town.retainers
     arrived: list[Applicant] = []
     for candidate in () if retainers is None else retainers.candidates:
@@ -288,10 +289,10 @@ def _handle_seek_retainers(session, command: SeekRetainers) -> tuple[list[Reject
     candidates = () if retainers is None else retainers.candidates
     order: dict[str | None, int] = {candidate.id: place for place, candidate in enumerate(candidates)}
     named = sorted((*staying, *arrived), key=lambda applicant: order.get(applicant.candidate_id, len(order)))
-    state.applicants = [*named, *rolled]
+    town.applicants = [*named, *rolled]
     events.append(
         ApplicantsFoundEvent(
-            applicants=tuple(_found(applicant) for applicant in state.applicants),
+            applicants=tuple(_found(applicant) for applicant in town.applicants),
             new_applicant_ids=tuple(applicant.id for applicant in (*arrived, *rolled)),
             fee_gp=fee,
             payers=tuple(_member_id(payer) for payer, _ in payers),
@@ -415,7 +416,7 @@ def _offer_check(session, character_id: str, applicant_id: str) -> tuple[Charact
     member, rejections = _employer_check(session, character_id)
     if member is None:
         return None, None, rejections
-    applicant = session.hiring.applicant(applicant_id)
+    applicant = next((other for other in session._town_state.applicants if other.id == applicant_id), None)
     if applicant is None:
         return None, None, [Rejection(code="town.hiring.unknown_applicant", params={"applicant": applicant_id})]
     rejections = _applicant_check(
@@ -432,7 +433,7 @@ def _offer_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]]]:
     It asks about each member once and about each pair once, with no lookup by id, so the work is the number of
     members times the number of applicants.
     """
-    applicants = session.hiring.applicants
+    applicants = session._town_state.applicants
     full_refusal = _party_full(session)
     pairs = [(applicant, frozenset(applicant.refused)) for applicant in applicants]
     answers: dict[str, dict[str, tuple[Rejection, ...]]] = {}
@@ -452,11 +453,11 @@ def _offer_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]]]:
     return answers
 
 
-def _leave_town(state: HiringState, applicant: Applicant) -> None:
+def _leave_town(town: TownState, applicant: Applicant) -> None:
     """Take an applicant out of the pool for good: one who was hired, or who left with ill will."""
-    state.applicants = [other for other in state.applicants if other is not applicant]
-    if applicant.candidate_id is not None and applicant.candidate_id not in state.departed_candidates:
-        state.departed_candidates.append(applicant.candidate_id)
+    town.applicants = [other for other in town.applicants if other is not applicant]
+    if applicant.candidate_id is not None and applicant.candidate_id not in town.departed_candidates:
+        town.departed_candidates.append(applicant.candidate_id)
 
 
 def _handle_offer_retainer(session, command: OfferRetainer) -> tuple[list[Rejection], list[Event]]:
@@ -465,7 +466,7 @@ def _handle_offer_retainer(session, command: OfferRetainer) -> tuple[list[Reject
     member, applicant, rejections = _offer_check(session, command.character_id, command.applicant_id)
     if member is None or applicant is None:
         return rejections, []
-    state: HiringState = session.hiring
+    town: TownState = session._town_state
     employer_id = command.character_id
     # The hiring stream comes into being here, after the last refusal, so a refused offer leaves no trace of it.
     answer = roll_hiring_reaction(
@@ -473,8 +474,8 @@ def _handle_offer_retainer(session, command: OfferRetainer) -> tuple[list[Reject
         applicant.id,
         charisma_modifier=member.npc_reaction_modifier,
         offer_modifier=_offer_modifier(applicant, command.wage_cp_per_day, command.treasure_share_pct),
-        reputation_modifier=state.reputation_of(employer_id),
-        ill_will_modifier=-1 if state.ill_will else 0,
+        reputation_modifier=session.party_state.reputation.get(employer_id, 0),
+        ill_will_modifier=-1 if town.ill_will else 0,
         stream=session.streams.get(HIRING_STREAM),
     )
     events: list[Event] = list(answer.events)
@@ -488,13 +489,13 @@ def _handle_offer_retainer(session, command: OfferRetainer) -> tuple[list[Reject
     )
     if answer.result is HiringReaction.REFUSED:
         turned_down = applicant.model_copy(update={"refused": (*applicant.refused, employer_id)})
-        state.applicants = [turned_down if other is applicant else other for other in state.applicants]
+        town.applicants = [turned_down if other is applicant else other for other in town.applicants]
         return [], [*events, answered]
-    _leave_town(state, applicant)
+    _leave_town(town, applicant)
     if answer.result is HiringReaction.ILL_WILL:
         events.append(answered)
-        if not state.ill_will:
-            state.ill_will = True
+        if not town.ill_will:
+            town.ill_will = True
             events.append(IllWillChangedEvent(ill_will=True))
         return [], events
     hired = _join_party(session, applicant.character)
@@ -554,10 +555,10 @@ def _handle_set_reputation(session, command: SetReputation) -> tuple[list[Reject
 
 
 def _handle_set_hiring_ill_will(session, command: SetHiringIllWill) -> tuple[list[Rejection], list[Event]]:
-    state: HiringState = session.hiring
-    if state.ill_will == command.ill_will:
+    town: TownState = session._town_state
+    if town.ill_will == command.ill_will:
         return [Rejection(code="town.hiring.ill_will_unchanged", params={})], []
-    state.ill_will = command.ill_will
+    town.ill_will = command.ill_will
     return [], [IllWillChangedEvent(ill_will=command.ill_will)]
 
 

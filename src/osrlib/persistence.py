@@ -126,7 +126,6 @@ from osrlib.crawl._feature_handles import _dungeon_state_reference_problems
 from osrlib.crawl._light import _mark_lights_without_lanterns
 from osrlib.crawl._limits import _refuse_over_limits, _template_lines
 from osrlib.crawl._player_effect_ids import _map_live_effects_to_themselves
-from osrlib.crawl._ref_lists import _RefList
 from osrlib.crawl.adventure import Adventure, _disguise_problem, _validate_canonical_references
 from osrlib.crawl.battle import BattleState
 from osrlib.crawl.commands import Command, JoinParty, LeaveParty, SessionMode, parse_command
@@ -136,7 +135,15 @@ from osrlib.crawl.events import parse_any_event
 from osrlib.crawl.hiring import HiringState, _refuse_oversized_hiring
 from osrlib.crawl.party import CompanionRecord, Party, RetainerRecord
 from osrlib.crawl.session import GameSession, _take_catalog_item_names
-from osrlib.crawl.states import DeathRecord, DefeatedMonsterRecord, DeprivationState, JournalEntry, QuestState
+from osrlib.crawl.states import (
+    DeathRecord,
+    DefeatedMonsterRecord,
+    DeprivationState,
+    Expedition,
+    JournalEntry,
+    QuestState,
+    TownState,
+)
 from osrlib.crawl.tactical import TacticalBattle
 from osrlib.crawl.views import ExplorationCounters
 from osrlib.errors import ContentValidationError, ReplayVersionError
@@ -400,16 +407,17 @@ def session_state(session: GameSession, *, include_event_log: bool = True) -> di
             "last_prepared_sleep": dict(session.last_prepared_sleep),
             "alerted_areas": list(session.alerted_areas),
             "heard_areas": list(session.heard_areas),
-            "provisions_day": session._provisions_day,
+            "provisions_day": session.party_state.provisions_day,
         },
         "encounter": session.encounter.model_dump(mode="json") if session.encounter is not None else None,
         "battle": session.battle.model_dump(mode="json") if session.battle is not None else None,
         "rng_streams": {key: state.model_dump(mode="json") for key, state in session.streams.export_states().items()},
         "command_log": [command.model_dump(mode="json") for command in session.command_log],
     }
-    if not session.hiring.is_empty:
+    hiring = session.hiring
+    if not hiring.is_empty:
         # A game that never looks for retainers saves as it did before osrlib had them.
-        payload["hiring"] = session.hiring.model_dump(mode="json")
+        payload["hiring"] = hiring.model_dump(mode="json")
     if session.town_recruit is not None:
         # And only a game with a recruit waiting writes the recruit's scores.
         payload["town_recruit"] = session.town_recruit.model_dump(mode="json")
@@ -1394,7 +1402,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         if problems:
             raise ContentValidationError("save flag_rounds failed validation:\n" + "\n".join(problems))
         session.flag_rounds = saved.flag_rounds
-        session.fired_triggers = _RefList(saved.fired_triggers)
+        session.fired_triggers = saved.fired_triggers
         member_ids = {member.id for member in saved.party.members if member.id is not None}
         problems = _joined_character_problems(saved.joined_characters, adventure, member_ids, saved.allocator)
         if problems:
@@ -1415,18 +1423,28 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             session.quests = saved.quests
         session.listener_state = saved.listener_state
         session.death_records = saved.death_records
-        session.defeated_monsters = saved.defeated_monsters
         session.deprivation = saved.deprivation
-        session.hiring = saved.hiring
-        session.town_recruit = saved.town_recruit
-        for applicant in session.hiring.applicants:
+        session.party_state.reputation = saved.hiring.reputation
+        session.setting_state.towns[session.adventure_state.key] = TownState(
+            applicants=saved.hiring.applicants,
+            ill_will=saved.hiring.ill_will,
+            departed_candidates=saved.hiring.departed_candidates,
+            recruit=saved.town_recruit,
+        )
+        for applicant in saved.hiring.applicants:
             _take_catalog_item_names(session.effective_equipment, applicant.character)
-        session.treasure_snapshot_cp = saved.treasure_snapshot_cp
         if saved.adventure_wages_cp and saved.treasure_snapshot_cp is None:
             # The session counts wages only while a snapshot stands, so the pair can't come from a game.
             raise ContentValidationError("save adventure_wages_cp is above 0 with no treasure_snapshot_cp")
-        session.adventure_wages_cp = saved.adventure_wages_cp
-        session.treasure_baselines_cp = _treasure_baselines(saved)
+        baselines = _treasure_baselines(saved)
+        if saved.treasure_snapshot_cp is not None or saved.defeated_monsters:
+            # A party that a referee placed in a dungeon has no snapshot, and what it has defeated still counts.
+            session.party_state.expedition = Expedition(
+                treasure_snapshot_cp=saved.treasure_snapshot_cp,
+                treasure_baselines_cp=baselines,
+                wages_cp=saved.adventure_wages_cp,
+                defeated_monsters=saved.defeated_monsters,
+            )
         # A retainer's record contains a copy of their baseline, so the two agree as the save loads.
         _peril._sync_treasure_baselines(session)
         exploration = saved.exploration
@@ -1436,14 +1454,14 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         session.noise_since_check = exploration.noise_since_check
         session.sleep_count = exploration.sleep_count
         session.last_prepared_sleep = dict(exploration.last_prepared_sleep)
-        session.alerted_areas = _RefList(exploration.alerted_areas)
-        session.heard_areas = _RefList(exploration.heard_areas)
-        session._provisions_day = exploration.provisions_day
-        if session._provisions_day != session.clock.days:
+        session.alerted_areas = list(exploration.alerted_areas)
+        session.heard_areas = list(exploration.heard_areas)
+        session.party_state.provisions_day = exploration.provisions_day
+        if exploration.provisions_day != session.clock.days:
             # The session settles food and water for each day the clock enters, in the same call that moves the
             # clock, so the two agree after every command. The next command would settle every day between them.
             raise ContentValidationError(
-                f"save exploration failed validation: provisions_day is {session._provisions_day}, "
+                f"save exploration failed validation: provisions_day is {exploration.provisions_day}, "
                 f"and the clock is on day {session.clock.days}"
             )
         session.encounter = saved.encounter

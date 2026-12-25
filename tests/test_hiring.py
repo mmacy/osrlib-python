@@ -68,6 +68,7 @@ from osrlib.crawl.events import (
 from osrlib.crawl.hiring import Applicant, HiringState, _lower_reputation
 from osrlib.crawl.party import CompanionRecord, MemberKind, Party, _put_companion
 from osrlib.crawl.session import GameSession
+from osrlib.crawl.states import TownState
 from osrlib.crawl.views import ApplicantView, build_player_view, build_referee_view
 from osrlib.data import load_equipment, load_monsters
 from osrlib.errors import ContentValidationError
@@ -122,6 +123,11 @@ def session_of(adventure: Adventure | None = None, *, seed: int = SEED, party: P
     )
 
 
+def town_state(session: GameSession) -> TownState:
+    """The state of the adventure's town, which a test edits because `session.hiring` can only be read."""
+    return session.setting_state.towns[session.adventure_state.key]
+
+
 def assert_refused(session: GameSession, command, code: str, /, **params) -> None:
     """The command is refused with `code` alone and these params, at no cost: no draw, no time, no change.
 
@@ -161,7 +167,8 @@ def stand(session: GameSession, name: str = "Wulf", *, level: int = 1, **fields)
     """Put an applicant in the pool with no search, so the offer under test makes the hiring stream's first draw."""
     values = {"wage_cp_per_day": 100 * level, "treasure_share_pct": 50, **fields}
     applicant = Applicant(id=session.allocator.allocate("applicant"), character=sheet(name, level=level), **values)
-    session.hiring.applicants = [*session.hiring.applicants, applicant]
+    town = town_state(session)
+    town.applicants = [*town.applicants, applicant]
     return applicant
 
 
@@ -798,11 +805,10 @@ class TestNamedCandidates:
 
     def test_a_candidate_stays_through_later_searches_with_the_same_id_and_refusals(self):
         session = session_of(town_with(candidates=(BRENNA,)), seed=ROLLS_4)
-        session.hiring.applicants = []
         seek(session)
         brenna = session.hiring.applicants[0]
         stay = session.hiring.applicants[0].model_copy(update={"refused": (LEAD,)})
-        session.hiring.applicants = [stay, *session.hiring.applicants[1:]]
+        town_state(session).applicants = [stay, *session.hiring.applicants[1:]]
         for _ in range(3):
             found = seek(session)
             assert session.hiring.applicants[0] == stay
@@ -1374,7 +1380,7 @@ class TestAnAnswerOfIllWill:
             assert the_roll(events).ill_will_modifier == -1
             assert not [event for event in events if isinstance(event, IllWillChangedEvent)]
             insulted += events[1].code == "town.hiring.offer_ill_will"
-            session.hiring.applicants = []
+            town_state(session).applicants = []
         assert insulted > 1 and session.hiring.ill_will is True
 
     def test_a_referee_clears_it_and_sets_it(self):
@@ -1527,7 +1533,7 @@ class TestTheViews:
         seek(session)
         pool_ids = [applicant.id for applicant in session.hiring.applicants]
         assert len(pool_ids) in (119, 120)
-        session.hiring.applicants = [
+        town_state(session).applicants = [
             applicant.model_copy(update={"refused": (THIEF,)}) if place % 7 == 0 else applicant
             for place, applicant in enumerate(session.hiring.applicants)
         ]

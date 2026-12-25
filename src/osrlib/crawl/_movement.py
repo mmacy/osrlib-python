@@ -311,7 +311,6 @@ def _handle_travel_to_town(session, command: TravelToTown) -> tuple[list[Rejecti
         events.extend(session.award_adventure_xp())
     else:
         # Immediate mode: town arrival awards nothing, and the snapshot still resets.
-        session.defeated_monsters = []
-        session_module._end_treasure_snapshot(session)
+        session_module._end_expedition(session)
     events.extend(_pay._shares_come_due(session, gain_cp))
     return [], events

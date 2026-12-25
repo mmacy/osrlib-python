@@ -4755,11 +4755,11 @@ def _player_view(session) -> PlayerView:
         town_healing_mode_rejections=mode_rejections,
         town_healing_mode_names=_town_healing_mode_names(session),
         town_healing_funds_gp=_temple_funds_gp(session),
-        town_applicants=tuple(_applicant_view(applicant) for applicant in session.hiring.applicants),
+        town_applicants=tuple(_applicant_view(applicant) for applicant in session._town_state.applicants),
         town_offer_rejections=_town_offer_rejections(session),
         town_seek_retainers_rejections=_town_seek_rejections(session),
         town_retainer_search_fee_gp=_search_fee_gp(session),
-        town_hiring_ill_will=session.hiring.ill_will,
+        town_hiring_ill_will=session._town_state.ill_will,
         town_settle_rejections=_pay._town_settle_rejections(session),
         town_settle_funds_cp=_pay._party_coin_cp(session),
         town_dismiss_rejections=_pay._town_dismiss_rejections(session),
@@ -4781,7 +4781,7 @@ def _player_view(session) -> PlayerView:
         clock_rounds=session.clock.rounds,
         hour=session.hour,
         daytime=session.daytime,
-        start_hour=session.adventure.start_hour,
+        start_hour=session.party_state.start_hour,
         rests=_rest_views(session),
         mode=session.mode.value,
         explored=explored,
@@ -5068,7 +5068,9 @@ def _town_offer_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]
     members = _sheet_members(session)
     missing = _service_refusal(session, OfferRetainer.town_service)
     if missing is not None:
-        return {member.id: {applicant.id: (missing,) for applicant in session.hiring.applicants} for member in members}
+        return {
+            member.id: {applicant.id: (missing,) for applicant in session._town_state.applicants} for member in members
+        }
     shown = {member.id for member in members}
     return {member_id: answers for member_id, answers in _offer_rejections(session).items() if member_id in shown}
 
@@ -5132,7 +5134,7 @@ def _rest_views(session) -> tuple[RestView, ...]:
                 clears_exhaustion=bool(exhaustion) and min(exhaustion) + turns >= _EXHAUSTION_REST_TURNS,
                 heals=heals,
                 healing_dice="1d3" if heals else None,
-                feedings=max(0, ends // ROUNDS_PER_DAY - session._provisions_day),
+                feedings=max(0, ends // ROUNDS_PER_DAY - session.party_state.provisions_day),
                 can_be_interrupted=session.dungeon_state.location.kind == "dungeon",
             )
         )
@@ -6138,7 +6140,7 @@ def _member_view(session, member) -> MemberView:
         ordered_by=_control._ordered_by(session, member.id),
         retainer=_retainer_view(member, session.party.retainer_record(member.id)),
         retainer_limit=session.party.retainer_limit(member.id),
-        reputation=session.hiring.reputation_of(member.id),
+        reputation=session.party_state.reputation.get(member.id, 0),
     )
 
 
@@ -6732,7 +6734,7 @@ def build_referee_view(session) -> RefereeView:
             last_prepared_sleep=dict(session.last_prepared_sleep),
             alerted_areas=tuple(session.alerted_areas),
             heard_areas=tuple(session.heard_areas),
-            provisions_day=session._provisions_day,
+            provisions_day=session.party_state.provisions_day,
         ),
         encounter=session.encounter.model_copy(deep=True) if session.encounter is not None else None,
         battle=session.battle.model_copy(deep=True) if session.battle is not None else None,
