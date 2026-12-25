@@ -19,6 +19,9 @@ y2            [room_a  ]
 Level 2 (3 × 3): open corridor row y0; a keyed skeleton area at (2,0).
 """
 
+import json
+from pathlib import Path
+
 from osrlib.core.abilities import AbilityScore
 from osrlib.core.character import Character
 from osrlib.core.items import Coins, GearTemplate
@@ -1253,3 +1256,8 @@ def build_milestone_party(master_seed: int) -> list:
     )
     memorize_spells(members[1], load_classes().get("elf"), spells, [MemorizedSpell(spell_id="sleep")])
     return members
+
+
+def schema_five_delve() -> dict:
+    """A fresh copy of the schema 5 save written by drive_session in test_persistence.py with osrlib 2.38.0."""
+    return json.loads((Path(__file__).parent / "saves" / "delve_2.38.0.json").read_text(encoding="utf-8"))
