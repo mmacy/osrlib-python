@@ -1,6 +1,7 @@
 """State blocks and the GameSession attributes that refer to their fields."""
 
 import copy
+import heapq
 import json
 import pickle
 
@@ -25,7 +26,15 @@ from osrlib.crawl.dungeon import Direction, PartyLocation
 from osrlib.crawl.events import AdventureXpAwardEvent, XpAwardedEvent
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.session import _FORWARDS, GameSession
-from osrlib.crawl.states import AdventureState, Expedition, PartyState, SettingState, TownState, _adventure_key
+from osrlib.crawl.states import (
+    AdventureState,
+    DefeatedMonsterRecord,
+    Expedition,
+    PartyState,
+    SettingState,
+    TownState,
+    _adventure_key,
+)
 from osrlib.persistence import load_game, save_game
 
 LEAD = "character-0001"
@@ -222,6 +231,15 @@ class TestTheTrip:
         with pytest.raises(TypeError):
             session.defeated_monsters.append(None)
 
+    def test_the_empty_attributes_are_not_shared_between_sessions(self):
+        # A C function such as `heappush` writes to a list without calling the methods that refuse a change.
+        record = DefeatedMonsterRecord(monster_id="monster-0001", template_id="goblin", outcome="slain", xp=5)
+        session = new_session()
+        heapq.heappush(session.defeated_monsters, record)
+        dict.__setitem__(session.treasure_baselines_cp, LEAD, 5)
+        for game in (session, new_session()):
+            assert (game.defeated_monsters, game.treasure_baselines_cp) == ([], {})
+
     def test_a_party_the_referee_placed_is_still_paid_for_its_kills(self):
         session = new_session()
         place_in_delve(session)
@@ -242,6 +260,15 @@ class TestTheTrip:
         events = slay_goblins(session)
         assert [event.award for event in events if isinstance(event, XpAwardedEvent)] == [2, 2, 2, 2]
         assert session.party_state.expedition is None
+
+
+class TestATownsApplicants:
+    def test_a_refused_assignment_keeps_the_applicants_the_town_had(self):
+        town = played_session()._town_state
+        before = list(town.applicants)
+        with pytest.raises(ValueError, match="share an id"):
+            town.applicants = [before[0], before[0]]
+        assert town.applicants == before
 
 
 class TestHiringIsReadOnly:

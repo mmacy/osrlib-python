@@ -3495,13 +3495,14 @@ class _Forward(property):
 class _TripForward(property):
     """Forward reads and assignments to the current expedition.
 
-    When no trip is open, return `empty` on read and raise `ValueError` on assignment.
+    When no trip is open, return a new value from `empty` on read and raise `ValueError` on assignment. Each read gets
+    its own value, so no two sessions ever share one.
     """
 
-    def __init__(self, field: str, empty: Any) -> None:
+    def __init__(self, field: str, empty: Callable[[], Any]) -> None:
         def read(session: GameSession) -> Any:
             trip = session.party_state.expedition
-            return empty if trip is None else getattr(trip, field)
+            return empty() if trip is None else getattr(trip, field)
 
         def write(session: GameSession, value: Any) -> None:
             trip = session.party_state.expedition
@@ -3525,10 +3526,10 @@ _FORWARDS: dict[str, _Forward | _TripForward] = {
     "turns_since_rest": _Forward("party_state", "turns_since_rest"),
     "sleep_count": _Forward("party_state", "sleep_count"),
     "last_prepared_sleep": _Forward("party_state", "last_prepared_sleep"),
-    "treasure_snapshot_cp": _TripForward("treasure_snapshot_cp", None),
-    "treasure_baselines_cp": _TripForward("treasure_baselines_cp", _ReadOnlyDict()),
-    "adventure_wages_cp": _TripForward("wages_cp", 0),
-    "defeated_monsters": _TripForward("defeated_monsters", _ReadOnlyList()),
+    "treasure_snapshot_cp": _TripForward("treasure_snapshot_cp", lambda: None),
+    "treasure_baselines_cp": _TripForward("treasure_baselines_cp", _ReadOnlyDict),
+    "adventure_wages_cp": _TripForward("wages_cp", int),
+    "defeated_monsters": _TripForward("defeated_monsters", _ReadOnlyList),
     "town_recruit": _Forward("_town_state", "recruit"),
     "monsters": _Forward("adventure_state", "monsters"),
     "npcs": _Forward("adventure_state", "npcs"),

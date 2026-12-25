@@ -69,7 +69,7 @@ import re
 import unicodedata
 from typing import Annotated, Literal
 
-from pydantic import ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, field_validator
 
 from osrlib.core.character import AbilityScoreRolls, Character
 from osrlib.core.clock import GameClock
@@ -380,10 +380,12 @@ class TownState(_Model):
     """The ability scores of the recruit waiting in town, or `None` when nobody is waiting. See
     [`GameSession.town_recruit`][osrlib.crawl.session.GameSession.town_recruit]."""
 
-    @model_validator(mode="after")
-    def _applicant_ids_are_unique(self) -> TownState:
-        _refuse_shared_applicant_ids(self.applicants)
-        return self
+    @field_validator("applicants")
+    @classmethod
+    def _applicant_ids_are_unique(cls, value: list[Applicant]) -> list[Applicant]:
+        # A check on the model would run after an assignment had stored the list.
+        _refuse_shared_applicant_ids(value)
+        return value
 
 
 class SettingState(_Model):
