@@ -87,6 +87,8 @@ print(restored.view(Visibility.PLAYER) == view)
 # changes nothing, and spends no time until the last rejection check has passed. The referee and quest
 # command handlers are at the bottom of this module.
 
+import hashlib
+import json
 import re
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
@@ -292,7 +294,15 @@ from osrlib.crawl.party import (
     _stands,
 )
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec
-from osrlib.crawl.states import AdventureState, Expedition, PartyState, SettingState, TownState, _adventure_key
+from osrlib.crawl.states import (
+    AdventureState,
+    Expedition,
+    PartyState,
+    SettingState,
+    TownState,
+    _adventure_key,
+    _Opening,
+)
 from osrlib.crawl.states import DeathRecord as DeathRecord
 from osrlib.crawl.states import DefeatedMonsterRecord as DefeatedMonsterRecord
 from osrlib.crawl.states import DeprivationState as DeprivationState
@@ -824,16 +834,15 @@ class GameSession:
         """The adventure being played: its town, dungeons, quests, and any content it bundles. It's
         frozen, and a save contains a copy of it, so a saved game needs no other file to
         load."""
-        self.party_state: PartyState = PartyState(party=party, start_hour=adventure.start_hour)
+        self.party_state: PartyState
         """The [`PartyState`][osrlib.crawl.states.PartyState] for this run. Read the members, clock, effects,
         employer reputations, and current trip here. [`clock`][osrlib.crawl.session.GameSession.clock] and
         [`ledger`][osrlib.crawl.session.GameSession.ledger] refer to the same objects as the fields on this block."""
-        key = _adventure_key(adventure.name)
-        self.setting_state: SettingState = SettingState(towns={key: TownState()})
+        self.setting_state: SettingState
         """The [`SettingState`][osrlib.crawl.states.SettingState] for the adventure's town.
         Look up the town in `session.setting_state.towns` with
         [`AdventureState.key`][osrlib.crawl.states.AdventureState.key]."""
-        # Start each quest in document order. Loading a save can replace these initial states.
+        # A new run starts each quest in document order. Loading a save replaces these states.
         quests = {
             quest.id: QuestState(
                 status="active" if quest.activation is None else "inactive",
@@ -844,11 +853,10 @@ class GameSession:
             )
             for quest in adventure.quests
         }
-        self.adventure_state: AdventureState = AdventureState(key=key, quests=quests)
+        self.adventure_state: AdventureState
         """The [`AdventureState`][osrlib.crawl.states.AdventureState] for this run. Read changes to the
         dungeon, creatures, flags, quests, and journal here. [`flags`][osrlib.crawl.session.GameSession.flags]
         and [`dungeon_state`][osrlib.crawl.session.GameSession.dungeon_state] refer to fields in this block."""
-        self.dungeon_state = self.adventure_state.dungeon
         catalog, conflicts = _effective_monsters(adventure, load_monsters())
         if lines := conflicts.lines("monster"):
             raise ContentValidationError("adventure bundles colliding monster ids:\n" + "\n".join(lines))
@@ -857,8 +865,6 @@ class GameSession:
         if lines := item_conflicts.lines("item"):
             raise ContentValidationError("adventure bundles colliding item ids:\n" + "\n".join(lines))
         self._equipment_catalog = equipment
-        for member in party.members:
-            _take_catalog_item_names(equipment, member)
         spells, spell_conflicts = _effective_spells(adventure, load_spells())
         if lines := spell_conflicts.lines("spell"):
             raise ContentValidationError("adventure bundles colliding spell ids:\n" + "\n".join(lines))
@@ -924,6 +930,18 @@ class GameSession:
         """The seed the streams were built from. A save contains it and no view does, because
         knowing it would let a player predict every roll to come."""
         self._player_handle_key: bytes | None = player_handle_key
+        key = _adventure_key(adventure.name)
+        self._attach_states(
+            PartyState(party=party, start_hour=adventure.start_hour),
+            SettingState(towns={key: TownState()}),
+            AdventureState(key=key, quests=quests),
+        )
+        self.opening: dict[str, object] | None = None
+        """What the run started from, as JSON: the party, setting, and adventure states, the key, the seed, the ruleset,
+        and a digest of the adventure. [`GameSession.new`][osrlib.crawl.session.GameSession.new] takes it once, a save
+        contains it, and [`replay_session`][osrlib.persistence.replay_session] replays from it. It's `None` for a
+        session loaded from a save that has no opening, such as one migrated from schema 5, and for one you built with
+        the constructor. It contains the seed, so it's secret from players, and no view includes it."""
         self.mode = SessionMode.TOWN
         """Which [`SessionMode`][osrlib.crawl.commands.SessionMode] the session is in, and so which
         commands it will accept. A new session starts in `town`."""
@@ -1109,7 +1127,23 @@ class GameSession:
         session.allocator = allocator
         session._identify_packed_bags()
         _control._settle_control(session)
+        session.opening = _take_opening(session)
         return session
+
+    def _attach_states(
+        self, party_state: PartyState, setting_state: SettingState, adventure_state: AdventureState
+    ) -> None:
+        """Put the three state blocks on this run. New, loaded, and replayed sessions all get their states here.
+
+        Saved item templates take the names of the session's catalog, and doors are linked to the adventure.
+        """
+        self.party_state = party_state
+        self.setting_state = setting_state
+        self.adventure_state = adventure_state
+        self.dungeon_state = adventure_state.dungeon
+        applicants = [applicant.character for town in setting_state.towns.values() for applicant in town.applicants]
+        for character in (*party_state.party.members, *adventure_state.npcs.values(), *applicants):
+            _take_catalog_item_names(self._equipment_catalog, character)
 
     @property
     def dungeon_state(self) -> DungeonState:
@@ -3455,6 +3489,40 @@ class GameSession:
         if Visibility(visibility) is Visibility.PLAYER:
             return osrlib.crawl.views.build_player_view(self)
         return osrlib.crawl.views.build_referee_view(self)
+
+
+# ---------------------------------------------------------------------- the opening
+
+
+def _canonical(value: object) -> object:
+    """Write a number too long for Python to print in decimal as hex, at any depth."""
+    if isinstance(value, dict):
+        return {key: _canonical(entry) for key, entry in value.items()}
+    if isinstance(value, list):
+        return [_canonical(entry) for entry in value]
+    if isinstance(value, int) and value.bit_length() > 10_000:
+        return hex(value)
+    return value
+
+
+def _adventure_digest(adventure: Adventure) -> str:
+    """Return the SHA-256 of the adventure as JSON, whatever order its keys are in."""
+    text = json.dumps(_canonical(adventure.model_dump(mode="json")), sort_keys=True)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _take_opening(session: GameSession) -> dict[str, object]:
+    """Record what a run starts from, as JSON that later play can't change."""
+    return _Opening(
+        party_state=session.party_state.model_dump(mode="json"),
+        setting_state=session.setting_state.model_dump(mode="json"),
+        adventure_state=session.adventure_state.model_dump(mode="json"),
+        key=session.adventure_state.key,
+        seed=session.master_seed,
+        ruleset=session.ruleset.model_dump(mode="json"),
+        adventure_digest=_adventure_digest(session.adventure),
+        engine_version=engine_version(),
+    ).model_dump()
 
 
 # ---------------------------------------------------------------------- the forwards to the state blocks

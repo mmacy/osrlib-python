@@ -269,6 +269,7 @@ def _play(game: GameSession, *declared: BattleDeclaration) -> list:
 
 def _state_without_logs(game: GameSession) -> dict:
     state = session_state(game)
+    state["run"].pop("opening")  # What the run started from, with its ruleset, not what play did.
     state["run"].pop("command_log")
     state["run"].pop("event_log")
     return state

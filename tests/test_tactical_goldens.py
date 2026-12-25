@@ -22,14 +22,15 @@ import pytest
 
 from generate_tactical_goldens import FIRE_BALL_AREA, THEMES, final_party, golden_path, players_copies
 from osrlib.core import tactical as kernel
-from osrlib.core.character import party_to_document
+from osrlib.core.character import party_from_document, party_to_document
 from osrlib.core.effects import Condition, has_condition
 from osrlib.core.events import Event
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.commands import parse_command
+from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
 from osrlib.messages import format_message
-from osrlib.persistence import load_game, replay_game, save_game, session_state
+from osrlib.persistence import load_game, replay_game, replay_session, save_game, session_state
 from osrlib.versioning import engine_version
 from phase20_fixtures import build_members, missing_beats, serialize_events
 
@@ -78,6 +79,8 @@ def recorded_state_hash(session: GameSession, recorded_ruleset: dict) -> str:
     into a new golden.
     """
     state = session_state(session, include_event_log=False)
+    # The goldens predate openings, and the state they record is the state play left behind.
+    del state["run"]["opening"]
     ruleset = state["run"]["ruleset"]
     defaults = Ruleset().model_dump(mode="json")
     added = [name for name in ruleset if name not in recorded_ruleset]
@@ -190,6 +193,25 @@ def test_a_refused_command_is_refused_again_and_changes_nothing(case, index):
     assert not result.accepted
     assert [rejection.model_dump(mode="json") for rejection in result.rejections] == refusal["rejections"]
     assert session_state(session) == before
+
+
+def test_a_replay_from_a_save_keeps_the_formation_the_party_started_with():
+    # The milestone forms two abreast before its battle. Here the party arrives that way instead, which a party
+    # document doesn't record (#1008) and the run's opening does.
+    case = ("phase20_tactical_milestone_phases", "milestone_phases")
+    recorded, scenario = golden(case), RUNS[case]
+    commands = [entry for entry in recorded["command_log"] if entry["command_type"] != "set_party_columns"]
+    assert len(commands) == len(recorded["command_log"]) - 1
+    party = Party(members=party_from_document(recorded["party_document"]), columns=2)
+    session = GameSession.new(party, scenario.adventure(), seed=recorded["master_seed"], ruleset=scenario.ruleset)
+    for entry in commands:
+        assert session.execute(parse_command(entry)).accepted
+    assert session.clock.rounds == recorded["final_clock_rounds"]
+
+    replayed_from_save = replay_session(json.loads(json.dumps(save_game(session))))
+
+    assert replayed_from_save.party.columns == 2
+    assert session_state(replayed_from_save) == session_state(session)
 
 
 def probe_cases(name: str) -> list[tuple[str, str]]:

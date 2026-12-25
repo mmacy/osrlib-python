@@ -1126,7 +1126,9 @@ def run_scenario(scenario: Scenario, seed: int | None = None) -> tuple[TacticalR
 
 def state_hash(session) -> str:
     """The SHA-256 of the session's whole state without its event log, which the golden stores in full already."""
-    state = json.dumps(session_state(session, include_event_log=False), ensure_ascii=False, sort_keys=True)
+    state = session_state(session, include_event_log=False)
+    del state["run"]["opening"]  # It names the engine that took it, which a golden leaves out.
+    state = json.dumps(state, ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(state.encode("utf-8")).hexdigest()
 
 

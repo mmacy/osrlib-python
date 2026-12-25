@@ -60,6 +60,7 @@ THE_RUN = {
     "held_commands",
     "master_seed",
     "mode",
+    "opening",
     "ruleset",
     "streams",
     "_player_handle_key",

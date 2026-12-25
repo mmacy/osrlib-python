@@ -106,6 +106,34 @@ def _adventure_key(name: str) -> str:
     return slug[:40].rstrip("-_") or "adventure"
 
 
+class _Opening(_Model):
+    """What a session started from, as JSON, so a save can be replayed with no other input.
+
+    Only the shape is checked here. [`replay_session`][osrlib.persistence.replay_session] loads the three states
+    with the checks a save's states get.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    party_state: dict[str, object]
+    """The [`PartyState`][osrlib.crawl.states.PartyState] the run started from."""
+    setting_state: dict[str, object]
+    """The [`SettingState`][osrlib.crawl.states.SettingState] the run started from."""
+    adventure_state: dict[str, object]
+    """The [`AdventureState`][osrlib.crawl.states.AdventureState] the run started from."""
+    key: str
+    """The adventure's key."""
+    seed: int
+    """The run's master seed."""
+    ruleset: dict[str, object]
+    """The ruleset the run started under."""
+    adventure_digest: str
+    """The SHA-256 of the adventure's JSON."""
+    engine_version: str
+    """The osrlib that took the opening. The digest is compared only under the same one, because a later release
+    can write an adventure with more fields."""
+
+
 # ---------------------------------------------------------------------------- the records the blocks contain
 
 

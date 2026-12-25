@@ -6,6 +6,8 @@ one of two ways: load or replay. Save with `save_game`, then restore with one of
 - [`save_game`][osrlib.persistence.save_game]: a session in, a save document out.
 - [`load_game`][osrlib.persistence.load_game]: a save document in, a session ready to
   continue out. Use this to resume play.
+- [`replay_session`][osrlib.persistence.replay_session]: a save document in, the same session replayed from
+  what it started from out.
 - [`replay_game`][osrlib.persistence.replay_game]: the seed, the starting party, the
   adventure, the ruleset, and the command log in, the same session rebuilt out. Use this
   to check that the commands reproduce the game.
@@ -23,7 +25,8 @@ session into a plain dictionary you can write as JSON.
 continues from where it was. A save includes the adventure content, so you don't need any
 other file to load it, and you can give a player a save without the adventure file it came from.
 
-The other way is replay. [`replay_game`][osrlib.persistence.replay_game] starts from the
+The other way is replay. [`replay_session`][osrlib.persistence.replay_session] replays a save from the
+run's opening. [`replay_game`][osrlib.persistence.replay_game], for a log kept without a save, starts from the
 master seed, the party as it was before play began, the adventure, the ruleset, and the list
 of commands the session accepted. It runs the whole game again from the first command.
 Every random draw in osrlib comes from a seeded stream, so the second run makes the same
@@ -41,7 +44,8 @@ listener state, death records, defeated monsters, the session mode, the explorat
 progress, every RNG stream's position, the master seed, and a supplied player-handle key. The
 save also contains two logs of what happened: the accepted commands and the events, unless
 you leave the events out. `load_game` rebuilds the session from the state and doesn't re-run
-logged commands.
+logged commands. It also contains the run's opening, which `replay_session` starts from. A save migrated from
+schema 5 has none.
 
 The two logs have different uses. [`replay_game`][osrlib.persistence.replay_game] runs the
 command log, which every save includes. The event log is the transcript you show the player.
@@ -133,8 +137,8 @@ from osrlib.crawl.encounter import EncounterState, _restore_chase_distances
 from osrlib.crawl.events import parse_any_event
 from osrlib.crawl.hiring import _refuse_oversized_hiring
 from osrlib.crawl.party import CompanionRecord, Party, RetainerRecord
-from osrlib.crawl.session import GameSession, _take_catalog_item_names
-from osrlib.crawl.states import AdventureState, PartyState, SettingState
+from osrlib.crawl.session import GameSession, _adventure_digest
+from osrlib.crawl.states import AdventureState, PartyState, SettingState, _Opening
 from osrlib.crawl.tactical import TacticalBattle
 from osrlib.errors import ContentValidationError, ReplayVersionError
 from osrlib.versioning import SCHEMA_VERSION, check_document, engine_version, stamp_document
@@ -148,6 +152,7 @@ __all__ = [
     "migrate_4_to_5",
     "migrate_5_to_6",
     "replay_game",
+    "replay_session",
     "save_game",
     "session_state",
 ]
@@ -400,6 +405,8 @@ def session_state(session: GameSession, *, include_event_log: bool = True) -> di
         "rng_streams": {key: state.model_dump(mode="json") for key, state in session.streams.export_states().items()},
         "command_log": [command.model_dump(mode="json") for command in session.command_log],
     }
+    if session.opening is not None:
+        run["opening"] = copy.deepcopy(session.opening)
     if session._player_handle_key is not None:
         run["player_handle_key"] = session._player_handle_key.hex()
     if session.held_commands:
@@ -439,8 +446,8 @@ def save_game(session: GameSession, *, include_event_log: bool = True) -> dict:
     Args:
         session: The session to save.
         include_event_log: Whether to include the event log. Pass False to include only the
-            state and the command log, which is all `load_game` needs. A save doesn't contain
-            the starting party, and a replay needs it.
+            state, the opening, and the command log, which is all `load_game` and
+            [`replay_session`][osrlib.persistence.replay_session] need.
 
     Returns:
         A new dict of JSON-compatible values with `kind`, `schema_version`, `engine_version`,
@@ -802,6 +809,8 @@ class _Run(_Model):
     """The open encounter, or null."""
     battle: BattleState | None = None
     """The open battle, or null."""
+    opening: _Opening | None = None
+    """What the run started from. A save migrated from schema 5 has none."""
     rng_streams: dict[str, RngStreamState]
     """Each RNG stream's position, by stream name."""
     command_log: list[object]
@@ -830,7 +839,7 @@ class _SavePayload(_Model):
 def _parsed_blocks(payload: dict) -> dict:
     """Leave out opaque listener data and logs checked entry by entry when estimating the cost of parse errors."""
     blocks = payload.copy()
-    for key, opaque in (("adventure_state", ("listener_state",)), ("run", ("command_log", "event_log"))):
+    for key, opaque in (("adventure_state", ("listener_state",)), ("run", ("command_log", "event_log", "opening"))):
         if isinstance(block := payload.get(key), dict):
             blocks[key] = {k: v for k, v in block.items() if k not in opaque}
     return blocks
@@ -905,7 +914,7 @@ _MOST_ITEMS = 1_000_000
 """The most items a save can hold, with each item of a stack counted. An event lists an id for each item that changes
 hands, so a stack of any size would let one command use all the memory there is. A grant gives at most 1,000 items."""
 
-_UNREAD_NUMBERS = frozenset({"master_seed", "flags", "listener_state", "command_log", "event_log"})
+_UNREAD_NUMBERS = frozenset({"master_seed", "flags", "listener_state", "command_log", "event_log", "opening"})
 """The fields of a save whose numbers play never computes with. A flag and a listener's state can hold any number."""
 
 
@@ -1265,12 +1274,10 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         _check_party_state(party)
         if "quests" not in state.model_fields_set:
             state.quests = session.quests
-        session.party_state = party
-        session.setting_state = setting
-        session.adventure_state = state
+        session._attach_states(party, setting, state)
         session.mode = run.mode
-        # The setter links doors in the loaded dungeon to this adventure and indexes held doors.
-        session.dungeon_state = state.dungeon
+        # The opening is kept as written, so a field a later osrlib added to it survives a load and a save.
+        session.opening = payload["run"].get("opening")
         problems = _id_counter_problems(saved)
         if problems:
             raise ContentValidationError("save allocator failed validation:\n" + "\n".join(problems))
@@ -1287,10 +1294,6 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         )
         if problems:
             raise ContentValidationError("save monsters failed validation:\n" + "\n".join(problems))
-        for npc in session.npcs.values():
-            _take_catalog_item_names(session.effective_equipment, npc)
-        for applicant in session._town_state.applicants:
-            _take_catalog_item_names(session.effective_equipment, applicant.character)
         problems = _flag_round_problems(state.flag_rounds, state.flags, party.clock.rounds)
         if problems:
             raise ContentValidationError("save flag_rounds failed validation:\n" + "\n".join(problems))
@@ -1341,6 +1344,119 @@ def load_game(document: Mapping[str, object]) -> GameSession:
     return session
 
 
+def replay_session(document: Mapping[str, object]) -> GameSession:
+    """Rebuild a session from its save, by running its recorded commands again from the run's opening.
+
+    A save contains the [`opening`][osrlib.crawl.session.GameSession.opening] of its run: what the run started
+    from. This call starts a session from it and executes every command in the save's log, in order, so you need
+    no party document, seed, or adventure file. Use it to audit a game or to reproduce a bug from a player's save,
+    and [`load_game`][osrlib.persistence.load_game] to resume play.
+
+    A replay is exact only for what the save knows. It runs with no listeners and the built-in monster action
+    policies, so set any [`action_policies`][osrlib.crawl.session.GameSession.action_policies] of your own again
+    only if you replay the commands yourself. A change your game made to the session without a command isn't in
+    the log. The replayed session has no listener state and none of the events a listener returned, as
+    [`replay_game`][osrlib.persistence.replay_game] describes. A rules change between osrlib releases can change
+    an outcome, and this call doesn't check which release recorded the log.
+
+    Args:
+        document: A document that [`save_game`][osrlib.persistence.save_game] produced.
+
+    Returns:
+        The replayed session.
+
+    Raises:
+        ContentValidationError: If [`load_game`][osrlib.persistence.load_game] refuses the document. Also if the
+            save has no opening, as a save migrated from schema 5 has none: use
+            [`replay_game`][osrlib.persistence.replay_game] for it. Also if the opening is damaged, if it's for a
+            different adventure than the save's, or if the session rejects a logged command.
+        osrlib.errors.SaveVersionError: If a newer osrlib wrote the document.
+
+    Examples:
+        ```python
+        import json
+
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import EnterDungeon
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+        from osrlib.persistence import replay_session, save_game, session_state
+
+        rules = Ruleset()
+        roll = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        pc = create_character(name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=rules, stream=roll)
+
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        town = TownSpec(name="Startingdale", travel_turns={"crypt": 1})
+        adventure = Adventure(name="A First Delve", town=town, dungeons=(crypt,))
+
+        session = GameSession.new(Party(members=[pc.character]), adventure, seed=7, ruleset=rules)
+        session.execute(EnterDungeon(dungeon_id="crypt"))
+
+        replayed = replay_session(json.loads(json.dumps(save_game(session))))
+        print(session_state(replayed) == session_state(session))
+        # True
+        ```
+    """
+    saved = load_game(document)
+    if saved.opening is None:
+        raise ContentValidationError(
+            "the save has no opening, so replay_session can't rebuild it: replay its command log with replay_game"
+        )
+    try:
+        opening = _Opening.model_validate(saved.opening)
+        if opening.engine_version == engine_version() and opening.adventure_digest != _adventure_digest(
+            saved.adventure
+        ):
+            raise ContentValidationError("the save's opening was taken with a different adventure")
+        # The opening is a save of the run before its first command, so it gets every check a load makes.
+        run = {
+            "master_seed": opening.seed,
+            "ruleset": opening.ruleset,
+            "mode": SessionMode.TOWN.value,
+            "opening": saved.opening,
+            "rng_streams": {},
+            "command_log": [],
+        }
+        if saved._player_handle_key is not None:
+            run["player_handle_key"] = saved._player_handle_key.hex()
+        start = {
+            "party_state": opening.party_state,
+            "setting_state": opening.setting_state,
+            "adventure_state": opening.adventure_state,
+            "adventure": saved.adventure.model_dump(mode="json"),
+            "run": run,
+        }
+        session = load_game(stamp_document("save", start))
+        if opening.key != session.adventure_state.key:
+            raise ContentValidationError("the save's opening has a key that isn't its adventure_state's")
+    except _BAD_SAVE as error:
+        raise ContentValidationError(f"the save's opening failed validation: {_parse_problems(error)}") from error
+    _execute_log(session, saved.command_log)
+    return session
+
+
+def _execute_log(session: GameSession, commands: Iterable[Command | Mapping[str, object]]) -> None:
+    """Execute a recorded command log on the session it starts from."""
+    for entry in commands:
+        if isinstance(entry, Command):
+            command = entry
+        else:
+            command = parse_command(entry)
+            if command is None:
+                raise ContentValidationError(f"replay log carries unknown command type {entry!r}")
+        result = session.execute(command)
+        if not result.accepted:
+            codes = [rejection.code for rejection in result.rejections]
+            raise ContentValidationError(f"replayed command {command.command_type!r} was rejected: {codes}")
+
+
 def replay_game(
     seed: int,
     party_document: Mapping[str, object],
@@ -1373,7 +1489,8 @@ def replay_game(
     older save to the current schema, so those values are in the format this osrlib reads. Take
     `recorded_engine_version` from the save document's `engine_version`.
 
-    The save doesn't contain the starting party, so keep it yourself. `party_document` must be
+    To replay a save with no other input, call [`replay_session`][osrlib.persistence.replay_session]. This call
+    takes the starting party from you, so keep it yourself. `party_document` must be
     the party as it was before any session used it, because
     [`GameSession.new`][osrlib.crawl.session.GameSession.new] assigns member ids itself, in
     party order, the same way both times. Make that document with
@@ -1464,7 +1581,7 @@ def replay_game(
         rules = Ruleset()
         roll = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
         pc = create_character(name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=rules, stream=roll)
-        # Keep the party document from before play: the save doesn't contain it.
+        # Keep the party document from before play, for a replay with this function.
         starting_party = party_to_document([pc.character])
 
         level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
@@ -1514,15 +1631,5 @@ def replay_game(
         ruleset=ruleset,
         player_handle_key=player_handle_key,
     )
-    for entry in commands:
-        if isinstance(entry, Command):
-            command = entry
-        else:
-            command = parse_command(entry)
-            if command is None:
-                raise ContentValidationError(f"replay log carries unknown command type {entry!r}")
-        result = session.execute(command)
-        if not result.accepted:
-            codes = [rejection.code for rejection in result.rejections]
-            raise ContentValidationError(f"replayed command {command.command_type!r} was rejected: {codes}")
+    _execute_log(session, commands)
     return session

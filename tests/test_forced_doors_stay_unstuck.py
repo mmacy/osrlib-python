@@ -158,7 +158,9 @@ class TestTheFlagOff:
         state = door(session)
         assert state.opened_by_party and not state.open and not state.unstuck
         # Nothing was recorded with the flag off, so the save equals a run of the same commands today.
-        assert session_state(session) == session_state(forced_and_shut(None))
+        played = forced_and_shut(None)
+        played.opening = None  # A migrated save has none.
+        assert session_state(session) == session_state(played)
         assert refusal(session.execute(OpenDoor(direction=EAST))) == "exploration.door.stuck"
 
 

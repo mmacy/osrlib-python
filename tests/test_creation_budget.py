@@ -106,6 +106,7 @@ def test_a_command_is_held_back_whole_before_it_draws_and_so_is_every_later_one_
         del (
             state["adventure"],
             state["run"]["command_log"],
+            state["run"]["opening"],
             state["adventure_state"]["flags"],
             state["adventure_state"]["flag_rounds"],
         )

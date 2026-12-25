@@ -299,8 +299,8 @@ def test_a_player_view_from_osrlib_2_11_0_validates_with_no_door_trap_state():
 
 
 def _dungeon_state(document: dict) -> dict:
-    """The serialized `DungeonState` inside a save document."""
-    stack = [document]
+    """The serialized `DungeonState` inside a save document, not the one the run started from."""
+    stack = [document["payload"]["adventure_state"]]
     while stack:
         node = stack.pop()
         if isinstance(node, dict):
