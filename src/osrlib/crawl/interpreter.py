@@ -78,7 +78,8 @@ from osrlib.crawl.events import (
 from osrlib.crawl.gates import ConditionSpec, flag_values_equal
 from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.quests import QuestSpec, TriggerClause
-from osrlib.crawl.session import GameSession, QuestState, _issue_authored
+from osrlib.crawl.session import GameSession, _issue_authored
+from osrlib.crawl.states import QuestState
 from osrlib.crawl.triggers import (
     AreaEnteredPattern,
     DawnDuskPattern,

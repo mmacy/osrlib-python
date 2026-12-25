@@ -296,15 +296,8 @@ from osrlib.crawl.exploration import (
 from osrlib.crawl.hiring import Applicant, HiringState
 from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.party import MemberKind, Party, RetainerRecord, _own_controller
-from osrlib.crawl.session import (
-    LIGHT_EFFECT_KINDS,
-    DeathRecord,
-    DefeatedMonsterRecord,
-    DeprivationState,
-    JournalEntry,
-    QuestState,
-    _clear_member_condition_check,
-)
+from osrlib.crawl.session import LIGHT_EFFECT_KINDS, _clear_member_condition_check
+from osrlib.crawl.states import DeathRecord, DefeatedMonsterRecord, DeprivationState, JournalEntry, QuestState
 from osrlib.data import load_ability_tables, load_classes, load_languages, load_magic_items
 
 __all__ = [
@@ -2924,7 +2917,7 @@ class ObjectiveView(_Model):
     objective the players haven't been told about is absent from the list, not listed as
     unknown, so `state` has only the two values a revealed objective can have. The adventure
     defines the objective in an [`ObjectiveSpec`][osrlib.crawl.quests.ObjectiveSpec], and the
-    session tracks it in an [`ObjectiveState`][osrlib.crawl.session.ObjectiveState]. A remote
+    session tracks it in an [`ObjectiveState`][osrlib.crawl.states.ObjectiveState]. A remote
     client has neither.
     """
 
@@ -2946,7 +2939,7 @@ class QuestView(_Model):
     that start a quest, complete it, fail it, and reward it never appear, because they're hidden from
     the players the same way a trigger's rules are. When you have the session, read the quest's
     definition from [`QuestSpec`][osrlib.crawl.quests.QuestSpec] and its state from
-    [`QuestState`][osrlib.crawl.session.QuestState].
+    [`QuestState`][osrlib.crawl.states.QuestState].
     """
 
     model_config = ConfigDict(frozen=True)
@@ -3800,10 +3793,9 @@ class PlayerView(_Model):
     underground too, because the view already shows how much time has passed and the party keeps count of the hours.
     A `PlayerView` that osrlib 2.18.0 built has no `hour`, and it validates with `None`."""
     start_hour: int | None = None
-    """The hour of the day when play started, from 0 to 23, the adventure's
-    [`start_hour`][osrlib.crawl.adventure.Adventure.start_hour]. Use it to turn any count on the session's clock into an
-    hour: `(start_hour + rounds // 360) % 24`. A `PlayerView` that osrlib 2.36.0 or earlier built has no `start_hour`,
-    and it validates with `None`."""
+    """The hour at round 0, from 0 to 23, from [`PartyState.start_hour`][osrlib.crawl.states.PartyState.start_hour].
+    Convert a round count to the hour with `(start_hour + rounds // 360) % 24`.
+    A `PlayerView` from osrlib 2.36.0 or earlier loads with `None` here."""
     rests: tuple[RestView, ...] = ()
     """What each kind of rest will do if the party starts it now, in the order `"turn"`, `"night"`, `"day"`.
 
@@ -4327,7 +4319,7 @@ class RefereeView(_Model):
     trigger has fired before. It's for the referee only. The players learn what a trigger did from the
     journal entry it added, if any."""
     journal: tuple[JournalEntry, ...]
-    """The journal, as [`JournalEntry`][osrlib.crawl.session.JournalEntry] values in the order they were
+    """The journal, as [`JournalEntry`][osrlib.crawl.states.JournalEntry] values in the order they were
     written. The players see the same list, and you read it for them from
     [`PlayerView.journal`][osrlib.crawl.views.PlayerView.journal]."""
     joined_characters: dict[str, str] = {}
@@ -4348,7 +4340,7 @@ class RefereeView(_Model):
     view's JSON dump leaves the key out, as the save does. A view built by osrlib 2.33.0 or earlier parses with it
     empty."""
     quests: dict[str, QuestState]
-    """The state of every quest in the adventure, as [`QuestState`][osrlib.crawl.session.QuestState]
+    """The state of every quest in the adventure, as [`QuestState`][osrlib.crawl.states.QuestState]
     values keyed by quest id, in the order the adventure lists them. It includes the inactive and
     completed quests as well as the active and failed ones, and every objective, revealed or hidden. The players'
     version is [`PlayerView.quests`][osrlib.crawl.views.PlayerView.quests]."""
@@ -4356,26 +4348,26 @@ class RefereeView(_Model):
     """Each registered listener's state, keyed by the listener's `key`, as that listener's `handle`
     returned it. The session stores it and never reads it, so the listener decides what it means."""
     death_records: dict[str, DeathRecord]
-    """When and how each dead party member died, as [`DeathRecord`][osrlib.crawl.session.DeathRecord]
+    """When and how each dead party member died, as [`DeathRecord`][osrlib.crawl.states.DeathRecord]
     values keyed by character id. When the engine resolves *raise dead*, it reads the day count from
     here, and for *neutralize poison*, the round window."""
     defeated_monsters: tuple[DefeatedMonsterRecord, ...]
     """The creatures defeated since the last experience award, as
-    [`DefeatedMonsterRecord`][osrlib.crawl.session.DefeatedMonsterRecord] values in the order they fell.
+    [`DefeatedMonsterRecord`][osrlib.crawl.states.DefeatedMonsterRecord] values in the order the engine recorded them.
     [`GameSession.award_adventure_xp`][osrlib.crawl.session.GameSession.award_adventure_xp] adds up their
     `xp` and clears the list."""
     deprivation: dict[str, DeprivationState]
-    """The food and water counts, as [`DeprivationState`][osrlib.crawl.session.DeprivationState] values
+    """The food and water counts, as [`DeprivationState`][osrlib.crawl.states.DeprivationState] values
     keyed by character id. There's one for each member the session has charged for food and water at
     the start of a new day, including members whose counts are zero.
     [`PlayerView.deprivation`][osrlib.crawl.views.PlayerView.deprivation] reports the same counts, but
     only for members whose counts aren't zero."""
     hiring: HiringState = Field(default_factory=HiringState)
-    """What the session remembers about hiring retainers, as a [`HiringState`][osrlib.crawl.hiring.HiringState]:
-    the applicants in town with their whole sheets, each member's reputation as an employer, the town's ill will,
-    and the named candidates who are no longer for hire. The players' reading of the applicants is
-    [`PlayerView.town_applicants`][osrlib.crawl.views.PlayerView.town_applicants]. A save leaves the group out
-    while it's empty, and so does `model_dump` of the view."""
+    """An independent copy of [`GameSession.hiring`][osrlib.crawl.session.GameSession.hiring], including full
+    applicant sheets, employer reputations, ill will, and departed candidates. The
+    [`HiringState`][osrlib.crawl.hiring.HiringState] fields are frozen. Its lists and dictionary are ordinary copies.
+    The JSON dump omits `hiring` when empty. Show players only
+    [`PlayerView.town_applicants`][osrlib.crawl.views.PlayerView.town_applicants] for the applicants."""
     town_recruit: AbilityScoreRolls | None = None
     """The ability scores of the recruit waiting in town, as
     [`GameSession.town_recruit`][osrlib.crawl.session.GameSession.town_recruit] describes, or `None` when nobody
@@ -4383,9 +4375,8 @@ class RefereeView(_Model):
     [`PlayerView.town_recruit`][osrlib.crawl.views.PlayerView.town_recruit]. A save leaves it out while it's `None`,
     and so does `model_dump` of the view."""
     treasure_snapshot_cp: int | None
-    """What the party's treasure was worth in copper pieces when it left town, or `None` when no delve
-    is under way. The adventure award pays for the difference between this and what comes back, plus
-    `adventure_wages_cp`."""
+    """What the party's treasure was worth in copper pieces when it left town, or `None` without a
+    treasure snapshot. With a snapshot, the return award counts the gain since departure plus `adventure_wages_cp`."""
     adventure_wages_cp: int = 0
     """The retainers' wages the party has paid since it left town, in copper pieces, which the return award and
     the retainers' shares add back to the treasure gain. The view's dump leaves it out while it's 0, as a save
@@ -4393,7 +4384,7 @@ class RefereeView(_Model):
     treasure_baselines_cp: dict[str, int] = {}
     """What each member brought on the delve under way, in copper pieces, by member id, as
     [`GameSession.treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp] describes. A
-    member who leaves takes no more than this off `treasure_snapshot_cp`. It's empty in town, and the view's dump
+    member who leaves takes no more than this off `treasure_snapshot_cp`. It's empty without a snapshot. The view's dump
     leaves it out while it's empty. The view has every member's entry, and a save writes only the entries a load
     can't work out from what the members carry, as [`load_game`][osrlib.persistence.load_game] describes, so this
     field is the one the view's dump doesn't share with the save."""
@@ -4762,11 +4753,11 @@ def _player_view(session) -> PlayerView:
         town_healing_mode_rejections=mode_rejections,
         town_healing_mode_names=_town_healing_mode_names(session),
         town_healing_funds_gp=_temple_funds_gp(session),
-        town_applicants=tuple(_applicant_view(applicant) for applicant in session.hiring.applicants),
+        town_applicants=tuple(_applicant_view(applicant) for applicant in session._town_state.applicants),
         town_offer_rejections=_town_offer_rejections(session),
         town_seek_retainers_rejections=_town_seek_rejections(session),
         town_retainer_search_fee_gp=_search_fee_gp(session),
-        town_hiring_ill_will=session.hiring.ill_will,
+        town_hiring_ill_will=session._town_state.ill_will,
         town_settle_rejections=_pay._town_settle_rejections(session),
         town_settle_funds_cp=_pay._party_coin_cp(session),
         town_dismiss_rejections=_pay._town_dismiss_rejections(session),
@@ -4788,7 +4779,7 @@ def _player_view(session) -> PlayerView:
         clock_rounds=session.clock.rounds,
         hour=session.hour,
         daytime=session.daytime,
-        start_hour=session.adventure.start_hour,
+        start_hour=session.party_state.start_hour,
         rests=_rest_views(session),
         mode=session.mode.value,
         explored=explored,
@@ -5075,7 +5066,9 @@ def _town_offer_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]
     members = _sheet_members(session)
     missing = _service_refusal(session, OfferRetainer.town_service)
     if missing is not None:
-        return {member.id: {applicant.id: (missing,) for applicant in session.hiring.applicants} for member in members}
+        return {
+            member.id: {applicant.id: (missing,) for applicant in session._town_state.applicants} for member in members
+        }
     shown = {member.id for member in members}
     return {member_id: answers for member_id, answers in _offer_rejections(session).items() if member_id in shown}
 
@@ -5139,7 +5132,7 @@ def _rest_views(session) -> tuple[RestView, ...]:
                 clears_exhaustion=bool(exhaustion) and min(exhaustion) + turns >= _EXHAUSTION_REST_TURNS,
                 heals=heals,
                 healing_dice="1d3" if heals else None,
-                feedings=max(0, ends // ROUNDS_PER_DAY - session._provisions_day),
+                feedings=max(0, ends // ROUNDS_PER_DAY - session.party_state.provisions_day),
                 can_be_interrupted=session.dungeon_state.location.kind == "dungeon",
             )
         )
@@ -6145,7 +6138,7 @@ def _member_view(session, member) -> MemberView:
         ordered_by=_control._ordered_by(session, member.id),
         retainer=_retainer_view(member, session.party.retainer_record(member.id)),
         retainer_limit=session.party.retainer_limit(member.id),
-        reputation=session.hiring.reputation_of(member.id),
+        reputation=session.party_state.reputation.get(member.id, 0),
     )
 
 
@@ -6739,7 +6732,7 @@ def build_referee_view(session) -> RefereeView:
             last_prepared_sleep=dict(session.last_prepared_sleep),
             alerted_areas=tuple(session.alerted_areas),
             heard_areas=tuple(session.heard_areas),
-            provisions_day=session._provisions_day,
+            provisions_day=session.party_state.provisions_day,
         ),
         encounter=session.encounter.model_copy(deep=True) if session.encounter is not None else None,
         battle=session.battle.model_copy(deep=True) if session.battle is not None else None,

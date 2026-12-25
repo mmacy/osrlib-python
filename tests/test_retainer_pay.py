@@ -466,13 +466,10 @@ class TestWagesAndTheAward:
         with pytest.raises(ContentValidationError, match="adventure_wages_cp"):
             load_game(document)
 
-    def test_the_award_counts_no_wages_without_a_snapshot(self):
+    def test_wages_cannot_be_counted_with_no_trip_open(self):
         session = session_of()
-        give(session, LEAD, gp=5)
-        session.adventure_wages_cp = 50_000
-        session.treasure_snapshot_cp = None
-        events = session.award_adventure_xp()
-        assert [event.treasure_xp for event in of_type(events, AdventureXpAwardEvent)] in ([], [0])
+        with pytest.raises(ValueError, match="no trip is open"):
+            session.adventure_wages_cp = 50_000
         assert session.adventure_wages_cp == 0
 
     def test_wages_in_town_count_toward_no_adventure(self):
@@ -487,6 +484,7 @@ class TestWagesAndTheAward:
         session = session_of()
         hire(session)
         give(session, LEAD, gp=5)
+        session.snapshot_treasure()
         session.adventure_wages_cp = 999
         run(session, EnterDungeon(dungeon_id="delve"))
         assert session.adventure_wages_cp == 0

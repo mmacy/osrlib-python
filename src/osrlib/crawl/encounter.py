@@ -224,6 +224,7 @@ from osrlib.crawl.events import (
     SurpriseRolledEvent,
 )
 from osrlib.crawl.party import _anyone_standing
+from osrlib.crawl.states import DefeatedMonsterRecord
 from osrlib.crawl.tactical import SuppliedField
 from osrlib.data import load_monsters
 
@@ -2703,7 +2704,7 @@ def end_encounter(session, outcome: str) -> list[Event]:
     """
     from osrlib.core.clock import ROUNDS_PER_TURN
     from osrlib.crawl.battle import _group_all_shaken, _split_off_shaken
-    from osrlib.crawl.session import DefeatedMonsterRecord
+    from osrlib.crawl.session import _record_defeat, _take_defeats
 
     state = session.encounter
     if state is None:
@@ -2747,7 +2748,7 @@ def end_encounter(session, outcome: str) -> list[Event]:
                 outcome=monster_outcome,
                 xp=xp,
             )
-            session.defeated_monsters.append(record)
+            _record_defeat(session, record)
             events.append(
                 MonsterDefeatedEvent(
                     monster_id=combatant.id,
@@ -2767,8 +2768,7 @@ def end_encounter(session, outcome: str) -> list[Event]:
         # In immediate mode, the monster XP is divided and awarded at the end of
         # each encounter, and the defeated-monster records are cleared, because
         # no return award will use them.
-        pool = sum(record.xp for record in session.defeated_monsters)
-        session.defeated_monsters = []
+        pool = sum(record.xp for record in _take_defeats(session))
         events.extend(session.award_immediate_xp(pool))
     events.append(EncounterEndedEvent(outcome=outcome, **_encounter_facts(state)))
     boundary = -(-session.clock.rounds // ROUNDS_PER_TURN) * ROUNDS_PER_TURN
