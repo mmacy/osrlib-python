@@ -20,6 +20,7 @@ from osrlib.crawl.battle import MELEE_RANGE_FEET, preview_battle_round
 from osrlib.crawl.commands import (
     Approach,
     BattleDeclaration,
+    EndExpedition,
     EngageBattle,
     EnterDungeon,
     Evade,
@@ -232,6 +233,9 @@ def _dispatch_command(session, line: str, verb: str, args: list[str]) -> bool:
         command = Evade.model_validate({"drop": args[0] if args else "none"})
     elif verb == "town":
         command = TravelToTown()
+    elif verb == "endtrip":
+        # Only for an adventure that brings the party to town some other way. The walk home ends the trip by itself.
+        command = EndExpedition()
     elif verb == "buy" and len(args) >= 2:
         command = PurchaseEquipment(character_id=args[0], item_ids=tuple(args[1:]))
     elif verb == "sell":

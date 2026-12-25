@@ -22,6 +22,7 @@ stairs               # take the stairs on this cell
 use character-0001 magic-item-0001   # drink, read, or activate a magic item
 rest turn            # rest (turn / night / day)
 town                 # return to town from the entrance
+endtrip              # settle a trip that something else brought home
 sell all             # sell carried valuables at full value
 give character-0001 character-0002 550  # hand coin to a companion (coin weighs!)
 heal character-0002 cure_light_wounds   # buy a temple service
