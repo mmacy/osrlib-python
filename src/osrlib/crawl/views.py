@@ -4679,26 +4679,10 @@ def build_player_view(session) -> PlayerView:
 
 def _player_view(session) -> PlayerView:
     """Build the view for `build_player_view`, which has set the session's `_MemberFacts`."""
-    # The one list of the creatures whose hit points this view states, which also decides the hit points events that
-    # `GameSession.execute` shows the players.
-    members = tuple(_member_view(session, member) for member in _creatures_with_stated_hit_points(session))
+    members, effects, recruit = _spell_sources(session)
+    hidden = _referee_companion_ids(session)
     # The companions the referee controls, whose sheets the players don't see, in the reduced form.
     companions = tuple(_companion_view(session, member) for member in _reduced_companions(session))
-    member_ids = {member.id for member in session.party.members}
-    # A companion the referee controls shows only the light they carry, which the party sees by. Any other effect on
-    # them is part of what the players aren't told, as a monster's effects are.
-    hidden = _referee_companion_ids(session)
-    effects = tuple(
-        MemberEffectView(
-            character_id=effect.target_ref,
-            kind=_LASTING_MODIFIER_VIEW_KIND if _is_lasting_modifier(effect) else effect.definition.kind,
-            remaining_rounds=_effect_remaining_rounds(session, effect),
-            **_light_fields(effect),
-            **(_modifier_view_fields(session, effect) if _is_lasting_modifier(effect) else {}),
-        )
-        for effect in session.ledger.effects
-        if effect.target_ref in member_ids and (effect.target_ref not in hidden or effect.definition.kind == "light")
-    )
     attempts = _attempt_rejections(session)
     explored = tuple(_explored_levels(session, attempts))
     features_here = _features_here_view(explored, attempts.handles, session.dungeon_state.location)
@@ -4712,8 +4696,7 @@ def _player_view(session) -> PlayerView:
         for member_id, state in session.deprivation.items()
         if state.worst > 0 and member_id not in hidden
     }
-    recruit = _recruit_view(session)
-    spells = _spell_names(session, members, effects, recruit)
+    spells = _spell_names(session, _shown_spell_ids(members, effects, recruit))
     item_names, item_names_plural, valuable_names, valuable_phrases = _item_names(session, known_piles.values())
     healing_rejections, healing_levels, mode_rejections = _town_healing_offers(session)
     return PlayerView(
@@ -5217,20 +5200,32 @@ def _supplies_view(session) -> SuppliesView:
     )
 
 
-def _spell_names(session, members, effects, recruit: RecruitView | None) -> _SpellNames:
-    """The view's spell maps: names, levels, usages, and ranges, for the spell ids the view shows.
+def _spell_sources(session) -> tuple[tuple[MemberView, ...], tuple[MemberEffectView, ...], RecruitView | None]:
+    """Build the parts of the player view that can show a spell id."""
+    # The one list of the creatures whose hit points this view states, which also decides the hit points events that
+    # `GameSession.execute` shows the players.
+    members = tuple(_member_view(session, member) for member in _creatures_with_stated_hit_points(session))
+    member_ids = {member.id for member in session.party.members}
+    # A companion the referee controls shows only the light they carry, which the party sees by. Any other effect on
+    # them is part of what the players aren't told, as a monster's effects are.
+    hidden = _referee_companion_ids(session)
+    effects = tuple(
+        MemberEffectView(
+            character_id=effect.target_ref,
+            kind=_LASTING_MODIFIER_VIEW_KIND if _is_lasting_modifier(effect) else effect.definition.kind,
+            remaining_rounds=_effect_remaining_rounds(session, effect),
+            **_light_fields(effect),
+            **(_modifier_view_fields(session, effect) if _is_lasting_modifier(effect) else {}),
+        )
+        for effect in session.ledger.effects
+        if effect.target_ref in member_ids and (effect.target_ref not in hidden or effect.definition.kind == "light")
+    )
+    return members, effects, _recruit_view(session)
 
-    Only the ids the view already shows are named: those in the members' books, memorized copies, and the two lists of
-    what each member may prepare or learn, the effect kinds, the spells left on each identified scroll in a member's
-    inventory, and the spells a recruit waiting in town may start with. So a spell that the members can't choose stays
-    hidden, such as one on an unidentified scroll or one on a list that the party's classes don't cast from. An id the
-    session's catalog lacks, and an effect kind that is no spell's id, get no entry. The session's catalog never
-    changes, so the session stores the map of its spells by id and builds it once.
-    """
-    catalog = session._spells_by_id
-    if catalog is None:
-        catalog = session._spells_by_id = {spell.id: spell for spell in session.effective_spells.spells}
-    shown = [
+
+def _shown_spell_ids(members, effects, recruit: RecruitView | None) -> list[str]:
+    """Return the spell ids shown to the players, in the order of the view's spell maps."""
+    return [
         *(spell_id for member in members for spell_id in member.spell_book),
         *(copy["spell_id"] for member in members for copy in member.memorized_spells),
         *(effect.kind for effect in effects),
@@ -5239,6 +5234,13 @@ def _spell_names(session, members, effects, recruit: RecruitView | None) -> _Spe
         *(spell_id for member in members for item in member.inventory["items"] for spell_id in item.get("spells", ())),
         *(spell_id for option in (recruit.classes if recruit else ()) for spell_id in option.starting_spell_ids),
     ]
+
+
+def _spell_names(session, shown: list[str]) -> _SpellNames:
+    """Name only the spell ids that the player view shows."""
+    catalog = session._spells_by_id
+    if catalog is None:
+        catalog = session._spells_by_id = {spell.id: spell for spell in session._all_spells.spells}
     names: dict[str, str] = {}
     reversed_names: dict[str, str] = {}
     levels: dict[str, int] = {}
@@ -5381,7 +5383,7 @@ def _missile_counts(
     missiles = session._missile_effects
     if missiles is None:
         missiles = {}
-        for spell in session.effective_spells.spells:
+        for spell in session._all_spells.spells:
             reverse = spell.reversed_form.modes if spell.reversed_form is not None else ()
             normal_usages = tuple((mode.key, mode.effect) for mode in spell.modes if _missile_mode(mode))
             reverse_usages = tuple((mode.key, mode.effect) for mode in reverse if _missile_mode(mode))
@@ -5477,7 +5479,7 @@ def _item_names(
         for valuable in inventory.valuables:
             add_valuable(valuable)
     for pile in piles:
-        for item in _pile_goods(session.effective_equipment, pile):
+        for item in _pile_goods(session._all_equipment, pile):
             if isinstance(item, MagicItemInstance):
                 add_magic_item(item, carried=False)
             elif isinstance(item, ValuableInstance):

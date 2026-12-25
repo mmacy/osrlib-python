@@ -506,6 +506,7 @@ from osrlib.core.validation import Rejection
 from osrlib.crawl import _light, _party_location, _party_members, _peril, _readying, _spells, _waking
 from osrlib.crawl._arrival import _walkers
 from osrlib.crawl._group_fields import _group_fields, _living_count
+from osrlib.crawl._names import _qualified_id
 from osrlib.crawl._stated_hit_points import _referee_companion_ids
 from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound, SessionMode
 from osrlib.crawl.dungeon import Direction, EdgeKind, Position
@@ -1529,7 +1530,7 @@ class NpcPartyPolicy:
         first_row = _passing_over_hidden(session, _first_row_seen(session, group, placement))
         pool = _seen(session, _reachable_front_rank(group, placement))
         arrival: list | None = None  # the targets once the group's close is made, worked out at its first close
-        catalog = session.effective_spells
+        catalog = session._all_spells
         cures = {npc.id: _npc_cure_action(session, group, npc, living, catalog) for npc in living}
         cure_available = any(action is not None for action in cures.values())
         # The band's members whom a *sleep* spell put to sleep, in group order, for the members with nothing else to do.
@@ -3934,7 +3935,7 @@ def _one_target_per_missile(session, candidate: BattleCandidate, member) -> bool
     if spell_id is None:
         return False
     try:
-        spell = session.effective_spells.get(spell_id)
+        spell = session._named_spell(spell_id)
         if reads_scroll:
             mode_key = mode_key or _magic_items._first_scroll_mode(spell, reversed=reversed_)
         if mode_key is None:
@@ -4689,13 +4690,20 @@ def _named_ammunition(declaration: BattleDeclaration, member) -> ItemInstance | 
 def _launcher_ids(session) -> frozenset[str]:
     """The ids of the weapons that need ammunition: every weapon in the `fired_by` of an ammunition template.
 
-    The templates are the built-in catalog's and the adventure's, as
-    [`GameSession.effective_equipment`][osrlib.crawl.session.GameSession.effective_equipment] lists them, or the
-    built-in catalog's alone when `session` is None. A thrown weapon, such as a dagger or a javelin, is in no
-    `fired_by`, so it needs none.
+    Local weapons go by [`GameSession.effective_equipment`][osrlib.crawl.session.GameSession.effective_equipment],
+    or just the built-in catalog when `session` is None. A foreign weapon brings its ammunition's definition.
     """
     catalog = load_equipment() if session is None else session.effective_equipment
-    return frozenset(weapon_id for template in catalog.ammunition for weapon_id in template.fired_by)
+    launchers = frozenset(weapon_id for template in catalog.ammunition for weapon_id in template.fired_by)
+    if session is None or session._all_equipment is catalog:
+        return launchers
+    # Foreign ammunition can't make a local throwing weapon require ammunition.
+    return launchers.union(
+        weapon_id
+        for template in session._all_equipment.ammunition
+        for weapon_id in template.fired_by
+        if _qualified_id(weapon_id)
+    )
 
 
 def _needs_ammunition(session, weapon) -> bool:
@@ -5205,7 +5213,7 @@ def _check_action(session, declaration: BattleDeclaration, member, placement: _G
         if declaration.spell_id is None or declaration.spell_mode is None:
             return [Rejection(code="battle.declaration.missing_spell", params={"character": member.id})]
         try:
-            spell = session.effective_spells.get(declaration.spell_id)
+            spell = session._named_spell(declaration.spell_id)
         except ValueError:
             return [Rejection(code="magic.cast.unknown_spell", params={"spell": declaration.spell_id})]
         placement = placement or _placement(session)
@@ -5705,7 +5713,7 @@ def _validate_magic_item_declaration(
         spell_id = declaration.spell_id or remaining[0]
         if spell_id not in remaining:
             return [Rejection(code="items.scroll.no_such_spell", params={"spell": spell_id})]
-        spell = _magic_items._scroll_spell(session, spell_id)
+        spell = _magic_items._scroll_spell(session, spell_id, named=declaration.spell_id is not None)
         if spell is None:
             return [Rejection(code="items.scroll.unknown_spell", params={"item": instance.instance_id})]
         mode = declaration.spell_mode or _magic_items._first_scroll_mode(spell, reversed=declaration.reversed)
@@ -6257,7 +6265,7 @@ def _resolve_scroll_cast(
         ):
             return _magic_items._nothing_happens(session, member, instance, "items.scroll.misread")
     spell_id = declaration.spell_id or remaining[0]
-    spell = _magic_items._scroll_spell(session, spell_id)
+    spell = _magic_items._scroll_spell(session, spell_id, named=declaration.spell_id is not None)
     if spell is None:
         # The declaration was refused at the top of the round for a spell the catalog lacks or no built-in class
         # casts. Neither the catalog nor the built-in classes change in a session, so nothing reaches here. A read
@@ -8687,7 +8695,7 @@ def _member_magic(session, member, declaration, placement: _Geometry, disrupted,
         )
         acted.add(member.id)
         return events
-    spell = session.effective_spells.get(declaration.spell_id)
+    spell = session._all_spells.get(declaration.spell_id)
     targets, distance, _ = _cast_targets(session, declaration, spell, placement)
     from osrlib.core.spells import caster_profile
 
@@ -9175,7 +9183,7 @@ def _npc_cast_ready(session, npc, action: MonsterAction, group) -> _Ready | None
         return None
     if not any(copy.spell_id == action.spell_id and not copy.reversed for copy in npc.memorized_spells):
         return None
-    spell = session.effective_spells.get(action.spell_id)
+    spell = session._all_spells.get(action.spell_id)
     mode = next((mode for mode in spell.modes if mode.key == action.spell_mode), None)
     if mode is None:
         return None

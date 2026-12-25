@@ -620,7 +620,7 @@ def _declaration_rejections(
         return []
     spell_id = str(declaration.spell_id)
     try:
-        spell = session.effective_spells.get(spell_id)
+        spell = session._named_spell(spell_id) if memorized else session._all_spells.get(spell_id)
     except ValueError:
         return [Rejection(code="magic.cast.unknown_spell", params={**params, "spell": spell_id})]
     if declaration.reversed and spell.reversed_form is None:

@@ -69,6 +69,9 @@ THE_RUN = {
 SCRATCH = {
     # Built from the adventure and the shipped catalogs.
     "_adventure_index",
+    "_all_equipment",
+    "_all_spells",
+    "_carried_spells",
     "_authored_pieces",
     "_equipment_catalog",
     "_missile_effects",

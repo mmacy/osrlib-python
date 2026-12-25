@@ -470,7 +470,7 @@ def _spell_form(session, spell_id: str | None, reversed: bool):
     if spell_id is None:
         return None, ()
     try:
-        spell = session.effective_spells.get(spell_id)
+        spell = session._named_spell(spell_id)
     except ValueError:
         return None, ()
     form = spell.reversed_form if reversed and spell.reversed_form is not None else spell

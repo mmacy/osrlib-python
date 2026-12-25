@@ -2548,7 +2548,7 @@ def _drop_loot(session, state: EncounterState) -> list[Event]:
             item_ids=item_ids,
             coins_gp_value=loot.coins.value_gp,
             coins=loot.coins,
-            **_goods_name_fields(_pile_goods(session.effective_equipment, loot)),
+            **_goods_name_fields(_pile_goods(session._all_equipment, loot)),
         )
     ]
 

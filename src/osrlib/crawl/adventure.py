@@ -1494,11 +1494,18 @@ def _effective_equipment(adventure: Adventure, base: EquipmentCatalog) -> tuple[
     through untouched and its ids fall outside the rule. An empty bundle returns the base catalog
     object itself, so an adventure that bundles nothing copies nothing.
     """
-    if not adventure.items:
+    return _with_equipment(adventure.items, base)
+
+
+def _with_equipment(
+    items: tuple[ItemTemplate, ...], base: EquipmentCatalog
+) -> tuple[EquipmentCatalog, _BundleConflicts]:
+    """Extend an equipment catalog with the non-conflicting definitions in `items`."""
+    if not items:
         return base, _BundleConflicts()
     built_in = {template.id for template in (*base.weapons, *base.armour, *base.gear, *base.ammunition)}
     built_in.update(template.id for template in load_magic_items().items)
-    accepted, conflicts = _sort_bundle(adventure.items, built_in)
+    accepted, conflicts = _sort_bundle(items, built_in)
     weapons: list[WeaponTemplate] = []
     armour: list[ArmourTemplate] = []
     gear: list[GearTemplate] = []

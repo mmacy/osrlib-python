@@ -130,7 +130,7 @@ from osrlib.core.items import (
 from osrlib.core.monsters import MONSTER_SPAWN_STREAM, IdAllocator, MonsterCatalog, MonsterInstance, spawn_monster
 from osrlib.core.rng import RngStreams, StreamName
 from osrlib.core.ruleset import Ruleset
-from osrlib.core.spells import SpellCatalog
+from osrlib.core.spells import SpellCatalog, SpellTemplate
 from osrlib.core.tables import _SPAWN_LIMIT
 from osrlib.core.treasure import TREASURE_STREAM, _generate_valuable, _instantiate_magic_item
 from osrlib.core.validation import Rejection
@@ -152,6 +152,7 @@ from osrlib.crawl._feature_handles import _parse_cell_location
 from osrlib.crawl._light import _CELL_FEET
 from osrlib.crawl._limits import _template_lines
 from osrlib.crawl._member_facts import _MemberFacts
+from osrlib.crawl._names import _carried_spell
 from osrlib.crawl._player_effect_ids import _forget_ended_effects, _stamp_player_effect_ids
 from osrlib.crawl._read_only import _ReadOnlyDict, _ReadOnlyList
 from osrlib.crawl._stated_hit_points import _referee_companion_ids, _show_stated_hit_points
@@ -169,6 +170,7 @@ from osrlib.crawl.adventure import (
     _effective_spells,
     _play_reference_problems,
     _validate_canonical_references,
+    _with_equipment,
     validate_adventure,
 )
 from osrlib.crawl.battle import BattleState
@@ -856,13 +858,14 @@ class GameSession:
         equipment, item_conflicts = _effective_equipment(adventure, load_equipment())
         if lines := item_conflicts.lines("item"):
             raise ContentValidationError("adventure bundles colliding item ids:\n" + "\n".join(lines))
-        self._equipment_catalog = equipment
+        self._equipment_catalog = self._all_equipment = equipment
         for member in party.members:
             _take_catalog_item_names(equipment, member)
         spells, spell_conflicts = _effective_spells(adventure, load_spells())
         if lines := spell_conflicts.lines("spell"):
             raise ContentValidationError("adventure bundles colliding spell ids:\n" + "\n".join(lines))
-        self._spell_catalog = spells
+        self._spell_catalog = self._all_spells = spells
+        self._carried_spells: dict[str, SpellTemplate] = {}
         # The adventure never changes in a session, so its authored valuables are read once, here, where a new
         # session and a loaded save are both built.
         self._authored_pieces = _authored_pieces(adventure)
@@ -1258,15 +1261,47 @@ class GameSession:
         """
         return self._monster_catalog
 
+    def _use_definitions(self) -> None:
+        """Resolve content already in play from the three attached blocks as well as the public catalogs."""
+        states = (self.party_state, self._town_state, self.adventure_state)
+        items = {item.id: item for state in states for item in state.items}
+        spells = {spell.id: spell for state in states for spell in state.spells}
+        for state in states:
+            if any(item != items[item.id] for item in state.items) or any(
+                spell != spells[spell.id] for spell in state.spells
+            ):
+                raise ContentValidationError("conflicting carried definitions")
+        self._all_equipment, conflicts = _with_equipment(tuple(items.values()), self.effective_equipment)
+        if conflicts.built_in or spells.keys() & {spell.id for spell in self.effective_spells.spells}:
+            raise ContentValidationError("carried definition collides with the adventure")
+        self._carried_spells = {key: _carried_spell(spell) for key, spell in spells.items()}
+        self._all_spells = self.effective_spells
+        if spells:
+            self._all_spells = SpellCatalog(spells=(*self.effective_spells.spells, *self._carried_spells.values()))
+        self._spells_by_id = self._missile_effects = None
+        self._spell_lists.clear()
+        self._spell_mode_views.clear()
+
+    def _member_spells(self, member: Character) -> SpellCatalog:
+        """Return the public catalog plus the spells already written in this member's book."""
+        own = tuple(self._carried_spells[i] for i in dict.fromkeys(member.spell_book) if i in self._carried_spells)
+        return SpellCatalog(spells=(*self.effective_spells.spells, *own)) if own else self.effective_spells
+
+    def _named_spell(self, spell_id: str) -> SpellTemplate:
+        """Resolve a player's choice. A hidden spell and an unknown one get the same refusal."""
+        from osrlib.crawl.views import _shown_spell_ids, _spell_sources
+
+        if spell_id in self._carried_spells and spell_id in _shown_spell_ids(*_spell_sources(self)):
+            return self._carried_spells[spell_id]
+        return self.effective_spells.get(spell_id)
+
     @property
     def effective_equipment(self) -> EquipmentCatalog:
-        """Return the equipment catalog this session resolves item ids against.
+        """Return the built-in equipment catalog plus the adventure's bundled items.
 
-        It's the built-in catalog plus whatever items the adventure bundles, and every part of the
-        engine that turns an item id into an item reads it: treasure caches,
-        [`GrantItem`][osrlib.crawl.commands.GrantItem], picking a drop pile back up. The town shop
-        is the exception: it sells from the built-in equipment lists, so a bundled item is never on
-        the shelf.
+        The town shop sells only built-in items. Treasure caches and
+        [`GrantItem`][osrlib.crawl.commands.GrantItem] can also give the party bundled items. A pile can return
+        an item brought from another adventure even though this catalog doesn't list it.
 
         Returns:
             The catalog. For an adventure that bundles nothing, it's the built-in catalog.
@@ -1307,12 +1342,11 @@ class GameSession:
 
     @property
     def effective_spells(self) -> SpellCatalog:
-        """Return the spell catalog this session looks spell ids up in.
+        """Return the built-in spell catalog plus the adventure's bundled spells.
 
-        It's the built-in catalog plus whatever spells the adventure bundles. Every part of the
-        session that turns a spell id into a spell reads it: preparing, learning, and casting a
-        spell, a `cast` declaration in a battle, reading a scroll, an NPC adventurer's casting, the
-        temple, and a level drain, which forgets the memorized spells a lower level has no slot for.
+        Recruits and characters learning a spell choose from this catalog. A character can also prepare a spell
+        brought in their book from another adventure and cast a spell they brought memorized.
+
         Use it to read more of a spell than its name. [`load_spells`][osrlib.data.load_spells] doesn't
         have the spells the adventure bundles. To list the spells a party member may prepare or learn,
         read [`MemberView.preparable_spells`][osrlib.crawl.views.MemberView.preparable_spells] and
@@ -1325,11 +1359,10 @@ class GameSession:
         [`PlayerView.reversed_spell_names`][osrlib.crawl.views.PlayerView.reversed_spell_names], and
         read its level in [`PlayerView.spell_levels`][osrlib.crawl.views.PlayerView.spell_levels] and
         its usages in [`PlayerView.spell_modes`][osrlib.crawl.views.PlayerView.spell_modes]. They
-        contain the names, levels, and usages from this catalog, so a remote client that has only the
-        view can show them.
+        include spells from other adventures when the view shows their ids.
 
-        A character can have a spell in their spell book or memorized that this catalog doesn't
-        have, like a caster from a party made for another adventure. The session leaves the id on
+        A character can have a spell in their spell book or memorized for which neither this catalog nor the
+        character's party has a definition. The session leaves the id on
         the character. It refuses a [`PrepareSpells`][osrlib.crawl.commands.PrepareSpells] or a
         [`CastSpell`][osrlib.crawl.commands.CastSpell] that names the spell, and a `cast`
         declaration in a battle that names it, with the command's `unknown_spell` code. It refuses
@@ -3904,7 +3937,7 @@ def _join_party(session: GameSession, member: Character) -> Character:
     retainer or a companion writes the record afterwards. The party takes the object it's given, so pass a copy of a
     character that something else still refers to.
     """
-    _take_catalog_item_names(session.effective_equipment, member)
+    _take_catalog_item_names(session._all_equipment, member)
     taken = {existing.id for existing in session.party.members}
     member.id = session.allocator.allocate("character")
     while member.id in taken:

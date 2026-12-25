@@ -61,7 +61,7 @@ def _handle_prepare_spells(session, command: PrepareSpells) -> tuple[list[Reject
     refusal = _prepare_refusal(session, member, caster_profile(definition))
     if refusal is not None:
         return [refusal], []
-    result = memorize_spells(member, definition, session.effective_spells, command.selections)
+    result = memorize_spells(member, definition, session._member_spells(member), command.selections)
     if result.rejections:
         return list(result.rejections), []
     session.last_prepared_sleep[member.id] = session.sleep_count
@@ -111,7 +111,7 @@ def _handle_learn_spell(session, command: LearnSpell) -> tuple[list[Rejection], 
     member, rejections = _member_able(session, command.character_id)
     if rejections:
         return rejections, []
-    catalog = session.effective_spells
+    catalog = session._member_spells(member)
     unknown = _unknown_book_spell(catalog, member)
     if unknown is not None:
         return [Rejection(code="magic.book.unknown_spell", params={"spell": unknown})], []
@@ -167,7 +167,7 @@ def _preparable_spells(session, member: Character) -> tuple[str, ...]:
     The checks that belong to the moment don't apply: whether the party has slept, the session's mode, and whether
     the member can act. It's the member view's `preparable_spells`, which `_spell_lists` stores for each member.
     """
-    return _preparable_spell_ids(member, member.definition, session.effective_spells)
+    return _preparable_spell_ids(member, member.definition, session._member_spells(member))
 
 
 def _learnable_spells(session, member: Character) -> tuple[str, ...]:
@@ -176,7 +176,7 @@ def _learnable_spells(session, member: Character) -> tuple[str, ...]:
     It makes the same checks as `_handle_learn_spell` after `_member_able`, which checks the moment, so it's the
     member view's `learnable_spells`, which `_spell_lists` stores for each member.
     """
-    catalog = session.effective_spells
+    catalog = session._member_spells(member)
     if _unknown_book_spell(catalog, member) is not None:
         return ()
     return _learnable_spell_ids(member, member.definition, catalog)
@@ -196,7 +196,7 @@ def _handle_cast_spell(session, command: CastSpell) -> tuple[list[Rejection], li
         if rejections:
             return rejections, []
     try:
-        spell = session.effective_spells.get(command.spell_id)
+        spell = session._named_spell(command.spell_id)
     except ValueError:
         return [Rejection(code="magic.cast.unknown_spell", params={"spell": command.spell_id})], []
     if _location(session).kind == "dungeon" and session.ledger.active_on(_cell_ref(session), "silence"):
@@ -291,7 +291,7 @@ def _flight_cast_rejections(session, caster_id: str, spell_id: str, target_ref: 
         if rejections:
             return rejections
     try:
-        spell = session.effective_spells.get(spell_id)
+        spell = session._named_spell(spell_id)
     except ValueError:
         return [Rejection(code="magic.cast.unknown_spell", params={"spell": spell_id})]
     if _location(session).kind == "dungeon" and session.ledger.active_on(_cell_ref(session), "silence"):
@@ -326,7 +326,7 @@ def _flight_cast(session, caster_id: str, spell_id: str, target_ref: str) -> lis
         return []
     member = session.member(caster_id)
     profile = caster_profile(member.definition)
-    spell = session.effective_spells.get(spell_id)
+    spell = session._all_spells.get(spell_id)
     mode = _flight_door_mode(spell)
     if profile is None or mode is None:  # unreachable: `_flight_cast_rejections` refuses both
         return []
@@ -633,7 +633,7 @@ def _drain_character(session, character: Character, drain: Callable[[SpellCatalo
     have on the character (see `GameSession.effective_spells`). So `drain` runs with those copies set aside, and
     they take no slot. Afterwards each one is back in its place among the copies the drain kept.
     """
-    catalog = session.effective_spells
+    catalog = session._all_spells
     known = {spell.id for spell in catalog.spells}
     held = character.memorized_spells
     character.memorized_spells = tuple(copy for copy in held if copy.spell_id in known)

@@ -400,7 +400,7 @@ def _distribute_haul(session, carriers, haul: DropPile) -> tuple[list[Event], Dr
         in marching order, the remainder nobody could carry, the coin value taken in
         copper pieces, and the valuables taken (the XP award's exact inputs).
     """
-    equipment = session.effective_equipment
+    equipment = session._all_equipment
     taken_ids: list[list[str]] = [[] for _ in carriers]
     taken_goods: list[list] = [[] for _ in carriers]
     taken_valuables: list = []
@@ -512,7 +512,7 @@ def _leave_behind(session, leftovers: DropPile) -> list[Event]:
             item_ids=item_ids,
             coins_gp_value=leftovers.coins.value_gp,
             coins=leftovers.coins,
-            **_goods_name_fields(_pile_goods(session.effective_equipment, leftovers)),
+            **_goods_name_fields(_pile_goods(session._all_equipment, leftovers)),
         )
     ]
 

@@ -7,27 +7,46 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 from crawl_fixtures import build_party
-from osrlib.core.effects import ModifierSpec
+from osrlib.core.effects import EffectDefinition, ModifierSpec
 from osrlib.core.items import GearTemplate
+from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import MemorizedSpell, SpellTemplate
 from osrlib.crawl._limits import _reserved_id
 from osrlib.crawl._names import _AdventureNames, _places, _qualified_id, _restore_names
 from osrlib.crawl.adventure import Adventure, RetainerCandidate, TownRetainers, TownSpec, validate_adventure
+from osrlib.crawl.battle import _needs_ammunition
 from osrlib.crawl.commands import (
     ApplyHazard,
+    BattleDeclaration,
     CastSpell,
+    DeclareTacticalRound,
     DropItems,
+    EngageBattle,
     EnterDungeon,
     GrantItem,
     GrantValuable,
+    LearnSpell,
+    OpenDoor,
+    PrepareSpells,
+    PurchaseEquipment,
+    ResolveBattleRound,
+    Rest,
+    RollRecruit,
     SeekRetainers,
+    SetBattlefield,
+    SpawnMonsters,
+    TakeTreasure,
+    UseItem,
 )
 from osrlib.crawl.dungeon import DoorSpec, DungeonSpec, Edge, LastingModifier, LevelSpec, TrapEffect, WanderingSpec
 from osrlib.crawl.gates import GateSpec, HasItemCondition
+from osrlib.crawl.party import CompanionRecord
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.states import AdventureState, PartyState, SettingState
+from osrlib.crawl.tactical import Battlefield
 from osrlib.data import load_equipment, load_monsters
 from osrlib.errors import ContentValidationError
+from pair_worlds import observed, player_view
 
 LEAD = "character-0001"
 MAGE = "character-0004"
@@ -84,6 +103,18 @@ def _play(game, *commands):
         assert result.accepted, (command, result.rejections)
 
 
+def _attach(state, adventure=None, *, tactical=False, home=False):
+    """Play with a copy of a block until GameSession.new takes the block itself."""
+    rules = Ruleset(combat_mode="tactical") if tactical else Ruleset()
+    destination = adventure or _adventure("other-")
+    if not home:
+        destination = destination.model_copy(update={"name": "Tomb"})
+    game = GameSession.new(build_party(), destination, seed=2, ruleset=rules)
+    game.party_state = state.model_copy(deep=True)
+    game._use_definitions()
+    return game
+
+
 def _cast(spell=GLOW):
     return CastSpell(character_id=MAGE, spell_id=spell, mode="cast", targets=(LEAD,))
 
@@ -129,6 +160,29 @@ def test_every_authored_name_is_qualified_and_returns_to_its_original_spelling()
         assert "zq-" in portable and not re.search(r"(?<!@mines/)zq-", portable)
         assert _restore_names(type(state).model_validate_json(text), "mines").model_dump_json() == original
         assert _restore_names(state, "tomb") == state
+    elsewhere = _attach(party, adventure)
+    assert player_view(elsewhere)["spell_names"][GLOW] == "Silver light"
+    _play(elsewhere, _cast("@mines/zq-dispel"))
+    assert not elsewhere.ledger.active_on(LEAD, "@mines/zq-warded")
+    with pytest.raises(ValueError):
+        elsewhere.effective_spells.get(GLOW)
+
+
+def test_an_at_sign_is_an_ordinary_part_of_an_id_and_cannot_open_another_adventures_lock():
+    adventure = _adventure("@")
+    game = GameSession.new(build_party(), adventure, seed=1)
+    _play(game, GrantItem(character_id=LEAD, item_id="@key"))
+    game.member(MAGE).spell_book = ("@glow",)
+    names = _AdventureNames(adventure, "mines")
+    party = names.qualify(game.party_state)
+    names.collect_definitions(party)
+    assert party.items[0].id == "@mines/@key"
+    assert party.spells[0].id == "@mines/@glow"
+    other = _attach(party, adventure)
+    _play(other, EnterDungeon(dungeon_id="@vault"))
+    assert other.execute(OpenDoor(direction="east")).rejections[0].code == "exploration.door.gate_refused"
+    home = _attach(_restore_names(party, "mines"), adventure, home=True)
+    _play(home, EnterDungeon(dungeon_id="@vault"), OpenDoor(direction="east"))
 
 
 def test_the_reserved_form_is_checked_only_on_ids():
@@ -163,6 +217,145 @@ def test_a_qualifier_costs_no_characters_and_cannot_hide_an_overlong_id():
         data["items"][0]["id"] = bad
         with pytest.raises(ValidationError, match="an id has at most 200"):
             PartyState.model_validate(data)
+
+
+def test_shared_kinds_survive_both_an_override_and_a_spell_named_for_an_engine_kind():
+    spell = _spell("fatigue", kind="modifiers", modifiers=[{"kind": "attack_bonus", "value": 1}])
+    silence = _spell("quiet", kind="modifiers", params={"effect_kind": "silence"})
+    adventure = _adventure().model_copy(update={"spells": (spell, silence)})
+    game = GameSession.new(build_party(), adventure, seed=1)
+    game.member(MAGE).memorized_spells = (MemorizedSpell(spell_id="fatigue"), MemorizedSpell(spell_id="quiet"))
+    names = _AdventureNames(adventure, "mines")
+    party = names.qualify(game.party_state)
+    names.collect_definitions(party)
+    other = _attach(party)
+    _play(other, _cast("@mines/fatigue"), _cast("@mines/quiet"))
+    assert [e.definition.kind for e in other.ledger.effects] == ["fatigue", "silence"]
+
+
+def test_a_foreign_bow_keeps_its_ammunition_through_a_pile_and_takes_no_place_in_the_shop():
+    game = GameSession.new(build_party(), _adventure(), seed=1)
+    _play(game, GrantItem(character_id=LEAD, item_id="zq-bow"))
+    mines = _AdventureNames(game.adventure, "mines")
+    party = mines.qualify(game.party_state)
+    mines.collect_definitions(party)
+    other = _attach(party, _adventure("other-").model_copy(update={"items": (_adventure("other-").items[2],)}))
+    bow = "@mines/zq-bow"
+    with pytest.raises(ValueError):
+        other.effective_equipment.get(bow)
+    assert _needs_ammunition(other, other._all_equipment.get(bow))
+    assert not _needs_ammunition(other, load_equipment().get("dagger"))
+    for command in (GrantItem(character_id=LEAD, item_id=bow), PurchaseEquipment(character_id=LEAD, item_ids=(bow,))):
+        assert other.execute(command).rejections[0].code == "session.command.unknown_item"
+    _play(other, EnterDungeon(dungeon_id="other-vault"), DropItems(character_id=LEAD, item_ids=(bow,)))
+    tomb = _AdventureNames(other.adventure, "tomb")
+    blocks = (other.party_state, other._town_state, other.adventure_state)
+    tomb.collect_definitions(*blocks)
+    assert not other.party_state.items
+    assert [item.id for item in other.adventure_state.items] == ["@mines/zq-arrows", bow]
+    other._use_definitions()
+    _play(other, TakeTreasure(feature_id="pile", recipient_id=LEAD))
+    assert other.member(LEAD).inventory.items[0].template.id == bow
+    tomb.collect_definitions(*blocks)
+    assert not other.adventure_state.items
+    assert other.party_state.items == party.items
+
+
+def _secret_game(secret, *, companion=False, tactical=False):
+    game = GameSession.new(build_party(), _adventure(), seed=1)
+    if companion:
+        game.party.companions = [CompanionRecord(member_id=LEAD)]
+        game.member(LEAD).spell_book = (secret,)
+        game.ledger.attach(
+            EffectDefinition(kind=secret), LEAD, clock=game.clock, registry=game.registry(), allocator=game.allocator
+        )
+    else:
+        _play(game, GrantItem(character_id=MAGE, item_id="spell_scroll_1", spell_ids=(secret,)))
+        assert not game.member(MAGE).inventory.items[0].identified
+    names = _AdventureNames(game.adventure, "mines")
+    party = names.qualify(game.party_state)
+    names.collect_definitions(party)
+    return _attach(party, tactical=tactical)
+
+
+@pytest.mark.parametrize("source", ["scroll", "companion", "tactical"])
+def test_no_guess_reveals_a_hidden_spell(source):
+    tactical = source == "tactical"
+    left, right = (
+        _secret_game(secret, companion=source == "companion", tactical=tactical) for secret in ("zq-glow", "sleep")
+    )
+    assert GLOW in left._carried_spells and GLOW not in right._carried_spells
+    assert GLOW not in player_view(left)["spell_names"]
+    assert player_view(left) == player_view(right)
+
+    def compare(command):
+        first, second = left.execute(command), right.execute(command)
+        assert observed(first) == observed(second)
+        assert player_view(left) == player_view(right)
+        return first
+
+    assert compare(_cast()).rejections[0].code == "magic.cast.unknown_spell"
+    assert compare(Rest(kind="night")).accepted
+    assert not compare(PrepareSpells(character_id=MAGE, selections=(MemorizedSpell(spell_id=GLOW),))).accepted
+    assert not compare(LearnSpell(character_id=MAGE, spell_id=GLOW)).accepted
+    assert not compare(GrantItem(character_id=MAGE, item_id="spell_scroll_1", spell_ids=(GLOW,))).accepted
+    assert compare(RollRecruit()).accepted
+    assert compare(EnterDungeon(dungeon_id="other-vault")).accepted
+    if source == "companion":
+        return
+    assert compare(SpawnMonsters(template_id="ogre", count_fixed=1, distance_feet=30)).accepted
+    if tactical:
+        field = Battlefield(width=12, height=4, exits=("0,1:west", "0,2:west"))
+        assert compare(SetBattlefield(battlefield=field, party_anchor=(2, 1), monster_anchor=(9, 1))).accepted
+    assert compare(EngageBattle()).accepted
+    if tactical:
+        guess = DeclareTacticalRound(declarations=({"character_id": MAGE, "spell_id": GLOW},))
+    else:
+        guess = ResolveBattleRound(
+            declarations=tuple(
+                BattleDeclaration(character_id=member.id, action="hold")
+                if member.id != MAGE
+                else BattleDeclaration(
+                    character_id=MAGE, action="cast", spell_id=GLOW, spell_mode="cast", target_id=LEAD
+                )
+                for member in left.party.members
+            )
+        )
+    assert compare(guess).rejections[0].code == "magic.cast.unknown_spell"
+
+
+def test_a_read_without_a_guess_uses_the_hidden_inscription_then_the_effect_names_the_spell():
+    game = _secret_game("zq-glow")
+    assert GLOW not in player_view(game)["spell_names"]
+    _play(
+        game,
+        EnterDungeon(dungeon_id="other-vault"),
+        UseItem(character_id=MAGE, item_id="magic-item-0001", targets=(LEAD,)),
+    )
+    assert game.ledger.active_on(LEAD, GLOW)
+    assert player_view(game)["spell_names"][GLOW] == "Silver light"
+    assert game.member(MAGE).inventory.items == []
+    tomb = _AdventureNames(game.adventure, "tomb")
+    tomb.collect_definitions(game.party_state)
+    assert [spell.id for spell in game.party_state.spells] == [GLOW]
+    game.ledger.release(game.ledger.active_on(LEAD, GLOW)[0].effect_id, game.registry())
+    tomb.collect_definitions(game.party_state)
+    assert not game.party_state.spells
+
+
+def test_a_shown_spell_can_be_named_but_only_its_owner_can_prepare_it():
+    game = _secret_game("zq-glow")
+    game.member(MAGE).inventory.items[0].identified = True
+    assert player_view(game)["spell_names"][GLOW] == "Silver light"
+    assert game.execute(_cast()).rejections[0].code == "magic.cast.not_memorized"
+    assert not game.execute(LearnSpell(character_id=MAGE, spell_id=GLOW)).accepted
+    _play(game, RollRecruit(), Rest(kind="night"))
+    view = player_view(game)
+    assert all(GLOW not in member["learnable_spells"] for member in view["party"])
+    assert all(GLOW not in option["starting_spell_ids"] for option in view["town_recruit"]["classes"])
+    game.member(MAGE).spell_book = (GLOW,)
+    assert GLOW in player_view(game)["party"][-1]["preparable_spells"]
+    _play(game, PrepareSpells(character_id=MAGE, selections=(MemorizedSpell(spell_id=GLOW),)), _cast())
 
 
 # All string fields that don't hold a portable name, including mapping keys, enums and literals.
