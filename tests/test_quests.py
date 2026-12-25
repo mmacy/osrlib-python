@@ -286,6 +286,11 @@ class TestQuestValidation:
         # reveal) and its reward resolve against the delve.
         self.accept(with_quests(build_quest()))
 
+    def test_a_win_on_completion_needs_a_quest_that_concludes_the_adventure(self):
+        message = self.validate(with_quests(quest_with(wins_on="completion")))
+        assert "quest 'errand' has wins_on 'completion' and doesn't conclude the adventure" in message
+        self.accept(with_quests(quest_with(wins_on="completion", concludes_adventure=True)))
+
     def test_duplicate_quest_ids_are_caught(self):
         message = self.validate(with_quests(quest_with(id="twice"), quest_with(id="twice")))
         assert "quest 'twice': id is not unique" in message

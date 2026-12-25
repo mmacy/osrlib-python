@@ -1466,6 +1466,10 @@ _FINDINGS: dict[FindingCode, Callable[[Mapping[str, str | int | bool]], str]] = 
         f"Nothing in the adventure can complete the objective {params['objective_id']} of the quest "
         f"{params['quest_id']}, which concludes the adventure."
     ),
+    "review.quest.no_way_home": lambda params: (
+        f"The quest {params['quest_id']} wins the adventure back in town, and nothing brings the party back there from "
+        "where it completes."
+    ),
     "review.flag.never_set": lambda params: (
         f"This reads the flag {params['key']}, and nothing in the adventure sets it."
     ),

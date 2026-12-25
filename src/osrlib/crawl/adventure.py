@@ -2478,22 +2478,26 @@ def _validate_hazard_modes(
     The session drops such a hazard in town, and in an encounter unless the monsters are calm, which an author can't
     count on. So this walks a trigger's consequences or a quest's rewards in order and tracks the mode the party is
     in, from `mode`, the one the list starts in. `None` is a mode nothing settles, which accepts the hazard. The walk
-    follows what the session does with each consequence: a `PlaceParty` is refused in an encounter, a spawn is refused
-    in town, and an `EndEncounter` does nothing with no encounter open. `site` is what an error calls a consequence,
-    before its position.
+    follows what the session does with each consequence: a `PlaceParty` is refused in an encounter, or held until the
+    encounter ends when it ends the expedition, a spawn is refused in town, and an `EndEncounter` does nothing with no
+    encounter open. `site` is what an error calls a consequence, before its position.
     """
     reasons = {
         SessionMode.TOWN: "in town, where no hazard moves it; put a place_party into a dungeon before it",
         SessionMode.ENCOUNTER: "while an encounter is open, where it runs only when the monsters happen to be calm; "
         "put an end_encounter before it",
     }
+    after_encounter = SessionMode.EXPLORING
     for position, consequence in enumerate(consequences):
-        if isinstance(consequence, PlaceParty) and mode is not SessionMode.ENCOUNTER:
+        if isinstance(consequence, PlaceParty) and mode is SessionMode.ENCOUNTER:
+            if consequence.ends_expedition:
+                after_encounter = SessionMode.TOWN
+        elif isinstance(consequence, PlaceParty):
             mode = SessionMode.TOWN if consequence.location.kind == "town" else SessionMode.EXPLORING
         elif isinstance(consequence, SpawnMonsters | SpawnNpcParty) and mode is not SessionMode.TOWN:
             mode = SessionMode.ENCOUNTER
         elif isinstance(consequence, EndEncounter) and mode is SessionMode.ENCOUNTER:
-            mode = SessionMode.EXPLORING
+            mode, after_encounter = after_encounter, SessionMode.EXPLORING
         elif isinstance(consequence, ApplyHazard) and consequence.effect.transition is not None:
             if mode is not None and mode in reasons:
                 errors.append(f"{site} {position} moves the party with a hazard {reasons[mode]}")
@@ -2509,6 +2513,8 @@ def _validate_quest(quest: QuestSpec, refs: _References, errors: list[str]) -> N
     references and the same party-selector rule, and through the same walk for a hazard that moves the party.
     """
     owner = f"quest {quest.id!r}"
+    if quest.wins_on == "completion" and not quest.concludes_adventure:
+        errors.append(f"{owner} has wins_on 'completion' and doesn't conclude the adventure, so it can't win it")
     if quest.activation is not None:
         _validate_clause(quest.activation.pattern, quest.activation.conditions, owner, refs, errors)
     if quest.failure is not None:
@@ -2977,7 +2983,8 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
 
     For each quest, it checks that the id is unique. It runs the same checks over each of the
     quest's clauses (its activation, its failure, each objective's completion, and each hidden objective's
-    reveal) and over each reward.
+    reveal) and over each reward. It refuses a [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] of `"completion"` on
+    a quest that doesn't set `concludes_adventure`, because the field would do nothing.
 
     A consequence or reward that gives a character something, or takes something away, has to
     address the party with a selector, or name one of the adventure's `characters` by
