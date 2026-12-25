@@ -54,12 +54,9 @@ It never includes:
   hidden objectives, or any quest the party hasn't taken on yet or has completed
 - the RNG state, the master seed, or the player-handle key, which only the save contains
 
-The referee view includes everything else the save does, except the random streams'
-positions, the master seed, and the player-handle key. Use it for an LLM referee, a debugging panel, or a test. Its
-fields are the groups [`session_state`][osrlib.persistence.session_state] writes, so
-`view.monsters[0].current_hp` and `view.flags["key"]` have the types this reference
-documents, and `view.model_dump(mode="json")` is that save data without those three keys, plus
-`feature_handles`, each feature's player handle, which the session derives from the key.
+The referee view is a flat snapshot for an LLM referee, a debugging panel, or a test. Read the
+session's models directly, for example `view.monsters[0].current_hp` and `view.flags["key"]`.
+It omits the random streams, the master seed, the player-handle key, and the player effect ids.
 Don't send it to a player's client. In a networked game, keep the session and the referee view
 on the server, and send only the player view, or the player-visibility events. The guide [Views
 and visibility](https://mmacy.github.io/osrlib-python/guides/views-and-visibility/) shows both
@@ -4189,7 +4186,7 @@ class ExplorationCounters(_Model):
 
     You get one from [`RefereeView.exploration`][osrlib.crawl.views.RefereeView.exploration]. These
     are the counters [`GameSession`][osrlib.crawl.session.GameSession] keeps as attributes, under the
-    same names, and a save contains them under its `exploration` key. They're for the referee, and none
+    same names, split across the party and adventure states. They're for the referee, and none
     of them reaches [`PlayerView`][osrlib.crawl.views.PlayerView], which reports the party's fatigue,
     exhaustion, and deprivation as yes-or-no status instead.
     """
@@ -4228,7 +4225,7 @@ class ExplorationCounters(_Model):
 
 
 class RefereeView(_Model):
-    """The referee state in a save, except seeds, random streams, the player-handle key, and the player effect ids.
+    """A flat snapshot of what the referee can see.
 
     Get one from [`GameSession.view`][osrlib.crawl.session.GameSession.view] with
     `Visibility.REFEREE`, or from [`build_referee_view`][osrlib.crawl.views.build_referee_view]. Use
@@ -4238,11 +4235,8 @@ class RefereeView(_Model):
 
     Each field is the session's model rather than a dict, so you read
     `view.monsters[0].current_hp` and `view.flags["key"]` with the types this reference documents, and
-    each field's docstring links the model to read next. The fields are the groups
-    [`session_state`][osrlib.persistence.session_state] writes, minus the master seed, the RNG stream
-    positions, the player-handle key, and the player effect ids, so `view.model_dump(mode="json")` is that save payload
-    without those keys, plus two fields the save doesn't contain, which the session works out when it
-    builds the view: [`feature_handles`][osrlib.crawl.views.RefereeView.feature_handles] and
+    each field's docstring links the model to read next. The view keeps its flat fields when a save groups
+    state into blocks. It also includes [`feature_handles`][osrlib.crawl.views.RefereeView.feature_handles] and
     [`clear_member_condition_rejections`][osrlib.crawl.views.RefereeView.clear_member_condition_rejections].
     The seed and stream positions let a player predict every roll to come. The key lets someone reproduce and
     control the session's opaque feature handles, so the view gives you the handles themselves instead. Each
@@ -4328,7 +4322,7 @@ class RefereeView(_Model):
     [`GameSession.joined_characters`][osrlib.crawl.session.GameSession.joined_characters] records it. An entry
     stays after the member leaves or dies. Read it to find the companion an authored id refers to. No player view
     contains it, because the ids are the author's. Empty in a game no character has joined, and then the view's JSON
-    dump leaves the key out, as the save does. A view built by osrlib 2.33.0 or earlier, which lacks the field,
+    dump leaves the key out. A view built by osrlib 2.33.0 or earlier, which lacks the field,
     parses with it empty."""
     held_commands: tuple[Annotated[JoinParty | LeaveParty, Field(discriminator="command_type")], ...] = ()
     """The `JoinParty` and `LeaveParty` commands the session holds until the open encounter closes, in the order it
@@ -4337,7 +4331,7 @@ class RefereeView(_Model):
     command that closes the encounter runs them (see
     [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds]). Read it to tell the referee who will
     join or leave when the fight is over. No player view contains it. Empty while nothing is held, and then the
-    view's JSON dump leaves the key out, as the save does. A view built by osrlib 2.33.0 or earlier parses with it
+    view's JSON dump leaves the key out. A view built by osrlib 2.33.0 or earlier parses with it
     empty."""
     quests: dict[str, QuestState]
     """The state of every quest in the adventure, as [`QuestState`][osrlib.crawl.states.QuestState]
@@ -4372,22 +4366,19 @@ class RefereeView(_Model):
     """The ability scores of the recruit waiting in town, as
     [`GameSession.town_recruit`][osrlib.crawl.session.GameSession.town_recruit] describes, or `None` when nobody
     waits. The players' version, with the choices each class asks for, is
-    [`PlayerView.town_recruit`][osrlib.crawl.views.PlayerView.town_recruit]. A save leaves it out while it's `None`,
-    and so does `model_dump` of the view."""
+    [`PlayerView.town_recruit`][osrlib.crawl.views.PlayerView.town_recruit]. The view omits it from its dump
+    while it's `None`."""
     treasure_snapshot_cp: int | None
     """What the party's treasure was worth in copper pieces when it left town, or `None` without a
     treasure snapshot. With a snapshot, the return award counts the gain since departure plus `adventure_wages_cp`."""
     adventure_wages_cp: int = 0
     """The retainers' wages the party has paid since it left town, in copper pieces, which the return award and
-    the retainers' shares add back to the treasure gain. The view's dump leaves it out while it's 0, as a save
-    does."""
+    the retainers' shares add back to the treasure gain. The view's dump leaves it out while it's 0."""
     treasure_baselines_cp: dict[str, int] = {}
     """What each member brought on the delve under way, in copper pieces, by member id, as
     [`GameSession.treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp] describes. A
     member who leaves takes no more than this off `treasure_snapshot_cp`. It's empty without a snapshot. The view's dump
-    leaves it out while it's empty. The view has every member's entry, and a save writes only the entries a load
-    can't work out from what the members carry, as [`load_game`][osrlib.persistence.load_game] describes, so this
-    field is the one the view's dump doesn't share with the save."""
+    leaves it out while it's empty."""
     exploration: ExplorationCounters
     """The exploration counters, as [`ExplorationCounters`][osrlib.crawl.views.ExplorationCounters]:
     distance walked, turns since a rest, turns since a wandering check, noise, sleep, and food."""
@@ -4454,11 +4445,7 @@ class RefereeView(_Model):
 
     @model_serializer(mode="wrap")
     def _omit_empty_groups(self, handler: SerializerFunctionWrapHandler):
-        # The save leaves the hiring group out until it has something in it, writes `joined_characters` only once a
-        # character has joined, and writes `held_commands` only while one is held, so the view's dump does the same,
-        # and the two stay key for key alike. Pydantic keeps only the last model serializer a class defines, so every
-        # omitted group belongs in this one method. It has no return annotation on purpose, as `Party`'s serializer
-        # explains.
+        # Keep the view's established JSON shape, omitting each empty group independently.
         dumped = handler(self)
         if self.hiring.is_empty:
             dumped.pop("hiring", None)
@@ -6631,7 +6618,7 @@ def _tactical_effects(session, grid, squares) -> tuple[TacticalEffectView, ...]:
 
 
 def build_referee_view(session) -> RefereeView:
-    """Build the referee view from a save's groups, except its seed, streams, and handle key.
+    """Build a flat snapshot of the session for the referee.
 
     Use it for the context an LLM referee reasons over, for a debugging panel, or for a test that
     checks state a player may not see.
@@ -6654,8 +6641,7 @@ def build_referee_view(session) -> RefereeView:
         session (osrlib.crawl.session.GameSession): The running session.
 
     Returns:
-        A frozen [`RefereeView`][osrlib.crawl.views.RefereeView] of the whole session, except the
-            master seed, the random streams' positions, and the player-handle key, with each
+        A frozen [`RefereeView`][osrlib.crawl.views.RefereeView] with each
             feature's player handle in `feature_handles` and what `ClearMemberCondition` would answer for
             each member's conditions in `clear_member_condition_rejections`.
 
