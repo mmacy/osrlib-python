@@ -124,7 +124,7 @@ def session_of(adventure: Adventure | None = None, *, seed: int = SEED, party: P
 
 
 def town_state(session: GameSession) -> TownState:
-    """The state of the adventure's town, which a test edits because `session.hiring` can only be read."""
+    """Return the town for test setup. The collections on `session.hiring` reject edits."""
     return session.setting_state.towns[session.adventure_state.key]
 
 

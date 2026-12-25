@@ -1,45 +1,32 @@
 """`GameSession`, the running game, which you drive one command at a time.
 
-Build a session from a [`Party`][osrlib.crawl.party.Party] and an
-[`Adventure`][osrlib.crawl.adventure.Adventure] with
-[`GameSession.new`][osrlib.crawl.session.GameSession.new], or restore one with
-[`load_game`][osrlib.persistence.load_game]. From there the loop is the same every
-time: build a command from [`osrlib.crawl.commands`][osrlib.crawl.commands], pass it
-to [`GameSession.execute`][osrlib.crawl.session.GameSession.execute], and render the
-[`CommandResult`][osrlib.crawl.commands.CommandResult] that comes back. A refused
-command comes back with its reasons and changed nothing. An accepted one comes back
-with the events it caused, which you turn into lines with
-[`format_message`][osrlib.messages.format_message] or with a renderer of your own.
-Draw each screen from [`GameSession.view`][osrlib.crawl.session.GameSession.view]
-rather than from the session's attributes, because the player view leaves out what the
-players mustn't see. Save the game with
-[`save_game`][osrlib.persistence.save_game].
+Pass a [`Party`][osrlib.crawl.party.Party], an [`Adventure`][osrlib.crawl.adventure.Adventure], and a seed
+to [`GameSession.new`][osrlib.crawl.session.GameSession.new] to start a game.
+To resume a saved game, call [`load_game`][osrlib.persistence.load_game].
 
-The rules functions in [`osrlib.core`][osrlib.core] act on objects you pass them, and they
-store nothing between calls. The session contains those objects for a whole game: the seeded
-random streams, the id allocator, the active effects, the clock, the characters and live
-monsters, the session flags (a key-value store for facts you track), the record
-of fired triggers, the journal, the quest states, the listeners and their state, the
-command and event logs, the session mode, and what play has changed on the map.
-Because the session contains all of it, one save restores a game, and replaying the
-command log from the same seed reaches the same game. A log that carries player feature
-handles also needs the original `player_handle_key`.
+Pass each command from [`osrlib.crawl.commands`][osrlib.crawl.commands] to
+[`GameSession.execute`][osrlib.crawl.session.GameSession.execute]. The
+[`CommandResult`][osrlib.crawl.commands.CommandResult] includes the events the command caused or the
+reasons the engine refused it. A refusal leaves the game unchanged. Use
+[`GameSession.view`][osrlib.crawl.session.GameSession.view] to draw a screen for the players or referee,
+and [`format_message`][osrlib.messages.format_message] to turn events into text.
+Before showing an event to players, filter it with [`player_copy`][osrlib.crawl.events.player_copy].
 
-The session keeps the state in the blocks of [`osrlib.crawl.states`][osrlib.crawl.states]: what goes with
-the party, what its towns remember, and what play has changed in the adventure. The session's own attributes,
-such as [`GameSession.flags`][osrlib.crawl.session.GameSession.flags], read and write those blocks.
+[`osrlib.crawl.states`][osrlib.crawl.states] defines the party, setting, and adventure state.
+The seed, random streams, mode, encounters, battles, and logs belong to the run. Call
+[`save_game`][osrlib.persistence.save_game] to save the game. Replaying a command log requires the same
+starting party, adventure, ruleset, and seed. If the log includes player feature handles, supply the
+original `player_handle_key` too.
 
 The `*_STREAM` constants are the names of the random streams the crawl procedures draw from, and
 [`LIGHT_EFFECT_KINDS`][osrlib.crawl.session.LIGHT_EFFECT_KINDS] and
 [`DARKNESS_EFFECT_KINDS`][osrlib.crawl.session.DARKNESS_EFFECT_KINDS] are the effect
-kinds the session counts as light and darkness.
+kinds the engine counts as light and darkness.
 
-Which commands the session will accept depends on its
-[`SessionMode`][osrlib.crawl.commands.SessionMode]: `town` between delves,
-`exploring` on a dungeon grid, `encounter` when the party has met monsters and nobody
-has attacked yet, and `battle` once a fight starts. In `game_over` and `victory` the
-session has ended. The session refuses a command that doesn't belong to the current mode
-with `session.command.wrong_mode`, and each command class lists the modes it's legal in.
+The current [`SessionMode`][osrlib.crawl.commands.SessionMode] determines which commands you can send.
+The party starts in `town`, explores a dungeon in `exploring`, meets creatures in `encounter`, and fights in
+`battle` or `tactical`. The game can end in `game_over` or `victory`. A command outside its allowed modes
+returns `session.command.wrong_mode`.
 
 To add behavior without changing osrlib, register a
 [`Listener`][osrlib.crawl.session.Listener]. A listener sees each accepted command's
@@ -585,53 +572,45 @@ class Listener(Protocol):
 
 
 class GameSession:
-    """A game in progress: the one object you execute commands against and read state from.
+    """A single party's run through one adventure.
 
-    Make one with [`GameSession.new`][osrlib.crawl.session.GameSession.new], or get
-    one back from [`load_game`][osrlib.persistence.load_game] or
-    [`replay_game`][osrlib.persistence.replay_game]. Then run the loop: build a
-    command, pass it to [`execute`][osrlib.crawl.session.GameSession.execute], and render
-    the result. Draw each screen from [`view`][osrlib.crawl.session.GameSession.view]
-    rather than from the session's attributes, because a view contains only what its
-    audience may see. To add behavior of your own, register a
-    [`Listener`][osrlib.crawl.session.Listener] with
+    Start with [`GameSession.new`][osrlib.crawl.session.GameSession.new],
+    [`load_game`][osrlib.persistence.load_game], or [`replay_game`][osrlib.persistence.replay_game].
+    Call [`execute`][osrlib.crawl.session.GameSession.execute] for each action and
+    [`view`][osrlib.crawl.session.GameSession.view] for each screen. Only the player view hides referee information.
+    To react to events, pass a [`Listener`][osrlib.crawl.session.Listener] to
     [`register_listener`][osrlib.crawl.session.GameSession.register_listener].
 
-    [`save_game`][osrlib.persistence.save_game] and `load_game` round-trip a session.
-    Every accepted command is on `command_log` and every event on `event_log`, and
-    replaying the command log from the same seed reaches the same game. A replay of commands
-    that carry player feature handles also needs the original key.
+    Inspect the game through [`party_state`][osrlib.crawl.session.GameSession.party_state],
+    [`setting_state`][osrlib.crawl.session.GameSession.setting_state], and
+    [`adventure_state`][osrlib.crawl.session.GameSession.adventure_state]. Many attributes forward reads and writes
+    to these blocks. For example, `session.flags` is the same dictionary as `session.adventure_state.flags`.
+    The block validates assignments and copies lists and dictionaries. After `session.flags = d`, changing `d`
+    no longer changes the game. [`hiring`][osrlib.crawl.session.GameSession.hiring] is read-only.
 
-    The attributes are public so that a referee screen and the save functions can read the
-    whole state. Don't write to them. A change you make yourself isn't in the command log, so
-    a replay won't match the session.
+    Use [`save_game`][osrlib.persistence.save_game] to preserve the game. Make changes through commands so you
+    can also replay them. Direct edits bypass the command log.
 
-    The same is true of the methods that change state, like
-    [`spawn`][osrlib.crawl.session.GameSession.spawn],
-    [`advance_turns`][osrlib.crawl.session.GameSession.advance_turns], and the experience
-    awards. The command handlers call them, and they aren't commands themselves, so the
-    command log doesn't record a call you make. If you call one during play, the game still
-    saves and loads, because [`load_game`][osrlib.persistence.load_game] restores the
-    saved state, but [`replay_game`][osrlib.persistence.replay_game] won't reproduce
-    it. Where a command does the same job, execute the command instead.
+    Direct calls to [`spawn`][osrlib.crawl.session.GameSession.spawn],
+    [`advance_turns`][osrlib.crawl.session.GameSession.advance_turns], and the experience award methods
+    also bypass the log. A save preserves their effects, but replay can't reproduce those calls.
     """
 
-    # The attributes that `_FORWARDS`, after the class, forwards to the state blocks. Each is declared here for type
-    # checkers and the reference pages, and nothing is stored under its name on the session.
+    # Type checkers and mkdocstrings read these declarations. _FORWARDS installs the properties at runtime.
     party: Party
     """The party, in marching order. The order determines who is in the front rank in a fight.
     Outside a fight, [`ReorderParty`][osrlib.crawl.commands.ReorderParty] sets the order. In a
     battle, a member who withdraws alone trades places with the member named in
     [`BattleDeclaration.replacement_id`][osrlib.crawl.commands.BattleDeclaration.replacement_id].
-    Two commands add a member, both at the back: [`AddMember`][osrlib.crawl.commands.AddMember], and
-    an [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] that an applicant accepts."""
+    New members join at the back, whether through [`AddMember`][osrlib.crawl.commands.AddMember],
+    [`JoinParty`][osrlib.crawl.commands.JoinParty], [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit],
+    or an accepted [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer]."""
     clock: GameClock
-    """The game clock. `clock.rounds` is how much time has passed since the session began, in
-    rounds. Each turn the party spends exploring a dungeon counts toward its next required rest
-    and the next wandering-monster check, and each new day uses up food and water."""
+    """The game clock. `clock.rounds` counts rounds since the game began. Each turn of exploration counts toward
+    the next required rest and wandering monster check. The engine checks provisions daily."""
     allocator: IdAllocator
-    """The source of session ids. Every id the session hands out, for characters, monsters, NPC
-    adventurers, effects, encounter groups, and treasure, comes from here as `<kind>-NNNN`,
+    """The source of IDs for this run. The engine assigns IDs for characters, monsters, NPC
+    adventurers, effects, encounter groups, and treasure as `<kind>-NNNN`,
     counting up for each kind. No id is random, so two runs of the same commands assign the
     same ids."""
     ledger: EffectsLedger
@@ -640,12 +619,12 @@ class GameSession:
     player_effect_ids: dict[str, str]
     """The id the players know each effect by, keyed by the effect's `effect_id`.
 
-    The session gives an effect a player id like `player-effect-0001` the first time a player-visibility event
+    The engine gives an effect a player ID such as `player-effect-0001` the first time a player-visibility event
     names the effect, and puts it in the event's `player_effect_id`, or in the player id fields of a
     [`MagicDispelledEvent`][osrlib.core.events.MagicDispelledEvent].
     [`player_copy`][osrlib.crawl.events.player_copy] sends the players the player id in place of the effect id.
     The player ids count only the effects the players have been shown, so an effect they never see doesn't change
-    the ids they read. The session drops an entry once its effect has ended and no creature has a condition from
+    the ids they read. The engine drops an entry once its effect has ended and no creature has a condition from
     it. Saves include the map. When a save has none, [`load_game`][osrlib.persistence.load_game] maps each effect
     that is running or that a creature has a condition from to its own id, because the players may already have
     seen that id. The referee view doesn't include the map, because each referee event has both ids."""
@@ -662,56 +641,57 @@ class GameSession:
     """How many nights or days the party has slept through. Preparing spells needs a sleep the
     caster hasn't already prepared from."""
     last_prepared_sleep: dict[str, int]
-    """The `sleep_count` at which each caster last prepared spells, keyed by character id. The
-    session uses it to enforce one preparation per sleep."""
+    """The `sleep_count` at which each caster last prepared spells, keyed by character id. Each caster
+    can prepare spells once per sleep."""
     treasure_snapshot_cp: int | None
-    """What the party's treasure was worth, in copper pieces, when it left town, or `None`
-    when no delve is under way. The award pays for the difference between this and what comes
-    back, plus [`adventure_wages_cp`][osrlib.crawl.session.GameSession.adventure_wages_cp].
+    """The party's starting treasure in copper pieces, adjusted for changes in membership.
+    The return award counts the gain since departure plus
+    [`adventure_wages_cp`][osrlib.crawl.session.GameSession.adventure_wages_cp].
 
-    A member who joins during the delve raises it by what they carry, and a member who leaves lowers it by the
+    This reads as `None` between trips and on a trip that counts only defeated monsters. Check
+    [`PartyState.expedition`][osrlib.crawl.states.PartyState.expedition] to tell the two apart.
+    Assignment raises `ValueError` when no trip is open.
+
+    A member who joins during the trip raises the snapshot by what they carry, and a member who leaves lowers it by the
     smaller of what they carry then and their entry in
-    [`treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp]. The entries never add up
-    to more than the snapshot, so a departure doesn't take it below zero. The exception is a referee's removal
-    from the pack of a companion the referee controls: it lowers the snapshot by the whole value removed, so
-    that the award states only what the players saw, and that can leave the snapshot short of the entries."""
+    [`treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp]. Normally the entries add
+    up to at most the snapshot. When the referee removes treasure from a companion they control, the snapshot
+    falls by the full value removed. That can leave it below the sum of the entries."""
     treasure_baselines_cp: dict[str, int]
-    """What each member brought on the delve under way, in copper pieces, keyed by member id, and empty when
-    no delve is under way.
+    """The starting value of each member's treasure in copper pieces, keyed by member ID.
+    With no trip open, reads return an empty dictionary, assignment raises `ValueError`, and editing the
+    dictionary in place raises `TypeError`.
 
-    Each entry is the member's coins plus their valuables at their listed value, the way the return award
-    values treasure. [`snapshot_treasure`][osrlib.crawl.session.GameSession.snapshot_treasure] records one for
-    every member, and a member who joins during the delve gets one for what they carry as they join. An entry
-    doesn't grow with treasure the member finds, and it doesn't change when the member becomes a retainer or a
-    player character. A wage paid from the member's purse lowers it by the wage, to 0 at the least, because the
-    coin they brought has left with the wage. Coins and valuables the member hands to another member take what
-    they brought with them first: the value given moves from the giver's entry to the recipient's, up to the
-    giver's entry, and the rest is treasure the giver found. A member who leaves with the rest of their goods
-    after handing over only what the adventure depends on is the exception: what they keep counts against the
-    entry first, and only the part of it that what they keep can't cover moves. A referee's grant to or removal
-    from the pack of a companion the referee controls moves the companion's entry by the value, as it moves the
-    snapshot.
+    [`snapshot_treasure`][osrlib.crawl.session.GameSession.snapshot_treasure] records each member's coins
+    plus the listed value of their valuables. A member who joins later gets an entry for what they bring.
+    Finding treasure or changing roles in the party leaves the entry unchanged.
 
-    When the member leaves the party, for any reason, the session lowers
-    [`treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp] by the smaller of the
-    entry and what the member still carries, after anything they hand over to another member, and deletes the
-    entry. Coin a member brought changes nobody's award, and treasure found during the delve that leaves the
-    game with a member earns no experience. A member with no entry counts as having brought nothing.
+    - Paying wages from a member's purse reduces their entry by the amount paid, down to zero.
+    - Giving coins or valuables to another member transfers the same value between entries, up to the giver's
+      balance. The excess counts as treasure found on the trip.
+    - When a departing member hands over only items the adventure still needs, the value they take away
+      counts against their entry first. Only the remaining balance can transfer to the recipient.
+    - When the referee gives treasure to a companion they control or takes it away, the companion's entry
+      changes by the same amount as the snapshot, down to zero.
 
-    The session writes the entries, so read them and don't change them. A referee tool reads them in
+    When a member leaves, the engine subtracts the smaller of the remaining entry and the value they take away
+    from [`treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp], then deletes the entry.
+    A missing entry counts as zero. Treasure found on the trip that leaves with the member earns no XP.
+
+    The engine updates these entries automatically. A referee tool reads them in
     [`RefereeView.treasure_baselines_cp`][osrlib.crawl.views.RefereeView.treasure_baselines_cp], and a
     retainer's [`RetainerRecord.treasure_baseline_cp`][osrlib.crawl.party.RetainerRecord.treasure_baseline_cp]
     contains a copy of theirs. A save writes only the entries
     [`load_game`][osrlib.persistence.load_game] can't work out from what the members carry, and the load
     restores the rest."""
     adventure_wages_cp: int
-    """The retainers' wages the party has paid since it left town, in copper pieces. The return award and the
-    retainers' shares add it back to the treasure gain, so the coin that wages took from the party isn't
-    counted as treasure lost. It's 0 in town: taking the snapshot and the return to town both reset it. A save
-    contains it only while it's above 0."""
+    """Retainer wages paid since the treasure snapshot, in copper pieces. The engine adds these wages back
+    when calculating treasure XP and retainers' shares. Taking a snapshot or closing a trip resets the total.
+    Saves omit a zero total. With no trip open, this reads as `0` and assignment raises `ValueError`."""
     defeated_monsters: list[DefeatedMonsterRecord]
-    """The creatures defeated since the last award, which is what the experience award adds
-    up. See [`DefeatedMonsterRecord`][osrlib.crawl.states.DefeatedMonsterRecord]."""
+    """The [`DefeatedMonsterRecord`][osrlib.crawl.states.DefeatedMonsterRecord] entries for the next XP award.
+    With no trip open, reads return an empty list, assignment raises `ValueError`, and changing the list
+    in place raises `TypeError`."""
     town_recruit: AbilityScoreRolls | None
     """The ability scores of the recruit waiting in town, as the
     [`AbilityScoreRolls`][osrlib.core.character.AbilityScoreRolls] that a
@@ -721,16 +701,13 @@ class GameSession:
     [`PlayerView.town_recruit`][osrlib.crawl.views.PlayerView.town_recruit]. A save contains the scores while a
     recruit waits."""
     monsters: dict[str, MonsterInstance]
-    """The live monsters, keyed by session id. Spawning adds to it, and a defeated monster is
-    never removed, so a later event can still refer to it."""
+    """Monsters by ID, including defeated creatures that later events can still refer to."""
     npcs: dict[str, Character]
-    """The live NPC adventurers, keyed by session id. They are characters rather than monsters,
-    and they fight under the same rules as the party."""
+    """NPC adventurers by ID. They fight under the same rules as the party."""
     flags: dict[str, str | int | bool]
-    """The session flags: a key-value store that
-    [`SetFlag`][osrlib.crawl.commands.SetFlag] writes. The engine reads it to test the conditions
-    an adventure puts on triggers, quests, doors, and level exits. You choose the keys and
-    what they mean."""
+    """Flags that triggers, quests, doors, and level exits can test. Choose the keys and their meanings.
+    Use [`SetFlag`][osrlib.crawl.commands.SetFlag] to record changes in the command log. Assigning a dictionary
+    directly validates and copies it but skips the log and leaves `flag_rounds` unchanged."""
     flag_rounds: dict[str, int]
     """The round of each flag's most recent write, keyed by flag, as `clock.rounds` counted it.
 
@@ -753,19 +730,16 @@ class GameSession:
     """The state of every quest in the adventure, keyed by quest id, in the order the adventure
     lists them. See [`QuestState`][osrlib.crawl.states.QuestState]."""
     journal: list[JournalEntry]
-    """The journal entries, in the order they were written. A player view contains the same
-    list, and that's where you should read it from."""
+    """Entries in the order the party received them. For players, read the tuple in
+    [`PlayerView.journal`][osrlib.crawl.views.PlayerView.journal]."""
     joined_characters: dict[str, str]
-    """The member each of the adventure's characters became when they joined, keyed by the character's
-    [`id`][osrlib.crawl.adventure.CharacterSpec.id] in
-    [`Adventure.characters`][osrlib.crawl.adventure.Adventure.characters], with the member id the session gave
-    them. A [`JoinParty`][osrlib.crawl.commands.JoinParty] adds the entry, and nothing removes it: it stays
-    after the member leaves or dies, which is how the session knows a character has joined once already, and how
-    a member pattern still names them. Read it to find the companion an authored id refers to. It's for the
-    referee: a player view never includes it. Empty in a game no character has joined."""
+    """The member ID assigned to each character from
+    [`Adventure.characters`][osrlib.crawl.adventure.Adventure.characters], keyed by the author's
+    [`character ID`][osrlib.crawl.adventure.CharacterSpec.id]. [`JoinParty`][osrlib.crawl.commands.JoinParty]
+    adds an entry that remains after the member leaves or dies. This lets the engine recognize a past companion
+    and prevent a second join. Only the referee sees this mapping."""
     listener_state: dict[str, dict]
-    """Each registered listener's state, keyed by its `key`. It's saved and restored with the
-    session, so a listener re-registered after a load picks up where it left off."""
+    """Each listener's saved state by `key`. Register the listener again after loading to resume it."""
     alerted_areas: list[str]
     """The keyed areas whose monsters have been alerted, as `"{dungeon}:{level}:{area}"`
     references. Monsters that heard the party coming aren't surprised when it walks in."""
@@ -871,18 +845,15 @@ class GameSession:
         frozen, and a save contains a copy of it, so a saved game needs no other file to
         load."""
         self.party_state: PartyState = PartyState(party=party, start_hour=adventure.start_hour)
-        """The state that goes where the party goes, as a [`PartyState`][osrlib.crawl.states.PartyState]: the party, its
-        clock, its ids and effects, and the trip it's on. Attributes such as
-        [`clock`][osrlib.crawl.session.GameSession.clock] and
-        [`ledger`][osrlib.crawl.session.GameSession.ledger] read and write it."""
+        """The [`PartyState`][osrlib.crawl.states.PartyState] for this run. Read the members, clock, effects,
+        employer reputations, and current trip here. [`clock`][osrlib.crawl.session.GameSession.clock] and
+        [`ledger`][osrlib.crawl.session.GameSession.ledger] refer to the same objects as the fields on this block."""
         key = _adventure_key(adventure.name)
         self.setting_state: SettingState = SettingState(towns={key: TownState()})
-        """What the towns remember, as a [`SettingState`][osrlib.crawl.states.SettingState]. It has the one town of the
-        adventure, under [`AdventureState.key`][osrlib.crawl.states.AdventureState.key]."""
-        # One state per authored quest, in document order, seeded here so that every path that builds a session, new or
-        # load or replay, starts from the same quests. A quest with no activation clause is active from round 0 because
-        # no command can activate it before play begins. The rest wait to be activated. Objectives start visible unless
-        # the author hid them.
+        """The [`SettingState`][osrlib.crawl.states.SettingState] for the adventure's town.
+        Look up the town in `session.setting_state.towns` with
+        [`AdventureState.key`][osrlib.crawl.states.AdventureState.key]."""
+        # Start each quest in document order. Loading a save can replace these initial states.
         quests = {
             quest.id: QuestState(
                 status="active" if quest.activation is None else "inactive",
@@ -894,10 +865,9 @@ class GameSession:
             for quest in adventure.quests
         }
         self.adventure_state: AdventureState = AdventureState(key=key, quests=quests)
-        """What play has changed in the adventure, as an [`AdventureState`][osrlib.crawl.states.AdventureState]: its
-        dungeons, monsters, flags, quests, and journal. Attributes such as
-        [`flags`][osrlib.crawl.session.GameSession.flags] and
-        [`dungeon_state`][osrlib.crawl.session.GameSession.dungeon_state] read and write it."""
+        """The [`AdventureState`][osrlib.crawl.states.AdventureState] for this run. Read changes to the
+        dungeon, creatures, flags, quests, and journal here. [`flags`][osrlib.crawl.session.GameSession.flags]
+        and [`dungeon_state`][osrlib.crawl.session.GameSession.dungeon_state] refer to fields in this block."""
         self.dungeon_state = self.adventure_state.dungeon
         catalog, conflicts = _effective_monsters(adventure, load_monsters())
         if lines := conflicts.lines("monster"):
@@ -1184,18 +1154,18 @@ class GameSession:
 
     @property
     def hiring(self) -> HiringState:
-        """What the session remembers about hiring retainers, as a [`HiringState`][osrlib.crawl.hiring.HiringState].
+        """Return a new, read-only [`HiringState`][osrlib.crawl.hiring.HiringState] on each read.
 
-        It joins two blocks: the reputations are in [`PartyState`][osrlib.crawl.states.PartyState], and the applicants,
-        the ill will, and the candidates who are no longer for hire are in the town's
-        [`TownState`][osrlib.crawl.states.TownState]. So you can read it and not change it: assigning to it or to a
-        field of it, or changing one of its lists or its reputations, raises an error. Each read builds a new one, so
-        read it again after a command instead of keeping it.
+        Read it again after a command. It combines [`PartyState.reputation`][osrlib.crawl.states.PartyState.reputation]
+        with the applicants, departed candidates, and ill will from [`TownState`][osrlib.crawl.states.TownState].
 
-        [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] and
-        [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] write the state, and so do the referee's
+        Assigning to `session.hiring` raises `AttributeError`. Assigning to a field of the frozen result raises
+        `pydantic.ValidationError`. Editing its lists or dictionary in place raises `TypeError`.
+
+        Use [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] to find applicants and
+        [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] to make an offer. The referee can use
         [`SetReputation`][osrlib.crawl.commands.SetReputation] and
-        [`SetHiringIllWill`][osrlib.crawl.commands.SetHiringIllWill]. A save contains it once it has anything in it.
+        [`SetHiringIllWill`][osrlib.crawl.commands.SetHiringIllWill] to change the penalties.
         """
         town = self._town_state
         return HiringState.model_construct(
@@ -2402,7 +2372,7 @@ class GameSession:
     def hour(self) -> int:
         """Return the hour of the day, from 0 (midnight) to 23.
 
-        It's the adventure's [`start_hour`][osrlib.crawl.adventure.Adventure.start_hour] plus the whole hours the
+        It's the party's [`start_hour`][osrlib.crawl.states.PartyState.start_hour] plus the whole hours the
         clock has run, wrapped at 24. An hour is six turns, or 360 rounds, so a game that starts at 6 reads 7 at
         round 360. The players see it as [`PlayerView.hour`][osrlib.crawl.views.PlayerView.hour].
 
@@ -3029,16 +2999,16 @@ class GameSession:
         return sum(_member_valuation_cp(member) for member in self.party.members)
 
     def snapshot_treasure(self) -> None:
-        """Record what the party's treasure is worth as it leaves town, for the return award.
+        """Open a trip and record the party's starting treasure for the return award.
 
-        The session stores the value in
+        The engine stores the value in
         [`treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp].
         The [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] handler calls this method, so you
         don't have to. Call it yourself only when you start a delve some other way.
 
         It also records what each member carries at that moment in
         [`treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp], replacing any entries
-        from an earlier delve. That's the most of the snapshot a member can take with them when they leave.
+        from an earlier trip. Taking a new snapshot resets the wage total and preserves any unawarded defeats.
         """
         trip = Expedition(
             treasure_snapshot_cp=self.party_valuation_cp(),
@@ -3072,10 +3042,10 @@ class GameSession:
 
         The treasure gain adds back
         [`adventure_wages_cp`][osrlib.crawl.session.GameSession.adventure_wages_cp], the retainers' wages paid
-        during the adventure, so wages don't make the award smaller. With no snapshot there was no adventure, and
-        the award pays nothing for treasure, whatever the wage total holds.
+        during the adventure, so wages don't make the award smaller. Without a snapshot, only defeats count
+        toward the award.
 
-        Whatever happens, the method clears
+        The method closes the trip even if nobody earns XP. This clears
         [`defeated_monsters`][osrlib.crawl.session.GameSession.defeated_monsters] and resets
         [`treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp],
         [`treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp], and
@@ -3511,7 +3481,7 @@ class GameSession:
 
 
 class _Forward(property):
-    """A session attribute that reads and writes a field of one of the session's state blocks."""
+    """Forward reads and assignments to a field on a state model."""
 
     def __init__(self, block: str, field: str) -> None:
         def write(session: GameSession, value: Any) -> None:
@@ -3523,9 +3493,9 @@ class _Forward(property):
 
 
 class _TripForward(property):
-    """A session attribute that reads and writes a field of the open trip.
+    """Forward reads and assignments to the current expedition.
 
-    With no trip open it reads as `empty`, and writing it raises `ValueError`, because nothing would hold the value.
+    When no trip is open, return `empty` on read and raise `ValueError` on assignment.
     """
 
     def __init__(self, field: str, empty: Any) -> None:
@@ -3575,7 +3545,7 @@ _FORWARDS: dict[str, _Forward | _TripForward] = {
     "wandering_counter": _Forward("adventure_state", "wandering_counter"),
     "noise_since_check": _Forward("adventure_state", "noise_since_check"),
 }
-"""Where each attribute of a `GameSession` that forwards to a state block is stored.
+"""Map each forwarded `GameSession` attribute to its state model and field.
 
 To add one, define the field in its block, add the forward here, and declare the attribute in the class with its type
 and its docstring. `GameSession.dungeon_state` and `GameSession.hiring` are properties of their own, because they do
@@ -4117,7 +4087,7 @@ def _move_treasure_baseline(
 
 
 def _end_expedition(session: GameSession) -> None:
-    """Close the trip, as the return to town does, with its snapshot, baselines, wages, and defeated monsters."""
+    """Close the trip and clear the treasure baselines on retainer records."""
     session.party_state.expedition = None
     _peril._sync_treasure_baselines(session)
 
@@ -4125,8 +4095,8 @@ def _end_expedition(session: GameSession) -> None:
 def _record_defeat(session: GameSession, record: DefeatedMonsterRecord) -> None:
     """Add a defeated creature to the trip under way.
 
-    A party that a referee placed in the dungeon has no trip open. Its treasure earns nothing, and its defeated monsters
-    still count, so the first one opens a trip with no treasure snapshot.
+    If a referee placed the party in a dungeon without opening a trip, the first defeat opens one without
+    a treasure snapshot. This preserves monster XP without awarding treasure XP.
     """
     trip = session.party_state.expedition
     if trip is None:
@@ -4135,7 +4105,7 @@ def _record_defeat(session: GameSession, record: DefeatedMonsterRecord) -> None:
 
 
 def _take_defeats(session: GameSession) -> list[DefeatedMonsterRecord]:
-    """Return the defeated creatures no award has counted, and clear them for an award the caller makes now."""
+    """Remove and return all pending defeats for an immediate XP award."""
     trip = session.party_state.expedition
     if trip is None:
         return []

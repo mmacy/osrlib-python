@@ -454,7 +454,7 @@ def _offer_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]]]:
 
 
 def _leave_town(town: TownState, applicant: Applicant) -> None:
-    """Take an applicant out of the pool for good: one who was hired, or who left with ill will."""
+    """Remove a hired or offended applicant and prevent a named candidate from returning."""
     town.applicants = [other for other in town.applicants if other is not applicant]
     if applicant.candidate_id is not None and applicant.candidate_id not in town.departed_candidates:
         town.departed_candidates.append(applicant.candidate_id)

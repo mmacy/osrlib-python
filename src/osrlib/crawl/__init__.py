@@ -36,8 +36,8 @@ The crawl framework has these modules:
   adventure to another, without the map.
 - [`osrlib.crawl.session`][osrlib.crawl.session]: start a game from a party and an adventure, and
   run it with one [`execute`][osrlib.crawl.session.GameSession.execute] call per player action.
-- [`osrlib.crawl.states`][osrlib.crawl.states]: read the state a session keeps, in one block for what goes with the
-  party, one for what its towns remember, and one for what play has changed in the adventure.
+- [`osrlib.crawl.states`][osrlib.crawl.states] groups the state of a [`GameSession`][osrlib.crawl.session.GameSession]
+  by party, setting, and adventure.
 - [`osrlib.crawl.commands`][osrlib.crawl.commands] has what you pass to `execute`, and
   [`osrlib.crawl.events`][osrlib.crawl.events] has what comes back.
   [`osrlib.crawl.views`][osrlib.crawl.views] has the state you draw, as the players may see it or

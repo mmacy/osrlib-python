@@ -870,7 +870,7 @@ class _SavePayload(_Model):
     death_records: dict[str, DeathRecord]
     """How and when each dead creature died, by id."""
     defeated_monsters: list[DefeatedMonsterRecord]
-    """The monsters the party has defeated since it left town."""
+    """Defeated creatures whose XP counts toward the next award."""
     deprivation: dict[str, DeprivationState]
     """Each member's food and water deprivation, by member id."""
     hiring: HiringState = Field(default_factory=HiringState)
@@ -880,7 +880,7 @@ class _SavePayload(_Model):
     """The ability scores of the recruit waiting in town. A save leaves it out while nobody waits, as every save that
     osrlib 2.36.0 or earlier wrote does."""
     treasure_snapshot_cp: int | None = None
-    """The party's valuation when it left town, in copper pieces, or null in town."""
+    """The starting treasure value in copper pieces, or `None` if the party has no treasure snapshot."""
     adventure_wages_cp: int = Field(default=0, ge=0)
     """The retainers' wages paid since the party left town, in copper pieces. A save leaves it out while it's 0, as
     every save that osrlib 2.33.0 or earlier wrote does, and a save with it above 0 and no `treasure_snapshot_cp`
@@ -1434,11 +1434,11 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         for applicant in saved.hiring.applicants:
             _take_catalog_item_names(session.effective_equipment, applicant.character)
         if saved.adventure_wages_cp and saved.treasure_snapshot_cp is None:
-            # The session counts wages only while a snapshot stands, so the pair can't come from a game.
+            # The engine counts wages toward the award only while a treasure snapshot exists.
             raise ContentValidationError("save adventure_wages_cp is above 0 with no treasure_snapshot_cp")
         baselines = _treasure_baselines(saved)
         if saved.treasure_snapshot_cp is not None or saved.defeated_monsters:
-            # A party that a referee placed in a dungeon has no snapshot, and what it has defeated still counts.
+            # After PlaceParty, a save can include pending defeats without a treasure snapshot.
             session.party_state.expedition = Expedition(
                 treasure_snapshot_cp=saved.treasure_snapshot_cp,
                 treasure_baselines_cp=baselines,

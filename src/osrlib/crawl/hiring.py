@@ -1,30 +1,19 @@
-"""Hiring retainers in town: the applicants a search finds, the offer a character makes, and what the town remembers.
+"""Hiring retainers in town.
 
-A retainer is an NPC whom a player character hires to come on adventures. The OSE SRD's Retainers page has the
-referee play the applicants and roll their answers, and a session uses this module to do both with no referee.
+A retainer is an NPC a player character hires to join the party. The OSE SRD's Retainers page has the referee
+play the applicants and roll their answers. The engine handles both steps for you.
 
-The party hires in two steps, both in town:
+1. [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] spends a day looking for applicants.
+   Read [`PlayerView.town_applicants`][osrlib.crawl.views.PlayerView.town_applicants] for their asking terms and
+   [`PlayerView.town_offer_rejections`][osrlib.crawl.views.PlayerView.town_offer_rejections] for reasons a
+   character can't make an offer.
+2. [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] makes an offer on behalf of a character. The engine calls
+   [`roll_hiring_reaction`][osrlib.core.retainers.roll_hiring_reaction] to determine the answer. If the applicant
+   accepts, they join the party with a [`RetainerRecord`][osrlib.crawl.party.RetainerRecord].
 
-1. [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] spends a day looking and fills the session's pool of
-   applicants. Each one is an [`Applicant`][osrlib.crawl.hiring.Applicant]: a whole character, with the daily fee
-   and the share of treasure they ask.
-2. [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] has one character make one applicant an offer. The session
-   rolls the applicant's answer with [`roll_hiring_reaction`][osrlib.core.retainers.roll_hiring_reaction]. An
-   applicant who accepts joins the party as that character's retainer, with a
-   [`RetainerRecord`][osrlib.crawl.party.RetainerRecord].
-
-[`GameSession.hiring`][osrlib.crawl.session.GameSession.hiring] shows the state of hiring as a
-[`HiringState`][osrlib.crawl.hiring.HiringState]: the applicants, each character's reputation as an
-employer, and whether an applicant in the town has answered an offer with ill will. You can read it and not change it.
-The session keeps the reputations in its [`PartyState`][osrlib.crawl.states.PartyState], because they follow the
-employer, and the rest in the [`TownState`][osrlib.crawl.states.TownState] of the town. A save contains the hiring
-state once it has anything in it.
-
-You don't call anything here yourself. Execute the two commands, and read the applicants and the reasons an offer
-would be refused from the player view:
-[`PlayerView.town_applicants`][osrlib.crawl.views.PlayerView.town_applicants] and
-[`PlayerView.town_offer_rejections`][osrlib.crawl.views.PlayerView.town_offer_rejections]. The models are here so
-that a referee's screen and a save can show the whole state.
+For the referee, [`GameSession.hiring`][osrlib.crawl.session.GameSession.hiring] returns a fresh,
+read-only [`HiringState`][osrlib.crawl.hiring.HiringState] each time you read it. It combines each employer's
+reputation with the town's applicants, ill will, and list of named candidates who have left.
 
 The SRD leaves four matters to the referee, and osrlib rules on each one: how many applicants a search finds and who
 they are, what an applicant asks, how the terms of an offer change the roll, and what gives a character a bad
@@ -111,9 +100,9 @@ class Applicant(_Model):
     [`PlayerView.town_applicants`][osrlib.crawl.views.PlayerView.town_applicants], and never the rest of the sheet:
     the ability scores, hit points, and gear are the referee's until the applicant joins the party.
 
-    An applicant is either one the session rolled or one the adventure named. A rolled applicant leaves at the
-    party's next search. A named one, from
-    [`TownRetainers.candidates`][osrlib.crawl.adventure.TownRetainers.candidates], stays until hired.
+    A randomly generated applicant leaves at the next search. A named applicant from
+    [`TownRetainers.candidates`][osrlib.crawl.adventure.TownRetainers.candidates] stays until hired or until they
+    leave with ill will.
 
     Examples:
         ```python
@@ -173,14 +162,16 @@ class Applicant(_Model):
 
 
 class HiringState(_Model):
-    """What a session remembers about hiring: the applicants in town, reputations, and ill will.
+    """A frozen record of the town's applicants, ill will, and departed candidates, plus employer reputations.
 
-    Read it from [`GameSession.hiring`][osrlib.crawl.session.GameSession.hiring], or from
-    [`RefereeView.hiring`][osrlib.crawl.views.RefereeView.hiring]. It's frozen, because it only shows the state. The
-    session keeps the reputations in [`PartyState.reputation`][osrlib.crawl.states.PartyState.reputation] and the rest
-    in the town's [`TownState`][osrlib.crawl.states.TownState], and the commands write those. A save contains the state
-    under `hiring` once anything in it differs from an empty state, so a game that never looks for retainers saves
-    as it did before osrlib had them.
+    [`GameSession.hiring`][osrlib.crawl.session.GameSession.hiring] combines
+    [`PartyState.reputation`][osrlib.crawl.states.PartyState.reputation] with hiring information from
+    [`TownState`][osrlib.crawl.states.TownState]. Read it again after a command to see the latest values.
+    Its lists and dictionary reject edits. [`RefereeView.hiring`][osrlib.crawl.views.RefereeView.hiring]
+    contains an independent copy with ordinary lists and a dictionary.
+
+    Assigning to a field raises `pydantic.ValidationError`. Construction also fails validation if two applicants
+    share an ID or a reputation is outside the range -2 to -1. Omit the entry for an employer with no penalty.
 
     Examples:
         ```python
@@ -225,7 +216,7 @@ class HiringState(_Model):
 
     @property
     def is_empty(self) -> bool:
-        """Whether nothing has happened yet that the state records, which is when a save leaves it out."""
+        """Whether all collections are empty and the town has no ill will. Saves omit `hiring` in that case."""
         return not (self.applicants or self.reputation or self.ill_will or self.departed_candidates)
 
     def applicant(self, applicant_id: str) -> Applicant | None:
@@ -254,7 +245,7 @@ class HiringState(_Model):
 
 
 def _refuse_shared_applicant_ids(applicants: Sequence[Applicant]) -> None:
-    """Raise `ValueError` when two applicants have the same id, for the models that contain a town's applicants."""
+    """Reject duplicate applicant IDs in both the town and the hiring record."""
     if len({applicant.id for applicant in applicants}) != len(applicants):
         raise ValueError("two applicants share an id")
 
@@ -284,10 +275,7 @@ def _refuse_oversized_hiring(state: HiringState) -> None:
 
 
 def _forget_member(session, member_id: str) -> None:
-    """Drop what the state records about hiring by a member who left the party: their reputation and their refusals.
-
-    The session never gives a member's id to anyone else, so the entries could only ever be read again by mistake.
-    """
+    """Clear a former member's reputation and remove their refusals from all towns."""
     session.party_state.reputation.pop(member_id, None)
     for town in session.setting_state.towns.values():
         if any(member_id in applicant.refused for applicant in town.applicants):
@@ -300,7 +288,7 @@ def _forget_member(session, member_id: str) -> None:
 
 
 def _set_reputation(session, character_id: str, reputation: int) -> list[Event]:
-    """Set a member's reputation, from -2 to 0, and return the event, or nothing when it's already that."""
+    """Set an employer's reputation (-2 to 0) and return an event only if it changed."""
     reputations: dict[str, int] = session.party_state.reputation
     previous = reputations.get(character_id, 0)
     if reputation == previous:

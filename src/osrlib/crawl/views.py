@@ -3793,10 +3793,9 @@ class PlayerView(_Model):
     underground too, because the view already shows how much time has passed and the party keeps count of the hours.
     A `PlayerView` that osrlib 2.18.0 built has no `hour`, and it validates with `None`."""
     start_hour: int | None = None
-    """The hour of the day when play started, from 0 to 23, the adventure's
-    [`start_hour`][osrlib.crawl.adventure.Adventure.start_hour]. Use it to turn any count on the session's clock into an
-    hour: `(start_hour + rounds // 360) % 24`. A `PlayerView` that osrlib 2.36.0 or earlier built has no `start_hour`,
-    and it validates with `None`."""
+    """The hour at round 0, from 0 to 23, from [`PartyState.start_hour`][osrlib.crawl.states.PartyState.start_hour].
+    Convert a round count to the hour with `(start_hour + rounds // 360) % 24`.
+    A `PlayerView` from osrlib 2.36.0 or earlier loads with `None` here."""
     rests: tuple[RestView, ...] = ()
     """What each kind of rest will do if the party starts it now, in the order `"turn"`, `"night"`, `"day"`.
 
@@ -4354,7 +4353,7 @@ class RefereeView(_Model):
     here, and for *neutralize poison*, the round window."""
     defeated_monsters: tuple[DefeatedMonsterRecord, ...]
     """The creatures defeated since the last experience award, as
-    [`DefeatedMonsterRecord`][osrlib.crawl.states.DefeatedMonsterRecord] values in the order they fell.
+    [`DefeatedMonsterRecord`][osrlib.crawl.states.DefeatedMonsterRecord] values in the order the engine recorded them.
     [`GameSession.award_adventure_xp`][osrlib.crawl.session.GameSession.award_adventure_xp] adds up their
     `xp` and clears the list."""
     deprivation: dict[str, DeprivationState]
@@ -4364,11 +4363,11 @@ class RefereeView(_Model):
     [`PlayerView.deprivation`][osrlib.crawl.views.PlayerView.deprivation] reports the same counts, but
     only for members whose counts aren't zero."""
     hiring: HiringState = Field(default_factory=HiringState)
-    """What the session remembers about hiring retainers, as a [`HiringState`][osrlib.crawl.hiring.HiringState]:
-    the applicants in town with their whole sheets, each member's reputation as an employer, the town's ill will,
-    and the named candidates who are no longer for hire. The players' reading of the applicants is
-    [`PlayerView.town_applicants`][osrlib.crawl.views.PlayerView.town_applicants]. A save leaves the group out
-    while it's empty, and so does `model_dump` of the view."""
+    """An independent copy of [`GameSession.hiring`][osrlib.crawl.session.GameSession.hiring], including full
+    applicant sheets, employer reputations, ill will, and departed candidates. The
+    [`HiringState`][osrlib.crawl.hiring.HiringState] fields are frozen. Its lists and dictionary are ordinary copies.
+    The JSON dump omits `hiring` when empty. Show players only
+    [`PlayerView.town_applicants`][osrlib.crawl.views.PlayerView.town_applicants] for the applicants."""
     town_recruit: AbilityScoreRolls | None = None
     """The ability scores of the recruit waiting in town, as
     [`GameSession.town_recruit`][osrlib.crawl.session.GameSession.town_recruit] describes, or `None` when nobody
@@ -4376,9 +4375,8 @@ class RefereeView(_Model):
     [`PlayerView.town_recruit`][osrlib.crawl.views.PlayerView.town_recruit]. A save leaves it out while it's `None`,
     and so does `model_dump` of the view."""
     treasure_snapshot_cp: int | None
-    """What the party's treasure was worth in copper pieces when it left town, or `None` when no delve
-    is under way. The adventure award pays for the difference between this and what comes back, plus
-    `adventure_wages_cp`."""
+    """What the party's treasure was worth in copper pieces when it left town, or `None` without a
+    treasure snapshot. With a snapshot, the return award counts the gain since departure plus `adventure_wages_cp`."""
     adventure_wages_cp: int = 0
     """The retainers' wages the party has paid since it left town, in copper pieces, which the return award and
     the retainers' shares add back to the treasure gain. The view's dump leaves it out while it's 0, as a save
@@ -4386,7 +4384,7 @@ class RefereeView(_Model):
     treasure_baselines_cp: dict[str, int] = {}
     """What each member brought on the delve under way, in copper pieces, by member id, as
     [`GameSession.treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp] describes. A
-    member who leaves takes no more than this off `treasure_snapshot_cp`. It's empty in town, and the view's dump
+    member who leaves takes no more than this off `treasure_snapshot_cp`. It's empty without a snapshot. The view's dump
     leaves it out while it's empty. The view has every member's entry, and a save writes only the entries a load
     can't work out from what the members carry, as [`load_game`][osrlib.persistence.load_game] describes, so this
     field is the one the view's dump doesn't share with the save."""

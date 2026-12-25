@@ -26,7 +26,9 @@ A few terms recur below:
 
 ## Hire retainers in town
 
-Hiring takes two play commands in town: a search, and an offer to one applicant.
+Search for applicants in town, then make an offer to one of them.
+
+If your game edits [`GameSession.hiring`][osrlib.crawl.session.GameSession.hiring] directly, switch to the hiring commands. Each read returns a new, frozen [`HiringState`][osrlib.crawl.hiring.HiringState]. You can't replace it, assign to its fields, or edit its lists or dictionary. A referee can change a member's reputation with [`SetReputation`][osrlib.crawl.commands.SetReputation] or set or clear the town's ill will with [`SetHiringIllWill`][osrlib.crawl.commands.SetHiringIllWill]. Read `session.hiring` again after each change.
 
 [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] spends a day, costs the town's search fee, and fills the list of applicants. By default a search rolls 1d4-1 applicants, so it can find nobody. Each is a classed character with a class and level from the SRD's NPC Adventurer Class and Level table, at most the level of the party's highest-level living player character, and each asks 1 gp a day for each level and a half share of treasure. The applicants nobody hired leave at the next search.
 

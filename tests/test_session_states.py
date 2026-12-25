@@ -1,4 +1,4 @@
-"""The state blocks a session keeps, and the attributes that forward to them."""
+"""State blocks and the GameSession attributes that refer to their fields."""
 
 import copy
 import json
@@ -31,7 +31,7 @@ from osrlib.persistence import load_game, save_game
 LEAD = "character-0001"
 
 SEED = 7
-"""The first search for retainers in a session with this seed finds three applicants."""
+"""The first search with this seed finds three applicants in the test adventure."""
 
 BLOCKS = {
     "party_state": PartyState,
@@ -40,7 +40,7 @@ BLOCKS = {
     "_town_state": TownState,
     "adventure_state": AdventureState,
 }
-"""Where each block is on a session, and its class."""
+"""Paths from GameSession to each state model."""
 
 THE_RUN = {
     "adventure",
@@ -55,7 +55,7 @@ THE_RUN = {
     "streams",
     "_player_handle_key",
 }
-"""What the playthrough has apart from the blocks. A save writes each of these by name."""
+"""Attributes of the run that GameSession stores outside the state blocks."""
 
 SCRATCH = {
     # Built from the adventure and the shipped catalogs.
@@ -91,7 +91,7 @@ SCRATCH = {
     "action_policies",
     "listeners",
 }
-"""What a save leaves out, because the session can build it again or needs it only for a moment."""
+"""Temporary values, caches, and registered code excluded from saves."""
 
 NO_FORWARD = {
     ("party_state", "expedition"),
@@ -105,8 +105,7 @@ NO_FORWARD = {
     ("adventure_state", "dungeon"),
     ("adventure_state", "key"),
 }
-"""The fields of the blocks that no forward reaches. The engine reads them in their blocks, and `GameSession.hiring` and
-`GameSession.dungeon_state` show the ones an app reads."""
+"""Fields outside _FORWARDS, including those read through the hiring and dungeon_state properties."""
 
 
 def new_session(**fields) -> GameSession:
@@ -114,7 +113,7 @@ def new_session(**fields) -> GameSession:
 
 
 def played_session() -> GameSession:
-    """A session with something in each block: a search for retainers, a recruit, a trip, a flag, and an encounter."""
+    """Populate all three blocks and leave an encounter open."""
     session = new_session()
     session.register_listener(Interpreter(session))
     for member in session.party.members:
@@ -133,7 +132,7 @@ def played_session() -> GameSession:
 
 
 def slay_goblins(session: GameSession, count: int = 2) -> list:
-    """Open an encounter with goblins, kill them all, and close it. Returns the events of the close."""
+    """Kill the goblins and return the events from closing the encounter."""
     assert session.execute(SpawnMonsters(template_id="goblin", count_fixed=count, distance_feet=30)).accepted
     for monster in session.monsters.values():
         monster.current_hp = 0
@@ -151,8 +150,7 @@ def place_in_delve(session: GameSession) -> None:
 
 class TestEveryAttributeHasOnePlace:
     def test_a_session_stores_only_the_blocks_the_run_and_named_scratch_fields(self):
-        # An attribute that fails here is state that a save would forget. Put it in a block and give it a forward, or
-        # name it above and write it to the save.
+        # Account for new attributes in a state block, the run, or the list of temporary fields.
         session = played_session()
         session.view(Visibility.PLAYER)
         session.view(Visibility.REFEREE)

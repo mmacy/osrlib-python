@@ -269,7 +269,7 @@ The copy is the same event class with the same `code` and `visibility`, so your 
 
 Authored triggers, notes, and quests follow the same visibility boundary:
 
-- **Journal vs. triggers and notes**: [`JournalEntryAddedEvent`][osrlib.crawl.events.JournalEntryAddedEvent] uses `Visibility.PLAYER` and appends to `PlayerView.journal` ([`JournalEntry`][osrlib.crawl.session.JournalEntry] items ordered by discovery with their clock timestamps). [`TriggerFiredEvent`][osrlib.crawl.events.TriggerFiredEvent], [`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent], and flag updates use `Visibility.REFEREE` and appear only on `RefereeView`:
+- **Journal entries, triggers, and notes.** [`AddJournalEntry`][osrlib.crawl.commands.AddJournalEntry] adds a timestamped [`JournalEntry`][osrlib.crawl.states.JournalEntry] to the journal and emits a [`JournalEntryAddedEvent`][osrlib.crawl.events.JournalEntryAddedEvent] with player visibility. Read the entries in order from [`PlayerView.journal`][osrlib.crawl.views.PlayerView.journal]. Only the referee sees [`TriggerFiredEvent`][osrlib.crawl.events.TriggerFiredEvent], [`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent], and flag updates.
 
 ```{.python .no-run}
 session.execute(MarkTriggerFired(trigger_id="lever-east"))

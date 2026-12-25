@@ -1,4 +1,4 @@
-"""A list and a dict that can't be changed, for what a session shows and keeps somewhere else."""
+"""Read-only collections for hiring information and empty trip fields."""
 
 from typing import Any, NoReturn
 
@@ -10,7 +10,7 @@ def _refuse(self: object, *args: object, **kwargs: object) -> NoReturn:
 
 
 class _ReadOnlyList(list[Any]):
-    """A list that raises `TypeError` for every change, so none is lost. A copy of it is a plain list."""
+    """Reject list edits with `TypeError`. Copying produces a regular list."""
 
     def __reduce__(self) -> tuple[type[list], tuple[list[Any]]]:
         return (list, (list(self),))
@@ -20,7 +20,7 @@ class _ReadOnlyList(list[Any]):
 
 
 class _ReadOnlyDict(dict[Any, Any]):
-    """A dict that raises `TypeError` for every change, so none is lost. A copy of it is a plain dict."""
+    """Reject dictionary edits with `TypeError`. Copying produces a regular dictionary."""
 
     def __reduce__(self) -> tuple[type[dict], tuple[dict[Any, Any]]]:
         return (dict, (dict(self),))

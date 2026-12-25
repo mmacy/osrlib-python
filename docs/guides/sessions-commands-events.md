@@ -1,10 +1,10 @@
 # Sessions, commands, and events
 
-[`GameSession`][osrlib.crawl.session.GameSession] manages the mutable state of a running game: the party, the explored dungeon map, the RNG streams, the clock, live monsters, and the session mode. You advance play through [`GameSession.execute`][osrlib.crawl.session.GameSession.execute], which accepts a typed [`Command`][osrlib.crawl.commands.Command] and returns a [`CommandResult`][osrlib.crawl.commands.CommandResult].
+A [`GameSession`][osrlib.crawl.session.GameSession] runs one party through one adventure. Pass a [`Command`][osrlib.crawl.commands.Command] to [`GameSession.execute`][osrlib.crawl.session.GameSession.execute] for each player or referee action. The [`CommandResult`][osrlib.crawl.commands.CommandResult] tells you what happened or why the game refused the command.
 
 ## Execute commands and read events
 
-Call [`GameSession.new`][osrlib.crawl.session.GameSession.new] to validate the adventure, assign each party member a session ID, and start the party in `town` at round 0. Each player or referee action is one `session.execute(command)` call (movement, searches, and combat rounds advance the game clock, whereas town or inspection actions consume no in-game time).
+Call [`GameSession.new`][osrlib.crawl.session.GameSession.new] to validate the adventure, assign each party member an ID, and start the party in `town` at round 0. Each command determines how much time passes. For example, [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] takes a day in town.
 
 When a command is legal, `execute` updates session state, appends the command to `session.command_log` (a rest of several days or a wait until a pursuit ends goes in as the short commands it ran), appends the resulting [`Event`][osrlib.core.events.Event] instances to `session.event_log`, and runs registered listeners in registration order. Events contain structured fields, a `visibility`, and a message code rather than rendered English prose. Pass each event to [`player_copy`][osrlib.crawl.events.player_copy] before rendering output for players, and pass each copy it returns to [`format_message`][osrlib.messages.format_message] when you want a default English line:
 
@@ -24,6 +24,24 @@ assert lines == ["The party moves to (1, 0), facing east."]
 `moved.events` contains the full reaction chain for that `execute` call in log order: the command handler's events first, followed by any events produced by listeners (including nested `session.execute` calls) without duplicates. For example, a single `MoveParty` result can include the movement event, a portcullis opening from a trigger, and the journal entry recording that change. You can render the entire chain from `CommandResult.events` without reading `session.event_log`. To write listeners that react to events, see [Listeners and flags](listeners-and-flags.md).
 
 Every event includes a `code` and a `visibility`. Event codes use dot-separated `snake_case` segments grouped by subsystem, such as `exploration.party.moved` or `combat.attack.hit`. `format_message` dispatches on `event.code` and returns the code string itself if it encounters an unfamiliar code from a newer engine release, so formatting never raises an exception. See [Views and visibility](views-and-visibility.md) for event visibility filtering, [the events reference](../reference/events/index.md) for event payloads, and [the message code reference](../reference/message-codes.md) for default message templates.
+
+## Inspect game state
+
+Use [views](views-and-visibility.md) to draw a player or referee screen. If you need to inspect the running game directly, `GameSession` groups its data into three blocks in [`osrlib.crawl.states`][osrlib.crawl.states].
+
+| Attribute | What you can read |
+| --- | --- |
+| [`session.party_state`][osrlib.crawl.session.GameSession.party_state] | The party, clock, effects, ID counters, employer reputations, and current trip |
+| [`session.setting_state`][osrlib.crawl.session.GameSession.setting_state] | Applicants, ill will, and the recruit waiting in town. Look up the town with `session.setting_state.towns[session.adventure_state.key]`. |
+| [`session.adventure_state`][osrlib.crawl.session.GameSession.adventure_state] | The party's location, changes to the map, monsters, flags, quests, and journal |
+
+The seed, random streams, mode, current encounter and battle, and logs belong to the run itself. Read them directly on `GameSession`.
+
+Existing attributes such as `session.clock` and `session.flags` still work. For example, `session.flags` refers to the same dictionary as `session.adventure_state.flags`. Assigning to a forwarded attribute validates the value and copies a list or dictionary, so after `session.flags = d`, editing `d` has no effect on the game. Use commands such as [`SetFlag`][osrlib.crawl.commands.SetFlag] to make changes you can [replay](determinism-saves-replay.md). Direct edits bypass the command log.
+
+Read [`session.hiring`][osrlib.crawl.session.GameSession.hiring] again after a [hiring command](retainers-and-companions.md#hire-retainers-in-town). Each read combines the party's reputations and the town's hiring information into a new, read-only result.
+
+Check [`session.party_state.expedition`][osrlib.crawl.states.PartyState.expedition] to see whether a trip is open. When it's `None`, `session.treasure_snapshot_cp` reads as `None`, `session.adventure_wages_cp` as `0`, `session.treasure_baselines_cp` as `{}`, and `session.defeated_monsters` as `[]`. Assigning to any of the four raises `ValueError`. Changing either empty collection in place raises `TypeError`.
 
 ## Handle rejections and exceptions
 

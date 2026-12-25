@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Inspect the party, setting, and adventure separately through `GameSession.party_state`, `GameSession.setting_state`, and `GameSession.adventure_state`. The new `osrlib.crawl.states` module defines the state models and six records you can still import by name from `osrlib.crawl.session` ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
+
+### Changed
+
+- **Games that edit `session.hiring` will break.** Each read returns a new, frozen `HiringState`, so use `SeekRetainers`, `OfferRetainer`, `SetReputation`, or `SetHiringIllWill` and read the result again ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
+- When no trip is open, assigning to `treasure_snapshot_cp`, `treasure_baselines_cp`, `adventure_wages_cp`, or `defeated_monsters` on `GameSession` raises `ValueError`. Changing the empty dictionary or list in place raises `TypeError` ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
+- `GameSession` now validates assignments to attributes it forwards to a state model and copies lists and dictionaries on assignment. After `session.flags = d`, changing `d` no longer changes the game's flags ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
+
 ## [2.38.0] - 2026-12-23
 
 ### Changed
