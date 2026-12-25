@@ -8,13 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Inspect the party, setting, and adventure separately through `GameSession.party_state`, `GameSession.setting_state`, and `GameSession.adventure_state`. The new `osrlib.crawl.states` module defines the state models and six records you can still import by name from `osrlib.crawl.session` ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
+- Inspect the party, setting, and adventure separately through `GameSession.party_state`, `GameSession.setting_state`, and `GameSession.adventure_state`. The new `osrlib.crawl.states` module defines the state models and six records you can still import by name from `osrlib.crawl.session` ([#1015](https://github.com/mmacy/osrlib-python/pull/1015)).
 
 ### Changed
 
-- **Games that edit `session.hiring` will break.** Each read returns a new, frozen `HiringState`, so use `SeekRetainers`, `OfferRetainer`, `SetReputation`, or `SetHiringIllWill` and read the result again ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
-- When no trip is open, assigning to `treasure_snapshot_cp`, `treasure_baselines_cp`, `adventure_wages_cp`, or `defeated_monsters` on `GameSession` raises `ValueError`. Changing the empty dictionary or list in place raises `TypeError` ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
-- `GameSession` now validates assignments to attributes it forwards to a state model and copies lists and dictionaries on assignment. After `session.flags = d`, changing `d` no longer changes the game's flags ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
+- **Games that edit `session.hiring` will break.** Each read returns a new, frozen `HiringState`, so use `SeekRetainers`, `OfferRetainer`, `SetReputation`, or `SetHiringIllWill` and read the result again ([#1015](https://github.com/mmacy/osrlib-python/pull/1015)).
+- When no trip is open, assigning to `treasure_snapshot_cp`, `treasure_baselines_cp`, `adventure_wages_cp`, or `defeated_monsters` on `GameSession` raises `ValueError`. Changing the empty dictionary or list in place raises `TypeError` ([#1015](https://github.com/mmacy/osrlib-python/pull/1015)).
+- `GameSession` now validates assignments to attributes it forwards to a state model and copies lists and dictionaries on assignment. After `session.flags = d`, changing `d` no longer changes the game's flags ([#1015](https://github.com/mmacy/osrlib-python/pull/1015)).
 
 ## [2.38.0] - 2026-12-23
 
@@ -1162,7 +1162,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
     - When the member in `character_id` doesn't have the item or the coins, the session refuses the command with `items.remove.not_carried` or `items.coins.insufficient`.
 - The new referee command [`AddMember`][osrlib.crawl.commands.AddMember] adds a character to a running party, like a replacement for a character who died or an adventurer the party meets (#172). Build the character as you build a starting member, and send it in the command. Then read the new member's id from the event the session reports, and use it in later commands.
     - The command is legal in `town` and `exploring`. In every other mode, the session refuses it with `session.command.wrong_mode`.
-    - The session adds a copy of the character at the back of the marching order and gives it the next `character-NNNN` id. It reports the new member in a player-visible [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent] with the code `session.member.added`.
+    - The session adds a copy of the character at the back of the marching order and gives it the next `character-1015` id. It reports the new member in a player-visible [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent] with the code `session.member.added`.
     - The character must be new to this game. The session refuses a character who already has an id with `party.add.id_assigned`, one who has a condition or a stat modifier with `party.add.under_effects`, and one who carries a magic item or a valuable with `party.add.carries_instances`.
     - The new member keeps their mundane gear and coins. The coins a new member brings into a dungeon earn the party no experience.
     - The party's experience for a delve, one trip from town into a dungeon and back, is shared evenly among the members who survive it. So a member who joins during a delve gets an equal share of everything the party earns on it, including what it earned before they joined.
