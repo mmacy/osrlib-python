@@ -3001,8 +3001,13 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty] accepts only
     [`"@retainers"`][osrlib.crawl.triggers.RETAINERS_SELECTOR], in its `member_id`.
 
-    It doesn't check flag keys. Any key can be set during play, so an unset key isn't an error in the
-    document.
+    A flag key can be set during play, so a reference to an unset flag is valid.
+
+    Choose local IDs such as `silver-key` or `@key`. The function rejects IDs and references of the form
+    `@<key>/<id>`, such as `@mines/silver-key`. That form identifies content from another adventure.
+    The [adventure key][osrlib.crawl.states.AdventureState.key] matches `[a-z0-9][a-z0-9_-]{0,39}` and the
+    ID after the slash must be nonempty. This restriction doesn't apply to display names or descriptions.
+    [`load_game`][osrlib.persistence.load_game] still accepts older saves whose adventures use these IDs.
 
     You don't pass a magic-item catalog. You can't bundle magic items in an adventure, so the function
     loads the built-in one with [`load_magic_items`][osrlib.data.load_magic_items]. You don't pass a
@@ -3036,9 +3041,9 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
 
     Raises:
         ContentValidationError: If any check fails. The message starts with
-            `adventure validation failed:`, then lists each problem on a separate line with where it is,
-            like the dungeon, the level, and the object. Fix the adventure and call again. The same
-            adventure always fails with the same message.
+            `adventure validation failed:` and lists problems on separate lines. After the length
+            checks pass, it reports the first reserved ID it finds. Rename that ID and update
+            its references before validating again.
 
     Examples:
         ```python

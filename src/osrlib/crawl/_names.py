@@ -1,4 +1,8 @@
-"""The names an adventure gives its content and the definitions that follow those names."""
+"""Qualify local IDs and collect the definitions each state needs from other adventures.
+
+For example, a `silver-key` from `mines` becomes `@mines/silver-key` so it can't satisfy
+a gate in another adventure that requires its own `silver-key`. Display names stay the same.
+"""
 
 import re
 from collections import defaultdict
@@ -153,7 +157,7 @@ def _shared_kinds() -> frozenset[str]:
 
 
 def _carried_spell(spell: SpellTemplate) -> SpellTemplate:
-    """Keep a shared effect kind implicit in a spell's original id when casting the spell elsewhere."""
+    """Make a shared effect kind explicit if it previously defaulted to the spell's local ID."""
     parts = _qualified_id(spell.id)
     if not parts or parts[1] not in _shared_kinds():
         return spell
@@ -196,14 +200,14 @@ def _restore_names[T: (PartyState, TownState, AdventureState)](state: T, key: st
 
 
 class _AdventureNames:
-    """The names one adventure owns, and their spelling outside it.
+    """Map an adventure's local IDs to their qualified forms.
 
     Work on copies of the blocks. Call `qualify` on the party and town, then `collect_definitions` on all
     three together. The adventure's own state stays local.
     """
 
     def __init__(self, adventure: Adventure, key: str) -> None:
-        """Index the adventure's definitions under the key the campaign gave it."""
+        """Index the adventure's definitions. Raise `ValueError` for an invalid key."""
         if not re.fullmatch(_KEY_PATTERN, key):
             raise ValueError("invalid adventure key")
         self.key = key
@@ -231,10 +235,11 @@ class _AdventureNames:
         return _walk(state, self.qualify_name)
 
     def collect_definitions(self, *states: PartyState | TownState | AdventureState) -> None:
-        """Give each block just the foreign definitions it needs, including dependencies.
+        """Replace each state's definitions in place with those it needs, sorted by ID.
 
-        An item may have moved from one block to another. Pool definitions before looking for references,
-        and never count the definitions themselves as roots.
+        Pool definitions first because an item can move between states. Start with references
+        outside the definitions, then follow dependencies. Include a bow's ammunition even when
+        the party has none, since `fired_by` determines whether the bow needs ammunition.
         """
         own_items, own_spells = self.qualify(self._definitions)
         items = {item.id: item for item in own_items}

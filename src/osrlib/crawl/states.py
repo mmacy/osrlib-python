@@ -317,9 +317,13 @@ class _WithDefinitions(_Model):
     """Definitions from other adventures that this block needs to stand alone."""
 
     items: tuple[ItemTemplate, ...] = Field(default=(), exclude_if=not_)
-    """Equipment the block refers to, including the ammunition for its weapons. Omitted when empty."""
+    """Equipment definitions from other adventures, including ammunition for weapons in use.
+    Each [`ItemTemplate`][osrlib.core.items.ItemTemplate] needs a distinct qualified ID such as
+    `@mines/silver-key`. Defaults to an empty tuple. Saves omit this field when empty."""
     spells: tuple[SpellTemplate, ...] = Field(default=(), exclude_if=not_)
-    """Spells the block refers to, including those behind its effects. Omitted when empty."""
+    """Spell definitions from other adventures, including spells that produced active effects.
+    Each [`SpellTemplate`][osrlib.core.spells.SpellTemplate] needs a distinct qualified ID such as
+    `@mines/glow`. Defaults to an empty tuple. Saves omit this field when empty."""
 
     @field_validator("items", "spells")
     @classmethod
@@ -337,6 +341,10 @@ class PartyState(_WithDefinitions):
 
     Read [`GameSession.party_state`][osrlib.crawl.session.GameSession.party_state] to inspect the party
     and track time across trips, including days spent in town.
+
+    `items` and `spells` are tuples of equipment and spell definitions from other adventures. For
+    example, `items` can include the ammunition for a bow even if the party has no arrows left.
+    Each tuple requires distinct IDs of the form `@<key>/<id>`. Saves omit empty tuples.
     """
 
     model_config = ConfigDict(validate_assignment=True)
@@ -387,6 +395,10 @@ class TownState(_WithDefinitions):
     Look up the town by adventure key in [`SettingState.towns`][osrlib.crawl.states.SettingState.towns].
     To see hiring information alongside each employer's reputation, read
     [`GameSession.hiring`][osrlib.crawl.session.GameSession.hiring]. Duplicate applicant IDs fail validation.
+
+    `items` and `spells` are tuples of equipment and spell definitions from other adventures that
+    the town needs, such as an applicant's gear. Each tuple requires distinct IDs of the
+    form `@<key>/<id>`. Saves omit empty tuples. These definitions add no shop stock or starting spells.
     """
 
     model_config = ConfigDict(validate_assignment=True)
@@ -430,6 +442,10 @@ class AdventureState(_WithDefinitions):
 
     Read [`GameSession.adventure_state`][osrlib.crawl.session.GameSession.adventure_state] for the current
     state and [`GameSession.adventure`][osrlib.crawl.session.GameSession.adventure] for the original content.
+
+    `items` and `spells` are tuples of equipment and spell definitions from other adventures.
+    For example, `items` can include the definition of a bow the party dropped here. Each tuple
+    requires distinct IDs of the form `@<key>/<id>`. Saves omit empty tuples.
     """
 
     model_config = ConfigDict(validate_assignment=True, validate_default=True)

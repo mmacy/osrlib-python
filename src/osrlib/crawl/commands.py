@@ -2820,8 +2820,8 @@ class PrepareSpells(Command):
         - `session.command.member_confused` - the member is confused and can't be told to act.
         - `magic.memorize.needs_sleep` - the party hasn't slept since this caster's last
           preparation.
-        - `magic.memorize.unknown_spell` - a selection matches no spell in the session's
-          catalog.
+        - `magic.memorize.unknown_spell` - the game lacks a definition for a selection, or the
+          selection is a spell from another adventure outside this caster's book.
         - `magic.memorize.wrong_list` - a selection isn't on the caster's spell list.
         - `magic.memorize.divine_reverses_at_cast` - a selection for a divine caster is
           reversed. A divine caster chooses the reversed form when casting instead.
@@ -2885,8 +2885,8 @@ class LearnSpell(Command):
         - `session.command.member_incapacitated` - the member can't act.
         - `session.command.member_confused` - the member is confused and can't be told to act.
         - `magic.book.not_arcane` - the member's class isn't an arcane caster.
-        - `magic.book.unknown_spell` - `spell_id`, or a spell already in the caster's
-          book, matches no spell in the session's catalog.
+        - `magic.book.unknown_spell` - the game lacks a definition for `spell_id` or for a spell
+          already in the book, or the caster is trying to learn a spell from another adventure.
         - `magic.book.wrong_list` - the spell isn't on the caster's spell list.
         - `magic.book.duplicate` - the book already contains the spell.
         - `magic.book.capacity_exceeded` - the book is full at the spell's level.
@@ -2938,7 +2938,8 @@ class CastSpell(Command):
         - `session.command.member_incapacitated` - the member can't act. A living member whose class casts no
           spells skips this check and gets the refusals below, as they would if they could act.
         - `session.command.member_confused` - the member is confused and can't be told to act.
-        - `magic.cast.unknown_spell` - `spell_id` matches no spell in the session's catalog.
+        - `magic.cast.unknown_spell` - the game lacks the spell's definition or the spell is from
+          another adventure and its ID is hidden from the players.
         - `magic.cast.silenced_area` - a *silence* effect covers the party's cell.
         - `magic.cast.unknown_target` - a target id isn't a party member's. No encounter is open
           in this command's modes, so the party can act on no other creature. A monster or an NPC
@@ -3019,12 +3020,10 @@ class CastSpell(Command):
     """The caster, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. The caster needs a
     memorized copy of the spell, and casting uses it up."""
     spell_id: str
-    """The spell to cast, by its id in
-    [`GameSession.effective_spells`][osrlib.crawl.session.GameSession.effective_spells]: a
-    built-in spell (see the
-    [spell id index](https://mmacy.github.io/osrlib-python/reference/content-ids/spells/)) or one
-    the adventure bundles. The session refuses a caster with no memorized copy with
-    `magic.cast.not_memorized`, and refuses a member who can't cast spells at all the same way."""
+    """The spell ID from [`MemberView.memorized_spells`][osrlib.crawl.views.MemberView.memorized_spells].
+    Send the full ID, including the `@<key>/` prefix for a spell from another adventure.
+    The [spell ID index](https://mmacy.github.io/osrlib-python/reference/content-ids/spells/)
+    lists only built-in spells. A caster without a memorized copy gets `magic.cast.not_memorized`."""
     mode: str
     """Which of the spell's usages to cast, by that usage's
     [`SpellMode.key`][osrlib.core.spells.SpellMode] on the form you're casting. A spell with
@@ -3236,8 +3235,8 @@ class UseItem(Command):
     target. It refuses a healing device on a creature it already healed today with
     `items.use.target_healed_today`."""
     spell_id: str | None = None
-    """Which spell to read off a scroll that has more than one, by its id (see the
-    [spell id index](https://mmacy.github.io/osrlib-python/reference/content-ids/spells/)).
+    """The ID of the spell to read. For a spell from another adventure, use the full ID shown in
+    [`PlayerView.spell_names`][osrlib.crawl.views.PlayerView.spell_names].
     `None` reads the first spell left on the scroll. Once the party has identified the scroll, its entry in
     [`MemberView.inventory`][osrlib.crawl.views.MemberView.inventory] lists the spells left, in the order a read
     takes them. Leave it `None` for anything that isn't a scroll."""
@@ -4795,8 +4794,9 @@ class Evade(Command):
           `session.command.member_deserting` for a `caster_id` who can't act, or who is deserting while a
           player character stands
           (a member whose class casts nothing skips these and gets `magic.cast.not_memorized`),
-          `magic.cast.unknown_spell` for a spell id the session doesn't know, `magic.cast.silenced_area` for a party
-          in a *silence*, and the refusals of [`validate_cast`][osrlib.core.spells.validate_cast], such as
+          `magic.cast.unknown_spell` for an unknown spell or a hidden spell from another adventure,
+          `magic.cast.silenced_area` for a party in a *silence*, and the refusals of
+          [`validate_cast`][osrlib.core.spells.validate_cast], such as
           `magic.cast.not_memorized` for a caster without a memorized copy.
         - `encounter.evade.not_a_door_spell` - `door_spell` names a spell with no mode that holds or
           wizard-locks a door. It comes after the silence check and before `validate_cast`.
@@ -5769,13 +5769,12 @@ class BattleDeclaration(_Model):
     None of these refusals depends on an enchanted stack's bonus, so they never tell one unidentified stack from
     another."""
     spell_id: str | None = None
-    """Which spell a `cast` declaration casts, by its id in
-    [`GameSession.effective_spells`][osrlib.crawl.session.GameSession.effective_spells]: a
-    built-in spell (see the
-    [spell id index](https://mmacy.github.io/osrlib-python/reference/content-ids/spells/)) or one
-    the adventure bundles. For a `use_item` that reads a scroll, it's which spell to read off the
-    scroll, and `None` reads the first one left. The session refuses a `cast` with no spell named
-    with `battle.declaration.missing_spell`."""
+    """For `cast`, send the full spell ID from
+    [`MemberView.memorized_spells`][osrlib.crawl.views.MemberView.memorized_spells], including any
+    `@<key>/` prefix. Omitting the ID gives `battle.declaration.missing_spell`.
+    For `use_item`, choose a spell from the scroll's entry in
+    [`MemberView.inventory`][osrlib.crawl.views.MemberView.inventory] or leave `None` to read
+    the first spell left."""
     spell_mode: str | None = None
     """Which of the spell's usages to cast, by that usage's
     [`SpellMode.key`][osrlib.core.spells.SpellMode]. A `cast` declaration has to name one, or
@@ -6731,7 +6730,8 @@ class DeclareTacticalRound(Command):
           or webbed).
         - `battle.declaration.cast_cannot_move` - declaration combines a spell or scroll with `move`.
         - `tactical.declaration.cast_with_weapon` - declaration combines a spell or scroll with `weapon_id`.
-        - `magic.cast.unknown_spell` - `spell_id` is not in the session's spell catalog.
+        - `magic.cast.unknown_spell` - the game lacks the spell's definition or a memorized cast names a
+          spell from another adventure whose ID is hidden from the players.
         - `magic.cast.not_reversible` - `reversed=True` set on a non-reversible spell.
         - `magic.cast.not_memorized` - member has no memorized copy of `spell_id` in the requested form.
         - `tactical.declaration.not_a_scroll` - `item_id` is not a carried magic scroll (`item` param).

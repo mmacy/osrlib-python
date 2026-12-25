@@ -8,10 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `PartyState`, `TownState`, and `AdventureState` now store equipment and spell definitions from other adventures in `items` and `spells`. Characters can use that equipment and cast those spells without adding them to `GameSession.effective_equipment` or `GameSession.effective_spells` ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
 - Inspect the party, setting, and adventure separately through `GameSession.party_state`, `GameSession.setting_state`, and `GameSession.adventure_state`. The new `osrlib.crawl.states` module defines the state models and six records you can still import by name from `osrlib.crawl.session` ([#1015](https://github.com/mmacy/osrlib-python/pull/1015)).
 
 ### Changed
 
+- `validate_adventure` and `load_game` now enforce the 200-character ID limit on a spell's `params["effect_kind"]`, including in older saves ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
+- `validate_adventure` now rejects IDs of the form `@<key>/<id>`, such as `@mines/silver-key`, which osrlib reserves for content from another adventure. You can still load and play older saves that use these IDs ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
 - **Games that edit `session.hiring` will break.** Each read returns a new, frozen `HiringState`, so use `SeekRetainers`, `OfferRetainer`, `SetReputation`, or `SetHiringIllWill` and read the result again ([#1015](https://github.com/mmacy/osrlib-python/pull/1015)).
 - When no trip is open, assigning to `treasure_snapshot_cp`, `treasure_baselines_cp`, `adventure_wages_cp`, or `defeated_monsters` on `GameSession` raises `ValueError`. Changing the empty dictionary or list in place raises `TypeError` ([#1015](https://github.com/mmacy/osrlib-python/pull/1015)).
 - `GameSession` now validates assignments to attributes it forwards to a state model and copies lists and dictionaries on assignment. After `session.flags = d`, changing `d` no longer changes the game's flags ([#1015](https://github.com/mmacy/osrlib-python/pull/1015)).

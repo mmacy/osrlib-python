@@ -1302,9 +1302,12 @@ class GameSession:
     def effective_equipment(self) -> EquipmentCatalog:
         """Return the built-in equipment catalog plus the adventure's bundled items.
 
-        The town shop sells only built-in items. Treasure caches and
-        [`GrantItem`][osrlib.crawl.commands.GrantItem] can also give the party bundled items. A pile can return
-        an item brought from another adventure even though this catalog doesn't list it.
+        Use this catalog to look up equipment for treasure caches and
+        [`GrantItem`][osrlib.crawl.commands.GrantItem]. The town shop sells only built-in equipment.
+
+        Equipment from other adventures is absent from this catalog. The party can still use it,
+        drop it and pick it up again. For names to display, look up the full ID, including any
+        `@<key>/` prefix, in [`PlayerView.item_names`][osrlib.crawl.views.PlayerView.item_names].
 
         Returns:
             The catalog. For an adventure that bundles nothing, it's the built-in catalog.
@@ -1347,33 +1350,30 @@ class GameSession:
     def effective_spells(self) -> SpellCatalog:
         """Return the built-in spell catalog plus the adventure's bundled spells.
 
-        Recruits and characters learning a spell choose from this catalog. A character can also prepare a spell
-        brought in their book from another adventure and cast a spell they brought memorized.
+        Use this catalog to look up spells available to recruits and characters learning a new
+        spell. [`load_spells`][osrlib.data.load_spells] includes only the built-in spells.
 
-        Use it to read more of a spell than its name. [`load_spells`][osrlib.data.load_spells] doesn't
-        have the spells the adventure bundles. To list the spells a party member may prepare or learn,
-        read [`MemberView.preparable_spells`][osrlib.crawl.views.MemberView.preparable_spells] and
-        [`MemberView.learnable_spells`][osrlib.crawl.views.MemberView.learnable_spells] in a player
-        view. The session builds them with the checks that `PrepareSpells` and `LearnSpell` make. A
-        list from [`SpellCatalog.by_list`][osrlib.core.spells.SpellCatalog.by_list] also contains spells
-        that the session refuses, such as one at a spell level where the member has no slot. To show
-        the name of a spell whose id is in a player view, read
-        [`PlayerView.spell_names`][osrlib.crawl.views.PlayerView.spell_names] and
-        [`PlayerView.reversed_spell_names`][osrlib.crawl.views.PlayerView.reversed_spell_names], and
-        read its level in [`PlayerView.spell_levels`][osrlib.crawl.views.PlayerView.spell_levels] and
-        its usages in [`PlayerView.spell_modes`][osrlib.crawl.views.PlayerView.spell_modes]. They
-        include spells from other adventures when the view shows their ids.
+        Spells from other adventures are absent from this catalog. A caster can still prepare a
+        spell from their book or cast a memorized copy if the game has its definition. Use the
+        full ID, such as `@mines/glow`, when sending a command.
 
-        A character can have a spell in their spell book or memorized for which neither this catalog nor the
-        character's party has a definition. The session leaves the id on
-        the character. It refuses a [`PrepareSpells`][osrlib.crawl.commands.PrepareSpells] or a
-        [`CastSpell`][osrlib.crawl.commands.CastSpell] that names the spell, and a `cast`
-        declaration in a battle that names it, with the command's `unknown_spell` code. It refuses
-        a [`LearnSpell`][osrlib.crawl.commands.LearnSpell] while the caster's book has the spell,
-        with `magic.book.unknown_spell`, because the room left in a book depends on the level of
-        each spell in it. A level drain, like a wight's touch, can't tell the level of a memorized
-        copy of the spell either, so the copy takes no slot. The drain doesn't forget it, and it
-        stays in its place in the character's `memorized_spells`.
+        Build menus from [`MemberView.preparable_spells`][osrlib.crawl.views.MemberView.preparable_spells]
+        and [`MemberView.learnable_spells`][osrlib.crawl.views.MemberView.learnable_spells]. These lists
+        account for the caster's class, book and slots. Look up the IDs in
+        [`PlayerView.spell_names`][osrlib.crawl.views.PlayerView.spell_names],
+        [`PlayerView.reversed_spell_names`][osrlib.crawl.views.PlayerView.reversed_spell_names],
+        [`PlayerView.spell_levels`][osrlib.crawl.views.PlayerView.spell_levels] and
+        [`PlayerView.spell_modes`][osrlib.crawl.views.PlayerView.spell_modes]. A player who guesses
+        the ID of a hidden spell from another adventure gets the same response to
+        [`CastSpell`][osrlib.crawl.commands.CastSpell] as for an unknown spell.
+
+        If the game lacks a spell's definition, the ID stays on the character.
+        [`PrepareSpells`][osrlib.crawl.commands.PrepareSpells] rejects that spell with
+        `magic.memorize.unknown_spell`. `CastSpell` and battle casts reject it with
+        `magic.cast.unknown_spell`. [`LearnSpell`][osrlib.crawl.commands.LearnSpell] rejects any
+        addition to a book containing it with `magic.book.unknown_spell` because the game needs
+        every spell's level to check the space left. Level drain leaves an unknown memorized
+        spell in place and counts it against no slot.
 
         Returns:
             The catalog. For an adventure that bundles no spells, it's the built-in catalog.

@@ -1692,9 +1692,8 @@ def _monster_shot(
 def _memorized_spell(catalog: SpellCatalog, spell_id: str) -> SpellTemplate | None:
     """Return the catalog's spell for a memorized copy, or None for a spell the catalog doesn't have.
 
-    A caster can hold a spell from another adventure memorized, as
-    [`GameSession.effective_spells`][osrlib.crawl.session.GameSession.effective_spells] describes, and an NPC
-    adventurer passes over such a copy when it picks a spell to cast.
+    NPC adventurers skip copies with no definition. They can cast spells defined in another
+    adventure when the game has those definitions.
     """
     try:
         return catalog.get(spell_id)
@@ -4688,10 +4687,12 @@ def _named_ammunition(declaration: BattleDeclaration, member) -> ItemInstance | 
 
 
 def _launcher_ids(session) -> frozenset[str]:
-    """The ids of the weapons that need ammunition: every weapon in the `fired_by` of an ammunition template.
+    """Return the IDs of weapons that require ammunition.
 
-    Local weapons go by [`GameSession.effective_equipment`][osrlib.crawl.session.GameSession.effective_equipment],
-    or just the built-in catalog when `session` is None. A foreign weapon brings its ammunition's definition.
+    Look for local weapon IDs in the ammunition templates' `fired_by` lists in
+    [`GameSession.effective_equipment`][osrlib.crawl.session.GameSession.effective_equipment].
+    Without a `GameSession`, use only the built-in catalog. For a weapon from another adventure,
+    use the ammunition definitions saved with it, even when the party has no ammunition left.
     """
     catalog = load_equipment() if session is None else session.effective_equipment
     launchers = frozenset(weapon_id for template in catalog.ammunition for weapon_id in template.fired_by)

@@ -80,16 +80,13 @@ def _identify_item_events(session, member, instance: MagicItemInstance) -> list:
 
 
 def _scroll_spell(session, spell_id: str, *, named: bool):
-    """Return the session's spell for a spell on a scroll, or None when the scroll's spell can't be read.
+    """Return the spell to read, or `None` if the reader can't use that spell.
 
-    A read with no spell named tries the first inscription, even before the scroll has been identified.
-    A scroll can hold a spell the catalog lacks, such as one brought without a definition. It can hold a spell the
-    adventure bundles that no built-in class casts, because its list is one only a class you write uses, such as
-    `"druid"`, or because no built-in class of its list ever has a slot of its level, such as a 6th-level spell on
-    the cleric list. A scroll's spell resolves at [`minimum_caster_level`][osrlib.core.spells.minimum_caster_level],
-    which raises `ValueError` for such a spell, so it has no level to resolve at. Reading either kind, in a battle
-    or out of one, is refused with `items.scroll.unknown_spell`, as casting a memorized spell the catalog lacks is
-    refused. The call reads state and takes no draw.
+    A player can name a spell from another adventure only when the player view shows its ID.
+    Without a choice, try the first spell left, even on an unidentified scroll. Either way,
+    the game needs a definition and a [`minimum_caster_level`][osrlib.core.spells.minimum_caster_level].
+    An identified scroll fails either check with `items.scroll.unknown_spell`. For an unidentified
+    scroll the caller resolves the attempt without disclosing the reason for failure.
     """
     try:
         spell = session._named_spell(spell_id) if named else session._all_spells.get(spell_id)

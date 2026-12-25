@@ -959,9 +959,9 @@ class MemberView(_Model):
     counts."""
     preparable_spells: tuple[str, ...] = ()
     """The ids of the spells the member may select in a
-    [`PrepareSpells`][osrlib.crawl.commands.PrepareSpells], in the order of the session's catalog,
-    [`GameSession.effective_spells`][osrlib.crawl.session.GameSession.effective_spells]. Build a
-    prepare dialog from it.
+    [`PrepareSpells`][osrlib.crawl.commands.PrepareSpells]. Build a prepare dialog from these IDs.
+    Spells from [`GameSession.effective_spells`][osrlib.crawl.session.GameSession.effective_spells]
+    appear in catalog order, followed by spells from other adventures in spell book order.
 
     For an arcane caster, they're the spells in `spell_book` at the spell levels where the member has
     a slot, so a spell that a lost level left in the book without a slot isn't here. For a divine
@@ -997,9 +997,9 @@ class MemberView(_Model):
     where the book has room. The room at a spell level is the member's count there in `spell_slots`,
     less the spells the book already has at that level. The spells the adventure bundles for that list
     are among them. The list is empty for a divine caster and for a class that casts nothing,
-    because neither keeps a spell book. It's also empty while the book has a spell that the session's
-    catalog doesn't have, because the session can't tell that spell's level, and so can't tell how
-    much room the book has left.
+    because neither uses a spell book. A spell from another adventure already in the book
+    counts toward capacity but never appears among the choices. If the game lacks a definition
+    for any spell in the book, the list is empty because the game can't determine its level.
 
     A spell id is here exactly when a `LearnSpell` for it is refused with none of these codes, which
     belong to the spell and the member: `magic.book.not_arcane`, `magic.book.unknown_spell`,
@@ -3895,31 +3895,24 @@ class PlayerView(_Model):
     `companions`, the tuple has only a `light` effect, because the party sees by the light they carry. Their other
     effects stay with the referee, as a monster's do."""
     spell_names: dict[str, str] = {}
-    """The name of each spell whose id the view shows, keyed by spell id, like
+    """The name of each visible spell with a definition, keyed by spell ID, such as
     `{"magic_missile": "Magic Missile"}`. Show these names, not the ids.
 
-    A spell id appears in six places in the view: in a member's
-    [`spell_book`][osrlib.crawl.views.MemberView.spell_book],
-    [`preparable_spells`][osrlib.crawl.views.MemberView.preparable_spells], and
-    [`learnable_spells`][osrlib.crawl.views.MemberView.learnable_spells], as the `spell_id` of a copy in
-    a member's [`memorized_spells`][osrlib.crawl.views.MemberView.memorized_spells], in the `spells` of an
-    identified spell scroll in a member's [`inventory`][osrlib.crawl.views.MemberView.inventory], and as the
-    [`kind`][osrlib.crawl.views.MemberEffectView.kind] of an effect in `effects`, because a spell's
-    effect has the spell's id as its kind unless the spell's data gives it a kind of its own. Every one
-    of those ids that the session's catalog,
-    [`GameSession.effective_spells`][osrlib.crawl.session.GameSession.effective_spells], has is a key
-    here, with the spell's [`name`][osrlib.core.spells.SpellTemplate.name]. A spell the adventure
-    bundles has its name here too, which [`load_spells`][osrlib.data.load_spells] doesn't have. An
-    effect kind that isn't a spell id, like a torch's `"light"`, has no entry.
+    Use the full ID from a member's [`spell_book`][osrlib.crawl.views.MemberView.spell_book],
+    [`preparable_spells`][osrlib.crawl.views.MemberView.preparable_spells],
+    [`learnable_spells`][osrlib.crawl.views.MemberView.learnable_spells] or
+    [`memorized_spells`][osrlib.crawl.views.MemberView.memorized_spells]. IDs also appear on identified
+    scrolls in [`inventory`][osrlib.crawl.views.MemberView.inventory], as an effect's
+    [`kind`][osrlib.crawl.views.MemberEffectView.kind] when it matches a spell ID, and among a
+    recruit's [`starting_spell_ids`][osrlib.crawl.views.RecruitClassView.starting_spell_ids].
 
-    It names no spell whose id the view doesn't show. So a spell the adventure bundles for a list that
-    no member casts from stays hidden, and so does a spell at a level where no member could prepare or
-    learn it, unless a member carries an identified scroll with the spell on it. A spell on an
-    unidentified scroll is named only when the view shows its id in another place. A spell
-    id on a member that the session's catalog doesn't have, like one from a party made for another
-    adventure, has no entry either, and the session refuses to prepare or cast that spell. The name here
-    is always the spell's normal form. For a copy prepared reversed, show its name from
-    `reversed_spell_names`."""
+    The view includes a name only if it shows the ID and the game has a definition.
+    For example, `@mines/glow` has an entry if a member has it memorized, even though
+    [`GameSession.effective_spells`][osrlib.crawl.session.GameSession.effective_spells] excludes
+    spells from other adventures. If the only copy is on an unidentified scroll or in a
+    referee-controlled companion's hidden book, the name stays hidden.
+
+    For a copy prepared in reverse, show the name from `reversed_spell_names`."""
     reversed_spell_names: dict[str, str] = {}
     """The name of each spell's reverse, keyed by spell id, like `{"light_mu": "Darkness"}`, for every
     spell in `spell_names` that has one.
@@ -3991,9 +3984,7 @@ class PlayerView(_Model):
     cast's targets. For example, `spell_modes["light_mu"]` has the usages `illuminate`, `blind`, and `cancel`, labelled
     `"Conjure light"`, `"Blind a creature"`, and `"Cancel darkness"`.
 
-    Each usage is read from the same catalog as `spell_names`,
-    [`GameSession.effective_spells`][osrlib.crawl.session.GameSession.effective_spells], so a spell the adventure
-    bundles has the usages its author wrote. Every spell in `spell_names` has an entry, and no other spell does. A
+    Every spell in `spell_names` has an entry, including visible spells from other adventures. A
     `PlayerView` that osrlib 2.11.0 or earlier built validates with this map empty."""
     reversed_spell_modes: dict[str, tuple[SpellModeView, ...]] = {}
     """The usages of each spell's reverse, keyed by spell id, for every spell in `reversed_spell_names`, as
@@ -4013,17 +4004,10 @@ class PlayerView(_Model):
 
     - The catalog id of a mundane stack, like `"holy_water"`, in a member's
       [`inventory`][osrlib.crawl.views.MemberView.inventory] and in a pile's
-      [`contents`][osrlib.crawl.views.PileView.contents]. For a stack a member carries, its name is
-      the [`display_name`][osrlib.core.items.GearTemplate.display_name] of the template the stack
-      embeds, which the session gives the display names of the template its catalog,
-      [`GameSession.effective_equipment`][osrlib.crawl.session.GameSession.effective_equipment], has
-      under that id, as [`ItemInstance.template`][osrlib.core.items.ItemInstance.template] says. So a
-      stack from a save or a party document that osrlib 2.7.0 wrote is named as the catalog names it,
-      and the name here matches the stack's template in `inventory`. A bundled id can't shadow a
-      built-in one, because a session refuses an adventure whose bundled id collides with a built-in
-      id. A carried stack whose id the catalog doesn't have, like an item another adventure bundled,
-      keeps the names its template has. For a pile, the name comes from the catalog, and a pile's
-      catalog id that the catalog doesn't have has no entry.
+      [`contents`][osrlib.crawl.views.PileView.contents]. A carried stack uses the display name
+      on its [`ItemInstance.template`][osrlib.core.items.ItemInstance.template]. For a pile, the
+      game looks up the ID in [`GameSession.effective_equipment`][osrlib.crawl.session.GameSession.effective_equipment]
+      and the equipment definitions from other adventures. A pile ID with no definition has no entry.
     - The instance id of a magic item, like `"magic-item-0003"`, in an inventory and in a pile.
       Until the party identifies the item, its name is the masked name the inventory shows, without
       the article: `"potion"`, `"curious device"`, or `"shield with a faint aura"`. So a cursed item
@@ -5202,12 +5186,10 @@ def _supplies_view(session) -> SuppliesView:
 
 def _spell_sources(session) -> tuple[tuple[MemberView, ...], tuple[MemberEffectView, ...], RecruitView | None]:
     """Build the parts of the player view that can show a spell id."""
-    # The one list of the creatures whose hit points this view states, which also decides the hit points events that
-    # `GameSession.execute` shows the players.
+    # Use the same set of members for visible spell books and hit point events.
     members = tuple(_member_view(session, member) for member in _creatures_with_stated_hit_points(session))
     member_ids = {member.id for member in session.party.members}
-    # A companion the referee controls shows only the light they carry, which the party sees by. Any other effect on
-    # them is part of what the players aren't told, as a monster's effects are.
+    # Players see a referee-controlled companion's light but no other effects on that companion.
     hidden = _referee_companion_ids(session)
     effects = tuple(
         MemberEffectView(

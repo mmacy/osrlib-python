@@ -278,7 +278,7 @@ def _flight_cast_rejections(session, caster_id: str, spell_id: str, target_ref: 
 
     These are the checks `_handle_cast_spell` makes of its caster and its spell, with its codes and in its order. A
     member whose class casts nothing skips `_member_able`, as in `_handle_cast_spell`, so a sleeping fighter gets
-    `magic.cast.not_memorized`. Then come `magic.cast.unknown_spell` for an id the session's catalog doesn't know,
+    `magic.cast.not_memorized`. Then come `magic.cast.unknown_spell` for an unknown or hidden spell,
     the *silence* on the party's cell, and `encounter.evade.not_a_door_spell` for a spell with no mode that holds or
     wizard-locks a door (see `_flight_door_mode`), and last [`validate_cast`][osrlib.core.spells.validate_cast],
     which refuses a caster without a memorized copy. The door check of a `CastSpell` is left out, because the party
@@ -628,10 +628,8 @@ def _lift_curses(session, member) -> list[Event]:
 def _drain_character(session, character: Character, drain: Callable[[SpellCatalog], Sequence[Event]]) -> list[Event]:
     """Drain levels from a party member or an NPC adventurer, and return the drain's events.
 
-    `drain` calls `drain_levels` or `resolve_energy_drain` and passes the catalog it gets as `spell_catalog`. The
-    kernel refuses a memorized spell that isn't in that catalog, and the session leaves a spell its catalog doesn't
-    have on the character (see `GameSession.effective_spells`). So `drain` runs with those copies set aside, and
-    they take no slot. Afterwards each one is back in its place among the copies the drain kept.
+    Include spells from other adventures when checking slots. The kernel needs a level for
+    every spell, so set aside copies without a definition and restore them in order afterwards.
     """
     catalog = session._all_spells
     known = {spell.id for spell in catalog.spells}
