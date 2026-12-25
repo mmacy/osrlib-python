@@ -103,6 +103,12 @@ SCRATCH = {
 """Temporary values, caches, and registered code excluded from saves."""
 
 NO_FORWARD = {
+    ("party_state", "items"),
+    ("party_state", "spells"),
+    ("_town_state", "items"),
+    ("_town_state", "spells"),
+    ("adventure_state", "items"),
+    ("adventure_state", "spells"),
     ("party_state", "expedition"),
     ("party_state", "provisions_day"),
     ("party_state", "reputation"),

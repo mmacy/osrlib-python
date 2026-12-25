@@ -75,7 +75,11 @@ from osrlib.core.character import AbilityScoreRolls, Character
 from osrlib.core.clock import GameClock
 from osrlib.core.effects import EffectsLedger
 from osrlib.core.frozen import _Model
+from osrlib.core.items import ItemTemplate
 from osrlib.core.monsters import IdAllocator, MonsterInstance
+from osrlib.core.spells import SpellTemplate
+from osrlib.crawl._limits import _template_lines
+from osrlib.crawl._names import _qualified_id
 from osrlib.crawl._ref_lists import _RefList
 from osrlib.crawl.dungeon import DungeonState
 from osrlib.crawl.hiring import Applicant, _refuse_shared_applicant_ids
@@ -308,7 +312,26 @@ class Expedition(_Model):
     [`GameSession.defeated_monsters`][osrlib.crawl.session.GameSession.defeated_monsters]."""
 
 
-class PartyState(_Model):
+class _WithDefinitions(_Model):
+    """Definitions from other adventures that this block needs to stand alone."""
+
+    items: tuple[ItemTemplate, ...] = ()
+    """Equipment the block refers to, including the ammunition for its weapons."""
+    spells: tuple[SpellTemplate, ...] = ()
+    """Spells the block refers to, including those behind its effects."""
+
+    @field_validator("items", "spells")
+    @classmethod
+    def _foreign_definitions[T: (ItemTemplate, SpellTemplate)](cls, value: tuple[T, ...]) -> tuple[T, ...]:
+        ids = {entry.id for entry in value}
+        if len(ids) != len(value) or not all(_qualified_id(name) for name in ids):
+            raise ValueError("carried definitions need distinct qualified ids")
+        if lines := _template_lines(definitions=value):
+            raise ValueError("\n".join(lines))
+        return value
+
+
+class PartyState(_WithDefinitions):
     """The party's members, clock, ID counters, effects, and current trip.
 
     Read [`GameSession.party_state`][osrlib.crawl.session.GameSession.party_state] to inspect the party
@@ -357,7 +380,7 @@ class PartyState(_Model):
     """The current [`Expedition`][osrlib.crawl.states.Expedition], or `None` between trips."""
 
 
-class TownState(_Model):
+class TownState(_WithDefinitions):
     """Applicants, departed candidates, hiring ill will, and the recruit waiting in one town.
 
     Look up the town by adventure key in [`SettingState.towns`][osrlib.crawl.states.SettingState.towns].
@@ -401,7 +424,7 @@ class SettingState(_Model):
     Use `session.setting_state.towns[session.adventure_state.key]` to retrieve it."""
 
 
-class AdventureState(_Model):
+class AdventureState(_WithDefinitions):
     """Changes to one adventure's maps, creatures, and story.
 
     Read [`GameSession.adventure_state`][osrlib.crawl.session.GameSession.adventure_state] for the current

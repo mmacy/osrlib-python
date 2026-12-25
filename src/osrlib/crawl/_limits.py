@@ -14,7 +14,8 @@ from pydantic import BaseModel
 
 from osrlib.core.items import _EquipmentTemplate, _item_plural
 from osrlib.core.monsters import MonsterTemplate, _regular_plural
-from osrlib.core.spells import SpellTemplate
+from osrlib.core.spells import SpellEffect, SpellTemplate
+from osrlib.crawl._names import _local_template, _qualified_id
 from osrlib.crawl._unknown_fields import _location
 from osrlib.crawl.commands import ApplyHazard, SetFlag
 from osrlib.crawl.dungeon import DescriptionVariant, KeyedEncounter, LastingModifier, TrapEffect, TrapSpec
@@ -136,6 +137,31 @@ def _models(annotation: object) -> list[type[BaseModel]]:
     return [model for argument in get_args(annotation) for model in _models(argument)]
 
 
+def _authored_ids(value: object, name: str = "", limit: _Limit | None = None) -> Iterator[str]:
+    """Visit the ids and references checked by the adventure limits, leaving display text alone."""
+    if isinstance(value, BaseModel):
+        if isinstance(value, SpellEffect) and "effect_kind" in value.params:
+            yield _measured("kind", str(value.params["effect_kind"]))
+        for field, own in _plan(type(value)):
+            if own is None or own is _ID:
+                yield from _authored_ids(getattr(value, field), field, own)
+    elif isinstance(value, str) and limit is _ID:
+        yield _measured(name, value)
+    elif isinstance(value, Mapping):
+        if name in _KEYED_FIELDS:
+            yield from value.keys()
+        for entry in value.values():
+            yield from _authored_ids(entry, name, limit)
+    elif isinstance(value, tuple | list):
+        for entry in value:
+            yield from _authored_ids(entry, name, limit)
+
+
+def _reserved_id(adventure: BaseModel) -> str | None:
+    """Return the first authored id that has the form reserved for a name from another adventure."""
+    return next((text for text in _authored_ids(adventure) if _qualified_id(text)), None)
+
+
 def _derived_plural(model: BaseModel, name: str) -> bool:
     """Whether a field is the plural that osrlib made from the display name, which can be a little longer than it."""
     if name != "display_name_plural":
@@ -147,6 +173,9 @@ def _derived_plural(model: BaseModel, name: str) -> bool:
 def _excesses(value: object, name: str = "", limit: _Limit | None = None) -> Iterator[_Excess]:
     """Yield what is over a limit in a model or in the value of its field `name`, in the order of the document."""
     if isinstance(value, BaseModel):
+        if isinstance(value, SpellEffect) and "effect_kind" in value.params:
+            for excess in _excesses(str(value.params["effect_kind"]), "kind", _ID):
+                yield excess.under("effect_kind").under("params")
         for kind, size in _SIZED.items():
             if isinstance(value, kind) and len(text := value.model_dump_json()) > size.most:
                 yield _Excess((), text, size, "json")
@@ -199,8 +228,8 @@ def _refuse_over_limits(adventure: BaseModel) -> None:
 
 # ---------------------------------------------------------------------------- the templates that a game carries
 
-_TEMPLATES = (MonsterTemplate, _EquipmentTemplate)
-"""The templates that a monster or a stack of items has a copy of."""
+_TEMPLATES = (MonsterTemplate, _EquipmentTemplate, SpellTemplate)
+"""The templates carried by a monster, a stack of items, or a state block."""
 
 
 @cache
@@ -229,7 +258,10 @@ def _template_excesses(value: object, seen: dict[str, BaseModel]) -> Iterator[_E
     if isinstance(value, _TEMPLATES):
         template_id = getattr(value, "id", "")
         if seen.get(template_id) != value:
-            found = list(_excesses(value))
+            measured = value
+            if isinstance(value, _EquipmentTemplate | SpellTemplate) and _qualified_id(template_id):
+                measured = _local_template(value)
+            found = list(_excesses(measured))
             if not found:
                 seen[template_id] = value
             yield from found

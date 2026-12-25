@@ -110,7 +110,7 @@ from osrlib.core.monsters import MonsterCatalog, MonsterTemplate
 from osrlib.core.npc import _KITS
 from osrlib.core.spells import SpellCatalog, SpellTemplate
 from osrlib.crawl._authored_scrolls import _authored_scroll_state, _Lookup, _scroll_problem_line
-from osrlib.crawl._limits import _refuse_over_limits
+from osrlib.crawl._limits import _refuse_over_limits, _reserved_id
 from osrlib.crawl._unknown_fields import _location, _unknown_fields
 from osrlib.crawl.commands import (
     ApplyHazard,
@@ -3061,6 +3061,8 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     """
     _refuse_over_limits(adventure)
     errors: list[str] = []
+    if reserved := _reserved_id(adventure):
+        errors.append(f"id {reserved!r} is reserved for content from another adventure")
     magic = load_magic_items()
     effective, conflicts = _effective_monsters(adventure, monsters)
     errors.extend(conflicts.lines("monster"))

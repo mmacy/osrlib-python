@@ -452,6 +452,15 @@ def _save_from_before(monkeypatch, adventure: Adventure, *played) -> dict:
     return json.loads(json.dumps(save_game(session, include_event_log=True)))
 
 
+def test_an_old_adventure_with_a_reserved_id_still_loads_and_plays(monkeypatch):
+    key = "@mines/key"
+    adventure = _adventure(_ids(item=key))
+    assert any("reserved" in line for line in _refusal(adventure))
+    game = load_game(_save_from_before(monkeypatch, adventure))
+    assert _limits._reserved_id(game.adventure) == key
+    assert game.execute(GrantItem(character_id="character-0001", item_id=key)).accepted
+
+
 def _load_refusal(saved: dict) -> list[str]:
     with pytest.raises(ContentValidationError) as caught:
         load_game(saved)
