@@ -6,7 +6,7 @@ pays, what makes it fail, and whether finishing it ends the adventure.
 You write [`QuestSpec`][osrlib.crawl.quests.QuestSpec]s into the `quests` tuple of an
 [`Adventure`][osrlib.crawl.adventure.Adventure], each with one or more
 [`ObjectiveSpec`][osrlib.crawl.quests.ObjectiveSpec]s. When a session starts, it creates one
-[`QuestState`][osrlib.crawl.session.QuestState] for each quest and stores them in
+[`QuestState`][osrlib.crawl.states.QuestState] for each quest and stores them in
 `session.quests`, keyed by quest id and in the order of the tuple. Each quest's objective
 states are in the order of [`QuestSpec.objectives`][osrlib.crawl.quests.QuestSpec.objectives].
 
@@ -125,7 +125,7 @@ class ObjectiveSpec(_Model):
     Put your objectives in the `objectives` tuple of a
     [`QuestSpec`][osrlib.crawl.quests.QuestSpec], in the order the quest log should show
     them. The session tracks each objective in play as an
-    [`ObjectiveState`][osrlib.crawl.session.ObjectiveState], and you get the revealed ones
+    [`ObjectiveState`][osrlib.crawl.states.ObjectiveState], and you get the revealed ones
     as [`ObjectiveView`][osrlib.crawl.views.ObjectiveView]s.
 
     An objective's state changes in one direction only. A hidden objective becomes
@@ -194,7 +194,7 @@ class QuestSpec(_Model):
     [`Interpreter`][osrlib.crawl.interpreter.Interpreter] on the session to run them. The
     interpreter is the only part of osrlib that reads a quest, so without it the quest
     doesn't advance. The session tracks each quest in play as a
-    [`QuestState`][osrlib.crawl.session.QuestState] in `session.quests`, and you get each
+    [`QuestState`][osrlib.crawl.states.QuestState] in `session.quests`, and you get each
     active or failed quest as a [`QuestView`][osrlib.crawl.views.QuestView].
 
     The interpreter runs the rewards after a completion it decides, in the order you write

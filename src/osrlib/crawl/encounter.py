@@ -224,6 +224,7 @@ from osrlib.crawl.events import (
     SurpriseRolledEvent,
 )
 from osrlib.crawl.party import _anyone_standing
+from osrlib.crawl.states import DefeatedMonsterRecord
 from osrlib.crawl.tactical import SuppliedField
 from osrlib.data import load_monsters
 
@@ -2703,7 +2704,6 @@ def end_encounter(session, outcome: str) -> list[Event]:
     """
     from osrlib.core.clock import ROUNDS_PER_TURN
     from osrlib.crawl.battle import _group_all_shaken, _split_off_shaken
-    from osrlib.crawl.session import DefeatedMonsterRecord
 
     state = session.encounter
     if state is None:

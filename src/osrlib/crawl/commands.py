@@ -10562,7 +10562,7 @@ class AddJournalEntry(Command):
     speaker: str | None = Field(default=None, min_length=1)
     """Who speaks the line, such as `"Sister Halda"`, or `None` for no one. The players read it: the
     [`JournalEntryAddedEvent`][osrlib.crawl.events.JournalEntryAddedEvent] and the stored
-    [`JournalEntry`][osrlib.crawl.session.JournalEntry] include it. The
+    [`JournalEntry`][osrlib.crawl.states.JournalEntry] include it. The
     [`Interpreter`][osrlib.crawl.interpreter.Interpreter] copies a trigger's
     [`NarrativeBlock.speaker`][osrlib.crawl.narrative.NarrativeBlock.speaker] here with its `journal`
     line. An empty string fails validation."""

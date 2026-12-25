@@ -135,15 +135,8 @@ from osrlib.crawl.encounter import EncounterState, _restore_chase_distances
 from osrlib.crawl.events import parse_any_event
 from osrlib.crawl.hiring import HiringState, _refuse_oversized_hiring
 from osrlib.crawl.party import CompanionRecord, Party, RetainerRecord
-from osrlib.crawl.session import (
-    DeathRecord,
-    DefeatedMonsterRecord,
-    DeprivationState,
-    GameSession,
-    JournalEntry,
-    QuestState,
-    _take_catalog_item_names,
-)
+from osrlib.crawl.session import GameSession, _take_catalog_item_names
+from osrlib.crawl.states import DeathRecord, DefeatedMonsterRecord, DeprivationState, JournalEntry, QuestState
 from osrlib.crawl.tactical import TacticalBattle
 from osrlib.crawl.views import ExplorationCounters
 from osrlib.errors import ContentValidationError, ReplayVersionError

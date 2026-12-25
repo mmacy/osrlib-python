@@ -204,6 +204,7 @@ from osrlib.crawl.commands import (
 )
 from osrlib.crawl.dungeon import WanderingRow
 from osrlib.crawl.events import FatigueEvent, ProvisionsEvent, RestedEvent, WanderingCheckEvent
+from osrlib.crawl.states import DeprivationState
 from osrlib.data import load_encounter_tables
 
 __all__ = [
@@ -539,7 +540,7 @@ def consume_provisions(session) -> list[Event]:
     move the clock some other way.
 
     `session.deprivation` maps each member's id to a
-    [`DeprivationState`][osrlib.crawl.session.DeprivationState] that counts the days in a row the
+    [`DeprivationState`][osrlib.crawl.states.DeprivationState] that counts the days in a row the
     member has gone without food and without water. A day with food sets the food count back to
     zero, and a day without adds one, and the same goes for water. This function keeps the counts
     however the ruleset is set, so you can show a hunger indicator without turning the penalties on.
@@ -610,7 +611,7 @@ def consume_provisions(session) -> list[Event]:
     for member in members:
         state = session.deprivation.get(member.id)
         if state is None:
-            state = _new_deprivation()
+            state = DeprivationState()
             session.deprivation[member.id] = state
         meal = meals.get(member.id)
         if meal is not None or in_town:
@@ -737,12 +738,6 @@ def _carries_water(member) -> bool:
     ask whether this holds for any provisioned member, and the view and the daily check can't disagree.
     """
     return _find_item(member, "waterskin") is not None
-
-
-def _new_deprivation():
-    from osrlib.crawl.session import DeprivationState
-
-    return DeprivationState()
 
 
 def _sync_deprivation(session, member, state) -> list[Event]:

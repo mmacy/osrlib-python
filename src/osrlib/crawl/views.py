@@ -296,15 +296,8 @@ from osrlib.crawl.exploration import (
 from osrlib.crawl.hiring import Applicant, HiringState
 from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.party import MemberKind, Party, RetainerRecord, _own_controller
-from osrlib.crawl.session import (
-    LIGHT_EFFECT_KINDS,
-    DeathRecord,
-    DefeatedMonsterRecord,
-    DeprivationState,
-    JournalEntry,
-    QuestState,
-    _clear_member_condition_check,
-)
+from osrlib.crawl.session import LIGHT_EFFECT_KINDS, _clear_member_condition_check
+from osrlib.crawl.states import DeathRecord, DefeatedMonsterRecord, DeprivationState, JournalEntry, QuestState
 from osrlib.data import load_ability_tables, load_classes, load_languages, load_magic_items
 
 __all__ = [
@@ -2924,7 +2917,7 @@ class ObjectiveView(_Model):
     objective the players haven't been told about is absent from the list, not listed as
     unknown, so `state` has only the two values a revealed objective can have. The adventure
     defines the objective in an [`ObjectiveSpec`][osrlib.crawl.quests.ObjectiveSpec], and the
-    session tracks it in an [`ObjectiveState`][osrlib.crawl.session.ObjectiveState]. A remote
+    session tracks it in an [`ObjectiveState`][osrlib.crawl.states.ObjectiveState]. A remote
     client has neither.
     """
 
@@ -2946,7 +2939,7 @@ class QuestView(_Model):
     that start a quest, complete it, fail it, and reward it never appear, because they're hidden from
     the players the same way a trigger's rules are. When you have the session, read the quest's
     definition from [`QuestSpec`][osrlib.crawl.quests.QuestSpec] and its state from
-    [`QuestState`][osrlib.crawl.session.QuestState].
+    [`QuestState`][osrlib.crawl.states.QuestState].
     """
 
     model_config = ConfigDict(frozen=True)
@@ -4327,7 +4320,7 @@ class RefereeView(_Model):
     trigger has fired before. It's for the referee only. The players learn what a trigger did from the
     journal entry it added, if any."""
     journal: tuple[JournalEntry, ...]
-    """The journal, as [`JournalEntry`][osrlib.crawl.session.JournalEntry] values in the order they were
+    """The journal, as [`JournalEntry`][osrlib.crawl.states.JournalEntry] values in the order they were
     written. The players see the same list, and you read it for them from
     [`PlayerView.journal`][osrlib.crawl.views.PlayerView.journal]."""
     joined_characters: dict[str, str] = {}
@@ -4348,7 +4341,7 @@ class RefereeView(_Model):
     view's JSON dump leaves the key out, as the save does. A view built by osrlib 2.33.0 or earlier parses with it
     empty."""
     quests: dict[str, QuestState]
-    """The state of every quest in the adventure, as [`QuestState`][osrlib.crawl.session.QuestState]
+    """The state of every quest in the adventure, as [`QuestState`][osrlib.crawl.states.QuestState]
     values keyed by quest id, in the order the adventure lists them. It includes the inactive and
     completed quests as well as the active and failed ones, and every objective, revealed or hidden. The players'
     version is [`PlayerView.quests`][osrlib.crawl.views.PlayerView.quests]."""
@@ -4356,16 +4349,16 @@ class RefereeView(_Model):
     """Each registered listener's state, keyed by the listener's `key`, as that listener's `handle`
     returned it. The session stores it and never reads it, so the listener decides what it means."""
     death_records: dict[str, DeathRecord]
-    """When and how each dead party member died, as [`DeathRecord`][osrlib.crawl.session.DeathRecord]
+    """When and how each dead party member died, as [`DeathRecord`][osrlib.crawl.states.DeathRecord]
     values keyed by character id. When the engine resolves *raise dead*, it reads the day count from
     here, and for *neutralize poison*, the round window."""
     defeated_monsters: tuple[DefeatedMonsterRecord, ...]
     """The creatures defeated since the last experience award, as
-    [`DefeatedMonsterRecord`][osrlib.crawl.session.DefeatedMonsterRecord] values in the order they fell.
+    [`DefeatedMonsterRecord`][osrlib.crawl.states.DefeatedMonsterRecord] values in the order they fell.
     [`GameSession.award_adventure_xp`][osrlib.crawl.session.GameSession.award_adventure_xp] adds up their
     `xp` and clears the list."""
     deprivation: dict[str, DeprivationState]
-    """The food and water counts, as [`DeprivationState`][osrlib.crawl.session.DeprivationState] values
+    """The food and water counts, as [`DeprivationState`][osrlib.crawl.states.DeprivationState] values
     keyed by character id. There's one for each member the session has charged for food and water at
     the start of a new day, including members whose counts are zero.
     [`PlayerView.deprivation`][osrlib.crawl.views.PlayerView.deprivation] reports the same counts, but

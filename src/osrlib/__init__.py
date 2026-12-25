@@ -67,6 +67,7 @@ first, then the session and the modules it runs.
 | [`osrlib.crawl.generation`][] | Lay out fresh dungeon levels from a seed: rooms, corridors, doors, and stairs. |
 | [`osrlib.crawl.content_pack`][] | Move room contents from one adventure to another, without the map. |
 | [`osrlib.crawl.session`][] | Start a game from a party, an adventure, and a seed, and run it one command at a time. |
+| [`osrlib.crawl.states`][] | The records a session's state is made of, such as quest states and journal entries. |
 | [`osrlib.crawl.commands`][] | Every command you can execute, and the session modes each one is legal in. |
 | [`osrlib.crawl.events`][] | Every event a command can return, and the parser that reads a stored one. |
 | [`osrlib.crawl.views`][] | What the players may see of a session, or the fuller view for the referee (game master). |
