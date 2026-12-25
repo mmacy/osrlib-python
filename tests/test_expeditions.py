@@ -1,5 +1,7 @@
 """The party's trips: what settles one, who shares in it, when an adventure is won, and what a fallen party can't do."""
 
+import json
+
 import pytest
 
 from crawl_fixtures import build_adventure, build_party
@@ -47,7 +49,9 @@ from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.states import DeprivationState
 from osrlib.crawl.triggers import PARTY_SELECTOR, FlagSetPattern, TriggerSpec
+from osrlib.errors import ContentValidationError
 from osrlib.messages import format_message
+from osrlib.persistence import load_game, save_game, session_state
 
 LEAD, SECOND, THIRD, FOURTH = (f"character-000{number}" for number in range(1, 5))
 NEWCOMER = "character-0005"
@@ -115,6 +119,13 @@ def fall(session: GameSession, *member_ids: str) -> None:
     for member in tuple(session.party.members):
         if not member_ids or member.id in member_ids:
             run(session, DamageMember(character_id=member.id, amount=member.max_hp))
+
+
+def reloaded(session: GameSession) -> GameSession:
+    """The session from its save, with the interpreter back."""
+    loaded = load_game(json.loads(json.dumps(save_game(session))))
+    loaded.register_listener(Interpreter(loaded))
+    return loaded
 
 
 def starve_when_the_fight_closes(session: GameSession) -> None:
@@ -358,6 +369,32 @@ class TestWinningOnCompletion:
         run(session, AdvanceTime(n=1, unit="turn"))
         assert not of(run(session, SetFlag(key="second", value=1)), AdventureCompletedEvent)
         assert (session.adventure_state.concluded_by, session.adventure_state.won_round) == ("first", won)
+
+
+class TestSaving:
+    def test_an_open_trip_with_a_held_way_home_and_a_waiting_win_go_on_from_a_save(self):
+        session = play(ending(rewards=(HOME,)))
+        run(session, ENTER, GrantCoins(character_id=LEAD, coins=Coins(gp=40)), GOBLINS, SetFlag(key="last", value=1))
+        loaded = reloaded(session)
+        assert session_state(loaded) == session_state(session)
+        assert loaded.adventure_state.concluded_by == "last"
+        (award,) = of(run(loaded, DEPART), AdventureXpAwardEvent)
+        assert (award.treasure_xp, loaded.mode) == (40, SessionMode.VICTORY)
+        assert reloaded(loaded).adventure_state.won_round == loaded.clock.rounds
+
+    def test_a_fallen_party_is_still_fallen_after_a_load(self):
+        session = TestAFallenParty.fallen()
+        run(session, AddMember(character=newcomer()))
+        loaded = reloaded(session)
+        assert session_state(loaded) == session_state(session)
+        assert [rejection.code for rejection in loaded.preview(EndExpedition())] == ["party.fallen"]
+
+    def test_a_save_whose_ending_names_no_concluding_quest_doesnt_load(self):
+        session = play(ending(), ending("errand", concludes_adventure=False))
+        document = json.loads(json.dumps(save_game(session)))
+        document["payload"]["adventure_state"]["concluded_by"] = "errand"
+        with pytest.raises(ContentValidationError, match="concluded_by names 'errand'"):
+            load_game(document)
 
 
 class TestRewardsTheRefereePays:

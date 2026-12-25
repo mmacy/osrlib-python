@@ -111,7 +111,9 @@ What each version changes in an older save:
   same mode under its new name. The migration rewrites the old value, so a battle saved in
   that mode plays on as it did.
 - Version 6 groups a save into the party, setting, adventure state, adventure and run. The migration repairs
-  repeated item ids and stale effects and restores the party's trip.
+  repeated item ids and stale effects and restores the party's trip. It sets
+  [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] to `"completion"` on each quest that concludes the save's
+  adventure, as [`check_document`][osrlib.versioning.check_document] does for an adventure document.
 
 No step drops anything osrlib reads back.
 """
@@ -195,6 +197,18 @@ def stamp_document(kind: str, payload: Mapping[str, object]) -> dict[str, object
     }
 
 
+def _win_on_completion(adventure: dict) -> None:
+    """Make an adventure from before schema 6 keep winning as its concluding quest completes, by changing it in place.
+
+    Its author wrote it for an engine that ended the adventure there, and a quest that doesn't say now wins on the
+    return to town. A value of the wrong JSON type stays as it is, for the validation that follows to refuse.
+    """
+    quests = adventure.get("quests")
+    for quest in quests if isinstance(quests, list | tuple) else ():
+        if isinstance(quest, dict) and quest.get("concludes_adventure") is True:
+            quest.setdefault("wins_on", "completion")
+
+
 def check_document(document: Mapping[str, object], expected_kind: str) -> dict[str, object]:
     """Check a stamped document's envelope and return the payload inside it.
 
@@ -209,8 +223,13 @@ def check_document(document: Mapping[str, object], expected_kind: str) -> dict[s
     stamped yourself with [`stamp_document`][osrlib.versioning.stamp_document].
 
     A document with an older schema version passes, and you upgrade its payload yourself, as
-    `load_game` does through [`MIGRATIONS`][osrlib.persistence.MIGRATIONS]. The function
-    ignores extra keys in the envelope, so you can still read a document that a later release
+    `load_game` does through [`MIGRATIONS`][osrlib.persistence.MIGRATIONS]. The kind `"adventure"`
+    is the exception, because the envelope's schema version is all that tells an older adventure
+    from a new one. At schema version 5 or lower, the payload you get back has
+    [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] set to `"completion"` on each quest that
+    concludes the adventure, so the adventure is still won where its author meant it to be.
+
+    The function ignores extra keys in the envelope, so you can still read a document that a later release
     wrote with the same schema version. It doesn't check the `engine_version` key.
 
     Args:
@@ -223,8 +242,8 @@ def check_document(document: Mapping[str, object], expected_kind: str) -> dict[s
 
     Returns:
         A deep copy of the document's payload, still at whatever schema version the document
-            was written under. It shares nothing with `document`, so you can change it without
-            changing the document.
+            was written under, apart from `wins_on` in an older adventure. It shares nothing with
+            `document`, so you can change it without changing the document.
 
     Raises:
         ContentValidationError: If the document is not a mapping, is missing `kind`,
@@ -268,4 +287,7 @@ def check_document(document: Mapping[str, object], expected_kind: str) -> dict[s
     payload = document["payload"]
     if not isinstance(payload, Mapping):
         raise ContentValidationError(f"document payload must be a mapping, got {type(payload).__name__}")
-    return copy.deepcopy(dict(payload))
+    payload = copy.deepcopy(dict(payload))
+    if kind == "adventure" and schema_version < 6:
+        _win_on_completion(payload)
+    return payload

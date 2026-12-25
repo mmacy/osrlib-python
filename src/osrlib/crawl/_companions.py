@@ -292,12 +292,12 @@ def _handle_hold(session, command: HoldUntilEncounterEnds) -> tuple[list[Rejecti
 def _run_held_commands(session) -> list[Event]:
     """Run each held command, in the order held, inside the command that closed the encounter, and empty the list.
 
-    `GameSession.execute` calls it once a command leaves the session in a mode that isn't an encounter's. Each held
-    command goes through the mode check and the handler that `execute` would run for it, without a log entry of its
-    own, as `_pay_rewards_inline` applies a quest's rewards: the command that closed the encounter stands for it in
-    the log, and a replay of that command runs it again from the saved list. One the session refuses is dropped with
-    the note the interpreter records for a consequence it drops. When the party has been wiped, the session is in
-    `game_over`, and every held command is dropped with a note that says so.
+    `GameSession._carry_out` calls it once a command, or a reward that `CompleteQuest` pays, leaves the session in a
+    mode that isn't an encounter's. Each held command goes through the mode check and the handler that `execute` would
+    run for it, without a log entry of its own: the command that closed the encounter stands for it in the log, and a
+    replay of that command runs it again from the saved list. One the session refuses is dropped with the note the
+    interpreter records for a consequence it drops. When the party has been wiped, the session is in `game_over`, and
+    every held command is dropped with a note that says so.
     """
     from osrlib.crawl import session as session_module
 

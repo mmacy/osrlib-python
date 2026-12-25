@@ -67,6 +67,15 @@ class TestStamping:
         document["future_envelope_field"] = True
         assert check_document(document, "character") == {}
 
+    def test_an_adventure_from_before_schema_6_wins_as_its_concluding_quest_completes(self):
+        quests = [{"id": "last", "concludes_adventure": True}, {"id": "errand", "concludes_adventure": False}]
+        document = stamp_document("adventure", {"name": "X", "quests": quests})
+        assert check_document(document, "adventure")["quests"] == quests
+        document["schema_version"] = 5
+        upgraded = check_document(document, "adventure")["quests"]
+        assert upgraded == [{**quests[0], "wins_on": "completion"}, quests[1]]
+        assert document["payload"]["quests"] == quests
+
     def test_empty_kind_raises(self):
         with pytest.raises(ValueError):
             stamp_document("", {})

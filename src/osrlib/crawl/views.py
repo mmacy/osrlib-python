@@ -4386,16 +4386,16 @@ class RefereeView(_Model):
     [`PlayerView.town_recruit`][osrlib.crawl.views.PlayerView.town_recruit]. The view omits it from its dump
     while it's `None`."""
     treasure_snapshot_cp: int | None
-    """What the party's treasure was worth in copper pieces when it left town, or `None` without a
-    treasure snapshot. With a snapshot, the return award counts the gain since departure plus `adventure_wages_cp`."""
+    """What the party's treasure was worth in copper pieces when it left town, or `None` when no trip is
+    open. The return award counts the gain since departure plus `adventure_wages_cp`."""
     adventure_wages_cp: int = 0
     """The retainers' wages the party has paid since it left town, in copper pieces, which the return award and
     the retainers' shares add back to the treasure gain. The view's dump leaves it out while it's 0."""
     treasure_baselines_cp: dict[str, int] = {}
     """What each member brought on the delve under way, in copper pieces, by member id, as
     [`GameSession.treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp] describes. A
-    member who leaves takes no more than this off `treasure_snapshot_cp`. It's empty without a snapshot. The view's dump
-    leaves it out while it's empty."""
+    member who leaves takes no more than this off `treasure_snapshot_cp`. It's empty when no trip is open, and then
+    the view's dump leaves it out."""
     exploration: ExplorationCounters
     """The exploration counters, as [`ExplorationCounters`][osrlib.crawl.views.ExplorationCounters]:
     distance walked, turns since a rest, turns since a wandering check, noise, sleep, and food."""

@@ -127,7 +127,7 @@ from osrlib.crawl._limits import _refuse_over_limits, _template_lines
 from osrlib.crawl._player_effect_ids import _map_live_effects_to_themselves
 from osrlib.crawl.adventure import Adventure, _disguise_problem, _validate_canonical_references
 from osrlib.crawl.battle import BattleState
-from osrlib.crawl.commands import Command, JoinParty, LeaveParty, SessionMode, parse_command
+from osrlib.crawl.commands import Command, JoinParty, LeaveParty, PlaceParty, SessionMode, parse_command
 from osrlib.crawl.dungeon import DroppedItem
 from osrlib.crawl.encounter import EncounterState, _restore_chase_distances
 from osrlib.crawl.events import parse_any_event
@@ -301,7 +301,15 @@ def migrate_5_to_6(payload: dict) -> dict:
     """Split a schema 5 save into the party, setting, adventure state, adventure and run.
 
     The migration fills in treasure baselines, opens any missing trip, and repairs repeated item ids and stale
-    effects. The command and event logs keep the ids they were written with.
+    effects. The command and event logs keep the ids they were written with. What an old save doesn't say about a trip
+    or an ending comes out like this:
+
+    - Everyone in the party counts as on an open trip.
+    - A party with nobody standing has fallen, unless the adventure is won.
+    - Each quest that concludes the adventure gets [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] set to
+      `"completion"`, so it still wins where it did.
+    - An adventure that's won stays won, with the save's own round as the round of the win.
+
     [`load_game`][osrlib.persistence.load_game] runs this step through [`MIGRATIONS`][osrlib.persistence.MIGRATIONS].
 
     Args:
@@ -795,8 +803,8 @@ class _Run(_Model):
     """The ruleset the session plays under."""
     mode: SessionMode
     """The session's mode."""
-    held_commands: list[Annotated[JoinParty | LeaveParty, Field(discriminator="command_type")]] = []
-    """The `JoinParty` and `LeaveParty` commands held until the open encounter closes, in order. A save lacks it
+    held_commands: list[Annotated[JoinParty | LeaveParty | PlaceParty, Field(discriminator="command_type")]] = []
+    """The commands held until the open encounter closes, in order. A save lacks it
     while nothing is held, and so does every save that osrlib 2.33.0 or earlier wrote."""
     encounter: EncounterState | None = None
     """The open encounter, or null."""
@@ -861,12 +869,6 @@ def _check_party_state(state: PartyState) -> None:
     trip = state.expedition
     if trip is None:
         return
-    if trip.treasure_snapshot_cp is None:
-        if trip.wages_cp:
-            raise ContentValidationError("save wages_cp is above 0 with no treasure_snapshot_cp")
-        if trip.treasure_baselines_cp:
-            raise ContentValidationError("save treasure_baselines_cp is set with no treasure_snapshot_cp")
-        return
     ids = {member.id for member in state.party.members if member.id is not None}
     strangers = sorted(trip.treasure_baselines_cp.keys() - ids)
     if strangers:
@@ -884,8 +886,8 @@ def _check_setting_state(state: SettingState) -> None:
             raise ContentValidationError("a template in the save is over a limit:\n" + "\n".join(lines))
 
 
-def _check_adventure_state(state: AdventureState) -> None:
-    """Check creature ids and the templates carried by monsters and adventurers."""
+def _check_adventure_state(state: AdventureState, adventure: Adventure) -> None:
+    """Check creature ids, the templates carried by monsters and adventurers, and the quest that wins on the return."""
     monsters, npcs = list(state.monsters.values()), list(state.npcs.values())
     if lines := _template_lines(monsters=monsters, npcs=npcs):
         raise ContentValidationError("a template in the save is over a limit:\n" + "\n".join(lines))
@@ -895,6 +897,11 @@ def _check_adventure_state(state: AdventureState) -> None:
     for key, npc in state.npcs.items():
         if not npc.id or key != npc.id:
             raise ContentValidationError(f"an NPC in the save carries no id or an id different from {key!r}")
+    concluding = {quest.id for quest in adventure.quests if quest.concludes_adventure}
+    if state.concluded_by is not None and state.concluded_by not in concluding:
+        raise ContentValidationError(
+            f"save concluded_by names {state.concluded_by!r}, which is no quest that concludes the adventure"
+        )
 
 
 _NUMBER_LIMIT = 10**1000
@@ -1199,8 +1206,8 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             session stores as plain dicts and lists are checked against the types that
             [`RefereeView`][osrlib.crawl.views.RefereeView] reads, so a value that passes the load
             doesn't make a view raise later. A field that an older release didn't write still loads with
-            its default. It's raised for a save with `treasure_baselines_cp` and no `treasure_snapshot_cp`, or with a
-            `treasure_baselines_cp` entry for an id that is no member's.
+            its default. It's raised for a save with a `treasure_baselines_cp` entry for an id that is no member's,
+            and for one whose `concluded_by` names no quest that concludes the adventure.
         osrlib.errors.SaveVersionError: If the document's schema version is newer than this osrlib
             reads. Tell the player to upgrade osrlib. The file itself is fine.
 
@@ -1251,7 +1258,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         _refuse_over_limits(adventure)
         _validate_canonical_references(adventure)
         _check_setting_state(setting)
-        _check_adventure_state(state)
+        _check_adventure_state(state, adventure)
         if state.key not in setting.towns:
             raise ContentValidationError(f"save setting_state has no town for adventure_state.key {state.key!r}")
         session = GameSession(

@@ -649,9 +649,7 @@ class GameSession:
     The return award counts the gain since departure plus
     [`adventure_wages_cp`][osrlib.crawl.session.GameSession.adventure_wages_cp].
 
-    This reads as `None` between trips and on a trip that counts only defeated monsters. Check
-    [`PartyState.expedition`][osrlib.crawl.states.PartyState.expedition] to tell the two apart.
-    Assignment raises `ValueError` when no trip is open.
+    This reads as `None` when no trip is open, and then assignment raises `ValueError`.
 
     A member who joins during the trip raises the snapshot by what they carry, and a member who leaves lowers it by the
     smaller of what they carry then and their entry in

@@ -463,7 +463,7 @@ class TestWagesAndTheAward:
         run(session, AdvanceTime(n=1, unit=TimeUnit.DAY))
         document = json.loads(json.dumps(save_game(session)))
         document["payload"]["party_state"]["expedition"]["treasure_snapshot_cp"] = None
-        with pytest.raises(ContentValidationError, match="wages_cp"):
+        with pytest.raises(ContentValidationError, match="treasure_snapshot_cp"):
             load_game(document)
 
     def test_wages_cannot_be_counted_with_no_trip_open(self):

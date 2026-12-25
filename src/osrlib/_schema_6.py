@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from osrlib.core.items import COIN_VALUES_CP
 from osrlib.crawl.states import _adventure_key
 from osrlib.errors import ContentValidationError
+from osrlib.versioning import _win_on_completion
 
 __all__ = []
 
@@ -47,7 +48,10 @@ def _baselines(party: dict, snapshot: int, written: dict) -> dict:
 
 
 def _expedition(old: dict) -> dict | None:
-    """Open a missing trip at today's valuation and keep any defeats since the placement."""
+    """Open a missing trip at today's valuation and keep any defeats since the placement.
+
+    Everyone in the party counts as on the trip, because an old save doesn't say who joined late.
+    """
     snapshot = old.get("treasure_snapshot_cp")
     wages = old.get("adventure_wages_cp", 0)
     written = old.get("treasure_baselines_cp", {})
@@ -66,6 +70,7 @@ def _expedition(old: dict) -> dict | None:
     else:
         baselines = _baselines(old["party"], snapshot, written)
     return {
+        "members": [member["id"] for member in old["party"]["members"]],
         "treasure_snapshot_cp": snapshot,
         "treasure_baselines_cp": baselines,
         "wages_cp": wages,
@@ -288,6 +293,30 @@ def _by_id(entries: list, field: str) -> dict:
     return indexed
 
 
+def _fallen(old: dict) -> list[str]:
+    """Name everyone in a party with nobody left standing, unless the adventure is won."""
+    members = old["party"]["members"]
+    down = {"dead", "petrified"}
+    if old["mode"] == "victory" or not all(
+        any(condition["condition"] in down for condition in member.get("conditions", ())) for member in members
+    ):
+        return []
+    return [member["id"] for member in members]
+
+
+def _conclusion(old: dict) -> dict:
+    """Keep a won adventure won, by the first concluding quest that the log completes, as of the save's own round."""
+    if old["mode"] != "victory":
+        return {}
+    concluding = {quest["id"] for quest in old["adventure"].get("quests", ()) if quest.get("concludes_adventure")}
+    completed = (entry["quest_id"] for entry in old["command_log"] if entry.get("command_type") == "complete_quest")
+    return {
+        "concluded_by": next((quest_id for quest_id in completed if quest_id in concluding), None),
+        "concluded_round": old["clock_rounds"],
+        "won_round": old["clock_rounds"],
+    }
+
+
 def _party_state(old: dict) -> dict:
     """Move the starting hour and hiring reputation with the party."""
     exploration = old["exploration"]
@@ -301,6 +330,7 @@ def _party_state(old: dict) -> dict:
         "deprivation": old["deprivation"],
         "reputation": old.get("hiring", {}).get("reputation", {}),
         "expedition": _expedition(old),
+        "fallen": _fallen(old),
         **{k: exploration[k] for k in ("turns_since_rest", "sleep_count", "last_prepared_sleep", "provisions_day")},
     }
     if "player_effect_ids" in old:
@@ -329,6 +359,7 @@ def _adventure_state(old: dict, key: str) -> dict:
         "npcs": _by_id(old["npcs"], "npcs"),
         "flags": old["flags"],
         "listener_state": old["listener_state"],
+        **_conclusion(old),
         **{k: old[k] for k in ("flag_rounds", "fired_triggers", "journal", "quests", "joined_characters") if k in old},
         **{
             k: exploration[k]
@@ -341,6 +372,7 @@ def _blocks(old: dict) -> dict:
     """Split a private copy of the old payload into the five blocks."""
     _repair_identities(old)
     adventure = old["adventure"]
+    _win_on_completion(adventure)
     key = _adventure_key(adventure["name"])
     run_fields = (
         "master_seed",

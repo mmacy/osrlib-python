@@ -1,0 +1,838 @@
+{
+  "kind": "save",
+  "schema_version": 5,
+  "engine_version": "2.38.0",
+  "payload": {
+    "master_seed": 20260815,
+    "ruleset": {
+      "hp_reroll_at_first_level": false,
+      "max_hp_at_first_level": false,
+      "ability_score_method": "3d6",
+      "encumbrance": "basic",
+      "variable_weapon_damage": true,
+      "individual_initiative": false,
+      "thac0_arithmetic": false,
+      "weapon_reload": false,
+      "hd5_counts_as_magical": false,
+      "magic_item_death_save": true,
+      "xp_award_timing": "on_return",
+      "deprivation_penalties": false,
+      "aoe_friendly_fire": true,
+      "formation_width_limit": true,
+      "failed_trap_removal_springs": true,
+      "back_stab_engaged_foe": true,
+      "back_stab_needs_both_skills": true,
+      "combat_mode": "abstract",
+      "tactical_side_turns": "phases",
+      "readying_takes_action": true,
+      "retainer_xp_pct": 50,
+      "retainer_peril_checks": true,
+      "companion_control": "referee",
+      "referee": "present",
+      "retainer_adventure_checks": true,
+      "forced_doors_stay_unstuck": false
+    },
+    "party": {
+      "members": [
+        {
+          "id": "character-0001",
+          "name": "Brakk",
+          "class_id": "fighter",
+          "custom_class": null,
+          "race": "human",
+          "level": 1,
+          "xp": 100,
+          "scores": {
+            "str": 11,
+            "int": 11,
+            "wis": 11,
+            "dex": 11,
+            "con": 11,
+            "cha": 11
+          },
+          "alignment": "lawful",
+          "extra_languages": [],
+          "max_hp": 6,
+          "current_hp": 6,
+          "nonregen_damage": 0,
+          "inventory": {
+            "items": [
+              {
+                "instance_type": "item",
+                "template": {
+                  "item_type": "gear",
+                  "id": "votive_idol",
+                  "name": "Votive idol of jade",
+                  "display_name": "Votive idol of jade",
+                  "display_name_plural": "Votive idols of jade",
+                  "cost_gp": 0,
+                  "lot_size": 1,
+                  "capacity_coins": null,
+                  "combat": null,
+                  "params": {},
+                  "overrides_applied": []
+                },
+                "quantity": 1
+              }
+            ],
+            "purse": {
+              "pp": 0,
+              "gp": 180,
+              "ep": 0,
+              "sp": 0,
+              "cp": 0
+            },
+            "valuables": [],
+            "worn_armour": null,
+            "shield": null,
+            "wielded": [],
+            "rings": []
+          },
+          "carrying_treasure": false,
+          "conditions": [],
+          "stat_modifiers": [],
+          "spell_book": [],
+          "memorized_spells": []
+        },
+        {
+          "id": "character-0002",
+          "name": "Sable",
+          "class_id": "thief",
+          "custom_class": null,
+          "race": "human",
+          "level": 1,
+          "xp": 100,
+          "scores": {
+            "str": 11,
+            "int": 11,
+            "wis": 11,
+            "dex": 11,
+            "con": 11,
+            "cha": 11
+          },
+          "alignment": "lawful",
+          "extra_languages": [],
+          "max_hp": 6,
+          "current_hp": 6,
+          "nonregen_damage": 0,
+          "inventory": {
+            "items": [],
+            "purse": {
+              "pp": 0,
+              "gp": 0,
+              "ep": 0,
+              "sp": 0,
+              "cp": 0
+            },
+            "valuables": [],
+            "worn_armour": null,
+            "shield": null,
+            "wielded": [],
+            "rings": []
+          },
+          "carrying_treasure": false,
+          "conditions": [],
+          "stat_modifiers": [],
+          "spell_book": [],
+          "memorized_spells": []
+        },
+        {
+          "id": "character-0003",
+          "name": "Wynn",
+          "class_id": "cleric",
+          "custom_class": null,
+          "race": "human",
+          "level": 1,
+          "xp": 105,
+          "scores": {
+            "str": 11,
+            "int": 11,
+            "wis": 13,
+            "dex": 11,
+            "con": 11,
+            "cha": 11
+          },
+          "alignment": "lawful",
+          "extra_languages": [],
+          "max_hp": 6,
+          "current_hp": 6,
+          "nonregen_damage": 0,
+          "inventory": {
+            "items": [],
+            "purse": {
+              "pp": 0,
+              "gp": 0,
+              "ep": 0,
+              "sp": 0,
+              "cp": 0
+            },
+            "valuables": [],
+            "worn_armour": null,
+            "shield": null,
+            "wielded": [],
+            "rings": []
+          },
+          "carrying_treasure": false,
+          "conditions": [],
+          "stat_modifiers": [],
+          "spell_book": [],
+          "memorized_spells": []
+        },
+        {
+          "id": "character-0004",
+          "name": "Elara",
+          "class_id": "magic_user",
+          "custom_class": null,
+          "race": "human",
+          "level": 1,
+          "xp": 100,
+          "scores": {
+            "str": 11,
+            "int": 11,
+            "wis": 11,
+            "dex": 11,
+            "con": 11,
+            "cha": 11
+          },
+          "alignment": "lawful",
+          "extra_languages": [],
+          "max_hp": 6,
+          "current_hp": 6,
+          "nonregen_damage": 0,
+          "inventory": {
+            "items": [],
+            "purse": {
+              "pp": 0,
+              "gp": 0,
+              "ep": 0,
+              "sp": 0,
+              "cp": 0
+            },
+            "valuables": [],
+            "worn_armour": null,
+            "shield": null,
+            "wielded": [],
+            "rings": []
+          },
+          "carrying_treasure": false,
+          "conditions": [],
+          "stat_modifiers": [],
+          "spell_book": [
+            "sleep"
+          ],
+          "memorized_spells": []
+        }
+      ],
+      "columns": null
+    },
+    "adventure": {
+      "name": "The Barrow of the Ninth",
+      "description": "A shrine, a crypt, and one errand that ends the adventure.",
+      "hooks": [],
+      "party": null,
+      "referee_sections": [],
+      "roster": [],
+      "town": {
+        "name": "Startingdale",
+        "description": "",
+        "description_when": [],
+        "referee_notes": "",
+        "services": [],
+        "travel_turns": {
+          "barrow": 1
+        },
+        "healing_prices": {}
+      },
+      "dungeons": [
+        {
+          "id": "barrow",
+          "name": "The Barrow",
+          "description": "",
+          "referee_notes": "",
+          "levels": [
+            {
+              "number": 1,
+              "width": 4,
+              "height": 1,
+              "edges": {
+                "1,0:west": {
+                  "kind": "open",
+                  "door": null
+                },
+                "2,0:west": {
+                  "kind": "open",
+                  "door": null
+                },
+                "3,0:west": {
+                  "kind": "open",
+                  "door": null
+                }
+              },
+              "areas": [
+                {
+                  "id": "shrine",
+                  "name": "Shrine of the Nine",
+                  "description": "Nine niches, eight of them empty.",
+                  "description_when": [],
+                  "referee_notes": "",
+                  "cells": [
+                    [
+                      2,
+                      0
+                    ]
+                  ],
+                  "encounter": null,
+                  "features": [
+                    {
+                      "id": "reliquary",
+                      "kind": "treasure_cache",
+                      "description": "A reliquary of blackened silver.",
+                      "description_when": [],
+                      "description_emptied": "",
+                      "referee_notes": "",
+                      "cell": [
+                        2,
+                        0
+                      ],
+                      "item_ids": [
+                        "votive_idol"
+                      ],
+                      "magic_item_ids": [],
+                      "magic_items": [],
+                      "coins": {
+                        "pp": 0,
+                        "gp": 0,
+                        "ep": 0,
+                        "sp": 0,
+                        "cp": 0
+                      },
+                      "valuables": [],
+                      "trap": null,
+                      "hidden": false,
+                      "guarded": true,
+                      "use": null,
+                      "uses": [],
+                      "shown_when": []
+                    }
+                  ],
+                  "trap": null,
+                  "treasure": null
+                },
+                {
+                  "id": "crypt",
+                  "name": "Crypt of the Ninth",
+                  "description": "A slab, a name worn smooth, and room enough to kneel.",
+                  "description_when": [],
+                  "referee_notes": "",
+                  "cells": [
+                    [
+                      3,
+                      0
+                    ]
+                  ],
+                  "encounter": null,
+                  "features": [],
+                  "trap": null,
+                  "treasure": null
+                }
+              ],
+              "features": [],
+              "transitions": [],
+              "wandering": {
+                "chance_in_six": 0,
+                "interval_turns": 2,
+                "table": null,
+                "enabled": true
+              },
+              "entrance": [
+                0,
+                0
+              ],
+              "name": "",
+              "description": "",
+              "referee_notes": "",
+              "guidance": "",
+              "light": "dark"
+            }
+          ]
+        }
+      ],
+      "monsters": [],
+      "items": [
+        {
+          "item_type": "gear",
+          "id": "votive_idol",
+          "name": "Votive idol of jade",
+          "display_name": "Votive idol of jade",
+          "display_name_plural": "Votive idols of jade",
+          "cost_gp": 0,
+          "lot_size": 1,
+          "capacity_coins": null,
+          "combat": null,
+          "params": {},
+          "overrides_applied": []
+        }
+      ],
+      "spells": [],
+      "triggers": [
+        {
+          "id": "barrow-mouth",
+          "name": "",
+          "when": {
+            "pattern_type": "dungeon_entered",
+            "dungeon_id": "barrow"
+          },
+          "conditions": [],
+          "repeatable": false,
+          "chance_in_six": null,
+          "consequences": [],
+          "narrative": {
+            "refusal": "",
+            "success": "",
+            "fired": "The barrow-mouth exhales cold air over the threshold.",
+            "offer": "",
+            "progress": "",
+            "completion": "",
+            "failure": "",
+            "journal": "The barrow takes you in, and the daylight stops at the lintel.",
+            "guidance": "",
+            "speaker": ""
+          }
+        }
+      ],
+      "quests": [
+        {
+          "id": "the-idol",
+          "name": "The Votive Idol",
+          "activation": {
+            "pattern": {
+              "pattern_type": "dungeon_entered",
+              "dungeon_id": "barrow"
+            },
+            "conditions": []
+          },
+          "failure": null,
+          "objectives": [
+            {
+              "id": "recover-idol",
+              "name": "Recover the idol",
+              "when": {
+                "pattern": {
+                  "pattern_type": "item_acquired",
+                  "item_id": "votive_idol"
+                },
+                "conditions": []
+              },
+              "hidden": false,
+              "reveal_when": null,
+              "narrative": {
+                "refusal": "",
+                "success": "",
+                "fired": "",
+                "offer": "",
+                "progress": "The idol comes out of its niche as if it were waiting.",
+                "completion": "",
+                "failure": "",
+                "journal": "",
+                "guidance": "",
+                "speaker": ""
+              }
+            },
+            {
+              "id": "speak-the-rite",
+              "name": "Speak the rite",
+              "when": {
+                "pattern": {
+                  "pattern_type": "flag_set",
+                  "key": "barrow.rite",
+                  "value": "spoken"
+                },
+                "conditions": []
+              },
+              "hidden": true,
+              "reveal_when": {
+                "pattern": {
+                  "pattern_type": "area_entered",
+                  "dungeon_id": "barrow",
+                  "level_number": 1,
+                  "area_id": "crypt"
+                },
+                "conditions": []
+              },
+              "narrative": {
+                "refusal": "",
+                "success": "",
+                "fired": "",
+                "offer": "The slab wants words said over it before the idol may leave.",
+                "progress": "The rite is spoken, and the cold goes out of the air.",
+                "completion": "",
+                "failure": "",
+                "journal": "",
+                "guidance": "",
+                "speaker": ""
+              }
+            }
+          ],
+          "rewards": [
+            {
+              "command_type": "spawn_monsters",
+              "source": null,
+              "template_id": "goblin",
+              "count_dice": null,
+              "count_fixed": 1,
+              "distance_feet": 30,
+              "stance": null,
+              "aware": false,
+              "party_aware": false,
+              "stance_fixed": false
+            },
+            {
+              "command_type": "grant_coins",
+              "source": null,
+              "character_id": "@first",
+              "coins": {
+                "pp": 0,
+                "gp": 100,
+                "ep": 0,
+                "sp": 0,
+                "cp": 0
+              },
+              "coins_dice": null,
+              "denomination": "gp"
+            },
+            {
+              "command_type": "award_xp",
+              "source": null,
+              "character_id": "@party",
+              "amount": 100
+            },
+            {
+              "command_type": "set_flag",
+              "source": null,
+              "key": "quest.idol",
+              "value": "recovered"
+            }
+          ],
+          "completion": "all",
+          "concludes_adventure": true,
+          "narrative": {
+            "refusal": "",
+            "success": "",
+            "fired": "",
+            "offer": "Sister Halda wants the ninth idol back in the temple, rite and all.",
+            "progress": "",
+            "completion": "The barrow is quiet. The idol is yours to carry home.",
+            "failure": "",
+            "journal": "",
+            "guidance": "",
+            "speaker": "Sister Halda"
+          }
+        }
+      ],
+      "start_hour": 8,
+      "dawn_hour": 6,
+      "dusk_hour": 18
+    },
+    "mode": "victory",
+    "clock_rounds": 120,
+    "allocator": {
+      "counters": {
+        "character": 4
+      }
+    },
+    "ledger": {
+      "effects": []
+    },
+    "player_effect_ids": {},
+    "dungeon_state": {
+      "location": {
+        "kind": "dungeon",
+        "dungeon_id": "barrow",
+        "level_number": 1,
+        "position": [
+          3,
+          0
+        ],
+        "facing": "east"
+      },
+      "explored": {
+        "barrow:1": [
+          [
+            0,
+            0
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            2,
+            0
+          ],
+          [
+            3,
+            0
+          ]
+        ]
+      },
+      "seen": {},
+      "doors": {},
+      "sprung_traps": [],
+      "removed_traps": [],
+      "found_traps": [],
+      "trap_doors": {},
+      "unnoticed_traps": [],
+      "reset_traps": [],
+      "trap_beliefs": {},
+      "found_tricks": [],
+      "found_caches": [],
+      "found_transitions": [],
+      "emptied_caches": [
+        "barrow:1:reliquary"
+      ],
+      "piles": {},
+      "generated_caches": {},
+      "generated_treasure_areas": [],
+      "generated_lair_hoards": [],
+      "resolved_encounters": [],
+      "keyed_groups": {},
+      "entry_checked_area": "barrow:1:crypt",
+      "entry_found_away": null,
+      "listen_attempts": {},
+      "search_attempts": {},
+      "inspect_attempts": {},
+      "removal_attempts": {},
+      "lock_failures": {}
+    },
+    "monsters": [],
+    "npcs": [],
+    "flags": {
+      "barrow.rite": "spoken",
+      "quest.idol": "recovered"
+    },
+    "flag_rounds": {
+      "barrow.rite": 120,
+      "quest.idol": 120
+    },
+    "fired_triggers": [
+      "barrow-mouth"
+    ],
+    "journal": [
+      {
+        "text": "The barrow takes you in, and the daylight stops at the lintel.",
+        "rounds": 60,
+        "speaker": null
+      },
+      {
+        "text": "Sister Halda wants the ninth idol back in the temple, rite and all.",
+        "rounds": 60,
+        "speaker": "Sister Halda"
+      },
+      {
+        "text": "The idol comes out of its niche as if it were waiting.",
+        "rounds": 120,
+        "speaker": null
+      },
+      {
+        "text": "The slab wants words said over it before the idol may leave.",
+        "rounds": 120,
+        "speaker": null
+      },
+      {
+        "text": "The rite is spoken, and the cold goes out of the air.",
+        "rounds": 120,
+        "speaker": null
+      },
+      {
+        "text": "The barrow is quiet. The idol is yours to carry home.",
+        "rounds": 120,
+        "speaker": "Sister Halda"
+      }
+    ],
+    "quests": {
+      "the-idol": {
+        "status": "completed",
+        "objectives": {
+          "recover-idol": {
+            "revealed": true,
+            "complete": true
+          },
+          "speak-the-rite": {
+            "revealed": true,
+            "complete": true
+          }
+        }
+      }
+    },
+    "listener_state": {
+      "osrlib.interpreter": {}
+    },
+    "death_records": {},
+    "defeated_monsters": [],
+    "deprivation": {},
+    "treasure_snapshot_cp": 0,
+    "exploration": {
+      "odometer_thirds": 30,
+      "turns_since_rest": 1,
+      "wandering_counter": 1,
+      "noise_since_check": false,
+      "sleep_count": 0,
+      "last_prepared_sleep": {},
+      "alerted_areas": [],
+      "heard_areas": [],
+      "provisions_day": 0
+    },
+    "encounter": null,
+    "battle": null,
+    "rng_streams": {
+      "advancement": {
+        "state": 37413501398006455255140525940021900694,
+        "inc": 81519380686667632471505458847724587839
+      },
+      "effects": {
+        "state": 209558149184381732606578434468736245994,
+        "inc": 67667495646694457942346934119804494363
+      }
+    },
+    "command_log": [
+      {
+        "command_type": "enter_dungeon",
+        "source": null,
+        "dungeon_id": "barrow"
+      },
+      {
+        "command_type": "mark_trigger_fired",
+        "source": "trigger:barrow-mouth",
+        "trigger_id": "barrow-mouth",
+        "narrative": "The barrow-mouth exhales cold air over the threshold.",
+        "speaker": null,
+        "name": null
+      },
+      {
+        "command_type": "add_journal_entry",
+        "source": "trigger:barrow-mouth",
+        "text": "The barrow takes you in, and the daylight stops at the lintel.",
+        "speaker": null
+      },
+      {
+        "command_type": "activate_quest",
+        "source": "quest:the-idol",
+        "quest_id": "the-idol"
+      },
+      {
+        "command_type": "move_party",
+        "source": null,
+        "direction": "east"
+      },
+      {
+        "command_type": "move_party",
+        "source": null,
+        "direction": "east"
+      },
+      {
+        "command_type": "take_treasure",
+        "source": null,
+        "feature_id": "reliquary",
+        "recipient_id": null
+      },
+      {
+        "command_type": "complete_objective",
+        "source": "quest:the-idol",
+        "quest_id": "the-idol",
+        "objective_id": "recover-idol"
+      },
+      {
+        "command_type": "move_party",
+        "source": null,
+        "direction": "east"
+      },
+      {
+        "command_type": "reveal_objective",
+        "source": "quest:the-idol",
+        "quest_id": "the-idol",
+        "objective_id": "speak-the-rite"
+      },
+      {
+        "command_type": "grant_coins",
+        "source": null,
+        "character_id": "character-0001",
+        "coins": {
+          "pp": 0,
+          "gp": 80,
+          "ep": 0,
+          "sp": 0,
+          "cp": 0
+        },
+        "coins_dice": null,
+        "denomination": "gp"
+      },
+      {
+        "command_type": "set_flag",
+        "source": null,
+        "key": "barrow.rite",
+        "value": "spoken"
+      },
+      {
+        "command_type": "complete_objective",
+        "source": "quest:the-idol",
+        "quest_id": "the-idol",
+        "objective_id": "speak-the-rite"
+      },
+      {
+        "command_type": "complete_quest",
+        "source": "quest:the-idol",
+        "quest_id": "the-idol",
+        "grant_rewards": false
+      },
+      {
+        "command_type": "record_note",
+        "source": "quest:the-idol",
+        "text": "quest the-idol: reward 0 (spawn_monsters) dropped (session.command.wrong_mode)"
+      },
+      {
+        "command_type": "grant_coins",
+        "source": "quest:the-idol",
+        "character_id": "character-0001",
+        "coins": {
+          "pp": 0,
+          "gp": 100,
+          "ep": 0,
+          "sp": 0,
+          "cp": 0
+        },
+        "coins_dice": null,
+        "denomination": "gp"
+      },
+      {
+        "command_type": "award_xp",
+        "source": "quest:the-idol",
+        "character_id": "character-0001",
+        "amount": 100
+      },
+      {
+        "command_type": "award_xp",
+        "source": "quest:the-idol",
+        "character_id": "character-0002",
+        "amount": 100
+      },
+      {
+        "command_type": "award_xp",
+        "source": "quest:the-idol",
+        "character_id": "character-0003",
+        "amount": 100
+      },
+      {
+        "command_type": "award_xp",
+        "source": "quest:the-idol",
+        "character_id": "character-0004",
+        "amount": 100
+      },
+      {
+        "command_type": "set_flag",
+        "source": "quest:the-idol",
+        "key": "quest.idol",
+        "value": "recovered"
+      }
+    ]
+  }
+}
