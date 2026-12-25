@@ -10,7 +10,7 @@ from osrlib.core.events import Event
 from osrlib.core.ruleset import XpAwardTiming
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _pay
-from osrlib.crawl.commands import EndExpedition, EnterDungeon, SessionMode
+from osrlib.crawl.commands import CompleteQuest, EndExpedition, EnterDungeon, SessionMode
 from osrlib.crawl.events import AdventureCompletedEvent
 from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.party import _anyone_standing, _stands
@@ -114,35 +114,48 @@ def _can_carry_on(session) -> bool:
 
 
 def _conclude_adventure(session, quest: QuestSpec) -> list[Event]:
-    """Do what the completion of a concluding quest does to the adventure, and return the events.
+    """Record the completion of a concluding quest, end the fight if the quest wins here, and return the events.
 
-    A quest that wins on completion ends an open fight, settles the trip where the party stands, and wins. When it can't
-    win yet, because the session has ended, the party has fallen, or the turn that closing the fight takes fells it, the
-    quest counts as one that wins on the return. Such a quest wins now when the party is in town with no trip open, and
-    otherwise when it next is.
+    `_win_by_completion` follows once the session has settled everything that closing the fight sets off: a deserter
+    leaves with what they carry, and a party that the closing turn fells has fallen.
     """
     state = session.adventure_state
     if state.won_round is not None:
         return []
-    completed_round = session.clock.rounds
-    events: list[Event] = []
-    wins_here = quest.wins_on == "completion" and not session.mode.terminal and _can_carry_on(session)
-    if wins_here and session.encounter is not None:
-        from osrlib.crawl import encounter
+    if state.concluded_by is None:
+        state.concluded_by = quest.id
+        state.concluded_round = session.clock.rounds
+    if session.encounter is None or not _wins_here(session, quest):
+        return []
+    from osrlib.crawl import encounter
 
-        events.extend(encounter.end_encounter(session, "departed"))
-        if not _anyone_standing(session.party):
-            # The fall comes before the quest's rewards, so they get what the session accepts from a party that fell.
-            events.extend(session._end_on_party_wipe())
-            wins_here = False
-    if wins_here or state.concluded_by is None:
+    return encounter.end_encounter(session, "departed")
+
+
+def _wins_here(session, quest: QuestSpec) -> bool:
+    """Whether completing the quest wins the adventure where the party stands.
+
+    A quest that wins on completion doesn't when the session has ended or the party has fallen. Then it counts as one
+    that wins on the return.
+    """
+    return quest.wins_on == "completion" and not session.mode.terminal and _can_carry_on(session)
+
+
+def _win_by_completion(session, command: CompleteQuest, *, completed_round: int) -> tuple[list[Rejection], list[Event]]:
+    """Win the adventure by the concluding quest that this command completed, if it wins now, and return the events.
+
+    A quest that wins on completion settles the trip where the party stands and wins. It takes the place of an earlier
+    quest that was still waiting for the party to come home, with `completed_round`, the round before the fight's
+    closing turn. Any other wins now only when the party is in town with no trip open.
+    """
+    state = session.adventure_state
+    quest = session.adventure.quest(command.quest_id)
+    if state.won_round is not None or not _wins_here(session, quest):
+        return [], _win_if_home(session)
+    if state.concluded_by != quest.id:
         state.concluded_by = quest.id
         state.concluded_round = completed_round
-    if not wins_here:
-        return [*events, *_win_if_home(session)]
-    events.extend(_settle_expedition(session))
-    events.extend(_win(session))
-    return events
+    return [], [*_settle_expedition(session), *_win(session)]
 
 
 def _win_if_home(session) -> list[Event]:

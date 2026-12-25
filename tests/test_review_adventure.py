@@ -804,6 +804,12 @@ class TestTheWayHome:
     def test_something_else_brings_the_party_back(self, way_home):
         assert summary(self.pit(self.DEEP, **way_home)) == []
 
+    def test_a_consequence_that_comes_up_only_in_town_is_no_way_home(self):
+        placed = trigger(HOME, self.TO_TOWN)
+        assert summary(self.pit(self.DEEP, triggers=(placed,))) == [self.STRANDED]
+        paid = quest(HOME, rewards=(self.TO_TOWN,), concludes_adventure=False).model_copy(update={"id": "errand"})
+        assert summary(self.pit(self.DEEP, quests=(paid,))) == [self.STRANDED]
+
     def test_a_place_the_party_can_keep_out_of(self):
         """The pit strands a party, and the quest can complete without going down it."""
         assert summary(self.pit(self.DEEP, VAULT, quest={"completion": "any"})) == []

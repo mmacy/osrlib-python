@@ -10384,6 +10384,9 @@ class HoldUntilEncounterEnds(Command):
     consequence. When the party is wiped instead, the session is in `game_over`, and it drops every held command
     with a note. The command itself draws nothing, takes no time, and changes nothing but the list.
 
+    Held commands wait until no encounter is open. When one command ends a fight and starts another, as when the party
+    escapes through a door into a lair, they wait for the second fight to end too.
+
     Modes:
         `encounter`, `battle`, `tactical`
 
@@ -10920,8 +10923,10 @@ class CompleteQuest(Command):
     they select, each reward accepted or dropped on its own, and the interpreter's
     [`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent] for each reward it drops,
     such as `quest the-idol: reward 0 (spawn_monsters) dropped (session.command.wrong_mode)`.
-    The rewards' events follow the completion's events in the result, and a bag of holding
-    that a reward fills is identified right after that reward. The rewards aren't separate
+    The rewards' events follow the completion's events in the result. Whatever a reward sets
+    off is settled before the next one, as it is between the interpreter's commands: a bag of
+    holding that it fills is identified, a party that it fells has fallen, and a fight that it
+    ends runs the commands held for the fight's end. The rewards aren't separate
     commands in the log, because this command in the log stands for them, and a replay of it
     pays them again with the same draws.
 

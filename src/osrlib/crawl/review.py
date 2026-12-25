@@ -1006,10 +1006,12 @@ class _Play:
         self._watchers: dict[_Fact, list[_Waiting]] = {}
         self._missing: dict[_Fact, None] = {}
         self._shut: list[_Gate] = []
-        # The places that lead straight to each place, and the ones a consequence can move the party to from anywhere.
+        # The places that lead straight to each place, the ones a consequence can move the party to from anywhere,
+        # whether one can put it in town, and whether the consequences running now come up only in town.
         self._ways: dict[_Fact, list[_Fact]] = {}
         self._landings: list[_Fact] = []
         self._placed_in_town = False
+        self._from_town = False
         self._own_things = {character.id: character.item_ids or () for character in adventure.characters}
         self._levels: dict[tuple[str, int], _Level] = {}
         for dungeon_index, dungeon in enumerate(adventure.dungeons):
@@ -1033,7 +1035,9 @@ class _Play:
         for trigger in adventure.triggers:
             self._wait(
                 (partial(self.match, trigger.when), *self._conditions(trigger.conditions)),
-                lambda label, trigger=trigger: self._run_consequences(trigger.consequences, label),
+                lambda label, trigger=trigger: self._run_consequences(
+                    trigger.consequences, label, from_town=_only_in_town(trigger.when)
+                ),
             )
         for index, quest in enumerate(adventure.quests):
             self._place_quest(index, quest)
@@ -1054,7 +1058,8 @@ class _Play:
 
         def complete(label: _Label) -> None:
             self._add(("completed", index), label)
-            self._run_consequences(quest.rewards, label)
+            from_town = all(_only_in_town(objective.when.pattern) for objective in quest.objectives)
+            self._run_consequences(quest.rewards, label, from_town=from_town)
 
         if quest.completion == "all":
             self._wait([partial(self._fact, fact) for fact in objectives], complete)
@@ -1169,7 +1174,7 @@ class _Play:
         """Return the places the party can get home from, or `None` when it can from any place it reaches.
 
         A consequence can come up wherever the party is, so one that puts it in town, or where it can walk home from,
-        brings it home from anywhere.
+        brings it home from anywhere. One that comes up only in town is no help to a party that can't get there.
         """
         if self._placed_in_town:
             return None
@@ -1210,7 +1215,8 @@ class _Play:
 
     def _land(self, dungeon_id: str, number: int, cell: Position, label: _Label) -> None:
         """Send the party to a cell from wherever it is when a consequence comes up."""
-        self._landings.append(("cell", dungeon_id, number, cell))
+        if not self._from_town:
+            self._landings.append(("cell", dungeon_id, number, cell))
         self._arrive(dungeon_id, number, cell, label, None)
 
     def _visit(self, dungeon_id: str, number: int, cell: Position, label: _Label) -> None:
@@ -1422,7 +1428,8 @@ class _Play:
 
     # What a consequence does.
 
-    def _run_consequences(self, commands: Iterable[ConsequenceCommand], label: _Label) -> None:
+    def _run_consequences(self, commands: Iterable[ConsequenceCommand], label: _Label, *, from_town: bool) -> None:
+        self._from_town = from_town
         for command in commands:
             if type(command) not in _NO_CONSEQUENCE:
                 _CONSEQUENCES[type(command)](self, command, label)
@@ -1440,7 +1447,7 @@ class _Play:
         location = command.location
         if location.dungeon_id is not None and location.level_number is not None and location.position is not None:
             self._land(location.dungeon_id, location.level_number, location.position, label)
-        else:
+        elif not self._from_town:
             self._placed_in_town = True
 
     def _strike(self, command: ApplyHazard, label: _Label) -> None:
@@ -1464,6 +1471,13 @@ class _Play:
     def _end_encounter(self, command: EndEncounter, label: _Label) -> None:
         if command.outcome == "parley":
             self._add(("parley",), label)
+
+
+def _only_in_town(pattern: TriggerPattern) -> bool:
+    """Whether the party is in town whenever an event matches the pattern."""
+    if isinstance(pattern, FeatureUsedPattern):
+        return pattern.dungeon_id is None
+    return isinstance(pattern, TownEnteredPattern | TreasureSoldPattern)
 
 
 def _first_gate(earlier: _Label, later: _Label) -> _Label:

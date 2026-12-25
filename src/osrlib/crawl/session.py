@@ -90,6 +90,7 @@ print(restored.view(Visibility.PLAYER) == view)
 import re
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
+from functools import partial
 from operator import attrgetter
 from typing import Any, Literal, Protocol, overload
 
@@ -1559,21 +1560,14 @@ class GameSession:
             if outermost:
                 self._executing = False
 
-    def _execute_one(self, command: Command) -> CommandResult:
-        """Carry out one short command, with everything `execute` does for it.
+    def _carry_out(self, command: Command, handler: Callable) -> tuple[list[Rejection], list[Event]]:
+        """Run a command's handler, settle everything it set off, and return its rejections or its events.
 
-        `execute` calls this once for most commands, and `_long_commands` calls it once for each day of a long rest and
-        each round of a wait for a pursuit's end.
+        `_execute_one` runs every command through it, and the two things that follow a quest's completion go through
+        it as well: the win, and each reward that `CompleteQuest` pays itself. So a death, a wipe, or the end of a
+        fight has all its consequences before the next of them runs, as it does between the commands the interpreter
+        sends.
         """
-        handler = self._handler_table().get(type(command))
-        if handler is None:
-            raise ValueError(
-                f"no handler for command type {getattr(command, 'command_type', type(command).__name__)!r}"
-            )
-        if (refused := _wrong_mode(self, command)) is not None:
-            return refused
-        if (refused := _service_refused(self, command)) is not None:
-            return refused
         # A command other than a round, sent while a battle is open, states the ranks it changes, as a round does.
         between_rounds = (
             self.battle is not None
@@ -1603,8 +1597,7 @@ class GameSession:
             fallen_before = _tactical_monsters._fallen(self, self.battle.grid)
         rejections, events = handler(self, command)
         if rejections:
-            return CommandResult(accepted=False, rejections=tuple(rejections))
-        self.command_log.append(command)
+            return rejections, []
         if self._slew_a_monster(events):
             # The close comes first, as a battle's victory closes inside its handler, so every step below sees what
             # the closing advance of the clock did, such as a poison that runs out and fells a member.
@@ -1662,7 +1655,30 @@ class GameSession:
         events = battle_module._withhold_unseen(self, events, unseen_before)
         events = _show_stated_hit_points(self, events)
         events = _companions._withhold_hidden_sheets(self, events, hidden_before)
-        events = _stamp_player_effect_ids(self, events)
+        return [], _stamp_player_effect_ids(self, events)
+
+    def _execute_one(self, command: Command) -> CommandResult:
+        """Carry out one short command, with everything `execute` does for it.
+
+        `execute` calls this once for most commands, and `_long_commands` calls it once for each day of a long rest and
+        each round of a wait for a pursuit's end.
+        """
+        handler = self._handler_table().get(type(command))
+        if handler is None:
+            raise ValueError(
+                f"no handler for command type {getattr(command, 'command_type', type(command).__name__)!r}"
+            )
+        if (refused := _wrong_mode(self, command)) is not None:
+            return refused
+        if (refused := _service_refused(self, command)) is not None:
+            return refused
+        begun = self.clock.rounds
+        rejections, events = self._carry_out(command, handler)
+        if rejections:
+            return CommandResult(accepted=False, rejections=tuple(rejections))
+        self.command_log.append(command)
+        if isinstance(command, CompleteQuest):
+            events.extend(_follow_completion(self, command, begun))
         self.event_log.extend(events)
         # The two lists do different things. `accumulated` is what the listeners are dispatched
         # over: this command's events plus what earlier listeners authored. A
@@ -4971,11 +4987,11 @@ def _service_refused(session: GameSession, command: Command) -> CommandResult | 
 def _pay_rewards_inline(session: GameSession, spec: QuestSpec) -> list[Event]:
     """Apply a quest's rewards inside the command that completed it, and return their events.
 
-    Each reward goes through the mode check and the handler that `execute` would run for it, without being logged as
-    a command of its own, because the completion in the log already stands for it. A replay runs the completion
-    again and pays the same rewards with the same draws. A reward the session refuses is dropped with the note the
-    interpreter records. After each accepted reward, the session marks what the party sees and identifies a bag of
-    holding that the reward filled, as `execute` does after a command, so the bag's event follows that reward.
+    Each reward goes through the mode check and `GameSession._carry_out`, as a command that `execute` runs does, so
+    whatever it sets off is settled before the next reward: a bag it fills is identified, a party it fells has fallen,
+    and a fight it closes lets go of the commands held for its end. It isn't logged as a command of its own, because
+    the completion in the log already stands for it. A replay runs the completion again and pays the same rewards with
+    the same draws. A reward the session refuses is dropped with the note the interpreter records.
 
     The listeners run once, on the events of the whole completion, after the last reward, and not after each reward
     as they do for the commands the interpreter issues. Running them inside the handler would put their commands in
@@ -4986,11 +5002,9 @@ def _pay_rewards_inline(session: GameSession, spec: QuestSpec) -> list[Event]:
     def apply(command: Command) -> CommandResult:
         if (refused := _wrong_mode(session, command)) is not None:
             return refused
-        rejections, applied = session._handler_table()[type(command)](session, command)
+        rejections, applied = session._carry_out(command, session._handler_table()[type(command)])
         if rejections:
             return CommandResult(accepted=False, rejections=tuple(rejections))
-        applied.extend(session._settle_lantern_lights())
-        applied.extend(session._identify_filled_bags())
         session._persist_sight()
         events.extend(applied)
         return CommandResult(accepted=True, events=tuple(applied))
@@ -5025,9 +5039,19 @@ def _handle_complete_quest(session: GameSession, command: CompleteQuest) -> tupl
     ]
     if spec.concludes_adventure:
         events.extend(_expeditions._conclude_adventure(session, spec))
+    return [], events
+
+
+def _follow_completion(session: GameSession, command: CompleteQuest, completed_round: int) -> list[Event]:
+    """Win the adventure if the quest just completed wins it now, and then pay its rewards if the command says to."""
+    spec = session.adventure.quest(command.quest_id)
+    events: list[Event] = []
+    if spec.concludes_adventure:
+        win = partial(_expeditions._win_by_completion, completed_round=completed_round)
+        _, events = session._carry_out(command, win)
     if command.grant_rewards:
         events.extend(_pay_rewards_inline(session, spec))
-    return [], events
+    return events
 
 
 def _handle_fail_quest(session: GameSession, command: FailQuest) -> tuple[list[Rejection], list[Event]]:

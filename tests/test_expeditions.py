@@ -8,17 +8,20 @@ from osrlib.core.effects import ActiveCondition, Condition
 from osrlib.core.events import Visibility
 from osrlib.core.items import Coins
 from osrlib.core.ruleset import Ruleset, XpAwardTiming
+from osrlib.crawl.adventure import CharacterSpec
 from osrlib.crawl.commands import (
     AddMember,
     AdvanceTime,
     AwardXP,
     ClearMemberCondition,
+    CompleteQuest,
     DamageMember,
     EndEncounter,
     EndExpedition,
     EnterDungeon,
     GrantCoins,
     HoldUntilEncounterEnds,
+    JoinParty,
     PlaceParty,
     PurchaseHealing,
     SessionMode,
@@ -34,6 +37,7 @@ from osrlib.crawl.events import (
     AdventureXpAwardEvent,
     CommandHeldEvent,
     EncounterEndedEvent,
+    GameOverEvent,
     NoteRecordedEvent,
     TreasureShareDueEvent,
     XpAwardedEvent,
@@ -55,11 +59,14 @@ DELVE = PlaceParty(
 )
 GOBLINS = SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=30)
 DEPART = EndEncounter(outcome="departed")
+GUIDE = CharacterSpec(id="guide", name="Wenna", class_id="fighter")
 
 
 def play(*quests: QuestSpec, triggers: tuple[TriggerSpec, ...] = (), **fields) -> GameSession:
     """A game in town with these quests active, whose party can take a blow."""
-    adventure = build_adventure(wandering_chance=0).model_copy(update={"quests": quests, "triggers": triggers})
+    adventure = build_adventure(wandering_chance=0).model_copy(
+        update={"quests": quests, "triggers": triggers, "characters": (GUIDE,)}
+    )
     session = GameSession.new(build_party(), adventure, seed=7, **fields)
     session.register_listener(Interpreter(session))
     for member in session.party.members:
@@ -108,6 +115,15 @@ def fall(session: GameSession, *member_ids: str) -> None:
     for member in tuple(session.party.members):
         if not member_ids or member.id in member_ids:
             run(session, DamageMember(character_id=member.id, amount=member.max_hp))
+
+
+def starve_when_the_fight_closes(session: GameSession) -> None:
+    """Bring a hungry party to the end of a day, so that the turn that closing a fight takes fells it."""
+    run(session, AdvanceTime(n=8640 - session.clock.rounds - 30, unit="round"))
+    for member in session.party.members:
+        member.current_hp = 1
+        member.inventory.items = []
+        session.deprivation[member.id] = DeprivationState(food_days=3, water_days=3)
 
 
 def newcomer(name: str = "Ysolde") -> Character:
@@ -307,12 +323,7 @@ class TestWinningOnCompletion:
     def test_a_party_that_falls_in_the_turn_the_fight_costs_wins_nothing(self):
         session = play(ending(wins_on="completion"), ruleset=Ruleset(deprivation_penalties=True))
         run(session, ENTER, GOBLINS)
-        # The turn that closing the encounter takes brings in the next day, and the party has nothing to eat or drink.
-        run(session, AdvanceTime(n=8640 - session.clock.rounds - 30, unit="round"))
-        for member in session.party.members:
-            member.current_hp = 1
-            member.inventory.items = []
-            session.deprivation[member.id] = DeprivationState(food_days=3, water_days=3)
+        starve_when_the_fight_closes(session)
         events = run(session, SetFlag(key="last", value=1))
         assert session.mode is SessionMode.GAME_OVER
         assert not of(events, AdventureCompletedEvent)
@@ -320,6 +331,17 @@ class TestWinningOnCompletion:
         assert session.adventure_state.won_round is None
         assert session.party_state.fallen == [LEAD, SECOND, THIRD, FOURTH]
         assert session.party_state.expedition is not None
+
+    def test_a_deserter_leaves_the_fight_before_the_trip_is_paid(self):
+        session = play(ending(wins_on="completion"))
+        run(session, SetRetainer(member_id=FOURTH, employer_id=LEAD), ENTER)
+        run(session, GrantCoins(character_id=FOURTH, coins=Coins(gp=100)))
+        run(session, GrantCoins(character_id=LEAD, coins=Coins(gp=60)), GOBLINS)
+        record = session.party.retainer_record(FOURTH)
+        session.party.retainers = [record.model_copy(update={"deserting": True})]
+        (award,) = of(run(session, SetFlag(key="last", value=1)), AdventureXpAwardEvent)
+        assert (award.treasure_xp, award.survivors) == (60, (LEAD, SECOND, THIRD))
+        assert session.mode is SessionMode.VICTORY
 
     def test_a_second_ending_that_wins_first_is_the_one_recorded(self):
         session = play(ending("first"), ending("second"), ending("third", wins_on="completion"))
@@ -336,6 +358,53 @@ class TestWinningOnCompletion:
         run(session, AdvanceTime(n=1, unit="turn"))
         assert not of(run(session, SetFlag(key="second", value=1)), AdventureCompletedEvent)
         assert (session.adventure_state.concluded_by, session.adventure_state.won_round) == ("first", won)
+
+
+class TestRewardsTheRefereePays:
+    """A `CompleteQuest` that pays the rewards itself leaves the game as the interpreter's rewards leave it."""
+
+    @staticmethod
+    def both_ways(quest: QuestSpec, *before, hungry: bool = False) -> list[tuple[GameSession, list]]:
+        """The game and its events from the completion on, completed by the interpreter and then by the referee."""
+        played = []
+        for complete in (SetFlag(key="last", value=1), CompleteQuest(quest_id="last", grant_rewards=True)):
+            session = play(quest, ruleset=Ruleset(deprivation_penalties=hungry))
+            run(session, ENTER, GrantCoins(character_id=LEAD, coins=Coins(gp=80)), *before)
+            if hungry:
+                starve_when_the_fight_closes(session)
+            events = run(session, complete)
+            first = next(i for i, event in enumerate(events) if event.code == "session.quest.completed")
+            played.append((session, events[first:]))
+        (one, by_interpreter), (other, by_referee) = played
+        assert [event.code for event in by_referee] == [event.code for event in by_interpreter]
+        assert [member.xp for member in other.party.members] == [member.xp for member in one.party.members]
+        for state in ("mode", "clock", "held_commands"):
+            assert getattr(other, state) == getattr(one, state)
+        assert other.party_state.fallen == one.party_state.fallen
+        assert other.adventure_state.won_round == one.adventure_state.won_round
+        return played
+
+    @pytest.mark.parametrize("concludes", [True, False])
+    def test_a_reward_that_fells_the_party_lets_nobody_take_over(self, concludes):
+        rewards = (DamageMember(character_id=PARTY_SELECTOR, amount=150), JoinParty(character_ref="guide"), HOME)
+        for session, events in self.both_ways(ending(rewards=rewards, concludes_adventure=concludes)):
+            assert session.party_state.fallen == [LEAD, SECOND, THIRD, FOURTH]
+            assert len(session.party.members) == 4
+            assert len(of(events, GameOverEvent)) == 1
+            assert not of(events, AdventureXpAwardEvent) and not of(events, AdventureCompletedEvent)
+
+    def test_a_party_the_closing_turn_fells_falls_once_and_is_carried_to_town(self):
+        quest = ending(wins_on="completion", rewards=(TOWN,))
+        for session, events in self.both_ways(quest, GOBLINS, hungry=True):
+            assert len(of(events, GameOverEvent)) == 1
+            assert (session.mode, len(session.party_state.fallen)) == (SessionMode.TOWN, 4)
+
+    @pytest.mark.parametrize("last", [GrantCoins(character_id="@first", coins=Coins(gp=100)), GOBLINS])
+    def test_a_reward_that_ends_the_fight_takes_the_party_home_before_the_next(self, last):
+        for session, events in self.both_ways(ending(rewards=(HOME, DEPART, last)), GOBLINS):
+            (award,) = of(events, AdventureXpAwardEvent)
+            assert award.treasure_xp == 80
+            assert session.mode is SessionMode.VICTORY
 
 
 class TestAFallenParty:
