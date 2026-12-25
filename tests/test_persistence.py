@@ -514,6 +514,9 @@ class TestSchemaSix:
             member["inventory"] = dict(reversed(member["inventory"].items()))
         assert migrate_5_to_6(old) == migrated
         party = migrated["party_state"]
+        town = migrated["setting_state"]["towns"]["the-test-delve"]
+        for block in (party, town, migrated["adventure_state"]):
+            assert block["items"] == block["spells"] == []
         leader, holder, *_ = party["party"]["members"]
         assert leader["inventory"]["items"][0]["instance_id"] == "magic-item-0001"
         pack = holder["inventory"]

@@ -67,6 +67,7 @@ print(session.flags is session.adventure_state.flags, session.flags)
 
 import re
 import unicodedata
+from operator import not_
 from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, field_validator
@@ -315,10 +316,10 @@ class Expedition(_Model):
 class _WithDefinitions(_Model):
     """Definitions from other adventures that this block needs to stand alone."""
 
-    items: tuple[ItemTemplate, ...] = ()
-    """Equipment the block refers to, including the ammunition for its weapons."""
-    spells: tuple[SpellTemplate, ...] = ()
-    """Spells the block refers to, including those behind its effects."""
+    items: tuple[ItemTemplate, ...] = Field(default=(), exclude_if=not_)
+    """Equipment the block refers to, including the ammunition for its weapons. Omitted when empty."""
+    spells: tuple[SpellTemplate, ...] = Field(default=(), exclude_if=not_)
+    """Spells the block refers to, including those behind its effects. Omitted when empty."""
 
     @field_validator("items", "spells")
     @classmethod

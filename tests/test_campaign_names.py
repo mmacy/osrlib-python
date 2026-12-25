@@ -4,7 +4,7 @@ import re
 import typing
 
 import pytest
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from crawl_fixtures import build_party
 from osrlib.core.effects import EffectDefinition, ModifierSpec
@@ -46,6 +46,7 @@ from osrlib.crawl.states import AdventureState, PartyState, SettingState
 from osrlib.crawl.tactical import Battlefield
 from osrlib.data import load_equipment, load_monsters
 from osrlib.errors import ContentValidationError
+from osrlib.persistence import load_game, save_game
 from pair_worlds import observed, player_view
 
 LEAD = "character-0001"
@@ -161,6 +162,14 @@ def test_every_authored_name_is_qualified_and_returns_to_its_original_spelling()
         assert _restore_names(type(state).model_validate_json(text), "mines").model_dump_json() == original
         assert _restore_names(state, "tomb") == state
     elsewhere = _attach(party, adventure)
+    elsewhere.setting_state.towns["tomb"] = town
+    elsewhere.adventure_state = floor.model_copy(update={"key": "tomb"})
+    elsewhere.mode = game.mode
+    saved = save_game(elsewhere)
+    elsewhere = load_game(saved)
+    assert save_game(elsewhere) == saved
+    assert elsewhere._all_equipment.get("@mines/zq-bow") in town.items
+    assert elsewhere._all_equipment.get("@mines/zq-key") in floor.items
     assert player_view(elsewhere)["spell_names"][GLOW] == "Silver light"
     _play(elsewhere, _cast("@mines/zq-dispel"))
     assert not elsewhere.ledger.active_on(LEAD, "@mines/zq-warded")
@@ -210,13 +219,18 @@ def test_a_qualifier_costs_no_characters_and_cannot_hide_an_overlong_id():
     names = _AdventureNames(adventure, key)
     party = names.qualify(game.party_state)
     names.collect_definitions(party)
-    assert PartyState.model_validate_json(party.model_dump_json()) == party
+    other = _attach(party)
+    assert load_game(save_game(other)).party_state == party
     assert party.items[0].id == f"@{key}/{local}"
     for bad in (party.items[0].id + "b", "@key/" + party.items[0].id):
-        data = party.model_dump(mode="json")
-        data["items"][0]["id"] = bad
-        with pytest.raises(ValidationError, match="an id has at most 200"):
-            PartyState.model_validate(data)
+        data = save_game(other)
+        data["payload"]["party_state"]["items"][0]["id"] = bad
+        with pytest.raises(ContentValidationError, match="an id has at most 200"):
+            load_game(data)
+        data = save_game(other)
+        data["payload"]["party_state"]["party"]["members"][0]["spell_book"] = [bad]
+        with pytest.raises(ContentValidationError, match="an id has at most 200"):
+            load_game(data)
 
 
 def test_shared_kinds_survive_both_an_override_and_a_spell_named_for_an_engine_kind():
@@ -249,14 +263,13 @@ def test_a_foreign_bow_keeps_its_ammunition_through_a_pile_and_takes_no_place_in
         assert other.execute(command).rejections[0].code == "session.command.unknown_item"
     _play(other, EnterDungeon(dungeon_id="other-vault"), DropItems(character_id=LEAD, item_ids=(bow,)))
     tomb = _AdventureNames(other.adventure, "tomb")
-    blocks = (other.party_state, other._town_state, other.adventure_state)
-    tomb.collect_definitions(*blocks)
+    tomb.collect_definitions(other.party_state, other._town_state, other.adventure_state)
     assert not other.party_state.items
     assert [item.id for item in other.adventure_state.items] == ["@mines/zq-arrows", bow]
-    other._use_definitions()
+    other = load_game(save_game(other))
     _play(other, TakeTreasure(feature_id="pile", recipient_id=LEAD))
     assert other.member(LEAD).inventory.items[0].template.id == bow
-    tomb.collect_definitions(*blocks)
+    tomb.collect_definitions(other.party_state, other._town_state, other.adventure_state)
     assert not other.adventure_state.items
     assert other.party_state.items == party.items
 
@@ -275,7 +288,7 @@ def _secret_game(secret, *, companion=False, tactical=False):
     names = _AdventureNames(game.adventure, "mines")
     party = names.qualify(game.party_state)
     names.collect_definitions(party)
-    return _attach(party, tactical=tactical)
+    return load_game(save_game(_attach(party, tactical=tactical)))
 
 
 @pytest.mark.parametrize("source", ["scroll", "companion", "tactical"])

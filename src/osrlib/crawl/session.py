@@ -1274,6 +1274,9 @@ class GameSession:
         self._all_equipment, conflicts = _with_equipment(tuple(items.values()), self.effective_equipment)
         if conflicts.built_in or spells.keys() & {spell.id for spell in self.effective_spells.spells}:
             raise ContentValidationError("carried definition collides with the adventure")
+        if items:
+            for member in self.party.members:
+                _take_catalog_item_names(self._all_equipment, member)
         self._carried_spells = {key: _carried_spell(spell) for key, spell in spells.items()}
         self._all_spells = self.effective_spells
         if spells:

@@ -292,6 +292,8 @@ def _party_state(old: dict) -> dict:
     """Move the starting hour and hiring reputation with the party."""
     exploration = old["exploration"]
     party = {
+        "items": [],
+        "spells": [],
         "party": old["party"],
         "clock": {"rounds": old["clock_rounds"]},
         "start_hour": old["adventure"].get("start_hour", 8),
@@ -312,6 +314,8 @@ def _town(old: dict) -> dict:
     """Keep the applicants, departed candidates, ill will and recruit in the adventure's town."""
     hiring = old.get("hiring", {})
     return {
+        "items": [],
+        "spells": [],
         "applicants": hiring.get("applicants", []),
         "departed_candidates": hiring.get("departed_candidates", []),
         "ill_will": hiring.get("ill_will", False),
@@ -323,6 +327,8 @@ def _adventure_state(old: dict, key: str) -> dict:
     """Index the creatures and keep local exploration and progress with this adventure."""
     exploration = old["exploration"]
     return {
+        "items": [],
+        "spells": [],
         "key": key,
         "dungeon": old["dungeon_state"],
         "monsters": _by_id(old["monsters"], "monsters"),

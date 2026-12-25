@@ -15,7 +15,7 @@ import pytest
 from pydantic import BaseModel
 
 import osrlib.crawl.session as session_module
-from crawl_fixtures import build_party
+from crawl_fixtures import build_party, schema_five_delve
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import MonsterEncounterEntry
 from osrlib.crawl import _limits
@@ -452,11 +452,13 @@ def _save_from_before(monkeypatch, adventure: Adventure, *played) -> dict:
     return json.loads(json.dumps(save_game(session, include_event_log=True)))
 
 
-def test_an_old_adventure_with_a_reserved_id_still_loads_and_plays(monkeypatch):
+def test_an_old_adventure_with_a_reserved_id_still_loads_and_plays():
     key = "@mines/key"
-    adventure = _adventure(_ids(item=key))
-    assert any("reserved" in line for line in _refusal(adventure))
-    game = load_game(_save_from_before(monkeypatch, adventure))
+    saved = schema_five_delve()
+    item = load_equipment().get("dagger").model_copy(update={"id": key})
+    saved["payload"]["adventure"]["items"] = [item.model_dump(mode="json")]
+    game = load_game(saved)
+    assert any("reserved" in line for line in _refusal(game.adventure))
     assert _limits._reserved_id(game.adventure) == key
     assert game.execute(GrantItem(character_id="character-0001", item_id=key)).accepted
 

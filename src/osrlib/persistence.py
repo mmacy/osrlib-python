@@ -123,7 +123,7 @@ from osrlib.core.tables import ReactionResult
 from osrlib.crawl import _companions, _peril
 from osrlib.crawl._feature_handles import _dungeon_state_reference_problems
 from osrlib.crawl._light import _mark_lights_without_lanterns
-from osrlib.crawl._limits import _refuse_over_limits, _template_lines
+from osrlib.crawl._limits import _refuse_over_limits, _refuse_overlong_names, _template_lines
 from osrlib.crawl._player_effect_ids import _map_live_effects_to_themselves
 from osrlib.crawl.adventure import Adventure, _disguise_problem, _validate_canonical_references
 from osrlib.crawl.battle import BattleState
@@ -653,7 +653,7 @@ def _npc_cast_problems(session: GameSession, grid: TacticalBattle) -> list[str]:
             problems.append(f"battle grid round npc_casts names {npc_id!r}, which is no NPC adventurer of the battle")
             continue
         try:
-            session.effective_spells.get(declared.spell_id).mode(declared.spell_mode)
+            session._all_spells.get(declared.spell_id).mode(declared.spell_mode)
         except ValueError:
             unknown_spell = f"{declared.spell_id!r} in mode {declared.spell_mode!r}"
             problems.append(f"battle grid round npc_casts gives {npc_id!r} the unknown spell {unknown_spell}")
@@ -1249,6 +1249,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         # Everything below, the views, and play copy the adventure's ids into keys and references, and repeat its names,
         # texts, and templates.
         _refuse_over_limits(adventure)
+        _refuse_overlong_names(party, setting, state)
         _validate_canonical_references(adventure)
         _check_setting_state(setting)
         _check_adventure_state(state)
@@ -1268,6 +1269,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         session.party_state = party
         session.setting_state = setting
         session.adventure_state = state
+        session._use_definitions()
         session.mode = run.mode
         # The setter links doors in the loaded dungeon to this adventure and indexes held doors.
         session.dungeon_state = state.dungeon
@@ -1288,9 +1290,9 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         if problems:
             raise ContentValidationError("save monsters failed validation:\n" + "\n".join(problems))
         for npc in session.npcs.values():
-            _take_catalog_item_names(session.effective_equipment, npc)
+            _take_catalog_item_names(session._all_equipment, npc)
         for applicant in session._town_state.applicants:
-            _take_catalog_item_names(session.effective_equipment, applicant.character)
+            _take_catalog_item_names(session._all_equipment, applicant.character)
         problems = _flag_round_problems(state.flag_rounds, state.flags, party.clock.rounds)
         if problems:
             raise ContentValidationError("save flag_rounds failed validation:\n" + "\n".join(problems))

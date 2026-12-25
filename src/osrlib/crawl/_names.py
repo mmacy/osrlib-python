@@ -4,7 +4,7 @@ import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from functools import cache
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeAliasType, get_args
 
 from pydantic import BaseModel
 
@@ -64,12 +64,29 @@ def _places(model: type) -> dict[str, _Kind | dict[str, _Kind]]:
     return {field: kind for (base, field), kind in _PLACES.items() if issubclass(model, base)}
 
 
+def _models(annotation: object) -> list[type[BaseModel]]:
+    """Return the models that a field's annotation names."""
+    if isinstance(annotation, TypeAliasType):
+        return _models(annotation.__value__)
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return [annotation]
+    return [model for argument in get_args(annotation) for model in _models(argument)]
+
+
+@cache
+def _walk_fields(model: type[BaseModel]) -> tuple[str, ...]:
+    """Skip fields without names or nested models, including opaque listener data."""
+    return tuple(
+        name for name, field in model.model_fields.items() if name in _places(model) or _models(field.annotation)
+    )
+
+
 def _walk(value: Any, change: _Change, kind: _Kind | dict[str, _Kind] | None = None) -> Any:
     """Visit each name once, copying only the paths to changed names, including through frozen models."""
     if isinstance(value, BaseModel):
         places = _places(type(value))
         updates = {}
-        for field in type(value).model_fields:
+        for field in _walk_fields(type(value)):
             old = getattr(value, field)
             new = _walk(old, change, places.get(field))
             if new is not old:
@@ -78,6 +95,8 @@ def _walk(value: Any, change: _Change, kind: _Kind | dict[str, _Kind] | None = N
     if isinstance(value, Mapping):
         updates = {}
         for key, old in value.items():
+            if isinstance(kind, dict) and key not in kind:
+                continue
             new = _walk(old, change, kind.get(key) if isinstance(kind, dict) else None)
             if new is not old:
                 updates[key] = new
