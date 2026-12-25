@@ -1,22 +1,26 @@
 # osrlib
 
-osrlib is a Python library that implements the classic 1981 B/X (Basic/Expert) fantasy adventure game rules for turn-based, grid-based dungeon crawlers. The party explores a dungeon map one cell at a time, as in the original *Bard's Tale*, and fights in one of two combat modes:
+osrlib is a Python library for building turn-based dungeon crawlers with the 1981 B/X (Basic/Expert) fantasy adventure rules. You can play with or without a referee.
 
-- **Abstract battle** (the default): Combat without a map, as in *The Bard's Tale*. The party stands in ranks, osrlib tracks each monster group's distance from the party in feet, and one command resolves each round.
-- **Tactical battle**: Turn-based combat on a grid of 5-foot squares, in the style of SSI's Gold Box games. osrlib builds the battlefield from the dungeon map, and each combatant has a square and a facing, and moves and attacks on their turn. To fight a dungeon's battles this way, start the session with [`Ruleset(combat_mode="tactical")`][osrlib.core.ruleset.Ruleset.combat_mode].
+The party explores a dungeon grid one cell at a time, as in the original *Bard's Tale*. Choose between two combat modes for dungeon battles:
 
-Both modes use the same B/X rules for attacks, damage, saving throws, spells, and morale. [Tactical combat](guides/tactical-combat.md) compares the two.
+- **Abstract battle (default).** As in *The Bard's Tale*, the party fights in ranks without a battle map. osrlib tracks each monster group's distance from the party in feet. One command resolves the entire round.
+- **Tactical battle.** Fight on a grid of 5-foot squares, as in SSI's Gold Box games. osrlib builds the battlefield from the dungeon map and tracks each combatant's position and facing. Combatants can move and attack on their turns. To use this mode, start the session with [`Ruleset(combat_mode="tactical")`][osrlib.core.ruleset.Ruleset.combat_mode].
+
+Both modes use the same B/X rules for attacks, damage, saving throws, spells, and morale. See [Tactical combat](guides/tactical-combat.md) for a side-by-side comparison.
 
 The rules come from the [Old-School Essentials System Reference Document](https://web.archive.org/web/20260611045813/https://oldschoolessentials.necroticgnome.com/srd/index.php/%E2%A7%BCOpen_Game_License%E2%A7%BD), an Open Game Content restatement of the B/X rules.
 
-osrlib runs in memory with no UI or I/O: you pass typed commands in, it resolves the rules and updates game state, and your application handles rendering, player input, storage, and networking. Sessions are deterministic, so executing the same commands from the same starting state and master seed under the same engine version produces the same game state and events every time.
+Your application sends typed commands to an in-memory session. osrlib applies the rules and updates the game state. You handle player input, rendering, storage, and networking.
 
-With osrlib, you can:
+Each random roll draws from a named stream derived from a master seed. With the same engine version, starting state, and seed, the same sequence of commands produces the same game state and events.
 
-- **Write adventures**: Bundle custom monsters, items, and spells with an adventure, gate doors and stairs behind conditions, define triggers and quests on the adventure, and register the built-in [`Interpreter`][osrlib.crawl.interpreter.Interpreter] listener to evaluate triggers and advance quests to a `victory` ending.
-- **Check an adventure before play**: Call [`review_adventure`][osrlib.crawl.review.review_adventure] to find a last quest the party can't complete, a trigger that waits for a flag nothing sets, or a note only a referee would read.
-- **Generate dungeons and parties**: Generate a stocked dungeon from a seed with [`generate_adventure`][osrlib.crawl.generation.generate_adventure] when you want a new one each time a game starts, and roll a ready-made party with [`generate_party`][osrlib.crawl.party_generation.generate_party].
-- **Play with or without a referee**: A person or a language model can referee the game, or you can set [`Ruleset(referee="absent")`][osrlib.core.ruleset.Ruleset.referee] for one person playing alone or friends who share the party. The players then give every member's orders, including those of retainers and companions.
+You can write an adventure yourself or generate one for each new game.
+
+- **Write adventures.** Bundle custom monsters, items, and spells with an adventure. Use gates to set conditions for opening doors or using stairs. Define quests and use triggers to script responses to game events. Register the built-in [`Interpreter`][osrlib.crawl.interpreter.Interpreter] listener to evaluate triggers and advance quests to a `victory` ending.
+- **Check an adventure before play.** Call [`review_adventure`][osrlib.crawl.review.review_adventure] to spot problems such as a final quest the party can't complete, a trigger that depends on a flag the adventure never sets, or referee notes in a game without a referee.
+- **Generate dungeons and parties.** Pass a seed to [`generate_adventure`][osrlib.crawl.generation.generate_adventure] to create a stocked dungeon. Roll a party with [`generate_party`][osrlib.crawl.party_generation.generate_party].
+- **Play with or without a referee.** A person or a language model can referee the game. For solo play or a group that shares control of the party, set [`Ruleset(referee="absent")`][osrlib.core.ruleset.Ruleset.referee]. The players then control every party member, including retainers and companions.
 
 You can use osrlib in several ways:
 
@@ -42,11 +46,11 @@ pip install osrlib
 ## Where to start
 
 - [Quickstart](getting-started/quickstart.md): Roll a party, build a two-cell dungeon, execute commands, format events, and save and load a session.
-- [Building an adventure](getting-started/building-an-adventure.md): Lay out a dungeon grid with doors and a keyed encounter, review the models for features, traps, treasure, and transitions, validate the adventure, and review it for problems that validation doesn't catch.
-- [Generating dungeons](guides/dungeon-generation.md): Generate a stocked, playable dungeon from a seed, read what the dice put in each room, and use the layout and the stocking on their own.
-- [Tactical combat](guides/tactical-combat.md): Compare the abstract and tactical battles, fight on a grid of 5-foot squares, and build a front end's turn loop from the previews.
+- [Building an adventure](getting-started/building-an-adventure.md): Lay out a dungeon grid with doors and a keyed encounter. Explore the models for features, traps, treasure, and transitions. Validate the adventure, then check for problems that validation misses.
+- [Generating dungeons](guides/dungeon-generation.md): Generate a stocked dungeon from a seed in one call and see what the dice put in each room. You can also generate the layout and populate rooms separately.
+- [Tactical combat](guides/tactical-combat.md): Compare combat modes and fight on a grid of 5-foot squares. Build a turn loop that previews each member's legal moves and attacks.
 - [Gates, triggers, and quests](guides/gates-triggers-quests.md): Gate doors and transitions behind conditions, react to play events with triggers, and define quests that end in `victory`.
-- [Retainers and companions](guides/retainers-and-companions.md): Hire, pay, and lose retainers, add companions from an adventure, enforce who gives each member's orders on a server, [play with no referee](guides/retainers-and-companions.md#play-with-no-referee), and [replace characters who die](guides/retainers-and-companions.md#when-characters-die).
+- [Retainers and companions](guides/retainers-and-companions.md): Hire, pay, and lose retainers or add companions from an adventure. Set limits on who can issue orders on a server. Learn how to [play with no referee](guides/retainers-and-companions.md#play-with-no-referee) or [replace characters who die](guides/retainers-and-companions.md#when-characters-die).
 - [Guides](guides/sessions-commands-events.md): Work with the command and event loop, player and referee visibility, deterministic saves and replay, standalone `osrlib.core` functions, custom listeners and flags, custom content catalogs, and ruleset options.
 - [Front-end walk-throughs](front-ends/tui-crawler.md) and [LLM referees](front-ends/llm-referees.md): Inspect the TUI, tactical battle, and FastAPI example applications, or connect an LLM agent to commands and events.
 - [Reference](reference/api/index.md): Look up every public symbol, command, event, rejection code, message code, RNG stream, and content ID.
