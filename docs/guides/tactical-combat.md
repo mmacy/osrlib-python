@@ -23,7 +23,7 @@ session = GameSession.new(party, adventure, seed=9, ruleset=rules)
 
 Whenever a dungeon fight starts (through [`EngageBattle`][osrlib.crawl.commands.EngageBattle], hostile monsters attacking, or pursuers catching a fleeing party), the session enters [`SessionMode.TACTICAL`][osrlib.crawl.commands.SessionMode.TACTICAL] instead of `battle`. The session rejects `ResolveBattleRound` in `tactical` mode with `session.command.wrong_mode`, and rejects tactical commands in `battle` mode with the same code. Combat outside a dungeon always uses `battle` mode regardless of `combat_mode`, because osrlib derives tactical grids only from dungeon levels.
 
-Two additional [`Ruleset`][osrlib.core.ruleset.Ruleset] fields configure grid behavior:
+Three additional [`Ruleset`][osrlib.core.ruleset.Ruleset] fields configure grid behavior:
 
 - [`tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns] (`"phases"` by default, or `"combatants"`): selects whether party members share side initiative by B/X combat phase or take complete individual turns (see [Declarations, initiative, and turn order](#declarations-initiative-and-turn-order)).
 - [`back_stab_engaged_foe`][osrlib.core.ruleset.Ruleset.back_stab_engaged_foe] (`True` by default): allows a thief to back-stab from behind an enemy already attacked in melee since that enemy's last turn (see [Melee, missiles, facing, and back-stabs](#melee-missiles-facing-and-back-stabs)).
