@@ -175,13 +175,13 @@ def test_a_save_without_the_map_keeps_the_ids_the_players_saw():
     assert player_ids(game, SET) == ["player-effect-0001"]
 
 
-def test_a_save_without_the_map_keeps_the_id_of_a_condition_whose_effect_has_left_the_ledger():
-    """A condition can outlast its effect's entry in the ledger, and its removal names the effect."""
+def test_an_old_save_without_the_map_drops_a_condition_whose_effect_has_left_the_ledger():
+    """A stale id belongs to no active effect and should never reach the players."""
     document = copy.deepcopy(json.loads(SAVE_2_19_0.read_text()))
     ledger = document["payload"]["ledger"]
     ledger["effects"] = [effect for effect in ledger["effects"] if effect["effect_id"] != "effect-0002"]
     game = load_game(document)
-    assert game.player_effect_ids == {"effect-0001": "effect-0001", "effect-0002": "effect-0002"}
+    assert game.player_effect_ids == {"effect-0001": "effect-0001"}
 
 
 class EchoRemovals:

@@ -290,7 +290,10 @@ class TestAShot:
             events = _hold(session)
             assert _monster_rolls(session, events) == []
             outcomes.append(
-                ([event.model_dump(mode="json") for event in events], save_game(session)["payload"]["rng_streams"])
+                (
+                    [event.model_dump(mode="json") for event in events],
+                    save_game(session)["payload"]["run"]["rng_streams"],
+                )
             )
         assert outcomes[0] == outcomes[1]
 
@@ -645,7 +648,9 @@ class TestAMonsterThatCanReachAMemberThisRoundClosesAndSwings:
                 giant = _group_monsters(session)[0]
                 object.__setattr__(giant, "template", template)
             events = _hold(session)
-            return [event.model_dump(mode="json") for event in events], save_game(session)["payload"]["rng_streams"]
+            return [event.model_dump(mode="json") for event in events], save_game(session)["payload"]["run"][
+                "rng_streams"
+            ]
 
         fire = load_monsters().get("fire_giant")
         no_boulder = fire.model_copy(update={"attacks": fire.attacks[:1]})

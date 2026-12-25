@@ -314,7 +314,7 @@ def legacy_chase() -> GameSession:
     """
     session = chase(1, ("normal_wolf", 2), distance=100)
     document = save_game(session)
-    encounter = document["payload"]["encounter"]
+    encounter = document["payload"]["run"]["encounter"]
     del encounter["pursuit"]["pursuer_ids"]
     for group in encounter["groups"]:
         group["distance_feet"] = 100

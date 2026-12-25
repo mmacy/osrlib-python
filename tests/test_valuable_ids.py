@@ -453,8 +453,8 @@ def test_a_town_delivery_takes_the_piece_and_pays_and_replays_the_same():
 
     fresh = _replayed(session)
     live, again = session_state(session), session_state(fresh)
-    assert live.pop("listener_state") == {"osrlib.interpreter": {}}
-    assert again.pop("listener_state") == {}
+    assert live["adventure_state"].pop("listener_state") == {"osrlib.interpreter": {}}
+    assert again["adventure_state"].pop("listener_state") == {}
     assert live == again
 
 

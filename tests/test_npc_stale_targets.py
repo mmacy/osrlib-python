@@ -129,7 +129,7 @@ def test_the_fizzle_at_a_dead_member_takes_no_draw():
     pf.play(fizzled)
     pf.play(held)
 
-    assert pf.state_without_logs(fizzled)["rng_streams"] == pf.state_without_logs(held)["rng_streams"]
+    assert pf.state_without_logs(fizzled)["run"]["rng_streams"] == pf.state_without_logs(held)["run"]["rng_streams"]
     assert _copies(second) == 0
 
 
@@ -264,7 +264,7 @@ def test_a_skipped_shot_or_blow_takes_no_draw(kind):
     held.action_policies[pf.group_id(held)] = Fixed(MonsterAction(monster_id=npc.id, kind="hold"))
     pf.play(held, pf.declare(wren, "cast", spell_id="invisibility", spell_mode="invisibility", targets=(hild,)))
 
-    assert pf.state_without_logs(skipped)["rng_streams"] == pf.state_without_logs(held)["rng_streams"]
+    assert pf.state_without_logs(skipped)["run"]["rng_streams"] == pf.state_without_logs(held)["run"]["rng_streams"]
 
 
 def test_a_goblin_whose_policy_names_an_invisible_member_doesnt_attack():
@@ -343,7 +343,7 @@ def test_a_cast_the_rules_refuse_when_the_round_starts_isnt_declared(condition, 
     assert _fizzles(events, caster.id) == []
     assert _casts(events, caster.id) == []
     assert _copies(caster) == 1
-    assert pf.state_without_logs(game)["rng_streams"] == pf.state_without_logs(control)["rng_streams"]
+    assert pf.state_without_logs(game)["run"]["rng_streams"] == pf.state_without_logs(control)["run"]["rng_streams"]
 
 
 def _cleric_and_two_wounded():

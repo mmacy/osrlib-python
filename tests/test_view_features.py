@@ -715,7 +715,7 @@ def test_a_save_with_a_cache_whose_lair_reference_does_not_fit_its_origin_is_ref
 def test_a_save_with_a_lair_cache_off_its_areas_cells_is_refused():
     session, _, _, lair_cache_id = shared_cache_session()
     document = json.loads(json.dumps(save_game(session)))
-    lair_cache = document["payload"]["dungeon_state"]["generated_caches"][lair_cache_id]
+    lair_cache = document["payload"]["adventure_state"]["dungeon"]["generated_caches"][lair_cache_id]
     lair_cache["cell_ref"] = lair_cache["cell_ref"].replace(":1,0", ":0,0")
 
     with pytest.raises(ContentValidationError, match="an area whose cells don't include its cell_ref"):
@@ -744,7 +744,7 @@ def test_a_save_with_a_lair_cache_the_party_cannot_see_yet_loads():
 def test_a_save_with_the_party_somewhere_the_adventure_does_not_have_is_refused(location, message):
     # Before, the save loaded and every view raised `ValueError`.
     document = json.loads(json.dumps(save_game(new_session())))
-    document["payload"]["dungeon_state"]["location"] = {"kind": "dungeon", "facing": "east", **location}
+    document["payload"]["adventure_state"]["dungeon"]["location"] = {"kind": "dungeon", "facing": "east", **location}
 
     with pytest.raises(ContentValidationError, match=message):
         load_game(document)

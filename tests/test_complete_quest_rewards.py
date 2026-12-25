@@ -101,7 +101,9 @@ class TestGrantRewards:
         for command in session.command_log:
             assert fresh.execute(command).accepted
         assert rewarded(fresh) == rewarded(session)
-        assert save_game(fresh)["payload"]["party"] == save_game(session)["payload"]["party"]
+        assert (
+            save_game(fresh)["payload"]["party_state"]["party"] == save_game(session)["payload"]["party_state"]["party"]
+        )
 
     def test_a_reward_s_event_reaches_the_triggers(self):
         watcher = TriggerSpec(
@@ -192,7 +194,10 @@ class TestOlderSave:
             session.ruleset,
             session.command_log,
         )
-        assert save_game(replayed)["payload"]["party"] == save_game(session)["payload"]["party"]
+        assert (
+            save_game(replayed)["payload"]["party_state"]["party"]
+            == save_game(session)["payload"]["party_state"]["party"]
+        )
         assert session.execute(IncrementFlag(key="lever")).accepted, "a flag 2.16.0 stored as 1 counts on"
         assert session.flags["lever"] == 2
 

@@ -621,7 +621,9 @@ class TestWhatStaysAsItWas:
         session = delve_session()
         assert session.execute(DamageMember(character_id=FIGHTER, amount=1)).accepted
         document = json.loads(json.dumps(save_game(session)))
-        saved = [entry for entry in document["payload"]["event_log"] if entry["event_type"] == "hit_points_reported"]
+        saved = [
+            entry for entry in document["payload"]["run"]["event_log"] if entry["event_type"] == "hit_points_reported"
+        ]
         assert [entry["visibility"] for entry in saved] == ["player"]
         saved[0]["visibility"] = "referee"  # as osrlib 2.27.0 wrote it
         loaded = load_game(document)

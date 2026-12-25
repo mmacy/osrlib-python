@@ -700,8 +700,8 @@ class TestReplayAndPacks:
         replayed = replay_game(SEED, starting, adventure, Ruleset(), list(session.command_log))
         original, again = (save_game(game, include_event_log=False)["payload"] for game in (session, replayed))
         # A replay runs no listener, so only the interpreter's empty state differs.
-        assert original.pop("listener_state") == {"osrlib.interpreter": {}}
-        assert again.pop("listener_state") == {}
+        assert original["adventure_state"].pop("listener_state") == {"osrlib.interpreter": {}}
+        assert again["adventure_state"].pop("listener_state") == {}
         assert again == original
         assert replayed.flags == {"portcullis": "raised"}
 

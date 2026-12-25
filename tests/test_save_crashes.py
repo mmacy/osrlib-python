@@ -91,12 +91,12 @@ def _edited(mode: str, edit) -> dict:
 
 
 def _group(payload: dict) -> dict:
-    return payload["encounter"]["groups"][0]
+    return payload["run"]["encounter"]["groups"][0]
 
 
 def _trap_door(ref: str):
     def edit(payload: dict) -> None:
-        payload["dungeon_state"].update(
+        payload["adventure_state"]["dungeon"].update(
             explored={"d:1": [[0, 0]]}, found_traps=["d:1:hall"], trap_doors={"d:1:hall": [ref]}
         )
 
@@ -104,11 +104,11 @@ def _trap_door(ref: str):
 
 
 def _count(prefix: str, count: int):
-    return lambda payload: payload["allocator"]["counters"].update({prefix: count})
+    return lambda payload: payload["party_state"]["allocator"]["counters"].update({prefix: count})
 
 
 def _member_named_as_the_group(payload: dict) -> None:
-    payload["party"]["members"][3]["id"] = _group(payload)["id"]
+    _group(payload)["id"] = payload["party_state"]["party"]["members"][3]["id"]
 
 
 REFUSED = {
@@ -116,19 +116,23 @@ REFUSED = {
     "a trap door that is no door": ("exploring", _trap_door("d:1"), "trap_doors"),
     "a trap door on no side": ("exploring", _trap_door("d:1:0,0:up"), "trap_doors"),
     # The player view raised `ValueError` once the party went to town, and `EngageBattle` opened a second battle.
-    "an encounter while exploring": ("encounter", lambda p: p.update(mode="exploring"), "has an open encounter"),
+    "an encounter while exploring": ("encounter", lambda p: p["run"].update(mode="exploring"), "has an open encounter"),
     "an encounter in town": (
         "encounter",
-        lambda p: (p.update(mode="town"), p["dungeon_state"].update(location={"kind": "town"})),
+        lambda p: (p["run"].update(mode="town"), p["adventure_state"]["dungeon"].update(location={"kind": "town"})),
         "has an open encounter",
     ),
-    "a battle in an encounter": ("battle", lambda p: p.update(mode="encounter"), "has an open battle"),
+    "a battle in an encounter": ("battle", lambda p: p["run"].update(mode="encounter"), "has an open battle"),
     # The player view answers for each number of columns, so it never came back.
-    "a party of many columns": ("exploring", lambda p: p["party"].update(columns=10**9), "party columns"),
+    "a party of many columns": (
+        "exploring",
+        lambda p: p["party_state"]["party"].update(columns=10**9),
+        "party columns",
+    ),
     # The next battle round raised `ValueError` for two participants with one key.
     "two groups with one id": (
         "battle",
-        lambda p: p["encounter"]["groups"].append(copy.deepcopy(_group(p))),
+        lambda p: p["run"]["encounter"]["groups"].append(copy.deepcopy(_group(p))),
         "two groups with the id",
     ),
     "a monster in a group twice": (
@@ -138,35 +142,43 @@ REFUSED = {
     ),
     "a member with a group's id": ("battle", _member_named_as_the_group, "which a party member has"),
     # `Parley` and `EndEncounter` raised `ValueError` for a stance that is no reaction result.
-    "a stance that is no stance": ("encounter", lambda p: p["encounter"].update(stance="zz"), "stance"),
-    "no stance": ("encounter", lambda p: p["encounter"].update(stance=None), "stance"),
+    "a stance that is no stance": ("encounter", lambda p: p["run"]["encounter"].update(stance="zz"), "stance"),
+    "no stance": ("encounter", lambda p: p["run"]["encounter"].update(stance=None), "stance"),
     # A view, or the next save, raised `ValueError`, because Python refuses to write a number with so many digits.
     "an explored cell too far off to write": (
         "exploring",
-        lambda p: p["dungeon_state"].update(explored={"d:1": [[HUGE, 0]]}),
-        r"dungeon_state.explored.d:1.0.0 is a number of more than 1,000 digits",
+        lambda p: p["adventure_state"]["dungeon"].update(explored={"d:1": [[HUGE, 0]]}),
+        r"adventure_state.dungeon.explored.d:1.0.0 is a number of more than 1,000 digits",
     ),
     "a purse too full to write": (
         "exploring",
-        lambda p: p["party"]["members"][0]["inventory"]["purse"].update(gp=HUGE),
+        lambda p: p["party_state"]["party"]["members"][0]["inventory"]["purse"].update(gp=HUGE),
         "more than 1,000 digits",
     ),
     # An event lists an id for each item of a stack, so a dropped stack used all the memory there is.
     "a stack of a trillion": (
         "exploring",
-        lambda p: p["dungeon_state"].update(
+        lambda p: p["adventure_state"]["dungeon"].update(
             piles={"cell:d:1:0,0": {"items": [{"item_id": "torch", "quantity": 10**12}]}}
         ),
-        "its stacks hold more than 1,000,000 items, counting dungeon_state.piles.cell:d:1:0,0.items.0",
+        "its stacks hold more than 1,000,000 items, counting adventure_state.dungeon.piles.cell:d:1:0,0.items.0",
     ),
     "a number written as text": (
         "exploring",
-        lambda p: p.update(treasure_snapshot_cp="9" * 4000),
+        lambda p: p["party_state"]["expedition"].update(treasure_snapshot_cp="9" * 4000),
         "treasure_snapshot_cp is a number of more than 1,000 digits",
     ),
     # A battle raised `ValueError`, because a combatant needs an id.
-    "a monster with an empty id": ("encounter", lambda p: p["monsters"][0].update(id=""), "a monster in the save"),
-    "a member with an empty id": ("exploring", lambda p: p["party"]["members"][0].update(id=""), "has no id"),
+    "a monster with an empty id": (
+        "encounter",
+        lambda p: p["adventure_state"]["monsters"]["monster-0001"].update(id=""),
+        "a monster in the save",
+    ),
+    "a member with an empty id": (
+        "exploring",
+        lambda p: p["party_state"]["party"]["members"][0].update(id=""),
+        "has no id",
+    ),
     "a group with an empty id": ("encounter", lambda p: _group(p).update(id=""), "an encounter group has an empty id"),
     # The next member raised `ValueError`, because the number of the id has too many digits (#968).
     "a huge id counter": ("exploring", _count("character", HUGE), "allocator.counters.character is a number"),
@@ -196,7 +208,9 @@ def test_a_counter_at_the_limit_still_gives_the_next_id():
 def test_a_monster_id_with_more_digits_than_a_counter_can_have_still_loads():
     def edit(payload: dict) -> None:
         long = "monster-" + "9" * 14
-        payload["monsters"][0]["id"] = long
+        monsters = payload["adventure_state"]["monsters"]
+        monsters[long] = monsters.pop(_group(payload)["monster_ids"][0])
+        monsters[long]["id"] = long
         _group(payload)["monster_ids"][0] = long
 
     load_game(_edited("encounter", edit))
@@ -223,9 +237,9 @@ def test_a_new_cache_never_takes_the_place_of_one_a_caller_put_in_the_state():
 
 def test_a_party_of_100_columns_loads_and_one_of_101_is_refused():
     saved = _saved("exploring")
-    saved["payload"]["party"]["columns"] = 100
+    saved["payload"]["party_state"]["party"]["columns"] = 100
     assert load_game(saved).party.columns == 100
-    saved["payload"]["party"]["columns"] = 101
+    saved["payload"]["party_state"]["party"]["columns"] = 101
     with pytest.raises(ContentValidationError, match="party columns"):
         load_game(saved)
 

@@ -177,8 +177,8 @@ class TestMilestoneReplay:
         session, _, _ = scripted
         original = session_state(session)
         replay = session_state(replayed)
-        assert original.pop("listener_state") == {"osrlib.interpreter": {}}
-        assert replay.pop("listener_state") == {}
+        assert original["adventure_state"].pop("listener_state") == {"osrlib.interpreter": {}}
+        assert replay["adventure_state"].pop("listener_state") == {}
         assert original == replay, "quest state included: a replay rebuilds it from the log"
 
     def test_the_milestone_beats_are_in_the_stream(self, golden):

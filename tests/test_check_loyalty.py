@@ -188,7 +188,7 @@ class TestRefusals:
     def refuse(self, session: GameSession, command: CheckLoyalty, code: str, **params) -> None:
         assert_refused(session, command, code, **params)
         assert loyalty_state(session) is None, "a refusal doesn't even create the stream"
-        assert LOYALTY_STREAM.value not in save_game(session)["payload"]["rng_streams"]
+        assert LOYALTY_STREAM.value not in save_game(session)["payload"]["run"]["rng_streams"]
 
     @pytest.mark.parametrize("mode", PLAYED_MODES)
     def test_an_unknown_member(self, mode):
@@ -359,7 +359,9 @@ class TestAsAnAuthoredConsequence:
 
         # The replay runs no listener, so it keeps no listener's state, and everything else is the same game.
         replayed, played = session_state(again), session_state(session)
-        assert replayed.pop("listener_state") == {} != played.pop("listener_state")
+        assert (
+            replayed["adventure_state"].pop("listener_state") == {} != played["adventure_state"].pop("listener_state")
+        )
         assert replayed == played
 
     def test_a_check_paid_as_a_quest_s_reward_runs_inside_the_completion(self):

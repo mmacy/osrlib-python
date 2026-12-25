@@ -306,14 +306,12 @@ class TestSavingAndLoading:
         assert Party.model_validate(party.model_dump(mode="json")) == party
         assert Party.model_validate_json(party.model_dump_json()) == party
 
-    def test_the_records_stay_within_schema_version_5(self):
-        assert SCHEMA_VERSION == 5
-
     def test_a_session_with_both_kinds_of_record_saves_and_loads(self):
         party = party_with([retainer(MAGE, LEAD, owed_cp=30)], [CompanionRecord(member_id=CLERIC, controller_id=THIEF)])
         session = GameSession.new(party, build_adventure(wandering_chance=0), seed=11)
 
         document = json.loads(json.dumps(save_game(session)))
+        assert document["schema_version"] == SCHEMA_VERSION
         loaded = load_game(document)
 
         assert loaded.party == session.party
@@ -325,7 +323,7 @@ class TestSavingAndLoading:
     def test_a_save_whose_records_name_no_member_is_refused_on_load(self):
         session = GameSession.new(party_with([retainer(MAGE, LEAD)]), build_adventure(wandering_chance=0), seed=11)
         document = json.loads(json.dumps(save_game(session)))
-        document["payload"]["party"]["retainers"][0]["member_id"] = "character-0099"
+        document["payload"]["party_state"]["party"]["retainers"][0]["member_id"] = "character-0099"
 
         with pytest.raises(ContentValidationError, match="records are inconsistent"):
             load_game(document)
@@ -333,7 +331,7 @@ class TestSavingAndLoading:
     def test_a_save_with_a_loyalty_out_of_range_is_refused_on_load(self):
         session = GameSession.new(party_with([retainer(MAGE, LEAD)]), build_adventure(wandering_chance=0), seed=11)
         document = json.loads(json.dumps(save_game(session)))
-        document["payload"]["party"]["retainers"][0]["loyalty"] = 13
+        document["payload"]["party_state"]["party"]["retainers"][0]["loyalty"] = 13
 
         with pytest.raises(ContentValidationError):
             load_game(document)
@@ -395,7 +393,7 @@ class TestASaveFromBeforeTheRecords:
     def test_saving_it_again_adds_nothing_to_the_party(self):
         document = json.loads(HIRED_HAND_SAVE.read_text(encoding="utf-8"))
         again = json.loads(json.dumps(save_game(load_game(document))))
-        assert again["payload"]["party"] == document["payload"]["party"]
+        assert again["payload"]["party_state"]["party"] == document["payload"]["party"]
 
     def test_it_plays_on_and_pays_the_award_in_five_even_shares(self):
         # The save holds one defeated goblin, worth 5 XP, and the 500 gp a referee granted in the dungeon, which

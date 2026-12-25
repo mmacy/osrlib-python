@@ -654,7 +654,7 @@ class TestTheDeparture:
         assert [
             (member.id, member.inventory.model_dump(mode="json")) for member in session.party.members
         ] == carried_by_the_rest
-        assert potion not in json.dumps(save_game(session)["payload"]["party"])
+        assert potion not in json.dumps(save_game(session)["payload"]["party_state"]["party"])
 
     def test_what_the_session_tracked_about_the_deserter_goes_with_them(self):
         session = session_in("exploring")
@@ -868,7 +868,7 @@ class TestTheTreasureBaseline:
     def test_a_save_keeps_it(self):
         session = delving(brought_gp=25)
         document = json.loads(json.dumps(save_game(session)))
-        (saved,) = document["payload"]["party"]["retainers"]
+        (saved,) = document["payload"]["party_state"]["party"]["retainers"]
         assert saved["treasure_baseline_cp"] == 2_500
         loaded = load_game(document)
         assert record(loaded).treasure_baseline_cp == 2_500
@@ -877,7 +877,7 @@ class TestTheTreasureBaseline:
     def test_a_save_from_before_the_field_existed_gets_one_as_it_loads(self):
         session = delving(brought_gp=25)
         document = json.loads(json.dumps(save_game(session)))
-        del document["payload"]["party"]["retainers"][0]["treasure_baseline_cp"]
+        del document["payload"]["party_state"]["party"]["retainers"][0]["treasure_baseline_cp"]
 
         loaded = load_game(document)
 
@@ -886,7 +886,7 @@ class TestTheTreasureBaseline:
     def test_a_party_with_no_retainers_saves_as_before(self):
         session = new_session()
         enter(session)
-        assert "retainers" not in save_game(session)["payload"]["party"]
+        assert "retainers" not in save_game(session)["payload"]["party_state"]["party"]
 
     def test_a_wage_from_the_retainer_s_purse_lowers_it(self):
         # The pay rules call this when a wage leaves a retainer's purse and the snapshot with it.

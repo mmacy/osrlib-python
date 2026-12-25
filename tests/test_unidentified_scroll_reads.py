@@ -184,7 +184,7 @@ def read(scroll: str, reader: str, **fields):
     game = pf.session(1, ROSTER, levels=LEVELS, light=True)
     member_id = pf.named(game, reader)
     holding(game, member_id, scroll)
-    before = save_game(game)["payload"]["rng_streams"]
+    before = save_game(game)["payload"]["run"]["rng_streams"]
     result = game.execute(UseItem(character_id=member_id, item_id=SCROLL, **fields))
     assert result.accepted, result.rejections
     return game, member_id, result, before
@@ -204,7 +204,7 @@ def test_a_misread_identifies_the_scroll_and_spends_nothing():
     assert used.code == "items.scroll.misread"
     assert "items.item.identified" in [event.code for event in result.events]
     assert (entry(game, wren)["identified"], entry(game, wren)["spells"]) == (True, ["fire_ball", "web"])
-    assert save_game(game)["payload"]["rng_streams"] == before, "a misread draws nothing"
+    assert save_game(game)["payload"]["run"]["rng_streams"] == before, "a misread draws nothing"
     assert format_message(used) == (
         f"{wren} reads the spell scroll with 2 spells and learns what it holds, but casts nothing from it."
     )
@@ -226,7 +226,7 @@ def test_an_unusable_read_leaves_the_scroll_masked():
     }
     assert game.view(Visibility.PLAYER).item_names[SCROLL] == "scroll"
     assert format_message(used) == f"{hild} looks over the scroll, but its script is of a kind they can't use."
-    assert save_game(game)["payload"]["rng_streams"] == before
+    assert save_game(game)["payload"]["run"]["rng_streams"] == before
 
 
 def test_a_read_that_names_the_right_spell_casts_it():

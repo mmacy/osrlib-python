@@ -737,7 +737,7 @@ def _set_param(document: dict, definition: EffectDefinition, key: str, value: ob
     """Put `value` in the `key` param of each ledger effect with the definition, and return how many changed."""
     changed = 0
     saved = definition.model_dump(mode="json")
-    for effect in document["payload"]["ledger"]["effects"]:
+    for effect in document["payload"]["party_state"]["ledger"]["effects"]:
         definition_document = effect["definition"]
         if definition_document == saved:
             definition_document = effect["definition"] = {**saved, "params": dict(saved["params"])}
@@ -1052,7 +1052,7 @@ def test_a_strength_set_modifier_that_isnt_an_ability_score_is_refused():
     curse = EffectDefinition(kind="ring_of_weakness", modifiers=(ModifierSpec(kind="strength_set", value=3),))
     pf.attach(game, curse, pf.named(game, "Hild"))
     saved = save_game(game)
-    saved["payload"]["party"]["members"][0]["stat_modifiers"][0]["value"] = 99
+    saved["payload"]["party_state"]["party"]["members"][0]["stat_modifiers"][0]["value"] = 99
     with pytest.raises(ContentValidationError):
         load_game(saved)
 

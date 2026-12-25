@@ -338,7 +338,10 @@ class TestTownFeatures:
         loaded = load_game(json.loads(json.dumps(save_game(session))))
         assert build_player_view(loaded).town_features[0].id == handle
         replayed = replay_game(SEED, starting, adventure, RULESET, list(session.command_log))
-        assert save_game(replayed)["payload"]["party"] == save_game(session)["payload"]["party"]
+        assert (
+            save_game(replayed)["payload"]["party_state"]["party"]
+            == save_game(session)["payload"]["party_state"]["party"]
+        )
         assert replayed.clock.rounds == session.clock.rounds
 
     def test_nobody_leaves_with_what_an_act_in_town_needs(self):

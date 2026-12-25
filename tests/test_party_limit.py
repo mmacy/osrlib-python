@@ -89,11 +89,11 @@ def run(session: GameSession, command) -> list:
 def saved(count: int, **first) -> dict:
     """A save of a new game whose member list was replaced by hand with `count` members."""
     document = json.loads(json.dumps(save_game(start(1))))
-    party = document["payload"]["party"]
+    party = document["payload"]["party_state"]["party"]
     member = party["members"][0]
     party["members"] = [{**member, "id": f"character-{number:04d}"} for number in range(1, count + 1)]
     party["members"][0].update(first)
-    document["payload"]["allocator"]["counters"]["character"] = count
+    document["payload"]["party_state"]["allocator"]["counters"]["character"] = count
     return document
 
 
@@ -212,10 +212,11 @@ def with_applicants(count: int, **first) -> dict:
     session = start(1)
     stand(session)
     document = json.loads(json.dumps(save_game(session)))
-    applicant = document["payload"]["hiring"]["applicants"][0]
+    town = document["payload"]["setting_state"]["towns"][session.adventure_state.key]
+    applicant = town["applicants"][0]
     applicants = [{**applicant, "id": f"applicant-{number:04d}"} for number in range(1, count + 1)]
     applicants[0].update(first)
-    document["payload"]["hiring"]["applicants"] = applicants
+    town["applicants"] = applicants
     return document
 
 
@@ -348,9 +349,9 @@ def deserters(count: int, *, encounter: bool) -> GameSession:
         run(session, EnterDungeon(dungeon_id="delve"))
         run(session, SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=60, stance="indifferent"))
         document = json.loads(json.dumps(save_game(session)))
-    *others, employer = [member["id"] for member in document["payload"]["party"]["members"]]
+    *others, employer = [member["id"] for member in document["payload"]["party_state"]["party"]["members"]]
     terms = {"loyalty": 7, "wage_cp_per_day": 100, "treasure_share_pct": 50, "xp_share_pct": 50, "deserting": True}
-    document["payload"]["party"]["retainers"] = [
+    document["payload"]["party_state"]["party"]["retainers"] = [
         RetainerRecord(member_id=other, employer_id=employer, controller_id=employer, **terms).model_dump(mode="json")
         for other in others
     ]
@@ -424,7 +425,10 @@ def acts(count: int) -> tuple[FeatureSpec, ...]:
 def with_acts(session: GameSession, count: int) -> GameSession:
     """The session's game with `count` features in the town, and as many on the cell the party stands on."""
     document = json.loads(json.dumps(save_game(session)))
-    adventure, cell = document["payload"]["adventure"], document["payload"]["dungeon_state"]["location"]["position"]
+    adventure, cell = (
+        document["payload"]["adventure"],
+        document["payload"]["adventure_state"]["dungeon"]["location"]["position"],
+    )
     features = [feature.model_dump(mode="json") for feature in acts(count)]
     adventure["town"]["features"] = features
     if cell is not None:

@@ -73,7 +73,7 @@ __all__ = [
     "stamp_document",
 ]
 
-SCHEMA_VERSION: Final = 5
+SCHEMA_VERSION: Final = 6
 """The schema version this library writes, and the highest it can read.
 
 Every document [`stamp_document`][osrlib.versioning.stamp_document] produces includes this
@@ -110,6 +110,8 @@ What each version changes in an older save:
 - Version 5 renames the ruleset's `combat_mode` value `"range_track"` to `"abstract"`, the
   same mode under its new name. The migration rewrites the old value, so a battle saved in
   that mode plays on as it did.
+- Version 6 groups a save into the party, setting, adventure state, adventure and run. The migration repairs
+  repeated item ids and stale effects and restores the party's trip.
 
 No step drops anything osrlib reads back.
 """

@@ -160,7 +160,7 @@ def test_a_save_whose_custom_class_has_a_row_that_disagrees_is_refused_when_it_l
         }
     )
     save = save_game(GameSession.new(Party(members=[character]), build_adventure(), seed=1))
-    rows = save["payload"]["party"]["members"][0]["custom_class"]["progression"]
+    rows = save["payload"]["party_state"]["party"]["members"][0]["custom_class"]["progression"]
     load_game(json.loads(json.dumps(save)))
     rows[0]["attack_bonus"] = 1
     with pytest.raises(ContentValidationError, match="attack_bonus"):

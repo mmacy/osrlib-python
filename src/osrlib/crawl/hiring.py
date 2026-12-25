@@ -253,21 +253,21 @@ def _refuse_shared_applicant_ids(applicants: Sequence[Applicant]) -> None:
 # ---------------------------------------------------------------------------- the session's hooks
 
 
-def _refuse_oversized_hiring(state: HiringState) -> None:
+def _refuse_oversized_hiring(applicants: Sequence[Applicant]) -> None:
     """Raise `ContentValidationError` for more applicants than a town can have, or an applicant id that's too long.
 
     `load_game` calls it before it builds the session. The player view answers for every pair of a member and an
     applicant, so neither can be left without a limit. Play stays inside both: `_MAX_APPLICANTS` says why, and the
     session's allocator assigns every applicant's id. It goes through the applicants once.
     """
-    if len(state.applicants) > _MAX_APPLICANTS:
+    if len(applicants) > _MAX_APPLICANTS:
         raise ContentValidationError(
-            f"the save has {len(state.applicants)} applicants for hire, and a town has at most {_MAX_APPLICANTS}"
+            f"the save has {len(applicants)} applicants for hire, and a town has at most {_MAX_APPLICANTS}"
         )
     problems = [
         f"applicant {index}'s id is {len(applicant.id)} characters long, and an id has at most"
         f" {MAX_ID_LENGTH}: it starts with {applicant.id[:40]!r}"
-        for index, applicant in enumerate(state.applicants)
+        for index, applicant in enumerate(applicants)
         if len(applicant.id) > MAX_ID_LENGTH
     ]
     if problems:

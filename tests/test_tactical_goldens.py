@@ -78,11 +78,11 @@ def recorded_state_hash(session: GameSession, recorded_ruleset: dict) -> str:
     into a new golden.
     """
     state = session_state(session, include_event_log=False)
-    ruleset = state["ruleset"]
+    ruleset = state["run"]["ruleset"]
     defaults = Ruleset().model_dump(mode="json")
     added = [name for name in ruleset if name not in recorded_ruleset]
     assert all(ruleset[name] == defaults[name] for name in added), added
-    state["ruleset"] = {name: value for name, value in ruleset.items() if name in recorded_ruleset}
+    state["run"]["ruleset"] = {name: value for name, value in ruleset.items() if name in recorded_ruleset}
     return hashlib.sha256(json.dumps(state, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
 
 

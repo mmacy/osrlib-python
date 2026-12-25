@@ -565,7 +565,10 @@ class TestThePrice:
             assert use(game, listed[1].id).accepted
         assert frozen(restored) == frozen(session)
         replayed = replay_game(SEED, starting, adventure, Ruleset(), list(session.command_log))
-        assert save_game(replayed)["payload"]["party"] == save_game(session)["payload"]["party"]
+        assert (
+            save_game(replayed)["payload"]["party_state"]["party"]
+            == save_game(session)["payload"]["party_state"]["party"]
+        )
 
 
 GUIDE = CharacterSpec(id="guide", name="Brenna", class_id="dwarf", level=3, appears_as="fighter", item_ids=())
@@ -672,7 +675,7 @@ class TestRollFlag:
         assert rolled.rolls == alone.rolls and one.flags["rumour"] == stored.value == rolled.total == alone.total
         assert rolled.visibility is stored.visibility is Visibility.REFEREE
         assert one.flag_rounds["rumour"] == one.clock.rounds
-        streams = [save_game(game)["payload"]["rng_streams"] for game in (one, two)]
+        streams = [save_game(game)["payload"]["run"]["rng_streams"] for game in (one, two)]
         assert streams[0] == streams[1], "only the referee's stream moved"
         assert ADJUDICATION_STREAM in json.dumps(streams[0])
 

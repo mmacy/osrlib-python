@@ -5514,7 +5514,7 @@
   },
   "master_seed": 8,
   "party_document": {
-    "engine_version": "2.33.0",
+    "engine_version": "2.38.0",
     "kind": "party",
     "payload": {
       "characters": [
@@ -5688,7 +5688,7 @@
         }
       ]
     },
-    "schema_version": 5
+    "schema_version": 6
   },
   "refusals": [
     {

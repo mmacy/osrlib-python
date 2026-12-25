@@ -98,6 +98,8 @@ class TestPackDocuments:
         document = json.loads(json.dumps(pack.to_document()))
         assert document["kind"] == CONTENT_PACK_KIND
         assert ContentPack.from_document(document) == pack
+        document["schema_version"] = 5
+        assert ContentPack.from_document(document) == pack
 
     def test_kind_mismatch_raises(self):
         document = make_pack().to_document()

@@ -363,7 +363,7 @@ def test_an_encounter_saved_without_the_door_loads_with_none():
     meet(session, distance=60)
     session.execute(Evade())
     saved = save_game(session)
-    encounter = saved["payload"]["encounter"]
+    encounter = saved["payload"]["run"]["encounter"]
     assert encounter["fled_through"] is None
     del encounter["fled_through"]
     restored = load_game(saved)
@@ -498,7 +498,7 @@ def test_a_chase_behind_a_held_door_saved_and_loaded_plays_on_the_same():
         session.execute(Evade(through=EAST, door_spell="hold_portal", caster_id=CASTER))
         if reload:
             session = load_game(save_game(session))
-        return codes(session.execute(Wait())), save_game(session)["payload"]["dungeon_state"]
+        return codes(session.execute(Wait())), save_game(session)["payload"]["adventure_state"]["dungeon"]
 
     straight = play(False)
     assert "exploration.door.hold_broken" in straight[0]

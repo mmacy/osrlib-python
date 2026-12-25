@@ -630,7 +630,10 @@ class TestListeners:
         for command in list(live.command_log)[len(replayed.command_log) :]:
             assert isinstance(command, Command)
             replayed.execute(command)
-        assert session_state(replayed)["dungeon_state"]["seen"] == session_state(live)["dungeon_state"]["seen"]
+        assert (
+            session_state(replayed)["adventure_state"]["dungeon"]["seen"]
+            == session_state(live)["adventure_state"]["dungeon"]["seen"]
+        )
 
 
 class TestDeathRecords:
@@ -1395,7 +1398,7 @@ class TestPlayerWorldKnowledge:
 
         document = json.loads(json.dumps(save_game(session)))
         assert document["schema_version"] == SCHEMA_VERSION
-        assert document["payload"]["player_handle_key"] == key.hex()
+        assert document["payload"]["run"]["player_handle_key"] == key.hex()
         restored = load_game(document)
         assert session_state(restored) == session_state(session)
         assert restored.view(Visibility.PLAYER) == session.view(Visibility.PLAYER)

@@ -23,6 +23,7 @@ import pytest
 
 import positions_fixtures as pf
 import sweep_patterns
+from crawl_fixtures import schema_five_delve
 from osrlib.core.character import party_to_document
 from osrlib.core.events import Visibility, parse_event
 from osrlib.core.ruleset import Ruleset
@@ -112,11 +113,15 @@ def _battle() -> dict:
         game.listener_state["probe"] = {"count": 2, "seen": ["a", "b"], "nested": {"x": None}}
         document = save_game(game)
         kinds: dict[object, dict] = {}
-        for entry in document["payload"]["event_log"]:
+        for entry in document["payload"]["run"]["event_log"]:
             kinds.setdefault(entry["event_type"], entry)
-        document["payload"]["event_log"] = list(kinds.values())
+        document["payload"]["run"]["event_log"] = list(kinds.values())
         payload = document["payload"]
-        assert payload["ledger"]["effects"] and payload["quests"] and payload["flags"], "precondition"
+        assert (
+            payload["party_state"]["ledger"]["effects"]
+            and payload["adventure_state"]["quests"]
+            and payload["adventure_state"]["flags"]
+        ), "precondition"
         return document
     raise AssertionError("precondition: no seed opened the battle")
 
@@ -249,51 +254,51 @@ def test_a_wrong_json_type_anywhere_in_a_save_is_refused_or_plays(name):
 @pytest.mark.parametrize(
     ("path", "value"),
     [
-        (("listener_state",), []),
-        (("listener_state",), 1),
-        (("listener_state",), None),
-        (("quests",), "x"),
-        (("quests",), []),
-        (("rng_streams",), 0),
-        (("rng_streams",), "x"),
-        (("deprivation",), 0.5),
-        (("deprivation",), "x"),
-        (("death_records",), 1),
-        (("exploration", "last_prepared_sleep"), "x"),
-        (("exploration", "last_prepared_sleep"), False),
-        (("exploration", "heard_areas"), [99, 99]),
-        (("exploration", "alerted_areas"), [0, 0]),
-        (("flags",), {"lever": [1]}),
+        (("adventure_state", "listener_state"), []),
+        (("adventure_state", "listener_state"), 1),
+        (("adventure_state", "listener_state"), None),
+        (("adventure_state", "quests"), "x"),
+        (("adventure_state", "quests"), []),
+        (("run", "rng_streams"), 0),
+        (("run", "rng_streams"), "x"),
+        (("party_state", "deprivation"), 0.5),
+        (("party_state", "deprivation"), "x"),
+        (("party_state", "death_records"), 1),
+        (("party_state", "last_prepared_sleep"), "x"),
+        (("party_state", "last_prepared_sleep"), False),
+        (("adventure_state", "heard_areas"), [99, 99]),
+        (("adventure_state", "alerted_areas"), [0, 0]),
+        (("adventure_state", "flags"), {"lever": [1]}),
     ],
 )
 def test_the_reported_wrong_types_are_refused_and_name_the_field(path, value):
     """Each field from the issue's reproduction, and a flag the referee view would refuse."""
     document = _changed(_base("small"), path, value)
-    with pytest.raises(ContentValidationError, match=r"save payload failed validation[\s\S]*" + path[0]):
+    with pytest.raises(ContentValidationError, match=r"save payload failed validation[\s\S]*" + path[-1]):
         load_game(document)
 
 
-@pytest.mark.parametrize("schema_version", [1, 2, 3])
+@pytest.mark.parametrize("schema_version", [1, 2, 3, 4, 5])
 @pytest.mark.parametrize(
     ("block", "value"),
     [("adventure", []), ("adventure", {"dungeons": 7}), ("command_log", 7), ("command_log", [7, "x", None])],
 )
 def test_an_older_save_with_a_wrong_type_is_refused_where_its_migrations_read(schema_version, block, value):
-    """The migration steps read the adventure and the command log, and pass over a value of the wrong type."""
-    document = _changed(_base("small"), (block,), value)
+    """Either the migration or the block parser refuses the damaged document."""
+    document = _changed(schema_five_delve(), (block,), value)
     document["schema_version"] = schema_version
     with pytest.raises(ContentValidationError):
         load_game(document)
 
 
 def test_an_older_save_still_migrates_and_loads():
-    document = copy.deepcopy(_base("small"))
+    document = schema_five_delve()
     document["schema_version"] = 1
     assert load_game(document).mode is SessionMode.EXPLORING
 
 
 def test_a_save_without_the_blocks_newer_than_schema_version_1_still_loads():
-    document = copy.deepcopy(_base("small"))
+    document = schema_five_delve()
     for block in (
         "fired_triggers",
         "journal",

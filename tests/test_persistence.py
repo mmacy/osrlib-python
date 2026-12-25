@@ -6,11 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from crawl_fixtures import build_adventure, build_party
+from crawl_fixtures import build_adventure, build_party, schema_five_delve
 from osrlib import persistence
 from osrlib.core.character import party_to_document
+from osrlib.core.clock import TimeUnit
+from osrlib.core.effects import Condition, has_condition
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.commands import (
+    AdvanceTime,
     AwardXP,
     BattleDeclaration,
     EngageBattle,
@@ -29,7 +32,15 @@ from osrlib.crawl.commands import (
 from osrlib.crawl.dungeon import Direction
 from osrlib.crawl.session import GameSession
 from osrlib.errors import ContentValidationError, ReplayVersionError, SaveVersionError
-from osrlib.persistence import MIGRATIONS, load_game, migrate_4_to_5, replay_game, save_game, session_state
+from osrlib.persistence import (
+    MIGRATIONS,
+    load_game,
+    migrate_4_to_5,
+    migrate_5_to_6,
+    replay_game,
+    save_game,
+    session_state,
+)
 from osrlib.versioning import SCHEMA_VERSION, engine_version
 
 SEED = 424_242
@@ -38,8 +49,8 @@ ABSTRACT_BATTLE_2_23_0 = Path(__file__).parent / "saves" / "abstract_battle_2.23
 """A save that osrlib 2.23.0 wrote at schema 4, in an abstract battle after one round of holds."""
 
 
-def drive_session() -> tuple[GameSession, list]:
-    session = GameSession.new(build_party(), build_adventure(), seed=SEED)
+def drive_session(*, ruleset: Ruleset | None = None) -> tuple[GameSession, list]:
+    session = GameSession.new(build_party(), build_adventure(), seed=SEED, ruleset=ruleset)
     commands = [
         GrantItem(character_id="character-0001", item_id="torch", quantity=6),
         GrantItem(character_id="character-0001", item_id="tinder_box"),
@@ -71,24 +82,25 @@ class TestSaveLoad:
         assert document["kind"] == "save"
         assert document["schema_version"] == SCHEMA_VERSION
         assert document["engine_version"] == engine_version()
+        assert set(document["payload"]) == {"party_state", "setting_state", "adventure_state", "adventure", "run"}
         assert document["payload"]["adventure"]["name"] == "The Test Delve"
-        assert document["payload"]["master_seed"] == SEED
-        assert document["payload"]["command_log"]  # always present
+        assert document["payload"]["run"]["master_seed"] == SEED
+        assert document["payload"]["run"]["command_log"]  # always present
 
     def test_old_save_without_player_handle_key_uses_seed_fallback(self):
         session, _ = drive_session()
         document = save_game(session)
-        document["payload"].pop("player_handle_key", None)
+        document["payload"]["run"].pop("player_handle_key", None)
 
         restored = load_game(document)
 
         assert restored._player_handle_key is None
-        assert "player_handle_key" not in save_game(restored)["payload"]
+        assert "player_handle_key" not in save_game(restored)["payload"]["run"]
 
     def test_event_log_optional_saves_restore_correctly(self):
         session, _ = drive_session()
         compact = save_game(session, include_event_log=False)
-        assert "event_log" not in compact["payload"]
+        assert "event_log" not in compact["payload"]["run"]
         restored = load_game(compact)
         assert restored.event_log == []
         # State (sans logs) still matches.
@@ -212,8 +224,7 @@ class TestMigrations:
         # with it): a real version-1 save document (the version-1 envelope and
         # the recovered-treasure ledger the version carried) loads through the
         # whole shipped chain, starting with the 1 → 2 step that drops the ledger.
-        session, _ = drive_session()
-        document = save_game(session)
+        document = schema_five_delve()
         document["schema_version"] = 1
         document["payload"]["recovered_treasure"] = [{"source_ref": "delve:1:chest", "gp_value": 200}]
         restored = load_game(document)
@@ -223,8 +234,7 @@ class TestMigrations:
     def test_version_2_dead_treasure_trigger_migrates_to_3(self):
         # Schema 3 narrowed TrapSpec: treasure+enter (dead but legal before)
         # is rewritten to "open" on load rather than bricking the save.
-        session, _ = drive_session()
-        document = save_game(session)
+        document = schema_five_delve()
         document["schema_version"] = 2
         doctored = [
             feature["trap"]
@@ -292,14 +302,14 @@ class TestModeNeedsWhatItSaysIsOpen:
     def test_encounter_mode_with_no_encounter_is_refused(self):
         session, _ = drive_session()
         document = save_game(session)
-        document["payload"]["mode"] = "encounter"
+        document["payload"]["run"]["mode"] = "encounter"
         with pytest.raises(ContentValidationError, match="mode is 'encounter', and the save has no open encounter"):
             load_game(document)
 
     def test_an_encounter_that_starts_after_the_clock_is_refused(self):
         # Closing such an encounter ran the clock on by the trillion rounds it lay ahead, and play hung.
         document = save_game(self._in_encounter())
-        document["payload"]["encounter"]["started_round"] = 1_000_000_000_000
+        document["payload"]["run"]["encounter"]["started_round"] = 1_000_000_000_000
         with pytest.raises(
             ContentValidationError, match="the encounter started at round 1000000000000, after the clock"
         ):
@@ -309,14 +319,14 @@ class TestModeNeedsWhatItSaysIsOpen:
         session = self._in_encounter()
         assert session.battle is None  # this seed's goblins don't attack at once
         document = save_game(session)
-        document["payload"]["mode"] = "battle"
+        document["payload"]["run"]["mode"] = "battle"
         with pytest.raises(ContentValidationError, match="mode is 'battle', and the save has no open battle"):
             load_game(document)
 
     def test_battle_mode_with_nothing_open_reports_both(self):
         session, _ = drive_session()
         document = save_game(session)
-        document["payload"]["mode"] = "battle"
+        document["payload"]["run"]["mode"] = "battle"
         with pytest.raises(ContentValidationError) as caught:
             load_game(document)
         assert str(caught.value).splitlines()[1:] == [
@@ -330,12 +340,12 @@ class TestUnknownEventPreservation:
         session, _ = drive_session()
         document = save_game(session)
         alien = {"event_type": "from_the_future", "code": "future.thing", "visibility": "player", "payload": 7}
-        document["payload"]["event_log"].append(alien)
+        document["payload"]["run"]["event_log"].append(alien)
         restored = load_game(document)
         assert restored.event_log[-1] == alien
         # And it reserializes losslessly.
         again = save_game(restored)
-        assert again["payload"]["event_log"][-1] == alien
+        assert again["payload"]["run"]["event_log"][-1] == alien
 
 
 class TestSchemaFourRetiresWithdraw:
@@ -349,8 +359,7 @@ class TestSchemaFourRetiresWithdraw:
         assert 3 in MIGRATIONS
 
     def test_a_logged_withdraw_declaration_loads_as_a_hold(self):
-        session, _ = drive_session()
-        document = save_game(session)
+        document = schema_five_delve()
         document["schema_version"] = 3
         document["payload"]["command_log"].append(
             {
@@ -374,12 +383,11 @@ class TestSchemaFiveRenamesTheAbstractBattle:
     value in a schema 4 save's ruleset, so a game saved in that mode loads and plays on.
     """
 
-    def test_the_library_writes_schema_five_and_migrates_four(self):
-        assert SCHEMA_VERSION == 5
-        assert 4 in MIGRATIONS
+    def test_the_library_migrates_four_through_five(self):
+        assert 4 in MIGRATIONS and MIGRATIONS[5] is migrate_5_to_6
 
-    def schema_four(self, session: GameSession, combat_mode: str | None) -> dict:
-        document = json.loads(json.dumps(save_game(session)))
+    def schema_four(self, combat_mode: str | None) -> dict:
+        document = schema_five_delve()
         document["schema_version"] = 4
         if combat_mode is None:
             del document["payload"]["ruleset"]["combat_mode"]
@@ -389,7 +397,7 @@ class TestSchemaFiveRenamesTheAbstractBattle:
 
     def test_a_range_track_ruleset_loads_as_abstract_and_plays_on(self):
         session, _ = drive_session()
-        restored = load_game(self.schema_four(session, "range_track"))
+        restored = load_game(self.schema_four("range_track"))
         assert restored.ruleset.combat_mode == "abstract"
         assert session_state(restored) == session_state(session)
         command = MoveParty(direction=Direction.WEST)
@@ -400,8 +408,8 @@ class TestSchemaFiveRenamesTheAbstractBattle:
     @pytest.mark.parametrize("combat_mode", ["tactical", None], ids=["tactical", "absent"])
     def test_a_ruleset_without_the_old_value_loads_unchanged(self, combat_mode):
         ruleset = Ruleset(combat_mode="tactical") if combat_mode else Ruleset()
-        session = GameSession.new(build_party(), build_adventure(), seed=SEED, ruleset=ruleset)
-        document = self.schema_four(session, combat_mode)
+        session, _ = drive_session(ruleset=ruleset)
+        document = self.schema_four(combat_mode)
         payload = copy.deepcopy(document["payload"])
         assert migrate_4_to_5(payload) == payload
         restored = load_game(document)
@@ -415,13 +423,16 @@ class TestSchemaFiveRenamesTheAbstractBattle:
         assert session.mode is SessionMode.BATTLE
         hold = ResolveBattleRound(
             declarations=tuple(
-                BattleDeclaration(character_id=member.id, action="hold")
-                for member in session.party.members
-                if member.current_hp > 0
+                BattleDeclaration(character_id=member.id, action="hold") for member in session.party.living_members()
             )
         )
         assert session.execute(hold).accepted
-        restored = load_game(self.schema_four(session, "range_track"))
+        # The same commands under 2.38.0, with the old name for abstract combat restored.
+        battle = Path(__file__).parent / "saves" / "abstract_battle_2.38.0.json"
+        document = json.loads(battle.read_text(encoding="utf-8"))
+        document["schema_version"] = 4
+        document["payload"]["ruleset"]["combat_mode"] = "range_track"
+        restored = load_game(document)
         assert restored.mode is SessionMode.BATTLE
         assert session_state(restored) == session_state(session)
         original, reloaded = session.execute(hold), restored.execute(hold)
@@ -430,8 +441,7 @@ class TestSchemaFiveRenamesTheAbstractBattle:
         assert session_state(restored) == session_state(session)
 
     def test_the_migration_leaves_its_argument_as_it_was(self):
-        session, _ = drive_session()
-        payload = self.schema_four(session, "range_track")["payload"]
+        payload = self.schema_four("range_track")["payload"]
         before = copy.deepcopy(payload)
         migrated = migrate_4_to_5(payload)
         assert payload == before
@@ -453,3 +463,130 @@ class TestSchemaFiveRenamesTheAbstractBattle:
         )
         assert restored.execute(hold).accepted
         assert save_game(restored)["schema_version"] == SCHEMA_VERSION
+
+
+class TestSchemaSix:
+    def test_a_placement_opens_a_trip_at_current_worth_and_keeps_town_history(self):
+        document = schema_five_delve()
+        old = document["payload"]
+        old["treasure_snapshot_cp"] = None
+        old["adventure"]["start_hour"] = 13
+        old["hiring"] = {"reputation": {"character-0001": -2}, "ill_will": True}
+        pack = old["party"]["members"][0]["inventory"]
+        pack["purse"]["gp"] = 5
+        pack["valuables"] = [{"instance_id": "valuable-0012", "kind": "gem", "value_gp": 2}]
+        loaded = load_game(document)
+        assert loaded.treasure_snapshot_cp == 700
+        assert loaded.treasure_baselines_cp["character-0001"] == 700
+        assert loaded.party_state.reputation == {"character-0001": -2}
+        assert loaded.party_state.start_hour == 13
+        assert loaded.setting_state.towns["the-test-delve"].ill_will
+        assert loaded.allocator.allocate("valuable") == "valuable-0013"
+
+    def test_item_ids_follow_inventory_lookup_order_even_if_the_json_keys_are_reversed(self):
+        old = schema_five_delve()["payload"]
+        first, second, *_ = old["party"]["members"]
+        sword = {"instance_type": "magic_item", "template_id": "sword_plus_1_flaming", "instance_id": "magic-item-0001"}
+        first["inventory"]["items"] = [sword.copy()]
+        pack = second["inventory"]
+        pack.update(
+            items=[sword.copy()],
+            worn_armour=sword.copy(),
+            shield=sword.copy(),
+            wielded=[sword.copy()],
+            rings=[sword.copy()],
+        )
+        pack["valuables"] = [{"instance_id": "valuable-0003", "kind": "gem", "value_gp": 1} for _ in range(2)]
+        old["ledger"]["effects"] = [
+            {
+                "effect_id": "effect-0005",
+                "target_ref": second["id"],
+                "attached_round": 0,
+                "definition": {"kind": "light", "params": {"source": "sword", "instance_id": sword["instance_id"]}},
+            }
+        ]
+        old["battle"] = {"grid": {"round": {"declarations": {second["id"]: {"item_id": sword["instance_id"]}}}}}
+        old["event_log"].append({"instance_id": sword["instance_id"]})
+        before = copy.deepcopy(old)
+        migrated = migrate_5_to_6(old)
+        assert old == before
+        for member in old["party"]["members"]:
+            member["inventory"] = dict(reversed(member["inventory"].items()))
+        assert migrate_5_to_6(old) == migrated
+        party = migrated["party_state"]
+        leader, holder, *_ = party["party"]["members"]
+        assert leader["inventory"]["items"][0]["instance_id"] == "magic-item-0001"
+        pack = holder["inventory"]
+        items = [*pack["items"], pack["worn_armour"], pack["shield"], *pack["wielded"], *pack["rings"]]
+        assert [item["instance_id"] for item in items] == [f"magic-item-{n:04d}" for n in range(2, 7)]
+        assert [v["instance_id"] for v in pack["valuables"]] == ["valuable-0003", "valuable-0004"]
+        assert party["ledger"]["effects"][0]["definition"]["params"]["instance_id"] == "magic-item-0002"
+        declarations = migrated["run"]["battle"]["grid"]["round"]["declarations"]
+        assert declarations[holder["id"]]["item_id"] == "magic-item-0002"
+        assert migrated["run"]["event_log"] == before["event_log"]
+
+    def test_only_the_target_stays_blind_until_the_effect_ends(self):
+        document = schema_five_delve()
+        old = document["payload"]
+        first, second, *_ = old["party"]["members"]
+        for member in (first, second):
+            member["conditions"] = [{"condition": "blind", "effect_id": "effect-0001"}]
+        old["ledger"]["effects"] = [
+            {
+                "effect_id": "effect-0001",
+                "target_ref": second["id"],
+                "definition": {"kind": "blindness", "condition": "blind"},
+                "attached_round": old["clock_rounds"],
+                "expires_round": old["clock_rounds"] + 1,
+            }
+        ]
+        game = load_game(document)
+        a, b, *_ = game.party.members
+        assert not has_condition(a, Condition.BLIND) and has_condition(b, Condition.BLIND)
+        assert game.execute(AdvanceTime(n=1, unit=TimeUnit.ROUND)).accepted
+        assert not any(has_condition(m, Condition.BLIND) for m in (a, b))
+
+    def test_a_statue_gets_its_own_effect_and_stale_item_claims_and_modifiers_go(self):
+        document = schema_five_delve()
+        old = document["payload"]
+        first, second, *_ = old["party"]["members"]
+        first["conditions"] = [{"condition": "petrified", "effect_id": "effect-0042"}]
+        first["stat_modifiers"] = [{"kind": "attack_bonus", "effect_id": "effect-0001"}]
+        ring = {
+            "instance_type": "magic_item",
+            "template_id": "ring_of_regeneration",
+            "instance_id": "magic-item-0001",
+            "state": {"effect_ids": ["effect-0001", "effect-0002"]},
+        }
+        first["inventory"]["rings"] = [copy.deepcopy(ring)]
+        second["inventory"]["rings"] = [copy.deepcopy(ring), copy.deepcopy(ring)]
+        old["ledger"]["effects"] = [
+            {
+                "effect_id": "effect-0001",
+                "target_ref": second["id"],
+                "definition": {"kind": "regeneration"},
+                "attached_round": 0,
+            },
+            {
+                "effect_id": "effect-0002",
+                "target_ref": second["id"],
+                "definition": {"kind": "light"},
+                "attached_round": 0,
+            },
+        ]
+        loaded = load_game(document)
+        a, b, *_ = loaded.party.members
+        assert not a.stat_modifiers
+        assert a.conditions[0].effect_id == "effect-0043"
+        assert loaded.ledger.effects[-1].target_ref == a.id
+        assert loaded.ledger.effects[-1].definition.condition is Condition.PETRIFIED
+        assert not a.inventory.rings[0].state
+        assert b.inventory.rings[0].state == {"effect_ids": ("effect-0001",)}
+        assert not b.inventory.rings[1].state
+
+    @pytest.mark.parametrize(("field", "bad"), [("inventory", []), ("conditions", {}), ("stat_modifiers", "")])
+    def test_invalid_member_field_during_migration_is_a_content_error(self, field, bad):
+        document = schema_five_delve()
+        document["payload"]["party"]["members"][0][field] = bad
+        with pytest.raises(ContentValidationError):
+            load_game(document)

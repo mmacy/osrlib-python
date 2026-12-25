@@ -230,8 +230,8 @@ def stream_states(game: GameSession) -> dict:
 def state_but_the_logs(game: GameSession) -> dict:
     """Every state block, the clock and the RNG streams among them, without the two logs."""
     state = session_state(game)
-    state.pop("command_log")
-    state.pop("event_log")
+    state["run"].pop("command_log")
+    state["run"].pop("event_log")
     return state
 
 

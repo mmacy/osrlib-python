@@ -269,8 +269,8 @@ def _play(game: GameSession, *declared: BattleDeclaration) -> list:
 
 def _state_without_logs(game: GameSession) -> dict:
     state = session_state(game)
-    state.pop("command_log")
-    state.pop("event_log")
+    state["run"].pop("command_log")
+    state["run"].pop("event_log")
     return state
 
 
@@ -651,8 +651,8 @@ class TestTheRolls:
             if BOTH_NEEDED[combination] == EITHER_ENOUGH[combination]:
                 assert _streams(both_game) == _streams(either_game), combination
                 both_state, either_state = _state_without_logs(both_game), _state_without_logs(either_game)
-                both_state.pop("ruleset")
-                either_state.pop("ruleset")
+                both_state["run"].pop("ruleset")
+                either_state["run"].pop("ruleset")
                 assert both_state == either_state, combination
             else:
                 assert (both_attack.back_stab, either_attack.back_stab) == (False, True)
@@ -1057,7 +1057,7 @@ class TestSavesAndReplays:
         game = _battle()
         _play(game)
         document = json.loads(json.dumps(save_game(game)))
-        battle = document["payload"]["battle"]
+        battle = document["payload"]["run"]["battle"]
         assert "hiding" in battle, "precondition: the save carries the field to remove"
         del battle["hiding"]
 

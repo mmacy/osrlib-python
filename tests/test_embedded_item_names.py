@@ -142,7 +142,7 @@ def test_a_2_7_0_save_gives_npc_adventurers_the_catalogs_names():
     }
     assert names["torch"] == ("torch", "torches")
     assert names["rations_standard"] == ("standard ration", "standard rations")
-    assert _names(_embedded_templates(save_game(game)["payload"]["npcs"])) == names
+    assert _names(_embedded_templates(save_game(game)["payload"]["adventure_state"]["npcs"])) == names
 
 
 @pytest.mark.parametrize(
@@ -167,12 +167,13 @@ def test_loading_a_2_7_0_save_draws_nothing_and_keeps_the_logs():
 
     again = save_game(load_game(document))["payload"]
 
-    for key in ("rng_streams", "clock_rounds", "allocator"):
-        assert again[key] == document["payload"][key], key
+    assert again["run"]["rng_streams"] == document["payload"]["rng_streams"]
+    assert again["party_state"]["clock"]["rounds"] == document["payload"]["clock_rounds"]
+    assert again["party_state"]["allocator"] == document["payload"]["allocator"]
     # A later release can add a field with a default to a command too, so each command keeps every key and value it
     # had, and any key it gains holds that field's default.
-    assert len(again["command_log"]) == len(document["payload"]["command_log"])
-    for resaved, original in zip(again["command_log"], document["payload"]["command_log"], strict=True):
+    assert len(again["run"]["command_log"]) == len(document["payload"]["command_log"])
+    for resaved, original in zip(again["run"]["command_log"], document["payload"]["command_log"], strict=True):
         assert {key: resaved[key] for key in original} == original
         defaults = type(parse_command(original))(**original).model_dump(mode="json")
         assert {key: resaved[key] for key in set(resaved) - set(original)} == {
@@ -181,8 +182,8 @@ def test_loading_a_2_7_0_save_draws_nothing_and_keeps_the_logs():
     # A later release can add a field with a default to an event, which the next save writes out. Each entry keeps
     # every key and value it had, and any key it gains holds that field's default.
     original_log = document["payload"]["event_log"]
-    assert len(again["event_log"]) == len(original_log)
-    for resaved, original in zip(again["event_log"], original_log, strict=True):
+    assert len(again["run"]["event_log"]) == len(original_log)
+    for resaved, original in zip(again["run"]["event_log"], original_log, strict=True):
         assert {key: resaved[key] for key in original} == original
         added = set(resaved) - set(original)
         if added:
@@ -204,7 +205,7 @@ def test_a_2_7_0_party_document_takes_the_adventures_names_for_its_bundled_item(
     assert isinstance(player, PlayerView)
 
     assert _names(_player_templates(player)) == expected
-    assert _names(_embedded_templates(save_game(game)["payload"]["party"])) == expected
+    assert _names(_embedded_templates(save_game(game)["payload"]["party_state"]["party"])) == expected
 
 
 def test_a_2_7_0_party_documents_bundled_item_keeps_its_names_without_the_adventure():

@@ -702,7 +702,7 @@ class TestGateModels:
             for edge in level.edges.values()
             if edge.door is not None
         )
-        assert session_state(restored)["mode"] == session_state(session)["mode"]
+        assert session_state(restored)["run"]["mode"] == session_state(session)["run"]["mode"]
 
 
 class TestSuccessBeats:

@@ -107,12 +107,14 @@ def test_a_load_checks_the_templates_that_the_monsters_and_the_items_of_the_save
     session.spawn("goblin", 2)
     session.execute(GrantItem(character_id="character-0001", item_id="torch"))
     saved = json.loads(json.dumps(save_game(session)))
-    template = saved["payload"]["monsters"][1]["template"]
+    template = saved["payload"]["adventure_state"]["monsters"]["monster-0002"]["template"]
     template["name"] = "m" * 201
     with pytest.raises(ContentValidationError, match=r"monsters\[1\].template.name is 201 characters long"):
         load_game(saved)
     template["name"] = "Goblin"
-    saved["payload"]["party"]["members"][0]["inventory"]["items"][0]["template"]["description"] = "d" * 20_000
+    saved["payload"]["party_state"]["party"]["members"][0]["inventory"]["items"][0]["template"]["description"] = (
+        "d" * 20_000
+    )
     with pytest.raises(ContentValidationError, match=r"party.members\[0\].inventory.items\[0\].template is 2"):
         load_game(saved)
 

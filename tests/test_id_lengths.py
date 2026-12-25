@@ -471,7 +471,7 @@ def test_a_save_is_refused_for_the_same_ids_as_its_adventure(kind, monkeypatch):
 
 def test_a_save_with_an_overlong_id_gets_no_other_check(monkeypatch):
     saved = _save_from_before(monkeypatch, _wide(300, 2), EnterDungeon(dungeon_id="d" * 300))
-    saved["payload"]["dungeon_state"]["location"]["position"] = [9, 9]
+    saved["payload"]["adventure_state"]["dungeon"]["location"]["position"] = [9, 9]
     problem = f"is 300 characters long, and an id has at most 200: it starts with {'d' * 40!r}"
     assert _load_refusal(saved) == [f"dungeons[0].id {problem}"]
 

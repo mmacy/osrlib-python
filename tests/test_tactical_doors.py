@@ -870,7 +870,7 @@ class TestSaves:
     def test_a_save_whose_field_disagrees_with_the_grid_is_refused(self, edit, message):
         session = door_session()
         document = saved(session)
-        edit(document["payload"]["battle"]["grid"])
+        edit(document["payload"]["run"]["battle"]["grid"])
         with pytest.raises(ContentValidationError, match=message):
             load_game(document)
 
@@ -880,17 +880,17 @@ class TestSaves:
         declare(session)
         assert door_action(session, FIGHTER, "open_door", "east").accepted
         document = saved(session)
-        doors = document["payload"]["dungeon_state"]
+        doors = document["payload"]["adventure_state"]["dungeon"]
         text = json.dumps(doors)
         assert '"open": true' in text
-        document["payload"]["dungeon_state"] = json.loads(text.replace('"open": true', '"open": false'))
+        document["payload"]["adventure_state"]["dungeon"] = json.loads(text.replace('"open": true', '"open": false'))
         with pytest.raises(ContentValidationError, match="door state has it closed"):
             load_game(document)
 
     def test_a_save_whose_field_names_a_door_the_level_lacks_is_refused(self):
         session = door_session()
         document = saved(session)
-        grid = document["payload"]["battle"]["grid"]
+        grid = document["payload"]["run"]["battle"]["grid"]
         # The open edge between cells 2 and 3 becomes a closed door on the field, a wall on both battlefields.
         grid["field"]["closed_doors"].append(
             {

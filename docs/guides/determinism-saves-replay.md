@@ -76,7 +76,7 @@ Serialized saves, characters, parties, and content packs use a four-key envelope
 
 The two version stamps check different guarantees:
 
-- [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION] (currently `5`) tracks the serialized data format across all document kinds. Additive changes (new event classes, new message codes, or new optional fields) retain the same `SCHEMA_VERSION`, whereas breaking format changes (renames, removals, or semantic changes) increment it and add an upgrade step to [`MIGRATIONS`][osrlib.persistence.MIGRATIONS].
+- [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION] (currently `6`) tracks the serialized data format across all document kinds. Additive changes (new event classes, new message codes, or new optional fields) retain the same `SCHEMA_VERSION`, whereas breaking format changes (renames, removals, or semantic changes) increment it and add an upgrade step to [`MIGRATIONS`][osrlib.persistence.MIGRATIONS].
 - [`engine_version`][osrlib.versioning.engine_version] records the installed osrlib package version. Loading a save works across engine versions because `load_game` restores stored state, whereas `replay_game` checks `recorded_engine_version` because rule changes between releases can alter RNG draws or outcomes.
 
 Four limits can keep a save from loading. The first is on the ids in an adventure. Up to 2.36.0, an id in an adventure could have any length, and `load_game` now refuses a save whose adventure has an id or a flag key longer than [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH], 200 characters. It raises the [`ContentValidationError`][osrlib.errors.ContentValidationError] that [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] raises for that adventure, with the path of each such id. A flag key that a command sets during play has no such limit.
@@ -90,19 +90,10 @@ The fourth is on what a game repeats. Up to 2.37.0, a name, a text, or a templat
 When `load_game` reads a save with an older `schema_version`, it copies `payload` (leaving the caller's dict unchanged) and runs the migration chain in `MIGRATIONS` up to the current `SCHEMA_VERSION`. If a document has a `schema_version` newer than `SCHEMA_VERSION`, `load_game` raises [`SaveVersionError`][osrlib.errors.SaveVersionError]:
 
 ```{.python .no-run}
-# A version-1 document -- no "npcs" key, and the ledger field version 2 dropped --
-# still loads: the migration adds npcs=[] and discards the stale field.
-legacy_payload = dict(document["payload"])
-legacy_payload.pop("npcs")
-legacy_payload["recovered_treasure"] = {"gp": 100}
-legacy_document = {
-    "kind": "save",
-    "schema_version": 1,
-    "engine_version": document["engine_version"],
-    "payload": legacy_payload,
-}
-migrated = load_game(legacy_document)
-assert migrated.npcs == {}
+# The first migration adds the list of NPCs and drops the old treasure ledger.
+legacy = {"recovered_treasure": {"gp": 100}}
+assert MIGRATIONS[1](legacy) == {"npcs": []}
+assert legacy == {"recovered_treasure": {"gp": 100}}
 ```
 
 ## The complete program
@@ -119,7 +110,7 @@ from osrlib.crawl.commands import EnterDungeon, MoveParty
 from osrlib.crawl.dungeon import Direction, DungeonSpec, Edge, EdgeKind, LevelSpec
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
-from osrlib.persistence import load_game, replay_game, save_game
+from osrlib.persistence import MIGRATIONS, load_game, replay_game, save_game
 from osrlib.versioning import SCHEMA_VERSION, engine_version
 
 
@@ -172,19 +163,10 @@ replayed = replay_game(
 )
 assert save_game(replayed, include_event_log=False) == save_game(session_a, include_event_log=False)
 
-# A version-1 document -- no "npcs" key, and the ledger field version 2 dropped --
-# still loads: the migration adds npcs=[] and discards the stale field.
-legacy_payload = dict(document["payload"])
-legacy_payload.pop("npcs")
-legacy_payload["recovered_treasure"] = {"gp": 100}
-legacy_document = {
-    "kind": "save",
-    "schema_version": 1,
-    "engine_version": document["engine_version"],
-    "payload": legacy_payload,
-}
-migrated = load_game(legacy_document)
-assert migrated.npcs == {}
+# The first migration adds the list of NPCs and drops the old treasure ledger.
+legacy = {"recovered_treasure": {"gp": 100}}
+assert MIGRATIONS[1](legacy) == {"npcs": []}
+assert legacy == {"recovered_treasure": {"gp": 100}}
 ```
 
 ## Where next

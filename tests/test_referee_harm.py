@@ -59,7 +59,7 @@ def _codes(result) -> list[str]:
 
 
 def _streams(session) -> dict:
-    return json.loads(json.dumps(save_game(session)))["payload"]["rng_streams"]
+    return json.loads(json.dumps(save_game(session)))["payload"]["run"]["rng_streams"]
 
 
 def _refused_unchanged(session, command, code: str) -> None:

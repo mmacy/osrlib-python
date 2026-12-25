@@ -562,7 +562,7 @@ class TestSavesAndReplay:
     def test_a_save_in_the_middle_of_a_count_finishes_it_after_a_load(self):
         game = self._mid_count()
         document = save_game(game)
-        assert document["payload"]["flag_rounds"] == {"mine.workers": 2 * TURN}
+        assert document["payload"]["adventure_state"]["flag_rounds"] == {"mine.workers": 2 * TURN}
         loaded = load_game(document)
         loaded.register_listener(Interpreter(loaded))
         for session in (game, loaded):
@@ -574,7 +574,7 @@ class TestSavesAndReplay:
     def test_a_save_without_the_rounds_loads_and_a_flag_it_holds_starts_no_count_until_written_again(self):
         game = self._mid_count()
         document = save_game(game)
-        del document["payload"]["flag_rounds"]
+        del document["payload"]["adventure_state"]["flag_rounds"]
         loaded = load_game(document)
         loaded.register_listener(Interpreter(loaded))
         assert loaded.flag_rounds == {}
@@ -591,6 +591,6 @@ class TestSavesAndReplay:
     )
     def test_a_save_whose_rounds_contradict_its_flags_or_its_clock_is_refused(self, rounds, problem):
         document = save_game(self._mid_count())
-        document["payload"]["flag_rounds"] = rounds
+        document["payload"]["adventure_state"]["flag_rounds"] = rounds
         with pytest.raises(ContentValidationError, match=problem):
             load_game(document)

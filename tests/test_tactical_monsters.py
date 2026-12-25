@@ -773,7 +773,7 @@ class TestBodies:
         near, _ = monster_ids(session)
         fell(session, near)
         document = json.loads(json.dumps(save_game(session)))
-        grid = document["payload"]["battle"]["grid"]
+        grid = document["payload"]["run"]["battle"]["grid"]
         grid["battlefield"]["blocked"] = [[3, 0]]
         with pytest.raises(ContentValidationError, match="blocked"):
             load_game(document)
@@ -1086,7 +1086,7 @@ class TestSaves:
         stand(session, NPC_MAGIC_USER, (14, 1))
         open_round(session, TacticalDeclaration(character_id=THIEF, gaze_defense="avert_eyes"))
         document = json.loads(json.dumps(save_game(session)))
-        change(document["payload"]["battle"]["grid"]["round"])
+        change(document["payload"]["run"]["battle"]["grid"]["round"])
         with pytest.raises(ContentValidationError, match=message):
             load_game(document)
 
@@ -1257,7 +1257,7 @@ class TestAnNpcAimInASave:
         stand(session, NPC_MAGIC_USER, (14, 1))
         open_round(session)
         document = json.loads(json.dumps(save_game(session)))
-        document["payload"]["battle"]["grid"]["round"]["npc_casts"][NPC_MAGIC_USER]["aim"] = aim
+        document["payload"]["run"]["battle"]["grid"]["round"]["npc_casts"][NPC_MAGIC_USER]["aim"] = aim
         with pytest.raises(ContentValidationError, match="off the field or blocked"):
             load_game(document)
 
@@ -1266,7 +1266,7 @@ class TestAnNpcAimInASave:
         stand(session, NPC_MAGIC_USER, (14, 1))
         open_round(session)
         document = json.loads(json.dumps(save_game(session)))
-        grid = document["payload"]["battle"]["grid"]
+        grid = document["payload"]["run"]["battle"]["grid"]
         grid["battlefield"]["blocked"] = [[30, 3]]
         grid["round"]["npc_casts"][NPC_MAGIC_USER]["aim"] = [30, 3]
         with pytest.raises(ContentValidationError, match="off the field or blocked"):
@@ -1946,7 +1946,7 @@ class TestTheViewAfterAReload:
     def test_a_save_with_a_bad_npc_casts_seen_is_refused(self, seen, problem):
         session = declared_round()
         document = json.loads(json.dumps(save_game(session)))
-        document["payload"]["battle"]["grid"]["round"]["npc_casts_seen"] = seen
+        document["payload"]["run"]["battle"]["grid"]["round"]["npc_casts_seen"] = seen
         with pytest.raises(ContentValidationError, match=problem):
             load_game(document)
 

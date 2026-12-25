@@ -39,7 +39,7 @@ def _adjudication(game: GameSession) -> dict | None:
 def _saved(game: GameSession) -> dict:
     """The save without the listener entries, which a replay that registers no listener doesn't have."""
     payload = save_game(game, include_event_log=False)["payload"]
-    payload.pop("listener_state")
+    payload["adventure_state"].pop("listener_state")
     return payload
 
 

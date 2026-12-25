@@ -879,7 +879,7 @@ class TestATorchMarkInAHostileSave:
         document = json.loads(json.dumps(save_game(game)))
         (effect,) = [
             effect
-            for effect in document["payload"]["ledger"]["effects"]
+            for effect in document["payload"]["party_state"]["ledger"]["effects"]
             if effect["definition"]["params"].get("source") == "torch"
         ]
         assert effect["definition"]["params"]["in_hand"] is True, "precondition: the torch was lit in hand"

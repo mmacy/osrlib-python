@@ -554,8 +554,8 @@ class TestTheSwitch:
         assert all(checks(result) == [] for result in results)
         assert session.battle.peril is None
         saved = save_game(session)["payload"]
-        assert "peril" not in saved["battle"]
-        assert LOYALTY_STREAM.value not in saved["rng_streams"]
+        assert "peril" not in saved["run"]["battle"]
+        assert LOYALTY_STREAM.value not in saved["run"]["rng_streams"]
 
     def test_a_battle_with_no_record_serializes_without_the_field(self):
         dumped = BattleState(started_round=0).model_dump(mode="json")
@@ -835,7 +835,7 @@ class TestSavesAndReplays:
         session = battle_session(engage=False)
         for command in self.commands()[:6]:
             assert session.execute(command).accepted
-        saved = save_game(session)["payload"]["battle"]["peril"]
+        saved = save_game(session)["payload"]["run"]["battle"]["peril"]
         assert saved == {
             "began": [LEAD, THIEF, CLERIC, MAGE],
             "employers_fallen": [LEAD],

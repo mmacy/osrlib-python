@@ -440,10 +440,10 @@ class TestPersistence:
         session = played(with_quests(losing()))
         writes(session, "start", "done-1", "lost", "done-2")
         live, again = session_state(session), session_state(replayed(session))
-        assert live.pop("listener_state") == {"osrlib.interpreter": {}}
-        assert again.pop("listener_state") == {}
+        assert live["adventure_state"].pop("listener_state") == {"osrlib.interpreter": {}}
+        assert again["adventure_state"].pop("listener_state") == {}
         assert live == again
-        assert again["quests"]["errand"]["status"] == "failed"
+        assert again["adventure_state"]["quests"]["errand"]["status"] == "failed"
 
     def test_a_save_of_a_failed_quest_loads(self):
         session = played(with_quests(losing()))

@@ -275,7 +275,7 @@ def save_text(game: GameSession) -> str:
 
     document = save_game(game)
     payload = document["payload"]
-    payload.pop("command_log"), payload.pop("event_log")
+    payload["run"].pop("command_log"), payload["run"].pop("event_log")
     return json.dumps(document, sort_keys=True)
 
 

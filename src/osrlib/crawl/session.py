@@ -681,13 +681,12 @@ class GameSession:
     The engine updates these entries automatically. A referee tool reads them in
     [`RefereeView.treasure_baselines_cp`][osrlib.crawl.views.RefereeView.treasure_baselines_cp], and a
     retainer's [`RetainerRecord.treasure_baseline_cp`][osrlib.crawl.party.RetainerRecord.treasure_baseline_cp]
-    contains a copy of theirs. A save writes only the entries
-    [`load_game`][osrlib.persistence.load_game] can't work out from what the members carry, and the load
-    restores the rest."""
+    contains a copy of theirs. A save writes every entry in the expedition."""
     adventure_wages_cp: int
     """Retainer wages paid since the treasure snapshot, in copper pieces. The engine adds these wages back
     when calculating treasure XP and retainers' shares. Taking a snapshot or closing a trip resets the total.
-    Saves omit a zero total. With no trip open, this reads as `0` and assignment raises `ValueError`."""
+    A save records it on the open expedition. With no trip open, this reads as `0` and assignment raises
+    `ValueError`."""
     defeated_monsters: list[DefeatedMonsterRecord]
     """The [`DefeatedMonsterRecord`][osrlib.crawl.states.DefeatedMonsterRecord] entries for the next XP award.
     With no trip open, reads return an empty list, assignment raises `ValueError`, and changing the list
@@ -819,26 +818,7 @@ class GameSession:
         # save with the pair wouldn't load.
         if ruleset.referee == "absent" and ruleset.companion_control == "referee":
             raise ValueError('companion_control "referee" needs a referee, and the ruleset\'s referee is "absent"')
-        # First among the checks of the party, because the others and everything after them look members up by id.
-        _refuse_oversized_party(party)
-        problems = [
-            f"party member {index} ({member.name!r}) has no id"
-            for index, member in enumerate(party.members)
-            if not member.id
-        ]
-        ids = [member.id for member in party.members if member.id]
-        problems.extend(
-            f"party member id {member_id!r} is given to more than one member"
-            for member_id in sorted(member_id for member_id, count in Counter(ids).items() if count > 1)
-        )
-
-        if problems:
-            raise ContentValidationError("party members need session ids:\n" + "\n".join(problems))
-        # The view answers for each number of columns up to the one in force, and play never sets more than the members.
-        if party.columns is not None and party.columns > MAX_PARTY_MEMBERS:
-            raise ContentValidationError(f"party columns is {party.columns}, and it can be at most {MAX_PARTY_MEMBERS}")
-        if lines := _template_lines(party=party):
-            raise ContentValidationError("the party carries an item over a limit:\n" + "\n".join(lines))
+        _check_party(party)
         _validate_canonical_references(adventure)
         self.adventure = adventure
         """The adventure being played: its town, dungeons, quests, and any content it bundles. It's
@@ -3871,6 +3851,30 @@ def _handle_set_carrying_treasure(
         return [], []
     member.carrying_treasure = command.carrying
     return [], [CarryingTreasureSetEvent(character_id=_member_id(member), carrying=command.carrying)]
+
+
+def _check_party(party: Party) -> None:
+    """Check a party before building a game or restoring one from a document."""
+    # First among the checks of the party, because the others and everything after them look members up by id.
+    _refuse_oversized_party(party)
+    problems = [
+        f"party member {index} ({member.name!r}) has no id"
+        for index, member in enumerate(party.members)
+        if not member.id
+    ]
+    ids = [member.id for member in party.members if member.id]
+    problems.extend(
+        f"party member id {member_id!r} is given to more than one member"
+        for member_id in sorted(member_id for member_id, count in Counter(ids).items() if count > 1)
+    )
+
+    if problems:
+        raise ContentValidationError("party members need session ids:\n" + "\n".join(problems))
+    # The view answers for each number of columns up to the one in force, and play never sets more than the members.
+    if party.columns is not None and party.columns > MAX_PARTY_MEMBERS:
+        raise ContentValidationError(f"party columns is {party.columns}, and it can be at most {MAX_PARTY_MEMBERS}")
+    if lines := _template_lines(party=party):
+        raise ContentValidationError("the party carries an item over a limit:\n" + "\n".join(lines))
 
 
 def _refuse_oversized_party(party: Party) -> None:

@@ -5163,7 +5163,7 @@
           "xp": 20000
         }
       ],
-      "final_state_sha256": "c9e062cd8b07efe5d9f7fac75c89e18ca30bdb512ad113e45f132f2f7101f36b",
+      "final_state_sha256": "65b78018f6c5e0fa6af69933e7b27ee381cb71620d82076fb27b1fa4d8d92148",
       "final_stream_states": {
         "combat": {
           "inc": 300563040099624068046648481363569962569,
@@ -5196,7 +5196,7 @@
       },
       "master_seed": 22,
       "party_document": {
-        "engine_version": "2.25.0",
+        "engine_version": "2.38.0",
         "kind": "party",
         "payload": {
           "characters": [
@@ -5386,7 +5386,7 @@
             }
           ]
         },
-        "schema_version": 5
+        "schema_version": 6
       },
       "player_event_log": [
         {
@@ -9017,15 +9017,22 @@
         "back_stab_engaged_foe": true,
         "back_stab_needs_both_skills": true,
         "combat_mode": "tactical",
+        "companion_control": "referee",
         "deprivation_penalties": false,
         "encumbrance": "basic",
         "failed_trap_removal_springs": true,
+        "forced_doors_stay_unstuck": false,
         "formation_width_limit": true,
         "hd5_counts_as_magical": false,
         "hp_reroll_at_first_level": false,
         "individual_initiative": false,
         "magic_item_death_save": true,
         "max_hp_at_first_level": false,
+        "readying_takes_action": true,
+        "referee": "present",
+        "retainer_adventure_checks": true,
+        "retainer_peril_checks": true,
+        "retainer_xp_pct": 50,
         "tactical_side_turns": "combatants",
         "thac0_arithmetic": false,
         "variable_weapon_damage": true,

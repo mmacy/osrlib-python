@@ -792,7 +792,7 @@ class TestPersistence:
 
     def test_a_save_written_before_the_block_loads_the_constructor_seed(self):
         document = json.loads(json.dumps(save_game(self.played())))
-        del document["payload"]["quests"]
+        del document["payload"]["adventure_state"]["quests"]
         restored = load_game(document)
         assert restored.quests == {
             QUEST_ID: QuestState(
@@ -808,7 +808,7 @@ class TestPersistence:
     def test_a_save_written_before_quests_existed_at_all_loads_unchanged(self):
         session = run(make_session(), EnterDungeon(dungeon_id="delve"))
         document = json.loads(json.dumps(save_game(session)))
-        del document["payload"]["quests"]
+        del document["payload"]["adventure_state"]["quests"]
         del document["payload"]["adventure"]["quests"]
         restored = load_game(document)
         assert restored.adventure.quests == ()

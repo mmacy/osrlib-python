@@ -597,7 +597,7 @@ class TestWorldKnownCaches:
         session, _, area_cache_id, lair_cache_id = shared_cache_session()
         document = json.loads(json.dumps(save_game(session)))
         assert document["schema_version"] == SCHEMA_VERSION
-        caches = document["payload"]["dungeon_state"]["generated_caches"]
+        caches = document["payload"]["adventure_state"]["dungeon"]["generated_caches"]
         caches[area_cache_id].pop("origin", None)
         caches[lair_cache_id].pop("origin", None)
         caches[area_cache_id].pop("lair_area_ref", None)
@@ -612,7 +612,7 @@ class TestWorldKnownCaches:
     def test_old_legacy_cache_stays_hidden_until_unresolved_encounter_resolves(self):
         session, authored_id, area_cache_id, lair_cache_id = shared_cache_session()
         document = json.loads(json.dumps(save_game(session)))
-        caches = document["payload"]["dungeon_state"]["generated_caches"]
+        caches = document["payload"]["adventure_state"]["dungeon"]["generated_caches"]
         for cache_id in (area_cache_id, lair_cache_id):
             caches[cache_id].pop("origin")
             caches[cache_id].pop("lair_area_ref")
@@ -658,7 +658,7 @@ class TestWorldKnownCaches:
 
         legacy, _, area_cache_id, lair_cache_id = shared_cache_session(area_id="bone:lair")
         document = json.loads(json.dumps(save_game(legacy)))
-        caches = document["payload"]["dungeon_state"]["generated_caches"]
+        caches = document["payload"]["adventure_state"]["dungeon"]["generated_caches"]
         for cache_id in (area_cache_id, lair_cache_id):
             caches[cache_id].pop("origin")
             caches[cache_id].pop("lair_area_ref")

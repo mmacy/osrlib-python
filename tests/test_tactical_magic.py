@@ -1797,7 +1797,7 @@ class TestLoadChecks:
         session = magic_session(ruleset)
         open_round(session, casting(spell_id="sleep"))
         document = stored(session)
-        edit(document["payload"]["battle"]["grid"])
+        edit(document["payload"]["run"]["battle"]["grid"])
         with pytest.raises(ContentValidationError, match=message):
             load_game(document)
 

@@ -763,7 +763,7 @@ class TestSaves:
     def test_a_save_with_a_bad_record_of_the_attacks_is_refused(self, edit, message):
         session = armed_session()
         document = json.loads(json.dumps(save_game(session)))
-        edit(document["payload"]["battle"]["grid"])
+        edit(document["payload"]["run"]["battle"]["grid"])
         with pytest.raises(ContentValidationError, match=message):
             load_game(document)
 

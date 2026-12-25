@@ -4188,7 +4188,7 @@
       },
       "master_seed": 0,
       "party_document": {
-        "engine_version": "2.22.0",
+        "engine_version": "2.38.0",
         "kind": "party",
         "payload": {
           "characters": [
@@ -4362,23 +4362,33 @@
             }
           ]
         },
-        "schema_version": 5
+        "schema_version": 6
       },
       "previews": [],
       "refusals": [],
       "ruleset": {
         "ability_score_method": "3d6",
         "aoe_friendly_fire": true,
+        "back_stab_engaged_foe": true,
         "back_stab_needs_both_skills": true,
+        "combat_mode": "abstract",
+        "companion_control": "referee",
         "deprivation_penalties": false,
         "encumbrance": "basic",
         "failed_trap_removal_springs": true,
+        "forced_doors_stay_unstuck": false,
         "formation_width_limit": true,
         "hd5_counts_as_magical": false,
         "hp_reroll_at_first_level": false,
         "individual_initiative": false,
         "magic_item_death_save": true,
         "max_hp_at_first_level": false,
+        "readying_takes_action": true,
+        "referee": "present",
+        "retainer_adventure_checks": true,
+        "retainer_peril_checks": true,
+        "retainer_xp_pct": 50,
+        "tactical_side_turns": "phases",
         "thac0_arithmetic": false,
         "variable_weapon_damage": true,
         "weapon_reload": false,
@@ -9210,7 +9220,7 @@
       },
       "master_seed": 0,
       "party_document": {
-        "engine_version": "2.22.0",
+        "engine_version": "2.38.0",
         "kind": "party",
         "payload": {
           "characters": [
@@ -9384,23 +9394,33 @@
             }
           ]
         },
-        "schema_version": 5
+        "schema_version": 6
       },
       "previews": [],
       "refusals": [],
       "ruleset": {
         "ability_score_method": "3d6",
         "aoe_friendly_fire": true,
+        "back_stab_engaged_foe": true,
         "back_stab_needs_both_skills": true,
+        "combat_mode": "abstract",
+        "companion_control": "referee",
         "deprivation_penalties": false,
         "encumbrance": "basic",
         "failed_trap_removal_springs": true,
+        "forced_doors_stay_unstuck": false,
         "formation_width_limit": true,
         "hd5_counts_as_magical": false,
         "hp_reroll_at_first_level": false,
         "individual_initiative": false,
         "magic_item_death_save": true,
         "max_hp_at_first_level": false,
+        "readying_takes_action": true,
+        "referee": "present",
+        "retainer_adventure_checks": true,
+        "retainer_peril_checks": true,
+        "retainer_xp_pct": 50,
+        "tactical_side_turns": "phases",
         "thac0_arithmetic": false,
         "variable_weapon_damage": true,
         "weapon_reload": false,
@@ -12787,7 +12807,7 @@
       },
       "master_seed": 7,
       "party_document": {
-        "engine_version": "2.22.0",
+        "engine_version": "2.38.0",
         "kind": "party",
         "payload": {
           "characters": [
@@ -12961,23 +12981,33 @@
             }
           ]
         },
-        "schema_version": 5
+        "schema_version": 6
       },
       "previews": [],
       "refusals": [],
       "ruleset": {
         "ability_score_method": "3d6",
         "aoe_friendly_fire": true,
+        "back_stab_engaged_foe": true,
         "back_stab_needs_both_skills": true,
+        "combat_mode": "abstract",
+        "companion_control": "referee",
         "deprivation_penalties": false,
         "encumbrance": "basic",
         "failed_trap_removal_springs": true,
+        "forced_doors_stay_unstuck": false,
         "formation_width_limit": true,
         "hd5_counts_as_magical": false,
         "hp_reroll_at_first_level": false,
         "individual_initiative": false,
         "magic_item_death_save": true,
         "max_hp_at_first_level": false,
+        "readying_takes_action": true,
+        "referee": "present",
+        "retainer_adventure_checks": true,
+        "retainer_peril_checks": true,
+        "retainer_xp_pct": 50,
+        "tactical_side_turns": "phases",
         "thac0_arithmetic": false,
         "variable_weapon_damage": true,
         "weapon_reload": false,
@@ -14201,7 +14231,7 @@
       },
       "master_seed": 0,
       "party_document": {
-        "engine_version": "2.22.0",
+        "engine_version": "2.38.0",
         "kind": "party",
         "payload": {
           "characters": [
@@ -14375,23 +14405,33 @@
             }
           ]
         },
-        "schema_version": 5
+        "schema_version": 6
       },
       "previews": [],
       "refusals": [],
       "ruleset": {
         "ability_score_method": "3d6",
         "aoe_friendly_fire": true,
+        "back_stab_engaged_foe": true,
         "back_stab_needs_both_skills": true,
+        "combat_mode": "abstract",
+        "companion_control": "referee",
         "deprivation_penalties": false,
         "encumbrance": "basic",
         "failed_trap_removal_springs": true,
+        "forced_doors_stay_unstuck": false,
         "formation_width_limit": true,
         "hd5_counts_as_magical": false,
         "hp_reroll_at_first_level": false,
         "individual_initiative": false,
         "magic_item_death_save": true,
         "max_hp_at_first_level": false,
+        "readying_takes_action": true,
+        "referee": "present",
+        "retainer_adventure_checks": true,
+        "retainer_peril_checks": true,
+        "retainer_xp_pct": 50,
+        "tactical_side_turns": "phases",
         "thac0_arithmetic": false,
         "variable_weapon_damage": true,
         "weapon_reload": false,

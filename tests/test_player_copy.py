@@ -650,7 +650,7 @@ def test_a_record_osrlib_has_no_class_for_keeps_only_its_type_code_and_visibilit
 
 def test_every_entry_of_a_loaded_event_log_has_a_copy_or_none():
     document = json.loads(json.dumps(save_game(lit_session(wyrm_adventure(), 1))))
-    document["payload"]["event_log"].append(
+    document["payload"]["run"]["event_log"].append(
         {"event_type": "teleported", "code": "x.y", "visibility": "player", "to": "x"}
     )
     restored = load_game(document)

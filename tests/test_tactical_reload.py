@@ -179,6 +179,6 @@ def test_a_save_whose_declared_scroll_is_a_carried_wand_is_refused():
     )
     declare(session, MAGIC_USER, item_id=SCROLL)
     document = json.loads(json.dumps(save_game(session)))
-    document["payload"]["battle"]["grid"]["round"]["declarations"][MAGIC_USER]["item_id"] = "magic-item-9003"
+    document["payload"]["run"]["battle"]["grid"]["round"]["declarations"][MAGIC_USER]["item_id"] = "magic-item-9003"
     with pytest.raises(ContentValidationError, match="not_a_scroll"):
         load_game(document)

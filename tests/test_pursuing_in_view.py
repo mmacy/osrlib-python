@@ -218,7 +218,7 @@ def test_a_chase_saved_without_pursuer_ids_is_flagged_before_its_next_round():
     give_wand(session, "wand_of_paralysation")
     use_wand(session, session.encounter.groups[0].id)
     document = save_game(session)
-    del document["payload"]["encounter"]["pursuit"]["pursuer_ids"]
+    del document["payload"]["run"]["encounter"]["pursuit"]["pursuer_ids"]
 
     restored = load_game(document)
 
