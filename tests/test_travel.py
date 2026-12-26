@@ -9,9 +9,10 @@ from pydantic import ValidationError
 from crawl_fixtures import build_party
 from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition, ModifierSpec
 from osrlib.core.events import DeathEvent
-from osrlib.core.items import Coins, MagicItemInstance, ValuableInstance
+from osrlib.core.items import Coins, MagicItemInstance, MissileRanges, RangeBand, ValuableInstance
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import MemorizedSpell
+from osrlib.core.tables import ReactionResult
 from osrlib.crawl._away import _carry_on_options
 from osrlib.crawl.adventure import (
     Adventure,
@@ -23,17 +24,22 @@ from osrlib.crawl.adventure import (
     TownRetainers,
     TownSpec,
 )
+from osrlib.crawl.battle import preview_battle_round
 from osrlib.crawl.commands import (
     ALL_COMMAND_CLASSES,
     AdvanceTime,
+    BattleDeclaration,
     CarryOn,
     CastSpell,
     CompleteQuest,
     DamageMember,
     DropItems,
+    EndEncounter,
     EndExpedition,
+    EngageBattle,
     EnterDungeon,
     EnterTown,
+    EquipItem,
     GrantCoins,
     GrantItem,
     GrantValuable,
@@ -45,14 +51,19 @@ from osrlib.crawl.commands import (
     PlaceParty,
     PrepareSpells,
     Rejoin,
+    ResolveBattleRound,
     Rest,
     ResumeAdventure,
     SeekRetainers,
     SessionMode,
+    SetBattlefield,
     SetFlag,
     SetOut,
+    SetPartyColumns,
     SetRetainer,
     SettleRetainers,
+    SpawnMonsters,
+    SpawnNpcParty,
     TakeTreasure,
     Travel,
     TravelToTown,
@@ -69,7 +80,7 @@ from osrlib.crawl.dungeon import (
     TransitionSpec,
     TreasureBundle,
 )
-from osrlib.crawl.encounter import EncounterGroup, EncounterState, _drop_loot
+from osrlib.crawl.encounter import EncounterGroup, EncounterState, _drop_loot, start_encounter
 from osrlib.crawl.events import TimeElapsedEvent
 from osrlib.crawl.gates import EffectActiveCondition, HasItemCondition
 from osrlib.crawl.interpreter import Interpreter
@@ -83,8 +94,10 @@ from osrlib.crawl.triggers import (
     TownEnteredPattern,
     TriggerSpec,
 )
+from osrlib.data import load_equipment, load_monsters
 from osrlib.errors import ContentValidationError, StartRefused
 from osrlib.persistence import load_game, replay_session, save_game, session_state
+from test_battle import hold_all, prepare_spell, spell_declaration
 from test_campaign_names import _spell
 from test_commands import sample_command
 from test_hand_off import LEAD, MAGE, SECOND, THIRD, adventure, codes, play
@@ -215,7 +228,9 @@ def test_a_slow_party_crosses_a_mountain_in_two_days_or_turns_onto_the_road_half
             crypt(setting=alps, placement=placement), ruleset=Ruleset(encumbrance="detailed", winning_town="any")
         )
         play(game, GrantCoins(character_id=LEAD, coins={"gp": 1500}), SetOut())
-        assert game.view("player").party[0].movement_rate_feet == 30
+        assert game.member(LEAD).movement_rate(game.ruleset) == 30
+        sheet = game.view("player").party[0]
+        assert sheet.movement_rate_feet == sheet.encumbrance.movement_bands[-1].movement_rate_feet == 90
         (event,) = [event for event in play(game, Travel(direction="northwest")) if event.code.startswith("travel.")]
         assert (event.code, event.rounds) == ("travel.march.spent", 8 * HOUR)
         assert game.party_state.journey.crossed * 2 == 518_400, "eight hours of the sixteen"
@@ -390,6 +405,266 @@ class TestTheMarchsPenalty:
         assert len(game.ledger.active_on(LEAD, "fatigue")) == 1
         assert "exploration.fatigue.recovered" in codes(play(game, LeaveDungeon()))
         assert game.ledger.effects == [] and game.turns_since_rest == 0
+
+
+class TestEncountersOnTheRoad:
+    def test_a_short_bow_shoots_150_yards_and_the_goblins_purse_lands_on_the_hex(self):
+        game = start(ruleset=Ruleset(combat_mode="tactical"))
+        play(
+            game,
+            SetOut(),
+            GrantItem(character_id=LEAD, item_id="short_bow"),
+            GrantItem(character_id=LEAD, item_id="arrows"),
+            EquipItem(character_id=LEAD, item_id="short_bow"),
+            SpawnMonsters(
+                template_id="goblin",
+                count_fixed=1,
+                hit_points=(1,),
+                distance_feet=450,
+                stance="indifferent",
+                party_aware=True,
+                aware=True,
+            ),
+        )
+        assert game.mode is SessionMode.ENCOUNTER and game.daytime
+        assert refused(game, sample_command(SetBattlefield)) == "tactical.field.abstract"
+        survives_a_save_and_a_replay(game)
+        play(game, EngageBattle())
+        assert game.mode is SessionMode.BATTLE and game.battle.grid is None and game.battle.range_scale == 3
+        game = listening(load_game(survives_a_save(game)))
+        view = game.view("player")
+        group = view.encounter.groups[0]
+        assert group.lit and group.distance_feet == 450
+        archer = view.party[0]
+        assert (archer.movement_rate_feet, archer.encounter_rate_feet) == (360, 120)
+        bow = archer.inventory["wielded"][0]["template"]["missile_ranges"]
+        assert bow == {
+            "short": {"min_feet": 5, "max_feet": 150},
+            "medium": {"min_feet": 151, "max_feet": 300},
+            "long": {"min_feet": 301, "max_feet": 450},
+        }
+        assert game.view("referee").party.members[0].inventory.wielded[0].template.missile_ranges.long.max_feet == 450
+        assert game.member(LEAD).inventory.wielded[0].template.missile_ranges.long.max_feet == 150
+        shot = BattleDeclaration(character_id=LEAD, action="attack", target_group_id=group.id)
+        assert not preview_battle_round(game, (shot,)).rejections[LEAD]
+        coins = game.encounter.groups[0].member_treasure["monster-0001"].coins
+        assert coins.total_coins
+        events = play(game, ResolveBattleRound(declarations=hold_all(game, extra=(shot,))))
+        hit = next(event for event in events if event.code == "combat.attack.hit")
+        assert hit.missile and hit.modifier == -1
+        assert game.mode is SessionMode.TRAVELING and game.encounter is game.battle is None
+        assert game.view("player").piles["pile"].coins == coins
+        assert game.setting_state.regions["ashvale"].piles["0103"].coins == coins
+        survives_a_save_and_a_replay(game)
+
+    def test_an_authored_bow_can_share_a_boundary_between_bands(self):
+        bands = MissileRanges(
+            short=RangeBand(min_feet=5, max_feet=40),
+            medium=RangeBand(min_feet=40, max_feet=40),
+            long=RangeBand(min_feet=41, max_feet=90),
+        )
+        bow = load_equipment().get("short_bow").model_copy(update={"id": "ash_bow", "missile_ranges": bands})
+        site = crypt()
+        game = start(site.model_copy(update={"items": (*site.items, bow)}))
+        play(game, SetOut(), GrantItem(character_id=LEAD, item_id="ash_bow"))
+        shown = game.view("referee").party.members[0].inventory.items[-1].template.missile_ranges
+        assert shown.medium == RangeBand(min_feet=120, max_feet=120)
+        assert shown.long.min_feet == 121
+
+    def test_the_campfire_lights_thirty_feet_at_night_and_goes_out_when_the_party_leaves(self):
+        game = start()
+        play(game, SetOut(), AdvanceTime(n=14 * HOUR, unit="round"))
+        assert not game.daytime and not game.party_light()[0]
+        start_encounter(
+            game,
+            groups=[("goblin", game.spawn("goblin", 1))],
+            kind="wandering",
+            distance_feet=30,
+            campfire=True,
+            party_aware=True,
+            pinned_stance=ReactionResult.ATTACKS,
+        )
+        play(game, SpawnMonsters(template_id="orc", count_fixed=1, distance_feet=31))
+        game = load_game(survives_a_save(game))
+        assert game.party_light()[0]
+        assert [group.lit for group in game.view("player").encounter.groups] == [True, False]
+        play(game, ResolveBattleRound(declarations=hold_all(game)), EndEncounter(outcome="departed"))
+        assert game.mode is SessionMode.TRAVELING and not game.party_light()[0]
+
+    @pytest.mark.parametrize(("columns", "width"), [(None, 3), (2, 2)])
+    def test_only_the_orcs_facing_the_front_row_and_its_ends_can_strike(self, columns, width):
+        game = start()
+        for member in game.party.members:
+            member.max_hp = member.current_hp = 400
+        play(
+            game,
+            SetOut(),
+            SetPartyColumns(columns=columns),
+            SpawnMonsters(
+                template_id="orc", count_fixed=60, distance_feet=5, stance="attacks", party_aware=True, aware=True
+            ),
+        )
+        view = game.view("player")
+        assert view.rank_width == len(view.encounter.front_rank) == width
+        assert view.encounter.formation_width == width + 4
+        play(game, SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=5))
+        events = play(game, ResolveBattleRound(declarations=hold_all(game)))
+        attackers = [event.attacker_id for event in events if event.event_type == "attack_rolled"]
+        assert attackers == game.encounter.groups[0].monster_ids[: width + 4]
+
+    def test_a_fire_ball_reaches_240_yards_but_its_diameter_is_still_forty_feet(self):
+        game = start()
+        play(
+            game,
+            SetOut(),
+            SpawnMonsters(
+                template_id="orc",
+                count_fixed=30,
+                hit_points=(35,) * 30,
+                distance_feet=720,
+                stance="attacks",
+                party_aware=True,
+                aware=True,
+            ),
+        )
+        caster = prepare_spell(game, "fire_ball", level=5)
+        group = game.encounter.groups[0]
+        fire = BattleDeclaration(
+            character_id=caster, action="cast", spell_id="fire_ball", spell_mode="damage", target_group_id=group.id
+        )
+        assert not preview_battle_round(game, (fire,)).rejections[caster]
+        events = play(game, ResolveBattleRound(declarations=hold_all(game, extra=(fire,))))
+        cast = next(event for event in events if event.code == "magic.cast.cast")
+        assert cast.target_ids == tuple(group.monster_ids[: 4 * 7])
+        assert group.distance_feet == 600, "the orcs closed 40 yards"
+
+    def test_magic_missile_is_out_of_range_by_one_foot_until_the_goblin_closes(self):
+        game = start()
+        play(
+            game,
+            SetOut(),
+            SpawnMonsters(
+                template_id="goblin",
+                count_fixed=1,
+                hit_points=(1,),
+                distance_feet=451,
+                stance="attacks",
+                party_aware=True,
+                aware=True,
+            ),
+        )
+        missile = spell_declaration(game, "monster-0001")
+        caster = missile.character_id
+        game.member(caster).spell_book += ("control_weather", "locate_object_mu", "protection_from_evil_10_radius_mu")
+        view = game.view("player")
+        assert view.spell_ranges["magic_missile"].feet == 450
+        assert view.spell_range_texts["magic_missile"] == "450’"
+        assert view.spell_ranges["control_weather"].feet == 720
+        assert view.spell_ranges["protection_from_evil_10_radius_mu"].feet == 10
+        assert view.spell_range_texts["locate_object_mu"] == "180’ +30’ per level"
+        (rejection,) = preview_battle_round(game, (missile,)).rejections[caster]
+        assert rejection.params["range_feet"] == 450
+        cast = ResolveBattleRound(declarations=hold_all(game, extra=(missile,)))
+        assert refused(game, cast) == rejection.code == "magic.cast.out_of_range"
+        play(game, ResolveBattleRound(declarations=hold_all(game)))
+        assert game.encounter.groups[0].distance_feet == 391
+        assert "magic.cast.cast" in codes(play(game, cast))
+        assert game.mode is SessionMode.TRAVELING
+
+    def test_a_stationary_silence_stays_at_the_encounter_site(self):
+        game = start()
+        play(
+            game,
+            SetOut(),
+            SpawnMonsters(
+                template_id="gold_dragon",
+                count_fixed=1,
+                distance_feet=180,
+                stance="attacks",
+                party_aware=True,
+                aware=True,
+            ),
+        )
+        cleric = game.member(THIRD)
+        cleric.level = 4
+        cleric.memorized_spells = (MemorizedSpell(spell_id="silence_15_radius"),)
+        silence = BattleDeclaration(
+            character_id=THIRD,
+            action="cast",
+            spell_id="silence_15_radius",
+            spell_mode="creature",
+            targets=("monster-0001",),
+        )
+        missile = spell_declaration(game, "monster-0001")
+        events = play(game, ResolveBattleRound(declarations=hold_all(game, extra=(silence,))))
+        assert "combat.save.passed" in codes(events)
+        game = load_game(survives_a_save(game))
+        (refusal,) = preview_battle_round(game, (missile,)).rejections[missile.character_id]
+        assert refusal.code == "magic.cast.silenced_area"
+        play(game, EndEncounter(outcome="departed"))
+        assert not game.ledger.active_on("encounter:group-0001")
+
+    def test_an_authored_giant_can_throw_farther_than_a_thousand_feet(self):
+        base = load_monsters().get("stone_giant")
+        club, boulder = base.attacks
+        attack = boulder.attacks[0].model_copy(update={"range_feet": 1000})
+        throw = boulder.model_copy(update={"attacks": (attack,)})
+        giant = base.model_copy(update={"id": "great_giant", "attacks": (club, throw)})
+        game = start(crypt(monsters=(giant,)))
+        play(game, SetOut(), SpawnMonsters(template_id=giant.id, count_fixed=1, distance_feet=720))
+        view = game.view("referee")
+        assert view.monsters[0].template.attacks[1].attacks[0].range_feet == 3000
+        assert type(view).model_validate_json(view.model_dump_json()).monsters == view.monsters
+        assert game.combatant("monster-0001").template == giant
+
+    def test_the_sea_dragon_spits_a_hundred_yards(self):
+        game = start()
+        play(
+            game,
+            SetOut(),
+            SpawnMonsters(
+                template_id="sea_dragon",
+                count_fixed=1,
+                distance_feet=300,
+                stance="attacks",
+                party_aware=True,
+                aware=True,
+            ),
+        )
+        dragon = game.view("referee").monsters[0]
+        breath = dragon.template.ability("breath_weapon").params
+        assert (breath["range_feet"], breath["diameter_feet"]) == (300, 20)
+        assert not dragon.conditions
+        play(game, ResolveBattleRound(declarations=hold_all(game)))
+        assert game.combatant(dragon.id).breath_uses_today == 1
+
+    def test_a_group_that_runs_only_escapes_past_120_yards(self):
+        game = start()
+        play(
+            game,
+            SetOut(),
+            SpawnMonsters(
+                template_id="skeleton", count_fixed=1, distance_feet=180, stance="attacks", party_aware=True, aware=True
+            ),
+        )
+        group = game.encounter.groups[0]
+        group.fleeing = True
+        round_ = ResolveBattleRound(declarations=hold_all(game))
+        play(game, round_)
+        assert group.distance_feet == 360 and not group.fled
+        play(game, round_)
+        assert group.fled and game.mode is SessionMode.TRAVELING
+
+    def test_a_referee_can_meet_adventurers_on_the_road(self):
+        game = start()
+        play(game, SetOut(), SpawnNpcParty(party_kind="basic", count_fixed=2, distance_feet=240))
+        assert game.mode is SessionMode.ENCOUNTER
+        play(game, EngageBattle())
+        assert game.battle.range_scale == 3
+        play(game, ResolveBattleRound(declarations=hold_all(game)))
+        survives_a_save_and_a_replay(game)
+        play(game, EndEncounter(outcome="departed"))
+        assert game.mode is SessionMode.TRAVELING
 
 
 class TestTrips:

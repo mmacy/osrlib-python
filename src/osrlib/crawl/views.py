@@ -127,21 +127,26 @@ from pydantic import (
     model_validator,
 )
 
+from osrlib.core._params import _optional_whole_number_param
 from osrlib.core.abilities import MAX_SCORE, MIN_SCORE, AbilityScore, AdjustmentLimits, adjustment_limits
 from osrlib.core.character import AbilityScoreRolls, Character, _armour_as_tested, validate_class_choice
 from osrlib.core.classes import ClassDefinition, level_title
 from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN
-from osrlib.core.combat import _HELPLESS, TargetingMode, _next_rest_day_heals
+from osrlib.core.combat import _HELPLESS, TargetingMode, _next_rest_day_heals, _scaled_feet
 from osrlib.core.effects import Condition, EffectsLedger, ModifierSpec, has_condition
 from osrlib.core.events import Event
 from osrlib.core.frozen import _Model
 from osrlib.core.items import (
     _MASKED_CATEGORY_NAMES,
     Coins,
+    GearTemplate,
     ItemInstance,
     MagicItemCategory,
     MagicItemInstance,
+    MissileRanges,
+    RangeBand,
     ValuableInstance,
+    WeaponTemplate,
     _ammunition_base,
     _ammunition_template,
     _masked_names,
@@ -154,7 +159,14 @@ from osrlib.core.items import (
     magic_item_template,
     tracked_weight_coins,
 )
-from osrlib.core.monsters import IdAllocator, MonsterInstance, _regular_plural
+from osrlib.core.monsters import (
+    AttackRoutine,
+    IdAllocator,
+    MonsterAttack,
+    MonsterInstance,
+    MonsterTemplate,
+    _regular_plural,
+)
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import (
@@ -165,6 +177,7 @@ from osrlib.core.spells import (
     _missile_count,
     _needs_creatures,
     _reverses_at,
+    _scaled_range,
     caster_profile,
     minimum_caster_level,
 )
@@ -200,7 +213,7 @@ from osrlib.crawl._lasting_modifiers import _is_lasting_modifier, _modifier_view
 from osrlib.crawl._light import _burn_rounds, _lantern_free, _light_carry_rejection, _light_reveal, _party_open_flame
 from osrlib.crawl._member_facts import _MemberFacts
 from osrlib.crawl._movement import _most_columns, _party_columns_rejections
-from osrlib.crawl._party_location import _can_travel_to_town, _level, _pile_site
+from osrlib.crawl._party_location import _can_travel_to_town, _level, _pile_site, _range_scale
 from osrlib.crawl._party_members import (
     _load_limit_coins,
     _member_able,
@@ -4414,6 +4427,34 @@ class ExplorationCounters(_Model):
     party for the day and adds one to this."""
 
 
+class _OutdoorAttack(MonsterAttack):
+    """A referee's copy of an attack can reach 1,000 yards. The authored limit stays at 1,000 feet."""
+
+    range_feet: int | None = Field(default=None, ge=1, le=3000)
+    """The attack's reach outdoors in feet, or None for melee."""
+
+
+class _OutdoorRoutine(AttackRoutine):
+    """An attack routine with the ranges the referee sees outdoors."""
+
+    attacks: tuple[_OutdoorAttack, ...] = Field(min_length=1)
+    """The attacks in the routine."""
+
+
+class _OutdoorTemplate(MonsterTemplate):
+    """A monster's stat block at wilderness scale."""
+
+    attacks: tuple[_OutdoorRoutine, ...] = ()
+    """The monster's attack routines."""
+
+
+class _OutdoorMonster(MonsterInstance):
+    """A monster whose missile range in the referee view exceeds the limit for authored attacks."""
+
+    template: _OutdoorTemplate
+    """The monster's stat block with its outdoor movement and ranges."""
+
+
 class RefereeView(_Model):
     """A flat snapshot of what the referee can see.
 
@@ -4481,7 +4522,7 @@ class RefereeView(_Model):
     """What the session has recorded on top of the adventure's map during play, as a
     [`DungeonState`][osrlib.crawl.dungeon.DungeonState]: where the party stands, the cells it has walked
     and seen, door state, found and sprung traps, drop piles, and generated caches."""
-    monsters: tuple[MonsterInstance, ...]
+    monsters: tuple[MonsterInstance | _OutdoorMonster, ...]
     """Every monster spawned this session, as
     [`MonsterInstance`][osrlib.core.monsters.MonsterInstance] values in the order they were spawned,
     the defeated ones included, so a later event can still refer to them. Their hit points and other
@@ -4651,7 +4692,40 @@ class RefereeView(_Model):
         return dumped
 
 
-def _masked_magic_item(instance: MagicItemInstance) -> dict:
+def _view_bands(ranges: MissileRanges, scale: Literal[1, 3]) -> MissileRanges:
+    """Keep the short band's start and put each later band one foot past the preceding limit."""
+    if scale == 1:
+        return ranges
+
+    def band(current: RangeBand, previous: RangeBand | None = None) -> RangeBand:
+        start = current.min_feet
+        if previous is not None:
+            # Authors can also supply overlapping bands.
+            start = _scaled_feet(start - 1, scale) + 1 if start == previous.max_feet + 1 else _scaled_feet(start, scale)
+        return RangeBand(min_feet=start, max_feet=_scaled_feet(current.max_feet, scale))
+
+    return MissileRanges(
+        short=band(ranges.short),
+        medium=band(ranges.medium, ranges.short),
+        long=band(ranges.long, ranges.medium),
+    )
+
+
+def _view_template(stack: ItemInstance, scale: Literal[1, 3]):
+    """Show a weapon or flask with the ranges the battle uses, leaving the catalog intact."""
+    template = stack.template
+    if scale != 1:
+        if isinstance(template, WeaponTemplate) and template.missile_ranges is not None:
+            return template.model_copy(update={"missile_ranges": _view_bands(template.missile_ranges, scale)})
+        if isinstance(template, GearTemplate) and template.combat and template.combat.missile_ranges:
+            facet = template.combat.model_copy(
+                update={"missile_ranges": _view_bands(template.combat.missile_ranges, scale)}
+            )
+            return template.model_copy(update={"combat": facet})
+    return template
+
+
+def _masked_magic_item(instance: MagicItemInstance, scale: Literal[1, 3] = 1) -> dict:
     """One magic item as the player sees it, masked until identified.
 
     An unidentified item shows its category display name, and an enchanted arm shows one unit of
@@ -4714,7 +4788,7 @@ def _masked_magic_item(instance: MagicItemInstance) -> dict:
         payload["base_item_id"] = instance.base_item_id or template.base_item_id
         payload["qualities"] = [quality.value for quality in facet.qualities]
         if facet.missile_ranges is not None:
-            payload["missile_ranges"] = facet.missile_ranges.model_dump(mode="json")
+            payload["missile_ranges"] = _view_bands(facet.missile_ranges, scale).model_dump(mode="json")
     ammunition = _ammunition_base(instance)
     if ammunition is not None:
         payload["base_item_id"] = ammunition.id
@@ -4736,14 +4810,16 @@ def _spell_scroll(template) -> bool:
     )
 
 
-def _masked_instance(instance) -> dict:
+def _masked_instance(instance, scale: Literal[1, 3]) -> dict:
     """One item as the player sees it: a magic item masked, a mundane item as it serializes.
 
     A plain ammunition stack's template shows the `fired_by` that the battle reads (see `_ammunition_template`), so a
     stack from a save written before `fired_by` existed lists the weapons that fire it.
     """
     if isinstance(instance, MagicItemInstance):
-        return _masked_magic_item(instance)
+        return _masked_magic_item(instance, scale)
+    if scale != 1:
+        instance = instance.model_copy(update={"template": _view_template(instance, scale)})
     payload = instance.model_dump(mode="json")
     ammunition = _ammunition_template(instance)
     if ammunition is not None:
@@ -4751,30 +4827,30 @@ def _masked_instance(instance) -> dict:
     return payload
 
 
-def _one_in_hand(instance) -> dict:
+def _one_in_hand(instance, scale: Literal[1, 3]) -> dict:
     """One item a companion the referee controls has in hand or on, as the players see it: a single unit.
 
     A stack can sit in a hand whole, such as the torches an `EquipItem` takes, so the stack's `quantity` would state how
     many the pack holds. The players see the item the companion holds, so the view says one of it, whatever the stack.
     """
-    payload = {**_masked_instance(instance), "quantity": 1}
+    payload = {**_masked_instance(instance, scale), "quantity": 1}
     if "template" in payload:
         # What a letter or an inscription says is for whoever carries it, and the players don't see this pack.
         payload["template"].pop("description", None)
     return payload
 
 
-def _masked_inventory(member) -> dict:
+def _masked_inventory(member, scale: Literal[1, 3]) -> dict:
     """The inventory as the player sees it: valuables exact, magic items masked."""
     inventory = member.inventory
     return {
-        "items": [_masked_instance(instance) for instance in inventory.items],
+        "items": [_masked_instance(instance, scale) for instance in inventory.items],
         "purse": inventory.purse.model_dump(mode="json"),
         "valuables": [valuable.model_dump(mode="json") for valuable in inventory.valuables],
-        "worn_armour": _masked_instance(inventory.worn_armour) if inventory.worn_armour is not None else None,
-        "shield": _masked_instance(inventory.shield) if inventory.shield is not None else None,
-        "wielded": [_masked_instance(instance) for instance in inventory.wielded],
-        "rings": [_masked_instance(instance) for instance in inventory.rings],
+        "worn_armour": _masked_instance(inventory.worn_armour, scale) if inventory.worn_armour is not None else None,
+        "shield": _masked_instance(inventory.shield, scale) if inventory.shield is not None else None,
+        "wielded": [_masked_instance(instance, scale) for instance in inventory.wielded],
+        "rings": [_masked_instance(instance, scale) for instance in inventory.rings],
     }
 
 
@@ -5502,6 +5578,18 @@ def _shown_spell_ids(members, effects, recruit: RecruitView | None) -> list[str]
     ]
 
 
+def _view_range(spell: SpellTemplate, scale: Literal[1, 3], *, reversed: bool) -> tuple[RangeSpec, str]:
+    """Show the printed line unless the range changed, then give the equivalent distance in feet."""
+    spec = _scaled_range(spell, scale, reversed=reversed)
+    if spec == spell.range_spec_for(reversed=reversed):
+        reverse = spell.reversed_form if reversed else None
+        return spec, (reverse.range if reverse else None) or spell.range
+    base = f"{spec.feet}’" if spec.feet is not None else ""
+    if spec.per_level_feet is not None:
+        return spec, f"{base}{' +' if base else ''}{spec.per_level_feet}’ per level"
+    return spec, base
+
+
 def _spell_names(session, shown: list[str]) -> _SpellNames:
     """Name only the spell ids that the player view shows."""
     catalog = session._spells_by_id
@@ -5516,6 +5604,7 @@ def _spell_names(session, shown: list[str]) -> _SpellNames:
     reversed_ranges: dict[str, RangeSpec] = {}
     range_texts: dict[str, str] = {}
     reversed_range_texts: dict[str, str] = {}
+    scale = _range_scale(session)
     for spell_id in shown:
         spell = catalog.get(spell_id)
         if spell is None or spell_id in names:
@@ -5523,13 +5612,11 @@ def _spell_names(session, shown: list[str]) -> _SpellNames:
         names[spell_id] = spell.name
         levels[spell_id] = spell.level
         modes[spell_id] = _spell_mode_views(session, spell, reversed=False)
-        ranges[spell_id] = spell.range_spec_for(reversed=False)
-        range_texts[spell_id] = spell.range
+        ranges[spell_id], range_texts[spell_id] = _view_range(spell, scale, reversed=False)
         if spell.reversed_form is not None:
             reversed_names[spell_id] = spell.reversed_form.name
             reversed_modes[spell_id] = _spell_mode_views(session, spell, reversed=True)
-            reversed_ranges[spell_id] = spell.range_spec_for(reversed=True)
-            reversed_range_texts[spell_id] = spell.reversed_form.range or spell.range
+            reversed_ranges[spell_id], reversed_range_texts[spell_id] = _view_range(spell, scale, reversed=True)
     return _SpellNames(
         names, reversed_names, levels, modes, reversed_modes, ranges, reversed_ranges, range_texts, reversed_range_texts
     )
@@ -6359,7 +6446,7 @@ def _member_view(session, member, *, between_games: bool = False) -> MemberView:
         current_hp=member.current_hp,
         max_hp=member.max_hp,
         conditions=tuple(dict.fromkeys(active.condition.value for active in member.conditions)),
-        inventory=_masked_inventory(member),
+        inventory=_masked_inventory(member, _range_scale(session)),
         memorized_spells=tuple(copy.model_dump(mode="json") for copy in member.memorized_spells),
         encounter_rate_feet=_encounter_rate_feet(session, member),
         race=member.race,
@@ -6381,7 +6468,7 @@ def _member_view(session, member, *, between_games: bool = False) -> MemberView:
         armour_class=shown.armour_class,
         armour_class_ascending=shown.armour_class_ascending,
         saves=member.saves.model_dump(),
-        movement_rate_feet=_member_movement_rate(session, member),
+        movement_rate_feet=_scaled_feet(_member_movement_rate(session, member), _range_scale(session)),
         encumbrance=_encumbrance_view(session, member),
         languages=member.languages,
         spell_book=member.spell_book,
@@ -6413,14 +6500,15 @@ def _companion_view(session, member) -> CompanionView:
     """
     shown = _apparent_class(member, session.party.companion_record(member.id))
     inventory = member.inventory
+    scale = _range_scale(session)
     return CompanionView(
         id=member.id,
         name=member.name,
         class_id=shown.id,
         class_name=shown.name,
-        wielded=tuple(_one_in_hand(instance) for instance in inventory.wielded),
-        worn_armour=_one_in_hand(inventory.worn_armour) if inventory.worn_armour is not None else None,
-        shield=_one_in_hand(inventory.shield) if inventory.shield is not None else None,
+        wielded=tuple(_one_in_hand(instance, scale) for instance in inventory.wielded),
+        worn_armour=_one_in_hand(inventory.worn_armour, scale) if inventory.worn_armour is not None else None,
+        shield=_one_in_hand(inventory.shield, scale) if inventory.shield is not None else None,
         conditions=tuple(dict.fromkeys(active.condition.value for active in member.conditions)),
         dead=has_condition(member, Condition.DEAD),
     )
@@ -6484,7 +6572,10 @@ def _encumbrance_view(session, member) -> EncumbranceView:
         carried_coins=tracked_weight_coins(inventory, mode),
         max_load_coins=limit,
         movement_bands=tuple(
-            EncumbranceBandView(up_to_coins=up_to, movement_rate_feet=_slowed_rate(session, member, rate))
+            EncumbranceBandView(
+                up_to_coins=up_to,
+                movement_rate_feet=_scaled_feet(_slowed_rate(session, member, rate), _range_scale(session)),
+            )
             for up_to, rate in _movement_bands(inventory, mode)
             if limit is None or up_to <= limit
         ),
@@ -6911,6 +7002,29 @@ def _tactical_effects(session, grid, squares) -> tuple[TacticalEffectView, ...]:
     return tuple(effects)
 
 
+def _view_monster(monster: MonsterInstance, scale: Literal[1, 3]) -> MonsterInstance:
+    """Show the referee the monster's current rates and ranges without changing its template."""
+    if scale == 1:
+        return monster.model_copy(deep=True)
+    shown = monster.model_dump()
+    template = shown["template"]
+    for mode in template["movement"]:
+        mode["rate_feet"] = _scaled_feet(mode["rate_feet"], scale)
+        mode["encounter_rate_feet"] = _scaled_feet(mode["encounter_rate_feet"], scale)
+    extended = False
+    for routine in template["attacks"]:
+        for attack in routine["attacks"]:
+            if attack["range_feet"] is not None:
+                attack["range_feet"] = _scaled_feet(attack["range_feet"], scale)
+                extended |= attack["range_feet"] > 1000
+    for ability in template["abilities"]:
+        if ability["tag"] == "breath_weapon":
+            reach = _optional_whole_number_param(ability["params"], "range_feet")
+            if reach is not None:
+                ability["params"]["range_feet"] = _scaled_feet(reach, scale)
+    return (_OutdoorMonster if extended else MonsterInstance).model_validate(shown)
+
+
 def build_referee_view(session) -> RefereeView:
     """Build a flat snapshot of the game for the referee.
 
@@ -6965,9 +7079,17 @@ def build_referee_view(session) -> RefereeView:
         # {'gate_raised': True}
         ```
     """
+    party = session.party.model_copy(deep=True)
+    npcs = tuple(npc.model_copy(deep=True) for npc in session.npcs.values())
+    scale = _range_scale(session)
+    if scale != 1:
+        for member in (*party.members, *npcs):
+            for stack in member.inventory.all_instances():
+                if isinstance(stack, ItemInstance):
+                    stack.template = _view_template(stack, scale)
     return RefereeView(
         ruleset=session.ruleset,
-        party=session.party.model_copy(deep=True),
+        party=party,
         away=tuple(record.model_copy(deep=True) for record in session.party_state.away),
         adventure=session.adventure.model_copy(deep=True),
         mode=session.mode,
@@ -6975,8 +7097,8 @@ def build_referee_view(session) -> RefereeView:
         allocator=session.allocator.model_copy(deep=True),
         ledger=session.ledger.model_copy(deep=True),
         dungeon_state=session.dungeon_state.model_copy(deep=True),
-        monsters=tuple(instance.model_copy(deep=True) for instance in session.monsters.values()),
-        npcs=tuple(npc.model_copy(deep=True) for npc in session.npcs.values()),
+        monsters=tuple(_view_monster(instance, scale) for instance in session.monsters.values()),
+        npcs=npcs,
         flags=dict(session.flags),
         flag_rounds=dict(session.flag_rounds),
         fired_triggers=tuple(session.fired_triggers),
