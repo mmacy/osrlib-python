@@ -295,7 +295,7 @@ Give each ruling that fills a gap in the SRD its own entry with the relevant quo
 - **Losing direction.** Record the 60° error and how long it lasts, what counts as a guide or landmark, and how the party discovers it's lost.
 - **Encounters.** Record the hour of the check, surprise for wandering monsters outdoors, the party's first decision, and how many enemies can reach it. The SRD says that three or more monsters that surprise the party "may have moved to encircle the party". Record that osrlib doesn't model encirclement.
 - **Evasion and pursuit.** Record which monsters pursue, the distance of one hex per day of flight, and how the party flees a battle.
-- **Returning to safety.** Record why any town settles a trip but only the home town counts for a win on return.
+- **Returning to safety.** Record why any town settles a trip and that a win on return needs the home town unless the ruleset says otherwise.
 
 ## What is least certain
 
