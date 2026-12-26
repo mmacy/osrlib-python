@@ -3864,7 +3864,7 @@ class PlayerView(_Model):
     mode: str
     """The session mode as a [`SessionMode`][osrlib.crawl.commands.SessionMode] serialized
     value: `"town"`, `"exploring"`, `"encounter"`, `"battle"`, `"tactical"`,
-    `"game_over"`, `"victory"`, or `"left"`. Read it to decide which commands to offer, because each
+    `"game_over"`, `"victory"`, `"left"`, or `"returning"`. Read it to decide which commands to offer, because each
     mode accepts different commands."""
     explored: tuple[ExploredLevelView, ...]
     """The party's map, one entry per level it knows anything about."""

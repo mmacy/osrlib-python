@@ -121,7 +121,7 @@ LOYALTY_CARVE_OUTS = {
 }
 
 # Every referee command's withheld modes, keyed by command type. A referee command
-# missing from this map is legal in every mode.
+# missing from this map is legal in every mode but `returning`, which withholds them all.
 REFEREE_CARVE_OUTS = SPAWN_AND_PLACE_CARVE_OUTS | ENCOUNTER_BOUND_CARVE_OUTS | ROSTER_CARVE_OUTS | LOYALTY_CARVE_OUTS
 
 
@@ -169,6 +169,7 @@ def sample_command(command_class):
         "EnterDungeon": dict(dungeon_id="delve"),
         "EndExpedition": dict(),
         "LeaveAdventure": dict(),
+        "ResumeAdventure": dict(),
         "TravelToTown": dict(),
         "PurchaseEquipment": dict(character_id="pc-1", item_ids=("torch",)),
         "Parley": dict(character_id="pc-1"),
@@ -307,7 +308,8 @@ class TestModes:
             if command_type not in REFEREE_COMMANDS:
                 continue
             withheld = REFEREE_CARVE_OUTS.get(command_type, frozenset())
-            assert command_class.allowed_modes == frozenset(SessionMode) - withheld, command_class.__name__
+            legal = frozenset(SessionMode) - withheld - {SessionMode.RETURNING}
+            assert command_class.allowed_modes == legal, command_class.__name__
 
     def test_battle_round_is_battle_only(self):
         assert ResolveBattleRound.allowed_modes == frozenset({SessionMode.BATTLE})

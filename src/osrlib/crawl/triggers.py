@@ -989,6 +989,10 @@ class TimeElapsedPattern(_Model):
     `turns` and `since_flag` pairs that the adventure's triggers and quest clauses name. Two triggers with the same
     pair share one event, and both fire on it.
 
+    Marks that fall while the party is away on another adventure are reported when it comes back, by
+    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure]. A pattern with `repeats=False` gets the mark it missed.
+    One with `repeats=True` gets a single event, for the latest of its marks, however many it missed.
+
     The interpreter reads a command's events only after the command is done, so the trigger fires after everything the
     command did, and its conditions are checked against the state at the end of the command, not at the mark. A
     trigger's consequences run as commands of their own after the command whose event fired it, so a flag that a

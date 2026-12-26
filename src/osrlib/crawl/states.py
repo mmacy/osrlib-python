@@ -12,6 +12,8 @@ Read these three blocks on [`GameSession`][osrlib.crawl.session.GameSession] to 
 [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] returns a [`Handoff`][osrlib.crawl.states.Handoff]
 when play ends. Pass its `party_state` and optionally `setting_state` to
 [`GameSession.new`][osrlib.crawl.session.GameSession.new] for the next adventure.
+When you use a [`Campaign`][osrlib.crawl.campaign.Campaign],
+[`close`][osrlib.crawl.campaign.Campaign.close] saves all three blocks in the campaign for you.
 
 The seed, random streams, mode, current encounter and battle, logs, and
 [`opening`][osrlib.crawl.session.GameSession.opening] belong to the run itself.
@@ -71,12 +73,13 @@ print(session.flags is session.adventure_state.flags, session.flags)
 ```
 """
 
+import copy
 import re
 import unicodedata
 from operator import not_
 from typing import Annotated, Literal
 
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from osrlib.core.character import AbilityScoreRolls, Character
 from osrlib.core.clock import GameClock
@@ -152,6 +155,21 @@ class _Opening(_Model):
 
     Compare digests only within the same version because a later release can add fields to the adventure.
     """
+
+    campaign_id: str | None = Field(default=None, min_length=1, max_length=200)
+    """The permanent [`Campaign.id`][osrlib.crawl.campaign.Campaign.id] of the campaign that opened the game.
+    A standalone game omits both this field and `run_number`.
+    """
+    run_number: int | None = Field(default=None, ge=1, strict=True)
+    """The [`CampaignRun.number`][osrlib.crawl.campaign.CampaignRun.number] within `campaign_id`, starting at 1.
+    Only games opened by a campaign include this field.
+    """
+
+    @model_validator(mode="after")
+    def _campaign_and_run_together(self):
+        if (self.campaign_id is None) != (self.run_number is None):
+            raise ValueError("an opening needs both campaign_id and run_number or neither")
+        return self
 
 
 # ---------------------------------------------------------------------------- the records the blocks contain
@@ -642,8 +660,9 @@ class AdventureState(_WithDefinitions):
     """The round when the adventure began. This can be zero even after a hand-off. A
     [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] with no `since_flag` counts from it."""
     left_round: int | None = Field(default=None, ge=0)
-    """The round of the hand-off, or `None` on the original game even after play ends.
-    [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] sets it."""
+    """The round when the party left, or `None` while the adventure is being played.
+    [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] sets it on its copy of the state, and
+    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] clears it when the party is back."""
     concluded_by: str | None = None
     """ID of the first completed quest with
     [`concludes_adventure`][osrlib.crawl.quests.QuestSpec.concludes_adventure], unless another quest wins
@@ -700,7 +719,10 @@ class AdventureState(_WithDefinitions):
     [`GameSession.noise_since_check`][osrlib.crawl.session.GameSession.noise_since_check]."""
     parked_effects: list[ActiveEffect] = []
     """Effects left on monsters, doors, and cells at hand-off. During play these effects share
-    [`PartyState.ledger`][osrlib.crawl.states.PartyState.ledger] with effects on members and this list is empty."""
+    [`PartyState.ledger`][osrlib.crawl.states.PartyState.ledger] with effects on members and this list is empty.
+    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] runs them through the time the party was away. A state
+    with one on a member, or with more than 1,000 on creatures, is refused. Play leaves few or none on creatures,
+    because the end of an encounter ends the effects on its creatures."""
     parked_player_effect_ids: dict[str, str] = {}
     """The id the players know each parked effect by, keyed by effect id, taken from
     [`PartyState.player_effect_ids`][osrlib.crawl.states.PartyState.player_effect_ids]."""
@@ -716,6 +738,16 @@ class AdventureState(_WithDefinitions):
     def _refs_are_quick_to_find(cls, value: list[str]) -> list[str]:
         # Index these lists for repeated membership checks during play and view construction.
         return _RefList(value)
+
+
+def _adventure_state_data(state: AdventureState) -> dict:
+    """Return the block as JSON-compatible data, with the listeners' data copied as it is.
+
+    Listener data is opaque. JSON-mode serialization would turn its non-finite floats into nulls.
+    """
+    data = state.model_dump(mode="json", exclude={"listener_state"})
+    data["listener_state"] = copy.deepcopy(state.listener_state)
+    return data
 
 
 # ---------------------------------------------------------------------------- the hand-off
@@ -739,5 +771,8 @@ class Handoff(_Model):
     [`GameSession.new`][osrlib.crawl.session.GameSession.new] to preserve applicants and ill will."""
     adventure_state: AdventureState
     """The adventure at departure, including [`parked_effects`][osrlib.crawl.states.AdventureState.parked_effects].
-    Use this to inspect the outcome. [`GameSession.new`][osrlib.crawl.session.GameSession.new] starts the next
-    adventure from the beginning."""
+    Keep it to inspect the outcome, or to return the party to this adventure later. For a return, pass it to
+    [`GameSession.new`][osrlib.crawl.session.GameSession.new] as `adventure_state`, with the same adventure. Always
+    pass the state from the latest hand-off of the adventure. The start can't tell an earlier one, which would let the
+    party win again and collect the same rewards. A [`Campaign`][osrlib.crawl.campaign.Campaign] keeps the latest state
+    for you."""

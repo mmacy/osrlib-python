@@ -100,7 +100,8 @@ assert ledger.effects == []
 ```
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+from heapq import heapify, heappop, heappush
 from typing import Annotated, Any, Literal, TypedDict, cast
 
 from pydantic import ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -1973,6 +1974,112 @@ class EffectsLedger(_Model):
             current_round += 1
         return events
 
+    def _settle_absence(
+        self, start: int, end: int, registry: Mapping[str, Any], *, stream: RngStream, allocator: Any
+    ) -> list[Event]:
+        """Resolve the rounds after `start` up to `end`, which passed with the party in another adventure.
+
+        The rules are those of `advance`, but an absence can be of any length, so the time this takes depends on the
+        effects and not on the rounds. It passes over the ticks that change nothing, which are healing at a rate of 0
+        and a charm's save that no roll can pass, and all that a creature regenerates between two other changes is one
+        heal with one pair of events.
+
+        An effect here changes only its own target, so the targets are settled one after the other, in the order of the
+        first effect on each. The events and the draws come in that order.
+        """
+        targets: dict[tuple[str, str | None], list[ActiveEffect]] = {}
+        for effect in self._ordered():
+            # The effects on a place don't touch each other, so each is settled alone.
+            alone = None if effect.target_ref in registry else effect.effect_id
+            targets.setdefault((effect.target_ref, alone), []).append(effect)
+        events: list[Event] = []
+        remaining: list[ActiveEffect] = []
+        for (target_ref, _), effects in targets.items():
+            ledger = EffectsLedger(effects=effects)
+            events.extend(ledger._settle_target(registry.get(target_ref), start + 1, end, registry, stream, allocator))
+            remaining.extend(ledger.effects)
+        self.effects = remaining
+        return events
+
+    def _settle_target(
+        self, target: Any, first: int, end: int, registry: Mapping[str, Any], stream: RngStream, allocator: Any
+    ) -> list[Event]:
+        """Resolve rounds `first` to `end` for a ledger with the effects of one target. See `_settle_absence`."""
+        events: list[Event] = []
+        while first <= end:
+            # What `_suspended` says for each effect, from one look at the conditions.
+            conditions = getattr(target, "conditions", ())
+            stone = [active.effect_id for active in conditions if active.condition is Condition.PETRIFIED]
+            suspended: list[ActiveEffect] = []
+            running: list[ActiveEffect] = []
+            for effect in self.effects:
+                (suspended if any(holder != effect.effect_id for holder in stone) else running).append(effect)
+            due = min((effect.expires_round for effect in running if effect.expires_round is not None), default=end + 1)
+            # Nothing ends before this round.
+            until = min(max(due, first), end + 1)
+            dead = target is not None and has_condition(target, Condition.DEAD)
+            acting = {"regeneration": dead, "charm_resave": target is not None and _charm_can_break(target)}
+            ticks = [
+                (tick, order, effect)
+                for order, effect in enumerate(running)
+                if effect.definition.tick is not None
+                and acting[effect.definition.tick]
+                and (tick := self._next_tick(effect, first, registry)) is not None
+            ]
+            heapify(ticks)
+            changed = False
+            while ticks and ticks[0][0] < until:
+                at, order, effect = heappop(ticks)
+                attached = len(self.effects)
+                events.extend(self._tick(effect, at, registry, stream))
+                if effect.definition.tick == "charm_resave" and len(self.effects) == attached:
+                    # A failed save changes nothing, so the effects need no new look before the next tick.
+                    heappush(ticks, (at + effect.definition.tick_interval_rounds, order, effect))
+                else:
+                    # What else ticks in this round still does.
+                    until, changed = at + 1, True
+            if target is not None and not dead:
+                events.extend(self._regenerate(target, running, first, until, registry))
+            if until <= end and not changed:
+                for effect in running:
+                    if effect.expires_round is not None and effect.expires_round <= until:
+                        events.extend(self._expire(effect, until, registry, stream, allocator))
+                if suspended:
+                    # An effect neither ages nor ticks in the round that the stone ends.
+                    until += 1
+            for effect in suspended:
+                if effect.expires_round is not None:
+                    effect.expires_round += until - first
+            first = until
+        return events
+
+    def _regenerate(
+        self, target: Any, effects: Sequence[ActiveEffect], first: int, until: int, registry: Mapping[str, Any]
+    ) -> list[Event]:
+        """Heal a living creature at once for its ticks from round `first` to the one before `until`."""
+        before = target.current_hp
+        for effect in effects:
+            if effect.definition.tick != "regeneration":
+                continue
+            tick = self._next_tick(effect, first, registry)
+            if tick is None or tick >= until:
+                continue
+            ticks = (until - 1 - tick) // effect.definition.tick_interval_rounds + 1
+            most = target.max_hp - getattr(target, "nonregen_damage", 0)
+            target.current_hp = min(target.current_hp + ticks * _int_param(effect.definition.params, "per_round"), most)
+        if target.current_hp == before:
+            return []
+        target_id = _entity_id(target)
+        return [
+            HealingAppliedEvent(
+                code="combat.healing.applied",
+                target_id=target_id,
+                amount=target.current_hp - before,
+                source="regeneration",
+            ),
+            HitPointsReportedEvent(target_id=target_id, current_hp=target.current_hp, max_hp=target.max_hp),
+        ]
+
     def _skip_quiet_rounds(self, current_round: int, end: int, registry: Mapping[str, Any]) -> int:
         """Pass the rounds in which nothing happens, and return the next one to resolve, or `end + 1` when none is left.
 
@@ -2224,6 +2331,16 @@ class EffectsLedger(_Model):
         )
         events.append(HitPointsReportedEvent(target_id=target_id, current_hp=target.current_hp, max_hp=target.max_hp))
         return events
+
+
+def _charm_can_break(target: Any) -> bool:
+    """Whether some roll passes the save that ends a charm, with the modifiers the creature has now."""
+    # Deferred import: combat.py imports from this module, so importing it at
+    # module scope would create a cycle.
+    from osrlib.core.combat import SaveCategory, _save_needs
+
+    required, modifier = _save_needs(target, SaveCategory.SPELLS, magical=True)
+    return 20 + modifier >= required
 
 
 def regeneration_definition(params: Mapping[str, Any]) -> EffectDefinition:

@@ -87,7 +87,9 @@ class TestTheCommand:
             CheckLoyalty(member_id="")
 
     def test_it_is_legal_wherever_the_game_is_being_played(self):
-        assert CheckLoyalty.allowed_modes == {mode for mode in SessionMode if not mode.terminal}
+        assert CheckLoyalty.allowed_modes == frozenset(
+            mode for mode in SessionMode if not mode.terminal and mode is not SessionMode.RETURNING
+        )
 
     def test_it_orders_nobody(self):
         session = records_session(retainers=[retainer(MAGE, LEAD)])

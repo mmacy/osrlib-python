@@ -16,11 +16,12 @@ from osrlib.core.monsters import IdAllocator
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _control, _peril
+from osrlib.crawl import _control, _peril, _returning
 from osrlib.crawl._hand_off import _keys_named
 from osrlib.crawl._magic_items import _attach_worn_item_effects, _forget_last_game
 from osrlib.crawl._names import _check_key
 from osrlib.crawl.adventure import Adventure, validate_adventure
+from osrlib.crawl.commands import SessionMode
 from osrlib.crawl.party import Party, _anyone_standing
 from osrlib.crawl.states import AdventureState, PartyState, SettingState, TownState, _adventure_key
 from osrlib.data import load_equipment, load_monsters
@@ -37,22 +38,33 @@ def _start(
     player_handle_key: bytes | None,
     key: str | None,
     setting_state: SettingState | None,
+    adventure_state: AdventureState | None,
 ):
     """Build a GameSession and leave member IDs unchanged if the start fails.
 
-    Use a plain `Party` directly and copy any supplied `PartyState` or `SettingState`.
+    Use a plain `Party` directly and copy any supplied `PartyState`, `SettingState`, or `AdventureState`.
     """
     if key is not None:
         _check_key(key)
+        if adventure_state is not None and key != adventure_state.key:
+            raise ValueError(f"key is {key!r}, and adventure_state has the key {adventure_state.key!r}")
     try:
         validate_adventure(adventure, load_monsters(), load_equipment())
     except ContentValidationError as error:
         raise StartRefused(str(error), (Rejection(code="session.start.adventure_invalid"),)) from error
     try:
-        state, setting = _starting_states(party, adventure, setting_state)
-        _refuse_unready(state, setting, key, continued=isinstance(party, PartyState))
-        key = key or _free_key(state, setting, adventure)
-        setting.towns = {**setting.towns, key: TownState()}
+        state, setting, items = _starting_states(party, adventure, setting_state)
+        progress, needed = None, ()
+        if adventure_state is not None:
+            progress = _returning._returning_state(party, adventure_state, items=items)
+        _refuse_unready(state, setting, key if progress is None else None, continued=isinstance(party, PartyState))
+        if progress is None:
+            key = key or _free_key(state, setting, adventure)
+            setting.towns = {**setting.towns, key: TownState()}
+            progress = AdventureState(key=key, opened_round=state.clock.rounds)
+        else:
+            needed = state.needed.get(progress.key, ())
+            state, setting, progress = _returning._restore(state, setting, progress, adventure)
         with _member_ids(state):
             session = cls(
                 party=state.party,
@@ -61,12 +73,15 @@ def _start(
                 streams=RngStreams(master_seed=seed),
                 master_seed=seed,
                 player_handle_key=player_handle_key,
-                _saved_states=(state, setting, AdventureState(key=key, opened_round=state.clock.rounds)),
+                _saved_states=(state, setting, progress),
             )
     except StartRefused:
         raise
     except ContentValidationError as error:
         raise StartRefused(str(error), (Rejection(code="session.start.party_invalid"),)) from error
+    if adventure_state is not None:
+        session.mode = SessionMode.RETURNING
+        _returning._check_belongs(session, needed)
     if isinstance(party, Party):
         _clean(session)
     session._identify_packed_bags()
@@ -77,8 +92,8 @@ def _start(
 
 def _starting_states(
     party: Party | PartyState, adventure: Adventure, setting_state: SettingState | None
-) -> tuple[PartyState, SettingState]:
-    """Copy and validate supplied states as on load, or wrap a plain party in a new state.
+) -> tuple[PartyState, SettingState, int]:
+    """Copy and validate supplied states as on load, or wrap a plain party in a new state. Count their items.
 
     Advance the counters past the IDs in use. For a plain party, check that the counters can also accommodate
     missing member IDs and replacements for duplicate item and valuable IDs before changing any member.
@@ -105,7 +120,7 @@ def _starting_states(
         setting = SettingState()
         if setting_state is not None:
             setting = SettingState.model_validate(setting_state.model_dump(mode="json"))
-            _check_numbers(items=items, setting_state=setting)
+            items = _check_numbers(items=items, setting_state=setting)
             _check_setting_state(setting)
     except _BAD_SAVE as error:
         raise ContentValidationError(_parse_problems(error)) from error
@@ -118,7 +133,7 @@ def _starting_states(
         planned.update("character" for member in party.members if member.id is None)
         planned.update(prefix for prefix, _ in _repeats(party))
         _check_counters(planned)
-    return state, setting
+    return state, setting, items
 
 
 # ---------------------------------------------------------------------------- refusals and keys

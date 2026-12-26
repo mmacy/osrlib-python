@@ -127,9 +127,9 @@ def assert_free(session: GameSession, command: Command):
 
 class TestTheContract:
     @pytest.mark.parametrize("command_class", [GrantControl, RevokeControl])
-    def test_the_commands_are_referee_commands_legal_in_every_mode(self, command_class):
+    def test_the_commands_are_referee_commands_legal_in_every_mode_but_returning(self, command_class):
         assert (command_class.__doc__ or "").startswith("Referee:")
-        assert command_class.allowed_modes == frozenset(SessionMode)
+        assert command_class.allowed_modes == frozenset(SessionMode) - {SessionMode.RETURNING}
         assert command_class.model_fields["command_type"].default in REFEREE_COMMANDS
 
     def test_the_commands_round_trip_through_the_union(self):
@@ -417,6 +417,7 @@ PARTY_COMMANDS = {
     "TravelToTown",
     "EndExpedition",
     "LeaveAdventure",
+    "ResumeAdventure",
     "Rest",
     "PurchaseHealing",
     "EngageBattle",

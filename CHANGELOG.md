@@ -6,8 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+See [Upgrading to osrlib 3.0](https://mmacy.github.io/osrlib-python/guides/upgrading-to-3/) to convert 2.38.0 saves, preserve adventure endings, and update your game loop.
+
 ### Added
 
+- Use `osrlib.crawl.campaign.Campaign` to take a party through several adventures and track its towns, progress, and run history. Store the campaign with `save_campaign` and `load_campaign`, and save the open game separately to resume play ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
 - Replay a game from its save alone with `osrlib.persistence.replay_session(document)`. New games record the starting state in `GameSession.opening`, which adds roughly the size of the party to each save ([#1023](https://github.com/mmacy/osrlib-python/pull/1023)).
 - `PartyState`, `TownState`, and `AdventureState` now store equipment and spell definitions from other adventures in `items` and `spells`. Characters can use that equipment and cast those spells without adding them to `GameSession.effective_equipment` or `GameSession.effective_spells` ([#1024](https://github.com/mmacy/osrlib-python/pull/1024)).
 - Inspect the party, setting, and adventure separately through `GameSession.party_state`, `GameSession.setting_state`, and `GameSession.adventure_state`. The new `osrlib.crawl.states` module defines the state models and six records you can still import by name from `osrlib.crawl.session` ([#1015](https://github.com/mmacy/osrlib-python/pull/1015)).
@@ -30,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Document loaders now raise `ContentValidationError` for payloads nested more than 128 levels deep. Previously, a deeply nested field could cause a `RecursionError` even if the loader ignored that field ([#1028](https://github.com/mmacy/osrlib-python/pull/1028)).
 - Winning in a dungeon now awards XP for the final trip and makes retainers' shares due. Only members who took part share the return award ([#1017](https://github.com/mmacy/osrlib-python/pull/1017)).
 - `PlaceParty` now opens a trip in a dungeon, and `EnterDungeon` can no longer discard an open trip in town. Use `EndExpedition` in town or set `ends_expedition=True` on the return placement ([#1017](https://github.com/mmacy/osrlib-python/pull/1017)).
 - When you start with a plain `Party`, new IDs now count past existing ones and duplicate magic item and valuable IDs get replaced. Worn items regain their effects without referring to effects from an earlier game ([#1027](https://github.com/mmacy/osrlib-python/pull/1027)).

@@ -347,10 +347,10 @@ class TestResolveArea:
         result = resolve(game)
         assert [rejection.code for rejection in result.rejections] == ["session.area.no_encounter"]
 
-    def test_it_is_legal_in_every_mode(self):
+    def test_it_is_legal_in_every_mode_but_returning(self):
         from osrlib.crawl.commands import ResolveArea, SessionMode
 
-        assert ResolveArea.allowed_modes == frozenset(SessionMode)
+        assert ResolveArea.allowed_modes == frozenset(SessionMode) - {SessionMode.RETURNING}
 
     def test_a_trigger_resolves_the_room_before_the_party_reaches_it(self):
         from osrlib.crawl.commands import ResolveArea, SetFlag

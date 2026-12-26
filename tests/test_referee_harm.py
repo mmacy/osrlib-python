@@ -324,9 +324,9 @@ class TestLoggedAndReplayed:
         loaded = load_game(save_game(session))
         assert loaded.execute(ClearMemberCondition(character_id=FIGHTER, condition=Condition.ASLEEP)).accepted
 
-    def test_every_mode_takes_them(self):
+    def test_every_mode_but_returning_takes_them(self):
         for command_class in (DamageMember, HealMember, SetMemberCondition, ClearMemberCondition):
-            assert command_class.allowed_modes == frozenset(SessionMode)
+            assert command_class.allowed_modes == frozenset(SessionMode) - {SessionMode.RETURNING}
 
     def test_the_damage_source_matches_a_trap_for_the_players(self):
         """A referee's damage and a trap's look the same in the player copy.

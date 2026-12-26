@@ -261,14 +261,16 @@ def _matches_time_elapsed(pattern: TimeElapsedPattern, event: Event) -> bool:
     """The clock reached a mark of that count: the first, or any when the pattern repeats.
 
     The event carries the count and the mark it ends, so the match reads neither the clock nor the flag's round, which
-    a later command in the batch may already have moved.
+    a later command in the batch may already have moved. A mark missed while the party was away says which of the two
+    kinds of pattern it's for.
     """
-    return (
-        isinstance(event, TimeElapsedEvent)
-        and event.turns == pattern.turns
-        and event.since_flag == pattern.since_flag
-        and (pattern.repeats or event.occurrence == 1)
-    )
+    if not isinstance(event, TimeElapsedEvent):
+        return False
+    if (event.turns, event.since_flag) != (pattern.turns, pattern.since_flag):
+        return False
+    if event.missed_for is not None:
+        return pattern.repeats == (event.missed_for == "repeating")
+    return pattern.repeats or event.occurrence == 1
 
 
 def _holds_template(template_id: str | None, monster_ids: Sequence[str], session: GameSession) -> bool:

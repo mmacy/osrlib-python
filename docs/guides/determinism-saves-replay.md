@@ -23,6 +23,8 @@ assert save_game(replayed) == document
 
 You can inspect the opening through [`GameSession.opening`][osrlib.crawl.session.GameSession.opening] or `document["payload"]["run"]["opening"]`. It includes the starting party, setting, and adventure states, the adventure key and digest, the seed, the ruleset, and the engine version. If the party started two abreast, replay starts two abreast even if the party later changed formation. The opening adds roughly the size of the starting party to each save, even if you omit the event log. Neither the player view nor the referee view includes it.
 
+For a [campaign](campaigns.md), the opening also includes `campaign_id` and `run_number`. [`Campaign.close`][osrlib.crawl.campaign.Campaign.close] checks those fields and a digest of the opening, without its listener data, against the open run. Standalone games omit both fields.
+
 Each [random stream](../reference/rng-streams.md) starts from the master seed, so the same commands under the same rules draw the same rolls. Replay uses the player-handle key from the save, or derives it from the seed if you omitted it. For an exact replay, use the same osrlib version. `replay_session` doesn't require a version match or compare the final states for you. Custom monster action policies and direct edits to the game aren't in the log. [Listeners](#listeners-during-replay) can also affect what matches.
 
 `load_game` checks the structure of an opening when present. For example, if the opening lacks `party_state`, the save won't load. `replay_session` also validates the starting state and requires the opening's seed, ruleset, and adventure key to match the save's. It compares the adventure digest only when the installed osrlib version matches the one that recorded the opening. A missing opening or a failed check raises [`ContentValidationError`][osrlib.errors.ContentValidationError] during replay.
@@ -59,7 +61,9 @@ Keep the complete save on the server or with the referee. It includes hidden con
 
 ## Save a party between adventures
 
-After victory or a voluntary departure, call [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off]. Pass the result's `party_state` to [`save_party_state`][osrlib.persistence.save_party_state] and store the complete `party_state` document. Pass it to [`load_party_state`][osrlib.persistence.load_party_state] when you're ready to [start the next adventure](carrying-a-party.md). The party retains its clock, effects, items, retainers, and companions. The document can reveal hidden information, so store it with the referee.
+For a [campaign](campaigns.md#decide-what-to-save), save the campaign after opening, closing, or abandoning a run. Save the open game separately to resume play.
+
+For a single hand-off after victory or a voluntary departure, call [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off]. Pass the result's `party_state` to [`save_party_state`][osrlib.persistence.save_party_state] and store the complete `party_state` document. Pass it to [`load_party_state`][osrlib.persistence.load_party_state] when you're ready to [start the next adventure](carrying-a-party.md). The party retains its clock, effects, items, retainers, and companions. The document can reveal hidden information, so store it with the referee.
 
 Save the whole game if you need the towns, map, or logs too. To replay an adventure that started from a hand-off, use `replay_session` on that adventure's save. The opening includes the incoming state, so you don't have to replay earlier adventures.
 
@@ -105,6 +109,8 @@ Use `load_game` if you need a listener's private `listener_state` or the events 
 If you replay commands yourself with `GameSession.execute`, you can register listeners that only observe the game, for example to annotate events. If your game uses custom monster action policies, install them in your loop at the same point as in the original game.
 
 ## Schema versions and migrations
+
+If you're moving from 2.38.0, follow [Upgrading to osrlib 3.0](upgrading-to-3.md) to convert your saves and preserve the endings of your adventures.
 
 Every stamped document has four keys, `kind`, `schema_version`, `engine_version`, and `payload`. [`stamp_document`][osrlib.versioning.stamp_document] creates this envelope and [`check_document`][osrlib.versioning.check_document] checks it.
 

@@ -3600,6 +3600,32 @@ def saving_throw(
         if energy is not None and energy.auto_save_magical:
             event = SavingThrowRolledEvent(code="combat.save.auto", target_id=target_id, category=category.value)
             return SaveResult(passed=True, auto=True, events=(event,))
+    required, modifier = _save_needs(
+        target, category, modifier=modifier, magical=magical, element=element, source=source
+    )
+    rolled = stream.randbelow(20) + 1
+    passed = rolled + modifier >= required
+    event = SavingThrowRolledEvent(
+        code="combat.save.passed" if passed else "combat.save.failed",
+        target_id=target_id,
+        category=category.value,
+        roll=rolled,
+        modifier=modifier,
+        required=required,
+    )
+    return SaveResult(passed=passed, roll=rolled, modifier=modifier, required=required, events=(event,))
+
+
+def _save_needs(
+    target: Any,
+    category: SaveCategory,
+    *,
+    modifier: int = 0,
+    magical: bool = False,
+    element: str | None = None,
+    source: Any | None = None,
+) -> tuple[int, int]:
+    """Return the number a save has to reach and the total to add to its d20. `saving_throw` says what counts."""
     saves: SavingThrows = target.saves
     required = getattr(saves, category.value)
     if magical and category is not SaveCategory.BREATH:
@@ -3614,17 +3640,7 @@ def saving_throw(
     modifier += _item_modifier_total(target, "save_bonus", element=element, save_category=category.value)
     if element == "fire" and _monster_ability_params(target, "flammable") is not None:
         modifier -= 2  # the wood golem's "-2 to saves against fire attacks"
-    rolled = stream.randbelow(20) + 1
-    passed = rolled + modifier >= required
-    event = SavingThrowRolledEvent(
-        code="combat.save.passed" if passed else "combat.save.failed",
-        target_id=target_id,
-        category=category.value,
-        roll=rolled,
-        modifier=modifier,
-        required=required,
-    )
-    return SaveResult(passed=passed, roll=rolled, modifier=modifier, required=required, events=(event,))
+    return required, modifier
 
 
 def apply_healing(target: Creature, amount: int, *, source: str = "magical") -> list[Event]:

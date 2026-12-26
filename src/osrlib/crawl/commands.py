@@ -22,8 +22,9 @@ into a command. It returns `None` for a `command_type` it doesn't recognize.
 Which commands the session accepts depends on where the party is. A
 [`SessionMode`][osrlib.crawl.commands.SessionMode] is one of these states: `town`, `exploring`,
 `encounter`, `battle`, and `tactical` while play goes on, and `game_over`, `victory`, or `left` once
-the game has ended. Each command class lists the modes it's legal in under every ruleset as its `allowed_modes`
-class attribute. The session refuses a command sent in any other mode with
+the game has ended. A game that returns to an adventure starts in `returning`, which accepts only
+[`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure]. Each command class lists the modes it's legal in
+under every ruleset as its `allowed_modes` class attribute. The session refuses a command sent in any other mode with
 `session.command.wrong_mode`, before it runs any other check. One command is legal in more modes under
 some rulesets, so to find out whether the session accepts a command in the current mode, call
 [`Command.allowed_modes_under`][osrlib.crawl.commands.Command.allowed_modes_under] with the session's
@@ -46,7 +47,7 @@ into the party and take them out, make a member a retainer or a player
 character, say who gives a retainer's or a companion's orders, set flags, spawn monsters, end
 encounters, move the clock, record whether a member is carrying treasure, and record quest progress.
 Each one's summary starts with "Referee:". The session logs and replays them like any other command.
-Most referee commands are legal in every mode. These are the exceptions:
+Most referee commands are legal in every mode but `returning`. These are the exceptions:
 
 - [`PlaceParty`][osrlib.crawl.commands.PlaceParty] is legal only in `town`, `exploring`, and
   `game_over`. It can't move the party out of an open encounter, and in `victory` or `left` it would
@@ -402,6 +403,7 @@ __all__ = [
     "ReorderParty",
     "ResolveBattleRound",
     "Rest",
+    "ResumeAdventure",
     "RetainerBonus",
     "RevealObjective",
     "RevokeControl",
@@ -492,6 +494,10 @@ class SessionMode(_StrEnum):
     takes, like [`GrantItem`][osrlib.crawl.commands.GrantItem], and its summary starts with
     "Referee:".
 
+    `returning` comes before play. A game that returns the party to an adventure it left starts in it, and
+    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] is the one command it accepts, from a player or a
+    referee.
+
     `game_over`, `victory`, and `left` are terminal modes. All three refuse every play command except
     [`CarryOn`][osrlib.crawl.commands.CarryOn], which makes the characters who stayed in town the party after the last
     member fell. It doesn't change the mode.
@@ -503,9 +509,15 @@ class SessionMode(_StrEnum):
     the party. A fallen party can't start another adventure until someone who fell stands again.
     """
 
+    RETURNING = "returning"
+    """The party is back in the town of an adventure it left, and what happened there while it was away hasn't been
+    settled. [`GameSession.new`][osrlib.crawl.session.GameSession.new] with an `adventure_state` starts in this mode.
+    Register the listeners, and then send [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure], which leaves it
+    for `town`. The session refuses every other command, a referee's included, so no time passes and no flag changes
+    before the resume."""
     TOWN = "town"
     """The party is in the base town, between trips into a dungeon. Here it buys gear, sells
-    treasure, pays a temple for healing, rests, and prepares spells. A new session starts in
+    treasure, pays a temple for healing, rests, and prepares spells. A fresh adventure starts in
     this mode, and [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] leaves it."""
     EXPLORING = "exploring"
     """The party is standing on a cell of a dungeon level. Moving, doors, listening, searching,
@@ -712,7 +724,7 @@ class Command(_Model):
     `None` when there's nothing to record. An empty string fails validation when the command
     is constructed."""
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(SessionMode)
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(SessionMode) - {SessionMode.RETURNING}
     """The session modes that accept this command.
 
     Read it from the class, like `MoveParty.allowed_modes`, and compare it with
@@ -722,8 +734,9 @@ class Command(_Model):
     anything else. The session refuses a command sent in any other mode with
     `session.command.wrong_mode`.
 
-    The base class allows every mode. Every play command limits its modes. Most referee
-    commands allow all of them, but these referee commands limit theirs too:
+    The base class allows every mode but `returning`, which accepts only
+    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure]. Every play command limits its modes. Most referee
+    commands allow all the others, but these referee commands limit theirs too:
     [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters],
     [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty],
     [`PlaceParty`][osrlib.crawl.commands.PlaceParty],
@@ -3594,6 +3607,65 @@ class LeaveAdventure(Command):
     command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["leave_adventure"] = "leave_adventure"
+
+
+class ResumeAdventure(Command):
+    """Settle what happened in an adventure while the party was away, and go on playing it (takes no game time).
+
+    Send this party order first in a game that returns to an adventure, which
+    [`GameSession.new`][osrlib.crawl.session.GameSession.new] starts when you pass it an `adventure_state`. Register
+    the listeners before it, such as the [`Interpreter`][osrlib.crawl.interpreter.Interpreter], so the adventure's
+    triggers fire on what was missed. Until then, the session refuses every other command.
+
+    The clock already shows the days the party spent elsewhere. The command does this, in order:
+
+    1. It runs the effects left on monsters, doors, and cells through the time away. Durations end, a hurt troll
+       regenerates, a charmed monster rolls the saves it was due, and what's still running continues. A save that no
+       roll can pass isn't rolled.
+    2. It ends each *hold portal* whose time is up.
+    3. It reports the moments the party missed, in the order they fell: a
+       [`TimeElapsedEvent`][osrlib.crawl.events.TimeElapsedEvent] for each count that ended, and the latest dawn and
+       the latest dusk. A count that repeats is reported once, at its latest mark.
+    4. It puts the session in `town`.
+
+    Nobody in the party saw any of it. The players get the `AdventureResumedEvent`, and every other event of the time
+    away has referee visibility, even the end of a light or a hold the party knew of.
+
+    An adventure the party has won can be visited again but not won again.
+    [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] ends the visit.
+
+    Modes:
+        `returning`
+
+    Rejections:
+        - `session.command.wrong_mode` - the game didn't start with a return, or the party has resumed already.
+
+    Events:
+        - [`AdventureResumedEvent`][osrlib.crawl.events.AdventureResumedEvent].
+        - The events of the effects that ended and the saves that were rolled, one creature or place after another, with
+          a [`LightEvent`][osrlib.crawl.events.LightEvent] for each light that burned out. What a creature regenerates
+          comes as one [`HealingAppliedEvent`][osrlib.core.events.HealingAppliedEvent], or as one for each stretch
+          between two effects that ended.
+        - A [`DoorEvent`][osrlib.crawl.events.DoorEvent] at `exploration.door.hold_ended` for each hold that ended.
+        - A [`TimeElapsedEvent`][osrlib.crawl.events.TimeElapsedEvent] or a
+          [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] for each missed moment.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import AdvanceTime, ResumeAdventure, SessionMode
+
+        print([mode.value for mode in ResumeAdventure.allowed_modes])
+        # ['returning']
+        print(SessionMode.RETURNING in AdvanceTime.allowed_modes)
+        # False
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.RETURNING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
+
+    command_type: Literal["resume_adventure"] = "resume_adventure"
 
 
 class PurchaseEquipment(Command):
@@ -11542,6 +11614,7 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     LeaveAdventure,
     Rejoin,
     CarryOn,
+    ResumeAdventure,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.

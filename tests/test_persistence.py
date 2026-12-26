@@ -22,6 +22,7 @@ from osrlib.crawl.commands import (
     ForceDoor,
     GrantItem,
     LearnSpell,
+    LeaveAdventure,
     LightSource,
     MoveParty,
     ResolveBattleRound,
@@ -224,6 +225,18 @@ class TestReplay:
 
 
 class TestOpening:
+    def test_standalone_schema_six_opening_without_campaign_fields_still_plays_and_replays(self):
+        game = GameSession.new(build_party(), build_adventure(), seed=7)
+        document = save_game(game)
+        opening = document["payload"]["run"]["opening"]
+        assert document["schema_version"] == 6 and not {"campaign_id", "run_number"} & opening.keys()
+        loaded = load_game(document)
+        assert loaded.execute(LeaveAdventure()).accepted and game.execute(LeaveAdventure()).accepted
+        assert save_game(loaded) == save_game(game) == save_game(replay_session(save_game(loaded)))
+        opening["run_number"] = 1
+        with pytest.raises(ContentValidationError, match="campaign_id"):
+            load_game(document)
+
     def test_replay_session_rebuilds_the_run_from_the_save_alone(self):
         session, _ = drive_session()
         document = json.loads(json.dumps(save_game(session)))

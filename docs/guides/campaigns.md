@@ -1,0 +1,197 @@
+# Campaigns
+
+Use a [`Campaign`][osrlib.crawl.campaign.Campaign] to take one party through several adventures in osrlib 3.1 or later. Add each adventure once and give it a short name, or **key**, such as `mines`. Open a game by key. When play ends, close the game to update the party, its towns, the adventure it just left, and the campaign's history.
+
+If you only need to start the next adventure with the same party, see [Carrying a party between adventures](carrying-a-party.md). You can also [start a campaign from that hand-off](#start-from-a-hand-off).
+
+## Decide what to save
+
+A **run** begins when you call [`campaign.open`][osrlib.crawl.campaign.Campaign.open]. It lasts until you close or abandon it, even if the players take several evenings to finish. Only one run can be open at a time. While it's open, store two documents.
+
+| Document | When to save | What you can recover |
+| --- | --- | --- |
+| [`save_campaign(campaign)`][osrlib.persistence.save_campaign] | After setup and each campaign change, including immediately after `open`, `close`, or `abandon`. | The ruleset, prepared adventures, and run history, including which run is open. The party, towns, and adventure progress reflect the last hand-off. |
+| [`save_game(game)`][osrlib.persistence.save_game] | When the run opens and between commands, as often as you want. Save the ending too if you want a replay. | The live [`GameSession`][osrlib.crawl.session.GameSession], including progress since the run opened, random streams, and logs. |
+
+Store each entire dictionary. Use the campaign ID and [`campaign.open_run.number`][osrlib.crawl.campaign.CampaignRun.number] together to find the game save. Keep both documents with the referee or on the server. They can reveal secrets, including adventures the party hasn't seen. Show players the [player view](views-and-visibility.md) during play.
+
+When the players stop for the evening, leave the run open. Restore the two documents with [`load_campaign`][osrlib.persistence.load_campaign] and [`load_game`][osrlib.persistence.load_game]. Register your [listeners](listeners-and-flags.md) and custom monster policies on the restored game before the next command. Once you've closed the run and stored the updated campaign, you can start the next adventure from the campaign document alone.
+
+A campaign can include up to [100 adventures][osrlib.persistence.MAX_CAMPAIGN_ADVENTURES]. If [`load_campaign`][osrlib.persistence.load_campaign] raises [`ContentValidationError`][osrlib.errors.ContentValidationError], check the message for inconsistent data or a limit and recover a valid copy. A [`SaveVersionError`][osrlib.errors.SaveVersionError] means you need a newer osrlib.
+
+## Play two adventures
+
+Four new characters visit the Salt Mines outside Clayford, where the party has earned the locals' ill will. The players pause at the mine entrance. When play resumes, they walk back to Clayford and leave the adventure unfinished. In Hollin they take a scouting job. Entering the barrow completes the quest, and returning to town wins the adventure.
+
+1. Give [`Campaign.start`][osrlib.crawl.campaign.Campaign.start] an ID unique among your campaigns. It copies the characters. The first adventure sets their starting hour.
+2. Call [`add_adventure`][osrlib.crawl.campaign.Campaign.add_adventure] with a unique key for each adventure and its town. Use 1 to 40 lowercase ASCII letters, digits, hyphens, or underscores, starting with a letter or digit.
+3. Open the first game with a seed, then send commands to that game. The trip to the mines takes 180 rounds. The campaign clock stays at zero until the hand-off.
+4. Once `game.mode.terminal` is true and play is over, pass the game to [`close`][osrlib.crawl.campaign.Campaign.close]. The next run starts in its own town at the same round and hour. The party's effects, belongings, debts, and ID counters go with it. Clayford's ill will stays in Clayford.
+
+```python
+import json
+
+from osrlib.core.character import CHARACTER_CREATION_STREAM
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import TownSpec
+from osrlib.crawl.campaign import Campaign
+from osrlib.crawl.commands import EnterDungeon, LeaveAdventure, SetHiringIllWill, TravelToTown
+from osrlib.crawl.generation import generate_adventure
+from osrlib.crawl.interpreter import Interpreter
+from osrlib.crawl.party import Party
+from osrlib.crawl.party_generation import generate_party
+from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
+from osrlib.crawl.triggers import DungeonEnteredPattern
+from osrlib.persistence import load_campaign, load_game, save_campaign, save_game
+
+rules = Ruleset()
+stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+rolled = generate_party(count=4, ruleset=rules, stream=stream)
+party = Party(members=list(rolled.characters))
+campaign = Campaign.start("The Salt Road", party, id="road-31", ruleset=rules)
+
+clayford = TownSpec(name="Clayford", travel_turns={"dungeon": 3})
+mines = generate_adventure(name="Salt Mines", town=clayford, seed=11).adventure
+barrow = generate_adventure(name="The Barrow", town=TownSpec(name="Hollin"), seed=2026).adventure
+enter = TriggerClause(pattern=DungeonEnteredPattern(dungeon_id="dungeon"))
+scout = QuestSpec(
+    id="scout",
+    name="Scout the barrow and report back",
+    objectives=(ObjectiveSpec(id="enter", name="Find the entrance", when=enter),),
+    concludes_adventure=True,
+)
+campaign.add_adventure(mines, key="mines")
+campaign.add_adventure(barrow.model_copy(update={"quests": (scout,)}), key="barrow")
+
+# Save the campaign as soon as the run opens.
+assert campaign.check_open("mines", seed=17) == ()
+game = campaign.open("mines", seed=17)
+campaign_json = json.dumps(save_campaign(campaign))
+game_json = json.dumps(save_game(game))
+game.register_listener(Interpreter(game))
+for order in (SetHiringIllWill(ill_will=True), EnterDungeon(dungeon_id="dungeon")):
+    result = game.execute(order)
+    assert result.accepted, result.rejections
+game_json = json.dumps(save_game(game))
+
+# Resume the same run after a break.
+campaign = load_campaign(json.loads(campaign_json))
+game = load_game(json.loads(game_json))
+game.register_listener(Interpreter(game))
+print(campaign.open_run.key, game.mode.value, campaign.party_state.clock.rounds, game.clock.rounds)
+# mines exploring 0 180
+for order in (TravelToTown(), LeaveAdventure()):
+    result = game.execute(order)
+    assert result.accepted, result.rejections
+assert campaign.check_close(game) == ()
+campaign.close(game)
+campaign_json = json.dumps(save_campaign(campaign))
+
+# Start the second run in Hollin.
+campaign = load_campaign(json.loads(campaign_json))
+game = campaign.open("barrow", seed=18)
+campaign_json = json.dumps(save_campaign(campaign))
+game_json = json.dumps(save_game(game))
+game.register_listener(Interpreter(game))
+print(campaign.runs[0].closed_round, game.clock.rounds)
+# 360 360
+print(game.setting_state.towns["mines"].ill_will, game.hiring.ill_will)
+# True False
+for order in (EnterDungeon(dungeon_id="dungeon"), TravelToTown()):
+    result = game.execute(order)
+    assert result.accepted, result.rejections
+assert campaign.check_close(game) == ()
+campaign.close(game)
+campaign_json = json.dumps(save_campaign(campaign))
+print([(run.key, run.outcome) for run in campaign.runs])
+# [('mines', 'left'), ('barrow', 'won')]
+print([entry.status for entry in campaign.adventures])
+# ['unfinished', 'won']
+```
+
+Read [`campaign.runs`][osrlib.crawl.campaign.Campaign.runs] for what happened on each run. Read [`entry.status`][osrlib.crawl.campaign.CampaignAdventure.status] for the result at the last hand-off. A first visit still shows as `"new"` until you close it.
+
+To take the party back to an adventure it left, open it again with the same key, register your listeners, and send [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] before any other command.
+
+Between runs you can assign a new [`Ruleset`][osrlib.core.ruleset.Ruleset] to `campaign.ruleset`. Assigning one while a run is open raises `ValueError` with `campaign.run.open`. To spend time traveling between towns, send [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] after opening the next adventure.
+
+## Handle a refusal
+
+Call [`check_open`][osrlib.crawl.campaign.Campaign.check_open] with the key, seed, and optional player-handle key you plan to use. Call [`check_close`][osrlib.crawl.campaign.Campaign.check_close] with the game you want to close. Neither check changes the campaign or game. An empty tuple means you can proceed. Otherwise, inspect each reason's `code` and `params`.
+
+| Code | What to do |
+| --- | --- |
+| `campaign.adventure.unknown` | Check the spelling against `entry.key` in `campaign.adventures`. Add the adventure if it's missing. |
+| `campaign.run.open` | Find the saved game for `params["run"]`. Resume it, close it if play has ended, or [abandon a lost game](#recover-when-the-game-save-is-lost). |
+| `campaign.run.limit` | The history is full at `params["limit"]` runs (10,000 including abandoned runs). You can still save and read the campaign. |
+| `campaign.over` | [Start a new campaign](#when-the-campaign-ends) with new characters. |
+| `session.start.*` | Look up [the code and how to respond](carrying-a-party.md#handle-a-refusal). For `session.start.key_in_use`, choose another key. `add_adventure` raises `ValueError` if the party, a town, or an adventure state already uses the key in a qualified ID or if the key appears in `party_state.needed`. |
+| `campaign.run.mismatch` | Check `campaign.open_run`. Load the game whose [opening](determinism-saves-replay.md#replay-a-save) matches the campaign ID and run number. A game from a closed or abandoned run can't close another run. |
+| `session.hand_off.still_playing` | Continue play to a terminal mode. To leave voluntarily, [finish the trip and leave in town](carrying-a-party.md#decide-when-to-hand-off). |
+| `session.hand_off.reserved_id` | The game uses a reserved ID. Preserve the game save. You can't transfer that progress. |
+
+If you call `open` directly, catch [`StartRefused`][osrlib.errors.StartRefused] and inspect its `rejections`. A refused `close` raises `ValueError`. Both leave the campaign unchanged. An invalid seed or a supplied player-handle key shorter than 32 bytes can raise `ValueError` even in `check_open`.
+
+## When the campaign ends
+
+**The campaign ends when you close a game with the party still fallen.** Victory or voluntary departure alone leaves the party free to continue. If everyone falls, try any [rescue](sessions-commands-events.md#rescue-a-fallen-party) in the open game before closing. Someone who fell must stand again. Recruiting a newcomer can't clear the fall.
+
+After closing, read [`campaign.over`][osrlib.crawl.campaign.Campaign.over]. Even a run recorded as `"won"` can end the campaign if the party fell after victory. If `over` is true, retain the campaign for its history and start a new one with new 1st-level characters and a new ID.
+
+## Start from a hand-off
+
+If you already ended a standalone game, pass `game.hand_off().party_state` or the result of [`load_party_state`][osrlib.persistence.load_party_state] to `Campaign.start`. Supply the ruleset you want to use. The party retains its clock, starting hour, effects, and items needed by earlier adventures. The campaign starts without any towns, adventures, or run history. Keep the earlier game save if you need those records.
+
+## Recover when the game save is lost
+
+If the campaign still has an open run and you can't recover its game, call [`abandon()`][osrlib.crawl.campaign.Campaign.abandon] and save the campaign. **All progress in that run is lost.** The party and clock are back where they started the run. The history includes the abandoned run, and its number is never reused. If the save turns up later, you can't close it.
+
+This party leaves the mines in a standalone game. Its first campaign run starts at round 180. When the game save is lost, the replacement run starts at the same round with a different run number.
+
+```python
+from osrlib.core.character import CHARACTER_CREATION_STREAM
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import TownSpec
+from osrlib.crawl.campaign import Campaign
+from osrlib.crawl.commands import AdvanceTime, LeaveAdventure
+from osrlib.crawl.generation import generate_adventure
+from osrlib.crawl.party import Party
+from osrlib.crawl.party_generation import generate_party
+from osrlib.crawl.session import GameSession
+from osrlib.persistence import load_campaign, save_campaign
+
+stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+rolled = generate_party(count=4, ruleset=Ruleset(), stream=stream)
+party = Party(members=list(rolled.characters))
+mines = generate_adventure(name="Salt Mines", town=TownSpec(name="Clayford"), seed=11).adventure
+first = GameSession.new(party, mines, key="mines", seed=17)
+for order in (AdvanceTime(n=3, unit="turn"), LeaveAdventure()):
+    result = first.execute(order)
+    assert result.accepted, result.rejections
+
+state = first.hand_off().party_state
+campaign = Campaign.start("The Salt Road", state, id="road-32", ruleset=first.ruleset)
+print(campaign.party_state.clock.rounds, campaign.runs, campaign.setting_state.towns)
+# 180 [] {}
+
+barrow = generate_adventure(name="The Barrow", town=TownSpec(name="Hollin"), seed=2026).adventure
+campaign.add_adventure(barrow, key="barrow")
+game = campaign.open("barrow", seed=18)
+document = save_campaign(campaign)
+
+# Only the campaign document survived.
+restored = load_campaign(document)
+print(restored.check_open("barrow")[0].code)
+# campaign.run.open
+restored.abandon()
+document = save_campaign(restored)
+print(restored.runs[0].outcome, restored.party_state.clock.rounds)
+# abandoned 180
+
+replacement = restored.open("barrow", seed=19)
+document = save_campaign(restored)
+print(restored.open_run.number, replacement.clock.rounds)
+# 2 180
+```

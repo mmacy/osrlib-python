@@ -36,11 +36,18 @@ def _hand_off_rejections(session, key: str) -> list[Rejection]:
     if (reserved := _reserved_id(session.adventure)) is not None:
         rejections.append(Rejection(code="session.hand_off.reserved_id", params={"id": reserved}))
     party, setting, adventure = session.party_state, session.setting_state, session.adventure_state
-    if key != adventure.key and key in (
+    if key != adventure.key and _began_with_a_return(session):
+        rejections.append(Rejection(code="session.hand_off.key_fixed", params={"key": adventure.key}))
+    elif key != adventure.key and key in (
         _keys_named(party, *setting.towns.values(), adventure) | party.needed.keys() | setting.towns.keys()
     ):
         rejections.append(Rejection(code="session.hand_off.key_in_use", params={"key": key}))
     return rejections
+
+
+def _began_with_a_return(session) -> bool:
+    """Whether the party has left the adventure before, so things in other adventures have names with its key."""
+    return session.opening is not None and session.opening["adventure_state"].get("left_round") is not None
 
 
 # ---------------------------------------------------------------------------- the hand-off
@@ -130,13 +137,15 @@ def _carried_templates(*states: PartyState | TownState) -> Iterator[ItemTemplate
 def _with_brought_items(session, *states: PartyState | TownState) -> Adventure:
     """Return the adventure with the items a plain party brought into it, so they're qualified with its own.
 
-    Such an item can have the id of another adventure's key, and nothing says which adventure wrote it.
+    Such an item can have the id of another adventure's key, and nothing says which adventure wrote it. The adventure's
+    state defines the ones the party dropped, which the party's arrows can still name, and after a return the ones it
+    had when it left.
     """
     adventure: Adventure = session.adventure
     known = _equipment_ids(session.effective_equipment)
     brought = {
         template.id: template
-        for template in _carried_templates(*states)
+        for template in (*session.adventure_state.items, *_carried_templates(*states))
         if template.id not in known and not _qualified_id(template.id)
     }
     return adventure.model_copy(update={"items": (*adventure.items, *brought.values())}) if brought else adventure
