@@ -1950,6 +1950,15 @@ class _References:
             towns.update(self.placed.towns)
         return {town_id: _first_by_id((one.id, one) for one in town.features) for town_id, town in towns.items()}
 
+    def is_unknown_home(self, town_id: str | None) -> bool:
+        """Whether a reference is to the home town, and the placement names one that isn't on the map.
+
+        The placement's own error says so, and which features the town has is anyone's guess.
+        """
+        if self.placed is None or town_id not in (None, self.placed.home_id):
+            return False
+        return all(town.id != self.placed.home_id for town in self.placed.setting.towns)
+
     @cached_property
     def home_buys_treasure(self) -> bool:
         return TownServiceKind.TREASURE_BUYER in self.home.service_kinds
@@ -2535,7 +2544,9 @@ def _validate_clause(
     elif isinstance(pattern, FeatureUsedPattern) and pattern.dungeon_id is None:
         where = "in the town" if pattern.town_id is None else f"in town {pattern.town_id!r}"
         feature = refs.towns[pattern.town_id].get(pattern.feature_id)
-        if feature is None:
+        if refs.is_unknown_home(pattern.town_id):
+            pass
+        elif feature is None:
             errors.append(f"{owner}: pattern references unknown feature {pattern.feature_id!r} {where}")
         else:
             errors.extend(_use_pattern_problems(pattern, feature, owner, where))
@@ -3962,9 +3973,7 @@ def _placed_home(adventure: Adventure, setting: Setting, placement: AdventurePla
     town = next((town.town for town in setting.towns if town.id == placement.town), None)
     if town is None:
         errors.append(f"placement names unknown town {placement.town!r}")
-        # The author might mean any of the towns.
-        features = tuple(feature for town in setting.towns for feature in town.town.features)
-        return TownSpec(name="", features=_with_added(features, own))
+        return TownSpec(name="", features=own)
     added = _named_candidates(adventure.town)
     if added and TownServiceKind.HIRING_HALL not in town.service_kinds:
         errors.append(

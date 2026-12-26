@@ -311,7 +311,7 @@ CROWD = TownSpec(name="T", retainers=TownRetainers(candidates=tuple(candidate(f"
     [
         (
             delve(triggers=(ASKED,)),
-            towns(features=(patron(use=FeatureUseSpec(label="Ask")),)),
+            towns(features=(patron(),)),
             {"town": "elder"},
             ["placement names unknown town 'elder'"],
         ),
