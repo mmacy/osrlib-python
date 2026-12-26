@@ -29,8 +29,9 @@ kinds the engine counts as light and darkness.
 
 The current [`SessionMode`][osrlib.crawl.commands.SessionMode] determines which commands you can send.
 The party starts in `town`, explores a dungeon in `exploring`, meets creatures in `encounter`, and fights in
-`battle` or `tactical`. The game can end in `game_over`, `victory`, or `left`. A command outside its
-allowed modes returns `session.command.wrong_mode`.
+`battle` or `tactical`. The game can end in `game_over`, `victory`, or `left`. A party that goes back to an adventure
+it left starts in `returning` instead of `town`. A command outside its allowed modes returns
+`session.command.wrong_mode`.
 
 To add behavior without changing osrlib, register a
 [`Listener`][osrlib.crawl.session.Listener]. A listener sees each accepted command's
@@ -152,6 +153,7 @@ from osrlib.crawl import (
     _party_members,
     _pay,
     _peril,
+    _returning,
     _search,
     _start,
     _treasure,
@@ -421,18 +423,18 @@ stands within the effect's radius of that cell. An effect whose params set `bloc
 """
 
 
-def _time_marks(adventure: Adventure) -> tuple[tuple[int, str | None, bool], ...]:
+def _time_marks(adventure: Adventure) -> tuple[tuple[int, str | None, frozenset[bool]], ...]:
     """The `turns` and `since_flag` pairs the adventure's time-elapsed patterns name, each once, in document order.
 
-    Each pair comes with whether some pattern that names it repeats, which gives it a mark every `turns` turns rather
-    than one.
+    Each pair comes with the values of `repeats` among the patterns that name it. A pattern that repeats gives the
+    pair a mark every `turns` turns rather than one.
     """
-    pairs: dict[tuple[int, str | None], bool] = {}
+    pairs: dict[tuple[int, str | None], frozenset[bool]] = {}
     for _, pattern in adventure._patterns():
         if isinstance(pattern, TimeElapsedPattern):
             key = (pattern.turns, pattern.since_flag)
-            pairs[key] = pairs.get(key, False) or pattern.repeats
-    return tuple((turns, since_flag, repeats) for (turns, since_flag), repeats in pairs.items())
+            pairs[key] = pairs.get(key, frozenset()) | {pattern.repeats}
+    return tuple((turns, since_flag, kinds) for (turns, since_flag), kinds in pairs.items())
 
 
 _ITEM_NAME_FIELDS = ("display_name", "display_name_plural")
@@ -965,11 +967,12 @@ class GameSession:
         including any save from before 3.0. Saving that game again doesn't create an opening."""
         self.mode = SessionMode.TOWN
         """Which [`SessionMode`][osrlib.crawl.commands.SessionMode] the session is in, and so which
-        commands it will accept. A new session starts in `town`."""
-        self._time_marks: tuple[tuple[int, str | None, bool], ...] = _time_marks(adventure)
+        commands it will accept. A new session starts in `town`, or in `returning` when the party is back in an
+        adventure it left."""
+        self._time_marks: tuple[tuple[int, str | None, frozenset[bool]], ...] = _time_marks(adventure)
         # The `turns` and `since_flag` pairs the adventure's time-elapsed patterns name, each once, in the order they
-        # first appear, with whether one of them repeats: the counts whose marks `advance_rounds` reports. A save
-        # doesn't include them, because the adventure does.
+        # first appear, with the values of `repeats` each one has: the counts whose marks `advance_rounds` reports. A
+        # save doesn't include them, because the adventure does.
         self.held_commands: list[JoinParty | LeaveParty | PlaceParty] = []
         """Commands queued by [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds].
         Companion changes and returns to town wait in order until no encounter is open. A save preserves the
@@ -1600,6 +1603,7 @@ class GameSession:
 
             self._handlers = {
                 **_REFEREE_HANDLERS,
+                **_returning._HANDLERS,
                 **_hiring._HANDLERS,
                 **_companions._HANDLERS,
                 **_expeditions._HANDLERS,
@@ -2733,21 +2737,45 @@ class GameSession:
         Raises:
             ValueError: If `n` is negative. The clock never runs backwards.
         """
-        member_ids = {member.id for member in self.party.members}
         sky = _party_location._open_sky(self)
         start = self.clock.rounds
+        out = self._advance_effects(self.ledger, self.clock, n)
+        out.extend(_doors._expire_holds(self))
+        # Each dawn and dusk gets a referee event wherever the party is, for the adventure's triggers. On a level open
+        # to the sky, the daylight changes the party's light, and the players hear of it first, as they hear of a torch
+        # that goes out. Time passes only while the party stays where it is. Each mark a time-elapsed pattern names gets
+        # a referee event too. The two kinds come in the order of their rounds, a dawn or dusk first on a shared round,
+        # and the sort is stable, so the marks of one round keep the order `_time_elapsed` gives them.
+        moments = [
+            *self._dawn_and_dusk(start, self.clock.rounds, sky=sky),
+            *self._time_elapsed(start, self.clock.rounds),
+        ]
+        for _, group in sorted(moments, key=lambda moment: moment[0]):
+            out.extend(group)
+        while self.clock.rounds // ROUNDS_PER_DAY > self.party_state.provisions_day:
+            from osrlib.crawl import exploration
+
+            self.party_state.provisions_day += 1
+            out.extend(exploration.consume_provisions(self))
+            out.extend(_pay._pay_wages(self))
+        return out
+
+    def _advance_effects(self, ledger: EffectsLedger, clock: GameClock, n: int) -> list[Event]:
+        """Advance a ledger and its clock by `n` rounds, and return its events with those the session adds.
+
+        An expiring light is followed by a `LightEvent`, and an expiring lasting modifier by its own event.
+        """
+        member_ids = {member.id for member in self.party.members}
         light_sources = {
             effect.effect_id: (str(effect.definition.params.get("source", effect.definition.kind)), effect.target_ref)
-            for effect in self.ledger.effects
+            for effect in ledger.effects
             if effect.definition.kind in LIGHT_EFFECT_KINDS
         }
         modifiers = {
-            effect.effect_id: effect
-            for effect in self.ledger.effects
-            if _lasting_modifiers._is_lasting_modifier(effect)
+            effect.effect_id: effect for effect in ledger.effects if _lasting_modifiers._is_lasting_modifier(effect)
         }
-        events = self.ledger.advance(
-            self.clock,
+        events = ledger.advance(
+            clock,
             n,
             TimeUnit.ROUND,
             self.registry(),
@@ -2768,24 +2796,6 @@ class GameSession:
                 )
             elif isinstance(event, EffectExpiredEvent) and event.effect_id in modifiers:
                 out.append(_lasting_modifiers._modifier_event(self, modifiers[event.effect_id], "expired"))
-        out.extend(_doors._expire_holds(self))
-        # Each dawn and dusk gets a referee event wherever the party is, for the adventure's triggers. On a level open
-        # to the sky, the daylight changes the party's light, and the players hear of it first, as they hear of a torch
-        # that goes out. Time passes only while the party stays where it is. Each mark a time-elapsed pattern names gets
-        # a referee event too. The two kinds come in the order of their rounds, a dawn or dusk first on a shared round,
-        # and the sort is stable, so the marks of one round keep the order `_time_elapsed` gives them.
-        moments = [
-            *self._dawn_and_dusk(start, self.clock.rounds, sky=sky),
-            *self._time_elapsed(start, self.clock.rounds),
-        ]
-        for _, group in sorted(moments, key=lambda moment: moment[0]):
-            out.extend(group)
-        while self.clock.rounds // ROUNDS_PER_DAY > self.party_state.provisions_day:
-            from osrlib.crawl import exploration
-
-            self.party_state.provisions_day += 1
-            out.extend(exploration.consume_provisions(self))
-            out.extend(_pay._pay_wages(self))
         return out
 
     def _dawn_and_dusk(self, start: int, end: int, *, sky: bool) -> list[tuple[int, list[Event]]]:
@@ -2816,7 +2826,7 @@ class GameSession:
             moments.append((at, events))
         return moments
 
-    def _time_elapsed(self, start: int, end: int) -> list[tuple[int, list[Event]]]:
+    def _time_elapsed(self, start: int, end: int, *, missed: bool = False) -> list[tuple[int, list[Event]]]:
         """A `TimeElapsedEvent` for each mark the adventure names from just after round `start` up to round `end`.
 
         Each comes with its round, in the order of the rounds and, on one round, in the order the pairs first appear. A
@@ -2824,9 +2834,13 @@ class GameSession:
         written has no mark. The first mark is `turns` turns after the anchor, and a count that a repeating pattern
         names has one at every multiple of `turns` after it. The multiples an advance passes come from division, so a
         long advance over a short count costs one step for each mark, not one for each round.
+
+        With `missed`, for a span the party spent away, a count gets at most one event for the patterns that don't
+        repeat, at its first mark, and one for the patterns that do, at the latest mark of the span. Each says which
+        of the two it's for.
         """
         marks: list[tuple[int, int, TimeElapsedEvent]] = []
-        for order, (turns, since_flag, repeats) in enumerate(self._time_marks):
+        for order, (turns, since_flag, kinds) in enumerate(self._time_marks):
             origin = self.adventure_state.opened_round if since_flag is None else self.flag_rounds.get(since_flag)
             if origin is None:
                 continue
@@ -2834,11 +2848,20 @@ class GameSession:
             # The first multiple past `start` and the last at or before `end`.
             first = max(1, (start - origin) // step + 1)
             last = (end - origin) // step
-            if not repeats:
-                last = min(last, 1)
-            for occurrence in range(first, last + 1):
+            occurrences: list[tuple[int, Literal["once", "repeating"] | None]]
+            if missed:
+                occurrences = [(1, "once")] if False in kinds and first == 1 <= last else []
+                if True in kinds and first <= last:
+                    occurrences.append((last, "repeating"))
+            else:
+                if True not in kinds:
+                    last = min(last, 1)
+                occurrences = [(occurrence, None) for occurrence in range(first, last + 1)]
+            for occurrence, missed_for in occurrences:
                 at = origin + occurrence * step
-                event = TimeElapsedEvent(turns=turns, since_flag=since_flag, occurrence=occurrence, rounds_total=at)
+                event = TimeElapsedEvent(
+                    turns=turns, since_flag=since_flag, occurrence=occurrence, rounds_total=at, missed_for=missed_for
+                )
                 marks.append((at, order, event))
         marks.sort(key=lambda mark: (mark[0], mark[1]))
         return [(at, [event]) for at, _, event in marks]

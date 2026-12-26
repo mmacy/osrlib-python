@@ -82,9 +82,9 @@ def hire(session: GameSession, member_id: str = MAGE, employer_id: str = LEAD, *
 
 class TestTheContract:
     @pytest.mark.parametrize("command_class", [SetRetainer, MakePlayerCharacter])
-    def test_the_commands_are_referee_commands_legal_in_every_mode(self, command_class):
+    def test_the_commands_are_referee_commands_legal_in_every_mode_but_returning(self, command_class):
         assert (command_class.__doc__ or "").startswith("Referee:")
-        assert command_class.allowed_modes == frozenset(SessionMode)
+        assert command_class.allowed_modes == frozenset(SessionMode) - {SessionMode.RETURNING}
         assert command_class.model_fields["command_type"].default in REFEREE_COMMANDS
 
     def test_no_adventure_document_can_issue_them(self):

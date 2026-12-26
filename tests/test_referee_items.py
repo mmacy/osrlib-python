@@ -167,11 +167,11 @@ class TestTheCommandSurface:
         assert RemoveItem in CONSEQUENCE_COMMAND_CLASSES
         assert RemoveCoins in CONSEQUENCE_COMMAND_CLASSES
 
-    def test_the_removal_commands_are_legal_in_every_mode(self):
+    def test_the_removal_commands_are_legal_in_every_mode_but_returning(self):
         from osrlib.crawl.commands import RemoveCoins, RemoveItem
 
-        assert RemoveItem.allowed_modes == frozenset(SessionMode)
-        assert RemoveCoins.allowed_modes == frozenset(SessionMode)
+        assert RemoveItem.allowed_modes == frozenset(SessionMode) - {SessionMode.RETURNING}
+        assert RemoveCoins.allowed_modes == frozenset(SessionMode) - {SessionMode.RETURNING}
 
     def test_remove_item_fields_and_defaults(self):
         from pydantic import ValidationError

@@ -121,6 +121,7 @@ __all__ = [
     "ALL_EVENT_CLASSES",
     "AdventureCompletedEvent",
     "AdventureLeftEvent",
+    "AdventureResumedEvent",
     "AdventureXpAwardEvent",
     "AnyEvent",
     "ApplicantFound",
@@ -4168,6 +4169,26 @@ class AdventureLeftEvent(Event):
     """Players can see the departure."""
 
 
+class AdventureResumedEvent(Event):
+    """The party is back in an adventure it left earlier.
+
+    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] emits this event first, before the events of what
+    happened while the party was away.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.adventure.resumed"})
+    """The only message code this event uses."""
+
+    event_type: Literal["adventure_resumed"] = "adventure_resumed"
+    """The event type, `adventure_resumed`, which identifies this class in serialized form."""
+    code: str = "session.adventure.resumed"
+    """The message code, always `session.adventure.resumed`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Players can see the return."""
+    rounds_away: int = Field(ge=0)
+    """How many rounds passed between leaving the adventure and coming back to it. A day is 8,640 rounds."""
+
+
 class ItemsRemovedEvent(Event):
     """Items or coins left a party member's pack for good: a referee took them, or they paid the price of a use.
 
@@ -5341,6 +5362,11 @@ class TimeElapsedEvent(Event):
     A `TimeElapsedPattern` with the same `turns` and `since_flag` matches it: one with `repeats=True` at every
     `occurrence`, and one with `repeats=False` only at the first.
 
+    Marks that fell while the party was away from the adventure are reported by
+    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure], and `missed_for` says which patterns each is for. A
+    pair with patterns of both kinds can have two events then: the first mark for the ones that don't repeat, and
+    the latest mark for the ones that do.
+
     It has referee visibility. The players learn of the mark only from what an adventure's trigger does at it.
 
     Examples:
@@ -5380,6 +5406,10 @@ class TimeElapsedEvent(Event):
     rounds_total: int = Field(ge=0)
     """The round the mark fell on, counted from the start of the session as `GameSession.clock.rounds` counts. It can
     be earlier than the clock after the command, because the command can pass more time after it."""
+    missed_for: Literal["once", "repeating"] | None = None
+    """For a mark that fell while the party was away, the patterns that it's for: `"once"` for those with
+    `repeats=False`, and `"repeating"` for those with `repeats=True`, whatever its `occurrence`. `None`, the default,
+    for a mark that the clock reached in play."""
 
 
 class TacticalRoundEvent(Event):
@@ -5967,6 +5997,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     EncounterRoundPassedEvent,
     RecruitRolledEvent,
     AdventureLeftEvent,
+    AdventureResumedEvent,
 )
 """The event classes defined in this module, in registration order.
 

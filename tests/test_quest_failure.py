@@ -391,8 +391,10 @@ class TestTheCommand:
         assert format_message(event) == f"Quest failed: {QUEST_NAME}."
         assert session.journal == []
 
-    @pytest.mark.parametrize("mode", list(SessionMode), ids=lambda mode: mode.value)
-    def test_it_is_legal_in_every_mode_and_never_changes_it(self, mode):
+    @pytest.mark.parametrize(
+        "mode", [mode for mode in SessionMode if mode is not SessionMode.RETURNING], ids=lambda mode: mode.value
+    )
+    def test_it_is_legal_in_every_mode_of_play_and_never_changes_it(self, mode):
         session = by_hand(build_quest(activation=None, concludes_adventure=True))
         session.mode = mode
         result = session.execute(FailQuest(quest_id=QUEST_ID))

@@ -323,9 +323,9 @@ class TestTheContract:
         assert command_class.model_fields["command_type"].default not in REFEREE_COMMANDS
 
     @pytest.mark.parametrize("command_class", [SetReputation, SetHiringIllWill])
-    def test_the_rulings_are_referee_commands_legal_in_every_mode(self, command_class):
+    def test_the_rulings_are_referee_commands_legal_in_every_mode_but_returning(self, command_class):
         assert (command_class.__doc__ or "").startswith("Referee:")
-        assert command_class.allowed_modes == frozenset(SessionMode)
+        assert command_class.allowed_modes == frozenset(SessionMode) - {SessionMode.RETURNING}
         assert command_class.model_fields["command_type"].default in REFEREE_COMMANDS
 
     def test_no_adventure_document_can_issue_them(self):
