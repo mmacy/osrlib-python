@@ -179,6 +179,9 @@ def crypt(
 def quest(
     *patterns: TriggerPattern, conditions: tuple = (), activation: TriggerPattern | None = None, **fields
 ) -> QuestSpec:
+    """A quest that wins the adventure as it completes, so that only a test of the way home needs one."""
+    fields.setdefault("concludes_adventure", True)
+    fields.setdefault("wins_on", "completion" if fields["concludes_adventure"] else "return")
     return QuestSpec(
         id="last",
         name="The last quest",
@@ -187,7 +190,7 @@ def quest(
             ObjectiveSpec(id=f"o{index}", when=TriggerClause(pattern=pattern, conditions=conditions))
             for index, pattern in enumerate(patterns)
         ),
-        **{"concludes_adventure": True, **fields},
+        **fields,
     )
 
 
@@ -748,6 +751,74 @@ DOWN = TransitionSpec(
 BELOW = LevelSpec(number=2, width=1, height=1, wandering=QUIET)
 
 
+class TestTheWayHome:
+    """A quest that wins on the return needs a way back to town from wherever completing it takes the party."""
+
+    DEEP = LevelEnteredPattern(dungeon_id="crypt", level_number=2)
+    STRANDED = (UNFINISHABLE, "review.quest.no_way_home", "quests[0]")
+    UP = DOWN.model_copy(update={"kind": "stairs_up", "to_level_number": 1})
+    TO_TOWN = PlaceParty(location=PartyLocation(kind="town"), ends_expedition=True)
+
+    @staticmethod
+    def pit(*patterns: TriggerPattern, below: LevelSpec = BELOW, wins_on: str = "return", **fields) -> Adventure:
+        """A quest below a stair that leads down and not back up."""
+        quests = (quest(*patterns, wins_on=wins_on, **fields.pop("quest", {})), *fields.pop("quests", ()))
+        return crypt(level={"transitions": (DOWN,)}, below=below, quests=quests, **fields)
+
+    def test_no_stair_leads_back_up(self):
+        assert summary(self.pit(self.DEEP)) == [self.STRANDED]
+        assert review(self.pit(self.DEEP))[0].params == {"quest_id": "last"}
+        assert summary(self.pit(self.DEEP), "present") == []
+        assert summary(self.pit(self.DEEP, below=BELOW.model_copy(update={"transitions": (self.UP,)}))) == []
+        assert summary(self.pit(self.DEEP, wins_on="completion")) == []
+
+    def test_what_the_quest_wants_from_below_has_to_come_home_too(self):
+        idol = KNIFE.model_copy(update={"id": "idol"})
+        cache = FeatureSpec(id="niche", kind="treasure_cache", item_ids=("idol",), cell=(0, 0))
+        below = BELOW.model_copy(update={"features": (cache,)})
+        wants = (ItemAcquiredPattern(item_id="idol"), HOME)
+        assert summary(self.pit(*wants, below=below, items=(idol,))) == [self.STRANDED]
+
+    @pytest.mark.parametrize(
+        "way_home",
+        [
+            {"quest": {"rewards": (TO_TOWN,)}},
+            {"triggers": (trigger(DEEP, TO_TOWN),)},
+            {"triggers": (trigger(DEEP, ApplyHazard(character_ids=("@party",), effect=TrapEffect(transition=UP))),)},
+            {
+                "below": BELOW.model_copy(
+                    update={
+                        "areas": (
+                            AreaSpec(
+                                id="geyser",
+                                cells=((0, 0),),
+                                trap=TrapSpec(kind="room", trigger="enter", effect=TrapEffect(transition=UP)),
+                            ),
+                        )
+                    }
+                )
+            },
+        ],
+        ids=["reward", "trigger", "hazard", "trap"],
+    )
+    def test_something_else_brings_the_party_back(self, way_home):
+        assert summary(self.pit(self.DEEP, **way_home)) == []
+
+    def test_a_consequence_that_comes_up_only_in_town_is_no_way_home(self):
+        placed = trigger(HOME, self.TO_TOWN)
+        assert summary(self.pit(self.DEEP, triggers=(placed,))) == [self.STRANDED]
+        paid = quest(HOME, rewards=(self.TO_TOWN,), concludes_adventure=False).model_copy(update={"id": "errand"})
+        assert summary(self.pit(self.DEEP, quests=(paid,))) == [self.STRANDED]
+
+    def test_a_place_the_party_can_keep_out_of(self):
+        """The pit strands a party, and the quest can complete without going down it."""
+        assert summary(self.pit(self.DEEP, VAULT, quest={"completion": "any"})) == []
+
+    def test_another_ending_the_party_can_come_home_from(self):
+        other = quest(VAULT, wins_on="return").model_copy(update={"id": "other"})
+        assert summary(self.pit(self.DEEP, quests=(other,))) == [(NEVER, *self.STRANDED[1:])]
+
+
 class TestNothingInTheGame:
     @pytest.mark.parametrize(
         ("pattern", "possible"),
@@ -1001,7 +1072,7 @@ class TestTheRestForAReferee:
         assert summary(crypt(monsters=(self.HAUNT,), vault={"encounter": keyed})) == []
 
     def test_one_that_a_quest_brings(self):
-        """The rewards of a quest that concludes the adventure come after the last thing anybody meets."""
+        """The rewards of a quest that wins on completion come after the last thing anybody meets."""
 
         def build(**fields) -> Adventure:
             spawn = SpawnMonsters(template_id="haunt", count_fixed=1, distance_feet=30)
@@ -1009,6 +1080,7 @@ class TestTheRestForAReferee:
 
         assert summary(build(concludes_adventure=False)) == [self.FINDING]
         assert summary(build(concludes_adventure=False, narrative=NarrativeBlock(completion="A light."))) == []
+        assert summary(build(wins_on="return")) == [self.FINDING]
         assert summary(build()) == []
 
     def test_what_its_sentence_says(self):

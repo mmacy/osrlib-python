@@ -1,0 +1,191 @@
+"""Track who took part in a trip, settle its awards, and check for victory or a fall.
+
+Walking home, ending a trip in town, a return by placement, and winning on completion all use
+`_settle_expedition`. A temporary visit to town leaves the trip open. A fallen party needs a
+rescue before it can settle the trip or win.
+"""
+
+from osrlib.core.events import Event
+from osrlib.core.ruleset import XpAwardTiming
+from osrlib.core.validation import Rejection
+from osrlib.crawl import _pay
+from osrlib.crawl.commands import CompleteQuest, EndExpedition, EnterDungeon, SessionMode
+from osrlib.crawl.events import AdventureCompletedEvent
+from osrlib.crawl.narrative import _speaker
+from osrlib.crawl.party import _anyone_standing, _stands
+from osrlib.crawl.quests import QuestSpec
+
+# ---------------------------------------------------------------------------- setting out
+
+
+def _join_expedition(session) -> None:
+    """Include everyone who joins in a dungeon or returns to one on the same trip."""
+    trip = session.party_state.expedition
+    if trip is not None:
+        trip.members.extend(member.id for member in session.party.members if member.id not in trip.members)
+
+
+def _fallen_refusal(session) -> Rejection | None:
+    """Return `party.fallen` until a member present at the fall stands again."""
+    return Rejection(code="party.fallen") if session.party_state.fallen else None
+
+
+def _setting_out_refusal(session) -> Rejection | None:
+    """Return the first obstacle to setting out, before checking the destination."""
+    from osrlib.crawl._arrival import _cannot_move_rejection
+
+    if (refusal := _fallen_refusal(session) or _cannot_move_rejection(session)) is not None:
+        return refusal
+    if session.party_state.expedition is not None:
+        return Rejection(code="town.expedition.open")
+    return _pay._unsettled_refusal(session)
+
+
+def _town_enter_dungeon_rejections(session) -> tuple[Rejection, ...]:
+    """Show the player the first refusal that applies to every dungeon in town mode."""
+    if session.mode not in EnterDungeon.allowed_modes:
+        return ()
+    refusal = _setting_out_refusal(session)
+    return () if refusal is None else (refusal,)
+
+
+# ---------------------------------------------------------------------------- settling
+
+
+def _settle_expedition(session) -> list[Event]:
+    """Award any remaining XP, close the trip, and mark retainer shares due."""
+    trip = session.party_state.expedition
+    if trip is None:
+        return []
+    # Calculate shares from the same gain under either XP timing, before the award clears the snapshot.
+    gain_cp = _pay._treasure_gain_cp(session)
+    events: list[Event] = []
+    if session.ruleset.xp_award_timing is XpAwardTiming.ON_RETURN:
+        events.extend(session.award_adventure_xp())
+    else:
+        from osrlib.crawl.session import _end_expedition
+
+        # The party had its experience as it went.
+        _end_expedition(session)
+    events.extend(_pay._shares_come_due(session, gain_cp, trip.members))
+    return events
+
+
+def _come_home(session, *, settle: bool) -> list[Event]:
+    """Settle a safe return if requested, then check for a pending win."""
+    events: list[Event] = []
+    if settle and _can_carry_on(session):
+        events.extend(_settle_expedition(session))
+    events.extend(_win_if_home(session))
+    return events
+
+
+def _handle_end_expedition(session, command: EndExpedition) -> tuple[list[Rejection], list[Event]]:
+    if (fallen := _fallen_refusal(session)) is not None:
+        return [fallen], []
+    if session.party_state.expedition is None:
+        return [Rejection(code="town.expedition.none_open")], []
+    return [], _come_home(session, settle=True)
+
+
+# ---------------------------------------------------------------------------- winning
+
+
+def _can_carry_on(session) -> bool:
+    """Require someone standing and a successful rescue after a fall."""
+    return not session.party_state.fallen and _anyone_standing(session.party)
+
+
+def _conclude_adventure(session, quest: QuestSpec) -> list[Event]:
+    """Record the first concluding quest and close any fight if the party can win here.
+
+    Defer the award until after deserters leave and the engine checks for deaths during the closing turn.
+    """
+    state = session.adventure_state
+    if state.won_round is not None:
+        return []
+    if state.concluded_by is None:
+        state.concluded_by = quest.id
+        state.concluded_round = session.clock.rounds
+    if session.encounter is None or not _wins_here(session, quest):
+        return []
+    from osrlib.crawl import encounter
+
+    return encounter.end_encounter(session, "departed")
+
+
+def _wins_here(session, quest: QuestSpec) -> bool:
+    """Return whether the party can win here. After a fall the win waits for a safe return."""
+    return quest.wins_on == "completion" and not session.mode.terminal and _can_carry_on(session)
+
+
+def _win_by_completion(session, command: CompleteQuest, completed_round: int) -> list[Event]:
+    """Settle a win on completion, or check for a win in town, if the quest concludes the adventure.
+
+    A quest that wins here takes precedence over a pending return. Record its completion
+    before the encounter's closing turn and its victory after that turn.
+    """
+    state = session.adventure_state
+    quest = session.adventure.quest(command.quest_id)
+    if not quest.concludes_adventure or state.won_round is not None:
+        return []
+    if not _wins_here(session, quest):
+        return _win_if_home(session)
+    if state.concluded_by != quest.id:
+        state.concluded_by = quest.id
+        state.concluded_round = completed_round
+    return [*_settle_expedition(session), *_win(session)]
+
+
+def _win_if_home(session) -> list[Event]:
+    """Win the adventure if its concluding quest is complete and the party is in town with no trip open."""
+    state = session.adventure_state
+    if (
+        state.concluded_by is None
+        or state.won_round is not None
+        or session.mode is not SessionMode.TOWN
+        or session.party_state.expedition is not None
+        or not _can_carry_on(session)
+    ):
+        return []
+    return _win(session)
+
+
+def _win(session) -> list[Event]:
+    """Win the adventure by the quest that concluded it. This is the only path into `victory`."""
+    state = session.adventure_state
+    quest = session.adventure.quest(state.concluded_by)
+    state.won_round = session.clock.rounds
+    session.mode = SessionMode.VICTORY
+    narrative = quest.narrative.completion if quest.narrative is not None else ""
+    return [
+        AdventureCompletedEvent(
+            quest_id=quest.id,
+            name=quest.name,
+            narrative=narrative or None,
+            speaker=_speaker(quest.narrative) or None,
+        )
+    ]
+
+
+# ---------------------------------------------------------------------------- falling
+
+
+def _record_fall(session) -> None:
+    """Record the party at its first fall so a rescuer who also falls can't replace it."""
+    if not session.party_state.fallen:
+        session.party_state.fallen = [member.id for member in session.party.members]
+
+
+def _lift_fall(session) -> list[Event]:
+    """Clear the fall after a rescue and check whether the party has already met the return conditions."""
+    fallen = session.party_state.fallen
+    if not any(member.id in fallen and _stands(member) for member in session.party.members):
+        return []
+    session.party_state.fallen = []
+    return _win_if_home(session)
+
+
+_HANDLERS = {
+    EndExpedition: _handle_end_expedition,
+}

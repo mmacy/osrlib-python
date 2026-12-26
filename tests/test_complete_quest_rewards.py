@@ -121,7 +121,7 @@ class TestGrantRewards:
 class TestDroppedRewards:
     def test_a_reward_illegal_after_the_ending_is_dropped_with_the_interpreter_s_note(self):
         rewards = (SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=30), *REWARDS)
-        session = quest_session(rewards=rewards, concludes_adventure=True)
+        session = quest_session(rewards=rewards, concludes_adventure=True, wins_on="completion")
         session.execute(EnterDungeon(dungeon_id="delve"))
         result = session.execute(CompleteQuest(quest_id=QUEST_ID, grant_rewards=True))
         assert session.mode is SessionMode.VICTORY

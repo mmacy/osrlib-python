@@ -94,7 +94,12 @@ To turn a count of rounds on the session's clock into an hour of the day, use [`
 
 To show what the party can spend on equipment, read [`PlayerView.town_healing_funds_gp`][osrlib.crawl.views.PlayerView.town_healing_funds_gp]. A [`PurchaseEquipment`][osrlib.crawl.commands.PurchaseEquipment] is affordable when its price is at most this number, whoever the buyer is.
 
-To build the town screen, read these fields of the player view:
+Check the party's mode before you show the town screen. In `town`, two fields tell you whether the party still has to [finish its trip](sessions-commands-events.md#settle-a-trip).
+
+- If [`party_fallen`][osrlib.crawl.views.PlayerView.party_fallen] is true, offer a rescue. The party needs to restore someone who fell, even if a new member can act.
+- If [`expedition_open`][osrlib.crawl.views.PlayerView.expedition_open] is true and `party_fallen` is false, offer [`EndExpedition`][osrlib.crawl.commands.EndExpedition] before shopping. Refresh the view afterwards. The party might have won.
+
+Use these fields to show what's available in town.
 
 - [`PlayerView.town_service_kinds`][osrlib.crawl.views.PlayerView.town_service_kinds] lists the kinds of service the town offers, such as `"outfitter"` and `"temple"`. Show a page only for a kind that's in it, because the session refuses the commands of every other kind with `town.service.not_offered`.
 - [`PlayerView.town_offered_services`][osrlib.crawl.views.PlayerView.town_offered_services] has each place the author named, with its `kind`, `name`, and `description`, so a page can have the title "Odd's Chandlery". It's empty for a town whose author named none, and that town offers every kind.
@@ -167,9 +172,9 @@ The battle previews follow the same rule. [`preview_battle_round`][osrlib.crawl.
 
 To build the screen where the party pays its retainers after an adventure, read these fields of the player view:
 
-- Each retainer's [`RetainerView.owed_cp`][osrlib.crawl.views.RetainerView.owed_cp] is what the party owes them now: wages the purses couldn't pay, and their share of the treasure from the last return to town. [`RetainerView.adventure_share_cp`][osrlib.crawl.views.RetainerView.adventure_share_cp] is that share alone. [`RetainerView.loyalty_bonus_cp`][osrlib.crawl.views.RetainerView.loyalty_bonus_cp] is the smallest bonus that makes the retainer more loyal, or `None` when no bonus does, and [`RetainerView.unsettled`][osrlib.crawl.views.RetainerView.unsettled] is true for each retainer who came back and is waiting for the settlement.
+- Each retainer's [`RetainerView.owed_cp`][osrlib.crawl.views.RetainerView.owed_cp] is what the party owes them now: wages the purses couldn't pay, and their share of the treasure from the last trip they took. [`RetainerView.adventure_share_cp`][osrlib.crawl.views.RetainerView.adventure_share_cp] is that share alone. [`RetainerView.loyalty_bonus_cp`][osrlib.crawl.views.RetainerView.loyalty_bonus_cp] is the smallest bonus that makes the retainer more loyal, or `None` when no bonus does, and [`RetainerView.unsettled`][osrlib.crawl.views.RetainerView.unsettled] is true for each retainer who came back and is waiting for the settlement.
 - [`PlayerView.town_settle_rejections`][osrlib.crawl.views.PlayerView.town_settle_rejections] is empty when the session would accept a [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] with no bonuses now, and [`PlayerView.town_settle_funds_cp`][osrlib.crawl.views.PlayerView.town_settle_funds_cp] is the coin the party can pay with. Bonuses are refused only when the funds can't cover them on top of what's owed, so a client offers bonuses up to `town_settle_funds_cp` minus the total owed.
-- [`PlayerView.town_enter_dungeon_rejections`][osrlib.crawl.views.PlayerView.town_enter_dungeon_rejections] has `town.retainers.unsettled`, naming the retainers, while the settlement is due.
+- [`PlayerView.town_enter_dungeon_rejections`][osrlib.crawl.views.PlayerView.town_enter_dungeon_rejections] shows the first obstacle to setting out. Once the party can walk and the trip has ended, `town.retainers.unsettled` identifies the retainers still waiting for payment or a loyalty check.
 - [`PlayerView.town_dismiss_rejections`][osrlib.crawl.views.PlayerView.town_dismiss_rejections] and [`PlayerView.promote_rejections`][osrlib.crawl.views.PlayerView.promote_rejections] are keyed by member id and have the rejection a [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer] or a [`PromoteRetainer`][osrlib.crawl.commands.PromoteRetainer] of that member would get, or an empty tuple where the session would accept it. `promote_rejections` has every member, a companion the referee controls included.
 
 To build the screen where the players replace a character who died, read these fields:
@@ -275,6 +280,8 @@ A player event can contain an id that the adventure's author wrote for something
 The session numbers effects with one counter, so an effect's id counts the effects that the players never saw, such as a troll's regeneration or a spell on a creature nobody in the party can see. The session gives an effect a second id, its player id, the first time a player event names it, such as `player-effect-0001`, and the copy puts that id where the effect id was. In the copy of a [`ConditionGainedEvent`][osrlib.core.events.ConditionGainedEvent] or a [`ConditionRemovedEvent`][osrlib.core.events.ConditionRemovedEvent], `effect_id` is the player id. In the copy of a [`MagicDispelledEvent`][osrlib.core.events.MagicDispelledEvent], `released_effect_ids` and `surviving_effect_ids` are player ids. Read `effect_id` in the copies to tell which gain and loss of a condition belong to one effect.
 
 The copy is the same event class with the same `code` and `visibility`, so your renderer handles it as it handles the event, and [`format_message`][osrlib.messages.format_message] leaves the blanked fields out of the line. After [`load_game`][osrlib.persistence.load_game], an entry of `session.event_log` whose event type this version of osrlib has no class for is a plain `dict`. `player_copy` returns `None` for such an entry unless its `visibility` is `"player"`, and otherwise a dict with only its `event_type`, `code`, and `visibility`. Keep the events themselves, with every authored id, for your referee's screen, your logs, and your saves.
+
+A [`QuestCompletedEvent`][osrlib.crawl.events.QuestCompletedEvent] can arrive while the party still has to get home. Show a win on [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent]. If you display both events, you can show their shared completion text just once. [`CommandHeldEvent`][osrlib.crawl.events.CommandHeldEvent] and [`RefereeView.held_commands`][osrlib.crawl.views.RefereeView.held_commands] are for the referee only, even when the pending command will bring the party home.
 
 Authored triggers, notes, and quests follow the same visibility boundary:
 

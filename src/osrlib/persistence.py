@@ -98,7 +98,7 @@ from osrlib.crawl._limits import _refuse_over_limits, _template_lines
 from osrlib.crawl._player_effect_ids import _map_live_effects_to_themselves
 from osrlib.crawl.adventure import Adventure, _disguise_problem, _validate_canonical_references
 from osrlib.crawl.battle import BattleState
-from osrlib.crawl.commands import Command, JoinParty, LeaveParty, SessionMode, parse_command
+from osrlib.crawl.commands import Command, JoinParty, LeaveParty, PlaceParty, SessionMode, parse_command
 from osrlib.crawl.dungeon import DroppedItem
 from osrlib.crawl.encounter import EncounterState, _restore_chase_distances
 from osrlib.crawl.events import parse_any_event
@@ -287,6 +287,11 @@ def migrate_5_to_6(payload: dict) -> dict:
     The migration drops stale effect references on equipment and removes
     conditions and modifiers the referenced effect doesn't grant to that creature. A petrified
     creature with a stale reference gets a new petrification effect. Logged IDs stay unchanged.
+
+    All current members count as participants in an open trip. If every member is dead or petrified,
+    the party counts as fallen unless the adventure is already won. Every concluding quest gets
+    [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] set to `"completion"`. A victory stays won, with
+    the saved round as both the completion and victory round, and awards no XP retroactively.
 
     Args:
         payload: The `payload` dictionary from a schema 5 save. The migration leaves it unchanged.
@@ -784,9 +789,8 @@ class _Run(_Model):
     """The ruleset the session plays under."""
     mode: SessionMode
     """The session's mode."""
-    held_commands: list[Annotated[JoinParty | LeaveParty, Field(discriminator="command_type")]] = []
-    """The `JoinParty` and `LeaveParty` commands held until the open encounter closes, in order. A save lacks it
-    while nothing is held, and so does every save that osrlib 2.33.0 or earlier wrote."""
+    held_commands: list[Annotated[JoinParty | LeaveParty | PlaceParty, Field(discriminator="command_type")]] = []
+    """Companion changes and returns to town waiting for combat to end, in order. Omitted when empty."""
     encounter: EncounterState | None
     """The open encounter, or null."""
     battle: BattleState | None
@@ -887,12 +891,6 @@ def _check_party_state(state: PartyState) -> int:
 def _check_expedition(trip: Expedition, party: Party) -> None:
     """Check the trip's snapshot and the starting value recorded for each member."""
     _require_saved_fields(trip, "party_state.expedition")
-    if trip.treasure_snapshot_cp is None:
-        if trip.wages_cp:
-            raise ContentValidationError("save wages_cp is above 0 with no treasure_snapshot_cp")
-        if trip.treasure_baselines_cp:
-            raise ContentValidationError("save treasure_baselines_cp is set with no treasure_snapshot_cp")
-        return
     ids = {member.id for member in party.members if member.id is not None}
     strangers = sorted(trip.treasure_baselines_cp.keys() - ids)
     if strangers:
@@ -924,6 +922,24 @@ def _check_adventure_state(state: AdventureState) -> None:
     for key, npc in state.npcs.items():
         if not npc.id or key != npc.id:
             raise ContentValidationError(f"an NPC in the save carries no id or an id different from {key!r}")
+
+
+def _check_ending(state: AdventureState, adventure: Adventure, clock: int) -> None:
+    """Check that the quest an adventure ends by is one that concludes it and is complete, and that no round is ahead.
+
+    The party's return to town wins by that quest, and a round of winning means that the adventure is won already.
+    """
+    ending = state.concluded_by
+    if ending is not None:
+        if not any(quest.id == ending and quest.concludes_adventure for quest in adventure.quests):
+            raise ContentValidationError(
+                f"save concluded_by names {ending!r}, which is no quest that concludes the adventure"
+            )
+        if ending not in state.quests or state.quests[ending].status != "completed":
+            raise ContentValidationError(f"save concluded_by names {ending!r}, a quest that isn't completed")
+    for field, at in (("concluded_round", state.concluded_round), ("won_round", state.won_round)):
+        if at is not None and at > clock:
+            raise ContentValidationError(f"save {field} is {at}, after the clock's round {clock}")
 
 
 _NUMBER_LIMIT = 10**1000
@@ -1199,9 +1215,10 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             `adventure_state.heard_areas` for an invalid list of area references. An error during
             migration can occur before model validation and omit the path. The state blocks require
             every field except `player_effect_ids`, `flag_rounds`, `fired_triggers`, `journal`, `quests`,
-            and `joined_characters`, which older saves can lack. When `party_state.expedition` has a treasure snapshot,
-            `treasure_baselines_cp` must have exactly one entry per party member. Without a
-            snapshot, the baselines must be empty and `wages_cp` must be zero.
+            and `joined_characters`, which older saves can lack. An open trip's `treasure_baselines_cp` must have
+            exactly one entry per party member. `concluded_by` must name a completed quest that concludes the
+            adventure, `concluded_round` and `won_round` can't be after the clock's round, and a held `PlaceParty`
+            must set `ends_expedition`.
         osrlib.errors.SaveVersionError: If the schema version exceeds
             [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION]. Upgrade osrlib before retrying.
 
@@ -1251,6 +1268,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         _check_numbers(items=items, setting_state=setting, adventure_state=state, run=run)
         _check_setting_state(setting)
         _check_adventure_state(state)
+        _check_ending(state, adventure, party.clock.rounds)
         if state.key not in setting.towns:
             raise ContentValidationError(f"save setting_state has no town for adventure_state.key {state.key!r}")
         session = GameSession(
@@ -1306,6 +1324,8 @@ def load_game(document: Mapping[str, object]) -> GameSession:
                 f"save held_commands holds {len(run.held_commands)} command(s) in the mode"
                 f" {run.mode.value!r}, and only an open encounter holds any"
             )
+        if any(isinstance(held, PlaceParty) and not held.ends_expedition for held in run.held_commands):
+            raise ContentValidationError("save held_commands holds a place_party that doesn't set ends_expedition")
         session.held_commands = list(run.held_commands)
         _peril._sync_treasure_baselines(session)
         session.encounter = run.encounter

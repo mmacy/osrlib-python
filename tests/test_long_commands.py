@@ -295,7 +295,9 @@ class TestALongRest:
     def test_a_victory_ends_the_rest_with_the_game(self, asked):
         second = TriggerClause(pattern=TimeElapsedPattern(turns=200))
         last = ObjectiveSpec(id="hold", name="Hold out", when=second)
-        quest = QuestSpec(id="siege", name="The siege", objectives=(last,), concludes_adventure=True)
+        quest = QuestSpec(
+            id="siege", name="The siege", objectives=(last,), concludes_adventure=True, wins_on="completion"
+        )
         session = in_dungeon(rations=112, quests=(quest,))
         result, one, _ = assert_equals_short_commands(session, Rest(kind="day", days=asked), Rest(kind="day"), 2)
         assert one.mode is SessionMode.VICTORY

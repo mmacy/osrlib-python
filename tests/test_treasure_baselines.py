@@ -412,7 +412,7 @@ class TestSaves:
         trip = document["payload"]["party_state"]["expedition"]
         trip["treasure_snapshot_cp"] = None
         trip["treasure_baselines_cp"][LEAD] = 100
-        with pytest.raises(ContentValidationError, match="treasure_baselines_cp is set with no treasure_snapshot_cp"):
+        with pytest.raises(ContentValidationError, match="treasure_snapshot_cp"):
             load_game(document)
 
     def test_a_save_with_a_baseline_for_nobody_doesn_t_load(self):

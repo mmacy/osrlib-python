@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from crawl_fixtures import build_adventure, build_party, schema_five_delve
+from crawl_fixtures import RITE_KEY, build_adventure, build_party, schema_five_delve
 from osrlib import persistence
 from osrlib.core.character import party_to_document
 from osrlib.core.clock import TimeUnit
@@ -31,6 +31,8 @@ from osrlib.crawl.commands import (
     UnequipItem,
 )
 from osrlib.crawl.dungeon import Direction
+from osrlib.crawl.events import AdventureCompletedEvent, AdventureXpAwardEvent
+from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.session import GameSession
 from osrlib.errors import ContentValidationError, ReplayVersionError, SaveVersionError
 from osrlib.persistence import (
@@ -652,6 +654,51 @@ class TestSchemaSix:
         assert not a.inventory.rings[0].state
         assert b.inventory.rings[0].state == {"effect_ids": ("effect-0001",)}
         assert not b.inventory.rings[1].state
+
+    @staticmethod
+    def barrow(name: str) -> dict:
+        """A save that 2.38.0 wrote of the adventure in `build_barrow_adventure`, after the party found 80 gp in it."""
+        path = Path(__file__).parent / "saves" / f"barrow_{name}_2.38.0.json"
+        document = json.loads(path.read_text(encoding="utf-8"))
+        assert (document["schema_version"], document["engine_version"]) == (5, "2.38.0")
+        return document
+
+    def test_a_save_mid_trip_wins_where_it_did_and_pays_for_the_trip(self):
+        session = load_game(self.barrow("mid_trip"))
+        party = [member.id for member in session.party.members]
+        assert session.party_state.expedition.members == party
+        assert (session.party_state.fallen, session.adventure_state.concluded_by) == ([], None)
+        session.register_listener(Interpreter(session))
+        events = session.execute(SetFlag(key=RITE_KEY, value="spoken")).events
+        # The next command won the game in 2.38.0, in the dungeon, and paid nothing for the 80 gp.
+        assert session.mode is SessionMode.VICTORY and session.dungeon_state.location.kind == "dungeon"
+        assert [event.treasure_xp for event in events if isinstance(event, AdventureXpAwardEvent)] == [80]
+        assert sum(isinstance(event, AdventureCompletedEvent) for event in events) == 1
+
+    def test_a_save_in_victory_stays_won(self):
+        document = self.barrow("won")
+        for member in document["payload"]["party"]["members"]:
+            member["conditions"] = [{"condition": "dead"}]
+        session = load_game(document)
+        state, now = session.adventure_state, session.clock.rounds
+        assert session.mode is SessionMode.VICTORY
+        assert (state.concluded_by, state.concluded_round, state.won_round) == ("the-idol", now, now)
+        assert session.party_state.expedition is not None
+        assert session.party_state.fallen == []
+
+    @pytest.mark.parametrize("mode", ["game_over", "town"])
+    def test_a_party_with_nobody_standing_has_fallen(self, mode):
+        document = schema_five_delve()
+        old = document["payload"]
+        old["mode"] = mode
+        if mode == "town":
+            old["dungeon_state"]["location"] = {"kind": "town"}
+        members = old["party"]["members"]
+        for member, condition in zip(members, ("dead", "petrified", "dead", "dead"), strict=True):
+            member["conditions"] = [{"condition": condition}]
+        assert load_game(document).party_state.fallen == [member["id"] for member in members]
+        members[1]["conditions"] = []
+        assert load_game(document).party_state.fallen == []
 
     def test_migration_identifies_a_malformed_wielded_item(self):
         document = schema_five_delve()

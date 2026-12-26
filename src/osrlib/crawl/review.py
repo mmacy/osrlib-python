@@ -69,7 +69,7 @@ for finding in review_adventure(adventure, load_monsters(), load_equipment(), Ru
 import math
 from bisect import bisect_left, bisect_right
 from collections import Counter, deque
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from functools import partial
 from typing import Annotated, Any, Literal, NamedTuple, get_args
 
@@ -190,16 +190,16 @@ ROUTE_SEARCH_LIMIT = 100_000
 """The most steps [`review_adventure`][osrlib.crawl.review.review_adventure] spends on whether an adventure can be
 finished.
 
-A step is one cell the party can reach, one test of whether something can happen yet, one condition or pattern in that
-test, or one fact or range of numbers it looks up. So the limit bounds the time of the search, whatever is in the
-adventure. A large generated adventure of 75 areas takes about 1,600 steps.
+The outward and homeward searches share this limit. Each cell visited, test of whether something
+can happen, condition or pattern checked, and fact or range of numbers looked up costs a step.
 
 The review stops the search at the limit. What it returns then depends on what the search still had to learn:
 
-- **Whether the adventure can be finished.** The review returns one `review.search.incomplete` finding in place of any
-  `review.gate.never_opens`, `review.quest.never_starts`, or `review.quest.objective_never_completes` one.
-- **Which gate is the reason.** The review already knows which quests can't start and which objectives can't be
-  completed. It reports each of those, and no `review.gate.never_opens` finding.
+- **Can the party win?** Until the search answers this, the review reports `review.search.incomplete`
+  in place of `review.gate.never_opens`, `review.quest.never_starts`, `review.quest.objective_never_completes`,
+  and `review.quest.no_way_home`.
+- **Which gate blocks the party?** If only this question remains, the review reports the quest findings
+  and omits `review.gate.never_opens`.
 
 Every other finding is still there.
 """
@@ -209,6 +209,7 @@ FindingCode = Literal[
     "review.gate.never_opens",
     "review.quest.never_starts",
     "review.quest.objective_never_completes",
+    "review.quest.no_way_home",
     "review.flag.never_set",
     "review.flag.value_never_set",
     "review.flag.never_reached",
@@ -235,8 +236,7 @@ class ReviewSeverity(_StrEnum):
     """
 
     UNFINISHABLE = "unfinishable"
-    """The party can't complete any quest that concludes the adventure, and this is a reason. Warn the players before
-    they start."""
+    """The party has no way to win. Warn the players before they start."""
 
     NOT_CHECKED = "not_checked"
     """The adventure is too large for the review to work out whether it can be finished, so the adventure might or might
@@ -291,6 +291,10 @@ class ReviewFinding(_Model):
       adventure.
     - `review.quest.objective_never_completes`: nothing in the adventure can complete the objective `objective_id` of
       the quest `quest_id`, which concludes the adventure.
+    - `review.quest.no_way_home` means the quest `quest_id` requires a return to town, but meeting its
+      objectives takes the party somewhere it can't get back from. Add a route home, give a
+      [`PlaceParty`][osrlib.crawl.commands.PlaceParty] reward with `ends_expedition=True`, or set
+      [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] to `"completion"` if the party reaches safety there.
     - `review.flag.never_set`: a condition or a pattern reads the flag `key`, and nothing in the adventure sets it.
     - `review.flag.value_never_set`: something sets the flag `key`, but never to `value`, which a condition or a
       pattern reads.
@@ -362,9 +366,11 @@ def review_adventure(
       your own code sets.
     - A quest with [`concludes_adventure`][osrlib.crawl.quests.QuestSpec.concludes_adventure] that nothing can start, or
       with an objective that nothing can complete.
+    - A concluding quest that requires a return to town but strands the party, for example at the bottom
+      of a one-way chute (`review.quest.no_way_home`).
     - A gate on a door or a transition that nothing can open, when something such a quest needs lies behind it. It
       reports the first such gate on the way and not one behind it, so review the adventure again after you fix it.
-    - An adventure too large to work the last two out for, in one finding with the severity `not_checked`.
+    - An adventure too large to work the last three out for, in one finding with the severity `not_checked`.
     - A character's [`appears_as`][osrlib.crawl.adventure.CharacterSpec.appears_as], which has no effect.
     - A text for the referee where the players have nothing to read: the `referee_notes` of the town, a dungeon, a
       level, an area, or a feature, the adventure's `referee_sections`, or a trigger's `fired` line. It doesn't report
@@ -390,6 +396,8 @@ def review_adventure(
       [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit]. The review doesn't read
       [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec.max_size], which can refuse the second.
     - The party doesn't bring one of the adventure's own items or valuables with it.
+    - A placement or hazard that offers a way home can help from anywhere unless it requires the party
+      to be in town already. The review can miss a dead end if the party can't trigger the escape there.
     - Conditions don't get in each other's way. It misses a quest that needs a flag to have two values at once, an item
       that something else uses up first, or a deadline that comes too soon.
     - In a `tactical` ruleset, monsters can open a gated door on any level where the party might fight, because the
@@ -560,13 +568,15 @@ class _Review:
                     report("review.flag.value_never_set", path, model.key, model.value)
 
     def check_quests(self) -> None:
-        """Report why each concluding quest that can't be completed can't be, and its dead objectives."""
+        """Report what prevents each concluding quest from winning, including a missing route home."""
         quests = [(index, quest) for index, quest in enumerate(self.adventure.quests) if quest.concludes_adventure]
         if not quests:
             return
         play = _Play(self.adventure, self.ruleset)
         play.run()
-        finishable = any(("completed", index) in play.facts for index, _ in quests)
+        completable = [(index, quest) for index, quest in quests if ("completed", index) in play.facts]
+        stranded = play.stranded([index for index, quest in completable if quest.wins_on == "return"])
+        finishable = len(stranded) < len(completable)
         dead = [
             (index, quest, needed)
             for index, quest in quests
@@ -576,6 +586,10 @@ class _Review:
         if play.gave_up:
             self.report("review.search.incomplete", _NOT_CHECKED, ("quests", quests[0][0]), limit=ROUTE_SEARCH_LIMIT)
             return
+        for index, quest in completable:
+            if index in stranded:
+                severity = _NEVER if finishable else _UNFINISHABLE
+                self.report("review.quest.no_way_home", severity, ("quests", index), quest_id=quest.id)
         gates: list[_Label | None] = []
         if dead:
             # Let the party through the gates it can't open, to learn which of the dead clauses are behind one.
@@ -682,8 +696,8 @@ class _Review:
                     command.template_id for command in trigger.consequences if isinstance(command, SpawnMonsters)
                 )
         for quest in self.adventure.quests:
-            # The reward of a quest that concludes the adventure comes with the victory, when nobody meets a monster.
-            if not quest.concludes_adventure and (quest.narrative is None or not quest.narrative.completion.strip()):
+            # The reward of a quest that wins on completion comes with the victory, when nobody meets a monster.
+            if quest.wins_on != "completion" and (quest.narrative is None or not quest.narrative.completion.strip()):
                 met.extend(command.template_id for command in quest.rewards if isinstance(command, SpawnMonsters))
         for _, model in self.models:
             if isinstance(model, KeyedEncounter):
@@ -969,10 +983,15 @@ class _Play:
 
     What waits for something is tested again only when something it was missing comes up. A test looks a fact up with
     `_fact`, and a flag with `_flag`, which note what's missing.
+
+    Record routes between cells and areas so `stranded` can trace paths back to town.
+    Pass `within` to limit the second search to cells with a route home.
     """
 
-    def __init__(self, adventure: Adventure, ruleset: Ruleset) -> None:
+    def __init__(self, adventure: Adventure, ruleset: Ruleset, *, within: Collection[_Fact] | None = None) -> None:
         self.adventure = adventure
+        self.ruleset = ruleset
+        self.within = within
         self.tactical = ruleset.combat_mode == "tactical"
         self.steps = 0
         self.gave_up = False
@@ -986,6 +1005,12 @@ class _Play:
         self._watchers: dict[_Fact, list[_Waiting]] = {}
         self._missing: dict[_Fact, None] = {}
         self._shut: list[_Gate] = []
+        # Reverse edges for the route home, then possible destinations of authored moves.
+        # A move available only in town can't rescue a stranded party.
+        self._ways: dict[_Fact, list[_Fact]] = {}
+        self._landings: list[_Fact] = []
+        self._placed_in_town = False
+        self._from_town = False
         self._own_things = {character.id: character.item_ids or () for character in adventure.characters}
         self._levels: dict[tuple[str, int], _Level] = {}
         for dungeon_index, dungeon in enumerate(adventure.dungeons):
@@ -1000,16 +1025,18 @@ class _Play:
         for dungeon in adventure.dungeons:
             entry = next(level for level in dungeon.levels if level.entrance is not None)
             assert entry.entrance is not None, "the search above picks a level with an entrance"
-            self._arrive(dungeon.id, entry.number, entry.entrance, _FREE)
+            self._arrive(dungeon.id, entry.number, entry.entrance, _FREE, None)
         for feature in adventure.town.features:
-            self._place_feature(feature, None, None, _FREE)
+            self._place_feature(feature, None, None, _FREE, None)
         if adventure.town.retainers is not None:
             for candidate in adventure.town.retainers.candidates:
                 self._get_items(candidate.item_ids or (), _FREE)
         for trigger in adventure.triggers:
             self._wait(
                 (partial(self.match, trigger.when), *self._conditions(trigger.conditions)),
-                lambda label, trigger=trigger: self._run_consequences(trigger.consequences, label),
+                lambda label, trigger=trigger: self._run_consequences(
+                    trigger.consequences, label, from_town=_only_in_town(trigger.when)
+                ),
             )
         for index, quest in enumerate(adventure.quests):
             self._place_quest(index, quest)
@@ -1030,7 +1057,8 @@ class _Play:
 
         def complete(label: _Label) -> None:
             self._add(("completed", index), label)
-            self._run_consequences(quest.rewards, label)
+            from_town = all(_only_in_town(objective.when.pattern) for objective in quest.objectives)
+            self._run_consequences(quest.rewards, label, from_town=from_town)
 
         if quest.completion == "all":
             self._wait([partial(self._fact, fact) for fact in objectives], complete)
@@ -1122,29 +1150,88 @@ class _Play:
             else:
                 self._test(self._queue.popleft())
 
+    def stranded(self, quests: Collection[int]) -> set[int]:
+        """Return indices of quests that require visiting a place with no way home.
+
+        Repeat the search using only cells with a route home. Charge both searches to the same
+        step limit, before `run_past_gates` relaxes gate checks.
+        """
+        home = self._homeward()
+        if not quests or self.gave_up or home is None:
+            return set()
+        if all(fact in home for fact in self.facts if fact[0] == "cell"):
+            return set()
+        careful = _Play(self.adventure, self.ruleset, within=home)
+        careful.steps = self.steps
+        careful.run()
+        self.steps, self.gave_up = careful.steps, careful.gave_up
+        return {index for index in quests if ("completed", index) not in careful.facts}
+
+    def _homeward(self) -> set[_Fact] | None:
+        """Return the places the party can get home from, or `None` when it can from any place it reaches.
+
+        Assume a possible placement or hazard can help from anywhere unless it requires being
+        in town already. This can miss a dead end if the party can't trigger it where needed.
+        """
+        if self._placed_in_town:
+            return None
+        found: set[_Fact] = set()
+        ahead: deque[_Fact] = deque(
+            ("cell", dungeon_id, number, place.level.entrance)
+            for (dungeon_id, number), place in self._levels.items()
+            if place.level.entrance is not None
+        )
+        while ahead and self._step():
+            place = ahead.popleft()
+            if place not in found:
+                found.add(place)
+                ahead.extend(self._ways.get(place, ()))
+        return None if any(landing in found for landing in self._landings) else found
+
     # Where the party goes.
 
-    def _arrive(self, dungeon_id: str, number: int, cell: Position, label: _Label) -> None:
+    def _arrive(self, dungeon_id: str, number: int, cell: Position, label: _Label, origin: _Fact | None) -> None:
+        """Send the party to a cell from `origin`, the place it leaves, or from town with `None`."""
         fact = ("cell", dungeon_id, number, cell)
+        if self.within is not None and fact not in self.within:
+            return
+        if origin is not None:
+            self._ways.setdefault(fact, []).append(origin)
         if fact not in self.facts:
             self.facts[fact] = label
             self._cells.append((dungeon_id, number, cell, label))
 
-    def _follow(self, transition: TransitionSpec, label: _Label) -> None:
-        self._arrive(transition.to_dungeon_id, transition.to_level_number, transition.to_position, label)
+    def _walk(self, dungeon_id: str, number: int, cell: Position, onward: Position, label: _Label) -> None:
+        """Send the party from a cell to the one next to it, which it can come back from the same way."""
+        here = ("cell", dungeon_id, number, cell)
+        self._ways.setdefault(here, []).append(("cell", dungeon_id, number, onward))
+        self._arrive(dungeon_id, number, onward, label, here)
+
+    def _follow(self, transition: TransitionSpec, label: _Label, origin: _Fact | None) -> None:
+        self._arrive(transition.to_dungeon_id, transition.to_level_number, transition.to_position, label, origin)
+
+    def _land(self, dungeon_id: str, number: int, cell: Position, label: _Label) -> None:
+        """Send the party to a cell from wherever it is when a consequence comes up."""
+        if not self._from_town:
+            self._landings.append(("cell", dungeon_id, number, cell))
+        self._arrive(dungeon_id, number, cell, label, None)
 
     def _visit(self, dungeon_id: str, number: int, cell: Position, label: _Label) -> None:
         """Add what follows from standing on a cell, and send the party on to every cell next to it."""
         place = self._levels[dungeon_id, number]
         level = place.level
+        here = ("cell", dungeon_id, number, cell)
         if ("level", dungeon_id, number) not in self.facts:
             self._add(("level", dungeon_id, number), label)
             self._place_wanderers(dungeon_id, level, label)
         area = place.areas.get(cell)
-        if area is not None and ("area", dungeon_id, number, area.id) not in self.facts:
-            self._enter_area(dungeon_id, number, area, label)
+        if area is not None:
+            fact = ("area", dungeon_id, number, area.id)
+            self._ways.setdefault(fact, []).append(here)
+            if fact not in self.facts:
+                self._enter_area(dungeon_id, number, area, label)
         for feature in place.features.get(cell, ()):
-            self._place_feature(feature, dungeon_id, number, label)
+            self._place_feature(feature, dungeon_id, number, label, here)
         for index, transition in place.transitions.get(cell, ()):
             path = (*place.path, "transitions", index, "requires")
             self._cross(
@@ -1152,18 +1239,19 @@ class _Play:
                 path,
                 label,
                 None,
-                lambda way, transition=transition: self._follow(transition, way),
+                lambda way, transition=transition: self._follow(transition, way, here),
             )
         for direction in Direction:
             edge = level.edge(cell, direction)
             if edge.kind is EdgeKind.WALL:
                 continue
             onward = step(cell, direction)
-            if ("cell", dungeon_id, number, onward) in self.facts:
+            if ("cell", dungeon_id, number, onward) in self._ways.get(here, ()):
+                # The party has come through here from that side.
                 continue
             door = edge.door
             if door is None or door.starts_open or door.requires is None:
-                self._arrive(dungeon_id, number, onward, label)
+                self._walk(dungeon_id, number, cell, onward, label)
                 continue
             key = edge_key(cell, direction)
             self._cross(
@@ -1171,7 +1259,7 @@ class _Play:
                 (*place.path, "edges", key, "door", "requires"),
                 label,
                 (dungeon_id, number, key),
-                lambda way, onward=onward: self._arrive(dungeon_id, number, onward, way),
+                lambda way, onward=onward: self._walk(dungeon_id, number, cell, onward, way),
             )
 
     def _cross(
@@ -1231,12 +1319,13 @@ class _Play:
         self._add(("encounter",), label)
 
     def _enter_area(self, dungeon_id: str, number: int, area: AreaSpec, label: _Label) -> None:
-        self._add(("area", dungeon_id, number, area.id), label)
+        here = ("area", dungeon_id, number, area.id)
+        self._add(here, label)
         if area.trap is not None and area.trap.effect.transition is not None:
-            self._follow(area.trap.effect.transition, label)
+            self._follow(area.trap.effect.transition, label, here)
         for feature in area.features:
             if feature.cell is None:
-                self._place_feature(feature, dungeon_id, number, label)
+                self._place_feature(feature, dungeon_id, number, label, here)
         encounter = area.encounter
         if encounter is not None:
 
@@ -1248,7 +1337,9 @@ class _Play:
 
             self._wait(self._conditions(() if encounter.requires is None else (encounter.requires,)), meet)
 
-    def _place_feature(self, feature: FeatureSpec, dungeon_id: str | None, number: int | None, label: _Label) -> None:
+    def _place_feature(
+        self, feature: FeatureSpec, dungeon_id: str | None, number: int | None, label: _Label, here: _Fact | None
+    ) -> None:
         """Set a feature where the party can reach it waiting to be shown, and then each of its uses."""
 
         def show(way: _Label) -> None:
@@ -1256,7 +1347,7 @@ class _Play:
             self._get_items(feature.item_ids, shown)
             self._get_items((valuable.id for valuable in feature.valuables), shown)
             if feature.trap is not None and feature.trap.effect.transition is not None:
-                self._follow(feature.trap.effect.transition, shown)
+                self._follow(feature.trap.effect.transition, shown, here)
             for use in feature.all_uses:
 
                 def work(way: _Label, use=use) -> None:
@@ -1334,7 +1425,8 @@ class _Play:
 
     # What a consequence does.
 
-    def _run_consequences(self, commands: Iterable[ConsequenceCommand], label: _Label) -> None:
+    def _run_consequences(self, commands: Iterable[ConsequenceCommand], label: _Label, *, from_town: bool) -> None:
+        self._from_town = from_town
         for command in commands:
             if type(command) not in _NO_CONSEQUENCE:
                 _CONSEQUENCES[type(command)](self, command, label)
@@ -1351,11 +1443,14 @@ class _Play:
     def _place_party(self, command: PlaceParty, label: _Label) -> None:
         location = command.location
         if location.dungeon_id is not None and location.level_number is not None and location.position is not None:
-            self._arrive(location.dungeon_id, location.level_number, location.position, label)
+            self._land(location.dungeon_id, location.level_number, location.position, label)
+        elif not self._from_town:
+            self._placed_in_town = True
 
     def _strike(self, command: ApplyHazard, label: _Label) -> None:
-        if command.effect.transition is not None:
-            self._follow(command.effect.transition, label)
+        way = command.effect.transition
+        if way is not None:
+            self._land(way.to_dungeon_id, way.to_level_number, way.to_position, label)
 
     def _open_door(self, command: SetDoorState, label: _Label) -> None:
         if command.open:
@@ -1373,6 +1468,13 @@ class _Play:
     def _end_encounter(self, command: EndEncounter, label: _Label) -> None:
         if command.outcome == "parley":
             self._add(("parley",), label)
+
+
+def _only_in_town(pattern: TriggerPattern) -> bool:
+    """Whether the party is in town whenever an event matches the pattern."""
+    if isinstance(pattern, FeatureUsedPattern):
+        return pattern.dungeon_id is None
+    return isinstance(pattern, TownEnteredPattern | TreasureSoldPattern)
 
 
 def _first_gate(earlier: _Label, later: _Label) -> _Label:

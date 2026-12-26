@@ -58,6 +58,7 @@ from osrlib.crawl.commands import (
     AnyCommand,
     CastSpell,
     Command,
+    EnterDungeon,
     EquipItem,
     GrantCoins,
     GrantItem,
@@ -955,7 +956,7 @@ class TestIds:
             assert result.accepted
             assert result.events[0].character_id == "character-0004"
 
-    def test_a_wiped_party_is_replaced_and_the_fallen_retired(self):
+    def test_retiring_the_fallen_leaves_a_newcomer_who_cant_play_on_in_their_place(self):
         session = session_in("game_over")
         assert session.execute(PlaceParty(location={"kind": "town"})).accepted
         assert_refused(session, RemoveMember(character_id=LEAD), "party.remove.last_standing")
@@ -964,8 +965,7 @@ class TestIds:
             remove(session, character_id)
         assert member_ids(session) == (NEW,)
         assert session.death_records == {}
-        enter(session)
-        assert session.execute(MoveParty(direction=Direction.EAST)).accepted
+        assert_refused(session, EnterDungeon(dungeon_id="delve"), "party.fallen")
 
 
 # ---------------------------------------------------------------------- views, saves, replay

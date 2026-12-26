@@ -47,6 +47,7 @@ from osrlib.crawl.commands import (
     HoldUntilEncounterEnds,
     JoinParty,
     LeaveParty,
+    PlaceParty,
     SessionMode,
     TakeControl,
 )
@@ -277,25 +278,23 @@ def _handle_take_control(session, command: TakeControl) -> tuple[list[Rejection]
 
 
 _HOLDING_MODES = frozenset({SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL})
-"""The modes in which the session holds an authored `JoinParty` or `LeaveParty`: the modes of an open encounter."""
+"""Modes in which companion changes and returns to town must wait."""
 
 
 def _handle_hold(session, command: HoldUntilEncounterEnds) -> tuple[list[Rejection], list[Event]]:
     # The command's modes are the holding modes, so the session has refused it already outside an encounter.
     held = command.command
     session.held_commands.append(held)
-    return [], [CommandHeldEvent(command_type=held.command_type, character_ref=held.character_ref)]
+    character_ref = None if isinstance(held, PlaceParty) else held.character_ref
+    return [], [CommandHeldEvent(command_type=held.command_type, character_ref=character_ref)]
 
 
 def _run_held_commands(session) -> list[Event]:
-    """Run each held command, in the order held, inside the command that closed the encounter, and empty the list.
+    """Run held commands in order as soon as no encounter is open.
 
-    `GameSession.execute` calls it once a command leaves the session in a mode that isn't an encounter's. Each held
-    command goes through the mode check and the handler that `execute` would run for it, without a log entry of its
-    own, as `_pay_rewards_inline` applies a quest's rewards: the command that closed the encounter stands for it in
-    the log, and a replay of that command runs it again from the saved list. One the session refuses is dropped with
-    the note the interpreter records for a consequence it drops. When the party has been wiped, the session is in
-    `game_over`, and every held command is dropped with a note that says so.
+    The command or reward that ends combat runs the list before listeners see the events.
+    Replay uses that same list, so held commands need no separate log entries. Record one
+    referee note per refusal, or one per command if the party fell before they could run.
     """
     from osrlib.crawl import session as session_module
 

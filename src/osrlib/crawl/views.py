@@ -168,7 +168,7 @@ from osrlib.core.spells import (
 )
 from osrlib.core.tables import ReactionResult
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _control, _lifecycle, _pay
+from osrlib.crawl import _control, _expeditions, _lifecycle, _pay
 from osrlib.crawl._adventure_index import _adventure_index
 from osrlib.crawl._arrival import _calm_group_here, _cannot_move_rejection
 from osrlib.crawl._class_choice import _adventuring_classes, _class_choice_rejections
@@ -235,6 +235,7 @@ from osrlib.crawl.commands import (
     JoinParty,
     LeaveParty,
     OfferRetainer,
+    PlaceParty,
     PurchaseHealing,
     ReadyItem,
     Rest,
@@ -566,7 +567,7 @@ class RetainerView(_Model):
     owed_cp: int
     """What the employer owes the retainer in unpaid fees and shares, in copper pieces. `0` when the retainer is
     paid up. Each day's wage that the party's purses can't pay adds to it, and so does the retainer's share of the
-    treasure when the party travels back to town. [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] and
+    treasure when a trip they took ends. [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] and
     [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer] pay it."""
     deserting: bool
     """Whether the retainer is deserting: they failed a loyalty check in great danger, or a referee ruled that
@@ -583,14 +584,14 @@ class RetainerView(_Model):
     stone, or whose party has no player character standing. A referee clears it
     with [`SetRetainer`][osrlib.crawl.commands.SetRetainer]."""
     unsettled: bool = False
-    """Whether the retainer came back from an adventure and the party hasn't settled with them yet. While a retainer
+    """Whether the party still needs to settle with this retainer after a trip. While a retainer
     who is neither dead, turned to stone, nor deserting is unsettled, the session refuses
     [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]: send a
     [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers], which pays what is owed and rolls the retainer's
     loyalty check for the adventure. A view that osrlib 2.33.0 or before built validates with `False`."""
     adventure_share_cp: int = 0
-    """The retainer's share of the treasure from the last adventure, in copper pieces, which the return to town added
-    to `owed_cp`. To offer a bonus that makes the retainer more loyal, read `loyalty_bonus_cp`, which counts this
+    """The retainer's share from their last trip, in copper pieces, added to `owed_cp` at settlement.
+    To offer a bonus that makes the retainer more loyal, read `loyalty_bonus_cp`, which counts this
     share and the daily wage. A view that osrlib 2.33.0 or before built validates with 0."""
     loyalty_bonus_cp: int | None = None
     """The smallest bonus that makes the retainer more loyal if the party settles now, in copper pieces, or `None`
@@ -3712,7 +3713,10 @@ class PlayerView(_Model):
     empty tuple in the `"town"` mode means the session accepts one that names a dungeon with an entrance. The codes
     you'll meet:
 
+    - `party.fallen` means a member who fell must be restored first.
     - `exploration.move.cannot_move`: the party can't walk.
+    - `town.expedition.open`: the party's last trip is still open. Send an
+      [`EndExpedition`][osrlib.crawl.commands.EndExpedition] first.
     - `town.retainers.unsettled`: a retainer who is neither dead, turned to stone, nor deserting came back from the
       last adventure and the party hasn't settled with them. The rejection names each one as `retainers`. Send a
       [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] first.
@@ -3813,6 +3817,15 @@ class PlayerView(_Model):
     """The party's map, one entry per level it knows anything about."""
     dungeons: tuple[DungeonNameView, ...] = ()
     """The dungeons the party has entered, in adventure order."""
+    expedition_open: bool = False
+    """Whether a trip is still open. In `town`, offer [`EndExpedition`][osrlib.crawl.commands.EndExpedition]
+    if this is true and [`party_fallen`][osrlib.crawl.views.PlayerView.party_fallen] is false.
+    Settle before shopping to avoid reducing the treasure award. Older views default to `False`."""
+    party_fallen: bool = False
+    """Whether the party still needs to restore someone who fell. This can stay true after a move to town
+    and even after a newcomer joins. While true, the party can't win. In town,
+    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon], [`EndExpedition`][osrlib.crawl.commands.EndExpedition],
+    and dungeon placements return `party.fallen`. Older views default to `False`."""
     can_travel_to_town: bool = False
     """Whether the exploring party can use
     [`TravelToTown`][osrlib.crawl.commands.TravelToTown] from its current position. It's False away from the entrance
@@ -4321,13 +4334,10 @@ class RefereeView(_Model):
     contains it, because the ids are the author's. Empty in a game no character has joined, and then the view's JSON
     dump leaves the key out. A view built by osrlib 2.33.0 or earlier, which lacks the field,
     parses with it empty."""
-    held_commands: tuple[Annotated[JoinParty | LeaveParty, Field(discriminator="command_type")], ...] = ()
-    """The `JoinParty` and `LeaveParty` commands the session holds until the open encounter closes, in the order it
-    took them, as [`GameSession.held_commands`][osrlib.crawl.session.GameSession.held_commands] has them. A trigger
-    or a quest's reward that brings a companion in or takes one away during a fight puts its command here, and the
-    command that closes the encounter runs them (see
-    [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds]). Read it to tell the referee who will
-    join or leave when the fight is over. No player view contains it. Empty while nothing is held, and then the
+    held_commands: tuple[Annotated[JoinParty | LeaveParty | PlaceParty, Field(discriminator="command_type")], ...] = ()
+    """Pending companion changes and returns to town, in the order received.
+    [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds] queues these commands until
+    no encounter is open. Only the referee can see the list. Empty while nothing is held, and then the
     view's JSON dump leaves the key out. A view built by osrlib 2.33.0 or earlier parses with it
     empty."""
     quests: dict[str, QuestState]
@@ -4366,16 +4376,16 @@ class RefereeView(_Model):
     [`PlayerView.town_recruit`][osrlib.crawl.views.PlayerView.town_recruit]. The view omits it from its dump
     while it's `None`."""
     treasure_snapshot_cp: int | None
-    """What the party's treasure was worth in copper pieces when it left town, or `None` without a
-    treasure snapshot. With a snapshot, the return award counts the gain since departure plus `adventure_wages_cp`."""
+    """What the party's treasure was worth in copper pieces when it left town, or `None` when no trip is
+    open. The return award counts the gain since departure plus `adventure_wages_cp`."""
     adventure_wages_cp: int = 0
     """The retainers' wages the party has paid since it left town, in copper pieces, which the return award and
     the retainers' shares add back to the treasure gain. The view's dump leaves it out while it's 0."""
     treasure_baselines_cp: dict[str, int] = {}
     """What each member brought on the delve under way, in copper pieces, by member id, as
     [`GameSession.treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp] describes. A
-    member who leaves takes no more than this off `treasure_snapshot_cp`. It's empty without a snapshot. The view's dump
-    leaves it out while it's empty."""
+    member who leaves takes no more than this off `treasure_snapshot_cp`. It's empty when no trip is open, and then
+    the view's dump leaves it out."""
     exploration: ExplorationCounters
     """The exploration counters, as [`ExplorationCounters`][osrlib.crawl.views.ExplorationCounters]:
     distance walked, turns since a rest, turns since a wandering check, noise, sleep, and food."""
@@ -4750,7 +4760,7 @@ def _player_view(session) -> PlayerView:
         town_recruit=recruit,
         town_roll_recruit_rejections=_lifecycle._town_roll_recruit_rejections(session),
         town_enrol_recruit_rejections=_lifecycle._town_enrol_recruit_rejections(session),
-        town_enter_dungeon_rejections=_pay._town_enter_dungeon_rejections(session),
+        town_enter_dungeon_rejections=_expeditions._town_enter_dungeon_rejections(session),
         class_choice_rejections=_class_choice_rejections(session, _sheet_members(session)),
         party=members,
         companions=companions,
@@ -4768,6 +4778,8 @@ def _player_view(session) -> PlayerView:
         mode=session.mode.value,
         explored=explored,
         dungeons=tuple(_entered_dungeons(session)),
+        expedition_open=session.party_state.expedition is not None,
+        party_fallen=bool(session.party_state.fallen),
         can_travel_to_town=_can_travel_to_town(session) and _cannot_move_rejection(session) is None,
         features_here=features_here,
         door_targets=_door_targets(session),

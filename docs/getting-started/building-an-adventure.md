@@ -141,6 +141,8 @@ for warning in find_unknown_fields(document):
 adventure = Adventure.model_validate(document)
 ```
 
+The example reads a bare adventure payload. If your file has a `schema_version` and a `payload`, first call [`check_document(document, "adventure")`][osrlib.versioning.check_document] and use its return value for both checks. This preserves [when older adventures end](../guides/gates-triggers-quests.md#load-an-older-adventure).
+
 `find_unknown_fields` reports the fields and refuses nothing. The document still loads and plays as it did, so a document written for a newer osrlib still loads in an older one, and the older osrlib reports the fields it doesn't know. The function checks the whole document, including the commands that triggers and quests run. It skips a part of the document with the wrong structure, such as a string where a model is expected, and validating the document reports that part as an error.
 
 ### Review the adventure
@@ -194,9 +196,11 @@ for finding in review_adventure(adventure, load_monsters(), load_equipment(), Ru
 
 A trigger that sets `bell` to `"rung"` clears the first two findings, and a `description` on the tomb clears the third.
 
+The quest uses the default `wins_on="return"`. The party must reach the tomb and get home. With `referee="absent"`, `review.quest.no_way_home` means the party can meet the objectives only by going somewhere it can't get back from. Add a route back, [send the party home with a reward](../guides/gates-triggers-quests.md#bring-the-party-home), or choose `wins_on="completion"` if the tomb itself is safe. The finding has severity `never_happens` if another ending can win the adventure and `unfinishable` otherwise.
+
 Each finding has a [`severity`][osrlib.crawl.review.ReviewSeverity]:
 
-- `unfinishable`: the party can't complete any quest that concludes the adventure, and this is a reason.
+- `unfinishable`: the party can't win the adventure through any concluding quest.
 - `not_checked`: the adventure is too large for the review to work out whether it can be finished.
 - `never_happens`: this part of the adventure can't happen in play, but the adventure might still be finishable.
 - `needs_referee`: the adventure leaves this to a referee, and the table has none.

@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Inspect the party, setting, and adventure separately through `GameSession.party_state`, `GameSession.setting_state`, and `GameSession.adventure_state`. The new `osrlib.crawl.states` module defines the state models and six records you can still import by name from `osrlib.crawl.session` ([#1015](https://github.com/mmacy/osrlib-python/pull/1015)).
+- Check `PlayerView.expedition_open` and `party_fallen` before offering to end a trip. For authors, `review.quest.no_way_home` flags a concluding quest that requires a return but strands the party ([#1017](https://github.com/mmacy/osrlib-python/pull/1017)).
 
 ### Changed
 
@@ -18,6 +19,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Games that edit `session.hiring` will break.** Each read returns a new, frozen `HiringState`, so use `SeekRetainers`, `OfferRetainer`, `SetReputation`, or `SetHiringIllWill` and read the result again ([#1015](https://github.com/mmacy/osrlib-python/pull/1015)).
 - When no trip is open, assigning to `treasure_snapshot_cp`, `treasure_baselines_cp`, `adventure_wages_cp`, or `defeated_monsters` on `GameSession` raises `ValueError`. Changing the empty dictionary or list in place raises `TypeError` ([#1015](https://github.com/mmacy/osrlib-python/pull/1015)).
 - `GameSession` now validates assignments to attributes it forwards to a state model and copies lists and dictionaries on assignment. After `session.flags = d`, changing `d` no longer changes the game's flags ([#1015](https://github.com/mmacy/osrlib-python/pull/1015)).
+- New adventures default to victory on returning to town after the concluding quest. Set `QuestSpec.wins_on="completion"` to win on the spot, as older adventures still do when loaded through `check_document` or `load_game` ([#1017](https://github.com/mmacy/osrlib-python/pull/1017)).
+- After the whole party falls, a newcomer can help with a rescue but can't take over. Restore a member who fell before continuing the adventure ([#1017](https://github.com/mmacy/osrlib-python/pull/1017)).
+- A return reward can wait for combat to end, so `CommandHeldEvent.character_ref` can now be `None`. `CompleteQuest(grant_rewards=True)` now resolves each reward's effects before the next reward runs ([#1017](https://github.com/mmacy/osrlib-python/pull/1017)).
+
+### Fixed
+
+- Winning in a dungeon now awards XP for the final trip and makes retainers' shares due. Only members who took part share the return award ([#1017](https://github.com/mmacy/osrlib-python/pull/1017)).
+- `PlaceParty` now opens a trip in a dungeon, and `EnterDungeon` can no longer discard an open trip in town. Use `EndExpedition` in town or set `ends_expedition=True` on the return placement ([#1017](https://github.com/mmacy/osrlib-python/pull/1017)).
 
 ## [2.38.0] - 2026-12-23
 
