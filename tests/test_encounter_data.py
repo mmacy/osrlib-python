@@ -288,3 +288,95 @@ class TestReactionTable:
         assert reaction_result(table, 1) is ReactionResult.ATTACKS
         assert reaction_result(table, 13) is ReactionResult.FRIENDLY
         assert reaction_result(table, 15) is ReactionResult.FRIENDLY
+
+
+def test_wilderness_terrain_blocks_and_land_columns():
+    # Wilderness_Encounters.md, both halves of the d8 table and the reachable d12 columns.
+    tables = load_encounter_tables()
+    terrain = tables.wilderness_by_terrain
+    assert len(terrain) == 8
+    assert terrain["Forest"] == (
+        "F - Animal",
+        "F - Animal",
+        "1 - Dragon",
+        "1 - Flyer",
+        "F - Human",
+        "F - Humanoid",
+        "1 - Insect",
+        "2 - Unusual",
+    )
+    assert terrain["Swamp"] == (
+        "1 - Dragon",
+        "1 - Flyer",
+        "S - Human",
+        "S - Humanoid",
+        "1 - Insect",
+        "S - Swimmer",
+        "2 - Undead",
+        "2 - Undead",
+    )
+    columns = tables.wilderness_columns
+    assert len(columns) == 29
+    assert columns[terrain["City"][0]].names[5:8] == ("High-Level Fighter", "Merchant", "Noble")
+    assert columns[terrain["Settled"][3]].names[5:8] == (
+        "High-Level Cleric",
+        "High-Level Fighter",
+        "High-Level Magic-User",
+    )
+    assert columns["1 - Dragon"].names[7:] == ("Hydra", "Hydra", "Wyvern", "Basilisk", "Salamander")
+    assert columns["1 - Dragon"].overrides_applied == ("names.10", "names.11", "names.7", "names.8")
+    assert columns["2 - Undead"].names[9:] == ("Vampire", "Zombie", "Zombie")
+    assert columns["S - Swimmer"].names[-1] == "Termite, Water"
+
+
+def test_wilderness_group_counts_and_variants():
+    groups = load_encounter_tables().wilderness_groups
+    assert groups["Termite, Water"][0].monster_id == "swamp_termite"
+    assert groups["Horse, Wild"][0].count.dice == "1d10×10"
+    assert groups["Merchant"][0].count.dice == "1d20"
+    assert [(g.monster_id, g.count.dice) for g in groups["Salamander"]] == [
+        ("flame_salamander", "2d4"),
+        ("frost_salamander", "1d3"),
+    ]
+    assert [g.monster_id for g in groups["Hydra"]] == [f"hydra_{n}" for n in range(5, 13)]
+    assert groups["Hydra"][0].count.fixed == 1
+
+
+@pytest.mark.parametrize("count", [{"fixed": 0}, {"see_below": True}, {"dice": "1d6-1"}, {"dice": "1d100+1"}])
+def test_wilderness_group_rejects_unspawnable_counts(count):
+    from osrlib.core.tables import WildernessGroup
+
+    with pytest.raises(ValueError, match="wilderness count"):
+        WildernessGroup(monster_id="orc", count=count)
+
+
+def test_wilderness_evasion_and_party_tables():
+    # Evasion_and_Pursuit.md, Wilderness Evasion Base Chance. Each cell starts at the two sizes shown.
+    tables = load_encounter_tables()
+    assert [(b.fleeing, b.pursuers, b.chance) for b in tables.evasion] == [
+        (1, 1, 50),
+        (1, 2, 70),
+        (1, 4, 90),
+        (5, 1, 35),
+        (5, 4, 50),
+        (5, 9, 70),
+        (13, 1, 25),
+        (13, 7, 35),
+        (13, 17, 50),
+        (25, 1, 10),
+        (25, 11, 25),
+        (25, 31, 35),
+    ]
+    # Adventuring_Parties.md, Composition in each high-level section.
+    assert {
+        name: [(r.class_id, r.count_dice, r.level_dice) for r in roles]
+        for name, roles in tables.high_level_parties.items()
+    } == {
+        "High-Level Cleric": [("cleric", None, "1d6+6"), ("cleric", "1d4", "1d4+1"), ("fighter", "1d3", "1d6")],
+        "High-Level Fighter": [("fighter", None, "1d4+6"), (None, "2d4", "1d4+2")],
+        "High-Level Magic-User": [
+            ("magic_user", None, "1d4+6"),
+            ("magic_user", "1d4", "1d3"),
+            ("fighter", "1d4", "1d4+1"),
+        ],
+    }

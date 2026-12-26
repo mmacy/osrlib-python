@@ -64,7 +64,7 @@ from osrlib.core._presentations import _attack_bonus_disagreement
 from osrlib.core.classes import SavingThrows
 from osrlib.core.dice import _highest_total, _lowest_total, parse, roll
 from osrlib.core.frozen import FrozenMap, _Model
-from osrlib.core.monsters import MonsterHitDice
+from osrlib.core.monsters import MonsterHitDice, NumberAppearingValue
 from osrlib.core.rng import RngStream
 
 __all__ = [
@@ -76,18 +76,22 @@ __all__ = [
     "EncounterTable",
     "EncounterTableRow",
     "EncounterTables",
+    "EvasionBand",
     "MonsterEncounterEntry",
     "MonsterSaveBand",
     "NpcAlignmentBand",
     "NpcClassLevelRow",
     "NpcPartyComposition",
     "NpcPartyEncounterEntry",
+    "NpcRole",
     "ReactionBand",
     "ReactionResult",
     "ReactionTable",
     "TurningResult",
     "TurningRow",
     "TurningTable",
+    "WildernessColumn",
+    "WildernessGroup",
     "XpAwardRow",
     "monster_save_band_label",
     "monster_xp",
@@ -1059,6 +1063,73 @@ class NpcPartyComposition(_Model):
         return value
 
 
+class WildernessColumn(_Model):
+    """One d12 column in the SRD's wilderness encounter sub-tables."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    """Sub-table and column, such as "C - Human, City"."""
+
+    names: tuple[str, ...] = Field(min_length=12, max_length=12)
+    """Monster or party names in roll order."""
+
+    overrides_applied: tuple[str, ...] = ()
+    """Paths corrected by the compiler."""
+
+
+class WildernessGroup(_Model):
+    """One possible form of a wilderness group, with its own number appearing."""
+
+    model_config = ConfigDict(frozen=True)
+
+    monster_id: str
+    """The template used for the entire group."""
+
+    count: NumberAppearingValue
+    """The wilderness count from the template."""
+
+    @model_validator(mode="after")
+    def _spawnable(self) -> WildernessGroup:
+        if self.count.dice is not None:
+            dice = parse(self.count.dice)
+            if _lowest_total(dice) >= 1 and _highest_total(dice) <= _SPAWN_LIMIT:
+                return self
+        elif self.count.fixed is not None and 1 <= self.count.fixed <= _SPAWN_LIMIT:
+            return self
+        raise ValueError(f"{self.monster_id} needs a wilderness count from 1 to {_SPAWN_LIMIT}")
+
+
+class NpcRole(_Model):
+    """One group in a high-level NPC party, starting with the leader."""
+
+    model_config = ConfigDict(frozen=True)
+
+    class_id: str | None
+    """The NPC class, or None to roll on the d8 class table."""
+
+    count_dice: str | None
+    """How many fill the role, or None for the single leader."""
+
+    level_dice: str
+    """Dice rolled separately for each member's level."""
+
+
+class EvasionBand(_Model):
+    """One cell of the wilderness evasion table, with inclusive lower bounds."""
+
+    model_config = ConfigDict(frozen=True)
+
+    fleeing: int = Field(ge=1)
+    """Fewest members of the fleeing group in this band."""
+
+    pursuers: int = Field(ge=1)
+    """Fewest pursuers in this band."""
+
+    chance: int = Field(ge=0, le=100)
+    """Base percent chance of escape."""
+
+
 class EncounterTables(_Model):
     """Every wandering monster table, and the tables for generating an NPC adventuring party.
 
@@ -1085,6 +1156,21 @@ class EncounterTables(_Model):
 
     npc_compositions: tuple[NpcPartyComposition, ...] = ()
     """The dice for how many adventurers a party has: one entry for `"basic"` parties and one for `"expert"`."""
+
+    wilderness_by_terrain: Annotated[Mapping[str, tuple[str, ...]], FrozenMap] = FrozenMap()
+    """The eight d12 column ids for each printed land terrain, in d8 order."""
+
+    wilderness_columns: Annotated[Mapping[str, WildernessColumn], FrozenMap] = FrozenMap()
+    """The d12 columns reachable on foot, keyed by column id."""
+
+    wilderness_groups: Annotated[Mapping[str, tuple[WildernessGroup, ...]], FrozenMap] = FrozenMap()
+    """Possible groups for each monster name on the land tables."""
+
+    high_level_parties: Annotated[Mapping[str, tuple[NpcRole, ...]], FrozenMap] = FrozenMap()
+    """High-level parties by printed name, in role order."""
+
+    evasion: tuple[EvasionBand, ...] = ()
+    """Wilderness evasion chances in row order, then column order."""
 
     @model_validator(mode="after")
     def _bands_must_be_contiguous_from_one(self) -> EncounterTables:

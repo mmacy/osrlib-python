@@ -26,5 +26,15 @@
     "set": {
       "rows.7.name": "Expert Adventurers"
     }
+  },
+  {
+    "id": "1 - Dragon",
+    "reason": "On land, 'Hydra (or Sea Hydra)' means Hydra. The asterisks on Basilisk and Salamander refer only to the note 'Re-roll at sea.'",
+    "set": {
+      "names.7": "Hydra",
+      "names.8": "Hydra",
+      "names.10": "Basilisk",
+      "names.11": "Salamander"
+    }
   }
 ]

@@ -119,12 +119,11 @@ def main() -> None:
     encounter_tables_data = encounter_tables.compile_encounter_tables(
         srd_dir, monsters_data["monsters"], classes_data["classes"]
     )
-    _write(
-        out_dir,
-        "encounter_tables.json",
-        EncounterTables.model_validate(encounter_tables_data),
-        encounter_tables.SOURCE_PAGES,
-    )
+    encounters = EncounterTables.model_validate(encounter_tables_data)
+    # The wilderness counts come from the individual monster pages.
+    land_ids = {group.monster_id for groups in encounters.wilderness_groups.values() for group in groups}
+    pages = {m["page"] for m in monsters_data["monsters"] if m["id"] in land_ids}
+    _write(out_dir, "encounter_tables.json", encounters, (*encounter_tables.SOURCE_PAGES, *sorted(pages)))
 
     treasure_data = treasure.compile_treasure(srd_dir)
     _write(out_dir, "treasure.json", TreasureTables.model_validate(treasure_data), treasure.SOURCE_PAGES)

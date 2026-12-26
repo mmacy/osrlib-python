@@ -1,6 +1,8 @@
-"""Parser for the dungeon encounter tables → `encounter_tables.json`.
+"""Parser for dungeon and wilderness encounter tables → `encounter_tables.json`.
 
-Source: `Dungeon_Encounters.md`, two pipe tables carrying six level columns
+The wilderness parser in `wilderness.py` shares the dungeon name map and NPC tables.
+
+Dungeon source: `Dungeon_Encounters.md`, two pipe tables carrying six level columns
 (`Level 1`, `2`, `3`, `4–5`, `6-7`, `8+`; note the en-dash/hyphen inconsistency in
 the printed headers) of twenty d20 rows each. Every row's number-appearing dice are
 the table's own, pinned per the SRD's note and the spec: the table value overrides
@@ -24,10 +26,14 @@ tables' singular "Expert Adventurer" label.
 import re
 from pathlib import Path
 
-from .overrides import apply_overrides, load_overrides
-from .pipetable import parse_range, section_prose, tables_after_heading
+from osrlib.core.dice import _highest_total, parse
+from osrlib.core.tables import _spawn_count_dice
 
-SOURCE_PAGES = ("Dungeon_Encounters.md", "Adventuring_Parties.md")
+from . import wilderness
+from .overrides import apply_overrides, load_overrides
+from .pipetable import parse_range, parse_tables, section_prose, tables_after_heading
+
+SOURCE_PAGES = ("Dungeon_Encounters.md", "Adventuring_Parties.md", *wilderness.SOURCE_PAGES)
 
 # (table id, printed column header, min level, max level or None for the open band).
 _TABLES = (
@@ -172,7 +178,7 @@ _NPC_CLASS_IDS = {
 }
 
 
-def _parse_npc_tables(page: str, classes: list[dict[str, object]]) -> dict[str, object]:
+def _parse_npc_tables(page: str, caps: dict[str, int]) -> dict[str, object]:
     """Parse the NPC adventurer class/level, alignment, and composition tables.
 
     The class/level table carries a two-row spanning header (`|  | | Level | |`
@@ -180,20 +186,14 @@ def _parse_npc_tables(page: str, classes: list[dict[str, object]]) -> dict[str, 
     level range is asserted against the class's own maximum at compile time (the
     demi-human caps).
     """
-    import re as _re
-
-    from .pipetable import parse_tables
-
     tables = parse_tables(page)
     class_table = next(table for table in tables if len(table[0]) == 4 and "Level" in table[0])
     if class_table[1] != ["d8", "Class", "Basic", "Expert"]:
         raise ValueError(f"unexpected NPC class table header {class_table[1]!r}")
-    caps = {str(definition["id"]): int(definition["max_level"]) for definition in classes}
     rows = []
     for roll_cell, class_name, basic_dice, expert_dice in class_table[2:]:
         class_id = _NPC_CLASS_IDS[class_name]
-        parsed = _re.fullmatch(r"(\d*)d(\d+)(?:\+(\d+))?", expert_dice)
-        maximum = int(parsed[1] or 1) * int(parsed[2]) + int(parsed[3] or 0)
+        maximum = _highest_total(parse(expert_dice))
         if maximum > caps[class_id]:
             raise ValueError(f"NPC expert dice {expert_dice!r} exceed the {class_id} cap of {caps[class_id]}")
         rows.append(
@@ -205,19 +205,24 @@ def _parse_npc_tables(page: str, classes: list[dict[str, object]]) -> dict[str, 
         low, high = parse_range(roll_cell)
         bands.append({"roll_min": low, "roll_max": high, "alignment": alignment.lower()})
     compositions = []
-    for kind, heading in (("basic", "Basic Adventurers"), ("expert", "Expert Adventurers")):
+    for heading, kind in _NPC_ENTRIES.items():
         prose = section_prose(page, heading)
-        match = _re.search(r"Composition: (\d+d\d+\+\d+) characters", prose)
+        match = re.search(r"Composition: (\d+d\d+\+\d+) characters", prose)
         if match is None:
             raise ValueError(f"cannot find the {kind} composition dice")
-        compositions.append({"kind": kind, "count_dice": match[1]})
-    return {"npc_class_levels": rows, "npc_alignment": bands, "npc_compositions": compositions}
+        compositions.append({"kind": kind, "count_dice": _spawn_count_dice(match[1])})
+    return {
+        "npc_class_levels": rows,
+        "npc_alignment": bands,
+        "npc_compositions": compositions,
+        "high_level_parties": wilderness.high_level_parties(page, caps),
+    }
 
 
 def compile_encounter_tables(
     srd_dir: Path, monsters: list[dict[str, object]], classes: list[dict[str, object]]
 ) -> dict[str, object]:
-    """Compile the dungeon encounter tables into the `encounter_tables.json` structure.
+    """Compile the dungeon and wilderness encounter tables into the `encounter_tables.json` structure.
 
     Args:
         srd_dir: The directory holding the scraped SRD markdown.
@@ -259,14 +264,25 @@ def compile_encounter_tables(
 
     # Overrides run before entry resolution because they normalize the printed names
     # resolution keys on ("Basic Adventures" → "Basic Adventurers").
-    apply_overrides(tables, load_overrides("encounter_tables.json"))
+    terrain, columns = wilderness.land_tables((srd_dir / "Wilderness_Encounters.md").read_text(encoding="utf-8"))
+    apply_overrides([*tables, *columns.values()], load_overrides("encounter_tables.json"))
 
     monster_ids = {str(monster["id"]) for monster in monsters}
     for table in tables:
         for row in table["rows"]:
             row["entry"] = _resolve_entry(str(row["name"]), monster_ids)
     parties_page = (srd_dir / "Adventuring_Parties.md").read_text(encoding="utf-8")
-    return {"tables": tables, **_parse_npc_tables(parties_page, classes)}
+    caps = {c["id"]: c["max_level"] for c in classes if c["id"] in _NPC_CLASS_IDS.values()}
+    npc = _parse_npc_tables(parties_page, caps)
+    parties = _NPC_ENTRIES.keys() | npc["high_level_parties"].keys()
+    return {
+        "tables": tables,
+        **npc,
+        "wilderness_by_terrain": terrain,
+        "wilderness_columns": columns,
+        "wilderness_groups": wilderness.groups(columns, monsters, _TABLE_ENTRIES, parties),
+        "evasion": wilderness.evasion((srd_dir / "Evasion_and_Pursuit.md").read_text(encoding="utf-8")),
+    }
 
 
 def _columns(table: list[list[str]]) -> list[tuple[str, list[str]]]:
