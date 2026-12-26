@@ -1520,7 +1520,8 @@ def load_game(document: Mapping[str, object]) -> GameSession:
 MAX_PARTY_STATE_ITEMS = 5_000
 """Maximum number of inventory entries and valuables [`load_party_state`][osrlib.persistence.load_party_state] accepts.
 
-A stack is one item, whatever its quantity. A party in a running game has no such limit, and neither does one you pass
+Count characters in [`PartyState.away`][osrlib.crawl.states.PartyState.away] too. Each stack counts once.
+A party in a running game has no such limit, and neither does one you pass
 straight from [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] to
 [`GameSession.new`][osrlib.crawl.session.GameSession.new]."""
 
@@ -1530,7 +1531,8 @@ def save_party_state(state: PartyState) -> dict:
 
     Read it back with [`load_party_state`][osrlib.persistence.load_party_state]. Only the loader enforces
     [`MAX_PARTY_STATE_ITEMS`][osrlib.persistence.MAX_PARTY_STATE_ITEMS]. The document includes the party's
-    belongings, clock, ID counters, effects, and definitions from other adventures. It omits the seed,
+    belongings, clock, ID counters, effects, characters who stayed in town, and definitions from other
+    adventures. It omits the seed,
     random streams, and player-handle key but can reveal secrets such as an unidentified ring's powers.
 
     To store only the characters, call [`party_to_document`][osrlib.core.character.party_to_document].

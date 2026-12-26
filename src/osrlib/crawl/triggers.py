@@ -777,9 +777,8 @@ class MemberJoinedPattern(_Model):
     one sort of newcomer should match. Use it to start what depends on someone being with the party, such as a quest
     objective that completes when the prisoner is freed, or a journal line when the guide agrees to come.
 
-    It never matches a character who stayed behind in a town and comes back with a
-    [`Rejoin`][osrlib.crawl.commands.Rejoin] or a [`CarryOn`][osrlib.crawl.commands.CarryOn], so nobody is rewarded
-    twice for joining.
+    Returns with [`Rejoin`][osrlib.crawl.commands.Rejoin] or [`CarryOn`][osrlib.crawl.commands.CarryOn]
+    never match, so a character can't earn a joining reward twice.
 
     With `character_ref`, it matches only the joining of that one of the adventure's
     [`characters`][osrlib.crawl.adventure.Adventure.characters]. The session records which member each character
@@ -820,6 +819,11 @@ class MemberLeftPattern(_Model):
     parting, such as the reward a guide's employer pays once the guide is home. A member who dies stays in the
     party as a body until the players leave them behind, and the death itself doesn't match. For a death, use a
     [`MemberDiedPattern`][osrlib.crawl.triggers.MemberDiedPattern].
+
+    Every departure that meets the filters matches. If a character returns with
+    [`Rejoin`][osrlib.crawl.commands.Rejoin] and leaves again, a repeatable trigger can fire again for
+    that character. [`CarryOn`][osrlib.crawl.commands.CarryOn] reports `left_behind` for each member
+    of the fallen party.
 
     With `character_ref`, it matches only the leaving of the member that one of the adventure's
     [`characters`][osrlib.crawl.adventure.Adventure.characters] became when they joined. The session keeps that
@@ -940,6 +944,9 @@ class DawnDuskPattern(_Model):
     [`TimeOfDayCondition`][osrlib.crawl.gates.TimeOfDayCondition] reads the hour the command ended at, not the hour of
     the dawn or dusk.
 
+    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] reports only the latest dawn and the latest
+    dusk the party missed, so a repeatable trigger for either moment can fire only once for the time away.
+
     Examples:
         ```python
         from osrlib.crawl.triggers import DawnDuskPattern
@@ -985,13 +992,13 @@ class TimeElapsedPattern(_Model):
     each of them. A trigger fires on every mark only when it's also `repeatable`. A trigger that fires once fires on the
     first mark it matches, whatever `repeats` says.
 
-    The session emits one event for each mark it passes, however many turns one command passes, and only for the
-    `turns` and `since_flag` pairs that the adventure's triggers and quest clauses name. Two triggers with the same
-    pair share one event, and both fire on it.
+    During play, each command that advances time produces one event per mark for each `turns` and `since_flag`
+    pair used by a trigger or quest clause. Patterns with the same pair share the event.
 
-    Marks that fall while the party is away on another adventure are reported when it comes back, by
-    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure]. A pattern with `repeats=False` gets the mark it missed.
-    One with `repeats=True` gets a single event, for the latest of its marks, however many it missed.
+    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] reports a missed first mark for one-time patterns
+    and only the latest missed mark for repeating patterns. Even if both marks fall on the same round, each
+    pattern matches only its event, according to
+    [`TimeElapsedEvent.missed_for`][osrlib.crawl.events.TimeElapsedEvent.missed_for].
 
     The interpreter reads a command's events only after the command is done, so the trigger fires after everything the
     command did, and its conditions are checked against the state at the end of the command, not at the mark. A

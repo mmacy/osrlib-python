@@ -22,7 +22,7 @@ Both views still have flat fields. For example, read `referee_view.clock_rounds`
 The referee view omits the master seed, RNG stream positions, player-handle key, and mapping of effect IDs to player IDs. It includes two fields a referee tool can use directly.
 
 - `feature_handles` maps each feature's save reference to the handle the party sees. Send that handle as `feature_id` to use the same command a player would.
-- `clear_member_condition_rejections` lists the rejections [`ClearMemberCondition`][osrlib.crawl.commands.ClearMemberCondition] would return for each condition the referee can set on each member. Offer to clear a condition when its list is empty.
+- `clear_member_condition_rejections` lists the checks for each condition the referee can set on each member. Offer [`ClearMemberCondition`][osrlib.crawl.commands.ClearMemberCondition] only when the mode is outside `returning` and the list is empty.
 
 ```{.python .no-run}
 # The referee sees the goblin's hit points; the player view never contains them.
@@ -102,11 +102,11 @@ To turn a count of rounds on the session's clock into an hour of the day, use [`
 
 To show what the party can spend on equipment, read [`PlayerView.town_healing_funds_gp`][osrlib.crawl.views.PlayerView.town_healing_funds_gp]. A [`PurchaseEquipment`][osrlib.crawl.commands.PurchaseEquipment] is affordable when its price is at most this number, whoever the buyer is.
 
-Check the party's mode before you show the town screen. In `town`, two fields tell you whether the party still has to [finish its trip](sessions-commands-events.md#settle-a-trip).
+Check the party's mode before you show the town screen. In `returning`, [resume the adventure](campaigns.md#return-to-an-adventure) and refresh the view first. In `town`, two fields tell you whether the party still has to [finish its trip](sessions-commands-events.md#settle-a-trip).
 
 - If [`party_fallen`][osrlib.crawl.views.PlayerView.party_fallen] is true, offer a rescue. The party needs to restore someone who fell, even if a new member can act. Label `LeaveAdventure` as giving up on the rescue, since the party will forfeit the trip and return to `game_over`.
 - If [`expedition_open`][osrlib.crawl.views.PlayerView.expedition_open] is true and `party_fallen` is false, offer [`EndExpedition`][osrlib.crawl.commands.EndExpedition] before shopping. Refresh the view afterwards. The party might have won.
-- If both are false, offer [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] to move on without winning.
+- If both are false, offer [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] to end the visit.
 
 Use these fields to show what's available in town.
 
@@ -159,6 +159,15 @@ To build the screen where the party hires retainers, read these fields of the pl
 A hired porter or torchbearer can be a normal human, at level 0 with no adventuring class. To offer a normal human the choice of a class, read [`PlayerView.class_choice_rejections`][osrlib.crawl.views.PlayerView.class_choice_rejections]. It's keyed by the id of each normal human in the party and then by the id of each class they could take, and an empty tuple means that the session accepts [`ChooseClass`][osrlib.crawl.commands.ChooseClass] for that pair now. A normal human with no experience yet gets `creation.class.no_experience` for every class, and the dwarf, the elf, and the halfling get `creation.class.race_mismatch`. The map is empty when the party has no normal human, and outside `town` and `exploring`. A companion the referee controls has no entry, because the players don't see their sheet.
 
 The session answers an offer with a 2d6 roll that only the referee sees, so the player view has no roll and no chance of success. The answer arrives as an [`OfferAnsweredEvent`][osrlib.crawl.events.OfferAnsweredEvent] whose code says whether the applicant accepted, refused, or left with ill will. An applicant who accepts is in `PlayerView.party` at once, with a [`MemberView.retainer`][osrlib.crawl.views.MemberView.retainer] that has the agreed terms and never the loyalty score.
+
+### Show who stayed in town
+
+Show [`PlayerView.away`][osrlib.crawl.views.PlayerView.away] separately from the marching order. Both views list characters in departure order, including dead and petrified members. Both show them as they left. The game resolves the time away on return, so a character who left alive can come back dead.
+
+- Players get an [`AwayView`][osrlib.crawl.views.AwayView] with the character's ID, name, class ID and name, kind, conditions, and `dead` flag. A companion under referee control still appears under their disguise. Use the ID to [bring someone back in town](retainers-and-companions.md#leave-a-character-in-town). Refresh the view for their current condition.
+- [`RefereeView.away`][osrlib.crawl.views.RefereeView.away] contains copies of the full [`MemberRecord`][osrlib.crawl.states.MemberRecord] for each character, including the sheet, effects, town key, and round of departure. These records can reveal secrets.
+
+If `party_fallen` is true when play ends, check [who can carry on](campaigns.md#when-the-campaign-ends) before you close the game. The departure conditions alone can't tell you.
 
 ### Whose player gives a member's orders
 

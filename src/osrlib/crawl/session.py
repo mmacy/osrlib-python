@@ -30,10 +30,10 @@ The `*_STREAM` constants are the names of the random streams the crawl procedure
 kinds the engine counts as light and darkness.
 
 The current [`SessionMode`][osrlib.crawl.commands.SessionMode] determines which commands you can send.
-The party starts in `town`, explores a dungeon in `exploring`, meets creatures in `encounter`, and fights in
-`battle` or `tactical`. The game can end in `game_over`, `victory`, or `left`. A party that goes back to an adventure
-it left starts in `returning` instead of `town`. A command outside its allowed modes returns
-`session.command.wrong_mode`.
+A first visit starts in `town`. A return visit starts in `returning`. Register listeners before sending
+[`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] to enter `town`. The party explores a dungeon in
+`exploring`, meets creatures in `encounter`, and fights in `battle` or `tactical`. The game can end in `game_over`,
+`victory`, or `left`. A command outside its allowed modes returns `session.command.wrong_mode`.
 
 To add behavior without changing osrlib, register a
 [`Listener`][osrlib.crawl.session.Listener]. A listener sees each accepted command's
@@ -972,9 +972,8 @@ class GameSession:
         The value is `None` if you called the constructor directly or loaded a save without an opening,
         including any save from before 3.0. Saving that game again doesn't create an opening."""
         self.mode = SessionMode.TOWN
-        """Which [`SessionMode`][osrlib.crawl.commands.SessionMode] the session is in, and so which
-        commands it will accept. A new session starts in `town`, or in `returning` when the party is back in an
-        adventure it left."""
+        """The current [`SessionMode`][osrlib.crawl.commands.SessionMode] determines which commands you can send.
+        A first visit starts in `town`. A return visit starts in `returning`."""
         self._time_marks: tuple[tuple[int, str | None, frozenset[bool]], ...] = _time_marks(adventure)
         # The `turns` and `since_flag` pairs the adventure's time-elapsed patterns name, each once, in the order they
         # first appear, with the values of `repeats` each one has: the counts whose marks `advance_rounds` reports. A
@@ -1035,7 +1034,7 @@ class GameSession:
         setting_state: SettingState | None = None,
         adventure_state: AdventureState | None = None,
     ) -> GameSession:
-        """Start an adventure in town with a new party or one that has played before, or return to one it left.
+        """Start a game in town for a first visit or a return to an adventure.
 
         To continue with the same party, pass the [`PartyState`][osrlib.crawl.states.PartyState] from
         [`hand_off`][osrlib.crawl.session.GameSession.hand_off] or
@@ -1044,11 +1043,10 @@ class GameSession:
         and effects on members. A curse with 20 days left still has 20 days left. To resume the same game where
         you saved it, use [`load_game`][osrlib.persistence.load_game].
 
-        To return the party to an adventure it left, pass that adventure with the
-        [`AdventureState`][osrlib.crawl.states.AdventureState] from its hand-off as `adventure_state`. Doors, piles,
-        maps, quests, and dead monsters are as the party left them, and items from that adventure have their own IDs
-        again, such as `silver-key`. The game starts in the mode `returning`. Register your listeners, and then
-        execute [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] to settle what happened during the time
+        To return to an adventure, pass the party and towns from the party's latest hand-off. Pass the original
+        adventure and the [`AdventureState`][osrlib.crawl.states.AdventureState] from its last visit. Items from
+        that adventure regain their local IDs, such as `silver-key`. The game starts in `returning`. Register
+        listeners, then execute [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] to resolve the time
         away. The game refuses every other command until then.
 
         For a fresh start at round zero, put characters from
@@ -1094,10 +1092,10 @@ class GameSession:
                 Every town in `setting_state` reserves its key, even after victory. A return uses the key of
                 `adventure_state`, so omit it there or pass the same one.
             setting_state: The [`SettingState`][osrlib.crawl.states.SettingState] to copy from the hand-off.
-                Omit it to start with only this adventure's town.
+                Omit it to start with a fresh record for this town and no other towns.
             adventure_state: The [`AdventureState`][osrlib.crawl.states.AdventureState] to copy for a return, from the
-                party's latest hand-off of this adventure. `new` can't tell an earlier one, which would let the party
-                win again and collect the same rewards. A [`Campaign`][osrlib.crawl.campaign.Campaign] keeps the
+                party's latest hand-off of this adventure. An older copy can pass validation and let the party
+                collect the same rewards twice. A [`Campaign`][osrlib.crawl.campaign.Campaign] tracks the
                 latest state for you. The return needs a `PartyState` whose clock is at or past
                 [`left_round`][osrlib.crawl.states.AdventureState.left_round]. Omit it for a fresh start.
 
@@ -1182,26 +1180,28 @@ class GameSession:
           [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, more than 100 columns,
           a member ID over [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH], or an item over a limit
           such as [`MAX_TEMPLATE_LENGTH`][osrlib.crawl.adventure.MAX_TEMPLATE_LENGTH]. It also covers invalid
-          party or town data and effects on targets outside the party. No ID counter may exceed `10**12`,
+          party or town data, conflicting item definitions, and effects in the party's ledger on targets outside
+          the party. No ID counter may exceed `10**12`,
           including after assigning missing member IDs and replacing duplicate IDs in a plain party.
           In a `PartyState`, two magic items or two valuables can't share an instance ID.
-        - `session.start.party_fallen` means nobody stands or the party still needs to restore someone who fell.
+        - `session.start.party_fallen` means nobody stands or the party is still fallen. Rescue a member or use
+          [`CarryOn`][osrlib.crawl.commands.CarryOn] in the original game before handing off again.
         - `session.start.expedition_open` means the party is still on a trip. Finish the trip and hand off.
-        - `session.start.key_in_use` identifies the conflicting `key` in `params`. A town in `setting_state`
-          already has that key, the party or a town refers to content from that adventure, or
+        - `session.start.key_in_use` identifies the conflicting `key` in `params`. A town in `setting_state` or
+          [`PartyState.away`][osrlib.crawl.states.PartyState.away] uses it, the party or a town refers to
+          content from that adventure, or
           [`PartyState.needed`][osrlib.crawl.states.PartyState.needed] includes the key. Omit `key` to let the game
           choose a free one. A return never gets this code.
 
-        A return, with `adventure_state`, can also get one of these:
+        When you supply `adventure_state`, also check for these codes.
 
-        - `session.start.adventure_state_invalid` means the state fails the checks of a save's `adventure_state`, or
-          has no [`left_round`][osrlib.crawl.states.AdventureState.left_round] because it didn't come from a hand-off.
-        - `session.start.wrong_adventure` means the state has quests, characters, or places that `adventure` doesn't
-          have, or `PartyState.needed` lists something under the state's key that `adventure` never asks for. Pass the
-          adventure the party left, unedited.
-        - `session.start.wrong_party` means the party isn't a `PartyState`, its clock is before `left_round`, its
-          ID counters or effects don't fit the state, or an effect in the state is on a member. Pass the party as the
-          latest hand-off gave it.
+        - `session.start.adventure_state_invalid` means the state fails save validation or lacks
+          [`left_round`][osrlib.crawl.states.AdventureState.left_round]. Use the copy from the last hand-off.
+        - `session.start.wrong_adventure` means the quest or objective IDs differ, a character or place is
+          missing, or `PartyState.needed` lists an item this adventure doesn't require. Pass the original adventure.
+        - `session.start.wrong_party` means you passed a plain party, its clock precedes `left_round`, its ID
+          counters or effects conflict with the state, or a parked effect targets a party member. Pass the
+          `PartyState` from the party's latest hand-off.
 
         Args:
             party: A [`Party`][osrlib.crawl.party.Party] for a fresh start or a
@@ -1211,6 +1211,7 @@ class GameSession:
             ruleset: Rules for the new game. Defaults to [`Ruleset`][osrlib.core.ruleset.Ruleset]().
             player_handle_key: Optional server key of at least 32 bytes for feature handles.
             key: An explicit [`key`][osrlib.crawl.states.AdventureState.key] or `None` for automatic selection.
+                For a return, omit it or pass the key of `adventure_state`.
             setting_state: Towns to include when checking the start and choosing a key.
             adventure_state: The adventure's state for a return, or `None` for a fresh start.
 
@@ -2776,9 +2777,8 @@ class GameSession:
                 retainer who earns a wage.
 
         Raises:
-            ValueError: If `n` is negative. The clock never runs backwards.
-                Also in `returning` mode, before
-                [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] has settled the time away.
+            ValueError: If `n` is negative or the game is in `returning`. On a return visit, execute
+                [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] before advancing the clock.
         """
         _refuse_before_resume(self)
         member_ids = {member.id for member in self.party.members}
@@ -2931,10 +2931,8 @@ class GameSession:
                 out.
 
         Raises:
-            ValueError: If `turns` is negative. The clock never runs backwards, and the method
-                changes nothing.
-                Also in `returning` mode, before
-                [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] has settled the time away.
+            ValueError: If `turns` is negative or the game is in `returning`. On a return visit, execute
+                [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] before advancing the clock.
 
         Examples:
             ```python
@@ -3593,7 +3591,8 @@ class GameSession:
         Check each rejection's `code` before offering a hand-off.
 
         - `session.hand_off.still_playing` includes the current `mode` in `params`. Wait for the game to end
-          or send [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] in town.
+          or send [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] in town. In `returning`, register
+          listeners and send [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] first.
         - `session.hand_off.reserved_id` includes the first conflicting `id` in `params`. An older save can
           use the reserved form `@<key>/<id>` for local content. You can still play that save.
         - `session.hand_off.key_in_use` includes the conflicting `key` in `params`. Another town, a qualified
@@ -3643,12 +3642,15 @@ class GameSession:
         """Copy the party, towns, and adventure after the game ends.
 
         Call this after victory, [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure], or defeat.
-        A fallen party can be handed off but can't start a new game until someone who fell stands again.
+        You can hand off a fallen party, but it can't start another game. To continue, rescue someone who fell
+        or use [`CarryOn`][osrlib.crawl.commands.CarryOn] before handing off.
         The original game stays unchanged. No time passes and the engine rolls no dice.
 
         - The copied adventure shows the party in town. Unwedged doors the party opened on the level it left
           swing shut. Any trip still open, such as one in an older victory save, closes without an award.
-        - Effects on members stay with the party. Other effects go into
+        - Records of characters who stayed in town travel in [`PartyState.away`][osrlib.crawl.states.PartyState.away].
+          If you change this adventure's key, their references to its town change with it.
+        - Effects on members stay with the party. Effects on creatures and places in the adventure go into
           [`AdventureState.parked_effects`][osrlib.crawl.states.AdventureState.parked_effects].
         - The party and town use qualified IDs such as `@mines/silver-key` for local items, spells, valuables,
           and lasting modifiers. Display names stay the same. Each state includes the equipment and spell
@@ -3659,11 +3661,13 @@ class GameSession:
         Args:
             key: Override [`AdventureState.key`][osrlib.crawl.states.AdventureState.key] for the copied adventure,
                 its town, and the IDs qualified during this hand-off. Omit it to use the current key.
+                After a return, you can't change the key.
 
         Returns:
             A [`Handoff`][osrlib.crawl.states.Handoff]. Pass `party_state` and optionally `setting_state` to
                 [`GameSession.new`][osrlib.crawl.session.GameSession.new] or store the party with
-                [`save_party_state`][osrlib.persistence.save_party_state].
+                [`save_party_state`][osrlib.persistence.save_party_state]. Save the latest `adventure_state` for
+                each key if the party might return.
 
         Raises:
             ValueError: The supplied key isn't a string or has an invalid format, or
@@ -4228,10 +4232,9 @@ def _refuse_before_resume(session: GameSession) -> None:
 def _with_expiry_notices(
     session: GameSession, events: Iterable[Event], running: Iterable[ActiveEffect], member_ids: Collection[str | None]
 ) -> list[Event]:
-    """Put what the players are told after the ledger's event for each light and lasting modifier that ran out.
+    """Add a notice after each expired light or lasting modifier, using the effects from before the advance.
 
-    Only the referee sees the ledger's own event. `running` is the effects as they were before the time passed, and
-    `member_ids` the people a light can be on.
+    The ledger's events are private. On a return, the caller also makes the notices private.
     """
     by_id = {effect.effect_id: effect for effect in running}
     told: list[Event] = []

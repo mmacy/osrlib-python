@@ -1480,9 +1480,9 @@ class LightEvent(Event):
     event_type: Literal["light"] = "light"
     """The event type, `light`, which identifies this class in serialized form."""
     visibility: Visibility = Visibility.PLAYER
-    """Player visibility: the party sees the light change. When a light burns out, the
-    [`EffectExpiredEvent`][osrlib.core.events.EffectExpiredEvent] for it has referee visibility, and
-    the session adds this event after it so the players learn of it."""
+    """Players see this event when a light changes during play. If the light expired while the party was away,
+    only the referee sees the event from [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure]. The preceding
+    [`EffectExpiredEvent`][osrlib.core.events.EffectExpiredEvent] always has referee visibility."""
     character_id: str | None = None
     """The member carrying the source, or `None` when the light belongs to no one in the party."""
     source: str
@@ -3779,7 +3779,8 @@ class GameOverEvent(Event):
     [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing] or use [`AddMember`][osrlib.crawl.commands.AddMember]
     to bring in a magic-user who can cast *stone to flesh*. Until one of the members in
     [`PartyState.fallen`][osrlib.crawl.states.PartyState.fallen] stands again, the party can't win,
-    enter a dungeon, or settle its trip.
+    enter a dungeon, or settle its trip. To continue without a rescue, use
+    [`CarryOn`][osrlib.crawl.commands.CarryOn] with characters who stayed in town before the fall.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.game_over"})
@@ -4156,7 +4157,7 @@ class AdventureCompletedEvent(Event):
 
 
 class AdventureLeftEvent(Event):
-    """The party chose to end the adventure in town without winning.
+    """The party chose to end this visit in town.
 
     [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] emits this event on entering `left`.
     If the party gives up on a rescue, expect [`GameOverEvent`][osrlib.crawl.events.GameOverEvent] instead.
@@ -4176,8 +4177,8 @@ class AdventureLeftEvent(Event):
 class AdventureResumedEvent(Event):
     """The party is back in an adventure it left earlier.
 
-    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] emits this event first, before the events of what
-    happened while the party was away.
+    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] emits this player event first. Use `rounds_away`
+    to show how long the party was gone. Only the referee sees the events from that interval.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.adventure.resumed"})
@@ -4263,22 +4264,20 @@ class ItemsRemovedEvent(Event):
 
 
 class MemberAddedEvent(Event):
-    """A member joined the party during play, for the first time or again.
+    """A character joined or rejoined the party.
 
-    Emitted by [`AddMember`][osrlib.crawl.commands.AddMember], by an
-    [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] that an applicant accepts, by
-    [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit], and by
-    [`JoinParty`][osrlib.crawl.commands.JoinParty]. [`Rejoin`][osrlib.crawl.commands.Rejoin] and
-    [`CarryOn`][osrlib.crawl.commands.CarryOn] emit it for a character who stayed in town and comes back, under the ID
-    they had before, dead or turned to stone if they still are. The member is already in the party, at the back
-    of the marching order, so add them to the party on screen. Their full sheet is in the views,
-    under `character_id`. The event doesn't say why they joined. The command does: read the `source`
-    of the `AddMember` or the `JoinParty`, either the one you executed or its entry in
-    [`GameSession.command_log`][osrlib.crawl.session.GameSession.command_log]. For a hire, the
-    [`RetainerHiredEvent`][osrlib.crawl.events.RetainerHiredEvent] that follows this event has the
-    terms.
+    [`AddMember`][osrlib.crawl.commands.AddMember], [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit],
+    [`JoinParty`][osrlib.crawl.commands.JoinParty], and an accepted
+    [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] announce a newcomer. For a hire,
+    [`RetainerHiredEvent`][osrlib.crawl.events.RetainerHiredEvent] follows with the terms.
+    For `AddMember` or `JoinParty`, read the command's `source` in
+    [`GameSession.command_log`][osrlib.crawl.session.GameSession.command_log] to see why the character joined.
 
-    `kind` and `controller_id` say what the newcomer is and who gives their orders, so a client
+    [`Rejoin`][osrlib.crawl.commands.Rejoin] and [`CarryOn`][osrlib.crawl.commands.CarryOn] set `returned`
+    and reuse the character's ID. A return can include dead or petrified characters. Refresh the view
+    for the marching order and each member's condition after the time away.
+
+    `kind` and `controller_id` say what role the member has and who gives their orders, so a client
     that seats players can seat the member with the right one. A member that `AddMember` or `EnrolRecruit` adds is
     a player character whose own player plays them. A member that `OfferRetainer` adds is a
     retainer, and their controller is the character who hired them. A member that `JoinParty` adds
@@ -4301,10 +4300,9 @@ class MemberAddedEvent(Event):
     visibility: Visibility = Visibility.PLAYER
     """Player visibility: the players see who joins them."""
     character_id: str
-    """The id the session gave the new member, like `"character-0005"`, or the id that a member who comes back had
-    before. Later commands and events refer to the member by this id."""
+    """The member's ID, such as `"character-0005"`. Use the same ID after a return."""
     name: str
-    """The new member's name, so you can show the event without looking up the party."""
+    """The member's name, so you can show the event without looking up the party."""
     class_id: str
     """The new member's class id, like `"fighter"`."""
     level: int
@@ -4347,16 +4345,16 @@ class MemberAddedEvent(Event):
 class MemberRemovedEvent(Event):
     """A member left the party during play.
 
-    Emitted by [`RemoveMember`][osrlib.crawl.commands.RemoveMember], by
-    [`LeaveParty`][osrlib.crawl.commands.LeaveParty], by [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind], by
-    [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer], by
-    [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] for a retainer who quits, by
-    [`CarryOn`][osrlib.crawl.commands.CarryOn] for each member of the fallen party, and by the session when a
-    retainer who is deserting leaves. The member is already gone from the party and from the views, so take them
-    off the party on screen. `reason` says why the member left. When `given_to` is set, the
-    [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] just before this event lists what that member took.
-    For a `RemoveMember` or a `LeaveParty`, the command says more: read its `source`, on the one you executed or on
-    its entry in [`GameSession.command_log`][osrlib.crawl.session.GameSession.command_log].
+    Remove the member from the marching order on screen. Check [`PlayerView.away`][osrlib.crawl.views.PlayerView.away]
+    to see whether they can return. [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] adds them there
+    unless the party has fallen. [`CarryOn`][osrlib.crawl.commands.CarryOn] reports `left_behind` for every
+    member of the fallen party, all of whom leave permanently.
+
+    Other departures include [`RemoveMember`][osrlib.crawl.commands.RemoveMember],
+    [`LeaveParty`][osrlib.crawl.commands.LeaveParty], [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer],
+    desertion, and quitting after [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers].
+    When `given_to` is set and goods changed hands, the preceding
+    [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] lists those goods.
 
     A retainer who quits or is dismissed leaves with their mundane gear. The coins, gems, jewellery, and magic items
     they carried, and an item the adventure depends on, pass to their employer. When the employer is turned to
@@ -4388,14 +4386,15 @@ class MemberRemovedEvent(Event):
     name: str
     """The member's name, so you can show the event without the member at hand."""
     given_to: str | None = None
-    """The id of the member who took what the leaving member handed over, or `None` when it all left the game with
-    them. After a `RemoveMember` with `give_to`, whose `reason` is `removed`, that member took everything. A member
+    """The recipient's ID for a transfer of the departing member's goods, or `None` for a departure without
+    a designated recipient. For `RemoveMember` with `give_to`, that member took everything. A member
     who leaves in good order, with the reason `left`, `quit`, or `dismissed`, keeps their own gear, and this member
     took their coins, gems, jewellery, and magic items, and anything the adventure depends on. The
     [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] just before this event lists them, and there's none
     when the leaving member carried none of those. A dismissed statue keeps its whole pack, so this is `None`. A
     deserter, and a member whom a `LeaveBehind` takes out, takes everything except what the adventure depends on, and
-    this stays `None` even when that passed to another member."""
+    this stays `None` even when that passed to another member. It also stays `None` for
+    [`CarryOn`][osrlib.crawl.commands.CarryOn], which reports any transfers in town after the returns."""
     removed_with: str | None = None
     """The id of the member whose removal took this one out of the party too: the employer of a
     retainer who left because the employer did. `None` for the member the command named, and on
@@ -5311,7 +5310,7 @@ class JointSpellEvent(Event):
 class DawnDuskEvent(Event):
     """The clock reached dawn or dusk.
 
-    The session emits one each time time passing reaches the adventure's
+    During play, the game emits one each time the clock reaches the adventure's
     [`dawn_hour`][osrlib.crawl.adventure.Adventure.dawn_hour] or
     [`dusk_hour`][osrlib.crawl.adventure.Adventure.dusk_hour], wherever the party is: in town, underground, or on a
     level open to the sky. Any command that passes time can emit it, and a span that passes several dawns and dusks
@@ -5321,7 +5320,8 @@ class DawnDuskEvent(Event):
     adventure whose day runs from hour 0 to 24 has neither dawn nor dusk, so it gets none.
 
     A [`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern] matches it, so an adventure can make something happen
-    at nightfall wherever the party is.
+    at nightfall wherever the party is. [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] reports only
+    the latest dawn and the latest dusk the party missed while playing another adventure.
 
     It has referee visibility. The players learn of dawn and dusk from the `LightEvent` when they can see the sky, and
     from the hour the player view shows.
@@ -5341,8 +5341,7 @@ class DawnDuskEvent(Event):
     moment: Literal["dawn", "dusk"]
     """Which moment the clock reached: `"dawn"` or `"dusk"`."""
     rounds_total: int = Field(ge=0)
-    """The round the moment came at, counted from the start of the session as `GameSession.clock.rounds` counts. It
-    can be earlier than the clock after the command, because the command can pass more time after it."""
+    """The round of dawn or dusk on the party's clock. It can precede the current run on a return visit."""
 
     @model_validator(mode="before")
     @classmethod
@@ -5361,26 +5360,19 @@ class DawnDuskEvent(Event):
 
 
 class TimeElapsedEvent(Event):
-    """The clock reached a mark of a count that an adventure's time-elapsed pattern names.
+    """The party's clock reached a time mark that a trigger or quest clause uses.
 
-    The session emits one when time passing reaches the round `turns` turns after the anchor, the round the party
-    started the adventure or the most recent write of the flag `since_flag`, wherever the party is. When a
-    [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] with `repeats=True` names the pair, it also emits
-    one at each later multiple of `turns`, with `occurrence` counting them. It emits one only for the `turns` and
-    `since_flag` pairs that the adventure's triggers and quest clauses name, so an adventure that names none gets none.
-    A span that passes several marks has one event for each, in the order of their rounds. The events of one round
-    come after that round's [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent], and two marks on the same round come
-    in the order their pairs first appear in the adventure, its triggers before its quests.
+    A [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] counts `turns` from the start of the
+    adventure or the last write of `since_flag`. During play, patterns with the same `turns` and `since_flag`
+    share an event at the first mark. Repeating patterns also match each later multiple of `turns`.
 
-    A `TimeElapsedPattern` with the same `turns` and `since_flag` matches it: one with `repeats=True` at every
-    `occurrence`, and one with `repeats=False` only at the first.
+    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] reports a missed first mark for one-time patterns
+    and the latest missed mark for repeating patterns. When both apply, each gets a separate event even if the
+    rounds coincide. Check `missed_for` to tell them apart.
 
-    Marks that fell while the party was away from the adventure are reported by
-    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure], and `missed_for` says which patterns each is for. A
-    pair with patterns of both kinds can have two events then: the first mark for the ones that don't repeat, and
-    the latest mark for the ones that do.
-
-    It has referee visibility. The players learn of the mark only from what an adventure's trigger does at it.
+    Events arrive in round order, after any [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] on the same
+    round. Ties follow the order in which the adventure first uses each pair, with triggers before quests.
+    Only the referee sees these events. Use a trigger's journal text for news the party learns.
 
     Examples:
         ```python
@@ -5417,12 +5409,11 @@ class TimeElapsedEvent(Event):
     twice `turns` after it, and so on. Only a pair that a repeating pattern names has marks after the first, and
     writing `since_flag` again starts them from 1."""
     rounds_total: int = Field(ge=0)
-    """The round the mark fell on, counted from the start of the session as `GameSession.clock.rounds` counts. It can
-    be earlier than the clock after the command, because the command can pass more time after it."""
+    """The round of the mark on the party's clock. It can precede the current run on a return visit."""
     missed_for: Literal["once", "repeating"] | None = None
-    """For a mark that fell while the party was away, the patterns that it's for: `"once"` for those with
-    `repeats=False`, and `"repeating"` for those with `repeats=True`, whatever its `occurrence`. `None`, the default,
-    for a mark that the clock reached in play."""
+    """Which patterns can match this missed mark. `"once"` selects patterns with `repeats=False` and
+    `"repeating"` selects those with `repeats=True`, even on the first occurrence. During ordinary play this
+    field is `None` and matching depends on [`occurrence`][osrlib.crawl.events.TimeElapsedEvent.occurrence]."""
 
 
 class TacticalRoundEvent(Event):

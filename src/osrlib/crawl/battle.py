@@ -4695,7 +4695,7 @@ def _launcher_ids(session) -> frozenset[str]:
     [`GameSession.effective_equipment`][osrlib.crawl.session.GameSession.effective_equipment].
     Without a `GameSession`, use only the built-in catalog. For a weapon from another adventure,
     use the ammunition definitions saved with it, even when the party has no ammunition left. The
-    same goes for a plain party's own weapon back in the adventure it brought it to.
+    same rule applies when a party returns with a weapon it supplied on its first visit.
     """
     catalog = load_equipment() if session is None else session.effective_equipment
     launchers = frozenset(weapon_id for template in catalog.ammunition for weapon_id in template.fired_by)

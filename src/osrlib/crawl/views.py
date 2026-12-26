@@ -699,12 +699,10 @@ class CompanionView(_Model):
 class AwayView(_Model):
     """A character who stayed behind in a town, as the players know them.
 
-    You get these from [`PlayerView.away`][osrlib.crawl.views.PlayerView.away], in the order the characters left. Use
-    them to offer the players who to bring back with a [`Rejoin`][osrlib.crawl.commands.Rejoin], or who to go on with
-    after the party fell, with a [`CarryOn`][osrlib.crawl.commands.CarryOn]. Their sheet isn't here. It's in the view
-    again once they're back.
-
-    The view shows them as they left. What the time away did to them is worked out when they come back.
+    [`PlayerView.away`][osrlib.crawl.views.PlayerView.away] lists characters in departure order.
+    Pass `id` to [`Rejoin`][osrlib.crawl.commands.Rejoin] in town or include it in
+    [`CarryOn`][osrlib.crawl.commands.CarryOn] after the party falls. Conditions reflect departure.
+    The game resolves rest and effects on return, so someone who left alive can come back dead.
 
     Examples:
         ```python
@@ -3903,10 +3901,10 @@ class PlayerView(_Model):
     they answer who can be promoted or left behind, and nothing of the sheet. Empty in a game with no such companion. A
     `PlayerView` that osrlib 2.33.0 or before built has no `companions`, and it validates with an empty tuple."""
     away: tuple[AwayView, ...] = ()
-    """The characters who stayed behind in a town with a [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind], in the
-    order they left, each as an [`AwayView`][osrlib.crawl.views.AwayView]. They aren't in the party, so nothing else in
-    the view has them. In town a [`Rejoin`][osrlib.crawl.commands.Rejoin] brings one back. A `PlayerView` that osrlib
-    3.0.0 or before built has no `away`, and it validates with an empty tuple."""
+    """Characters who stayed in town with [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind], in departure
+    order. Use each [`AwayView`][osrlib.crawl.views.AwayView] to offer
+    [`Rejoin`][osrlib.crawl.commands.Rejoin] in town or [`CarryOn`][osrlib.crawl.commands.CarryOn] after a
+    fall. These characters are outside the marching order. Views from before 3.1 default to an empty tuple."""
     marching_order: tuple[str, ...] = ()
     """Every party member's id, in marching order, the dead included. It's the order of
     [`Party.members`][osrlib.crawl.party.Party.members], and the ids a
@@ -3986,11 +3984,12 @@ class PlayerView(_Model):
     if this is true and [`party_fallen`][osrlib.crawl.views.PlayerView.party_fallen] is false.
     Settle before shopping to avoid reducing the treasure award. Older views default to `False`."""
     party_fallen: bool = False
-    """Whether the party still needs to restore someone who fell. This can stay true after a move to town
-    and even after a newcomer joins. While true, the party can't win. In town,
-    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon], [`EndExpedition`][osrlib.crawl.commands.EndExpedition],
-    and dungeon placements return `party.fallen`, and [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] gives
-    up on the rescue. Older views default to `False`."""
+    """Whether the party fell and has yet to rescue a member or use [`CarryOn`][osrlib.crawl.commands.CarryOn].
+    Bringing the party to town or recruiting someone leaves this true. The party can't win while it's true.
+    In town, [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon],
+    [`EndExpedition`][osrlib.crawl.commands.EndExpedition], [`Rejoin`][osrlib.crawl.commands.Rejoin], and dungeon
+    placements return `party.fallen`.
+    [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] gives up on the rescue. Older views default to `False`."""
     can_travel_to_town: bool = False
     """Whether the exploring party can use
     [`TravelToTown`][osrlib.crawl.commands.TravelToTown] from its current position. It's False away from the entrance
@@ -4426,9 +4425,9 @@ class RefereeView(_Model):
     [`companions`][osrlib.crawl.party.Party.companions] records are here whole, each retainer's loyalty score
     included, which no player view contains."""
     away: tuple[MemberRecord, ...] = ()
-    """The characters who stayed behind in a town, in the order they left, each as the whole
-    [`MemberRecord`][osrlib.crawl.states.MemberRecord] that [`PartyState.away`][osrlib.crawl.states.PartyState.away]
-    keeps."""
+    """Copies of the full [`MemberRecord`][osrlib.crawl.states.MemberRecord] entries in
+    [`PartyState.away`][osrlib.crawl.states.PartyState.away], in departure order. The records show the
+    characters as they left and include referee secrets. Empty if nobody is away."""
     adventure: Adventure
     """The whole adventure document, as an [`Adventure`][osrlib.crawl.adventure.Adventure]: the town, the
     dungeons with their complete geometry and keyed areas, the triggers, and the quests. It is the map
@@ -4579,12 +4578,13 @@ class RefereeView(_Model):
     the session derives each handle from the player-handle key, and neither view contains the key.
     The session removes a generated cache when the party takes it, and its entry leaves with it."""
     clear_member_condition_rejections: dict[str, dict[str, tuple[Rejection, ...]]] = {}
-    """Why the session would refuse a [`ClearMemberCondition`][osrlib.crawl.commands.ClearMemberCondition] now, for
+    """Condition checks for [`ClearMemberCondition`][osrlib.crawl.commands.ClearMemberCondition], for
     each party member and each condition the member has, keyed by [`MemberView.id`][osrlib.crawl.views.MemberView.id]
     and then by the [`Condition`][osrlib.core.effects.Condition] value, like `"paralysed"`.
 
-    Read it to offer, in a referee's form, only the conditions the command can end, and to show the reason for the
-    others. Each value is a tuple of [`Rejection`][osrlib.core.validation.Rejection] models with the `code` and
+    Check the mode first. In `returning`, the game refuses the command with `session.command.wrong_mode`
+    regardless of the condition checks. In every other mode, offer to clear a condition when its tuple is empty.
+    Each value is a tuple of [`Rejection`][osrlib.core.validation.Rejection] models with the `code` and
     `params` that a `ClearMemberCondition` of that condition on that member gets, from the same check the command
     makes. An empty tuple means that the session accepts it and ends the effect the referee set with
     [`SetMemberCondition`][osrlib.crawl.commands.SetMemberCondition]. The code you'll meet is
@@ -4598,8 +4598,8 @@ class RefereeView(_Model):
     and the `reason` param `not_held`. When the referee set a condition and another cause gives it too, its value is
     an empty tuple: the command ends the referee's effect, and the member keeps the condition from the other cause, as
     the member's `conditions` show afterwards. Every member has an entry, the dead included, in marching order, and
-    the entry of a member who has none of these conditions is empty. The command is legal in every mode, so the map is
-    filled in every mode. Like `feature_handles`, this field isn't in the save: the session works it out from the
+    the entry of a member who has none of these conditions is empty. The game builds this map in every
+    mode. Like `feature_handles`, this field isn't in the save. The game derives it from the
     party and the effects when it builds the view. A `RefereeView` that osrlib 2.18.0 built validates with this map
     empty."""
 

@@ -46,7 +46,7 @@ def _hand_off_rejections(session, key: str) -> list[Rejection]:
 
 
 def _began_with_a_return(session) -> bool:
-    """Whether the party has left the adventure before, so things in other adventures have names with its key."""
+    """Check the opening because resuming clears `left_round` on the live state."""
     return session.opening is not None and session.opening["adventure_state"].get("left_round") is not None
 
 

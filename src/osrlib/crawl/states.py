@@ -11,7 +11,8 @@ Read these three blocks on [`GameSession`][osrlib.crawl.session.GameSession] to 
 
 [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] returns a [`Handoff`][osrlib.crawl.states.Handoff]
 when play ends. Pass its `party_state` and optionally `setting_state` to
-[`GameSession.new`][osrlib.crawl.session.GameSession.new] for the next adventure.
+[`GameSession.new`][osrlib.crawl.session.GameSession.new] for the next adventure. To return to an earlier
+adventure, also pass the `adventure_state` from its latest hand-off.
 When you use a [`Campaign`][osrlib.crawl.campaign.Campaign],
 [`close`][osrlib.crawl.campaign.Campaign.close] saves all three blocks in the campaign for you.
 
@@ -346,15 +347,14 @@ class DeprivationState(_Model):
 
 
 class MemberRecord(_Model):
-    """A character who left the party in a town and can come back, with all that the party's state had on them.
+    """A character and their records at the moment they stayed behind in town.
 
-    [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] adds one to
-    [`PartyState.away`][osrlib.crawl.states.PartyState.away]. [`Rejoin`][osrlib.crawl.commands.Rejoin] and
-    [`CarryOn`][osrlib.crawl.commands.CarryOn] bring the character back under the same ID. Nothing here changes while
-    the character is away. When they come back, the engine works out from `left_round` what the time did to them.
-
-    A character who leaves in another way, such as with [`RemoveMember`][osrlib.crawl.commands.RemoveMember], or while
-    the party is [`fallen`][osrlib.crawl.states.PartyState.fallen], has no record and is gone for good.
+    [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] adds a record to
+    [`PartyState.away`][osrlib.crawl.states.PartyState.away] unless the party has already
+    [`fallen`][osrlib.crawl.states.PartyState.fallen]. Other departures are permanent.
+    [`Rejoin`][osrlib.crawl.commands.Rejoin] and [`CarryOn`][osrlib.crawl.commands.CarryOn] restore the
+    character under the same ID and resolve rest and effects from `left_round` to the current round.
+    Show players [`AwayView`][osrlib.crawl.views.AwayView] to avoid revealing referee information.
     """
 
     model_config = ConfigDict(validate_assignment=True)
@@ -521,9 +521,10 @@ class PartyState(_WithDefinitions):
     town, after a [`PlaceParty`][osrlib.crawl.commands.PlaceParty]."""
     fallen: list[str] = []
     """Member IDs in marching order when the last member standing fell, or an empty list.
-    Only restoring a listed member to life and flesh clears the list. Newcomers can help with a rescue.
-    Until then, the party can't win, and in town the engine refuses dungeon entry and trip settlement
-    with `party.fallen`. For player displays use
+    Restore a listed member to life and flesh to resume the trip, or send
+    [`CarryOn`][osrlib.crawl.commands.CarryOn] to continue with characters who stayed in town.
+    Either clears the list. Until then, the party can't win. In town the game refuses dungeon entry,
+    trip settlement, and [`Rejoin`][osrlib.crawl.commands.Rejoin] with `party.fallen`. For player displays use
     [`PlayerView.party_fallen`][osrlib.crawl.views.PlayerView.party_fallen]."""
     needed: dict[_AdventureKey, list[str]] = {}
     """Item and valuable IDs required by unfinished adventures, sorted and grouped by adventure key.
@@ -670,15 +671,16 @@ class AdventureState(_WithDefinitions):
     `items` and `spells` are tuples of equipment and spell definitions from other adventures.
     For example, `items` can include the definition of a bow the party dropped here. Each tuple
     requires distinct IDs of the form `@<key>/<id>`, with one exception. When a plain
-    [`Party`][osrlib.crawl.party.Party] brings gear that neither osrlib nor this adventure defines and drops it,
-    `items` has its definition under the plain ID. Saves omit empty tuples.
+    [`Party`][osrlib.crawl.party.Party] brings gear that neither osrlib nor this adventure defines,
+    `items` can include its definition under the plain ID after the party drops it or returns with it.
+    Saves omit empty tuples.
     """
 
     model_config = ConfigDict(validate_assignment=True, validate_default=True)
 
     key: _AdventureKey
     """The key for this adventure and its town. Use 1 to 40 lowercase ASCII letters, digits, hyphens, or
-    underscores, starting with a letter or digit. A new game derives the key from
+    underscores, starting with a letter or digit. A return uses the same key. A fresh start derives the key from
     [`Adventure.name`][osrlib.crawl.adventure.Adventure.name] unless you pass one. For example, `"The Mines of Ash"`
     becomes `"the-mines-of-ash"`, or `"the-mines-of-ash-2"` if the first key is taken.
     If no usable characters remain, the key is `"adventure"`."""
@@ -797,8 +799,7 @@ class Handoff(_Model):
     [`GameSession.new`][osrlib.crawl.session.GameSession.new] to preserve applicants and ill will."""
     adventure_state: AdventureState
     """The adventure at departure, including [`parked_effects`][osrlib.crawl.states.AdventureState.parked_effects].
-    Keep it to inspect the outcome, or to return the party to this adventure later. For a return, pass it to
-    [`GameSession.new`][osrlib.crawl.session.GameSession.new] as `adventure_state`, with the same adventure. Always
-    pass the state from the latest hand-off of the adventure. The start can't tell an earlier one, which would let the
-    party win again and collect the same rewards. A [`Campaign`][osrlib.crawl.campaign.Campaign] keeps the latest state
-    for you."""
+    To return, pass this as `adventure_state` to [`GameSession.new`][osrlib.crawl.session.GameSession.new]
+    with the original adventure and the current party. Always use the latest hand-off for this key. An older
+    copy can pass validation and let the party collect rewards twice. A
+    [`Campaign`][osrlib.crawl.campaign.Campaign] tracks the latest state for you."""
