@@ -3,9 +3,10 @@
 An encounter is the part of play between the moment the party and a group of monsters notice
 each other and the first blow. The functions in this module open an encounter, run it round by
 round, and close it. They work on a [`GameSession`][osrlib.crawl.session.GameSession] whose party
-is in a dungeon, with monster instances the session has already spawned. When a fight starts,
-[`osrlib.crawl.battle`][osrlib.crawl.battle] takes over, as an abstract battle or, when the ruleset's
-[`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`, on a grid of 5-foot
+is in a dungeon or on a wilderness hex, with creatures the game has already spawned. When a fight starts,
+[`osrlib.crawl.battle`][osrlib.crawl.battle] takes over. Battles on a hex are always abstract.
+Dungeon battles are abstract too unless the ruleset's
+[`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`. In that case, use the grid of 5-foot
 squares that [`osrlib.crawl.tactical`][osrlib.crawl.tactical] describes. The encounter's rules,
 surprise, distance, reaction, and the chase after a party that runs, are the same in both modes.
 The rolled distance places the monsters on the grid, and a party that flees a tactical battle
@@ -37,7 +38,8 @@ session in `encounter` mode. From there, you drive it with the encounter command
   the outcome you give it. It's a referee command, one your game logic issues rather than a player.
 
 [`end_encounter`][osrlib.crawl.encounter.end_encounter] closes the encounter and puts the session
-back in `exploring` mode. A keyed group remembers how the encounter ended. One left hostile meets the party
+back in `traveling` on the same hex or `exploring` in a dungeon. A keyed group remembers how the
+encounter ended. One left hostile meets the party
 hostile on its next visit. One left calm, or that came to terms with the party, stays calm. It opens no
 encounter the next time the party walks in, and [`Approach`][osrlib.crawl.commands.Approach] opens one
 when the party goes up to it.
@@ -111,7 +113,7 @@ referee, so basing it on the reaction is an adaptation: a place where osrlib cho
 interpretation of a rule the SRD leaves open. The
 [adaptations register](https://mmacy.github.io/osrlib-python/adaptations/) lists each one.
 
-When `start_encounter` rolls the distance, it rolls 2d6 × 10 feet and caps the result at the
+In a dungeon, when `start_encounter` rolls the distance, it rolls 2d6 × 10 feet and caps the result at the
 longest straight line of sight from the party's cell. In a room, that's the room's span. In a
 corridor, it's the length of the corridor, whatever the light. The SRD calls for the roll only
 "if there is uncertainty", and osrlib treats the walls around the party as settling that
@@ -358,10 +360,10 @@ class EncounterGroup(_Model):
     member_treasure: dict[str, TreasureBundle] = {}
     """The treasure each member carries, keyed by monster id. The session rolls it when it spawns the
     monster, from the treasure types for individuals (P through T). When the encounter closes, a slain
-    member's treasure drops on the party's cell, and a routed member takes its treasure away."""
+    member's treasure drops on the party's cell or hex, and a routed member takes its treasure away."""
     group_treasure: TreasureBundle | None = None
     """The treasure the group shares, rolled at spawn from the treasure types for groups (U and V), or
-    None when the group has none. It drops on the party's cell only when every member is slain. If
+    None when the group has none. It drops on the party's cell or hex only when every member is slain. If
     any member routed, the group's treasure goes with the runners. When a turning or a fear effect
     catches only some members of a group, the group's treasure stays with the members who fight on."""
 
@@ -442,7 +444,10 @@ class EncounterState(_Model):
     """How the encounter started: `"wandering"` from the wandering-monster check, `"keyed"` from an
     area the adventure placed monsters in, or `"spawned"` from a referee command."""
     campfire: bool = Field(default=False, exclude_if=not_)
-    """Whether a campfire lights the party line during this wilderness encounter."""
+    """Whether this wilderness encounter has a campfire. By default there's none.
+
+    When true, the fire lights the party and groups within 30 feet of the party line unless darkness
+    suppresses it. The fire lasts only for this encounter."""
     area_ref: str | None = None
     """The keyed area's reference, when `kind` is `"keyed"`. When every one of the area's monsters is
     slain or routed, [`end_encounter`][osrlib.crawl.encounter.end_encounter] marks the area's
@@ -830,19 +835,18 @@ def start_encounter(
 
     Call this when your own code decides a monster group has come into view. First spawn the
     monsters with [`GameSession.spawn`][osrlib.crawl.session.GameSession.spawn], which adds them to
-    the session, then pass them here as `(label, instances)` pairs. When this function returns, the
-    session is in `encounter` mode, and `session.encounter` is an
-    [`EncounterState`][osrlib.crawl.encounter.EncounterState] you can read to show the encounter. An
+    the session, then pass them here as `(label, instances)` pairs. Read `session.encounter`, an
+    [`EncounterState`][osrlib.crawl.encounter.EncounterState], to show the encounter. An
     attacking stance starts a battle before this function returns, so check `session.battle` as well
     as `session.mode`. From there, drive the encounter with the encounter commands, like
     [`Parley`][osrlib.crawl.commands.Parley] and [`Wait`][osrlib.crawl.commands.Wait].
     [`end_encounter`][osrlib.crawl.encounter.end_encounter] closes it.
 
-    When a referee wants a fight on the party's cell, execute
+    For a referee encounter on the party's cell or hex, execute
     [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] instead. That command rolls the number of
     monsters, spawns them, and opens the encounter for you, and the session records it in the
-    command log. Call this function when you need an argument the command doesn't have, like a
-    stance you choose in advance or monsters that can't be surprised. Neither this function nor
+    command log. Call this function when you need an argument the command doesn't have, such as
+    `campfire=True` for a fire that lights the party during a wilderness encounter. Neither this function nor
     `GameSession.spawn` is a command, so the session doesn't record them in the command log. If you
     call them during play, the game still saves and loads, but
     [`replay_game`][osrlib.persistence.replay_game] won't reproduce the encounter.
@@ -903,7 +907,8 @@ def start_encounter(
             it in [`EncounterState.kind`][osrlib.crawl.encounter.EncounterState.kind].
         area_ref: The keyed area's reference, when `kind` is `"keyed"`. When the party slays or
             routs every monster, the session marks that area's encounter resolved.
-        distance_feet: The farthest starting distance for every group, in feet. With None, the
+        distance_feet: Starting distance for every group in feet. A hex has no space cap.
+            In a dungeon, with `None`, the
             function rolls 2d6 × 10 on the encounter stream. Either way, it caps the distance at the
             space around the party: a keyed area's extent from the party's cell for a `"keyed"`
             encounter, and otherwise the longest line of sight from the party's cell. The cap draws
@@ -917,7 +922,8 @@ def start_encounter(
         pinned_stance: A stance to use instead of rolling the reaction, as a
             [`ReactionResult`][osrlib.core.tables.ReactionResult]. The function doesn't roll a
             reaction or spend a random draw on one. Pass `ReactionResult.ATTACKS` to start a battle at once.
-        campfire: Whether the encounter interrupts a camp on the road. The fire lights as far as a torch.
+        campfire: Set to `True` on a wilderness hex to light the party and groups within 30 feet
+            of the party line. Defaults to `False`. Darkness can suppress the firelight.
 
     Returns:
         The opening events, in the order they happened:
@@ -938,7 +944,8 @@ def start_encounter(
 
     Raises:
         ValueError: If an encounter is already open, the party is in town, a dungeon encounter
-            specifies a campfire, a wilderness encounter names a dungeon area, or the
+            specifies a campfire, `campfire` isn't a boolean, a wilderness encounter has an
+            `area_ref` or starts outside `traveling`, or the
             game has ended in `game_over`, `victory`, or `left`. The session is left as it was, with no
             draws taken and no time passed. To add monsters to the open encounter, execute
             [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters].
@@ -2582,8 +2589,8 @@ def end_encounter(session, outcome: str) -> list[Event]:
 
     An encounter must be open when you call it. If `session.encounter` is None, the function raises
     `ValueError` before it changes anything or draws from a random number stream. When it
-    returns, `session.encounter` is None. If the session was in `encounter` or `battle` mode, it's
-    now in `exploring` mode.
+    returns, `session.encounter` is None. If play was in `encounter`, `battle` or `tactical`, it
+    resumes in `traveling` on the same hex or `exploring` in a dungeon.
 
     A battle on the encounter ends with it, so when it returns, `session.battle` is None too. The
     function emits no [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent] for that battle.
@@ -2911,7 +2918,7 @@ def _abandon_encounter(session) -> list[Event]:
 
 
 def _release_left_behind(session, state: EncounterState) -> list[Event]:
-    """End every effect on the encounter's creatures as the encounter closes, and return the referee's events for it.
+    """End effects on the encounter's creatures and its wilderness site, returning the referee's events.
 
     The creatures leave play with the encounter, so their effects end. The players don't watch that happen: the
     creatures are dead, gone, or left behind, and an effect's end could show them a condition they never saw, such as

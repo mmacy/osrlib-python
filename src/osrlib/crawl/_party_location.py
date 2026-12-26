@@ -13,7 +13,7 @@ def _location(session) -> PartyLocation:
 
 
 def _range_scale(session) -> Literal[1, 3]:
-    """Use yards only on a wilderness hex, even if a dungeon level is open to the sky."""
+    """Triple rates and ranges on a wilderness hex. An open-air dungeon level still uses dungeon distances."""
     if session.battle is not None:
         return session.battle.range_scale
     return 3 if _location(session).kind == "wilderness" else 1

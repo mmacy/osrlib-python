@@ -532,12 +532,10 @@ def _in_stationary_silence(session) -> bool:
 
 
 def _stationary_silence(session, spell, result, targets) -> list[Event]:
-    """*Silence 15' radius*'s save-passed outcome: the area anchors to a cell.
+    """Leave a stationary *silence* where the target made its save.
 
-    On a passed save RAW leaves a stationary area the creature can step out of. As
-    a documented adaptation (see the adaptations register), the effect instead
-    attaches to the party's cell (the encounter's abstract location), or in a tactical battle to the cell under the
-    creature that saved (see `_silence_cell`), and creatures in that cell cannot cast while it lasts.
+    The area prevents casting in the party's cell or, on a grid derived from a dungeon, the target's cell.
+    On a wilderness hex it lasts at the encounter site until the spell expires or the encounter ends.
     `_silence_effect` decides which casts are silence, and the area takes the spell's `radius_feet` param.
     """
     effect = _silence_effect(spell, result)

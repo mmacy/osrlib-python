@@ -389,11 +389,12 @@ class EncumbranceBandView(_Model):
 
     up_to_coins: int
     """The heaviest load in the band, in coins. The band includes this value, so a member carrying exactly 400
-    coins moves at the 120' rate."""
+    coins is still in the band that ends at 400."""
     movement_rate_feet: int
     """The movement rate in feet per turn of a member whose load is in the band and above the band before it, halved
     while the member is weakened by *raise dead* and from two days of deprivation under `deprivation_penalties`, as
-    `MemberView.movement_rate_feet` is."""
+    [`MemberView.movement_rate_feet`][osrlib.crawl.views.MemberView.movement_rate_feet] is. On a hex, both
+    already include the outdoor multiplier."""
 
 
 class EncumbranceView(_Model):
@@ -887,6 +888,7 @@ class MemberView(_Model):
     """How far the member can move in one round of a battle or an encounter, in feet.
 
     It's a third of the member's movement rate after encumbrance, doubled while *haste* is on them.
+    On a hex this already includes the outdoor multiplier, so a 40-foot move becomes 120 feet.
     In a battle, a member who declares `move="close"` moves up to this far toward the group, and
     stops 5' from it. So a member can close on a group and attack it in the same round when their
     distance to it, in
@@ -1000,10 +1002,12 @@ class MemberView(_Model):
     and `"spells"`. Each value is the d20 roll the member needs, as
     [`Character.saves`][osrlib.core.character.Character.saves] gives it."""
     movement_rate_feet: int = 0
-    """How far the member moves in one exploration turn, in feet: the rate that
-    [`Character.movement_rate`][osrlib.core.character.Character.movement_rate] returns under the
-    session's ruleset, halved while the weakness that *raise dead* leaves lasts, and halved again
-    from two days without food or water under `deprivation_penalties`. *Haste* doesn't double it.
+    """How far the member moves in one turn, in feet. On a hex, this and the encumbrance bands show
+    three times the usual rate. The march still uses the unscaled rate.
+
+    The game starts with [`Character.movement_rate`][osrlib.core.character.Character.movement_rate]
+    and halves it for weakness after *raise dead* and again after two days without food or water
+    under `deprivation_penalties`. *Haste* doesn't double it.
     The party moves at the rate of its slowest living member. It's 0 for a member who can't move: one past
     the maximum load, or a weakened member carrying a heavy load, which is a load past
     `EncumbranceView.max_load_coins` under detailed encumbrance and treasure judged significant
@@ -2310,9 +2314,8 @@ class EncounterGroupView(_Model):
 
     These are the members in the party's front rank toward this group who stand within 5' of it. The
     ranks toward a group are the living members sorted by their distance to it, nearest first, and cut
-    into rows of [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width], which is
-    [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width] unless the party chose
-    fewer [`columns`][osrlib.crawl.party.Party.columns]. A row never mixes distances. Arrival order, then
+    into rows of [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width].
+    A row never mixes distances. Arrival order, then
     marching order, decides who is in the front row, so the member who got there in an earlier round
     stands in front of one who arrives later. This
     tuple then lists that row's members in marching order. It's always the same value as
@@ -2335,14 +2338,17 @@ class EncounterGroupView(_Model):
 
     Only the monsters' front rank makes melee attacks on these members: the group's first living
     monsters, as many as
-    [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width]. So six
+    [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width] allows. On a hex,
+    groups in melee share the available places in encounter order. In a dungeon each group gets the full width, so six
     skeletons in a 10' corridor strike with two at most, the smaller of `count` and the width. A
     monster in front that's asleep, paralysed, or turned to stone keeps its place and doesn't attack,
     so fewer can strike. `condition_counts` counts those conditions across the whole group, so it
     doesn't say whether they fall on the monsters in front. With the ruleset's
     `formation_width_limit` flag off, every living monster can attack."""
     lit: bool | None = None
-    """Whether a light the party carries reaches this group, or `None` outside a battle.
+    """Whether this group is lit, or `None` outside a battle.
+
+    On a wilderness hex, daylight lights every group. A campfire reaches 30 feet from the party line.
 
     The group is lit when a living member with a burning light, like a torch or a lantern, stands
     within that light's radius of it, 30' for a torch or a lantern. A darkness effect that puts out
@@ -2577,8 +2583,7 @@ class EncounterView(_Model):
 
     The nearest group is the one `front_rank` measures toward. The rows are the living members sorted
     by their distance to that group, and cut into rows of at most
-    [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width]: `formation_width`, or the party's
-    [`Party.columns`][osrlib.crawl.party.Party.columns] when that's smaller. A row never mixes
+    [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width] members. A row never mixes
     distances, so a member who closed in alone, or fell back alone, has a row of their own even when it
     isn't full. Among members at the same distance, the member who got there in an earlier round
     stands in the earlier row, and marching order settles a tie. Every member stands on the line
@@ -2617,10 +2622,14 @@ class EncounterView(_Model):
     [`member_distance_feet`][osrlib.crawl.views.EncounterGroupView.member_distance_feet] gives the
     distance it leaves between the member and that group."""
     formation_width: int | None = None
-    """How many members can fight side by side where the party stands, or `None` when the ruleset's
-    `formation_width_limit` flag is off and a rank has no width limit.
+    """How many enemies can fight side by side, or `None` for no cap when
+    [`formation_width_limit`][osrlib.core.ruleset.Ruleset.formation_width_limit] is off.
 
-    The width is the side of the largest square of open cells that includes the party's cell, times
+    On a wilderness hex, enemy groups in melee share this many places in encounter order. The limit
+    is four more than the party's chosen width, so seven by default. Read
+    [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width] for the party's rows.
+
+    In a dungeon, the width is the side of the largest square of open cells that includes the party's cell, times
     10', divided by 5' for each combatant
     ([`FIGHTER_FRONTAGE_FEET`][osrlib.crawl.battle.FIGHTER_FRONTAGE_FEET]). The square holds only
     cells of the space the party stands in, so a wall, a door, or the edge of a room where it meets a corridor
@@ -2635,7 +2644,7 @@ class EncounterView(_Model):
     narrower rows, as [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width] states. Compare
     a group's front rank with `rank_width` to show how many places are left in it.
 
-    The width limits the monsters too. Each group's front rank of monsters is its first living
+    In a dungeon each group's front rank of monsters is its first living
     monsters, as many as this, and only they make melee attacks on the party. The party's `columns`
     doesn't change it, so a party standing two abreast in a room six wide can be attacked by six
     monsters at once."""
@@ -3954,8 +3963,9 @@ class PlayerView(_Model):
     osrlib 2.33.0 or before built has no `marching_order`, and it validates with an
     empty tuple, which means the view doesn't state the order: read it from `party`."""
     party_columns: int | None = None
-    """How many members the party chose to stand side by side at most, or `None` when it stands as many abreast as
-    the space allows. It's [`Party.columns`][osrlib.crawl.party.Party.columns], which
+    """How many members the party chose to stand side by side at most, or `None` for the default.
+    The default is three abreast on a hex and as many as fit in a dungeon.
+    It's [`Party.columns`][osrlib.crawl.party.Party.columns], which
     [`SetPartyColumns`][osrlib.crawl.commands.SetPartyColumns] sets. The players chose it, so it reveals nothing. A
     `PlayerView` that osrlib 2.16.0 built has no `party_columns`, and it validates with `None`."""
     party_columns_rejections: dict[str, tuple[Rejection, ...]] = {}
@@ -3976,13 +3986,14 @@ class PlayerView(_Model):
     """How many members stand side by side in each rank of the party, or `None` when nothing the players know
     limits a rank.
 
-    In an encounter or a battle, it's the smaller of `party_columns` and the space's width,
+    In an encounter or battle on a hex, the party stands `party_columns` abreast, three by default.
+    In a dungeon encounter or battle, it's the smaller of `party_columns` and the space's width,
     [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width], so it's the space's width
     when `party_columns` is unset. With the ruleset's `formation_width_limit` flag off, the space has no limit, so
     it's `party_columns`. The ranks toward each group
     ([`EncounterView.ranks`][osrlib.crawl.views.EncounterView.ranks]) are rows at most this wide.
 
-    In town, on the road, or while exploring, it's `party_columns`, so `None` when that's unset. The
+    Outside an encounter it's `party_columns`, so `None` when that's unset. The
     session measures the space from cells the party may not have seen yet, so the view shows the space's width only
     where `EncounterView.formation_width` already shows it. Call [`Party.ranks`][osrlib.crawl.party.Party.ranks] with
     it to draw the marching order: with `None`, every living member stands in one rank, capped by `party_columns`.
@@ -4006,8 +4017,8 @@ class PlayerView(_Model):
     It's empty when the session wouldn't accept a [`Rest`][osrlib.crawl.commands.Rest]: in an encounter or a battle, and
     once the session has ended. A `PlayerView` that osrlib 2.36.0 or earlier built validates with this empty."""
     daytime: bool | None = None
-    """Whether it's day by the adventure's hours of dawn and dusk, as
-    [`GameSession.daytime`][osrlib.crawl.session.GameSession.daytime] reports it. On a level whose
+    """Whether it's day by the game's hours of dawn and dusk, as
+    [`GameSession.daytime`][osrlib.crawl.session.GameSession.daytime] reports it. On a wilderness hex or a level whose
     [`ExploredLevelView.light`][osrlib.crawl.views.ExploredLevelView.light] is `"open_sky"`, the party is lit by
     daylight while this is True. The view doesn't show the hours of dawn and dusk themselves. A `PlayerView` that
     osrlib 2.18.0 built has no `daytime`, and it validates with `None`."""
@@ -4156,10 +4167,13 @@ class PlayerView(_Model):
     the cleric's, so each id has one level for every class that casts from its list, like the elf,
     who casts from the magic-user's list."""
     spell_ranges: dict[str, RangeSpec] = {}
-    """How far each spell in `spell_names` reaches in its normal form, keyed by spell id, as the
-    [`RangeSpec`][osrlib.core.spells.RangeSpec] that
-    [`SpellTemplate.range_spec_for`][osrlib.core.spells.SpellTemplate.range_spec_for] returns, such as `kind` `"feet"`
-    and `feet` 150 for `"magic_missile"`. Use it to offer only the targets a cast can reach.
+    """How far each spell in `spell_names` reaches in its normal form, keyed by spell id.
+
+    Each [`RangeSpec`][osrlib.core.spells.RangeSpec] starts with the range from
+    [`SpellTemplate.range_spec_for`][osrlib.core.spells.SpellTemplate.range_spec_for]. On a wilderness hex,
+    the view already triples the base feet and extra feet per level. For example, `"magic_missile"`
+    reaches 150 feet in a dungeon and 450 feet on a hex. Areas, touch and ranges already in yards stay unchanged.
+    Use these values directly to offer only the targets a cast can reach.
 
     The session checks the range in a battle, where it measures the distance from the caster to the target's group,
     the caster's entry in that group's
@@ -4181,20 +4195,21 @@ class PlayerView(_Model):
     reversed_spell_ranges: dict[str, RangeSpec] = {}
     """How far each spell's reverse reaches, keyed by spell id, for every spell in `reversed_spell_names`, read the
     way `spell_ranges` is. A reverse can reach a different distance from the normal form: `spell_ranges["remove_fear"]`
-    is touch, and `reversed_spell_ranges["remove_fear"]`, for *cause fear*, is 120 feet. A `PlayerView` that osrlib
-    2.11.0 or earlier built validates with this map empty."""
+    is touch, and `reversed_spell_ranges["remove_fear"]`, for *cause fear*, is 120 feet in a dungeon or 360 on a hex.
+    A `PlayerView` that osrlib 2.11.0 or earlier built validates with this map empty."""
     spell_range_texts: dict[str, str] = {}
-    """The range of each spell in `spell_names` as its page prints it, keyed by spell id, such as
-    `{"remove_fear": "The caster or a creature touched"}`. Show it to the player beside the spell's name. It's the
-    [`range`][osrlib.core.spells.SpellTemplate.range] that `spell_ranges` is parsed from, and for a range that osrlib
-    can't parse, whose `kind` in `spell_ranges` is `"special"`, such as *create food*'s `"Appears in the caster’s
-    presence"`, it's the only statement of the range. It's read from the same catalog as `spell_names`, and every spell
-    there has an entry. A `PlayerView` that osrlib 2.11.0 or earlier built validates with this map empty."""
+    """The range to display for each spell in `spell_names`, keyed by spell id, such as
+    `{"remove_fear": "The caster or a creature touched"}`. On a hex, a range that triples appears in feet, such
+    as `"450’"` for *magic missile*. Otherwise you get the printed
+    [`range`][osrlib.core.spells.SpellTemplate.range]. For a `"special"` range such as *create food*'s
+    `"Appears in the caster’s presence"`, this text is the only statement of the range.
+    Every spell in `spell_names` has an entry.
+    A `PlayerView` that osrlib 2.11.0 or earlier built validates with this map empty."""
     reversed_spell_range_texts: dict[str, str] = {}
-    """The range of each spell's reverse as its page prints it, keyed by spell id, for every spell in
+    """The display range of each spell's reverse, keyed by spell id, for every spell in
     `reversed_spell_names`. It's the reverse's own [`range`][osrlib.core.spells.ReversedForm.range] when the reverse
-    has one, such as `"120’"` for *cause fear*, and the spell's `range` otherwise. A `PlayerView` that osrlib 2.11.0 or
-    earlier built validates with this map empty."""
+    has one, and the spell's `range` otherwise. The view adjusts it for a hex, as for `spell_range_texts`.
+    A `PlayerView` that osrlib 2.11.0 or earlier built validates with this map empty."""
     spell_modes: dict[str, tuple[SpellModeView, ...]] = {}
     """The usages of each spell in `spell_names`, in its normal form, keyed by spell id, as
     [`SpellModeView`][osrlib.crawl.views.SpellModeView] models in the order the form lists them. Build a cast dialog
@@ -4448,7 +4463,7 @@ class _OutdoorTemplate(MonsterTemplate):
 
 
 class _OutdoorMonster(MonsterInstance):
-    """A monster whose missile range in the referee view exceeds the limit for authored attacks."""
+    """A copy for the referee when a missile's outdoor range exceeds the limit for authored attacks."""
 
     template: _OutdoorTemplate
     """The monster's stat block with its outdoor movement and ranges."""
@@ -4525,7 +4540,9 @@ class RefereeView(_Model):
     """Every monster spawned this session, as
     [`MonsterInstance`][osrlib.core.monsters.MonsterInstance] values in the order they were spawned,
     the defeated ones included, so a later event can still refer to them. Their hit points and other
-    statistics are here. The players see monsters only as
+    statistics are here. On a wilderness hex, the templates in this view already show outdoor movement rates
+    and ranges in feet. For example, a missile attack authored at 1,000 feet reaches 3,000 feet here.
+    The players see monsters only as
     [`EncounterGroupView`][osrlib.crawl.views.EncounterGroupView] values."""
     npcs: tuple[Character, ...]
     """The NPC adventurers in play, as [`Character`][osrlib.core.character.Character] sheets in the order
@@ -4693,7 +4710,7 @@ class RefereeView(_Model):
 
 
 def _view_bands(ranges: MissileRanges, scale: Literal[1, 3]) -> MissileRanges:
-    """Keep the short band's start and put each later band one foot past the preceding limit."""
+    """Scale range limits while preserving the short minimum and any overlap between bands."""
     if scale == 1:
         return ranges
 

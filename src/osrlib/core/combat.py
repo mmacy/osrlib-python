@@ -402,7 +402,11 @@ class AttackContext(_Model):
     """
 
     range_scale: Literal[1, 3] = Field(default=1, exclude_if=lambda scale: scale == 1)
-    """Multiplier for missile ranges. Use 3 in the wilderness. Melee reach stays at 5 feet."""
+    """Multiplier for the missile's range limits. Use 1 in a dungeon (the default) or 3 on a wilderness hex.
+
+    Pass the original attack and the actual distance in feet. For example,
+    `AttackContext(distance_feet=450, range_scale=3)` puts a target at the long range limit of a short bow.
+    Melee reach stays at 5 feet."""
 
     situational_modifier: int = 0
     """The referee's adjustment to the attack roll, like −1 to −4 for cover, or +2 against a sleeping dragon."""

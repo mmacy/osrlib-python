@@ -8,7 +8,7 @@ party, and when the party executes [`EngageBattle`][osrlib.crawl.commands.Engage
 [`BattleState`][osrlib.crawl.battle.BattleState], and the rules here resolve every blow, saving
 throw, spell, morale check, and ending.
 
-[`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] selects how combat runs:
+[`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] selects how dungeon combat runs:
 
 - `"abstract"` (default) resolves combat without a map, in the style of *The Bard's Tale* and
   *Wizardry*: the session tracks party ranks and monster-group distances in feet in `battle` mode
@@ -24,6 +24,9 @@ throw, spell, morale check, and ending.
   and player previews live in [`osrlib.crawl.tactical`][osrlib.crawl.tactical]. Registered
   `ActionPolicy` callbacks are ignored on the grid. See
   [Tactical combat](https://mmacy.github.io/osrlib-python/guides/tactical-combat/).
+
+On a wilderness hex, combat always uses `battle` mode. Movement rates and missile and spell ranges
+triple. Distances stay in feet. Areas and the 5-foot reach of melee and touch spells stay the same.
 
 The rest of this description is the abstract battle's. Each round of an abstract battle is one
 [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] command, with
@@ -52,14 +55,15 @@ The battle reference uses these terms:
   who stand within 5' of it can fight it in melee, and
   [`group_front_rank`][osrlib.crawl.battle.group_front_rank] lists them. Under the
   [`Ruleset`][osrlib.core.ruleset.Ruleset] option `formation_width_limit`, which is on by
-  default, a rank is as wide as the space the party stands in, divided by
+  default, the party stands three abreast on a wilderness hex. In a dungeon the width is the space divided by
   [`FIGHTER_FRONTAGE_FEET`][osrlib.crawl.battle.FIGHTER_FRONTAGE_FEET]. That's two members side by
   side in a ten-foot corridor, and in a room, as many as the room's shorter side allows. With the
   option off, every member at the same distance stands in one rank. A party that chose its
   [`Party.columns`][osrlib.crawl.party.Party.columns] stands no wider than that, wherever the
   space allows more.
 - The **monsters' front rank** in a group is its first living monsters in the group's order, as
-  many as the space's width allows, whatever the party's `columns`. Only those monsters make
+  many as the space allows. In a dungeon each group gets the full width. On a hex, groups in melee
+  share the party's width plus four places in encounter order. Only those monsters make
   melee attacks on the party, and the party's melee attacks on the group reach only them. A
   monster keeps its place while it lives, even when it can't act, as a party member does in the party's front rank. With
   `formation_width_limit` off, every living monster of the group is in it.
@@ -129,10 +133,10 @@ You follow the battle through events from [`osrlib.crawl.events`][osrlib.crawl.e
   and flees, and when the turned and afraid members of a group split off as a new group and flee.
 - [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent] when a running group gets away
   and leaves the battle, right after the `GroupMovedEvent` that takes it past
-  [`FLEE_EXIT_FEET`][osrlib.crawl.battle.FLEE_EXIT_FEET]. A group with a morale score of 2 gets
-  away as it enters the battle, so its `MonsterEscapedEvent` comes right after its
+  [`FLEE_EXIT_FEET`][osrlib.crawl.battle.FLEE_EXIT_FEET] times the battle's range scale.
+  A group with a morale score of 2 gets away as it enters the battle, so its `MonsterEscapedEvent` comes right after its
   `MonsterFledEvent`. A group whose living members are all turned or afraid, and which stands
-  past `FLEE_EXIT_FEET` without a move of its own when the battle ends, gets away as the battle
+  past that limit without a move of its own when the battle ends, gets away as the battle
   ends, so its `MonsterEscapedEvent` comes right before the `BattleEndedEvent`.
 - [`MonstersLeftBehindEvent`][osrlib.crawl.events.MonstersLeftBehindEvent] for helpless members a
   fleeing group leaves behind.
@@ -209,8 +213,8 @@ During a round, the session also applies these rules without a command for them:
   death on the monsters' side and half of it incapacitated, and the side is every group in the
   encounter. When one holds, each group checks once for it with its own morale score.
 - Only the monsters' front rank makes melee attacks on the party, whatever the group's policy
-  chose, so at most as many monsters of a group as the formation width attack in melee in a
-  round. The session skips a `melee` by any other monster, and a confused monster behind the front
+  chose, and groups in melee on a hex share the available places in encounter order.
+  The game skips a `melee` by any other monster, and a confused monster behind the front
   rank doesn't attack the party. Any monster or NPC adventurer of the group can breathe, gaze, shoot, cast, or
   drink a potion, as the party's back ranks can shoot and cast. A monster shoots with an attack routine whose
   attacks have a range, such as a giant's boulder, at a member of the first row toward its group.
@@ -581,10 +585,10 @@ distance against that weapon's ranges.
 """
 
 FLEE_EXIT_FEET = 120
-"""How far, in feet, a group that failed its morale check runs before it leaves the battle.
+"""The escape distance in feet for a routed group in a dungeon. On a wilderness hex it's 360 feet.
 
 A group that fails a morale check turns and runs its full movement rate each round. Once it
-stands farther than this from every living party member, as
+stands beyond the limit for this battle from every living party member, as
 [`member_distance_feet`][osrlib.crawl.battle.member_distance_feet] measures each one, the session
 marks the group fled. It emits a [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent]
 in the same round, right after the [`GroupMovedEvent`][osrlib.crawl.events.GroupMovedEvent] of the
@@ -597,8 +601,8 @@ A fled group takes no further action. The session refuses every declaration aime
 victory.
 
 A group whose living members are all afraid or turned, but which didn't fail a morale check, also
-counts as gone for ending the battle once it stands farther than this from every living member.
-It can get there without a move of its own: a group turned where it stands 130' away, or a group
+counts as gone for ending the battle once it's beyond that limit from every living member.
+It can get there without a move of its own: a group turned 130 feet away in a dungeon, or a group
 the party leaves behind by falling back before the group's next move. When the battle ends with
 such a group, the session marks it fled and emits its `MonsterEscapedEvent` right before the
 [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent]. The group then ends the encounter as
@@ -664,7 +668,10 @@ class BattleState(_Model):
     model_config = ConfigDict(validate_assignment=True)
 
     range_scale: Literal[1, 3] = Field(default=1, exclude_if=lambda scale: scale == 1)
-    """Multiplier for movement rates and ranges. Distances are in feet, with 3 on a hex and 1 in a dungeon."""
+    """Multiplier for movement and missile and spell ranges, 1 in a dungeon and 3 on a wilderness hex.
+
+    [`start_battle`][osrlib.crawl.battle.start_battle] sets it from the party's location. Both views already
+    include the multiplier. Use their distances in feet directly. Areas, melee and touch reach stay unchanged."""
     round: int = 0
     """The number of rounds resolved so far. It's 0 between
     [`start_battle`][osrlib.crawl.battle.start_battle] and the first
@@ -1126,9 +1133,9 @@ class ScriptedPolicy:
     returns a list of [`MonsterAction`][osrlib.crawl.battle.MonsterAction]s.
 
     A monster with a breath weapon uses it while the nearest member the group can see is within the breath's length and
-    its range, such as the sea dragon's 100', and the breath would reach someone. A breath that hits one target, like
-    the hellhound's, reaches no one while every member of the first row toward the group is invisible, and then the
-    monster takes its next action:
+    its range, such as the sea dragon's 100 feet in a dungeon or 300 on a hex, and the breath would reach someone.
+    A breath that hits one target, such as the hellhound's, reaches no one while every member of the first row
+    toward the group is invisible. The monster then takes its next action.
 
     - When the breath weapon has a number of uses per day, the monster breathes if it hasn't
       breathed yet that day. After that, it breathes or attacks with equal chance while uses remain,
@@ -1925,8 +1932,8 @@ def _breath_usable(monster: MonsterInstance, distance_feet: int, *, range_scale:
 def _breath_in_range(params: Mapping[str, Any], distance_feet: int, range_scale: Literal[1, 3]) -> bool:
     """Whether a breath with these `breath_weapon` params reaches `distance_feet`, by its `range_feet`.
 
-    The sea dragon's is "Poison spittle, 100' range, 20' diameter", so it can't spit at a member farther than 100'
-    away. A breath with no `range_feet` has no range limit here. The distance is the nearest member the group can
+    A sea dragon can spit 100 feet in a dungeon or 300 on a hex. The diameter stays at 20 feet.
+    A breath with no `range_feet` has no range limit here. The distance is the nearest member the group can
     see (see `_nearest_seen_distance`). The call reads state and takes no draw.
     """
     range_feet = _optional_whole_number_param(params, "range_feet")
@@ -1961,12 +1968,14 @@ def _turning_candidates(session, geometry: _Geometry | None = None, turner_id: s
 FIGHTER_FRONTAGE_FEET = 5
 """The width, in feet, that one combatant needs to fight side by side with the next.
 
-Each rank of the party is as wide as the space it stands in, divided by this, so two fit abreast in
+In a dungeon, divide the width of the space by this number. Two members fit abreast in
 a ten-foot corridor, and a room fits as many as its shorter side allows. A party that chose its
 [`Party.columns`][osrlib.crawl.party.Party.columns] stands no wider than that. The session rejects a
 melee attack declared by a member within reach of a group but outside its front rank with
 `battle.declaration.not_in_front_rank`. The rank check doesn't apply to missile attacks, so the back
-ranks can still shoot. Each monster group's front rank is as wide, and only the monsters in it make
+ranks can still shoot. In a dungeon each monster group's front rank is as wide as the space.
+On a hex, enemy groups in melee share the party's chosen width (three by default) plus four places.
+Only the monsters in the front rank make
 melee attacks, as [`MonsterAction.kind`][osrlib.crawl.battle.MonsterAction.kind] describes.
 
 The SRD gives one number for this and leaves the rest to the referee: "The referee should judge
@@ -2066,7 +2075,8 @@ def _outdoor_columns(session) -> int:
 def _formation_width(session) -> int | None:
     """Rank width: how many combatants fit abreast in the party's frontage.
 
-    Returns `None` in a dungeon when the `formation_width_limit` flag is off.
+    On a hex, groups in melee share the party's chosen width plus four places. With
+    `formation_width_limit` off, `None` means there is no cap.
     """
     if _party_location._location(session).kind == "wilderness":
         # The squares along the row's front and the two at each end.
@@ -2091,9 +2101,9 @@ def _formation_width(session) -> int | None:
 
 
 def _rank_width(session) -> int | None:
-    """How many members each row of the party holds: the smaller of the space's width and the party's `columns`.
+    """How many members fit in a row. On a hex the default is three abreast.
 
-    The space's width is `_formation_width`, which the monsters' front rank and an area's footprint use as they are.
+    In a dungeon, `_formation_width` limits both the monsters' front rank and an area's footprint.
     The party's `columns` is the width the players chose, which the SRD leaves to them ("players may decide to move in
     a two-column formation"). So a narrow line puts fewer members in front and leaves the monsters' front rank as wide
     as before. With `columns` unset, this is the space's width. With the ruleset's `formation_width_limit` flag off,
@@ -2343,7 +2353,7 @@ def _monster_movement_mode(template: MonsterTemplate) -> MovementMode:
 
 
 def _encounter_rate(member_or_monster, session) -> int:
-    """Encounter (per-round) rate: printed rate ÷ 3, in the monster's mode from `_monster_movement_mode`."""
+    """Return feet per round before haste, tripling the usual encounter rate on a wilderness hex."""
     if isinstance(member_or_monster, MonsterInstance):
         rate = _monster_movement_mode(member_or_monster.template).encounter_rate_feet
     else:
@@ -3079,12 +3089,13 @@ def _infravision_feet(session, member) -> int:
 
 
 def _group_lit(session, group, geometry: _Geometry) -> bool:
-    """Whether a light the party carries reaches the group, where `geometry` puts the members.
+    """Whether daylight, a campfire or a light a member carries illuminates the group.
 
     The group is lit when a living member with a light effect on them, like a burning torch, stands within that
     light's radius of the group, measured by the member's distance from the group. A darkness effect that puts out
     the party's light, as `GameSession.party_light` reports it, leaves the group unlit. On a level lit by daylight,
-    every group is lit unless such a darkness puts the light out. The call reads state and takes no draw.
+    every group is lit unless such a darkness puts the light out. The same applies on a hex by day.
+    A campfire reaches 30 feet from the party line. The call reads state and takes no draw.
     """
     lit, _ = session.party_light()
     if not lit:
@@ -3325,9 +3336,10 @@ def group_front_rank(session, group_id: str) -> tuple[str, ...]:
 
     The ranks toward a group are the party's living members sorted by their distance to it, nearest
     first, and cut into rows as wide as the formation allows
-    ([`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width]): the space's width
-    ([`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width]), or the party's
-    [`Party.columns`][osrlib.crawl.party.Party.columns] when that's smaller. A row never
+    ([`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width]). On a hex, the party stands
+    [`Party.columns`][osrlib.crawl.party.Party.columns] abreast, three by default. In a dungeon, the
+    space's width ([`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width])
+    can narrow the row further. A row never
     mixes distances. Among members at the same distance, the one who got there in an earlier round
     ([`BattleState.arrived_round`][osrlib.crawl.battle.BattleState.arrived_round]) stands in front, and
     marching order settles a tie. The front rank is the first row. With the ruleset's
@@ -9883,7 +9895,7 @@ def _resolve_npc_cast(
         effects_stream=session.streams.get(EFFECTS_STREAM),
     )
     # What the session adds to a cast, as on the party's cast paths. A member's save against an NPC's *silence*
-    # leaves the stationary area in the party's cell (see the adaptations register).
+    # leaves the stationary area at the encounter site (see the adaptations register).
     return [
         *_spells._kernel_events(session, spell, result, targets),
         *_spells._cast_outcomes(session, spell, result, targets),

@@ -3146,7 +3146,9 @@ class GameSession:
         around it. Walking out of the radius lights the party again. Some darkness stops infravision as well.
 
         On a level whose [`light`][osrlib.crawl.dungeon.LevelSpec.light] is `"daylight"`, the party is lit
-        without a light of its own, unless a darkness effect puts the light out as it would a torch.
+        without a light of its own. The same applies by day on a wilderness hex. During an encounter with
+        a [`campfire`][osrlib.crawl.encounter.EncounterState.campfire], the fire lights the party and reaches
+        30 feet from the party line. Darkness suppresses daylight and firelight as it would a torch.
 
         Returns:
             A pair: whether the party is lit, and whether infravision works. Infravision is
@@ -6198,8 +6200,8 @@ def _handle_apply_hazard(session: GameSession, command: ApplyHazard) -> tuple[li
         and _calm(session.encounter)
     )
     if transition is not None and session.mode is not SessionMode.EXPLORING and not calm:
-        # A party in town has no cell to fall from, and monsters that aren't calm don't let it leave. Calm ones do, as
-        # when a trap's chute drops the party, and `_apply_effect` ends that encounter before the move.
+        # A transition needs a dungeon cell. Only calm monsters let the party leave during an encounter.
+        # `_apply_effect` ends that encounter before moving the party.
         return [
             Rejection(
                 code="session.command.wrong_mode",

@@ -2226,7 +2226,10 @@ class CastContext(_Model):
     """
 
     range_scale: Literal[1, 3] = Field(default=1, exclude_if=lambda scale: scale == 1)
-    """Multiplier for spell ranges in feet. Use 3 outdoors. Touch, yards and areas stay unchanged."""
+    """Multiplier for the spell's base range and extra feet per level. Use 1 in a dungeon or 3 on a wilderness hex.
+
+    Pass the catalog spell and the actual distance in feet. With `CastContext(distance_feet=450, range_scale=3)`,
+    *magic missile* reaches its target. Touch still reaches 5 feet. Areas and ranges already in yards stay unchanged."""
 
     distance_feet: int | None = None
     """How far the target is from the caster, in feet.
@@ -2339,7 +2342,7 @@ def _missile_count(effect: SpellEffect, caster_level: int) -> int:
 
 
 def _scaled_range(spell: SpellTemplate, range_scale: Literal[1, 3], *, reversed: bool) -> RangeSpec:
-    """Give both the view and the cast the same range, including any extra feet per level."""
+    """Return the range for both casting and display, including any extra feet per level."""
     spec = spell.range_spec_for(reversed=reversed)
     if range_scale == 1 or spec.kind not in ("feet", "per_level"):
         return spec
@@ -2462,7 +2465,8 @@ def validate_cast(
     - Each target is a door reference when the mode's effect is a `door` effect, such as *knock*'s. A door
       reference is a location string that starts with `door:`.
     - The target is in range, but only when the context gives a distance. A reversed cast is checked
-      against the reverse's own range when it has one, such as *cause fear*'s 120'.
+      against the reverse's own range when it has one. For example, *cause fear* reaches 120 feet by default
+      or 360 feet with [`CastContext.range_scale`][osrlib.core.spells.CastContext.range_scale] set to 3.
 
     It doesn't check for a cleric's holy symbol. In the SRD, a cleric carries one as part of their
     class, not as a condition of casting, so if you require one, check the inventory yourself.

@@ -6,7 +6,7 @@ The party leaves Alder at 8 in the morning, reaches the mine at Crow Tor by 4, a
 
 Pass a [setting and placement](settings-and-hex-maps.md) together to [`GameSession.new`][osrlib.crawl.session.GameSession.new]. They override any pair bundled with the adventure. Omit both to use the bundled pair. Passing just one raises `ValueError`, even in [`GameSession.check_new`][osrlib.crawl.session.GameSession.check_new].
 
-The example uses the Ashvale from the settings guide and adds one objective to *The Mine at Crow Tor*. The party must enter the mine and return home. Register [`Interpreter`][osrlib.crawl.interpreter.Interpreter] so entering the mine counts toward the quest. Set `encumbrance="none"` so everyone moves at 120 feet per turn regardless of armour.
+The example uses the Ashvale from the settings guide and adds one objective to *The Mine at Crow Tor*. The party must enter the mine and return home. Register [`Interpreter`][osrlib.crawl.interpreter.Interpreter] so entering the mine counts toward the quest. Set `encumbrance="none"` so everyone has a base movement rate of 120 feet regardless of armour.
 
 ## Walk from Alder to the mine and back
 
@@ -125,7 +125,7 @@ print(game.view("player").town_name, game.mode.value)
 
 A refusal such as `travel.day.spent` costs no time. It means the party had already reached the limit for that order. [Other travel refusals](../reference/rejection-codes.md) cover water, the map edge, and missing entrances.
 
-The slowest member sets the pace. The time depends on the **hex the party leaves**. At 120 feet, it takes two hours to leave clear ground, three hours to leave the hills at Crow Tor, and an hour and 20 minutes to follow each stretch of the King's Road. A road replaces the terrain cost. Progress counts even if the party changes direction.
+The slowest member sets the pace. The time depends on the **hex the party leaves**. At a base rate of 120 feet, it takes two hours to leave clear ground, three hours to leave the hills at Crow Tor, and an hour and 20 minutes to follow each stretch of the King's Road. A road replaces the terrain cost. Progress counts even if the party changes direction.
 
 ## Camp or force the march
 
@@ -134,6 +134,99 @@ A normal march lasts up to eight hours. Start a new marching day after **both** 
 Entering Bell closes the first trip but leaves only three hours to march that day. From Bell, alternate southwest and northwest to follow the road west. The first two stretches of road take two hours and 40 minutes. The party spends the last 20 minutes on the third stretch. It can camp there, or send `forced=True` on each order that needs time beyond the eighth hour, up to 12 hours total.
 
 Marching past eight hours or sleeping after six days of marching brings a [`RestOwedEvent`][osrlib.crawl.events.RestOwedEvent] with `travel.rest.owed`. The party can finish today's forced march and march normally on later days. Until it completes `Rest(kind="day")`, members take −1 on attack and damage rolls and the party can't force another day's march. The penalty applies once. A full day's rest lifts it (`travel.rest.taken`).
+
+## Fight in the open
+
+A referee or an adventure trigger can start an encounter on the party's current hex. In `traveling` mode, send [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] for monsters or [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty] for adventurers. Give the distance in feet. For example, `SpawnNpcParty(party_kind="basic", count_fixed=2, distance_feet=240)` puts two adventurers 80 yards away. Only `SpawnMonsters` can also bring reinforcements into an open encounter or battle.
+
+Check the mode after the command. In `encounter`, the party can talk or send [`EngageBattle`][osrlib.crawl.commands.EngageBattle]. If the monsters attack, the game can go straight to `battle`. **Battles on a hex are always abstract**, even with `combat_mode="tactical"`. Send one [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] per round. When the party wins, play resumes in `traveling` on the same hex. Look in [the pile here](#leave-things-on-a-hex) for treasure the slain carried.
+
+### Shoot a short bow at 150 yards
+
+Hild sees a goblin as she leaves Alder. A short bow reaches 150 feet in a dungeon and 450 feet in the open. Compare the group's distance directly with the bow's long range in the player view. With this seed, Hild hits on the first shot and finds nine electrum pieces.
+
+```python
+from osrlib.core.alignment import Alignment
+from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import Adventure, AdventurePlacement, Setting, SettingTown, TownSpec
+from osrlib.crawl.commands import (
+    BattleDeclaration,
+    EngageBattle,
+    EquipItem,
+    GrantItem,
+    ResolveBattleRound,
+    SessionMode,
+    SetOut,
+    SpawnMonsters,
+)
+from osrlib.crawl.party import Party
+from osrlib.crawl.region import RegionSpec
+from osrlib.crawl.session import GameSession
+
+alder = TownSpec(name="Alder")
+road = Adventure(
+    name="The road north",
+    town=alder,
+    setting=Setting(
+        id="vale",
+        name="The Vale",
+        region=RegionSpec(rows=("P", "P"), legend={"P": "clear"}),
+        towns=(SettingTown(id="alder", at="0102", town=alder),),
+    ),
+    placement=AdventurePlacement(town="alder"),
+)
+rules = Ruleset(combat_mode="tactical", encumbrance="none")
+archer = create_character(
+    name="Hild",
+    class_id="fighter",
+    alignment=Alignment.LAWFUL,
+    ruleset=rules,
+    stream=RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM),
+).character
+game = GameSession.new(Party(members=[archer]), road, ruleset=rules, seed=3)
+
+
+def send(command):
+    result = game.execute(command)
+    assert result.accepted, result.rejections
+
+
+send(GrantItem(character_id=archer.id, item_id="short_bow"))
+send(GrantItem(character_id=archer.id, item_id="arrows"))
+send(EquipItem(character_id=archer.id, item_id="short_bow"))
+send(SetOut())
+send(
+    SpawnMonsters(
+        template_id="goblin",
+        count_fixed=1,
+        hit_points=(1,),
+        distance_feet=450,
+        stance="indifferent",
+        aware=True,
+        party_aware=True,
+    )
+)
+assert game.mode is SessionMode.ENCOUNTER
+send(EngageBattle())
+
+view = game.view("player")
+assert view.mode == "battle"
+group = view.encounter.groups[0]
+bow = view.party[0].inventory["wielded"][0]["template"]
+assert group.distance_feet == bow["missile_ranges"]["long"]["max_feet"] == 450
+shot = BattleDeclaration(character_id=archer.id, action="attack", target_group_id=group.id)
+send(ResolveBattleRound(declarations=(shot,)))
+print(game.mode.value, game.view("player").piles["pile"].coins.ep)
+# traveling 9
+```
+
+### Read distances in feet
+
+Use the [ranges and movement rates in the views](views-and-visibility.md#distances-on-a-hex) as they are. On a wilderness hex, osrlib triples encounter movement and missile and spell ranges. An archer who normally moves 40 feet per round can move 120. The [marching pace](#read-the-end-of-a-march) still depends on the base rate.
+
+Areas stay the same size. A *fire ball* reaches 720 feet and still has a 20-foot radius. Melee attacks and touch spells still reach 5 feet. A dungeon level open to the sky uses dungeon distances, even in daylight.
 
 ## Leave things on a hex
 
