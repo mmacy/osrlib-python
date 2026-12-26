@@ -823,6 +823,25 @@ def test_a_scroll_from_a_plain_party_can_still_be_saved_on_a_hex_when_its_spell_
     survives_a_save_and_a_replay(game)
 
 
+def test_a_plain_party_gets_new_ids_for_gear_that_matches_a_hex_pile():
+    first = start()
+    play(first, SetOut(), GrantItem(item_id="spell_scroll_1", spell_ids=("glow",)))
+    play(first, GrantValuable(kind="gem", value_gp=10), LeaveAdventure())
+    setting = first.hand_off().setting_state
+    pile = setting.regions["ashvale"].piles["0103"]
+    party = build_party()
+    pack = party.members[0].inventory
+    pack.items.append(pile.magic_items[0].model_copy(deep=True))
+    pack.valuables.append(pile.valuables[0].model_copy(deep=True))
+    assert not GameSession.check_new(party, crypt(), seed=3, setting_state=setting)
+    assert pack.magic_item("magic-item-0001") and pack.valuables[0].instance_id == "valuable-0001"
+    game = GameSession.new(party, crypt(), seed=3, setting_state=setting)
+    assert pack.magic_item("magic-item-0002") and pack.valuables[0].instance_id == "valuable-0002"
+    play(game, SetOut(), TakeTreasure(feature_id="pile", recipient_id=LEAD))
+    assert pack.magic_item("magic-item-0001") and pack.valuables[1].instance_id == "valuable-0001"
+    survives_a_save_and_a_replay(game)
+
+
 def test_two_adventures_put_keys_in_one_pile_and_only_the_returning_adventures_key_becomes_local():
     first = start()
     play(first, SetOut(), GrantItem(item_id="silver-key"), LeaveAdventure())
@@ -837,6 +856,49 @@ def test_two_adventures_put_keys_in_one_pile_and_only_the_returning_adventures_k
     assert [item.item_id for item in region.piles["0103"].items] == ["silver-key", "@tomb/silver-key"]
     play(back, TakeTreasure(feature_id="pile", recipient_id=LEAD))
     survives_a_save_and_a_replay(back)
+
+
+def test_leaving_brought_gold_at_the_gate_does_not_cancel_a_find():
+    game = start(adventure())
+    play(game, GrantCoins(character_id=LEAD, coins={"gp": 400}), CRYPT, DropItems(character_id=LEAD, coins={"gp": 400}))
+    play(game, OpenDoor(direction="east"), MoveParty(direction="east"))
+    play(
+        game,
+        GrantCoins(coins={"gp": 400}),
+        TakeTreasure(feature_id="pile"),
+        MoveParty(direction="west"),
+        TravelToTown(),
+    )
+    assert game.member(LEAD).xp == 100
+    play(game, CRYPT, TakeTreasure(feature_id="pile"), TravelToTown())
+    assert game.member(LEAD).xp == 100
+
+
+def test_a_find_cached_for_a_later_trip_earns_experience_in_another_adventure():
+    game = start()
+    take = TakeTreasure(feature_id="pile", recipient_id=LEAD)
+    play(game, SetOut(), GrantCoins(coins={"gp": 400}), take, DropItems(character_id=LEAD, coins={"gp": 400}))
+    play(game, EnterTown(), LeaveAdventure())
+    assert game.member(LEAD).xp == 0
+    other = follow(game.hand_off(), crypt("The tomb"))
+    play(other, SetOut(), take, EnterTown())
+    assert other.member(LEAD).xp == 100
+    survives_a_save_and_a_replay(other)
+
+
+def test_the_party_that_carries_on_earns_the_forfeited_award_for_the_idol():
+    # Leave the quest open by playing without the interpreter. The adventure still needs its idol.
+    game = GameSession.new(build_party(), crypt(at="0103"), seed=3)
+    play(game, GrantCoins(character_id=SECOND, coins={"gp": 500}))
+    play(game, LeaveBehind(character_id=LEAD), SetOut(), CRYPT)
+    play(game, TakeTreasure(feature_id=game.view("player").features_here[0], recipient_id=SECOND), LeaveDungeon())
+    play(game, *(DamageMember(character_id=who, amount=99) for who in (SECOND, THIRD, MAGE)))
+    play(game, CarryOn(character_ids=(LEAD,)))
+    pile = game.setting_state.regions["ashvale"].piles["0103"]
+    assert pile.valuables[0].value_gp == 500
+    other = follow(game.hand_off(), crypt("The tomb"))
+    play(other, SetOut(), TakeTreasure(feature_id="pile"), EnterTown())
+    assert other.member(LEAD).xp == 500
 
 
 @pytest.mark.parametrize("outdoors", [True, False], ids=["hex", "cell"])
@@ -1003,15 +1065,22 @@ def test_a_town_offers_the_people_of_the_adventure_in_play_and_remembers_the_oth
 
 def test_a_party_that_falls_on_the_road_carries_on_in_the_town_where_the_others_stayed():
     game = start(two_towns())
+    play(game, DamageMember(character_id=MAGE, amount=99), LeaveBehind(character_id=MAGE))
     play(game, LeaveBehind(character_id=SECOND), SetOut(), Travel(direction="southeast"), EnterTown())
     play(game, LeaveBehind(character_id=THIRD), SetOut())
-    play(game, *(DamageMember(character_id=who, amount=99) for who in (LEAD, MAGE)))
+    play(game, DamageMember(character_id=LEAD, amount=99))
     assert game.mode is SessionMode.GAME_OVER
     game.view("player")
     assert refused(game, CarryOn(character_ids=(SECOND, THIRD))) == "party.carry_on.apart"
     options = _carry_on_options(game)
     assert codes(options) == ["campaign.party.can_carry_on"] * 2
-    assert [option.params["characters"] for option in options] == [(SECOND,), (THIRD,)]
+    assert [option.params for option in options] == [
+        {"characters": (SECOND,), "town": "alder"},
+        {"characters": (THIRD,), "town": "bell"},
+    ]
+    (rejection,) = game.execute(CarryOn(character_ids=(MAGE,))).rejections
+    assert rejection.code == "party.carry_on.nobody_stands"
+    assert rejection.params == {"characters": (MAGE,), "town": "alder"}
     play(game, CarryOn(character_ids=(THIRD,)))
     assert place(game)[:2] == ("0203", "bell") and game.mode is SessionMode.GAME_OVER
     survives_a_save_and_a_replay(game)

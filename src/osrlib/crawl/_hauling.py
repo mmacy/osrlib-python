@@ -375,93 +375,66 @@ def _spread_coins(session, carriers, coins: Coins) -> tuple[list[dict[str, int]]
     return takes, Coins(**left)
 
 
-def _record_drop(session, member_id: str, goods: DropPile) -> None:
-    """Reduce the member's baseline by up to the value dropped without changing the trip's starting value."""
+def _record_drop(session, member_id: str, goods: DropPile, *, kept_cp: int) -> None:
+    """Move the member's share of starting treasure to the pile, counting any goods a fallen carrier keeps first."""
     from osrlib.crawl.session import _set_treasure_baseline
 
     if not goods.coins.total_coins and not goods.valuables:
         return
+    brought = goods.coins.value_cp + sum(piece.value_gp * 100 for piece in goods.valuables)
     trip = session.party_state.expedition
-    brought = 0
     if trip is not None:
-        if trip.drop_id is None:
-            trip.drop_id = session.allocator.allocate("trip")
-        value = goods.coins.value_cp + sum(piece.value_gp * 100 for piece in goods.valuables)
         baseline = trip.treasure_baselines_cp.get(member_id, 0)
-        brought = min(value, baseline)
+        brought = min(brought, max(0, baseline - kept_cp))
         _set_treasure_baseline(session, member_id, baseline - brought)
-    goods.party_drops = (
-        _PartyDrop(
-            trip_id=trip.drop_id if trip is not None else None,
-            coins=goods.coins,
-            valuable_ids=tuple(piece.instance_id for piece in goods.valuables),
-            brought_cp=brought,
-        ),
+        trip.treasure_snapshot_cp -= brought
+    goods.party_drops = _PartyDrop(
+        coins=goods.coins,
+        valuable_ids=tuple(piece.instance_id for piece in goods.valuables),
+        brought_cp=brought,
     )
 
 
-def _merge_drops(session, pile: DropPile, goods: DropPile) -> None:
-    """Keep at most two lots, older drops first. Only the current trip still has a snapshot."""
-    trip = session.party_state.expedition
-    current = trip.drop_id if trip is not None else None
-    lots: dict[str | None, _PartyDrop] = {}
-    for drop in (*pile.party_drops, *goods.party_drops):
-        key = current if drop.trip_id == current else None
-        prior = lots.get(key, _PartyDrop())
-        lots[key] = _PartyDrop(
-            trip_id=key,
-            coins=Coins(**{d: getattr(prior.coins, d) + getattr(drop.coins, d) for d in _DENOMINATIONS}),
-            valuable_ids=prior.valuable_ids + drop.valuable_ids,
-            brought_cp=prior.brought_cp + drop.brought_cp if key is not None else 0,
-        )
-    pile.party_drops = tuple(lots.values())
-
-
 def _recover_drops(session, haul: DropPile, leftovers: DropPile, carriers, takes, taken_goods) -> int:
-    """Return the value recovered from party drops, retaining the record for whatever stays behind.
+    """Return the value the immediate award excludes and keep the record for what stays behind.
 
-    Within each denomination the party takes its own coins first. For the immediate award exclude every
-    recovery. The return award already compares against this trip's starting value, so increase the snapshot
-    only for recoveries from earlier trips. Restore each carrier's baseline in case they leave with the goods.
+    Take the party's coins first within each denomination. For the return award, restore only what the
+    party brought, up to the value each carrier recovered. A find left behind before its first return
+    still counts when somebody brings it home.
     """
     from osrlib.crawl.session import _set_treasure_baseline
 
+    drop = haul.party_drops
+    if drop is None:
+        return 0
     trip = session.party_state.expedition
+    remaining = drop.coins.model_dump()
+    pieces = set(drop.valuable_ids)
+    brought = drop.brought_cp
     recovered = 0
-    for drop in haul.party_drops:
-        same_trip = trip is not None and trip.drop_id is not None and drop.trip_id == trip.drop_id
-        remaining = drop.coins.model_dump()
-        pieces = set(drop.valuable_ids)
-        brought = drop.brought_cp
-        for member, coins, goods in zip(carriers, takes, taken_goods, strict=True):
-            value = 0
-            for kind, price in COIN_VALUES_CP.items():
-                count = min(coins[kind], remaining[kind])
-                coins[kind] -= count
-                remaining[kind] -= count
-                value += count * price
-            for piece in goods:
-                if isinstance(piece, ValuableInstance) and piece.instance_id in pieces:
-                    pieces.remove(piece.instance_id)
-                    value += piece.value_gp * 100
-            recovered += value
-            if value and trip is not None:
-                if same_trip:
-                    restored = min(value, brought)
-                    brought -= restored
-                else:
-                    restored = value
-                    trip.treasure_snapshot_cp += value
-                _set_treasure_baseline(session, member.id, trip.treasure_baselines_cp.get(member.id, 0) + restored)
-        if pieces or any(remaining.values()):
-            leftovers.party_drops += (
-                _PartyDrop(
-                    trip_id=drop.trip_id if same_trip else None,
-                    coins=Coins(**remaining),
-                    valuable_ids=tuple(name for name in drop.valuable_ids if name in pieces),
-                    brought_cp=brought if same_trip else 0,
-                ),
-            )
+    for member, coins, goods in zip(carriers, takes, taken_goods, strict=True):
+        value = 0
+        for kind, price in COIN_VALUES_CP.items():
+            count = min(coins[kind], remaining[kind])
+            remaining[kind] -= count
+            value += count * price
+        for piece in goods:
+            if isinstance(piece, ValuableInstance) and piece.instance_id in pieces:
+                pieces.remove(piece.instance_id)
+                value += piece.value_gp * 100
+        recovered += value
+        restored = min(value, brought)
+        brought -= restored
+        if restored and trip is not None:
+            trip.treasure_snapshot_cp += restored
+            baseline = trip.treasure_baselines_cp.get(member.id, 0)
+            _set_treasure_baseline(session, member.id, baseline + restored)
+    if pieces or any(remaining.values()):
+        leftovers.party_drops = _PartyDrop(
+            coins=Coins(**remaining),
+            valuable_ids=tuple(name for name in drop.valuable_ids if name in pieces),
+            brought_cp=brought,
+        )
     return recovered
 
 
@@ -552,6 +525,11 @@ def _distribute_haul(session, carriers, haul: DropPile) -> tuple[list[Event], Dr
     return events, leftovers, taken_cp
 
 
+def _sum_coins(first: Coins, second: Coins) -> Coins:
+    """Combine two lots without exchanging denominations."""
+    return Coins(**{kind: getattr(first, kind) + getattr(second, kind) for kind in _DENOMINATIONS})
+
+
 def _add_to_pile(session, goods: DropPile) -> tuple[str, ...]:
     """Add goods to the pile on the current cell or hex and return their IDs in event order.
 
@@ -576,14 +554,14 @@ def _add_to_pile(session, goods: DropPile) -> tuple[str, ...]:
             existing.quantity += dropped.quantity
     pile.valuables.extend(goods.valuables)
     pile.magic_items.extend(goods.magic_items)
-    pile.coins = Coins(
-        **{
-            denomination: getattr(pile.coins, denomination) + getattr(goods.coins, denomination)
-            for denomination in _DENOMINATIONS
-        }
-    )
-    if goods.party_drops:
-        _merge_drops(session, pile, goods)
+    pile.coins = _sum_coins(pile.coins, goods.coins)
+    if (drop := goods.party_drops) is not None:
+        prior = pile.party_drops or _PartyDrop()
+        pile.party_drops = _PartyDrop(
+            coins=_sum_coins(prior.coins, drop.coins),
+            valuable_ids=prior.valuable_ids + drop.valuable_ids,
+            brought_cp=prior.brought_cp + drop.brought_cp,
+        )
     return tuple(item_ids)
 
 

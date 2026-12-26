@@ -305,16 +305,23 @@ def _by_town(session, records: Sequence[MemberRecord]) -> dict[str | None, list[
     return groups
 
 
+def _carry_on_params(town: str | None, characters: Sequence[str]) -> dict[str, int | str | tuple[int | str, ...]]:
+    """Name the characters and, in a game on a map, the town where they would start."""
+    if town is None:
+        return {"characters": tuple(characters)}
+    return {"characters": tuple(characters), "town": town}
+
+
 def _carry_on_options(session) -> tuple[Rejection, ...]:
     """Return one refusal per town with players who can continue together after a fall."""
     away = session.party_state.away
     eligible = []
     waiting = {record.character.id for record in away}
-    for group in _by_town(session, away).values():
+    for town, group in _by_town(session, away).items():
         elsewhere = waiting.difference(record.character.id for record in group)
         present = [r for r in group if r.retainer is None or r.retainer.employer_id not in elsewhere]
         if able := _who_can_carry_on(session, present):
-            eligible.append(Rejection(code="campaign.party.can_carry_on", params={"characters": tuple(able)}))
+            eligible.append(Rejection(code="campaign.party.can_carry_on", params=_carry_on_params(town, able)))
     return tuple(eligible)
 
 
@@ -340,7 +347,8 @@ def _handle_carry_on(session, command: CarryOn) -> tuple[list[Rejection], list[E
     ((start, selected),) = groups.items()
     able = _who_can_carry_on(session, selected)
     if not able:
-        return [Rejection(code="party.carry_on.nobody_stands", params={"characters": command.character_ids})], []
+        params = _carry_on_params(start, command.character_ids)
+        return [Rejection(code="party.carry_on.nobody_stands", params=params)], []
 
     records = _take_records(state, command.character_ids)
     stream = session.streams.get(EFFECTS_STREAM)
@@ -398,7 +406,7 @@ def _drop_needed(session, member: Character, needed: set[str]) -> list[Event]:
         if magic is not None:
             events.extend(_release_instance_effects(session, magic))
     drop = DropItems(character_id=_control._member_id(member), item_ids=item_ids)
-    return [*events, *_items._apply_drop(session, member, drop, to_pile=True)]
+    return [*events, *_items._apply_drop(session, member, drop, to_pile=True, keeps_rest=True)]
 
 
 _HANDLERS = {

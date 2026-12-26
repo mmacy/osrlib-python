@@ -1846,9 +1846,8 @@ class TakeTreasure(Command):
     lighten its load and come back for it. To change who carries what afterwards, use
     [`GiveItems`][osrlib.crawl.commands.GiveItems].
 
-    Picking up coins or valuables the party dropped earns no extra XP, even on a later trip.
-    With immediate awards, only new treasure counts. With awards on return, treasure found, dropped,
-    and recovered on the same trip still counts once if the party brings it home.
+    Treasure earns XP only once. With immediate awards, only new treasure counts. With awards on
+    return, a find the party dropped still counts when brought home, even on a later trip.
 
     The named recipient, or the first of the members the goods would spread across when nobody is named,
     reaches into the cache. A cache whose trap hasn't been removed gets its chance to spring
@@ -2133,7 +2132,8 @@ class DropItems(Command):
 
     Dropping goods while traveling or exploring takes no time. Use
     [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] with `feature_id="pile"` to recover them
-    here. Picking them up earns no extra XP.
+    here. Treasure already credited earns nothing again. A find left behind before the return award
+    still counts when brought home.
 
     During an encounter, the drop uses up the encounter round, and the monsters then act on
     their reaction to the party, as for a [`Wait`][osrlib.crawl.commands.Wait]. While
@@ -5044,7 +5044,7 @@ class CarryOn(Command):
     conditions in the view can be out of date. In a campaign,
     [`Campaign.check_close`][osrlib.crawl.campaign.Campaign.check_close]
     returns one `campaign.party.can_carry_on` refusal per eligible town. Choose at least one ID from
-    one refusal's `params["characters"]` before closing.
+    one refusal's `params["characters"]` before closing. On a map, `params["town"]` gives its town ID.
 
     Everyone in the fallen party leaves permanently, including statues and anyone who joined a rescue.
     The party forfeits any open trip's award and loses everything those members carried except items
@@ -5073,6 +5073,7 @@ class CarryOn(Command):
         - `party.carry_on.apart` - on a setting's map, the characters stayed in the different towns of
           `params["towns"]`. Name characters from one town.
         - `party.carry_on.nobody_stands` - include a player character who can stand after the time away.
+          On a map, `params["town"]` names the town where the selected characters would start.
 
         The engine reports the first failed check in this order.
 

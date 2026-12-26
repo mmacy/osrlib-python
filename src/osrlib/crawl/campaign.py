@@ -534,7 +534,8 @@ class Campaign(_Model):
         - `session.hand_off.reserved_id` identifies a local ID in the reserved form `@<key>/<id>`
           in `params["id"]`. That game can't be handed off.
         - `campaign.party.can_carry_on` means the party fell but someone in town can continue.
-          Each eligible town has one refusal. Its `params["characters"]` lists the IDs of those
+          Each eligible town has one refusal. On a map, `params["town"]` gives its ID.
+          Its `params["characters"]` lists the IDs of those
           who can return as standing player characters. Send [`CarryOn`][osrlib.crawl.commands.CarryOn]
           with one or more IDs from a single group and check again.
 

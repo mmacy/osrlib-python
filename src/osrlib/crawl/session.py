@@ -679,9 +679,9 @@ class GameSession:
     """The `sleep_count` at which each caster last prepared spells, keyed by character id. Each caster
     can prepare spells once per sleep."""
     treasure_snapshot_cp: int | None
-    """The party's starting treasure in copper pieces, adjusted for membership changes and earlier drops.
-    Picking up coins or valuables dropped on an earlier trip increases the snapshot by their value.
-    Dropping or recovering treasure on the same trip leaves the snapshot unchanged.
+    """The party's starting treasure in copper pieces, adjusted for membership changes, drops, and pickups.
+    Dropping coins or valuables reduces the snapshot by the part the member brought.
+    Picking them up restores that part, even on a later trip.
     The return award counts the gain since departure plus
     [`adventure_wages_cp`][osrlib.crawl.session.GameSession.adventure_wages_cp].
 
@@ -702,8 +702,8 @@ class GameSession:
     Finding treasure or changing roles in the party leaves the entry unchanged.
 
     - Dropping coins or valuables into a pile reduces the member's entry by their value, down to zero.
-      On the same trip, picking them up restores that amount to the new carriers' entries. On a later
-      trip the full value goes into the carriers' entries and the party's starting treasure.
+      On any trip, picking them up restores that amount to the new carriers' entries and the party's
+      starting treasure, up to the value recovered.
     - Paying wages from a member's purse reduces their entry by the amount paid, down to zero.
     - Giving coins or valuables to another member transfers the same value between entries, up to the giver's
       balance. The excess counts as treasure found on the trip.
@@ -1332,17 +1332,11 @@ class GameSession:
         """Check gear definitions and instance IDs. As in a dungeon, scrolls check their spells on use."""
         if not self.setting_state.regions:
             return
-        seen = {
-            (prefix, item.instance_id)
-            for member in self.party_state._characters()
-            for prefix, item in _start._instances(member)
-        }
+        seen: set[tuple[str, str]] = set()
         for pile in self.dungeon_state.piles.values():
             seen.update(("magic-item", item.instance_id) for item in pile.magic_items)
             seen.update(("valuable", piece.instance_id) for piece in pile.valuables)
         for prefix, instance_id in _start._region_instances(self.setting_state):
-            if prefix == "trip":
-                continue
             if (prefix, instance_id) in seen:
                 raise ContentValidationError(f"a hex pile repeats a {prefix} id {instance_id!r}")
             seen.add((prefix, instance_id))
@@ -1352,6 +1346,16 @@ class GameSession:
                 for stack in pile.items:
                     if stack.item_id not in definitions:
                         raise ContentValidationError(f"pile on hex {address} has undefined item {stack.item_id!r}")
+
+    def _check_packs_against_piles(self) -> None:
+        """Check pack IDs after a plain party has received replacements, or as saved for a continuing party."""
+        taken = set(_start._region_instances(self.setting_state))
+        if not taken:
+            return
+        for member in self.party_state._characters():
+            for prefix, item in _start._instances(member):
+                if (prefix, item.instance_id) in taken:
+                    raise ContentValidationError(f"a hex pile repeats a {prefix} id {item.instance_id!r}")
 
     @property
     def dungeon_state(self) -> DungeonState:

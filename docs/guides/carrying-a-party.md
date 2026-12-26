@@ -111,7 +111,7 @@ The party can leave with unpaid retainers. If a retainer in service is still uns
 
 ## Continue on the same map
 
-Send `LeaveAdventure()` in `traveling` to leave the adventure with the trip open. Pass both `party_state` and `setting_state` from the hand-off to `GameSession.new`. Use the same [setting](settings-and-hex-maps.md) and the next adventure's placement. The party starts on the hex where it stopped, with the same progress and marching time. New treasure from both adventures counts when the party enters town. Picking up coins or valuables the party dropped earns no extra XP.
+Send `LeaveAdventure()` in `traveling` to leave the adventure with the trip open. Pass both `party_state` and `setting_state` from the hand-off to `GameSession.new`. Use the same [setting](settings-and-hex-maps.md) and the next adventure's placement. The party starts on the hex where it stopped, with the same progress and marching time. New treasure from both adventures counts when the party enters town. Coins and valuables already credited earn nothing again. A find left behind before the return award still counts when the party brings it home.
 
 After a victory on the road or in a dungeon on that map, the next game opens a fresh trip on the party's hex. If any retainer in service is still unsettled, send [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] before marching or entering a town or dungeon. The loyalty check is due even if the trip earned nothing. Starting a game without a map clears [`PartyState.journey`][osrlib.crawl.states.PartyState.journey] and requires a closed trip.
 

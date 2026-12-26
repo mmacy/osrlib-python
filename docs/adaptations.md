@@ -2547,7 +2547,7 @@ See `crawl/_expeditions.py` and `test_travel.py::TestTrips::test_a_party_leaves_
 
 Under the default [`on_return` timing](#xp_award_timing-default-on_return), the engine calculates the award when the party settles its trip.
 
-1. At departure the engine records the value of all the party's coins, gems, and jewellery in copper pieces. Magic items and mundane gear count for zero. A member who joins raises this starting value by what they bring. [A member who leaves](#what-a-departing-member-takes-earns-no-experience) lowers it by at most what they brought.
+1. At departure the engine records the value of all the party's coins, gems, and jewellery in copper pieces. Magic items and mundane gear count for zero. A member who joins raises this starting value by what they bring. [A member who leaves](#what-a-departing-member-takes-earns-no-experience) lowers it by at most what they brought. [Dropping and recovering treasure](#what-the-party-picks-up-again) also adjusts the starting value.
 2. Subtract that adjusted starting value from what the party now carries and add back retainer wages paid during the trip. Each whole gp of gain earns 1 XP. A loss earns zero. For example, a party that finds 80 gp and spends 20 gp at the outfitter before `EndExpedition` earns 60 treasure XP. Spending after settlement doesn't change the award.
 3. Add XP for defeated monsters. Divide the total evenly among living members still in the party who took part in the trip, rounding down. The dead contribute what they carry but take no share. A member raised before settlement counts as a survivor. Each share goes through the retainer or companion adjustment where applicable, then `apply_xp` for class modifiers and the limit of one level per award.
 
@@ -2557,16 +2557,18 @@ Locked by `test_expeditions.py`, `test_award.py`, and `test_persistence.py`.
 
 ### What the party picks up again
 
-The OSE SRD's Awarding XP page counts "Treasure that PCs bring back from an adventure". It doesn't say how to distinguish a new find from the party's belongings. osrlib counts coins, gems, and jewellery the party drops on a hex or a dungeon cell as the party's property. Picking them up adds no new treasure to the award.
+The OSE SRD's Awarding XP page counts "Treasure that PCs bring back from an adventure". It doesn't say how to distinguish a new find from the party's belongings. Treasure earns XP only once. A pile on a hex or a dungeon cell records the coins and valuables the party dropped and how much counted toward its starting treasure.
 
 - With `immediate` XP, the engine excludes the party's drops from each pickup. If the party drops 10 gp and a monster leaves 5 gp in the same pile, taking all 15 gp earns 5 treasure XP before division. If the party can carry only 10 gp, it takes its own coins first and earns nothing yet. This rule applies separately to each denomination. The engine tracks gems and jewellery by instance ID.
-- With `on_return` XP, dropping treasure leaves the trip's starting value unchanged. If the party finds 5 gp, drops it, and picks it up again on the same trip, bringing it home still adds 5 gp to the gain. If the party waits until a later trip to recover it, the engine adds 5 gp to that trip's starting value, so the recovery earns nothing. Retainer shares use the same gain under either timing.
+- With `on_return` XP, a find counts when the party brings it home. If the party leaves 10 gp from town at the gate and brings home 5 gp it found, it earns 5 treasure XP before division. Recovering the original 10 gp later earns nothing. If the party leaves the 5 gp find behind instead, it still counts when brought home, even on a later trip, in another adventure, or by a party formed with `CarryOn`.
+
+Dropping coins or valuables reduces the carrier's starting balance by their value, down to zero. The trip's starting value falls by the same amount. With no trip open, the pile records the full value as brought. Each carrier who picks up part of the drop restores as much of that recorded value as they take, both to their balance and to the trip's starting value. Retainer shares use this adjusted gain under either timing.
 
 See `test_travel.py::test_only_new_treasure_in_a_mixed_pile_earns_experience` ([#1021](https://github.com/mmacy/osrlib-python/issues/1021)).
 
 ### Treasure in a 3.1 save
 
-The Awarding XP page bases the award on "treasure recovered". A 3.1 save records what's in a pile but leaves out who dropped it. osrlib treats the whole pile as unclaimed treasure so the party can still earn XP for finds it couldn't carry. This includes any coins or valuables the party dropped before the save. From 3.2 onward, [`DropPile.party_drops`][osrlib.crawl.dungeon.DropPile.party_drops] records new drops separately.
+The Awarding XP page bases the award on "treasure recovered". A 3.1 save records what's in a pile but leaves out who dropped it. osrlib treats the whole pile as unclaimed treasure so the party can still earn XP for finds it couldn't carry. This includes any coins or valuables the party dropped before the save. From 3.2 onward, [`DropPile.party_drops`][osrlib.crawl.dungeon.DropPile.party_drops] records new drops separately. Replaying a 3.1 command log can change the return award because leaving starting gold behind no longer cancels a find.
 
 See `test_award.py::test_an_unmarked_pile_in_a_3_1_save_still_counts_as_treasure`.
 

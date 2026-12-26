@@ -232,7 +232,7 @@ Areas stay the same size. A *fire ball* reaches 720 feet and still has a 20-foot
 
 If the party needs to travel light, use [`DropItems`][osrlib.crawl.commands.DropItems] to leave gear or treasure on the current hex. Anything the party drops joins the same pile as treasure left by slain monsters. A pile outside the mine at Crow Tor stays outside, even when the party steps into the entrance.
 
-While traveling, check `game.view("player").piles.get("pile")` for the pile here. Dropping goods takes no time. [`TakeTreasure(feature_id="pile")`][osrlib.crawl.commands.TakeTreasure] takes one turn and leaves behind anything that won't fit. The party can come back for the rest on another trip. [Picking up what the party dropped](../adaptations.md#what-the-party-picks-up-again) earns no extra XP.
+While traveling, check `game.view("player").piles.get("pile")` for the pile here. Dropping goods takes no time. [`TakeTreasure(feature_id="pile")`][osrlib.crawl.commands.TakeTreasure] takes one turn and leaves behind anything that won't fit. The party can come back for the rest on another trip. [Treasure earns XP only once](../adaptations.md#what-the-party-picks-up-again). With awards on return, a find left here still counts when the party brings it home.
 
 If everyone falls on the road, [`CarryOn`][osrlib.crawl.commands.CarryOn] adds any items an unfinished adventure needs to the pile where the party fell. The rest of what the fallen carried is lost. The new party [starts in town](carrying-a-party.md#decide-when-to-hand-off) and can return for them.
 
