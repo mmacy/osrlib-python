@@ -524,7 +524,6 @@ _OTHER = {
         "alerted_areas heard_areas concluded_by parked_player_effect_ids"
     ),
     "Applicant": "id candidate_id refused",
-    "MetCandidate": "candidate_id applicant_id refused",
     "AbilityScoreRolls": "scores rolls dropped",
     "TownState": "departed_candidates",
     "SettingState": "towns regions",

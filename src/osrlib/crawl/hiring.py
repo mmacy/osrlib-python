@@ -87,7 +87,6 @@ if TYPE_CHECKING:
 __all__ = [
     "Applicant",
     "HiringState",
-    "MetCandidate",
 ]
 
 _WORST_REPUTATION = -2
@@ -107,7 +106,8 @@ class Applicant(_Model):
     A randomly generated applicant leaves at the next search. A named applicant from
     [`TownRetainers.candidates`][osrlib.crawl.adventure.TownRetainers.candidates] stays until hired or until they
     leave with ill will. On a setting's map, one whom only another adventure names leaves the list when the party starts
-    this one, and the town keeps a [`MetCandidate`][osrlib.crawl.hiring.MetCandidate] for them.
+    this one. They wait in [`TownState.met_candidates`][osrlib.crawl.states.TownState.met_candidates], unchanged, until
+    the party returns to their adventure.
 
     Examples:
         ```python
@@ -164,24 +164,6 @@ class Applicant(_Model):
         if inventory.valuables or any(isinstance(held, MagicItemInstance) for held in inventory.all_instances()):
             raise ValueError("an applicant's character carries mundane gear and coins only")
         return self
-
-
-class MetCandidate(_Model):
-    """A named candidate that a town no longer has on offer, because the adventure in play doesn't name them.
-
-    Several adventures on a map can share a town, and each names its own people for hire there. When the party plays
-    another adventure, osrlib keeps this much of each candidate it has met. If the party returns to the candidate's
-    adventure and searches again, it finds them under the same applicant ID, and they still refuse the same members.
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    candidate_id: str = Field(min_length=1)
-    """The candidate's ID, as in [`Applicant.candidate_id`][osrlib.crawl.hiring.Applicant.candidate_id]."""
-    applicant_id: str = Field(min_length=1)
-    """The [`Applicant.id`][osrlib.crawl.hiring.Applicant.id] they had."""
-    refused: tuple[str, ...] = ()
-    """The IDs of the party members whose offers they have refused."""
 
 
 class HiringState(_Model):
@@ -303,28 +285,25 @@ def _forget_refusals(session, member_id: str) -> list[str]:
     """Make every applicant in every town forget that they turned a former member down, and return their ids."""
     forgot: list[str] = []
     for town in session.setting_state.towns.values():
-        forgot.extend(applicant.id for applicant in town.applicants if member_id in applicant.refused)
-        forgot.extend(met.applicant_id for met in town.met_candidates if member_id in met.refused)
-        _change_refusals(town, lambda _, refused: tuple(other for other in refused if other != member_id))
+        forgot.extend(applicant.id for applicant in town._people() if member_id in applicant.refused)
+        _change_refusals(town, lambda one: tuple(other for other in one.refused if other != member_id))
     return forgot
 
 
 def _remember_refusals(session, member_id: str, applicant_ids: Collection[str]) -> None:
     """Undo `_forget_refusals` for a member who comes back, for the applicants a town still remembers."""
     for town in session.setting_state.towns.values():
-        _change_refusals(
-            town, lambda applicant_id, refused: (*refused, member_id) if applicant_id in applicant_ids else refused
-        )
+        _change_refusals(town, lambda one: (*one.refused, member_id) if one.id in applicant_ids else one.refused)
 
 
-def _change_refusals(town: TownState, change: Callable[[str, tuple[str, ...]], tuple[str, ...]]) -> None:
-    """Give each applicant and each met candidate the refusals that `change` returns for their id and their own."""
-    applicants = [(one, change(one.id, one.refused)) for one in town.applicants]
-    if any(one.refused != refused for one, refused in applicants):
-        town.applicants = [one.model_copy(update={"refused": refused}) for one, refused in applicants]
-    met = [(one, change(one.applicant_id, one.refused)) for one in town.met_candidates]
-    if any(one.refused != refused for one, refused in met):
-        town.met_candidates = [one.model_copy(update={"refused": refused}) for one, refused in met]
+def _change_refusals(town: TownState, change: Callable[[Applicant], tuple[str, ...]]) -> None:
+    """Give everyone the town remembers the refusals that `change` returns for them."""
+
+    def changed(people: list[Applicant]) -> list[Applicant]:
+        return [one.model_copy(update={"refused": change(one)}) for one in people]
+
+    if any(change(one) != one.refused for one in town._people()):
+        town.applicants, town.met_candidates = changed(town.applicants), changed(town.met_candidates)
 
 
 def _set_reputation(session, character_id: str, reputation: int) -> list[Event]:

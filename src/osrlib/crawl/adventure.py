@@ -455,7 +455,7 @@ class TownRetainers(_Model):
     first search and stays until hired. On a map, a candidate named only by another adventure is off the list while the
     party plays this one. Two candidates can't share an id. A town names at most 100, the limit a
     keyed encounter has on its monsters, because every candidate answers the first search and each one is a whole
-    character in every save and in every view while they're on the list."""
+    character in every save, and in every view while they're on the list."""
 
     @field_validator("applicants_dice")
     @classmethod

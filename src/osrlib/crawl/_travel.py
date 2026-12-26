@@ -61,6 +61,8 @@ def _next_due(session, end: int) -> int:
     now = session.clock.rounds
     # Dawn, dusk, and the day's meal all come on the hour.
     end = min(end, (now // _ROUNDS_PER_HOUR + 1) * _ROUNDS_PER_HOUR)
+    if marks := session._time_elapsed(now, end):
+        end = marks[0][0]
     return min(end, session.ledger._next_busy_round(now + 1, end, session.registry()))
 
 

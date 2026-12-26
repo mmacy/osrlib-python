@@ -16,6 +16,7 @@ from osrlib.crawl.adventure import Adventure, _equipment_ids
 from osrlib.crawl.commands import SessionMode
 from osrlib.crawl.dungeon import PartyLocation
 from osrlib.crawl.gates import _LASTING_MODIFIER_PREFIX
+from osrlib.crawl.hiring import Applicant
 from osrlib.crawl.party import _put_retainer
 from osrlib.crawl.states import AdventureState, Handoff, PartyState, RegionState, SettingState, TownState
 
@@ -106,17 +107,18 @@ def _rename_on_map(setting: SettingState, towns: Iterable[TownState], old_key: s
     def renamed(candidate_id: str) -> str:
         return f"@{key}/{candidate_id.removeprefix(prefix)}" if candidate_id.startswith(prefix) else candidate_id
 
-    for town in towns:
-        town.departed_candidates = [renamed(candidate_id) for candidate_id in town.departed_candidates]
-        town.applicants = [
+    def with_new_ids(people: Iterable[Applicant]) -> list[Applicant]:
+        return [
             applicant.model_copy(update={"candidate_id": renamed(applicant.candidate_id)})
             if applicant.candidate_id is not None
             else applicant
-            for applicant in town.applicants
+            for applicant in people
         ]
-        town.met_candidates = [
-            met.model_copy(update={"candidate_id": renamed(met.candidate_id)}) for met in town.met_candidates
-        ]
+
+    for town in towns:
+        town.departed_candidates = [renamed(candidate_id) for candidate_id in town.departed_candidates]
+        town.applicants = with_new_ids(town.applicants)
+        town.met_candidates = with_new_ids(town.met_candidates)
 
 
 def _close_trip(party: PartyState) -> None:
@@ -158,12 +160,12 @@ def _needed_names(session, names: _AdventureNames) -> list[str]:
 
 
 def _carried_templates(*states: PartyState | TownState) -> Iterator[ItemTemplate]:
-    """Yield the template of each stack of gear that the party's characters and the applicants have, in order."""
+    """Yield the template of each stack of gear that the party's characters and the people for hire have, in order."""
     for state in states:
         people: Iterable = (
             state._characters()
             if isinstance(state, PartyState)
-            else (applicant.character for applicant in state.applicants)
+            else (applicant.character for applicant in state._people())
         )
         for character in people:
             for instance in character.inventory.all_instances():
