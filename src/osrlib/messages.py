@@ -1564,6 +1564,9 @@ _FINDINGS: dict[FindingCode, Callable[[Mapping[str, str | int | bool]], str]] = 
     "review.dungeon.cut_off": lambda params: (
         f"Water blocks every path on foot from the home town to dungeon {params['dungeon_id']}."
     ),
+    "review.dungeon.hard_to_find": lambda params: (
+        f"A lost party may miss dungeon {params['dungeon_id']}. Add a landmark, a route, or a guide."
+    ),
     "review.flag.never_set": lambda params: (
         f"This reads the flag {params['key']}, and nothing in the adventure sets it."
     ),

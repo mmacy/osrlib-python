@@ -83,11 +83,13 @@ from osrlib.core.monsters import MonsterCatalog, MonsterTemplate
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import SpellTemplate
 from osrlib.core.wilderness import TERRAIN_RULES
+from osrlib.crawl._chart import _landmarks
 from osrlib.crawl._spells import _REMOVE_CURSE_SPELL_IDS
 from osrlib.crawl._unknown_fields import _location
 from osrlib.crawl.adventure import (
     Adventure,
     CharacterSpec,
+    Setting,
     TownSpec,
     _effective_spells,
     _valuable_ids,
@@ -217,6 +219,7 @@ FindingCode = Literal[
     "review.quest.no_way_home",
     "review.dungeon.not_placed",
     "review.dungeon.cut_off",
+    "review.dungeon.hard_to_find",
     "review.flag.never_set",
     "review.flag.value_never_set",
     "review.flag.never_reached",
@@ -254,8 +257,7 @@ class ReviewSeverity(_StrEnum):
     way in before changing the map. The party might still be able to finish the adventure."""
 
     NEEDS_REFEREE = "needs_referee"
-    """The adventure leaves this to a referee, and the table has none. The adventure plays, and the players miss what
-    the referee would have told them or ruled."""
+    """The adventure plays, but the party may need a referee's guidance, description, or ruling."""
 
 
 class ReviewFinding(_Model):
@@ -307,6 +309,8 @@ class ReviewFinding(_Model):
       can enter from another dungeon.
     - `review.dungeon.cut_off` means water blocks every overland path from home to `dungeon_id`.
       Check for another way in, such as a tunnel or a [`PlaceParty`][osrlib.crawl.commands.PlaceParty] reward.
+    - `review.dungeon.hard_to_find` means a lost party has little to guide it to `dungeon_id`. Add a landmark,
+      a route, or a [guide][osrlib.crawl.adventure.AdventurePlacement.guided_when].
     - `review.flag.never_set`: a condition or a pattern reads the flag `key`, and nothing in the adventure sets it.
     - `review.flag.value_never_set`: something sets the flag `key`, but never to `value`, which a condition or a
       pattern reads.
@@ -368,7 +372,9 @@ def review_adventure(
     **With or without a referee**, the review reports patterns that match no event and conditions that require
     night where daylight never ends. For a bundled [`setting`][osrlib.crawl.adventure.Adventure.setting], it also
     reports dungeons with no site and sites the party can't reach on foot from its home town. Both findings have
-    severity `never_happens` and identify the dungeon in `params["dungeon_id"]`.
+    severity `never_happens` and identify the dungeon in `params["dungeon_id"]`. The review also flags a site
+    as `needs_referee` if neither its hex nor any neighbour has a road, trail, river, town, or landmark in sight.
+    This advice concerns the map alone. A guide can still lead the party there.
 
     The review uses the setting's hours and town descriptions. It checks features in the combined
     [`home_town`][osrlib.crawl.adventure.home_town], skipping setting features that the adventure replaces.
@@ -478,7 +484,7 @@ def review_adventure(
     """
     validate_adventure(adventure, monsters, equipment)
     review = _Review(adventure, ruleset)
-    review.check_impossible()
+    review.check_map_and_conditions()
     if ruleset.referee == "absent":
         review.check_flags()
         review.check_quests()
@@ -546,8 +552,8 @@ class _Review:
 
         return tuple(sorted(self.findings, key=key))
 
-    def check_impossible(self) -> None:
-        """Report impossible conditions, unmatched patterns, and missing or isolated dungeon sites."""
+    def check_map_and_conditions(self) -> None:
+        """Report missing or isolated dungeon sites, impossible conditions, and unmatched patterns."""
         always_day = _always_day(self.adventure)
         setting, placement = self.adventure.setting, self.adventure.placement
         if setting is not None and placement is not None:
@@ -556,9 +562,12 @@ class _Review:
                 site = placement.dungeons.get(dungeon.id)
                 if site is None:
                     self.report("review.dungeon.not_placed", _NEVER, ("dungeons", index), dungeon_id=dungeon.id)
-                elif site.at not in ashore:
-                    path = ("placement", "dungeons", dungeon.id)
+                    continue
+                path = ("placement", "dungeons", dungeon.id)
+                if site.at not in ashore:
                     self.report("review.dungeon.cut_off", _NEVER, path, dungeon_id=dungeon.id)
+                if _hard_to_find(setting, site.at):
+                    self.report("review.dungeon.hard_to_find", _REFEREE, path, dungeon_id=dungeon.id)
         for path, model in self.models:
             if isinstance(model, StanceChangedPattern | MemberJoinedPattern):
                 if _never_matches(model):
@@ -786,6 +795,17 @@ def _in_play(adventure: Adventure, models: list[tuple[_Path, BaseModel]]) -> lis
         for path, model in models
         if (path[:1] != ("town",) or path[:2] == ("town", "features")) and path[: len(features) + 1] not in replaced
     ]
+
+
+def _hard_to_find(setting: Setting, at: str) -> bool:
+    """Check the site and its neighbours for a town, a route, or a visible landmark."""
+    region = setting.region
+    nearby = (at, *(region.neighbour(at, way) for way in HexDirection))
+    return not any(
+        here in setting._towns_by_hex or region.routes_from(here) or _landmarks(region, here)
+        for here in nearby
+        if here is not None
+    )
 
 
 def _walkable_from(start: str, region: RegionSpec) -> set[str]:
