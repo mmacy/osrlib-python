@@ -1,8 +1,8 @@
 """Run a battle: the state and rules both combat modes share, and the round of an abstract battle.
 
 A battle follows an encounter from [`osrlib.crawl.encounter`][osrlib.crawl.encounter] when a fight
-starts. The session opens it for you: when the monsters attack, when pursuing monsters catch the
-party, and when the party executes [`EngageBattle`][osrlib.crawl.commands.EngageBattle]. Don't call
+starts. The game opens a battle when monsters attack, when pursuers catch the party in a dungeon,
+or when the party executes [`EngageBattle`][osrlib.crawl.commands.EngageBattle]. Don't call
 [`start_battle`][osrlib.crawl.battle.start_battle] in normal play. To start a fight, execute
 `EngageBattle`. In either combat mode, `session.battle` then contains a
 [`BattleState`][osrlib.crawl.battle.BattleState], and the rules here resolve every blow, saving
@@ -85,9 +85,11 @@ The battle reference uses these terms:
 - A declaration **fizzles** when it fails and has no effect. That happens when the session checks
   it again just before it resolves, and it no longer passes. A fizzled cast still loses its spell,
   as a disrupted one does.
-- A **pursuit** follows when the party runs: the monsters go after it round by round. While one
-  is on, `session.encounter.pursuit` contains a
-  [`PursuitState`][osrlib.crawl.encounter.PursuitState].
+- A **pursuit** can follow a retreat. A dungeon chase runs in rounds. Read
+  [`EncounterState.pursuit`][osrlib.crawl.encounter.EncounterState.pursuit] for the gap.
+  On a hex, each failed evasion costs a day. Read
+  [`EncounterState.flight`][osrlib.crawl.encounter.EncounterState.flight] for the days spent running and
+  whether the pursuers caught up.
 - A **draw** is one random number taken from a **stream**, one of the session's named sequences
   of random numbers ([`RngStreams`][osrlib.core.rng.RngStreams]). Because the streams are
   separate, one part of the game never changes the dice another part gets.
@@ -107,8 +109,9 @@ battle, ends it in one of three ways:
 - Every monster group is dead or has fled out of the fight. The battle ends in victory, and
   [`end_encounter`][osrlib.crawl.encounter.end_encounter] closes the encounter.
 - The whole party retreats, or in a tactical battle every member who can move has left by an
-  exit. If no monster group can pursue the party, the encounter closes. Otherwise the session goes
-  back to `encounter` mode with a pursuit.
+  exit. If the party gets away, the encounter closes. A chase can return play to `encounter` mode.
+  On a hex, the same command can resolve a full day of flight. Even after capture the party can
+  try [`Parley`][osrlib.crawl.commands.Parley] before battle resumes.
 
 You follow the battle through events from [`osrlib.crawl.events`][osrlib.crawl.events]:
 
@@ -4123,6 +4126,9 @@ def start_battle(session, *, party_free_round: bool = False, monsters_free_round
     )
     session.battle = state
     session.encounter.fought = True
+    if session.encounter.flight is not None:
+        # However the fight starts, a party that was running has stopped.
+        session.encounter.flight.caught = True
     # The members who begin the battle are counted before anyone falls in it, for the retainers' loyalty checks.
     _peril._open_battle(session)
     tactical = _tactical_battle._fights_on_grid(session)

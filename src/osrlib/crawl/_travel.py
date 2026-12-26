@@ -1,17 +1,22 @@
 """Travel on a setting's map: setting out, marching, making camp, and the rest that a marching party owes."""
 
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN
 from osrlib.core.effects import ActiveEffect, EffectDefinition, ModifierSpec
 from osrlib.core.events import Event
+from osrlib.core.tables import roll_encounter_row
 from osrlib.core.validation import Rejection
 from osrlib.core.wilderness import (
     HEX_PARTS,
     TERRAIN_RULES,
     TRAVEL_STREAM,
+    WILDERNESS_STREAM,
     crossed_after,
+    roll_encounter_check,
+    roll_encounter_hour,
     roll_losing_direction,
+    roll_wilderness_encounter,
     rounds_to_leave,
 )
 from osrlib.crawl import _expeditions, _pay
@@ -20,9 +25,11 @@ from osrlib.crawl._chart import _Look
 from osrlib.crawl._journey import _believed_at, _enter_town, _guided, _journey, _Sight, _sight, _survey, _take_road
 from osrlib.crawl._party_location import _can_travel_to_town
 from osrlib.crawl.commands import EnterTown, LeaveDungeon, SetOut, Travel
-from osrlib.crawl.events import CourseRolledEvent, MarchEndedEvent, RestOwedEvent
+from osrlib.crawl.dungeon import WanderingRow
+from osrlib.crawl.events import CourseRolledEvent, EncounterCheckEvent, MarchEndedEvent, RestOwedEvent
+from osrlib.crawl.party import _anyone_standing
 from osrlib.crawl.region import HexDirection
-from osrlib.crawl.states import Journey, TravelDay
+from osrlib.crawl.states import DayCheck, Journey, TravelDay
 
 _ROUNDS_PER_HOUR = 6 * ROUNDS_PER_TURN
 _MARCH_ROUNDS = 8 * _ROUNDS_PER_HOUR
@@ -44,36 +51,126 @@ authored effect of the same kind."""
 # ---------------------------------------------------------------------------- time outdoors
 
 
-def _pass_outdoors(session, rounds: int, *, until_death: bool = False) -> tuple[list[Event], bool]:
-    """Advance time outdoors and return the events and whether a death cut the time short.
+class _Passage(NamedTuple):
+    """Time that passed outdoors, and what cut it short, if anything did."""
+
+    events: list[Event]
+    rounds: int
+    """How long the party marched or rested. An encounter that it met can have taken more rounds on the clock."""
+    cut: Literal["death", "met"] | None
+
+
+def _pass_outdoors(
+    session, rounds: int, *, until_death: bool = False, checks: bool = False, campfire: bool = False
+) -> _Passage:
+    """Advance time outdoors.
 
     All time on the road passes through this function. Stop at each hour, each mark of an elapsed-time
-    trigger, and each round when an effect needs attention so events record the right round. Marches and
-    rests set `until_death` to stop as soon as a party member dies.
+    trigger, each round when an effect needs attention, and the round of the day's encounter check, so events record
+    the right round. Marches and rests set `until_death` to stop as soon as a party member dies, and `checks` to make
+    the day's check when it's due, where an encounter stops the advance. Otherwise the check waits for the next march
+    or rest. Set `campfire` for a night or day in camp.
     """
     from osrlib.crawl.session import _causes_of_death
 
     events: list[Event] = []
-    end = session.clock.rounds + rounds
+    began = session.clock.rounds
+    end = began + rounds
     while session.clock.rounds < end:
+        _roll_the_hour(session)
         passed = session._pass_rounds(_next_due(session, end) - session.clock.rounds)
         events.extend(passed)
         # A guide who waits for nightfall finds a lost party then, however long the command goes on.
         events.extend(_survey(session))
         died = _causes_of_death(passed, {member.id for member in session.party.members})
         session._death_rounds.update(dict.fromkeys(died, session.clock.rounds))
+        passed_rounds = session.clock.rounds - began
+        if checks and _check_is_due(session) and _anyone_standing(session.party):
+            check, met = _check_for_encounter(session, campfire=campfire)
+            events.extend(check)
+            if met:
+                return _Passage(events, passed_rounds, "met")
         if died and until_death:
-            return events, True
-    return events, False
+            return _Passage(events, passed_rounds, "death")
+    return _Passage(events, rounds, None)
+
+
+def _roll_the_hour(session) -> None:
+    """Roll the hour of the day's check, the first time the clock moves outdoors after a dawn.
+
+    The roll replaces a check that hasn't been made. A check whose hour is the next dawn or later never comes, because
+    that dawn's roll replaces it, so there's at most one from each dawn to the next.
+    """
+    journey, now = _journey(session), session.clock.rounds
+    if journey.check is not None and now < journey.check.next_dawn:
+        return
+    hours = roll_encounter_hour(session.streams.get(WILDERNESS_STREAM))
+    due, next_dawn = now + hours * _ROUNDS_PER_HOUR, _dawn_after(session, now)
+    journey.check = DayCheck(next_dawn=next_dawn, due=due if due < next_dawn else None)
+
+
+def _check_is_due(session) -> bool:
+    check = _journey(session).check
+    return check is not None and check.due is not None and check.due <= session.clock.rounds
+
+
+def _make_waiting_check(session, *, campfire: bool = False) -> tuple[list[Event], bool]:
+    """Make the check that came due since the last march or rest, as the next one begins.
+
+    Return the events, and whether something came.
+    """
+    _roll_the_hour(session)
+    return _check_for_encounter(session, campfire=campfire) if _check_is_due(session) else ([], False)
+
+
+def _check_for_encounter(session, *, campfire: bool) -> tuple[list[Event], bool]:
+    """Make the day's check on the party's hex, and open the encounter if something comes."""
+    from osrlib.crawl import exploration
+
+    region, journey = session._placed.setting.region, _journey(session)
+    assert journey.check is not None, "the hour is rolled before a check is due"
+    journey.check.due = None
+    at = journey.at
+    terrain, zone = region.terrain(at), region._zones_by_hex.get(at)
+    chance = TERRAIN_RULES[terrain].encounter_in_six
+    if zone is not None and zone.chance_in_six is not None:
+        chance = zone.chance_in_six
+    stream = session.streams.get(WILDERNESS_STREAM)
+    die, comes = roll_encounter_check(chance, stream)
+    row = absent = None
+    if comes:
+        table = None if zone is None else zone.table
+        row = roll_wilderness_encounter(terrain, stream) if table is None else roll_encounter_row(table, stream)
+        requires = row.requires if isinstance(row, WanderingRow) else None
+        if requires is not None and not session._condition_holds(requires, setting=True):
+            row, absent = None, row.name
+    events: list[Event] = [
+        EncounterCheckEvent(
+            at=at,
+            terrain=terrain.value,
+            zone=None if zone is None else zone.id,
+            chance=chance,
+            roll=die,
+            encounter=row is not None,
+            absent_row=absent,
+        )
+    ]
+    if row is None:
+        return events, False
+    # The rule that nothing surprises wandering monsters belongs to dungeons.
+    met = exploration._meet(session, row, stream, kind="wandering", monsters_roll_surprise=True, campfire=campfire)
+    return [*events, *met], True
 
 
 def _next_due(session, end: int) -> int:
-    """Return the earliest of the next hour, trigger mark, round due for an effect, and `end`."""
+    """Return the earliest of the next hour, trigger mark, encounter check, round due for an effect, and `end`."""
     now = session.clock.rounds
     # Dawn, dusk, and the day's meal all come on the hour.
     end = min(end, (now // _ROUNDS_PER_HOUR + 1) * _ROUNDS_PER_HOUR)
     if marks := session._time_elapsed(now, end):
         end = marks[0][0]
+    if (check := _journey(session).check) is not None and check.due is not None and check.due > now:
+        end = min(end, check.due)
     return min(end, session.ledger._next_busy_round(now + 1, end, session.registry()))
 
 
@@ -184,6 +281,13 @@ def _can_force(journey: Journey, day: TravelDay) -> bool:
     return not _owes_rest(journey) or day.marched > _MARCH_ROUNDS
 
 
+def _begin_day(journey: Journey, day: TravelDay) -> None:
+    """Make this the party's marching day. A new one brings a foraging roll."""
+    if day is not journey.day:
+        journey.day = day
+        journey.forages += 1
+
+
 def _day_limit(command: Travel) -> int:
     return _FORCED_MARCH_ROUNDS if command.forced else _MARCH_ROUNDS
 
@@ -197,45 +301,47 @@ def _handle_travel(session, command: Travel) -> tuple[list[Rejection], list[Even
     refusal = _expeditions._setting_out_refusal(session) or _travel_refusal(look, journey, day, command)
     if refusal is not None:
         return [refusal], []
+    events, met = _make_waiting_check(session)
+    if met:
+        return [], [*events, _march_ended("stopped", command, 0)]
     terrain, road = look.terrain, look.has_road(command.direction)
-    if day is not journey.day:
-        journey.day = day
-        journey.forages += 1
-    begun, limit = session.clock.rounds, _day_limit(command)
+    _begin_day(journey, day)
+    limit = _day_limit(command)
     # New members share the penalty from their first march. A member raised after the party rested loses it.
-    events: list[Event] = _tire(session) if _owes_rest(journey) else _lift_penalties(session)
-    ending = "spent"
+    events.extend(_tire(session) if _owes_rest(journey) else _lift_penalties(session))
+    walked, ending = 0, "spent"
     crossed = journey.crossed
     while day.marched < limit:
         # Recheck the pace after each step. Meals change the load, and hunger or an effect can change speed.
         rate = exploration_rate(session)
-        started = session.clock.rounds
+        now = session.clock.rounds
         step = min(limit - day.marched, rounds_to_leave(terrain, rate, road=road, crossed=crossed))
-        passed, stopped = _pass_outdoors(session, _next_due(session, started + step) - started, until_death=True)
-        marched = session.clock.rounds - started
+        passed, marched, cut = _pass_outdoors(
+            session, _next_due(session, now + step) - now, until_death=True, checks=True
+        )
         events.extend(passed)
+        walked += marched
         day.marched += marched
         crossed = crossed_after(terrain, rate, marched, road=road, crossed=crossed)
-        if crossed == HEX_PARTS:
+        if crossed == HEX_PARTS and cut != "met":
             ending = "arrived"
             break
-        journey.crossed = crossed
-        if stopped or _cannot_move_rejection(session) is not None:
+        # Something met on the last step stands between the party and the next hex.
+        journey.crossed = min(crossed, HEX_PARTS - 1)
+        if cut is not None or _cannot_move_rejection(session) is not None:
             ending = "stopped"
             break
     if day.marched > _MARCH_ROUNDS and not journey.overmarched:
         journey.overmarched = True
         events.extend(_begin_to_owe(session))
-    events.append(
-        MarchEndedEvent(
-            code=f"travel.march.{ending}",
-            direction=command.direction.value,
-            rounds=session.clock.rounds - begun,
-        )
-    )
+    events.append(_march_ended(ending, command, walked))
     if ending == "arrived":
         events.extend(_cross_over(session, day, command.direction))
     return [], events
+
+
+def _march_ended(ending: str, command: Travel, rounds: int) -> MarchEndedEvent:
+    return MarchEndedEvent(code=f"travel.march.{ending}", direction=command.direction.value, rounds=rounds)
 
 
 def _cross_over(session, day: TravelDay, aim: HexDirection) -> list[Event]:

@@ -171,7 +171,7 @@ class StreamName(_StrEnum):
     [`TRAVEL_STREAM`][osrlib.core.wilderness.TRAVEL_STREAM]."""
 
     WILDERNESS = "wilderness"
-    """Wilderness encounter checks, groups, distance, evasion, and pursuit. Its constant is
+    """The hour and result of a wilderness encounter check, and the group that it brings. Its constant is
     [`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM]."""
 
     WANDERING = "wandering"
@@ -179,7 +179,7 @@ class StreamName(_StrEnum):
     [`WANDERING_STREAM`][osrlib.crawl.session.WANDERING_STREAM]."""
 
     ENCOUNTER = "encounter"
-    """Encounter setup: surprise, distance, reaction, distraction, commanded group counts. Its constant is
+    """Encounters: surprise, distance, reaction, distraction, flight on a hex, commanded group counts. Its constant is
     [`ENCOUNTER_STREAM`][osrlib.crawl.session.ENCOUNTER_STREAM]."""
 
     EXPLORATION = "exploration"

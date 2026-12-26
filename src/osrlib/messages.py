@@ -289,6 +289,11 @@ def _march_time(rounds: int) -> str:
     return " ".join(part for part, count in zip(parts, (hours, minutes), strict=True) if count)
 
 
+def _day_of_flight(event) -> str:
+    ran = f"runs {event.direction}" if event.direction else "runs without leaving the hex"
+    return f"The party {ran} for {'a day' if event.day == 1 else 'another day'}"
+
+
 def _listed(parts: list[str]) -> str:
     """Parts joined as an English list, like `"a and b"` or `"a, b, and c"`, with "and" before the last part.
 
@@ -1085,8 +1090,24 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"Rolled {event.roll} against a {event.chance}-in-6 risk. The party veers 60° "
         f"{'left' if event.veer < 0 else 'right'} on risky crossings today."
     ),
+    "travel.encounter.checked": lambda event: (
+        f"Encounter check on hex {event.at} ({event.terrain}{f', zone {event.zone}' if event.zone else ''}): "
+        + (f"rolled {event.roll} against " if event.roll is not None else "no roll against ")
+        + f"{event.chance} in 6. "
+        + (
+            "The party meets a group."
+            if event.encounter
+            else f"The condition for {event.absent_row} failed."
+            if event.absent_row
+            else "No encounter."
+        )
+    ),
     "travel.bearings.found": lambda event: (
-        f"The party {'fell' if event.reason == 'fall' else 'gets its bearings'} on hex {event.at}"
+        (
+            f"The fallen party was last above ground on hex {event.at}"
+            if event.reason == "fall"
+            else f"The party gets its bearings on hex {event.at}"
+        )
         + ("." if event.reckoned == event.at else f". It thought it was on hex {event.reckoned}.")
     ),
     "travel.foraging.found": lambda event: (
@@ -1098,7 +1119,8 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"After marching {event.direction} for {_march_time(event.rounds)}, the party stops short of the next hex."
     ),
     "travel.march.stopped": lambda event: (
-        f"The party's march {event.direction} stops after {_march_time(event.rounds)}."
+        f"The party's march {event.direction} stops "
+        + (f"after {_march_time(event.rounds)}." if event.rounds else "before it begins.")
     ),
     "travel.rest.owed": lambda event: "The party takes -1 on attack and damage rolls until it rests for a full day.",
     "travel.rest.taken": lambda event: "The party has rested for a full day. The marching penalty ends.",
@@ -1134,6 +1156,18 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "encounter.round.passed": lambda event: f"A round passes, and the monsters stay {event.stance}.",
     "encounter.evasion.succeeded": lambda event: "The party slips away and evades the encounter.",
     "encounter.evasion.pursuit": lambda event: "The monsters give chase!",
+    "encounter.evasion.rolled": lambda event: (
+        f"The party has a {event.chance}% chance to escape. "
+        + ("No roll needed." if event.roll is None else f"Rolled {event.roll}.")
+        + (" The party escapes." if event.escaped else " The chase begins.")
+    ),
+    "encounter.flight.rolled": lambda event: (
+        f"Rolled {event.heading} for the direction of flight"
+        + ("." if event.catch_up is None else f" and {event.catch_up} on the d2 to catch up.")
+    ),
+    "encounter.flight.pursued": lambda event: f"{_day_of_flight(event)}. The monsters are still in pursuit.",
+    "encounter.flight.caught": lambda event: f"{_day_of_flight(event)}. The monsters catch up!",
+    "encounter.flight.sheltered": lambda event: f"{_day_of_flight(event)} and reaches a town. The chase is over.",
     "encounter.pursuit.round": lambda event: f"Pursuit round {event.round}: the gap is {event.gap_feet}'.",
     "encounter.pursuit.distracted": lambda event: (
         f"Pursuit round {event.round}: the monsters stop for the dropped bait."

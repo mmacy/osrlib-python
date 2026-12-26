@@ -27,6 +27,7 @@ from osrlib.crawl.commands import (
     EngageBattle,
     EnterDungeon,
     EnterTown,
+    Evade,
     GrantCoins,
     GrantItem,
     LeaveAdventure,
@@ -48,7 +49,7 @@ from osrlib.crawl.dungeon import Direction, PartyLocation
 from osrlib.crawl.events import BearingsFoundEvent, CourseRolledEvent, HexEnteredEvent, HexReachedEvent
 from osrlib.crawl.gates import TimeOfDayCondition
 from osrlib.crawl.interpreter import Interpreter
-from osrlib.crawl.region import HexSpec, RegionSpec, RouteSpec
+from osrlib.crawl.region import HexSpec, RegionSpec, RouteSpec, ZoneSpec
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.states import ChartNote
 from osrlib.crawl.triggers import HexEnteredPattern, TriggerSpec
@@ -58,7 +59,7 @@ from osrlib.messages import format_message
 from osrlib.persistence import load_game, save_game
 from test_hand_off import LEAD, MAGE, SECOND, THIRD, adventure, codes, play
 from test_returning import attach
-from test_setting import MAP_FOUND
+from test_setting import MAP_FOUND, one_zone
 from test_travel import CRYPT, GUIDED, HOUR, cave, follow, survives_a_save_and_a_replay
 from world_pairs import player_events, player_view, run_pair, streams
 
@@ -70,6 +71,9 @@ FORAGES = 16
 NORTH, SOUTH = Travel(direction="north"), Travel(direction="south")
 NIGHT = Rest(kind="night")
 VAULT = {"vault": SitePlacement(at="1313", charted=False)}
+WOLF = SpawnMonsters(
+    template_id="normal_wolf", count_fixed=1, distance_feet=300, stance="hostile", party_aware=True, aware=True
+)
 INN = SettingTown(id="inn", at="0505", town=TownSpec(name="Inn"))
 
 
@@ -79,9 +83,13 @@ def wood(
     guided_when=(),
     town: SettingTown = INN,
     region: dict | None = None,
+    chance: int = 0,
     **fields,
 ) -> Adventure:
-    """An adventure in a forest of 13 by 13 hexes where every hex looks the same, except for what a test puts there."""
+    """An adventure in a forest of 13 by 13 hexes where every hex looks the same, except for what a test puts there.
+
+    Something comes at the party each day in `chance` cases in six, so by default nothing does.
+    """
     rows = [["F"] * 13 for _ in range(13)]
     for address, letter in (hexes or {}).items():
         rows[int(address[2:]) - 1][int(address[:2]) - 1] = letter
@@ -92,6 +100,7 @@ def wood(
         region=RegionSpec(rows=tuple("".join(row) for row in rows), legend=legend, **(region or {})),
         towns=(town,),
     )
+    setting = one_zone(setting, chance)
     placement = AdventurePlacement(town="inn", dungeons=dungeons or VAULT, guided_when=guided_when)
     played = adventure("The wood")
     quests = tuple(quest.model_copy(update={"wins_on": "return"}) for quest in played.quests)
@@ -105,13 +114,15 @@ def start(played: Adventure, seed: int = LEFT) -> GameSession:
     return game
 
 
-def astray(played: Adventure, at: str, believed: str, veer: int = 0, *, first=(), pile: str = "") -> GameSession:
+def astray(
+    played: Adventure, at: str, believed: str, veer: int = 0, *, first=(), pile: str = "", seed: int = LEFT
+) -> GameSession:
     """A party on `at` that takes it for `believed`, or one with its bearings when they're the same hex.
 
     The day's roll has been made, with `veer` for its result. The party has given the orders in `first` by the town,
     and the players know of a pile of coins on the hex `pile`.
     """
-    game = start(played)
+    game = start(played, seed)
     play(game, *first)
     document = json.loads(json.dumps(save_game(game)))
     if pile:
@@ -381,7 +392,9 @@ def test_the_players_learn_where_a_lost_party_fell_when_another_carries_on():
     events = play(game, CarryOn(character_ids=(MAGE,)))
     bearings = found(events)
     assert (bearings.at, bearings.reckoned, bearings.reason) == ("0306", "0906", "fall")
-    assert format_message(bearings) == "The party fell on hex 0306. It thought it was on hex 0906."
+    assert format_message(bearings) == (
+        "The fallen party was last above ground on hex 0306. It thought it was on hex 0906."
+    )
     kinds = [event.event_type for event in events]
     assert kinds.index("items_dropped") < kinds.index("bearings_found") < kinds.index("member_removed")
     travel = game.view("player").travel
@@ -562,6 +575,49 @@ def test_the_edge_of_the_map_comes_too_soon():
     assert run.stopped_at == "Travel: meet"
     assert [event.code for event in run.results[0].events if event.code.startswith("travel.b")] == []
     assert found(run.results[1].events).reason == "chart"
+
+
+def test_what_a_party_meets_says_nothing_of_where_it_is():
+    """The day's check, and the order that the encounter calls for."""
+    known, lost = (astray(wood(chance=6), at, "0707") for at in ("0707", "0407"))
+    run = same_steps(known, lost, SOUTH, SOUTH, EndEncounter(outcome="departed"), NIGHT)
+    assert (run.compared, run.stopped_at) == (4, None)
+    assert len([event for event in lost.event_log if event.code == "travel.encounter.checked"]) == 1
+
+
+CAUGHT = 151
+"""A seed whose wolf chases a party in a forest to the northwest for a day, and catches it to the southwest."""
+CHASED = 71
+"""A seed whose first check finds nothing at 1 in 6, and whose first evasion after it fails."""
+
+
+def test_a_chase_says_nothing_of_where_the_party_is():
+    """Each day of it, and the refusal once the party is caught. The party believes that it went the way it ran."""
+    known, lost = (astray(wood(chance=6), at, "0707", seed=CAUGHT) for at in ("0707", "0407"))
+    run = same_steps(known, lost, WOLF, Evade(), Evade(), Evade())
+    assert (run.compared, run.stopped_at) == (4, None)
+    days = [(event.code, event.direction) for event in lost.event_log if event.event_type == "flight"]
+    assert days == [("encounter.flight.pursued", "northwest"), ("encounter.flight.caught", "southwest")]
+    journey = lost.party_state.journey
+    assert (journey.at, journey.reckoned, known.party_state.journey.at) == ("0207", "0507", "0507")
+    assert lost.view("player").encounter.evade_rejections["none"][0].code == "encounter.evade.caught"
+
+
+def test_the_roll_of_a_check_that_finds_nothing_shifts_no_roll_of_a_chase():
+    """A zone where nothing comes makes no roll, so only the stream of the check tells the two parties apart."""
+    chances = (("0707", 0), ("0407", 1))
+    zones = tuple(ZoneSpec(id=f"at-{at}", hexes=(at,), chance_in_six=chance) for at, chance in chances)
+    played = wood()
+    drawn = played.setting.region.model_copy(update={"zones": zones})
+    played = played.model_copy(update={"setting": played.setting.model_copy(update={"region": drawn})})
+    known, lost = (astray(played, at, "0707", seed=CHASED) for at in ("0707", "0407"))
+    for step in (NIGHT, WOLF, Evade()):
+        results = [game.execute(step) for game in (known, lost)]
+        assert player_events(results[0]) == player_events(results[1])
+        assert player_view(known) == player_view(lost)
+    assert [event.code for event in lost.event_log if event.event_type == "flight"] == ["encounter.flight.pursued"]
+    drawn_from = [streams(game) for game in (known, lost)]
+    assert [name for name in drawn_from[1] if drawn_from[0].get(name) != drawn_from[1][name]] == ["wilderness"]
 
 
 def test_two_parties_on_the_edge_are_refused_and_led_alike():

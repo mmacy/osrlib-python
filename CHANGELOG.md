@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Wandering monsters can interrupt a march or a night in camp. Set the chance and table for each zone, and offer `Evade` before battle to give the party a chance to escape or flee for a day ([#1057](https://github.com/mmacy/osrlib-python/pull/1057)).
 - Play a whole campaign on one map with `Campaign.start(setting=...)`. The party can switch adventures mid-trip, see earlier discoveries in `Campaign.view`, and change a town for later adventures through shared flags ([#1054](https://github.com/mmacy/osrlib-python/pull/1054)).
 - Check standalone settings and placements for misspelled fields by passing `kind="setting"` or `kind="placement"` to `find_unknown_fields` ([#1054](https://github.com/mmacy/osrlib-python/pull/1054)).
 - Start a fight on the road with `SpawnMonsters` or `SpawnNpcParty` and resume travel on the same hex. Both views show outdoor movement rates and ranges in feet, with the outdoor multiplier already applied ([#1053](https://github.com/mmacy/osrlib-python/pull/1053)).

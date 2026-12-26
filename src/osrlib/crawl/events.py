@@ -145,6 +145,7 @@ __all__ = [
     "CommandHeldEvent",
     "ControlChangedEvent",
     "CourseRolledEvent",
+    "EncounterCheckEvent",
     "CurseRevealedEvent",
     "DawnDuskEvent",
     "DeclarationDroppedEvent",
@@ -156,11 +157,14 @@ __all__ = [
     "EncounterRoundPassedEvent",
     "EncounterStartedEvent",
     "EvasionEvent",
+    "EvasionRolledEvent",
     "ExhaustionEvent",
     "FallenStruckEvent",
     "FatigueEvent",
     "FeatureUsedEvent",
     "FlagSetEvent",
+    "FlightEvent",
+    "FlightRolledEvent",
     "ForagingEvent",
     "GameOverEvent",
     "GroupMoraleSetEvent",
@@ -1155,7 +1159,7 @@ class ItemsDroppedEvent(Event):
     when the party falls outside town. Use [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] with
     `feature_id="pile"` to recover them.
 
-    Goods scattered with [`Evade`][osrlib.crawl.commands.Evade] or dropped during a chase are lost.
+    Goods scattered with [`Evade`][osrlib.crawl.commands.Evade] or dropped during a dungeon chase are lost.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"exploration.item.dropped"})
@@ -1674,7 +1678,9 @@ class ProvisionsEvent(Event):
 
 
 class WanderingCheckEvent(Event):
-    """A wandering-monster check came due and the referee rolled for it.
+    """The referee checked for wandering monsters in a dungeon.
+
+    On a hex, read [`EncounterCheckEvent`][osrlib.crawl.events.EncounterCheckEvent] instead.
 
     Emitted by [`wandering_check`][osrlib.crawl.exploration.wandering_check], which the
     session runs every few turns while it's in `exploring` mode (see
@@ -1731,8 +1737,8 @@ class EncounterStartedEvent(Event):
     [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] or
     [`UseStairs`][osrlib.crawl.commands.UseStairs], a wandering-monster check that hits,
     or a referee's [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] or
-    [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty]. The session mode becomes
-    `encounter`, where the party can talk, run, wait, or fight.
+    [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty]. Check the resulting mode before offering orders.
+    A battle can start in the same command.
 
     It contains only what the party can see: a name and a count for each group, and a distance.
     The dice behind the meeting are on the
@@ -1903,8 +1909,8 @@ class SurpriseRolledEvent(Event):
     A side that can't be surprised doesn't roll, and its event has `roll` set to `None`.
     The party doesn't roll when it already heard the monsters through the door. The
     monsters don't roll when they know the party is coming, when they can see its light,
-    or when they're wandering monsters, which know the dungeon. An NPC party met on a
-    wandering check still rolls.
+    or when they're wandering monsters in a dungeon. Wandering NPC parties and wilderness
+    monsters can be surprised. A visible campfire in the dark gives the party away.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"encounter.surprise.rolled"})
@@ -1961,8 +1967,8 @@ class StanceChangedEvent(Event):
     stance: str
     """How the monsters are acting now, as a
     [`ReactionResult`][osrlib.core.combat.ReactionResult] value: `"attacks"`, `"hostile"`,
-    `"uncertain"`, `"indifferent"`, or `"friendly"`. An attacking stance opens battle in the same
-    result."""
+    `"uncertain"`, `"indifferent"`, or `"friendly"`. On a hex, even `"attacks"` can leave the party
+    time to evade. Check the mode after the command."""
     cause: Literal["opened", "parley", "reroll", "turn_failed", "attacked"] | None = None
     """What set the stance:
 
@@ -2038,7 +2044,7 @@ class EncounterRoundPassedEvent(Event):
     the [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent] or the
     [`BattleStartedEvent`][osrlib.crawl.events.BattleStartedEvent] follows it. A wait that calm wandering monsters use
     to go their way ends the encounter instead, with an
-    [`EncounterEndedEvent`][osrlib.crawl.events.EncounterEndedEvent], and a wait during a pursuit emits a
+    [`EncounterEndedEvent`][osrlib.crawl.events.EncounterEndedEvent], and a wait during a dungeon pursuit emits a
     [`PursuitEvent`][osrlib.crawl.events.PursuitEvent]. The other commands that take an encounter round, such as
     [`Parley`][osrlib.crawl.commands.Parley], have events of their own and don't emit it.
     """
@@ -2134,25 +2140,23 @@ class MonsterRevealedEvent(Event):
 
 
 class EvasionEvent(Event):
-    """The party tried to get away, and either got away or is being chased.
+    """The party escaped or the monsters gave chase.
 
-    Emitted by [`Evade`][osrlib.crawl.commands.Evade]. When the party gets clear at
-    once, the encounter ends in the same result. Otherwise a chase begins, and its
-    rounds arrive as [`PursuitEvent`][osrlib.crawl.events.PursuitEvent]s, the first in
-    this same result.
+    [`Evade`][osrlib.crawl.commands.Evade] and a formation retreat in
+    [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] both report an immediate escape with
+    `encounter.evasion.succeeded`. The encounter ends in the same result.
 
-    A [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] whose formation
-    retreat ends the battle emits `encounter.evasion.succeeded` too, right after the
-    `battle.ended.fled` [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent], when
-    the party gets clear at once because no group pursues it or the party outruns every
-    group that would pursue it. A retreat that starts a chase emits no `EvasionEvent`: the session
-    is in `encounter` mode with a [`PursuitState`][osrlib.crawl.encounter.PursuitState],
-    and the chase's first round runs on the next [`Wait`][osrlib.crawl.commands.Wait].
+    On a hex, either command can report `encounter.evasion.pursuit`. The same command runs a day of flight.
+    Read [`FlightEvent`][osrlib.crawl.events.FlightEvent] for the result if the chase lasts all day.
+
+    In a dungeon, `Evade` reports `encounter.evasion.pursuit` and runs the first round of the chase
+    ([`PursuitEvent`][osrlib.crawl.events.PursuitEvent]). A retreat that starts a dungeon chase emits no
+    `EvasionEvent`. Send [`Wait`][osrlib.crawl.commands.Wait] to run the first round.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"encounter.evasion.succeeded", "encounter.evasion.pursuit"})
     """`encounter.evasion.succeeded` when the party is away clean, `encounter.evasion.pursuit`
-    when something gives chase after an `Evade`."""
+    when the monsters pursue after `Evade` or a retreat on a hex."""
 
     event_type: Literal["evasion"] = "evasion"
     """The event type, `evasion`, which identifies this class in serialized form."""
@@ -2160,8 +2164,80 @@ class EvasionEvent(Event):
     """Player visibility: the party knows whether it's being followed."""
 
 
+class EvasionRolledEvent(Event):
+    """The referee's chance of escape and result for a party fleeing on a hex.
+
+    The roll follows an [`Evade`][osrlib.crawl.commands.Evade] on a hex or a retreat from battle there, when something
+    gives chase. An [`EvasionEvent`][osrlib.crawl.events.EvasionEvent] then tells the players how it went.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"encounter.evasion.rolled"})
+    """The only message code this event uses."""
+
+    event_type: Literal["evasion_rolled"] = "evasion_rolled"
+    """The event type, `evasion_rolled`, which identifies this class in serialized form."""
+    code: str = "encounter.evasion.rolled"
+    """The message code, always `encounter.evasion.rolled`."""
+    visibility: Literal[Visibility.REFEREE] = Visibility.REFEREE
+    """Referee visibility. The chance would tell the players how fast their pursuers are."""
+    chance: int
+    """The percentage from [`evasion_chance`][osrlib.core.wilderness.evasion_chance]."""
+    roll: int | None = None
+    """The percentile roll, or `None` for an automatic result (0% or 100%)."""
+    escaped: bool
+    """Whether the party got away."""
+
+
+class FlightEvent(Event):
+    """The party has run from its pursuers for a day in the open.
+
+    Read this after any [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent] to show which way the party ran
+    and whether it got away. If nobody is left to run or to chase by the end of the day, there's no flight event.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset(
+        {"encounter.flight.caught", "encounter.flight.pursued", "encounter.flight.sheltered"}
+    )
+    """With `encounter.flight.pursued`, the party can try [`Evade`][osrlib.crawl.commands.Evade] again.
+    With `encounter.flight.caught`, the pursuers are in melee range. With `encounter.flight.sheltered`, the
+    encounter ends on a town hex. Send [`EnterTown`][osrlib.crawl.commands.EnterTown] to go inside."""
+
+    event_type: Literal["flight"] = "flight"
+    """The event type, `flight`, which identifies this class in serialized form."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party knows which way it ran and who is behind it."""
+    day: int
+    """Which day of the flight has ended, counting from one."""
+    direction: str | None
+    """The [`HexDirection`][osrlib.crawl.region.HexDirection] in which the party left the hex, or `None` if it's still
+    there."""
+
+
+class FlightRolledEvent(Event):
+    """The referee's rolls for direction and capture at the end of a day of flight.
+
+    The party can turn aside from the rolled direction. Use the following
+    [`FlightEvent`][osrlib.crawl.events.FlightEvent] for the direction the players see.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"encounter.flight.rolled"})
+    """The only message code this event uses."""
+
+    event_type: Literal["flight_rolled"] = "flight_rolled"
+    """The event type, `flight_rolled`, which identifies this class in serialized form."""
+    code: str = "encounter.flight.rolled"
+    """The message code, always `encounter.flight.rolled`."""
+    visibility: Literal[Visibility.REFEREE] = Visibility.REFEREE
+    """Referee visibility. The players see only where the party ran and whether it was caught."""
+    heading: int
+    """The d6 for the direction, clockwise from 1 for north. The party turns aside from water and the map's edge."""
+    catch_up: int | None = None
+    """The d2 for faster pursuers, who catch the party on a 1. `None` when nobody rolls, because they aren't faster,
+    the party reached a town, or it can no longer run."""
+
+
 class PursuitEvent(Event):
-    """One round of a chase: the gap, a distraction taken, an escape, or a capture.
+    """One round of a dungeon chase, including any distraction, escape or capture.
 
     Emitted by [`Evade`][osrlib.crawl.commands.Evade] for the first round of the chase.
     Each further round comes from [`Wait`][osrlib.crawl.commands.Wait], to keep running,
@@ -3406,7 +3482,7 @@ class NpcPartySpawnedEvent(Event):
     visibility: Visibility = Visibility.REFEREE
     """Referee visibility: the players see only the label and the count on the encounter event."""
     party_kind: str
-    """Which table the party was rolled from: `"basic"` or `"expert"`."""
+    """The party type, `"basic"` or `"expert"`. High-level wilderness parties use `"expert"`."""
     npc_ids: tuple[str, ...]
     """The session ids of its members, in roster order. The other three tuples line up with this
     one."""
@@ -5922,7 +5998,8 @@ class MarchEndedEvent(Event):
         {"travel.march.arrived", "travel.march.spent", "travel.march.stopped"}
     )
     """`travel.march.arrived` when the party reached the next hex, `travel.march.spent` when it used up its day's march
-    on the way, and `travel.march.stopped` when a member died, or the party could walk no farther."""
+    on the way, and `travel.march.stopped` when a member died, an encounter opened, or the
+    party could walk no farther."""
 
     event_type: Literal["march_ended"] = "march_ended"
     """The event type, `march_ended`, which identifies this class in serialized form."""
@@ -5932,7 +6009,8 @@ class MarchEndedEvent(Event):
     """The [`HexDirection`][osrlib.crawl.region.HexDirection] that the players chose, such as `"northeast"`.
     Never substitute the actual direction from the referee's event."""
     rounds: int
-    """How long the party marched for this command, in rounds of ten seconds."""
+    """How long the party marched for this command, in rounds of ten seconds. It leaves out the rounds of an
+    encounter, and it's 0 when an encounter opens before the party takes a step."""
 
 
 class HexReachedEvent(Event):
@@ -5980,6 +6058,39 @@ class CourseRolledEvent(Event):
     """A roll this low or lower gives a turn. The terrain of the hex the party leaves sets the threshold."""
     veer: Literal[-1, 0, 1]
     """Turn 60° left for `-1` or right for `1`. Continue straight for `0`."""
+
+
+class EncounterCheckEvent(Event):
+    """The referee's daily check for a wandering encounter on the road.
+
+    Read [`Journey.check`][osrlib.crawl.states.Journey.check] for the schedule. A check that lapses produces no
+    event. If a group appears, the encounter opens in the same result and interrupts any march or rest.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"travel.encounter.checked"})
+    """The only message code this event uses."""
+
+    event_type: Literal["encounter_check"] = "encounter_check"
+    """The event type, `encounter_check`, which identifies this class in serialized form."""
+    code: str = "travel.encounter.checked"
+    """The message code, always `travel.encounter.checked`."""
+    visibility: Literal[Visibility.REFEREE] = Visibility.REFEREE
+    """Referee visibility. The players see only what comes of it, and `at` would tell a lost party where it is."""
+    at: str
+    """The party's true hex."""
+    terrain: str
+    """The [`Terrain`][osrlib.core.wilderness.Terrain] of that hex."""
+    zone: str | None = None
+    """The [`ZoneSpec.id`][osrlib.crawl.region.ZoneSpec.id] of the zone the hex is in, or `None` outside every zone."""
+    chance: int
+    """The chance in six, from the zone if it sets one and otherwise from the terrain."""
+    roll: int | None = None
+    """The d6 result, even for a chance of 6 in 6. A chance of zero skips the roll and gives `None`."""
+    encounter: bool
+    """Whether a group appeared. A failed row condition makes this false even if the check succeeded."""
+    absent_row: str | None = None
+    """Name of the selected zone row if its [`requires`][osrlib.crawl.dungeon.WanderingRow.requires] condition
+    failed, otherwise `None`. The game doesn't roll again."""
 
 
 class BearingsFoundEvent(Event):
@@ -6083,6 +6194,9 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     SurpriseRolledEvent,
     StanceChangedEvent,
     EvasionEvent,
+    EvasionRolledEvent,
+    FlightEvent,
+    FlightRolledEvent,
     PursuitEvent,
     ExhaustionEvent,
     LootDroppedEvent,
@@ -6179,6 +6293,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     HexEnteredEvent,
     HexReachedEvent,
     CourseRolledEvent,
+    EncounterCheckEvent,
     BearingsFoundEvent,
     ForagingEvent,
     MarchEndedEvent,

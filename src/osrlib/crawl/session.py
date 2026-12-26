@@ -364,7 +364,9 @@ __all__ = [
 ]
 
 WANDERING_STREAM = StreamName.WANDERING
-"""The name of the stream the engine draws from for the wandering-monster check.
+"""The stream for dungeon wandering-monster checks.
+
+On a hex, the game uses [`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM] instead.
 
 The engine draws from it for the check die, the encounter-table roll, the number of monsters, and
 the choice between variants of a table entry. Every draw in osrlib comes from a named stream, so
@@ -382,8 +384,8 @@ _ROUNDS_PER_HOUR = ROUNDS_PER_TURN * 6
 ENCOUNTER_STREAM = StreamName.ENCOUNTER
 """The name of the stream the encounter procedure draws from.
 
-The engine draws from it for surprise, encounter distance, reaction rolls, and the distraction
-check during a chase. It also draws from it when it rolls the size of a group for
+The game uses this stream for surprise, distance, and reaction rolls everywhere, for distraction checks in a
+dungeon, and for evasion and pursuit on a hex. It also determines group sizes for
 [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] and
 [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty]. See
 [`WANDERING_STREAM`][osrlib.crawl.session.WANDERING_STREAM] for how stream names are used.
@@ -1951,7 +1953,12 @@ class GameSession:
             from osrlib.crawl import _tactical_monsters
 
             fallen_before = _tactical_monsters._fallen(self, self.battle.grid)
-        rejections, events = handler(self, command)
+        if self.encounter is not None and self.encounter.party_skip_rounds:
+            from osrlib.crawl import encounter as encounter_module
+
+            rejections, events = encounter_module._carry_out_ambushed(self, command, handler)
+        else:
+            rejections, events = handler(self, command)
         if rejections:
             return rejections, []
         if self._slew_a_monster(events):
@@ -2131,10 +2138,13 @@ class GameSession:
             # () town
             ```
         """
+        return tuple(self._copy().execute(command).rejections)
+
+    def _copy(self) -> GameSession:
+        """Return a copy of the session with no listeners and no event log, to try a command on."""
         from osrlib.persistence import load_game, save_game
 
-        copy = load_game(save_game(self, include_event_log=False))
-        return tuple(copy.execute(command).rejections)
+        return load_game(save_game(self, include_event_log=False))
 
     def ordered_members(self, command: Command) -> tuple[str, ...]:
         """Return the party members a command gives orders to, without carrying the command out.
@@ -2772,7 +2782,7 @@ class GameSession:
     def _condition_holds(self, condition: ConditionSpec, *, setting: bool = False) -> bool:
         """Evaluate a condition using the current hour and the flags of the document that defines it.
 
-        Pass `setting=True` for the setting's town descriptions and features. Features the adventure
+        Pass `setting=True` for the setting's town descriptions, features, and zone tables. Features the adventure
         adds to its home town still use the adventure's flags.
         """
         flags = self.flags
@@ -2908,7 +2918,8 @@ class GameSession:
 
         To advance whole turns, with the required rests and the wandering-monster checks, call
         [`advance_turns`][osrlib.crawl.session.GameSession.advance_turns] instead. This method runs
-        neither.
+        neither. On the road, an encounter check that comes due during these rounds waits for the party's next
+        march or rest.
 
         Args:
             n: How many rounds to advance.
@@ -2933,7 +2944,7 @@ class GameSession:
         if self.dungeon_state.location.kind == "wilderness" and n > 0:
             from osrlib.crawl._travel import _pass_outdoors
 
-            return _pass_outdoors(self, n)[0]
+            return _pass_outdoors(self, n).events
         return self._pass_rounds(n)
 
     def _pass_rounds(self, n: int) -> list[Event]:
@@ -3074,9 +3085,11 @@ class GameSession:
         - The advance stops as soon as no party member is alive, because these rules apply only
           while someone is.
 
-        When they don't apply, as in town or on the road, the advance keeps going even with every
-        member dead. The time limit on bringing a dead character back has to keep running while
-        the party lies dead.
+        In `traveling` mode, nothing interrupts the advance. A [daily check][osrlib.crawl.states.DayCheck] that
+        comes due waits for the party's next march or rest.
+
+        In town and on the road, the advance continues even with every member dead. The time limit on
+        bringing a dead character back still applies.
 
         To move the clock during play, execute
         [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] or [`Rest`][osrlib.crawl.commands.Rest]
@@ -3087,16 +3100,14 @@ class GameSession:
             resting: True while the party is resting. Resting turns don't count toward the next
                 required rest. Resting alone doesn't change the wandering chance.
             hidden: True while the party hides, resting quietly in an out-of-the-way place. It
-                lowers the chance of each wandering check in the span by 1 in 6. A
+                lowers the chance of each dungeon check by 1 in 6. A
                 [`Rest`][osrlib.crawl.commands.Rest] with `hidden` set passes both `resting`
                 and `hidden`.
             field: Whether the dungeon rules for rest and wandering monsters apply. Defaults to
-                whether the session is in `exploring` mode, because the engine rolls for wandering
-                monsters only in a dungeon. Time in town and on the road doesn't count.
+                whether the game is in `exploring` mode. This flag has no effect on the road.
 
         Returns:
-            The events, and True when a wandering encounter interrupted the span before it ran
-                out.
+            The events, and True when a wandering encounter interrupted the span.
 
         Raises:
             ValueError: If `turns` is negative or the game is in `returning`. On a return visit, execute
@@ -3143,6 +3154,9 @@ class GameSession:
         events: list[Event] = []
         for _ in range(turns):
             events.extend(self.advance_rounds(ROUNDS_PER_TURN - self.clock.rounds % ROUNDS_PER_TURN))
+            if self.dungeon_state.location.kind == "wilderness":
+                # A march and a rest have rules of their own on the road, whatever `field` says.
+                continue
             in_field = field if field is not None else self.mode is SessionMode.EXPLORING
             if in_field and not self.party.living_members():
                 # The rest and wandering rules apply only to a living party: a span that kills the last
@@ -5698,7 +5712,8 @@ def _handle_spawn_monsters(session: GameSession, command: SpawnMonsters) -> tupl
         template = session.effective_monsters.get(command.template_id)
     except ValueError:
         return [Rejection(code="session.command.unknown_monster", params={"template": command.template_id})], []
-    if session.encounter is not None and session.encounter.pursuit is not None:
+    chase = session.encounter
+    if chase is not None and (chase.pursuit is not None or (chase.flight is not None and not chase.flight.caught)):
         # The SRD's pursuit rules give no way for a new group to join a chase, so a chase keeps the groups the
         # encounter had when it started (osrlib's rule).
         return [Rejection(code="encounter.spawn.mid_pursuit")], []

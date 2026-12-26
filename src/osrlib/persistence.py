@@ -582,6 +582,10 @@ def _open_state_problems(session: GameSession) -> list[str]:
             or session.encounter.supplied_field is not None
         ):
             problems.append("a wilderness encounter cannot have a dungeon area, door or battlefield")
+        if outdoors and session.encounter.pursuit is not None:
+            problems.append("a wilderness encounter cannot have a pursuit in rounds")
+        if session.encounter.flight is not None and not outdoors:
+            problems.append("a flight in days needs a wilderness encounter")
     problems.extend(_journey._session_place_problems(session))
     if session.mode is SessionMode.TRAVELING and not outdoors:
         problems.append("mode is 'traveling', and the party location isn't on the road")
@@ -920,7 +924,7 @@ def _flag_round_problems(flag_rounds: dict[str, int], flags: dict[str, str | int
 
 
 _OPTIONAL_STATE_FIELDS: dict[type[_Model], frozenset[str]] = {
-    EncounterState: frozenset({"campfire"}),
+    EncounterState: frozenset({"campfire", "flight", "party_skip_rounds"}),
     BattleState: frozenset({"range_scale"}),
     _Opening: frozenset({"campaign_id", "run_number"}),
     Campaign: frozenset({"setting", "from_party_state"}),

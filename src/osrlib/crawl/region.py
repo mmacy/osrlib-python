@@ -543,6 +543,10 @@ class RegionSpec(_Model):
         return {address: tuple((route, way) for (_, way), route in found.items()) for address, found in ways.items()}
 
     @cached_property
+    def _zones_by_hex(self) -> dict[str, ZoneSpec]:
+        return {address: zone for zone in self.zones for address in zone.hexes}
+
+    @cached_property
     def _places_by_hex(self) -> dict[str, HexSpec]:
         return {place.at: place for place in self.places}
 

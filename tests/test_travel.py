@@ -10,10 +10,13 @@ from crawl_fixtures import build_party
 from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition, ModifierSpec, grant_condition, kill
 from osrlib.core.events import DeathEvent
 from osrlib.core.items import Coins, MagicItemInstance, MissileRanges, RangeBand, ValuableInstance
+from osrlib.core.npc import HighLevelPartyRow
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import MemorizedSpell
-from osrlib.core.tables import ReactionResult
+from osrlib.core.tables import NpcPartyEncounterEntry, ReactionResult
+from osrlib.core.wilderness import WILDERNESS_STREAM
+from osrlib.crawl import _flight, exploration
 from osrlib.crawl._away import _carry_on_options
 from osrlib.crawl.adventure import (
     Adventure,
@@ -41,6 +44,7 @@ from osrlib.crawl.commands import (
     EnterDungeon,
     EnterTown,
     EquipItem,
+    Evade,
     GrantCoins,
     GrantItem,
     GrantValuable,
@@ -50,8 +54,10 @@ from osrlib.crawl.commands import (
     LeaveDungeon,
     MoveParty,
     OpenDoor,
+    Parley,
     PlaceParty,
     PrepareSpells,
+    ReadyItem,
     Rejoin,
     ResolveBattleRound,
     Rest,
@@ -70,8 +76,11 @@ from osrlib.crawl.commands import (
     TakeTreasure,
     Travel,
     TravelToTown,
+    TurnUndead,
     UseFeature,
+    UseItem,
     UseStairs,
+    Wait,
 )
 from osrlib.crawl.dungeon import (
     DescriptionVariant,
@@ -85,7 +94,7 @@ from osrlib.crawl.dungeon import (
     TreasureBundle,
 )
 from osrlib.crawl.encounter import EncounterGroup, EncounterState, _drop_loot, start_encounter
-from osrlib.crawl.events import TimeElapsedEvent
+from osrlib.crawl.events import EncounterCheckEvent, EvasionRolledEvent, FlightEvent, TimeElapsedEvent
 from osrlib.crawl.gates import EffectActiveCondition, FlagEqualsCondition, GateSpec, HasItemCondition, MemberCondition
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.region import RegionSpec, RouteSpec
@@ -100,15 +109,17 @@ from osrlib.crawl.triggers import (
 )
 from osrlib.data import load_equipment, load_monsters
 from osrlib.errors import ContentValidationError, StartRefused
+from osrlib.messages import format_message
 from osrlib.persistence import load_game, replay_session, save_game, session_state
 from test_battle import hold_all, prepare_spell, spell_declaration
 from test_campaign_names import _spell
 from test_commands import sample_command
 from test_hand_off import LEAD, MAGE, SECOND, THIRD, adventure, codes, play
 from test_returning import attach
-from test_setting import ASHVALE, MAP_FOUND, region
+from test_setting import ASHVALE, MAP_FOUND, one_zone, region, table
 
 HOUR = 360
+TEAM = (LEAD, SECOND, THIRD, MAGE)
 RICH = {"gp": 300}
 CRYPT = EnterDungeon(dungeon_id="vault")
 TO_THE_CRYPT = tuple(Travel(direction=way) for way in ("northeast", "northeast", "southeast", "north"))
@@ -120,20 +131,30 @@ TO_BELL = (Travel(direction="south"), Travel(direction="southeast"))
 GUIDED = (MemberCondition(alignment="lawful"),)
 
 
-def crypt(name: str = "The mines", at: str = "0401", home: str = "alder", **fields) -> Adventure:
+def crypt(
+    name: str = "The mines",
+    at: str = "0401",
+    home: str = "alder",
+    setting: Setting | None = ASHVALE,
+    chance: int | None = 0,
+    **fields,
+) -> Adventure:
     """An adventure that a party wins by bringing its idol home, with its map and its place there.
 
     Any of its members can guide the party, so it goes where it means to. `test_losing_the_way.py` has the parties
-    without a guide.
+    without a guide. Something comes at the party each day in `chance` cases in six, so by default nothing does. With
+    `None`, the map keeps its own chances.
     """
+    if setting is not None and chance is not None:
+        setting = one_zone(setting, chance)
     base = adventure(name)
     quest = base.quests[0].model_copy(update={"wins_on": "return"})
     placement = AdventurePlacement(town=home, dungeons={"vault": SitePlacement(at=at)}, guided_when=GUIDED)
-    return base.model_copy(update={"setting": ASHVALE, "placement": placement, "quests": (quest,), **fields})
+    return base.model_copy(update={"setting": setting, "placement": placement, "quests": (quest,), **fields})
 
 
-def start(played: Adventure | None = None, **fields) -> GameSession:
-    return listening(GameSession.new(build_party(), played or crypt(), seed=3, **fields))
+def start(played: Adventure | None = None, seed: int = 3, **fields) -> GameSession:
+    return listening(GameSession.new(build_party(), played or crypt(), seed=seed, **fields))
 
 
 def listening(game: GameSession) -> GameSession:
@@ -242,7 +263,9 @@ def test_a_slow_party_crosses_a_mountain_in_two_days_or_turns_onto_the_road_half
         assert game.member(LEAD).movement_rate(game.ruleset) == 30
         sheet = game.view("player").party[0]
         assert sheet.movement_rate_feet == sheet.encumbrance.movement_bands[-1].movement_rate_feet == 90
-        (event,) = [event for event in play(game, Travel(direction="northwest")) if event.code.startswith("travel.")]
+        (event,) = [
+            event for event in play(game, Travel(direction="northwest")) if event.code.startswith("travel.march")
+        ]
         assert (event.code, event.rounds) == ("travel.march.spent", 8 * HOUR)
         assert game.party_state.journey.crossed * 2 == 518_400, "eight hours of the sixteen"
         survives_a_save_and_a_replay(game)
@@ -417,6 +440,12 @@ class TestTheMarchsPenalty:
         assert "exploration.fatigue.recovered" in codes(play(game, LeaveDungeon()))
         assert game.ledger.effects == [] and game.turns_since_rest == 0
 
+    def test_the_dungeons_hourly_rest_isnt_owed_on_the_road(self):
+        game = start()
+        play(game, SetOut())
+        assert game.advance_turns(6, field=True) == ([], False)
+        assert (game.turns_since_rest, game.wandering_counter, game.ledger.effects) == (0, 0, [])
+
 
 def attackers(template_id: str, count: int, distance: int) -> SpawnMonsters:
     """Start a fight without surprise or a reaction roll."""
@@ -428,6 +457,419 @@ def attackers(template_id: str, count: int, distance: int) -> SpawnMonsters:
         party_aware=True,
         aware=True,
     )
+
+
+PEGASI = 4
+"""A seed whose first check comes two hours out, the round in which the party would reach the next hex on a plain."""
+BOARS = 8
+"""A seed whose first check comes one hour out. Its boars surprise nobody and aren't hostile."""
+ROBBER_FLIES = 75
+"""A seed whose first check comes nine hours out. Its robber flies attack, and nobody is surprised."""
+HORSES = 149
+"""A seed whose first check comes two hours out, as `PEGASI` has it. Its wild horses surprise the party."""
+ZOMBIES = 24
+"""A seed whose first group is surprised and doesn't surprise the party."""
+BASILISKS = 40
+"""A seed whose first check comes eleven hours out. Its basilisks surprise the party, and their gaze takes everyone."""
+
+
+NORTHEAST = Travel(direction="northeast")
+TWO_HOURS = AdvanceTime(n=12, unit="turn")
+CALM = SpawnMonsters(
+    template_id="normal_wolf", count_fixed=1, distance_feet=300, stance="indifferent", party_aware=True, aware=True
+)
+
+
+def checks(events) -> list[EncounterCheckEvent]:
+    return [event for event in events if isinstance(event, EncounterCheckEvent)]
+
+
+class TestTheDaysCheck:
+    def test_something_met_on_the_march_stops_it_and_the_party_marches_on_from_there(self):
+        game = start(crypt(chance=6), seed=BOARS)
+        play(game, SetOut())
+        events = play(game, Travel(direction="northeast"))
+        (check,) = checks(events)
+        assert (check.at, check.terrain, check.zone, check.chance) == ("0103", "clear", "everywhere", 6)
+        assert (events[-1].code, events[-1].rounds) == ("travel.march.stopped", HOUR)
+        journey = game.party_state.journey
+        assert (journey.crossed * 2, journey.day.marched) == (518_400, HOUR)
+        assert game.mode is SessionMode.ENCOUNTER and not game.encounter.campfire
+        assert game.encounter.groups[0].distance_feet == 420, "farther than a dungeon's 2d6 times 10 feet"
+        survives_a_save_and_a_replay(game)
+        play(game, EndEncounter(outcome="departed"))
+        march = play(game, Travel(direction="northeast"))
+        assert not checks(march), "one check a day"
+        assert next(event.rounds for event in march if event.code == "travel.march.arrived") == HOUR
+
+    def test_something_met_on_the_last_step_keeps_the_party_on_its_hex_until_it_is_dealt_with(self):
+        game = start(crypt(chance=6), seed=PEGASI)
+        play(game, SetOut())
+        assert play(game, Travel(direction="northeast"))[-1].rounds == 2 * HOUR
+        assert (game.mode, game.party_state.journey.at) == (SessionMode.ENCOUNTER, "0103")
+        play(game, EndEncounter(outcome="departed"))
+        march = play(game, Travel(direction="northeast"))
+        assert next(event.rounds for event in march if event.code == "travel.march.arrived") == 1
+        assert game.party_state.journey.at == "0202"
+
+    def test_a_round_lost_to_surprise_belongs_to_the_encounter_and_not_to_the_march(self):
+        game = start(crypt(chance=6), seed=HORSES)
+        play(game, SetOut())
+        assert play(game, NORTHEAST)[-1].rounds == 2 * HOUR
+        assert game.encounter.party_surprised and game.clock.rounds == 2 * HOUR + 1
+        journey = game.party_state.journey
+        assert (journey.at, journey.day.marched) == ("0103", 2 * HOUR)
+        survives_a_save_and_a_replay(game)
+
+    def test_an_encounter_in_camp_has_a_fire_and_ends_a_rest_that_the_party_can_begin_again(self):
+        game = start(crypt(chance=6), seed=BOARS)
+        assert not any(rest.can_be_interrupted for rest in game.view("player").rests), "in town"
+        play(game, SetOut())
+        assert all(rest.can_be_interrupted for rest in game.view("player").rests)
+        assert play(game, Rest(kind="night"))[-1].code == "exploration.rest.interrupted"
+        assert game.encounter.campfire and (game.clock.rounds, game.sleep_count) == (HOUR, 0)
+        play(game, EndEncounter(outcome="departed"))
+        assert play(game, Rest(kind="night"))[-1].code == "exploration.rest.rested"
+        assert (game.hour, game.sleep_count) == (6, 1)
+
+    @pytest.mark.parametrize("order", [Wait(), EngageBattle()])
+    def test_a_party_that_sees_its_attackers_gives_the_first_order(self, order):
+        game = start(crypt(chance=6), seed=ROBBER_FLIES)
+        play(game, SetOut(), Rest(kind="night"))
+        assert (game.mode, game.encounter.stance) == (SessionMode.ENCOUNTER, "attacks")
+        assert not game.encounter.party_surprised
+        play(game, order)
+        assert game.mode is SessionMode.BATTLE
+
+    @pytest.mark.parametrize("at, zone, chance", [("0404", "old-wood", 3), ("0402", None, 1)])
+    def test_a_zone_sets_its_own_chance(self, at, zone, chance):
+        game = start(crypt(chance=None), seed=BOARS)
+        play(game, PlaceParty(location=PartyLocation(kind="wilderness"), hex=at))
+        (check,) = checks(play(game, Rest(kind="night")))
+        assert (check.zone, check.chance) == (zone, chance)
+
+    def test_a_zones_own_table_names_what_comes_and_a_row_can_wait_for_a_flag(self):
+        played = crypt(chance=None, setting=one_zone(ASHVALE, 6, table("goblin", requires=MAP_FOUND)))
+        shared = played.placement.model_copy(update={"flags": {"told": "map_found"}})
+        played = played.model_copy(update={"placement": shared})
+        # The setting's flag decides, and an adventure's own flag of the same name is another flag.
+        for key, met in (("map_found", False), ("told", True)):
+            flags = (SetFlag(key=key, value=True),)
+            game = start(played, seed=BOARS)
+            play(game, *flags, SetOut())
+            (check,) = checks(play(game, Travel(direction="northeast")))
+            assert (check.encounter, check.absent_row is None) == (met, met)
+            assert (game.mode is SessionMode.ENCOUNTER) == met
+        assert game.monsters[game.encounter.groups[0].monster_ids[0]].template.id == "goblin"
+
+    @pytest.mark.parametrize(
+        "meanwhile",
+        [
+            (TWO_HOURS,),
+            (AdvanceTime(n=1, unit="turn"), CALM, TWO_HOURS, EndEncounter(outcome="departed")),
+        ],
+    )
+    @pytest.mark.parametrize("order", [NORTHEAST, Rest(kind="night")])
+    def test_a_check_that_comes_due_at_another_moment_waits_for_the_next_march_or_rest(self, meanwhile, order):
+        game = start(crypt(chance=6), seed=BOARS)
+        play(game, SetOut(), Rest(kind="turn"))
+        assert game.party_state.journey.check.due == HOUR
+        assert not checks(play(game, *meanwhile))
+        now = game.clock.rounds
+        assert now > HOUR
+        events = play(game, order)
+        assert len(checks(events)) == 1 and events[-1].code in ("travel.march.stopped", "exploration.rest.interrupted")
+        assert (game.mode, game.clock.rounds, game.party_state.journey.day) == (SessionMode.ENCOUNTER, now, None)
+        if order == NORTHEAST:
+            assert format_message(events[-1]) == "The party's march northeast stops before it begins."
+        survives_a_save_and_a_replay(game)
+
+    @pytest.mark.parametrize(
+        "meanwhile",
+        [
+            (EnterTown(), TWO_HOURS, SetOut()),
+            (TWO_HOURS, EnterTown(), SetOut()),
+            (AdvanceTime(n=22 * 6, unit="turn"),),
+        ],
+        ids=["due in town", "waiting, then in town", "waiting at dawn"],
+    )
+    def test_a_check_lapses_in_town_and_at_dawn(self, meanwhile):
+        game = start(crypt(chance=6), seed=BOARS)
+        play(game, SetOut(), Rest(kind="turn"), *meanwhile)
+        assert not checks(play(game, Rest(kind="turn")))
+
+    def test_dawns_roll_replaces_a_check_that_has_not_come(self):
+        game = start(seed=BOARS)
+        play(game, SetOut(), Rest(kind="turn"))
+        assert game.party_state.journey.check.due == HOUR
+        game = start(seed=BOARS)
+        play(game, AdvanceTime(n=21 * 6, unit="turn"), SetOut(), Rest(kind="turn"))
+        check = game.party_state.journey.check
+        assert (check.due, check.next_dawn) == (None, 22 * HOUR), "the hour rolled at five in the morning is dawn"
+        assert len(checks(play(game, Rest(kind="day")))) == 1
+
+    @pytest.mark.parametrize("order", [Wait(), Parley(character_id=LEAD)])
+    def test_attackers_that_are_surprised_lose_one_round(self, order):
+        game = start(crypt(chance=None, setting=one_zone(ASHVALE, 6, table("zombie"))), seed=ZOMBIES)
+        play(game, SetOut(), Rest(kind="night"))
+        assert (game.encounter.stance, game.encounter.monsters_surprised) == ("attacks", True)
+        assert not game.encounter.party_surprised and game.mode is SessionMode.ENCOUNTER
+        play(game, order)
+        assert (game.mode, game.battle.round, game.battle.monsters_hold_rounds) == (SessionMode.BATTLE, 0, 0)
+
+    def test_a_group_has_the_treasure_that_was_generated_with_it(self):
+        met, spawned = (
+            start(crypt(chance=None, setting=one_zone(ASHVALE, 6, table("goblin"))), seed=BOARS) for _ in range(2)
+        )
+        play(met, SetOut(), Rest(kind="night"))
+        play(spawned, SetOut(), SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=300))
+        treasure = [game.encounter.groups[0].member_treasure for game in (met, spawned)]
+        assert treasure[0] == treasure[1] != {}
+        assert met.streams.get("treasure").export_state() == spawned.streams.get("treasure").export_state()
+
+    def test_a_rest_of_several_days_ends_with_the_day_that_something_comes(self):
+        game = start(crypt(chance=6), seed=BOARS)
+        play(game, SetOut())
+        ended = play(game, Rest(kind="day", days=3))[-1]
+        assert (ended.reason, ended.days, game.mode) == ("interrupted", 0, SessionMode.ENCOUNTER)
+
+    def test_a_check_can_end_the_party_in_its_camp(self):
+        game = start(crypt(chance=6), seed=BASILISKS)
+        play(game, SetOut(), Rest(kind="night"))
+        assert game.mode is SessionMode.GAME_OVER
+        assert game.party_state.fallen == [LEAD, SECOND, THIRD, MAGE]
+        survives_a_save_and_a_replay(game)
+
+
+BANDITS = 26
+"""A seed whose first check comes three hours out. Its bandits are hostile, and only they are surprised."""
+CHASED = 29
+"""A seed whose first evasion fails, with a flight to the north that nothing catches, and whose second succeeds."""
+CAUGHT = 11
+"""A seed whose first evasion fails after a march, with a flight to the south that wolves catch."""
+TO_ALDER = 8
+"""A seed whose first evasion fails after a march, with a flight to the southwest."""
+FROM_BATTLE = 25
+"""A seed whose first evasion fails after a march and a round of battle with orcs."""
+SURPRISED = 17
+"""A seed whose uncertain orcs surprise the party, and turn hostile in the round that it loses."""
+AMBUSHED = 15
+"""A seed whose orcs surprise the party. A first evasion at 10% fails, with a flight to the southwest."""
+DAY = 24 * HOUR
+
+
+def hostile(template_id: str = "normal_wolf", count: int = 3) -> SpawnMonsters:
+    """Meet monsters that mean harm and give the party the first order. Nobody is surprised."""
+    return SpawnMonsters(
+        template_id=template_id, count_fixed=count, distance_feet=300, stance="hostile", party_aware=True, aware=True
+    )
+
+
+def flights(events) -> list[tuple[str, int, str | None]]:
+    days = [event for event in events if isinstance(event, FlightEvent)]
+    return [(event.code.removeprefix("encounter.flight."), event.day, event.direction) for event in days]
+
+
+class TestGettingAway:
+    def test_monsters_that_are_surprised_never_see_the_party_go(self):
+        game = start(crypt(chance=6), seed=BANDITS)
+        play(game, SetOut(), Rest(kind="night"))
+        met = game.encounter
+        assert (met.stance, met.party_surprised, met.monsters_surprised) == ("hostile", False, True)
+        (roll,) = [event for event in play(game, Evade()) if isinstance(event, EvasionRolledEvent)]
+        assert (roll.chance, roll.roll, roll.escaped) == (100, None, True)
+        assert (game.mode, game.party_state.journey.at) == (SessionMode.TRAVELING, "0103")
+
+    @pytest.mark.parametrize("at, chance", [("0103", None), ("0404", 10)])
+    def test_a_surprised_party_can_only_run_in_a_forest(self, at, chance):
+        game = start(seed=SURPRISED)
+        orcs = SpawnMonsters(template_id="orc", count_fixed=6, distance_feet=300, stance="uncertain", aware=True)
+        play(game, SetOut(), PlaceParty(location=PartyLocation(kind="wilderness"), hex=at), orcs)
+        assert (game.encounter.stance, game.encounter.party_surprised) == ("hostile", True)
+        offered = [one.code for one in game.view("player").encounter.evade_rejections["none"]]
+        if chance is None:
+            assert offered == [refused(game, Evade())] == ["encounter.evade.surprised"]
+            play(game, EngageBattle())
+            assert game.mode is SessionMode.BATTLE
+        else:
+            assert not offered
+            rolls = [event for event in play(game, Evade()) if isinstance(event, EvasionRolledEvent)]
+            assert [roll.chance for roll in rolls] == [chance]
+
+    @pytest.mark.parametrize("order", [Wait(), EngageBattle(), Parley(character_id=LEAD)])
+    def test_a_party_surprised_in_a_forest_can_run_before_the_monsters_act(self, order):
+        ambush = SpawnMonsters(template_id="orc", count_fixed=2, distance_feet=300, stance="hostile", aware=True)
+        there = [PlaceParty(location=PartyLocation(kind="wilderness"), hex=at) for at in ("0103", "0404")]
+        game = start(seed=AMBUSHED)
+        play(game, SetOut(), there[0], ambush)
+        assert (game.mode, game.battle.round) == (SessionMode.BATTLE, 1), "attacked at once in the open"
+        game = start(seed=AMBUSHED)
+        play(game, SetOut(), there[1], ambush)
+        assert (game.mode, game.clock.rounds) == (SessionMode.ENCOUNTER, 0)
+        runs = listening(load_game(survives_a_save(game)))
+        events = play(runs, Evade())
+        assert [event.chance for event in events if isinstance(event, EvasionRolledEvent)] == [10]
+        assert flights(events) == [("pursued", 1, "southwest")]
+        answered = play(game, order)
+        assert (game.mode, game.battle.round) == (SessionMode.BATTLE, 1), "the monsters had their free round"
+        assert "encounter.parley.answered" not in codes(answered)
+        survives_a_save_and_a_replay(game)
+
+    def test_an_order_that_takes_a_round_comes_too_late_in_an_ambush(self):
+        game = start(seed=AMBUSHED, ruleset=Ruleset(readying_takes_action=False))
+        play(game, *(GrantItem(character_id=MAGE, item_id=item) for item in ("wand_of_fire_balls", "dagger")), SetOut())
+        play(game, PlaceParty(location=PartyLocation(kind="wilderness"), hex="0404"))
+        play(game, SpawnMonsters(template_id="orc", count_fixed=1, distance_feet=30, stance="hostile", aware=True))
+        wand = next(i for i in game.member(MAGE).inventory.all_instances() if isinstance(i, MagicItemInstance))
+        before = session_state(game)
+        assert not game.execute(UseItem(character_id=SECOND, item_id=wand.instance_id)).accepted
+        assert session_state(game) == before, "a refusal costs nothing"
+        play(game, ReadyItem(character_id=MAGE, item_id="dagger"))
+        assert game.encounter.party_skip_rounds == 1, "readying is free here"
+        used = play(game, UseItem(character_id=MAGE, item_id=wand.instance_id, target_id=game.encounter.groups[0].id))
+        assert used[0].code == "battle.started" and "items.device.activated" not in codes(used)
+        assert (game.mode, game.battle.round) == (SessionMode.BATTLE, 1)
+        survives_a_save_and_a_replay(game)
+
+    def test_a_party_that_runs_for_a_day_and_then_escapes(self):
+        game = start(crypt(chance=6), seed=CHASED)
+        play(game, GrantItem(character_id=LEAD, item_id="rations_iron", quantity=8), SetOut(), hostile())
+        events = play(game, Evade())
+        assert flights(events) == [("pursued", 1, "north")]
+        assert (game.party_state.journey.at, game.clock.rounds) == ("0102", DAY)
+        assert "exploration.provisions.consumed" in codes(events) and not checks(events)
+        assert not game.party_state.journey.forages and not game.party_state.journey.overmarched
+        assert (game.mode, game.sleep_count) == (SessionMode.ENCOUNTER, 0)
+        seen = game.view("player").encounter
+        assert (seen.flight_days, [group.pursuing for group in seen.groups]) == (1, [True])
+        assert not seen.evade_rejections["none"]
+        assert refused(game, hostile()) == "encounter.spawn.mid_pursuit"
+        survives_a_save_and_a_replay(game)
+        restored = listening(load_game(survives_a_save(game)))
+        assert play(restored, Evade()) == play(game, Evade())
+        assert (game.mode, game.party_state.journey.at) == (SessionMode.TRAVELING, "0102")
+        assert refused(game, NORTHEAST) == refused(game, NORTHEAST.model_copy(update={"forced": True}))
+        assert refused(game, NORTHEAST) == "travel.day.spent", "the party ran for its march"
+
+    @pytest.mark.parametrize("order", [EngageBattle(), Wait()])
+    def test_a_party_that_stops_running_fights_at_a_distance(self, order):
+        game = start(seed=CHASED)
+        play(game, SetOut(), hostile(), Evade(), order)
+        assert game.mode is SessionMode.BATTLE and game.encounter.flight.caught
+        assert game.encounter.groups[0].distance_feet >= 120
+
+    def test_a_failed_turning_ends_the_chase(self):
+        game = start(seed=FROM_BATTLE)
+        play(game, SetOut(), GrantItem(character_id=THIRD, item_id="holy_symbol"), hostile("ghoul", 6))
+        assert flights(play(game, Evade())) == [("pursued", 1, "south")]
+        play(game, TurnUndead(character_id=THIRD))
+        assert game.mode is SessionMode.BATTLE and game.encounter.flight.caught
+        play(game, SpawnMonsters(template_id="orc", count_fixed=1, distance_feet=300))
+
+    def test_a_party_that_talks_its_pursuers_round_can_leave(self):
+        game = start(seed=CHASED)
+        play(game, SetOut(), hostile(), Evade(), Parley(character_id=LEAD))
+        assert (game.encounter.stance, game.encounter.flight.caught) == ("uncertain", True)
+        events = play(game, Evade())
+        assert "encounter.evasion.succeeded" in codes(events) and "encounter.evasion.rolled" not in codes(events)
+
+    def test_a_caught_party_can_fight_but_not_run_until_it_does(self):
+        game = start(seed=CAUGHT)
+        play(game, SetOut(), NORTHEAST, NORTHEAST, hostile())
+        assert flights(play(game, Evade())) == [("caught", 1, "south")]
+        seen = game.view("player").encounter
+        assert [(group.pursuing, group.distance_feet) for group in seen.groups] == [(False, 5)]
+        assert [one.code for one in seen.evade_rejections["none"]] == ["encounter.evade.caught"]
+        assert refused(game, Evade()) == "encounter.evade.caught"
+        play(game, Wait())
+        assert game.mode is SessionMode.BATTLE
+        survives_a_save_and_a_replay(game)
+
+    def test_a_town_shelters_the_party(self):
+        game = start(seed=TO_ALDER)
+        play(game, SetOut(), NORTHEAST, hostile())
+        events = play(game, Evade())
+        assert flights(events) == [("sheltered", 1, "southwest")]
+        assert next(event.outcome for event in events if event.code == "encounter.ended") == "escaped"
+        assert (game.mode, game.encounter) == (SessionMode.TRAVELING, None)
+        play(game, EnterTown())
+
+    def test_a_retreat_from_battle_leads_into_the_same_chase(self):
+        game = start(seed=FROM_BATTLE)
+        play(game, SetOut(), NORTHEAST, hostile("orc", 6), EngageBattle())
+        retreat = [BattleDeclaration(character_id=who, action="move", move="retreat") for who in TEAM]
+        events = play(game, ResolveBattleRound(declarations=retreat))
+        assert flights(events) == [("pursued", 1, "south")]
+        assert (game.mode, game.battle, game.encounter.flight.days) == (SessionMode.ENCOUNTER, None, 1)
+        survives_a_save_and_a_replay(game)
+
+    def test_the_slain_and_the_helpless_stay_on_the_hex_that_the_party_runs_from(self):
+        game = start(seed=CHASED)
+        play(game, SetOut(), hostile("orc", 4))
+        slain, held, *_ = band = list(game.encounter.groups[0].monster_ids)
+        game.encounter.groups[0].member_treasure[slain] = TreasureBundle(coins=Coins(gp=7))
+        kill(game.monsters[slain])
+        grant_condition(game.monsters[held], Condition.PARALYSED, None)
+        play(game, Evade())
+        assert game.setting_state.regions["ashvale"].piles["0103"].coins.gp == 7
+        assert [group.monster_ids for group in game.encounter.groups] == [[one for one in band if one != held]]
+        play(game, EndEncounter(outcome="departed"))
+        assert [record.monster_id for record in game.defeated_monsters] == [slain]
+
+    def test_a_pursuer_that_dies_on_the_way_catches_nobody(self):
+        game = start(seed=CAUGHT)
+        play(game, SetOut(), hostile(count=1), SpawnMonsters(template_id="orc", count_fixed=2, distance_feet=300))
+        wolf, orcs = game.encounter.groups
+        poisoned(game, wolf.monster_ids[0], 1_000)
+        events = play(game, Evade())
+        (roll,) = [event for event in events if event.event_type == "flight_rolled"]
+        assert (flights(events), roll.catch_up) == ([("pursued", 1, "south")], None), "orcs are no faster"
+        assert [group.id for group in game.encounter.groups] == [orcs.id]
+        assert [record.monster_id for record in game.defeated_monsters] == wolf.monster_ids
+
+    def test_a_vampire_that_chases_the_party_until_dawn_burns(self):
+        game = start(seed=CHASED)
+        play(game, SetOut(), AdvanceTime(n=12, unit="turn"), AdvanceTime(n=60, unit="turn"), hostile("vampire_7", 1))
+        events = play(game, Evade())
+        assert "battle.monster.disintegrated" in codes(events) and not flights(events)
+        assert (game.mode, game.hour, game.party_state.journey.at) == (SessionMode.TRAVELING, 6, "0103")
+        journey = game.party_state.journey
+        assert 10 * HOUR <= journey.day.marched < 10 * HOUR + 60, "the time from eight in the evening"
+        assert (journey.day.began, journey.forages) == (12 * HOUR, 1)
+        assert not game.preview(NORTHEAST.model_copy(update={"forced": True}))
+
+    def test_a_pursuer_that_dies_at_the_end_of_the_day_ends_the_chase(self):
+        game = start(seed=CAUGHT)
+        play(game, SetOut(), hostile(count=1))
+        poisoned(game, game.encounter.groups[0].monster_ids[0], DAY)
+        assert not flights(play(game, Evade()))
+        assert (game.mode, game.party_state.journey.at) == (SessionMode.TRAVELING, "0103")
+        assert game.party_state.journey.day.marched == 12 * HOUR
+
+    @pytest.mark.parametrize(("statues", "rounds"), [((), 1_000), ((SECOND, THIRD, MAGE), 1_000), ((), DAY)])
+    def test_a_party_that_falls_as_it_runs_falls_on_its_hex(self, statues, rounds):
+        game = start(seed=CHASED)
+        play(game, SetOut(), hostile())
+        for who in statues:
+            grant_condition(game.member(who), Condition.PETRIFIED, None)
+        for who in TEAM:
+            if who not in statues:
+                poisoned(game, who, rounds)
+        assert not flights(play(game, Evade()))
+        assert (game.mode, game.clock.rounds, game.encounter) == (SessionMode.GAME_OVER, rounds, None)
+        assert game.party_state.fallen == list(TEAM)
+        survives_a_save(game)
+
+    def test_a_party_that_can_no_longer_run_is_caught_where_it_is_and_still_has_an_order(self):
+        game = start(seed=CHASED)
+        play(game, SetOut(), hostile())
+        for who in TEAM:
+            grant_condition(game.member(who), Condition.PARALYSED, None)
+        events = _flight._run_for_a_day(game, list(game.encounter.groups))
+        assert flights(events) == [("caught", 1, None)]
+        assert refused(game, EngageBattle()) == "encounter.engage.nobody_able_to_act"
+        play(game, Wait())
+        assert game.mode is not SessionMode.ENCOUNTER
 
 
 class TestEncountersOnTheRoad:
@@ -788,6 +1230,17 @@ class TestEncountersOnTheRoad:
         assert group.distance_feet == 360 and not group.fled
         play(game, round_)
         assert group.fled and game.mode is SessionMode.TRAVELING
+
+    def test_a_high_level_row_brings_its_leader_and_the_followers_its_roles_name(self):
+        game = start()
+        play(game, SetOut())
+        entry = NpcPartyEncounterEntry(party_kind="expert")
+        row = HighLevelPartyRow(roll=8, name="High-Level Magic-User", entry=entry, count_fixed=6, role_counts=(1, 2, 3))
+        stream = game.streams.get(WILDERNESS_STREAM)
+        exploration._meet(game, row, stream, kind="wandering", monsters_roll_surprise=True)
+        met = [game.npcs[member_id] for member_id in game.encounter.groups[0].monster_ids]
+        assert [member.class_id for member in met] == ["magic_user"] * 3 + ["fighter"] * 3
+        assert met[0].level >= 7 and all(member.level < met[0].level for member in met[1:])
 
     def test_a_referee_can_meet_adventurers_on_the_road(self):
         game = start()
@@ -1447,7 +1900,7 @@ def test_a_save_loads_every_adventure_that_starts():
 
 def test_a_save_that_puts_the_party_in_two_places_is_refused():
     game = start()
-    play(game, SetOut())
+    play(game, SetOut(), hostile())
     good = json.dumps(save_game(game))
     damaged = {
         "its journey has it in town 'alder'": lambda saved: saved["party_state"]["journey"].update(town="alder"),
@@ -1458,6 +1911,8 @@ def test_a_save_that_puts_the_party_in_two_places_is_refused():
         "no towns \\['ashvale:alder'\\]": lambda saved: saved["setting_state"].update(towns={}),
         "mode is 'town', and the party location is on the road": lambda saved: saved["run"].update(mode="town"),
         "no town for adventure_state.key": lambda saved: saved["adventure"].update(setting=None, placement=None),
+        "cannot have a pursuit in rounds": lambda saved: saved["run"]["encounter"].update(pursuit={"gap_feet": 60}),
+        "days: Input should be greater": lambda saved: saved["run"]["encounter"].update(flight={"days": 0}),
     }
     for message, damage in damaged.items():
         document = json.loads(good)

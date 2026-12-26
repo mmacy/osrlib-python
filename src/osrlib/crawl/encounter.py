@@ -18,14 +18,14 @@ session in `encounter` mode. From there, you drive it with the encounter command
 
 - [`Parley`][osrlib.crawl.commands.Parley] and [`Wait`][osrlib.crawl.commands.Wait] each take
   one encounter round (10 seconds of game time), and then the monsters act according to their
-  stance, their attitude toward the party, described below. During a chase,
-  `Wait` runs one round of the chase instead.
+  stance, their attitude toward the party, described below. In a dungeon chase,
+  `Wait` runs a round of pursuit. On a hex it stops the flight.
 - [`Evade`][osrlib.crawl.commands.Evade] ends the encounter, or starts a chase when the monsters
   pursue.
 - [`TurnUndead`][osrlib.crawl.commands.TurnUndead] ends the encounter when every monster is
   turned or destroyed, and otherwise starts a battle.
 - [`ReadyItem`][osrlib.crawl.commands.ReadyItem] readies a weapon or a shield from a member's pack,
-  and takes one encounter round, a round of the chase during one.
+  and normally takes one encounter round.
 - [`PartWays`][osrlib.crawl.commands.PartWays] takes one encounter round and ends the encounter
   with calm monsters, those whose stance is `"indifferent"` or `"friendly"`.
 - [`UseFeature`][osrlib.crawl.commands.UseFeature] works a feature, such as a lever, in front of calm
@@ -51,7 +51,7 @@ check, and when the party enters a keyed area, an [`AreaSpec`][osrlib.crawl.dung
 the adventure describes, that has monsters. Call it directly when your own
 code decides that a group has just come into view. When you send a `SpawnMonsters` while an
 encounter is open, the session doesn't open another encounter. The new group joins the open
-encounter instead, and rolls no surprise or reaction.
+encounter without rolling surprise or reaction. During a chase the game refuses reinforcements.
 
 Each group has a [`label`][osrlib.crawl.encounter.EncounterGroup.label] and a
 [`label_plural`][osrlib.crawl.encounter.EncounterGroup.label_plural] to show the players, like
@@ -73,9 +73,9 @@ You follow the encounter through events from
 - An [`EncounterGroupJoinedEvent`][osrlib.crawl.events.EncounterGroupJoinedEvent] each time a
   `SpawnMonsters` adds a group to the open encounter.
 - [`EvasionEvent`][osrlib.crawl.events.EvasionEvent] and
-  [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] while the party runs, and an
-  [`ExhaustionEvent`][osrlib.crawl.events.ExhaustionEvent] when a chase goes on long enough to
-  exhaust the party.
+  [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] during a dungeon chase, with an
+  [`ExhaustionEvent`][osrlib.crawl.events.ExhaustionEvent] at the round limit. On a hex, a failed evasion
+  leads to a [`FlightEvent`][osrlib.crawl.events.FlightEvent] for each completed day of flight.
 - A [`MonsterDefeatedEvent`][osrlib.crawl.events.MonsterDefeatedEvent] for each slain or routed
   monster when the encounter closes.
 - A [`LootDroppedEvent`][osrlib.crawl.events.LootDroppedEvent] when the slain drop treasure or gear
@@ -95,7 +95,8 @@ The stance is the monsters' current attitude toward the party, set by the reacti
 encounter opens. The OSE SRD leaves what each result means in play to a human referee, so osrlib
 applies these rules:
 
-- 2 or less: the monsters attack at once.
+- 2 or less: the monsters attack. On a hex the party can try to evade first, unless only the party is surprised
+  outside forest or jungle.
 - 3 to 5, hostile: the monsters attack at the end of the next encounter round, unless the party
   has started to evade or a parley has improved the stance.
 - 6 to 8, uncertain: the monsters wait. At the end of each encounter round, osrlib rolls the
@@ -125,9 +126,10 @@ The members of this module, in the order you're likely to need them:
 - [`start_encounter`][osrlib.crawl.encounter.start_encounter] opens an encounter on a session.
 - [`EncounterState`][osrlib.crawl.encounter.EncounterState] is the encounter's state in
   `session.encounter`, with an [`EncounterGroup`][osrlib.crawl.encounter.EncounterGroup] for each
-  monster group and a [`PursuitState`][osrlib.crawl.encounter.PursuitState] during a chase.
+  monster group, a [`PursuitState`][osrlib.crawl.encounter.PursuitState] during a dungeon chase and a
+  [`FlightState`][osrlib.crawl.encounter.FlightState] for flight on a hex.
 - [`end_encounter`][osrlib.crawl.encounter.end_encounter] closes the encounter.
-- [`PURSUIT_ROUND_CAP`][osrlib.crawl.encounter.PURSUIT_ROUND_CAP] is the round at which a chase
+- [`PURSUIT_ROUND_CAP`][osrlib.crawl.encounter.PURSUIT_ROUND_CAP] is the round at which a dungeon chase
   ends.
 
 Typical usage:
@@ -193,12 +195,15 @@ from osrlib.core.monsters import MonsterInstance, MonsterTemplate, _regular_plur
 from osrlib.core.spells import MAGIC_STREAM, _turns_undead, turn_undead, validate_turn_undead
 from osrlib.core.tables import ReactionResult
 from osrlib.core.validation import Rejection
+from osrlib.core.wilderness import roll_encounter_distance
 from osrlib.crawl import _party_location, _party_members
 from osrlib.crawl._arrival import _CALM_STANCES, _walkers
 from osrlib.crawl._group_fields import _group_fields
 from osrlib.crawl._stated_hit_points import _referee_companion_ids
 from osrlib.crawl.commands import (
     Approach,
+    Command,
+    CommandKind,
     DropItems,
     EngageBattle,
     Evade,
@@ -233,6 +238,7 @@ from osrlib.data import load_monsters
 __all__ = [
     "EncounterGroup",
     "EncounterState",
+    "FlightState",
     "PURSUIT_ROUND_CAP",
     "PursuitState",
     "end_encounter",
@@ -240,7 +246,7 @@ __all__ = [
 ]
 
 PURSUIT_ROUND_CAP = 30
-"""The chase round at which the pursuers give up and the party gets away, exhausted.
+"""The dungeon chase round at which the pursuers give up and the party gets away, exhausted.
 
 A chase usually ends before this round. Either the gap closes to 5 feet and the pursuers catch
 the party, which starts a battle, or treasure or food the party drops distracts them. When the
@@ -252,7 +258,7 @@ attack and damage rolls, and attackers get +2 to hit them), with an
 [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] with the code `encounter.pursuit.escaped` and
 closes the encounter with the outcome `"escaped"`.
 
-The cap isn't a ruleset setting, so every chase uses the same cap. To end a chase sooner, send
+The cap isn't a ruleset setting, so every dungeon chase uses the same cap. To end a chase sooner, send
 [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with the outcome `"departed"`.
 """
 
@@ -375,7 +381,7 @@ class EncounterGroup(_Model):
 
 
 class PursuitState(_Model):
-    """A chase in progress: the gap between the running party and its pursuers, updated each round.
+    """The gap between the party and its pursuers in a dungeon, updated each round.
 
     Read it from `session.encounter.pursuit`. It's None until a chase starts. A chase starts when the
     party evades with [`Evade`][osrlib.crawl.commands.Evade] and an attacking or hostile group runs
@@ -414,7 +420,7 @@ class PursuitState(_Model):
     pursuer_ids: list[str] | None = None
     """The ids of the groups that pursued the party in the last round, or at the start of the chase
     before its first round. A group that has stopped pursuing joins the chase again only while it
-    stands within the escape limit (120 feet in a dungeon, 360 feet on a hex), so the session
+    stands within the escape limit of 120 feet, so the session
     reads this to tell a pursuer from a group that has dropped out.
 
     It's None in a chase saved by an engine that didn't record it. That engine kept the gap here and
@@ -430,6 +436,25 @@ class PursuitState(_Model):
     field is None while the flags are set."""
 
 
+class FlightState(_Model):
+    """Progress of a wilderness chase, in days.
+
+    Read [`EncounterState.flight`][osrlib.crawl.encounter.EncounterState.flight] after a failed
+    [`Evade`][osrlib.crawl.commands.Evade] or a retreat from battle on a hex. Each failed attempt costs
+    another day. For the players' next choices, check
+    [`EncounterView.evade_rejections`][osrlib.crawl.views.EncounterView.evade_rejections].
+    Dungeon chases use [`PursuitState`][osrlib.crawl.encounter.PursuitState].
+    """
+
+    model_config = ConfigDict(validate_assignment=True)
+
+    days: int = Field(ge=1)
+    """How many days the party has run from this encounter's monsters."""
+    caught: bool = False
+    """Whether the pursuers caught up or the party stopped to face them. The party can still talk or fight,
+    but can't evade again while the threat remains."""
+
+
 class EncounterState(_Model):
     """An open encounter: the monster groups, the stance, the surprise result, and any chase.
 
@@ -442,13 +467,13 @@ class EncounterState(_Model):
     model_config = ConfigDict(validate_assignment=True)
 
     kind: str
-    """How the encounter started: `"wandering"` from the wandering-monster check, `"keyed"` from an
-    area the adventure placed monsters in, or `"spawned"` from a referee command."""
+    """How the encounter started: `"wandering"` from a wandering-monster check in a dungeon or on the road, `"keyed"`
+    from an area the adventure placed monsters in, or `"spawned"` from a referee command."""
     campfire: bool = Field(default=False, exclude_if=not_)
-    """Whether this wilderness encounter has a campfire. By default there's none.
+    """Whether a fire lights this wilderness encounter. A night or day in camp has a fire. A one-turn rest has none.
 
     When true, the fire lights the party and groups within 30 feet of the party line unless darkness
-    suppresses it. The fire lasts only for this encounter."""
+    suppresses it. The fire goes out when the encounter ends or the party flees."""
     area_ref: str | None = None
     """The keyed area's reference, when `kind` is `"keyed"`. When every one of the area's monsters is
     slain or routed, [`end_encounter`][osrlib.crawl.encounter.end_encounter] marks the area's
@@ -475,23 +500,33 @@ class EncounterState(_Model):
     [`end_encounter`][osrlib.crawl.encounter.end_encounter] uses it to make the encounter cost at
     least one turn."""
     party_surprised: bool = False
-    """True when the party lost the surprise roll and gave up a round."""
+    """True when the party was surprised. It loses a round only if the monsters were ready."""
     monsters_surprised: bool = False
     """True when the monsters lost the surprise roll. When both sides are surprised, neither side gains
     anything."""
     monsters_skip_rounds: int = 0
     """The rounds the monsters still have to sit out because they were surprised. Each round they sit
-    out reduces it by one. A battle that starts while any remain gives the party a free round."""
+    out reduces it by one. A battle that starts while any remain gives the party a free round. On a hex, monsters
+    that attack start the battle once the round has passed."""
+    party_skip_rounds: int = Field(default=0, ge=0, exclude_if=not_)
+    """The rounds that a party surprised in a forest or jungle still has to lose. While it's 1, the party can give
+    one order: [`Evade`][osrlib.crawl.commands.Evade] has its chance. Any other order that takes a round comes too
+    late, so the monsters take their free round and nothing else comes of it. Elsewhere, the monsters take that round
+    before the party's first order. Saves omit this field when it's 0."""
     hostile_deadline: int | None = None
     """The encounter round at which hostile monsters attack. The session sets it each time the stance
     becomes hostile, and it's None until then. It applies only while the stance is hostile, so once a
     parley improves the stance, the deadline no longer applies. A parley that leaves the monsters hostile
     doesn't move it."""
     evading: bool = False
-    """True once the party has tried to evade. While it's True, hostile monsters don't attack at
+    """True during a dungeon evasion. While it's True, hostile monsters don't attack at
     `hostile_deadline`."""
     pursuit: PursuitState | None = None
-    """The [`PursuitState`][osrlib.crawl.encounter.PursuitState] while a chase is on, or None."""
+    """The [`PursuitState`][osrlib.crawl.encounter.PursuitState] while a chase is on, or None. A chase on a hex is in
+    `flight` instead."""
+    flight: FlightState | None = Field(default=None, exclude_if=not_)
+    """The [`FlightState`][osrlib.crawl.encounter.FlightState] once the party has run from these monsters for a day in
+    the open, or None. Saves omit this field when it's None."""
     stance_fixed: bool = False
     """True when the stance holds for the whole encounter, so a [`Parley`][osrlib.crawl.commands.Parley]
     rolls no reaction and the monsters answer with the stance they keep. The session sets it from
@@ -838,8 +873,9 @@ def start_encounter(
     monsters with [`GameSession.spawn`][osrlib.crawl.session.GameSession.spawn], which adds them to
     the session, then pass them here as `(label, instances)` pairs. Read `session.encounter`, an
     [`EncounterState`][osrlib.crawl.encounter.EncounterState], to show the encounter. An
-    attacking stance starts a battle before this function returns, so check `session.battle` as well
-    as `session.mode`. From there, drive the encounter with the encounter commands, like
+    attacking stance usually starts a battle immediately. On a hex, the party gives an order first unless only the
+    party is surprised outside forest or jungle, or you set `pinned_stance` to `ReactionResult.ATTACKS`.
+    Check `session.battle` and `session.mode`. From there, drive the encounter with the encounter commands, like
     [`Parley`][osrlib.crawl.commands.Parley] and [`Wait`][osrlib.crawl.commands.Wait].
     [`end_encounter`][osrlib.crawl.encounter.end_encounter] closes it.
 
@@ -857,10 +893,11 @@ def start_encounter(
     The monsters are surprised on a 1 or 2. They don't roll in these cases:
 
     - `monsters_roll_surprise` is False. The session passes this for wandering monsters other
-      than an NPC party, because the SRD has them arrive "moving in the direction of the party".
+      than an NPC party in a dungeon, because the SRD has them arrive "moving in the direction of the
+      party". On the road they roll.
     - `monsters_aware` is True. The session passes this for a keyed area marked aware, and for an
       area the party alerted by failing to force a door.
-    - The party carries a light in the dark. On a level lit by daylight
+    - The party carries a light or has a visible campfire in the dark. On a level lit by daylight
       ([`LevelSpec.light`][osrlib.crawl.dungeon.LevelSpec.light]), the party's light gives nothing
       away, so the monsters roll.
 
@@ -908,14 +945,14 @@ def start_encounter(
             it in [`EncounterState.kind`][osrlib.crawl.encounter.EncounterState.kind].
         area_ref: The keyed area's reference, when `kind` is `"keyed"`. When the party slays or
             routs every monster, the session marks that area's encounter resolved.
-        distance_feet: Starting distance for every group in feet. A hex has no space cap.
-            In a dungeon, with `None`, the
-            function rolls 2d6 × 10 on the encounter stream. Either way, it caps the distance at the
-            space around the party: a keyed area's extent from the party's cell for a `"keyed"`
-            encounter, and otherwise the longest line of sight from the party's cell. The cap draws
-            nothing.
-        monsters_roll_surprise: False when these monsters can't be surprised, like wandering
-            monsters.
+        distance_feet: Starting distance for every group in feet. With `None` on a hex, the function rolls
+            [`roll_encounter_distance`][osrlib.core.wilderness.roll_encounter_distance], and a hex has no space cap.
+            With `None` in a dungeon, it rolls 2d6 × 10 on the encounter stream. In a dungeon, given or
+            rolled, the distance is capped at the space around the party: a keyed area's extent from the
+            party's cell for a `"keyed"` encounter, and otherwise the longest line of sight from the
+            party's cell. The cap draws nothing.
+        monsters_roll_surprise: False for wandering monsters in a dungeon. Leave it true for NPC parties
+            and wandering monsters outdoors.
         monsters_aware: True when the monsters already expect intruders. They then don't roll for
             surprise.
         party_aware: True when the party has heard the monsters, for example by listening at a door.
@@ -937,7 +974,7 @@ def start_encounter(
         - When a surprised party faces a gaze, like a basilisk's, each member's saving throw, and
           the petrification of each member who fails it.
         - The [`ReactionRolledEvent`][osrlib.core.events.ReactionRolledEvent], unless you passed
-          `pinned_stance`.
+          `pinned_stance` or all the monsters always attack on sight.
         - The [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent], with `cause="opened"`.
         - The events of anything the stance or surprise starts, which can include a battle and its
           first round. When the gaze left nobody standing, a battle ends as it opens, and no round
@@ -1043,6 +1080,7 @@ def _open_encounter(
     `_group_labels` gives the groups it makes. The distance, rolled or supplied, is capped by
     `_space_capped_feet`.
     """
+    from osrlib.crawl import _flight
     from osrlib.crawl import battle as battle_module
     from osrlib.crawl.session import ENCOUNTER_STREAM
 
@@ -1061,8 +1099,10 @@ def _open_encounter(
         raise ValueError("a campfire requires a wilderness encounter")
     stream = session.streams.get(ENCOUNTER_STREAM)
     opened = [instance for _, _, instances in groups for instance in instances]
+    # Whoever pins a stance decides when the fight starts. Otherwise a party outdoors has time to run.
+    decides_first = outdoors and pinned_stance is None
     if pinned_stance is None and opened and all(_always_attacks(instance) for instance in opened):
-        # Monsters whose SRD page says they always attack on sight roll no reaction: they attack at once.
+        # Monsters that always attack skip the reaction roll. The party can still evade on a hex.
         pinned_stance, stance_fixed = ReactionResult.ATTACKS, True
     events: list[Event] = _attach_regeneration(session, opened)
     lit, _ = session.party_light()
@@ -1095,7 +1135,9 @@ def _open_encounter(
             SurpriseRolledEvent(side="party", threshold=party_threshold, roll=party_roll, surprised=party_surprised)
         )
 
-    if distance_feet is None:
+    if distance_feet is None and outdoors:
+        distance_feet = roll_encounter_distance(surprised=party_surprised or monsters_surprised, stream=stream)
+    elif distance_feet is None:
         rolled_tens: int = stream.randbelow(6) + 1 + stream.randbelow(6) + 1
         distance_feet = rolled_tens * 10
     distance_feet = _space_capped_feet(session, distance_feet, kind=kind, area_ref=area_ref)
@@ -1149,26 +1191,27 @@ def _open_encounter(
     state.stance = stance.value
     events.append(StanceChangedEvent(stance=stance.value, cause="opened", **_encounter_facts(state)))
 
-    if stance is ReactionResult.ATTACKS:
+    attacks, hostile = stance is ReactionResult.ATTACKS, stance is ReactionResult.HOSTILE
+    ambushed = party_surprised and not both
+    if ambushed and (hostile or (attacks and decides_first)) and _flight._under_cover(session):
+        # Dense woodland "may give a surprised side a 10% chance of evasion", so the party can try before they act.
+        state.party_skip_rounds = 1
+    if attacks and not (decides_first and (not ambushed or state.party_skip_rounds)):
         # A surprise advantage becomes a free battle round for either side: the
         # round the surprised monsters would have sat out is the party's free
         # round, and a surprised party gives the monsters theirs.
         party_free = state.monsters_skip_rounds > 0
         state.monsters_skip_rounds = 0
-        events.extend(
-            battle_module.start_battle(
-                session, party_free_round=party_free, monsters_free_round=party_surprised and not both
-            )
-        )
+        events.extend(battle_module.start_battle(session, party_free_round=party_free, monsters_free_round=ambushed))
         return events
     if not _anyone_standing(session.party):
         # The surprise gaze turned the last members standing to stone, so no round runs against
         # statues, and the command that opened the encounter ends the session in `game_over`. An
         # attacking stance's battle, above, ends in defeat as it opens, before the monsters' free round.
         return events
-    if stance is ReactionResult.HOSTILE:
+    if hostile:
         state.hostile_deadline = 1 + state.monsters_skip_rounds
-    if party_surprised and not both:
+    if ambushed and not state.party_skip_rounds:
         # The surprised party can't act this round: the monsters act once
         # before the party's first command, and a battle that opens in that
         # round begins with the monsters' free round.
@@ -1371,12 +1414,13 @@ def _end_of_round(
     victory, and the round ends there too. Unless the monsters are surprised, each
     group that runs from the party gets away as the round closes (see `_run_off`),
     and when that leaves nobody to meet, the encounter ends in victory before the
-    monsters' stance acts.
+    monsters' stance acts. On a hex, attackers that sat out this round open the battle as it closes.
 
     Args:
         session (osrlib.crawl.session.GameSession): The running session.
         party_lost_beat: True when this is the round the surprised party loses.
-            A battle opening here starts with the monsters' free round.
+            A battle opening here starts with the monsters' free round. A round with
+            `party_skip_rounds` left counts as one.
         waited: True when the party spent the round on a `Wait`. The round then reports itself to the players with
             an `EncounterRoundPassedEvent`, before the monsters act on their stance.
         answered: True when the monsters answered a parley this round. The answer is their reaction for the round, so
@@ -1385,9 +1429,15 @@ def _end_of_round(
     state = session.encounter
     if state is None or session.battle is not None:
         return []
+    from osrlib.crawl import _flight
     from osrlib.crawl import battle as battle_module
 
     state.round += 1
+    party_lost_beat = party_lost_beat or state.party_skip_rounds > 0
+    state.party_skip_rounds = 0
+    if state.flight is not None:
+        # The SRD: "If the fleeing group decides to stop fleeing, it is caught".
+        state.flight.caught = True
     events = battle_module._round_passes(session)
     if session.encounter is None or not session.party.living_members():
         # The round ended the encounter, as when sunlight destroys the last monster, or left nobody alive.
@@ -1397,6 +1447,9 @@ def _end_of_round(
         events.append(EncounterRoundPassedEvent(round=state.round, stance=state.stance, **_encounter_facts(state)))
     if state.monsters_skip_rounds > 0:
         state.monsters_skip_rounds -= 1
+        if state.stance == ReactionResult.ATTACKS.value and session.dungeon_state.location.kind == "wilderness":
+            # The party had this round to run in. In a dungeon, attackers fight from the start.
+            events.extend(battle_module.start_battle(session))
         return events
     # A group that runs gets away as the round closes, and an encounter with nobody left ends before the monsters'
     # stance can act.
@@ -1417,7 +1470,9 @@ def _end_of_round(
             state.stance = reaction.result.value
             _forgive_if_calm(state)
             events.append(StanceChangedEvent(stance=state.stance, cause="reroll", **_encounter_facts(state)))
-            if reaction.result is ReactionResult.ATTACKS:
+            if reaction.result is ReactionResult.ATTACKS and party_lost_beat and _flight._under_cover(session):
+                state.party_skip_rounds = 1
+            elif reaction.result is ReactionResult.ATTACKS:
                 events.extend(battle_module.start_battle(session, monsters_free_round=party_lost_beat))
             elif reaction.result is ReactionResult.HOSTILE:
                 state.hostile_deadline = state.round + 1
@@ -1431,9 +1486,9 @@ def _pass_round(session, *, bait: str | None = None, waited: bool = False) -> li
     [`GiveItems`][osrlib.crawl.commands.GiveItems], [`TakeItems`][osrlib.crawl.commands.TakeItems],
     [`WakeMember`][osrlib.crawl.commands.WakeMember], [`ReadyItem`][osrlib.crawl.commands.ReadyItem], a
     [`UseFeature`][osrlib.crawl.commands.UseFeature] that takes no turns, and
-    [`UseItem`][osrlib.crawl.commands.UseItem] each take one round in an encounter. While monsters pursue the party,
+    [`UseItem`][osrlib.crawl.commands.UseItem] each take one round in an encounter. During a dungeon pursuit,
     that round is a round of the chase, so the party keeps running and the gap changes as `_pursuit_round` works it
-    out. When the command closed the encounter, no round is left to spend, and the call returns no events. When the
+    out. On a hex, taking a round stops the flight. When the command closed the encounter, no round passes. When the
     command killed the last monster that hadn't got away, the encounter ends with the outcome `"victory"` in place
     of the round. Before the round, the call splits off the members that the command frightened, as
     `_split_off_shaken` does in a battle.
@@ -1459,6 +1514,24 @@ def _pass_round(session, *, bait: str | None = None, waited: bool = False) -> li
     if session.encounter.pursuit is not None:
         return [*events, *_pursuit_round(session, dropped_kind=bait)]
     return [*events, *_end_of_round(session, waited=waited)]
+
+
+def _carry_out_ambushed(session, command: Command, handler) -> tuple[list[Rejection], list[Event]]:
+    """Carry out a command while a party surprised in a forest or jungle still has a round to lose.
+
+    `Evade` has its chance first. Any other order that takes time comes too late, whatever it is: the monsters take
+    their free round, and nothing else comes of the order. The order runs on a copy of the session to learn whether
+    it would be refused, or takes no time, as when readying is free. A referee's command is carried out as always.
+    """
+    if isinstance(command, Evade) or command.command_kind is not CommandKind.PLAY:
+        return handler(session, command)
+    trial = session._copy()
+    rejections, _ = handler(trial, command)
+    if rejections:
+        return rejections, []
+    if trial.mode is SessionMode.ENCOUNTER and trial.clock.rounds == session.clock.rounds:
+        return handler(session, command)
+    return [], _pass_round(session, waited=isinstance(command, Wait))
 
 
 # ---------------------------------------------------------------------- command handlers
@@ -1697,6 +1770,11 @@ def _evade_rejections(
         return [
             Rejection(code="encounter.evade.cannot_move", params={"character": overloaded.id, "reason": "overloaded"})
         ]
+    if session.dungeon_state.location.kind == "wilderness":
+        from osrlib.crawl import _flight
+
+        if rejections := _flight._rejections(session):
+            return rejections
     if through is not None:
         rejections = _flight_door_rejections(session, through, spike)
         if rejections or door_spell is None or caster_id is None:
@@ -1859,6 +1937,11 @@ def _handle_evade(session, command: Evade) -> tuple[list[Rejection], list[Event]
                     )
                 )
 
+    if session.dungeon_state.location.kind == "wilderness":
+        from osrlib.crawl import _flight
+
+        state.evading = False
+        return [], [*events, *_flight._run(session)]
     if command.through is not None:
         events.extend(_shut_flight_door(session, command.through))
         state.fled_through = command.through
@@ -2048,8 +2131,7 @@ def _handle_drop_during_encounter(session, command: DropItems) -> tuple[list[Rej
     rejections = _items._validate_carried(member, command.item_ids, command.coins)
     if rejections:
         return rejections, []
-    # During a chase, dropped goods scatter behind the running party and form
-    # no pile. Otherwise they land on the party's cell like any other drop.
+    # Drops scatter during a dungeon pursuit. On a hex, the party stops to drop goods in a pile.
     events = _items._apply_drop(session, member, command, to_pile=state.pursuit is None)
     bait = None
     if command.coins.total_coins > 0:
@@ -2070,7 +2152,7 @@ def _party_run_rate(session) -> int:
     adaptations register). A statue doesn't run, so its rate, its load, and its *haste* and *web* don't count, as a dead
     member's body doesn't. A party with no living member able to act, or with a member who stands caught in a *web*, is
     forced to stop, so its rate is 0. `Evade` refuses such a party, so the party gets this rate for those reasons only
-    during a pursuit that's already running, and the pursuers then close the gap at their rate. The rate doubles when
+    during a chase. In a dungeon the pursuers close the gap. On a hex they catch the party. The rate doubles when
     every member who stands is hasted, as the battle's formation move does, because the OSE SRD's Haste page says
     "Subjects’ maximum movement rates are doubled".
     """
@@ -2110,13 +2192,19 @@ def _group_pursues(session, group: EncounterGroup) -> bool:
     killed".
     `_handle_evade` and `_pursuit_round` ask this, and so does the battle when the party retreats from it.
     """
-    from osrlib.crawl.battle import _group_all_shaken, _group_morale_score, _held_twice
+    from osrlib.crawl.battle import _group_morale_score, _held_twice
+
+    return _group_able_to_pursue(session, group) and (_group_morale_score(session, group) != 2 or _held_twice(group))
+
+
+def _group_able_to_pursue(session, group: EncounterGroup) -> bool:
+    """Whether the group could give chase, going only by what the players can see: `_group_pursues` without morale."""
+    from osrlib.crawl.battle import _group_all_shaken
 
     return (
         not group.fled
         and not group.fleeing
         and not _group_all_shaken(session, group)
-        and (_group_morale_score(session, group) != 2 or _held_twice(group))
         and _group_can_pursue(session, group)
     )
 
@@ -2143,6 +2231,14 @@ def _start_flight(session, distances: dict[str, int], *, fled_through: Direction
     from osrlib.crawl import _tactical_monsters
 
     _tactical_monsters._close_battle(session)
+    if session.dungeon_state.location.kind == "wilderness":
+        from osrlib.crawl import _flight
+
+        # Whatever the monsters thought of the party before the fight, they chase it now. The fight is past surprise.
+        session.mode = SessionMode.ENCOUNTER
+        state.party_surprised = state.monsters_surprised = False
+        ended = BattleEndedEvent(code="battle.ended.fled")
+        return [ended, *_take_as_attack(session), *_flight._run(session)]
     state.fled_through = fled_through
     pursuers = _keeping_pace(session, state.groups)
     if not pursuers:
@@ -2217,7 +2313,7 @@ def _chase_pursuers(session, pursuit: PursuitState) -> list[EncounterGroup]:
     """The groups that pursue the party this round of the chase.
 
     A group pursues when `_keeping_pace` counts it: it can and will pursue, and the party doesn't outrun it. A group
-    that didn't pursue last round rejoins only within the scaled escape limit, because the SRD's
+    that didn't pursue last round rejoins only within the escape limit, because the SRD's
     pursuit rules say that "Most monsters will stop pursuing if they lose sight of characters". A group that pursued
     last round keeps pursuing at any distance while it keeps pace.
 
@@ -2231,8 +2327,7 @@ def _chase_pursuers(session, pursuit: PursuitState) -> list[EncounterGroup]:
     pacing = _keeping_pace(session, state.groups)
     if pursuit.pursuer_ids is None:
         return pacing
-    limit = _scaled_feet(FLEE_EXIT_FEET, _party_location._range_scale(session))
-    return [group for group in pacing if group.id in pursuit.pursuer_ids or group.distance_feet <= limit]
+    return [group for group in pacing if group.id in pursuit.pursuer_ids or group.distance_feet <= FLEE_EXIT_FEET]
 
 
 def _run_chase_round(
@@ -2727,8 +2822,8 @@ def end_encounter(session, outcome: str) -> list[Event]:
         ```
     """
     from osrlib.core.clock import ROUNDS_PER_TURN
-    from osrlib.crawl.battle import _group_all_shaken, _split_off_shaken
-    from osrlib.crawl.session import _record_defeat, _take_defeats
+    from osrlib.crawl.battle import _split_off_shaken
+    from osrlib.crawl.session import _take_defeats
 
     state = session.encounter
     if state is None:
@@ -2739,9 +2834,50 @@ def end_encounter(session, outcome: str) -> list[Event]:
     from osrlib.crawl import _tactical_monsters
 
     _tactical_monsters._close_battle(session)
-    all_defeated = True
+    settled, standing = _settle_groups(session, state.groups)
+    events.extend(settled)
+    events.extend(_drop_loot(session, state))
+    events.extend(_release_left_behind(session, state.groups))
+    from osrlib.core.ruleset import XpAwardTiming
+
+    if session.ruleset.xp_award_timing is XpAwardTiming.IMMEDIATE and session.defeated_monsters:
+        # In immediate mode, the monster XP is divided and awarded at the end of
+        # each encounter, and the defeated-monster records are cleared, because
+        # no return award will use them.
+        pool = sum(record.xp for record in _take_defeats(session))
+        events.extend(session.award_immediate_xp(pool))
+    events.append(EncounterEndedEvent(outcome=outcome, **_encounter_facts(state)))
+    boundary = -(-session.clock.rounds // ROUNDS_PER_TURN) * ROUNDS_PER_TURN
+    target = max(boundary, state.started_round + ROUNDS_PER_TURN)
+    if target > session.clock.rounds:
+        events.extend(session.advance_rounds(target - session.clock.rounds))
+    if state.area_ref is not None:
+        _record_keyed_survivors(session, state, standing, not standing, truce=outcome == "parley")
+    session.encounter = None
+    session.odometer_thirds = 0
+    if session.mode in (SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL):
+        session.mode = (
+            SessionMode.TRAVELING if _party_location._location(session).kind == "wilderness" else SessionMode.EXPLORING
+        )
+    if outcome in _GOT_AWAY and state.fled_through is not None:
+        events.extend(_leave_through_door(session, state.fled_through))
+    elif (
+        outcome in _GOT_AWAY
+        and state.area_ref is not None
+        and state.area_ref not in session.dungeon_state.resolved_encounters
+    ):
+        events.extend(_leave_keyed_area(session, state))
+    return events
+
+
+def _settle_groups(session, groups: list[EncounterGroup]) -> tuple[list[Event], set[str]]:
+    """Record each slain or routed monster of these groups, and return the events and the ids of the rest."""
+    from osrlib.crawl.battle import _group_all_shaken
+    from osrlib.crawl.session import _record_defeat
+
+    events: list[Event] = []
     standing: set[str] = set()
-    for group in state.groups:
+    for group in groups:
         # A group whose living members are all turned or afraid retreats as a whole, so each of them is routed, as
         # a member of a group that failed morale is (see the adaptations register).
         running = group.fled or group.fleeing or _group_all_shaken(session, group)
@@ -2753,7 +2889,6 @@ def end_encounter(session, outcome: str) -> list[Event]:
             elif has_condition(combatant, Condition.TURNED) or running:
                 monster_outcome = "routed"
             if monster_outcome is None:
-                all_defeated = False
                 standing.add(monster_id)
                 continue
             template_id = _creature_template_id(combatant)
@@ -2784,38 +2919,7 @@ def end_encounter(session, outcome: str) -> list[Event]:
                     **_group_fields(session, group, "group_"),
                 )
             )
-    events.extend(_drop_loot(session, state))
-    events.extend(_release_left_behind(session, state))
-    from osrlib.core.ruleset import XpAwardTiming
-
-    if session.ruleset.xp_award_timing is XpAwardTiming.IMMEDIATE and session.defeated_monsters:
-        # In immediate mode, the monster XP is divided and awarded at the end of
-        # each encounter, and the defeated-monster records are cleared, because
-        # no return award will use them.
-        pool = sum(record.xp for record in _take_defeats(session))
-        events.extend(session.award_immediate_xp(pool))
-    events.append(EncounterEndedEvent(outcome=outcome, **_encounter_facts(state)))
-    boundary = -(-session.clock.rounds // ROUNDS_PER_TURN) * ROUNDS_PER_TURN
-    target = max(boundary, state.started_round + ROUNDS_PER_TURN)
-    if target > session.clock.rounds:
-        events.extend(session.advance_rounds(target - session.clock.rounds))
-    if state.area_ref is not None:
-        _record_keyed_survivors(session, state, standing, all_defeated, truce=outcome == "parley")
-    session.encounter = None
-    session.odometer_thirds = 0
-    if session.mode in (SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL):
-        session.mode = (
-            SessionMode.TRAVELING if _party_location._location(session).kind == "wilderness" else SessionMode.EXPLORING
-        )
-    if outcome in _GOT_AWAY and state.fled_through is not None:
-        events.extend(_leave_through_door(session, state.fled_through))
-    elif (
-        outcome in _GOT_AWAY
-        and state.area_ref is not None
-        and state.area_ref not in session.dungeon_state.resolved_encounters
-    ):
-        events.extend(_leave_keyed_area(session, state))
-    return events
+    return events, standing
 
 
 _GOT_AWAY = frozenset({"evaded", "escaped"})
@@ -2911,15 +3015,15 @@ def _abandon_encounter(session) -> list[Event]:
             if not has_condition(combatant, Condition.DEAD) and not has_condition(combatant, Condition.TURNED):
                 standing.add(monster_id)
     events: list[Event] = []
-    events.extend(_release_left_behind(session, state))
+    events.extend(_release_left_behind(session, state.groups))
     if state.area_ref is not None:
         _record_keyed_survivors(session, state, standing, all_defeated=False)
     session.encounter = None
     return events
 
 
-def _release_left_behind(session, state: EncounterState) -> list[Event]:
-    """End effects on the encounter's creatures and its wilderness site, returning the referee's events.
+def _release_left_behind(session, groups: list[EncounterGroup]) -> list[Event]:
+    """End effects on these groups' creatures and on the encounter's wilderness site, returning the referee's events.
 
     The creatures leave play with the encounter, so their effects end. The players don't watch that happen: the
     creatures are dead, gone, or left behind, and an effect's end could show them a condition they never saw, such as
@@ -2927,7 +3031,7 @@ def _release_left_behind(session, state: EncounterState) -> list[Event]:
     referee's. The call takes no draw.
     """
     events: list[Event] = []
-    targets = [monster_id for group in state.groups for monster_id in group.monster_ids]
+    targets = [monster_id for group in groups for monster_id in group.monster_ids]
     if session.dungeon_state.location.kind == "wilderness":
         site = _party_location._effect_site(session)
         if site is not None:

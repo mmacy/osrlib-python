@@ -118,7 +118,8 @@ from osrlib.core.dice import roll
 from osrlib.core.effects import EFFECTS_STREAM, Condition, EffectDefinition, ModifierSpec, has_condition
 from osrlib.core.events import Event
 from osrlib.core.items import MagicItemInstance
-from osrlib.core.tables import roll_encounter_row, select_encounter_individuals
+from osrlib.core.npc import HighLevelPartyRow
+from osrlib.core.tables import EncounterTableRow, roll_encounter_row, select_encounter_individuals
 from osrlib.core.validation import Rejection
 from osrlib.core.wilderness import TRAVEL_STREAM, roll_foraging
 from osrlib.crawl._arrival import _walkers
@@ -162,7 +163,12 @@ from osrlib.crawl._town import (
     _handle_purchase_healing,
     _handle_sell_treasure,
 )
-from osrlib.crawl._treasure import _assign_carried, _field_npc_party, _generate_carried_treasure
+from osrlib.crawl._treasure import (
+    _assign_carried,
+    _field_high_level_party,
+    _field_npc_party,
+    _generate_carried_treasure,
+)
 from osrlib.crawl._waking import _handle_wake_member
 from osrlib.crawl.commands import (
     CastSpell,
@@ -803,8 +809,8 @@ def wandering_interval(session) -> int:
 
     Returns:
         The interval in turns for the level the party is on. Outside a dungeon it's 1000000000, a
-        number the turn counter never reaches, because no wandering-monster checks run in town or
-        on the road.
+            number the turn counter never reaches. The daily check on the road uses
+            [`Journey.check`][osrlib.crawl.states.Journey.check] instead.
 
     Examples:
         ```python
@@ -851,7 +857,11 @@ def wandering_interval(session) -> int:
 
 
 def wandering_check(session, *, resting: bool = False) -> tuple[list[Event], bool]:
-    """Roll one wandering-monster check, and when monsters come, spawn them and open the encounter.
+    """Check for wandering monsters in a dungeon and open an encounter if any appear.
+
+    On a hex, use [`Travel`][osrlib.crawl.commands.Travel] or [`Rest`][osrlib.crawl.commands.Rest].
+    The game checks for encounters as time passes and reports each check to the referee in an
+    [`EncounterCheckEvent`][osrlib.crawl.events.EncounterCheckEvent].
 
     [`GameSession.advance_turns`][osrlib.crawl.session.GameSession.advance_turns] calls this every
     [`wandering_interval`][osrlib.crawl.exploration.wandering_interval] turns while the session is in
@@ -910,8 +920,7 @@ def wandering_check(session, *, resting: bool = False) -> tuple[list[Event], boo
         NPC party.
 
     Raises:
-        ValueError: If the party isn't in a dungeon, because no wandering-monster checks run in
-            town or on the road. The call changes nothing before it raises. To check first, test
+        ValueError: If the party isn't in a dungeon. The call changes nothing before it raises. To check first, test
             that `session.dungeon_state.location.kind` is `"dungeon"`.
 
     Examples:
@@ -952,7 +961,6 @@ def wandering_check(session, *, resting: bool = False) -> tuple[list[Event], boo
         # (1, 4, False)
         ```
     """
-    from osrlib.crawl import encounter as encounter_module
     from osrlib.crawl.session import WANDERING_STREAM
 
     level = _level(session)
@@ -985,6 +993,21 @@ def wandering_check(session, *, resting: bool = False) -> tuple[list[Event], boo
         absent = WanderingCheckEvent(chance=chance, roll=check_roll, encounter=False, absent_row=row.name)
         return [absent], False
     events: list[Event] = [WanderingCheckEvent(chance=chance, roll=check_roll, encounter=True)]
+    # Wandering monsters know the dungeon, so nothing surprises them there.
+    events.extend(_meet(session, row, stream, kind="wandering", monsters_roll_surprise=False))
+    return events, True
+
+
+def _meet(
+    session, row: EncounterTableRow, stream, *, kind: str, monsters_roll_surprise: bool, campfire: bool = False
+) -> list[Event]:
+    """Generate the group for a dungeon or wilderness table row and open the encounter.
+
+    Use the calling check's stream for counts and variants. NPC parties can be surprised even when other
+    wandering monsters can't. A visible light in the dark still gives the party away.
+    """
+    from osrlib.crawl import encounter as encounter_module
+
     if row.count_fixed is not None:
         count = row.count_fixed
     else:
@@ -993,38 +1016,40 @@ def wandering_check(session, *, resting: bool = False) -> tuple[list[Event], boo
     count = max(1, count)
     entry = row.entry
     if entry.kind == "npc_party":
-        # An NPC-party row generates a party rather than a monster group. This function
-        # rolls the row's count dice on the wandering stream, the generator builds the
-        # party, and the encounter opens as usual: surprise for both sides, distance,
-        # and a reaction roll. NPC parties roll on the reaction table like monsters,
-        # parley works on them, and an author's fixed stance doesn't apply.
-        party, bundle, npc_events = _field_npc_party(session, entry.party_kind, count)
-        events.extend(npc_events)
+        # NPC parties use the normal reaction roll and can parley.
+        if isinstance(row, HighLevelPartyRow):
+            # The expert party kind alone doesn't specify the leader's and followers' classes and levels.
+            party, bundle, npc_events = _field_high_level_party(session, row)
+        else:
+            party, bundle, npc_events = _field_npc_party(session, entry.party_kind, count)
+        events: list[Event] = list(npc_events)
         events.extend(
             encounter_module._open_encounter(
                 session,
                 groups=[(*encounter_module._group_labels(session, party.members), party.members)],
-                kind="wandering",
+                kind=kind,
                 monsters_roll_surprise=True,
+                campfire=campfire,
             )
         )
         _assign_carried(session, [({}, bundle)])
-        return events, True
+        return events
     template_ids = select_encounter_individuals(entry, count, stream)
     instances = []
     for template_id in template_ids:
         instances.extend(session.spawn(template_id, 1))
-    carried = [_generate_carried_treasure(session, instances)]
-    events.extend(
-        encounter_module._open_encounter(
-            session,
-            groups=[(*encounter_module._group_labels(session, instances, row_name=row.name), instances)],
-            kind="wandering",
-            monsters_roll_surprise=False,  # wandering monsters know the dungeon
-        )
+    # On a hex, a group's treasure comes with the group as the encounter opens.
+    carried = [] if session.mode is SessionMode.TRAVELING else [_generate_carried_treasure(session, instances)]
+    events = encounter_module._open_encounter(
+        session,
+        groups=[(*encounter_module._group_labels(session, instances, row_name=row.name), instances)],
+        kind=kind,
+        monsters_roll_surprise=monsters_roll_surprise,
+        campfire=campfire,
     )
-    _assign_carried(session, carried)
-    return events, True
+    if carried:
+        _assign_carried(session, carried)
+    return events
 
 
 # ---------------------------------------------------------------------- rest
@@ -1040,15 +1065,23 @@ last until characters have rested for three full turns."
 
 
 def _handle_rest(session, command: Rest) -> tuple[list[Rejection], list[Event]]:
-    from osrlib.crawl._travel import _camp_rounds, _count_rest, _pass_outdoors
+    from osrlib.crawl._travel import _camp_rounds, _count_rest, _make_waiting_check, _pass_outdoors
 
     turns = _REST_TURNS[command.kind]
     start = session.clock.rounds
+    rested: int | None = None
     if session.mode is SessionMode.TRAVELING:
         rounds = _camp_rounds(session, command.kind)
         turns = rounds // ROUNDS_PER_TURN
-        resting_events, _ = _pass_outdoors(session, rounds, until_death=True)
-        interrupted = session.clock.rounds < start + rounds
+        # A party that stops for a turn lights no fire.
+        campfire = command.kind != "turn"
+        resting_events, met = _make_waiting_check(session, campfire=campfire)
+        rested = 0
+        if not met:
+            passage = _pass_outdoors(session, rounds, until_death=True, checks=True, campfire=campfire)
+            resting_events.extend(passage.events)
+            rested, met = passage.rounds, passage.cut == "met"
+        interrupted = met or rested < rounds
     elif turns == 1:
         resting_events, interrupted = _spend_turn(session, resting=True, hidden=command.hidden)
     else:
@@ -1058,9 +1091,10 @@ def _handle_rest(session, command: Rest) -> tuple[list[Rejection], list[Event]]:
         session.odometer_thirds = 0
     if interrupted:
         # The wandering check is the first step of a turn, so every whole turn that passed before it is a full turn
-        # rested. On the road a death ends the rest, and every whole turn before it counts. Those turns still clear
-        # fatigue and count toward recovery from exhaustion, but an interrupted rest isn't sleep and heals nobody.
-        rested_turns = (session.clock.rounds - start) // ROUNDS_PER_TURN
+        # rested. On the road a death or an encounter ends the rest, and every whole turn before it counts. Those turns
+        # still clear fatigue and count toward recovery from exhaustion, but an interrupted rest isn't sleep and heals
+        # nobody.
+        rested_turns = (session.clock.rounds - start if rested is None else rested) // ROUNDS_PER_TURN
         if rested_turns:
             events.extend(_clear_fatigue(session))
             events.extend(_credit_exhaustion_rest(session, rested_turns))
