@@ -36,7 +36,7 @@ from functools import cached_property
 from itertools import pairwise
 from typing import Annotated, Literal
 
-from pydantic import ConfigDict, Field, StrictInt, model_validator
+from pydantic import ConfigDict, Field, StrictInt, field_validator, model_validator
 
 from osrlib.core._arguments import _require_int
 from osrlib.core._descriptions import _StrEnum
@@ -259,7 +259,7 @@ class HexSpec(_Model):
     Set `landmark_range` for a place that helps travellers get their bearings.
 
     Raises:
-        ValueError: If the name is empty, the address is malformed, or a range is outside 0 to 99 or isn't an integer.
+        ValueError: If the name is blank, the address is malformed, or a range is outside 0 to 99 or isn't an integer.
 
     Examples:
         ```python
@@ -278,14 +278,25 @@ class HexSpec(_Model):
     """The place's [`HexAddress`][osrlib.crawl.region.HexAddress] on the map. Only one place can occupy a hex, but it
     can share the hex with a town or a dungeon entrance."""
     name: str = Field(min_length=1)
-    """Name for players, from 1 to 200 characters, such as `"Crow Tor"`."""
+    """A nonblank name for players, such as `"Crow Tor"`. Setting validation limits it to 200 characters.
+    To recognize a place on arrival, the party needs a unique combination of name and description.
+    From a distance, only the landmark's name identifies it."""
     description: str = ""
-    """Text for players who reach this hex. Leave it empty to supply only a name."""
+    """Text for players who have the hex on their chart, whether they've been there or the map charts it from the
+    start. Leave it empty to supply only a name."""
     referee_notes: str = ""
     """Optional text for the referee alone. Put secrets here and leave this field off player maps."""
     landmark_range: StrictInt | None = Field(default=None, ge=0, le=99)
     """Maximum distance in hexes at which travellers recognize the landmark, from 0 to 99 inclusive. Use 0 for a
-    landmark recognizable only in its own hex. The default, `None`, marks an ordinary place."""
+    landmark visible only on its hex. Seeing a landmark with a unique name restores bearings. Moving closer to
+    any visible landmark prevents a wrong turn. The default, `None`, marks an ordinary place."""
+
+    @field_validator("name")
+    @classmethod
+    def _name_is_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("a place's name can't be blank")
+        return value
 
 
 class ZoneSpec(_Model):
@@ -378,8 +389,9 @@ class RegionSpec(_Model):
     """Up to 9,801 [`ZoneSpec`][osrlib.crawl.region.ZoneSpec] entries with distinct IDs and no overlapping hexes.
     Use [`MAX_ZONES`][osrlib.crawl.region.MAX_ZONES] for the limit. By default every hex uses its terrain's rules."""
     charted: tuple[HexAddress, ...] | Literal["all"] = ()
-    """Addresses to show on the players' starting map. Supply a sequence such as `("0101", "0201")`, or `"all"`
-    for the whole region. The default empty tuple reveals no terrain. Mark each dungeon entrance separately with
+    """Addresses to show on the players' starting map, each with its terrain, routes, shore, named place, and town.
+    Supply a sequence such as `("0101", "0201")`, or `"all"` for the whole region. The default empty tuple adds
+    no hexes beyond those the party discovers, starting with its first hex. Mark each entrance separately with
     [`SitePlacement.charted`][osrlib.crawl.adventure.SitePlacement.charted]."""
 
     @model_validator(mode="before")
@@ -529,6 +541,10 @@ class RegionSpec(_Model):
                     if way := _DIRECTIONS.get(_offset(start, end)):
                         ways.setdefault(start, {})[index, way] = route
         return {address: tuple((route, way) for (_, way), route in found.items()) for address, found in ways.items()}
+
+    @cached_property
+    def _places_by_hex(self) -> dict[str, HexSpec]:
+        return {place.at: place for place in self.places}
 
     def open_way(
         self, address: str, direction: HexDirection, intended: HexDirection | None = None

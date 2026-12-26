@@ -1079,10 +1079,15 @@ _allow(
     "FeatureUsedEvent.town_id",
 )
 _allow(
-    "the hex the party has come to and sees, with the name that the setting's author wrote for the players",
+    "the address where the party believes it is, and the terrain and name of the hex that it sees",
     "HexEnteredEvent.at",
     "HexEnteredEvent.terrain",
     "HexEnteredEvent.name",
+)
+_allow(
+    "where a lost party finds out that it is, once something it can see has told it, and where it thought it was",
+    "BearingsFoundEvent.at",
+    "BearingsFoundEvent.reckoned",
 )
 _allow(
     "the direction the party chose for its march",

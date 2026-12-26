@@ -3613,6 +3613,15 @@ class Travel(Command):
     time. Following a road replaces the terrain cost. If the party stops short, progress counts toward leaving in
     any direction. Check [`MarchEndedEvent`][osrlib.crawl.events.MarchEndedEvent] before sending the next order.
 
+    Read [`TravelView.moves`][osrlib.crawl.views.TravelView.moves] for time estimates and refusals.
+    The game checks for a wrong turn on the first risky hex crossing of each marching day. Following a road,
+    trail, or river, heading closer to a visible landmark, leaving settled land or a city, or travelling with a
+    [guide][osrlib.crawl.adventure.AdventurePlacement.guided_when] prevents a wrong turn on that step.
+    The party can lose its way without knowing it.
+
+    The party forages once per marching day, including a forced march. This takes no time and can save rations
+    at the next meal outside town.
+
     A day's march is 8 hours, or 12 with `forced`. The next one begins after a night's or a day's
     [`Rest`][osrlib.crawl.commands.Rest] and a dawn. The party owes a full day's rest when it marches past
     eight hours or sleeps after its sixth marching day. Until it rests for a day, members take −1 on attack and
@@ -3639,8 +3648,12 @@ class Travel(Command):
     Events:
         The events of the time that passes, as [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] lists them, and a
         [`RestOwedEvent`][osrlib.crawl.events.RestOwedEvent] when the party comes to owe a day's rest. Then a
-        [`MarchEndedEvent`][osrlib.crawl.events.MarchEndedEvent], and a
-        [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent] if the party reached the hex.
+        [`MarchEndedEvent`][osrlib.crawl.events.MarchEndedEvent].
+
+        On arrival the referee receives a [`CourseRolledEvent`][osrlib.crawl.events.CourseRolledEvent] only
+        if this crossing required a roll, then a [`HexReachedEvent`][osrlib.crawl.events.HexReachedEvent] with
+        the true address. A [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] reports any correction
+        before [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent] gives the players their estimated position.
 
     Examples:
         ```python
@@ -3659,7 +3672,8 @@ class Travel(Command):
 
     command_type: Literal["travel"] = "travel"
     direction: HexDirection
-    """The side of the hex to leave by."""
+    """The intended direction from [`MoveView.direction`][osrlib.crawl.views.MoveView.direction].
+    A lost party can cross another side of the hex."""
     forced: bool = False
     """Allow up to 12 hours of marching today. Set this on each order that needs time beyond hour eight."""
 
@@ -3728,7 +3742,9 @@ class LeaveDungeon(Command):
         If the party had dungeon fatigue, a [`FatigueEvent`][osrlib.crawl.events.FatigueEvent] with code
         `exploration.fatigue.recovered` follows. The party then receives a
         [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` set to
-        `"wilderness"` and a [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent] for the exit hex.
+        `"wilderness"`. The referee gets a [`HexReachedEvent`][osrlib.crawl.events.HexReachedEvent].
+        Emerging on another hex restores bearings. A [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent]
+        reports any correction before [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent].
 
     Examples:
         ```python
@@ -5076,7 +5092,10 @@ class CarryOn(Command):
 
     Events:
         In a dungeon or on the road, [`ItemsDroppedEvent`][osrlib.crawl.events.ItemsDroppedEvent] for each member who
-        drops required items. Then [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with
+        drops required items. If the fallen party's chart needs correction,
+        [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] follows with `reason="fall"`.
+        It reports the hex where the party fell outdoors or where it went underground.
+        Then [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with
         reason `left_behind` for each departing member, followed by the events of `Rejoin` for each
         returning character. In town, [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] reports
         each transfer of required items last.
@@ -10899,8 +10918,11 @@ class PlaceParty(Command):
           the destination cell is in an area the party wasn't in.
         - [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` `"town"` for a
           placement in a different town from the current location, or `"wilderness"` when leaving town or a dungeon
-          for a hex. A [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent] follows a move to a different
-          wilderness hex or a placement outdoors from a dungeon.
+          for a hex. A [`HexReachedEvent`][osrlib.crawl.events.HexReachedEvent] and a
+          [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent] follow a move to a different wilderness hex or a
+          placement outdoors from a dungeon.
+        - [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] when the party was lost. The party knows
+          where a referee puts it.
         - The events of [`EndExpedition`][osrlib.crawl.commands.EndExpedition] if the placement settles a trip,
           including [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent] if the party wins.
           A town placement can also win the adventure after a rescue with no trip open.

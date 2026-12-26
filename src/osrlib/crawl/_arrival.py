@@ -601,13 +601,13 @@ def _relocate(
     state.location = PartyLocation(
         kind="dungeon", dungeon_id=dungeon_id, level_number=level_number, position=position, facing=facing
     )
-    _go_underground(session, dungeon_id)
+    found = _go_underground(session, dungeon_id, placed=placed)
     # A relocation is an entry into the area the party lands in, even the area it left. A placement runs no
     # arrival checks, so it keeps the record of the area whose keyed encounter the party has met only when it puts
     # the party back in that area, and the next step into an area from outside opens it.
     met_area, found_away = state.entry_checked_area, state.entry_found_away
     _set_entry_checked(session, None)
-    events: list[Event] = []
+    events: list[Event] = [*found]
     dungeon_name = session.adventure.dungeon(dungeon_id).name.strip()
     if old_location.kind != "dungeon" or old_location.dungeon_id != dungeon_id:
         events.append(

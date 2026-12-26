@@ -186,6 +186,7 @@ from osrlib.crawl.triggers import (
     EncounterEndedPattern,
     EncounterStartedPattern,
     FeatureUsedPattern,
+    HexEnteredPattern,
     ItemAcquiredPattern,
     LevelEnteredPattern,
     MemberDiedPattern,
@@ -1170,6 +1171,10 @@ class Setting(_Model):
                 return town
         raise ValueError(f"unknown town id {town_id!r}")
 
+    @cached_property
+    def _towns_by_hex(self) -> dict[str, SettingTown]:
+        return {town.at: town for town in self.towns}
+
 
 def _check_day(dawn_hour: int, dusk_hour: int) -> None:
     if dawn_hour >= dusk_hour:
@@ -1208,7 +1213,8 @@ class SitePlacement(_Model):
     shown_when: ConditionSpec | None = None
     """Optional [`ConditionSpec`][osrlib.crawl.gates.ConditionSpec] that must hold to reveal the entrance. Use the
     adventure's flags, items, and characters. For example, require a flag set by an informant. The condition can't
-    consume an item. With `None`, only `charted` controls discovery."""
+    consume an item. With `None`, only `charted` controls discovery. If the condition later fails, the entrance
+    stays on the chart but the party can't enter. Its absence doesn't reveal a wrong turn."""
 
     @field_validator("shown_when")
     @classmethod
@@ -1270,7 +1276,8 @@ class AdventurePlacement(_Model):
     guided_when: tuple[ConditionSpec, ...] = ()
     """A sequence of [`ConditionSpec`][osrlib.crawl.gates.ConditionSpec] checks for a reliable guide. All must
     hold for the party to count as guided and avoid losing direction. Use the adventure's flags, items, or characters.
-    Conditions can't consume items. The default empty tuple gives the party no guide."""
+    Gaining a guide outdoors also restores a lost party's bearings. Conditions can't consume items.
+    The default empty tuple gives the party no guide."""
 
     @field_validator("guided_when")
     @classmethod
@@ -2603,6 +2610,11 @@ def _validate_clause(
                 f"{owner}: pattern references unknown area {pattern.area_id!r} "
                 f"on {pattern.dungeon_id!r} level {pattern.level_number}"
             )
+    elif isinstance(pattern, HexEnteredPattern):
+        if refs.placed is None:
+            errors.append(f"{owner}: pattern waits on hex {pattern.at}, and the adventure has no map")
+        else:
+            _validate_hexes((pattern.at,), refs.placed.setting.region, owner, errors, dry=True)
     elif isinstance(pattern, TownEnteredPattern | FeatureUsedPattern) and pattern.town_id not in refs.towns:
         errors.append(f"{owner}: pattern references unknown town {pattern.town_id!r}")
     elif isinstance(pattern, FeatureUsedPattern) and pattern.dungeon_id is None:
@@ -2837,6 +2849,8 @@ def _starting_mode(when: TriggerPattern) -> SessionMode | None:
         return SessionMode.TOWN
     if isinstance(when, FeatureUsedPattern) and when.dungeon_id is None:
         return SessionMode.TOWN
+    if isinstance(when, HexEnteredPattern):
+        return SessionMode.TRAVELING
     if isinstance(when, EncounterStartedPattern | StanceChangedPattern | ParleyAnsweredPattern):
         return SessionMode.ENCOUNTER
     return None

@@ -10,6 +10,7 @@ from crawl_fixtures import build_party
 from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition, ModifierSpec
 from osrlib.core.events import DeathEvent
 from osrlib.core.items import Coins, MagicItemInstance, ValuableInstance
+from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import MemorizedSpell
 from osrlib.crawl._away import _carry_on_options
@@ -71,7 +72,7 @@ from osrlib.crawl.dungeon import (
 )
 from osrlib.crawl.encounter import EncounterGroup, EncounterState, _drop_loot
 from osrlib.crawl.events import TimeElapsedEvent
-from osrlib.crawl.gates import EffectActiveCondition, HasItemCondition
+from osrlib.crawl.gates import EffectActiveCondition, HasItemCondition, MemberCondition
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.region import RegionSpec, RouteSpec
 from osrlib.crawl.session import GameSession
@@ -89,7 +90,7 @@ from test_campaign_names import _spell
 from test_commands import sample_command
 from test_hand_off import LEAD, MAGE, SECOND, THIRD, adventure, codes, play
 from test_returning import attach
-from test_setting import ASHVALE, MAP_FOUND
+from test_setting import ASHVALE, MAP_FOUND, region
 
 HOUR = 360
 RICH = {"gp": 300}
@@ -100,11 +101,18 @@ TO_BELL = (Travel(direction="south"), Travel(direction="southeast"))
 """The way from Crow Tor to the other town, at 0503."""
 
 
+GUIDED = (MemberCondition(alignment="lawful"),)
+
+
 def crypt(name: str = "The mines", at: str = "0401", home: str = "alder", **fields) -> Adventure:
-    """An adventure that a party wins by bringing its idol home, with its map and its place there."""
+    """An adventure that a party wins by bringing its idol home, with its map and its place there.
+
+    Any of its members can guide the party, so it goes where it means to. `test_losing_the_way.py` has the parties
+    without a guide.
+    """
     base = adventure(name)
     quest = base.quests[0].model_copy(update={"wins_on": "return"})
-    placement = AdventurePlacement(town=home, dungeons={"vault": SitePlacement(at=at)})
+    placement = AdventurePlacement(town=home, dungeons={"vault": SitePlacement(at=at)}, guided_when=GUIDED)
     return base.model_copy(update={"setting": ASHVALE, "placement": placement, "quests": (quest,), **fields})
 
 
@@ -321,7 +329,7 @@ def test_what_happens_on_the_road_comes_in_the_order_of_its_rounds():
 def test_a_party_that_misses_a_meal_on_the_march_slows_down_from_there():
     game = start(ruleset=Ruleset(deprivation_penalties=True))
     play(game, SetOut(), AdvanceTime(n=17_100, unit="round"))
-    march = play(game, Travel(direction="northeast"))[-2]
+    march = next(event for event in play(game, Travel(direction="northeast")) if event.code.startswith("travel.march"))
     # The meal is due after 180 rounds, a quarter of the way, and the rest takes twice as long.
     assert (march.code, march.rounds) == ("travel.march.arrived", 180 + 2 * 540)
 
@@ -820,6 +828,7 @@ def test_a_referee_places_the_party_in_a_town_on_a_hex_or_underground():
     road, bell = PartyLocation(kind="wilderness"), PartyLocation(kind="town", town_id="bell")
     assert codes(play(game, PlaceParty(location=road, hex="0304"))) == [
         "exploration.location.entered",
+        "travel.hex.reached",
         "travel.hex.entered",
     ]
     assert place(game)[:2] == ("0304", None) and game.party_state.expedition is not None
@@ -859,29 +868,43 @@ def test_the_party_cant_march_off_the_map_or_into_water_or_enter_what_it_cant_se
     play(game, LeaveDungeon(), EnterTown())
 
 
-def test_a_tunnel_leads_to_the_other_dungeons_hex():
-    def cave(dungeon_id: str, other: str) -> DungeonSpec:
-        tunnel = TransitionSpec(
-            kind="stairs_down",
-            position=(0, 0),
-            to_dungeon_id=other,
-            to_level_number=1,
-            to_position=(0, 0),
-            to_facing="north",
-        )
-        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), transitions=(tunnel,), light="daylight")
-        return DungeonSpec(id=dungeon_id, levels=(level,))
+def cave(dungeon_id: str, other: str) -> DungeonSpec:
+    """A dungeon of one cell, which has the entrance and the stairs to another dungeon."""
+    tunnel = TransitionSpec(
+        kind="stairs_down",
+        position=(0, 0),
+        to_dungeon_id=other,
+        to_level_number=1,
+        to_position=(0, 0),
+        to_facing="north",
+    )
+    level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), transitions=(tunnel,), light="daylight")
+    return DungeonSpec(id=dungeon_id, levels=(level,))
 
+
+def test_a_tunnel_leads_to_the_other_dungeons_hex():
     caves = (cave("vault", "grotto"), cave("grotto", "cellar"), cave("cellar", "vault"))
-    sites = {"vault": SitePlacement(at="0202"), "grotto": SitePlacement(at="0402")}
-    game = start(crypt(dungeons=caves, quests=(), placement=AdventurePlacement(town="alder", dungeons=sites), items=()))
+    sites = {"vault": SitePlacement(at="0202"), "grotto": SitePlacement(at="0402", charted=False)}
+    placement = AdventurePlacement(town="alder", dungeons=sites)
+    game = start(crypt(dungeons=caves, quests=(), placement=placement, setting=region(places=()), items=()))
     play(game, SetOut(), Travel(direction="northeast"), CRYPT, UseStairs())
     assert place(game)[0] == "0402"
+    assert game.view("player").travel.at == "0202", "a tunnel doesn't say where it leads"
     play(game, UseStairs())
     assert place(game)[0] == "0402", "the cellar isn't on the map"
     survives_a_save_and_a_replay(game)
-    play(game, LeaveDungeon())
-    assert place(game)[0] == "0402"
+    events = play(game, LeaveDungeon())
+    assert place(game)[0] == "0402" == game.view("player").travel.at
+    bearings = next(event for event in events if event.code == "travel.bearings.found")
+    assert (bearings.at, bearings.reckoned, bearings.reason) == ("0402", "0202", "arrival")
+
+
+def test_a_game_from_the_constructor_starts_with_the_same_chart_as_a_new_one():
+    new = start(crypt())
+    party = new.party.model_copy(deep=True)
+    direct = GameSession(party=party, adventure=crypt(), ruleset=Ruleset(), streams=RngStreams(3), master_seed=3)
+    region = direct.setting_state.regions["ashvale"]
+    assert region == new.setting_state.regions["ashvale"] and region.charted == ["0103"]
 
 
 def test_the_players_learn_of_a_site_that_shows_itself_where_they_are():

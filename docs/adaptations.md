@@ -1026,6 +1026,80 @@ osrlib treats “in the dungeon” as the boundary of this rule. When the party 
 
 See `crawl/_travel.py`, `crawl/_journey.py`, `test_travel.py::TestTheDay`, and `test_travel.py::TestTheMarchsPenalty`.
 
+### When the party checks for a wrong turn
+
+Wilderness Adventuring says "At the start of each day of travel, the referee should roll to determine if the group loses direction." The players can change course at each hex, so osrlib waits until the first crossing that could take the party off course. Use the [chance for the terrain](#terrain-on-a-six-mile-hex-map) the party leaves. A day spent entirely on safe routes or partway across a hex needs no roll.
+
+See `crawl/_travel.py` and `test_losing_the_way.py::test_a_safe_step_keeps_its_course_without_a_roll`.
+
+### How far the party strays
+
+Hazards and Challenges says "For example, if the party intends to head north, the referee may determine that they are actually heading northeast."
+
+osrlib chooses left or right with equal probability. On every unsafe crossing that marching day, turn 60° to that side from the direction the players chose. A safe crossing or regaining bearings doesn't cancel the day's turn. If the turn would lead off the map or into water, take the [nearest open direction](#breaking-a-tie-between-open-directions). Tomorrow's roll can put the party back on course without revealing yesterday's mistake.
+
+See `crawl/_travel.py`, `test_losing_the_way.py::test_a_party_veers_to_one_side_all_day_and_finds_out_when_it_sees_a_landmark`, and `test_losing_the_way.py::test_a_party_that_veers_into_water_takes_the_way_nearest_its_own`.
+
+### Which routes, guides, and landmarks prevent a wrong turn
+
+Hazards and Challenges says "When travelling with a reliable guide, following a trail or river, or heading towards an obvious landmark, there is no risk of getting lost."
+
+- A road is as reliable as a trail. The party must follow a marked route out of the hex. Crossing a road gives no protection.
+- A guide is reliable while every condition in a nonempty [`guided_when`][osrlib.crawl.adventure.AdventurePlacement.guided_when] holds. A map can qualify as a guide.
+- A named place counts as an obvious landmark within its [`landmark_range`][osrlib.crawl.region.HexSpec.landmark_range], including the limit. A step towards it must reduce the distance in hexes.
+
+See `crawl/_chart.py`, `crawl/_journey.py`, `crawl/_travel.py`, and `test_losing_the_way.py::test_a_safe_step_keeps_its_course_without_a_roll`.
+
+### How a lost party gets its bearings
+
+Hazards and Challenges says "It may take some time for a lost party to realise that it is moving in the wrong direction."
+
+The players chart what they see at the address they believe they've reached. Walking back onto the intended course by chance doesn't tell them where they are. The game compares the surroundings with the chart on arrival and after each accepted command. Outdoors, it also checks each time the clock advances, even partway through a march or rest. A guide who joins at dusk can correct the chart before the party wakes. Viewing the map or attempting a refused move never corrects it.
+
+A lost party gets its bearings in any of these circumstances.
+
+- It reaches a town hex, gains a guide, or sees a landmark with a unique name. At a distance, the party has only the landmark's name to identify it. Two landmarks with the same name can still guide a step toward them.
+- It recognizes a named place, dungeon entrance, or pile of goods charted elsewhere. On the hex itself, the party can distinguish places by name and description together. If both match more than one place, recognizing the place alone can't settle the party's position.
+- The surroundings contradict the chart, including notes made while lost. Compare terrain, route names and directions, shores, named places, visible entrances, and piles. A known entrance or pile implies dry land even on an otherwise blank hex. The players know the map's dimensions, so the edge also counts.
+- A charted landmark is missing or lies in an unexpected direction, or a pile is missing on arrival. Picking up or dropping goods without leaving the hex gives no clue. Neither does the absence of an entrance hidden by `shown_when`.
+- The referee moves the party with [`PlaceParty`][osrlib.crawl.commands.PlaceParty], or the party [reaches a hex named in a pattern](#which-hex-triggers-an-arrival) or [emerges on a different hex](#where-to-draw-the-party-during-a-tunnel-crossing).
+
+When the party gets its bearings, the game moves its discoveries to their true addresses. [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] reports a correction even if only an earlier entry was wrong. A correction when a game opens appears in the first view without an event.
+
+If a lost party falls, [`CarryOn`][osrlib.crawl.commands.CarryOn] corrects the chart before the new party starts in town. The players learn the hex where the party fell outdoors. For a fall underground, they learn the entry hex, even if a tunnel took the party elsewhere.
+
+See `crawl/_chart.py`, `crawl/_journey.py`, `crawl/_start.py`, `crawl/_travel.py`, `crawl/_away.py`, and `test_losing_the_way.py`, especially `test_what_tells_a_lost_party_where_it_is`, `test_two_places_with_the_same_name`, `test_a_pile_tells_a_lost_party_where_it_is`, and `test_the_chart_of_a_lost_party_that_fell_underground_is_put_right`.
+
+### Which hex triggers an arrival
+
+Wilderness Adventuring says "The referee describes the terrain passed through and any sites of interest that the party comes across, asking players for their actions, as required."
+
+[`HexEnteredPattern`][osrlib.crawl.triggers.HexEnteredPattern] matches the true hex. A trigger or quest could reveal the location, so arriving on any hex named in such a pattern restores bearings. This applies even when the trigger has already fired or a condition fails. It prevents players from learning whether a hidden condition holds by watching for a correction.
+
+See `crawl/interpreter.py`, `crawl/_journey.py`, and `test_losing_the_way.py::test_a_trigger_waits_on_a_hex_for_the_party_that_truly_comes_there`.
+
+### Where to draw the party during a tunnel crossing
+
+Dungeon Adventuring accounts for "mapping their progress" when characters explore a dungeon. The SRD gives no rule for discovering a change of hex underground. osrlib records the true entry hex in [`Journey.entered`][osrlib.crawl.states.Journey.entered]. A tunnel into another placed dungeon changes the party's true hex, but the players' marker stays where they believe they went in.
+
+Compare the exit hex with the entry hex when the party emerges. A different hex restores bearings even if the party has visited both ends of the tunnel before. Returning to the same hex gives no new evidence by itself.
+
+See `crawl/_journey.py`, `test_travel.py::test_a_tunnel_leads_to_the_other_dungeons_hex`, and `test_losing_the_way.py::test_a_tunnel_tells_a_party_that_has_marched_to_both_its_ends`.
+
+### Foraging on a forced march
+
+Wilderness Adventuring says "Foraging for herbs, fruits, nuts, etc. can be performed alongside normal movement". A forced march extends the time spent walking at the same pace, so osrlib allows foraging on every marching day, including a forced march. It takes no extra time. A longer day gives no second attempt.
+
+See `crawl/_travel.py`, `test_travel.py::TestTheDay::test_a_forced_march_ends_after_twelve_hours_and_the_party_owes_a_days_rest`, and `test_losing_the_way.py::test_what_the_party_forages_feeds_those_with_nothing_first`.
+
+### Who eats the food the party finds
+
+Wilderness Adventuring says "The party has a 1-in-6 chance per day of finding enough food for 1d6 human-sized beings."
+
+Each marching day adds one pending roll. At each daily meal outside town, including underground, resolve one pending roll. A meal in town cancels all pending rolls. Count each member as one person. Add the food to the packed rations to decide [who eats](#rest-fatigue-sleep-and-provisions). Among those who eat, give the foraged food first to members without rations, breaking ties in marching order. Discard any surplus.
+
+See `crawl/exploration.py` and `test_losing_the_way.py::test_what_the_party_forages_feeds_those_with_nothing_first`.
+
 ### Breaking a tie between open directions
 
 Hazards and Challenges says, "If the party becomes lost, the referee will decide how far off course they are travelling (possibly at random)." In Evasion and Pursuit, "The fleeing side moves in a random direction, determined by the referee (no mapping is possible)." Neither specifies how to choose between two equally small turns when water or the edge of the map blocks that direction.
@@ -1288,11 +1362,11 @@ Sleep and spell preparation:
 Food and water:
 
 - The party eats and drinks from what it carries together. The SRD speaks of rations at the party's level, as in the Wilderness Adventuring page's "The referee updates time records, with special attention to rations", and doesn't tie a ration to the pack that holds it. In 2.29.0 each member ate only from their own pack and drank only from their own waterskin ([#820](https://github.com/mmacy/osrlib-python/issues/820)).
-- At each day boundary, each member who eats takes one ration, a standard ration before an iron ration. RAW is silent on the order, and fresh food spoils first.
-- A member who carries a ration eats from their own pack. A member who carries none eats from the pack of the member who carries the most rations at that moment, the first in marching order among equals, and that pack gives a standard ration before an iron one. The order of packs is osrlib's. A `ProvisionsEvent`'s `from_id` names the member whose ration it was. Locked by `test_exploration.py::TestProvisions::test_a_member_with_no_ration_eats_from_the_richest_pack` and `test_equal_packs_go_to_the_first_in_marching_order_and_give_standard_before_iron`.
-- When the rations don't cover every member, every ration is eaten. The rations go to the members who have gone the most days in a row without food, then to the first in marching order, so a party on short rations takes turns going hungry instead of starving the same member. The turn-taking is osrlib's. Locked by `test_exploration.py::TestProvisions::test_a_short_day_feeds_the_longest_hungry_first_and_eats_every_ration` and `test_a_party_on_short_rations_takes_turns`.
+- At each day boundary, each member who needs a ration after [foraging](#who-eats-the-food-the-party-finds) takes one, a standard ration before an iron ration. RAW is silent on the order, and fresh food spoils first.
+- A member who needs a ration eats from their own pack first. A member who carries none eats from the pack of the member who carries the most rations at that moment, the first in marching order among equals, and that pack gives a standard ration before an iron one. The order of packs is osrlib's. A `ProvisionsEvent`'s `from_id` names the member whose ration it was. Locked by `test_exploration.py::TestProvisions::test_a_member_with_no_ration_eats_from_the_richest_pack` and `test_equal_packs_go_to_the_first_in_marching_order_and_give_standard_before_iron`.
+- When the rations and foraged food together don't cover every member, every ration is eaten. The food goes to the members who have gone the most days in a row without food, then to the first in marching order, so a party on short rations takes turns going hungry instead of starving the same member. The turn-taking is osrlib's. Locked by `test_exploration.py::TestProvisions::test_a_short_day_feeds_the_longest_hungry_first_and_eats_every_ration` and `test_a_party_on_short_rations_takes_turns`.
 - A waterskin that any member carries waters the whole party for the day, because the engine doesn't track water by the pint. The party goes short of water only when no member carries one. Locked by `test_exploration.py::TestProvisions::test_one_waterskin_waters_the_whole_party`.
-- The player view's `SuppliesView.food_days` is the party's rations divided by its members, rounded down, and `food_short_first_ids` names the members who go short at the first feeding the rations don't cover, chosen by the same rule the daily step uses. Because a waterskin is never used up, water has no quantity and no time left. `SuppliesView.water_short_ids` names every member when the party carries no waterskin and is empty otherwise, from the same check the daily step makes. It has no counterpart of `food_days`. Locked by `test_supplies_view.py::TestFood` and `TestWater`.
+- The player view estimates how long packed food will last without foraging. `SuppliesView.food_days` is the party's rations divided by its members, rounded down, and `food_short_first_ids` names the members who go short at the first feeding the rations don't cover, chosen by the same rule the daily step uses. Because a waterskin is never used up, water has no quantity and no time left. `SuppliesView.water_short_ids` names every member when the party carries no waterskin and is empty otherwise, from the same check the daily step makes. It has no counterpart of `food_days`. Locked by `test_supplies_view.py::TestFood` and `TestWater`.
 - In town, members still eat their carried rations, but nobody goes short, and a member with no ration is fed without taking a companion's.
 - Only the members the daily step feeds share their packs. A dead member's pack is never drawn on, and its rations and waterskin count only once a living member takes them. A petrified member neither eats nor drinks. The SRD's *flesh to stone* "Transforms a living creature (including equipment) into stone", so the statue's rations and waterskin are stone too, and they don't feed or water the party. The daily step passes the statue by, with no event, and leaves its rations and its days without food and water as they were, so it collects no deprivation penalty while it's stone. The player view's food and water fields in `SuppliesView` leave the statue out the same way. Locked by `test_supplies_view.py::TestStatues` and `test_exploration.py::TestProvisions::test_a_statues_rations_and_waterskin_feed_and_water_nobody`.
 

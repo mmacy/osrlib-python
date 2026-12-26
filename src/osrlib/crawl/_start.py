@@ -124,6 +124,7 @@ def _start(
         exploration._clear_fatigue(session)
         if state.expedition is None:
             session.snapshot_treasure()
+    # Opening a game emits no events. The first player view includes any correction to the chart.
     _journey._survey(session)
     return session
 

@@ -339,6 +339,7 @@ from osrlib.crawl.triggers import (
     FIRST_LIVING_SELECTOR,
     PARTY_SELECTOR,
     RETAINERS_SELECTOR,
+    HexEnteredPattern,
     ItemAcquiredPattern,
     TimeElapsedPattern,
     TreasureSoldPattern,
@@ -435,6 +436,11 @@ radius covers a whole marching party. A darkness effect on a dungeon cell puts i
 stands within the effect's radius of that cell. An effect whose params set `blocks_infravision`, like
 *continual darkness*, stops infravision as well.
 """
+
+
+def _entry_hexes(adventure: Adventure) -> frozenset[str]:
+    """Return the hexes that the adventure's patterns wait for the party to reach."""
+    return frozenset(pattern.at for _, pattern in adventure._patterns() if isinstance(pattern, HexEnteredPattern))
 
 
 def _time_marks(adventure: Adventure) -> tuple[tuple[int, str | None, frozenset[bool]], ...]:
@@ -917,6 +923,8 @@ class GameSession:
         # which never changes in a session, so `views._spell_mode_views` and `views._missile_counts` build each one
         # once.
         self._spell_mode_views: dict[tuple[str, bool], tuple[Any, ...]] = {}
+        # The player view's hexes at their true addresses, which never change in a session either.
+        self._hex_views: dict[str, Any] = {}
         self._missile_effects: dict[str, tuple[Any, Any]] | None = None
         # The catalog's spells by id, which `views._spell_names` builds once.
         self._spells_by_id: dict[str, Any] | None = None
@@ -1000,6 +1008,7 @@ class GameSession:
         """The current [`SessionMode`][osrlib.crawl.commands.SessionMode] determines which commands you can send.
         A first visit starts in `town`, or in `traveling` if the party stopped on the road of the same map. A return
         visit starts in `returning`."""
+        self._entry_hexes: frozenset[str] = _entry_hexes(adventure)
         self._time_marks: tuple[tuple[int, str | None, frozenset[bool]], ...] = _time_marks(adventure)
         # The `turns` and `since_flag` pairs the adventure's time-elapsed patterns name, each once, in the order they
         # first appear, with the values of `repeats` each one has: the counts whose marks `advance_rounds` reports. A
@@ -1046,6 +1055,8 @@ class GameSession:
         [`EncounterGroup`][osrlib.crawl.encounter.EncounterGroup] from `session.encounter.groups`.
         Without an entry, a group uses the built-in policy for its kind. Policies are code, so they
         aren't saved: register them again after a load."""
+        if _saved_states is None:
+            _journey._survey(self)
 
     @classmethod
     def new(
@@ -1984,7 +1995,7 @@ class GameSession:
         # At a table with no referee, a member nobody controls goes to a player as soon as the party has one to take
         # them.
         events.extend(_control._settle_control(self))
-        _journey._survey(self)
+        events.extend(_journey._survey(self))
         events = battle_module._withhold_unseen(self, events, unseen_before)
         events = _show_stated_hit_points(self, events)
         events = _companions._withhold_hidden_sheets(self, events, hidden_before)
