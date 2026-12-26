@@ -156,13 +156,26 @@ class StartRefused(ContentValidationError):
 
     Examples:
         ```python
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
         from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
         from osrlib.crawl.party import Party
         from osrlib.crawl.session import GameSession
         from osrlib.errors import StartRefused
 
+        rules = Ruleset()
+        roll = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        pc = create_character(name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=rules, stream=roll)
+
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        town = TownSpec(name="Startingdale", travel_turns={"tomb": 1})  # there's no dungeon with the id "tomb"
+        adventure = Adventure(name="A First Delve", town=town, dungeons=(crypt,))
         try:
-            GameSession.new(Party(), Adventure(name="No dungeon yet", town=TownSpec(name="Startingdale")), seed=7)
+            GameSession.new(Party(members=[pc.character]), adventure, seed=7, ruleset=rules)
         except StartRefused as refused:
             print([rejection.code for rejection in refused.rejections])
         # ['session.start.adventure_invalid']
