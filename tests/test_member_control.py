@@ -416,6 +416,7 @@ PARTY_COMMANDS = {
     "EnterDungeon",
     "TravelToTown",
     "EndExpedition",
+    "LeaveAdventure",
     "Rest",
     "PurchaseHealing",
     "EngageBattle",

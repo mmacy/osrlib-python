@@ -1,4 +1,4 @@
-"""The terminal modes: `game_over` and `victory`.
+"""The terminal modes: `game_over`, `victory`, and `left`.
 
 Three contracts live here. The legality census (which commands a session that has
 ended still executes), asserted both as declared data and at the executed seam.
@@ -7,7 +7,7 @@ killed the party, and leaves a concluded session alone. And the wiped-party guar
 that keep a mid-command procedure from starting something new for corpses.
 
 These tests assign `victory` to `session.mode` directly. `test_expeditions.py` has
-the ways to win it.
+the ways to win and to leave.
 """
 
 import json
@@ -54,7 +54,7 @@ from osrlib.crawl.session import DeprivationState, GameSession
 from osrlib.persistence import load_game, save_game, session_state
 from test_commands import REFEREE_CARVE_OUTS, REFEREE_COMMANDS, sample_command
 
-TERMINAL_MODES = frozenset({SessionMode.GAME_OVER, SessionMode.VICTORY})
+TERMINAL_MODES = frozenset({SessionMode.GAME_OVER, SessionMode.VICTORY, SessionMode.LEFT})
 
 PLAY_COMMAND_CLASSES = tuple(
     command_class
@@ -133,14 +133,14 @@ class TestTheLegalityCensus:
     between encounters in a game that is still going.
     """
 
-    def test_terminal_names_exactly_game_over_and_victory(self):
+    def test_terminal_names_exactly_the_modes_of_an_ended_session(self):
         assert {mode for mode in SessionMode if mode.terminal} == TERMINAL_MODES
 
     @pytest.mark.parametrize("command_class", PLAY_COMMAND_CLASSES, ids=lambda cls: cls.__name__)
-    def test_play_commands_are_illegal_in_both_terminal_modes(self, command_class):
+    def test_play_commands_are_illegal_in_every_terminal_mode(self, command_class):
         assert not command_class.allowed_modes & TERMINAL_MODES
 
-    def test_referee_commands_are_legal_in_both_terminal_modes_but_the_carve_outs(self):
+    def test_referee_commands_are_legal_in_every_terminal_mode_but_the_carve_outs(self):
         for command_class in ALL_COMMAND_CLASSES:
             command_type = command_class.model_fields["command_type"].default
             if command_type not in REFEREE_COMMANDS:
@@ -149,7 +149,7 @@ class TestTheLegalityCensus:
             assert command_class.allowed_modes & TERMINAL_MODES == TERMINAL_MODES - withheld, command_class.__name__
 
     def test_the_carve_outs_are_the_three_commands_that_resume_play(self):
-        # PlaceParty keeps game_over (the salvage door) and loses victory alone;
+        # PlaceParty keeps game_over (the salvage door) and loses the others;
         # spawning opens an encounter, which no ended session gets.
         assert PlaceParty.allowed_modes & TERMINAL_MODES == frozenset({SessionMode.GAME_OVER})
         assert not SpawnMonsters.allowed_modes & TERMINAL_MODES
@@ -267,6 +267,8 @@ class TestVictoryIsSticky:
         assert not session.party.living_members()
         assert session.mode is SessionMode.VICTORY
         assert not game_over_events(result.events)
+        # The mode stands, and so does the fall, which keeps the dead out of another adventure.
+        assert session.party_state.fallen == [member.id for member in session.party.members]
 
 
 class TestTheSalvageFlow:

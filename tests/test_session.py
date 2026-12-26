@@ -87,7 +87,7 @@ class TestNewSession:
         party.members[0].id = "character-0007"
         GameSession.new(party, build_adventure(), seed=1)
         assert party.members[0].id == "character-0007"
-        assert party.members[1].id == "character-0001"
+        assert party.members[1].id == "character-0008", "a new id comes after every id the party brought"
 
     def test_metadata_handshake(self):
         from osrlib.versioning import SCHEMA_VERSION, engine_version

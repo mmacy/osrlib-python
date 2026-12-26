@@ -158,3 +158,4 @@ assert rules == Ruleset(ability_score_method="4d6_drop_lowest", max_hp_at_first_
 - [Listeners and flags](listeners-and-flags.md) - custom game state in `session.flags` and event listeners.
 - [Gates, triggers, and quests](gates-triggers-quests.md) - adventure-authored behavior on doors, transitions, triggers, and quests.
 - [Sessions, commands, and events](sessions-commands-events.md) - passing a `Ruleset` into `GameSession.new`.
+- [Carrying a party between adventures](carrying-a-party.md) - choosing the rules for the next adventure.

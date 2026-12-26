@@ -38,6 +38,7 @@ from osrlib.crawl.commands import (
     GrantItem,
     GrantValuable,
     JoinParty,
+    LeaveAdventure,
     LeaveBehind,
     MarkTriggerFired,
     MoveParty,
@@ -569,6 +570,7 @@ class TestServices:
         exempt = {
             EnterDungeon,
             EndExpedition,
+            LeaveAdventure,
             SettleRetainers,
             DismissRetainer,
             LeaveBehind,

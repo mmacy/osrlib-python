@@ -50,7 +50,7 @@ The seed is any integer from 0 to `2**128 - 1`, and each seed gives a different 
 
 For a full party that suits the dungeon, call [`generate_party`][osrlib.crawl.party_generation.generate_party] with `party_spec=generated.adventure.party` in place of the two `create_character` calls.
 
-From here, play works as it does on any adventure. [Sessions, commands, and events](sessions-commands-events.md) covers the command loop, and [Views and visibility](views-and-visibility.md) covers what to show the players.
+To play another generated dungeon with the same adventurers, [carry the party into the next adventure](carrying-a-party.md). [Sessions, commands, and events](sessions-commands-events.md) covers the command loop, and [Views and visibility](views-and-visibility.md) covers what to show the players.
 
 ## What comes back
 

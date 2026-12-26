@@ -1234,4 +1234,5 @@ See [the class id index][classes-index] and [the spell id index][spells-index] f
 - [Building an adventure](../getting-started/building-an-adventure.md) - placing bundled monsters and items into dungeon levels and keyed areas.
 - [Gates, triggers, and quests](gates-triggers-quests.md) - gating doors and the features the party works, and matching triggers or quests on bundled item and monster IDs.
 - [Sessions, commands, and events](sessions-commands-events.md) - running custom-class characters and bundled content through `GameSession`.
+- [Carrying a party between adventures](carrying-a-party.md) - using an item from one adventure in another.
 - [The API reference](../reference/api/index.md) - full reference for class, spell, monster, and item models.

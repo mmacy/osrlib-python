@@ -401,13 +401,14 @@ class TestIds:
         assert [member.name for member in session.party.members[-2:]] == ["Ylva", "Orm"]
 
     def test_the_id_passes_over_ids_members_already_have(self):
-        # `GameSession.new` keeps an id a member already has, such as one from an earlier
-        # session, and allocates nothing for it. So the allocator's next id can be taken.
+        # `GameSession.new` keeps an id a member already has, such as one from an earlier session, and starts the
+        # counter past it. A save edited by hand can have the counter behind, so its next id can be taken.
         members = build_party().members[:2]
         members[0].id = "character-0001"
         members[1].id = "character-0002"
         session = GameSession.new(Party(members=members), quiet_adventure(), seed=SEED)
-        assert session.allocator.counters.get("character", 0) == 0
+        assert session.allocator.counters == {"character": 2}
+        session.allocator.counters["character"] = 0
         event = add(session)
         assert event.character_id == "character-0003"
         assert member_ids(session) == ("character-0001", "character-0002", "character-0003")

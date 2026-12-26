@@ -176,6 +176,7 @@ The prompt stays open until EOF or `quit`. The script can still read `PlayerView
 ## Where next
 
 - [Building an adventure](../getting-started/building-an-adventure.md) - dungeon grids, keyed areas, features, transitions, and adventure validation.
+- [Carrying a party between adventures](../guides/carrying-a-party.md) - starting the next adventure after victory.
 - [Gates, triggers, and quests](../guides/gates-triggers-quests.md) - authoring gated passages, event triggers, and quests run by `Interpreter`.
 - [Views and visibility](../guides/views-and-visibility.md) - what `PlayerView` includes and how it filters referee-only state.
 - [Listeners and flags](../guides/listeners-and-flags.md) - writing custom event listeners and reading or setting `session.flags`.

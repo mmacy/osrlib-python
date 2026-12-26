@@ -144,5 +144,6 @@ assert reaction in ReactionResult
 ## Where next
 
 - [Sessions, commands, and events](sessions-commands-events.md) - running `GameSession` with managed RNG streams.
+- [Carrying a party between adventures](carrying-a-party.md) - preserving the party's clock and ID counters.
 - [Determinism, saves, and replay](determinism-saves-replay.md) - seed and stream guarantees built on `RngStreams`.
 - [The API reference](../reference/api/index.md) - module-by-module reference for `osrlib.core`.

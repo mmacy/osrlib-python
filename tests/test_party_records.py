@@ -86,7 +86,7 @@ class TestTheRecords:
         ]
 
     def test_a_companion_record_has_exactly_the_plan_s_fields(self):
-        assert list(CompanionRecord.model_fields) == ["member_id", "controller_id", "xp_share_pct"]
+        assert list(CompanionRecord.model_fields) == ["member_id", "controller_id", "xp_share_pct", "appears_as"]
 
     def test_a_new_retainer_is_owed_nothing_and_is_not_deserting(self):
         record = retainer()

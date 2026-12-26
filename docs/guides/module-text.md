@@ -477,6 +477,7 @@ print(filled.id, filled.cells, filled.referee_notes)
 ## Where next
 
 - [Building an adventure](../getting-started/building-an-adventure.md) - laying out the grid, the keyed areas, and the levels that this text belongs to.
+- [Carrying a party between adventures](carrying-a-party.md) - distinguishing items from different adventures by ID.
 - [Views and visibility](views-and-visibility.md) - everything the player view shows and what it leaves out.
 - [LLM referees](../front-ends/llm-referees.md) - giving a narrator the referee's text and its guidance.
 - [Authoring custom classes, spells, monsters, and items](authoring-custom-content.md) - the new monsters and items a module brings.

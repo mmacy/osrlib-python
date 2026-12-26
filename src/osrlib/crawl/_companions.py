@@ -63,7 +63,7 @@ from osrlib.crawl.events import (
     ProvisionsEvent,
     XpAwardedEvent,
 )
-from osrlib.crawl.party import MemberKind, MemberLeaveReason, Party, _stands
+from osrlib.crawl.party import CompanionRecord, MemberKind, MemberLeaveReason, Party, _put_companion, _stands
 from osrlib.data import load_equipment, load_magic_items
 
 __all__ = []
@@ -185,7 +185,10 @@ def _handle_join_party(session, command: JoinParty) -> tuple[list[Rejection], li
     # The controller is chosen from the party as it was before the companion joined.
     controller_id = _control._companion_controller(session)
     member_id = _control._member_id(session_module._join_party(session, member))
-    _control._join_as_companion(session.party, member_id, controller_id=controller_id, xp_share_pct=spec.xp_share_pct)
+    record = CompanionRecord(
+        member_id=member_id, controller_id=controller_id, xp_share_pct=spec.xp_share_pct, appears_as=spec.appears_as
+    )
+    _put_companion(session.party, record)
     session.joined_characters[character_ref] = member_id
     joined_event: Event = MemberAddedEvent(
         character_id=member_id,

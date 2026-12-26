@@ -319,7 +319,9 @@ class TestJoinParty:
         assert [existing.id for existing in session.party.members] == [LEAD, THIEF, CLERIC, MAGE, FIRST_JOINED]
         assert (member.id, member.name, member.class_id, member.level) == (FIRST_JOINED, "Brenna", "thief", 3)
         assert session.party.kind_of(FIRST_JOINED) is MemberKind.COMPANION
-        assert session.party.companions == [CompanionRecord(member_id=FIRST_JOINED, controller_id=None)]
+        assert session.party.companions == [
+            CompanionRecord(member_id=FIRST_JOINED, controller_id=None, appears_as="fighter")
+        ]
         assert session.joined_characters == {"guide": FIRST_JOINED}
         assert list(result.events) == [
             MemberAddedEvent(
@@ -588,7 +590,7 @@ class TestCompanionControl:
 class TestTakeControl:
     def test_the_command_is_a_play_command_legal_while_the_game_is_on(self):
         assert not (TakeControl.__doc__ or "").startswith("Referee:")
-        assert TakeControl.allowed_modes == frozenset(SessionMode) - {SessionMode.GAME_OVER, SessionMode.VICTORY}
+        assert TakeControl.allowed_modes == {mode for mode in SessionMode if not mode.terminal}
         assert TakeControl not in CONSEQUENCE_COMMAND_CLASSES
         command = TakeControl(character_id=THIEF, member_id=FIRST_JOINED)
         assert parse_command(command.model_dump(mode="json")) == command
@@ -619,7 +621,7 @@ class TestTakeControl:
     def test_it_is_accepted_in_an_encounter_and_a_battle(self):
         for mode in ("encounter", "battle"):
             session = session_in(mode)
-            _control._join_as_companion(session.party, MAGE, controller_id=LEAD, xp_share_pct=50)
+            session.party.companions = [CompanionRecord(member_id=MAGE, controller_id=LEAD)]
             assert_free(session, TakeControl(character_id=THIEF, member_id=MAGE))
             assert session.party.controller_of(MAGE) == THIEF
 

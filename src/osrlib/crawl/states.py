@@ -4,9 +4,13 @@ Read these three blocks on [`GameSession`][osrlib.crawl.session.GameSession] to 
 
 - [`PartyState`][osrlib.crawl.states.PartyState] tracks the party, its clock, and its effects.
   An [`Expedition`][osrlib.crawl.states.Expedition] records treasure, wages, and defeated monsters for one trip.
-- [`SettingState`][osrlib.crawl.states.SettingState] maps the adventure's key to its
+- [`SettingState`][osrlib.crawl.states.SettingState] maps each adventure's key to its
   [`TownState`][osrlib.crawl.states.TownState], where you can find applicants and the recruit waiting in town.
 - [`AdventureState`][osrlib.crawl.states.AdventureState] tracks changes to the map, creatures, flags, and quests.
+
+[`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] returns a [`Handoff`][osrlib.crawl.states.Handoff]
+when play ends. Pass its `party_state` and optionally `setting_state` to
+[`GameSession.new`][osrlib.crawl.session.GameSession.new] for the next adventure.
 
 The seed, random streams, mode, current encounter and battle, logs, and
 [`opening`][osrlib.crawl.session.GameSession.opening] belong to the run itself.
@@ -75,13 +79,13 @@ from pydantic import ConfigDict, Field, field_validator
 
 from osrlib.core.character import AbilityScoreRolls, Character
 from osrlib.core.clock import GameClock
-from osrlib.core.effects import EffectsLedger
+from osrlib.core.effects import ActiveEffect, EffectsLedger
 from osrlib.core.frozen import _Model
 from osrlib.core.items import ItemTemplate
 from osrlib.core.monsters import IdAllocator, MonsterInstance
 from osrlib.core.spells import SpellTemplate
 from osrlib.crawl._limits import _template_lines
-from osrlib.crawl._names import _qualified_id
+from osrlib.crawl._names import _KEY_PATTERN, _qualified_id
 from osrlib.crawl._ref_lists import _RefList
 from osrlib.crawl.dungeon import DungeonState
 from osrlib.crawl.hiring import Applicant, _refuse_shared_applicant_ids
@@ -93,6 +97,7 @@ __all__ = [
     "DefeatedMonsterRecord",
     "DeprivationState",
     "Expedition",
+    "Handoff",
     "JournalEntry",
     "ObjectiveState",
     "PartyState",
@@ -100,6 +105,10 @@ __all__ = [
     "SettingState",
     "TownState",
 ]
+
+
+_AdventureKey = Annotated[str, Field(pattern=rf"^{_KEY_PATTERN}$")]
+"""The key of an adventure and its town."""
 
 
 def _adventure_key(name: str) -> str:
@@ -351,6 +360,16 @@ class Expedition(_Model):
     [`GameSession.defeated_monsters`][osrlib.crawl.session.GameSession.defeated_monsters]."""
 
 
+def _check_definitions[T: (ItemTemplate, SpellTemplate)](value: tuple[T, ...], *, qualified: bool) -> tuple[T, ...]:
+    """Raise `ValueError` for definitions that share an id or are over a limit, or whose ids have to be qualified."""
+    ids = {entry.id for entry in value}
+    if len(ids) != len(value) or (qualified and not all(_qualified_id(name) for name in ids)):
+        raise ValueError("carried definitions need distinct qualified ids")
+    if lines := _template_lines(definitions=value):
+        raise ValueError("\n".join(lines))
+    return value
+
+
 class _WithDefinitions(_Model):
     """Definitions from other adventures that this block needs to stand alone."""
 
@@ -363,15 +382,15 @@ class _WithDefinitions(_Model):
     Each [`SpellTemplate`][osrlib.core.spells.SpellTemplate] needs a distinct qualified ID such as
     `@mines/glow`. Defaults to an empty tuple. Saves omit this field when empty."""
 
-    @field_validator("items", "spells")
+    @field_validator("items")
     @classmethod
-    def _foreign_definitions[T: (ItemTemplate, SpellTemplate)](cls, value: tuple[T, ...]) -> tuple[T, ...]:
-        ids = {entry.id for entry in value}
-        if len(ids) != len(value) or not all(_qualified_id(name) for name in ids):
-            raise ValueError("carried definitions need distinct qualified ids")
-        if lines := _template_lines(definitions=value):
-            raise ValueError("\n".join(lines))
-        return value
+    def _items_are_foreign(cls, value: tuple[ItemTemplate, ...]) -> tuple[ItemTemplate, ...]:
+        return _check_definitions(value, qualified=True)
+
+    @field_validator("spells")
+    @classmethod
+    def _spells_are_foreign(cls, value: tuple[SpellTemplate, ...]) -> tuple[SpellTemplate, ...]:
+        return _check_definitions(value, qualified=True)
 
 
 class PartyState(_WithDefinitions):
@@ -392,11 +411,12 @@ class PartyState(_WithDefinitions):
     clock: GameClock = Field(default_factory=GameClock)
     """The game clock. See [`GameSession.clock`][osrlib.crawl.session.GameSession.clock]."""
     start_hour: int = Field(default=8, ge=0, le=23)
-    """The hour at round 0, from 0 to 23. A new game starts at
+    """The hour at round zero, from 0 to 23. The party's first adventure sets it with
     [`Adventure.start_hour`][osrlib.crawl.adventure.Adventure.start_hour].
     [`GameSession.hour`][osrlib.crawl.session.GameSession.hour] adds the elapsed hours and wraps at midnight."""
     allocator: IdAllocator = Field(default_factory=IdAllocator)
-    """The source of IDs for this run. See [`GameSession.allocator`][osrlib.crawl.session.GameSession.allocator]."""
+    """The source of IDs. Its counters go with the party to the next adventure, so no ID is used twice.
+    See [`GameSession.allocator`][osrlib.crawl.session.GameSession.allocator]."""
     ledger: EffectsLedger = Field(default_factory=EffectsLedger)
     """The active effects. See [`GameSession.ledger`][osrlib.crawl.session.GameSession.ledger]."""
     player_effect_ids: dict[str, str] = {}
@@ -432,6 +452,12 @@ class PartyState(_WithDefinitions):
     Until then, the party can't win, and in town the engine refuses dungeon entry and trip settlement
     with `party.fallen`. For player displays use
     [`PlayerView.party_fallen`][osrlib.crawl.views.PlayerView.party_fallen]."""
+    needed: dict[_AdventureKey, list[str]] = {}
+    """Item and valuable IDs required by unfinished adventures, sorted and grouped by adventure key.
+
+    [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] records these IDs when the party leaves
+    without winning. The engine checks them when the party sells treasure or loses a member. For example,
+    a member can't sell `@mines/idol` in another town while a quest in the mines still requires it."""
 
 
 class TownState(_WithDefinitions):
@@ -470,16 +496,17 @@ class TownState(_WithDefinitions):
 
 
 class SettingState(_Model):
-    """Town information for the current game.
+    """The current town and any towns you included from previous adventures.
 
-    Read [`GameSession.setting_state`][osrlib.crawl.session.GameSession.setting_state] to inspect the town.
+    Pass [`Handoff.setting_state`][osrlib.crawl.states.Handoff.setting_state] to
+    [`GameSession.new`][osrlib.crawl.session.GameSession.new] to preserve these records.
     """
 
     model_config = ConfigDict(validate_assignment=True)
 
-    towns: dict[Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,39}$")], TownState] = {}
-    """The adventure's town, indexed by [`AdventureState.key`][osrlib.crawl.states.AdventureState.key].
-    Use `session.setting_state.towns[session.adventure_state.key]` to retrieve it."""
+    towns: dict[_AdventureKey, TownState] = {}
+    """Each town, indexed by its adventure's [`AdventureState.key`][osrlib.crawl.states.AdventureState.key].
+    Use `session.setting_state.towns[session.adventure_state.key]` to look up the current town."""
 
 
 class AdventureState(_WithDefinitions):
@@ -490,16 +517,25 @@ class AdventureState(_WithDefinitions):
 
     `items` and `spells` are tuples of equipment and spell definitions from other adventures.
     For example, `items` can include the definition of a bow the party dropped here. Each tuple
-    requires distinct IDs of the form `@<key>/<id>`. Saves omit empty tuples.
+    requires distinct IDs of the form `@<key>/<id>`, with one exception. When a plain
+    [`Party`][osrlib.crawl.party.Party] brings gear that neither osrlib nor this adventure defines and drops it,
+    `items` has its definition under the plain ID. Saves omit empty tuples.
     """
 
     model_config = ConfigDict(validate_assignment=True, validate_default=True)
 
-    key: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,39}$")
+    key: _AdventureKey
     """The key for this adventure and its town. Use 1 to 40 lowercase ASCII letters, digits, hyphens, or
     underscores, starting with a letter or digit. A new game derives the key from
-    [`Adventure.name`][osrlib.crawl.adventure.Adventure.name]. For example, `"The Mines of Ash"` becomes
-    `"the-mines-of-ash"`. If no usable characters remain, the key is `"adventure"`."""
+    [`Adventure.name`][osrlib.crawl.adventure.Adventure.name] unless you pass one. For example, `"The Mines of Ash"`
+    becomes `"the-mines-of-ash"`, or `"the-mines-of-ash-2"` if the first key is taken.
+    If no usable characters remain, the key is `"adventure"`."""
+    opened_round: int = Field(default=0, ge=0)
+    """The round when the adventure began. This can be zero even after a hand-off. A
+    [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] with no `since_flag` counts from it."""
+    left_round: int | None = Field(default=None, ge=0)
+    """The round of the hand-off, or `None` on the original game even after play ends.
+    [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] sets it."""
     concluded_by: str | None = None
     """ID of the first completed quest with
     [`concludes_adventure`][osrlib.crawl.quests.QuestSpec.concludes_adventure], unless another quest wins
@@ -554,9 +590,46 @@ class AdventureState(_WithDefinitions):
     noise_since_check: bool = False
     """Whether the party has made noise since the last wandering check. See
     [`GameSession.noise_since_check`][osrlib.crawl.session.GameSession.noise_since_check]."""
+    parked_effects: list[ActiveEffect] = []
+    """Effects left on monsters, doors, and cells at hand-off. During play these effects share
+    [`PartyState.ledger`][osrlib.crawl.states.PartyState.ledger] with effects on members and this list is empty."""
+    parked_player_effect_ids: dict[str, str] = {}
+    """The id the players know each parked effect by, keyed by effect id, taken from
+    [`PartyState.player_effect_ids`][osrlib.crawl.states.PartyState.player_effect_ids]."""
+
+    @field_validator("items")
+    @classmethod
+    def _items_are_foreign(cls, value: tuple[ItemTemplate, ...]) -> tuple[ItemTemplate, ...]:
+        # Gear that a plain party brought and dropped has the id it came with.
+        return _check_definitions(value, qualified=False)
 
     @field_validator("fired_triggers", "alerted_areas", "heard_areas")
     @classmethod
     def _refs_are_quick_to_find(cls, value: list[str]) -> list[str]:
         # Index these lists for repeated membership checks during play and view construction.
         return _RefList(value)
+
+
+# ---------------------------------------------------------------------------- the hand-off
+
+
+class Handoff(_Model):
+    """Copies of the party, towns, and adventure at the end of a game.
+
+    Call [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] to get these states.
+    Editing a copy leaves the original game unchanged. The states omit the seed, random streams, and
+    player-handle key but still contain referee information.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    party_state: PartyState
+    """The party, with its clock, counters, and effects. Pass it to
+    [`GameSession.new`][osrlib.crawl.session.GameSession.new] as the `party` to start another adventure."""
+    setting_state: SettingState
+    """Town records indexed by adventure key. Pass as `setting_state` to
+    [`GameSession.new`][osrlib.crawl.session.GameSession.new] to preserve applicants and ill will."""
+    adventure_state: AdventureState
+    """The adventure at departure, including [`parked_effects`][osrlib.crawl.states.AdventureState.parked_effects].
+    Use this to inspect the outcome. [`GameSession.new`][osrlib.crawl.session.GameSession.new] starts the next
+    adventure from the beginning."""

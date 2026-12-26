@@ -19,6 +19,13 @@ Every save includes the accepted commands. Pass `include_event_log=False` to omi
 history. To display events to players, filter them through
 [`player_copy`][osrlib.crawl.events.player_copy] first.
 
+To store a party between adventures, call [`save_party_state`][osrlib.persistence.save_party_state] with the
+[`PartyState`][osrlib.crawl.states.PartyState] from
+[`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off]. Read it back with
+[`load_party_state`][osrlib.persistence.load_party_state] and pass the result to
+[`GameSession.new`][osrlib.crawl.session.GameSession.new]. Keep this document with the referee too.
+It omits the seed and player-handle key but can reveal hidden items and companions.
+
 To reproduce a bug, pass the save to [`replay_session`][osrlib.persistence.replay_session].
 It runs the commands from the [`opening`][osrlib.crawl.session.GameSession.opening], a snapshot
 of the game before the first command. For a separate log or a save from before 3.0, call
@@ -95,6 +102,7 @@ from osrlib.crawl._feature_handles import _dungeon_state_reference_problems
 from osrlib.crawl._light import _mark_lights_without_lanterns
 from osrlib.crawl._limits import _refuse_over_limits, _refuse_overlong_names, _template_lines
 from osrlib.crawl._player_effect_ids import _map_live_effects_to_themselves
+from osrlib.crawl._start import _instances
 from osrlib.crawl.adventure import Adventure, _disguise_problem, _validate_canonical_references
 from osrlib.crawl.battle import BattleState
 from osrlib.crawl.commands import Command, JoinParty, LeaveParty, PlaceParty, SessionMode, parse_command
@@ -110,8 +118,10 @@ from osrlib.errors import ContentValidationError, ReplayVersionError
 from osrlib.versioning import SCHEMA_VERSION, check_document, engine_version, stamp_document
 
 __all__ = [
+    "MAX_PARTY_STATE_ITEMS",
     "MIGRATIONS",
     "load_game",
+    "load_party_state",
     "migrate_1_to_2",
     "migrate_2_to_3",
     "migrate_3_to_4",
@@ -120,6 +130,7 @@ __all__ = [
     "replay_game",
     "replay_session",
     "save_game",
+    "save_party_state",
     "session_state",
 ]
 
@@ -871,13 +882,17 @@ def _check_party_state(state: PartyState) -> int:
     items = _check_numbers(party_state=state)
     _check_party(state.party)
     _refuse_overlong_names(state)
-    problems = [
-        f"the counter of {prefix!r} ids is out of range: it can be from 0 to {_MOST_IDS}"
-        for prefix, count in state.allocator.counters.items()
-        if not 0 <= count <= _MOST_IDS
-    ]
-    if problems:
-        raise ContentValidationError("save allocator failed validation:\n" + "\n".join(problems))
+    _check_counters(state.allocator.counters)
+    # Each kind on its own, as the schema 6 migration gives new ids to repeated instances.
+    seen: set[tuple[str, str]] = set()
+    for member in state.party.members:
+        for prefix, thing in _instances(member):
+            if (prefix, thing.instance_id) in seen:
+                raise ContentValidationError(
+                    "save party_state failed validation: "
+                    f"more than one {prefix} has the id {_quoted(thing.instance_id)}"
+                )
+            seen.add((prefix, thing.instance_id))
     _check_issued_ids(
         state.allocator,
         {
@@ -893,6 +908,17 @@ def _check_party_state(state: PartyState) -> int:
     if state.expedition is not None:
         _check_expedition(state.expedition, state.party)
     return items
+
+
+def _check_counters(counters: Mapping[str, int]) -> None:
+    """Raise `ContentValidationError` if any ID counter falls outside the range 0 to `_MOST_IDS`."""
+    problems = [
+        f"the counter of {prefix!r} ids is out of range: it can be from 0 to {_MOST_IDS}"
+        for prefix, count in counters.items()
+        if not 0 <= count <= _MOST_IDS
+    ]
+    if problems:
+        raise ContentValidationError("save allocator failed validation:\n" + "\n".join(problems))
 
 
 def _check_expedition(trip: Expedition, party: Party) -> None:
@@ -934,7 +960,7 @@ def _check_adventure_state(state: AdventureState) -> None:
 
 
 def _check_ending(state: AdventureState, adventure: Adventure, clock: int) -> None:
-    """Check that the quest an adventure ends by is one that concludes it and is complete, and that no round is ahead.
+    """Check that the quest an adventure ends by concludes it and is complete, and that no round is after the clock's.
 
     The party's return to town wins by that quest, and a round of winning means that the adventure is won already.
     """
@@ -946,7 +972,8 @@ def _check_ending(state: AdventureState, adventure: Adventure, clock: int) -> No
             )
         if ending not in state.quests or state.quests[ending].status != "completed":
             raise ContentValidationError(f"save concluded_by names {ending!r}, a quest that isn't completed")
-    for field, at in (("concluded_round", state.concluded_round), ("won_round", state.won_round)):
+    for field in ("opened_round", "left_round", "concluded_round", "won_round"):
+        at = getattr(state, field)
         if at is not None and at > clock:
             raise ContentValidationError(f"save {field} is {at}, after the clock's round {clock}")
 
@@ -1004,7 +1031,7 @@ def _check_issued_ids(allocator: IdAllocator, given_out: Mapping[str, Iterable[s
     a new monster group would share its id with one in the encounter, and a new monster would take the place of one that
     is still alive. The check covers what only the session creates, by the ids of the session's own form, such as
     `monster-0012`. Members, applicants, and generated caches need no check, because the session skips an id that one
-    of them has. Magic items and valuables can't have one, because a party can bring its own into a new session.
+    of them has. Magic items and valuables have none, because a game that starts with a party counts past theirs.
     """
     counters = allocator.counters
     problems = []
@@ -1193,6 +1220,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
               groups with the same id, a group with a party member's id, or a monster or NPC adventurer listed twice
               in the encounter's groups.
             - A `columns` of the party above 100, the most members a party can have.
+            - Two magic items or two valuables in the party's inventories with the same instance ID.
             - A counter of the [`IdAllocator`][osrlib.core.monsters.IdAllocator] below 0 or above 10**12, or one lower
               than the number in an id the session has given to a monster, an NPC adventurer, an encounter group, or an
               effect. The session would give that id out again.
@@ -1231,8 +1259,8 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             every field except `player_effect_ids`, `flag_rounds`, `fired_triggers`, `journal`, `quests`,
             and `joined_characters`, which older saves can lack. An open trip's `treasure_baselines_cp` must have
             exactly one entry per party member. `concluded_by` must name a completed quest that concludes the
-            adventure, `concluded_round` and `won_round` can't be after the clock's round, and a held `PlaceParty`
-            must set `ends_expedition`.
+            adventure, `opened_round`, `left_round`, `concluded_round`, and `won_round` can't be after the clock's
+            round, and a held `PlaceParty` must set `ends_expedition`.
         osrlib.errors.SaveVersionError: If the schema version exceeds
             [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION]. Upgrade osrlib before retrying.
 
@@ -1368,6 +1396,121 @@ def load_game(document: Mapping[str, object]) -> GameSession:
     except _BAD_SAVE as error:
         raise ContentValidationError(f"save payload failed validation: {_parse_problems(error)}") from error
     return session
+
+
+MAX_PARTY_STATE_ITEMS = 5_000
+"""Maximum number of inventory entries and valuables [`load_party_state`][osrlib.persistence.load_party_state] accepts.
+
+A stack is one item, whatever its quantity. A party in a running game has no such limit, and neither does one you pass
+straight from [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] to
+[`GameSession.new`][osrlib.crawl.session.GameSession.new]."""
+
+
+def save_party_state(state: PartyState) -> dict:
+    """Save the party between adventures as a JSON-compatible document.
+
+    Read it back with [`load_party_state`][osrlib.persistence.load_party_state]. Only the loader enforces
+    [`MAX_PARTY_STATE_ITEMS`][osrlib.persistence.MAX_PARTY_STATE_ITEMS]. The document includes the party's
+    belongings, clock, ID counters, effects, and definitions from other adventures. It omits the seed,
+    random streams, and player-handle key but can reveal secrets such as an unidentified ring's powers.
+
+    To store only the characters, call [`party_to_document`][osrlib.core.character.party_to_document].
+    To resume the same adventure, use [`save_game`][osrlib.persistence.save_game].
+
+    Args:
+        state: The `party_state` from [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off].
+
+    Returns:
+        A JSON-compatible dictionary with `kind` set to `"party_state"`, `schema_version`, `engine_version`, and
+            `payload`.
+
+    Examples:
+        ```python
+        import json
+
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import AdvanceTime, LeaveAdventure
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+        from osrlib.persistence import load_party_state, save_party_state
+
+        rules = Ruleset()
+        roll = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        pc = create_character(name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=rules, stream=roll)
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        first = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
+        second = first.model_copy(update={"name": "A Second Delve"})
+
+        session = GameSession.new(Party(members=[pc.character]), first, seed=7, ruleset=rules)
+        session.execute(AdvanceTime(n=3, unit="day"))
+        session.execute(LeaveAdventure())
+        stored = json.dumps(save_party_state(session.hand_off().party_state))
+
+        party = load_party_state(json.loads(stored))
+        session = GameSession.new(party, second, seed=8, ruleset=rules)
+        print(session.clock.days, session.party.members[0].name)
+        # 3 Hild
+        ```
+    """
+    return stamp_document("party_state", state.model_dump(mode="json"))
+
+
+def load_party_state(document: Mapping[str, object]) -> PartyState:
+    """Read a party back from a document that [`save_party_state`][osrlib.persistence.save_party_state] wrote.
+
+    Pass the result to [`GameSession.new`][osrlib.crawl.session.GameSession.new] to start an adventure with the party.
+    Use [`GameSession.check_new`][osrlib.crawl.session.GameSession.check_new] to check eligibility first.
+    A party that fell or has an open trip can load but can't start another adventure.
+
+    Args:
+        document: The complete document from `save_party_state`.
+
+    Returns:
+        A [`PartyState`][osrlib.crawl.states.PartyState] with the saved clock, effects, and member records.
+
+    Raises:
+        ContentValidationError: The envelope is invalid, the document is nested too deeply, or the party has
+            more than [`MAX_PARTY_STATE_ITEMS`][osrlib.persistence.MAX_PARTY_STATE_ITEMS] items and valuables (5,000).
+            The party must also pass the same checks as a save's `party_state` in
+            [`load_game`][osrlib.persistence.load_game]. Both loaders refuse two magic items or two valuables
+            with the same instance ID.
+        osrlib.errors.SaveVersionError: If the schema version exceeds
+            [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION]. Upgrade osrlib before retrying.
+
+    Examples:
+        ```python
+        from osrlib.errors import ContentValidationError
+        from osrlib.persistence import load_party_state
+
+        try:
+            load_party_state({"kind": "save", "schema_version": 6, "payload": {}})
+        except ContentValidationError as error:
+            print(error)
+        # expected a 'party_state' document, got kind 'save'
+        ```
+    """
+    try:
+        payload = check_document(document, "party_state")
+        if problem := _costly_keys_problem(payload):
+            raise ContentValidationError(f"party_state document failed validation: {problem}")
+        state = PartyState.model_validate(payload)
+        packs = [member.inventory for member in state.party.members]
+        items = sum(len(pack.all_instances()) + len(pack.valuables) for pack in packs)
+        if items > MAX_PARTY_STATE_ITEMS:
+            raise ContentValidationError(
+                f"the party has {items:,} separate items and valuables, and a party_state document can have at most "
+                f"{MAX_PARTY_STATE_ITEMS:,}"
+            )
+        _check_party_state(state)
+    except _BAD_SAVE as error:
+        raise ContentValidationError(f"party_state document failed validation: {_parse_problems(error)}") from error
+    return state
 
 
 def replay_session(document: Mapping[str, object]) -> GameSession:

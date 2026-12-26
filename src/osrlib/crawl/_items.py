@@ -306,6 +306,8 @@ def _apply_drop(session, member, command: DropItems, *, to_pile: bool) -> list[E
         carried = _consume_item(member, item_id)
         if isinstance(carried, ItemInstance):
             dropped.append(carried)
+            if to_pile:
+                session._define_dropped(carried.template)
         existing = next((entry for entry in goods.items if entry.item_id == item_id), None)
         if existing is None:
             goods.items.append(DroppedItem(item_id=item_id, quantity=1))

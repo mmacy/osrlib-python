@@ -127,7 +127,7 @@ class TestThePattern:
         from_start = TimeElapsedEvent(turns=1, rounds_total=60)
         assert (from_flag.code, from_flag.visibility) == ("session.time.elapsed", Visibility.REFEREE)
         assert format_message(from_flag) == "6 turn(s) have passed since flag mine.workers was written, at round 420."
-        assert format_message(from_start) == "1 turn(s) have passed since play began, at round 60."
+        assert format_message(from_start) == "1 turn(s) have passed since the adventure began, at round 60."
         fourth = TimeElapsedEvent(turns=3, since_flag="sluice", occurrence=4, rounds_total=720)
         assert format_message(fourth) == (
             "12 turn(s) have passed since flag sluice was written, mark 4 of a count every 3 turn(s), at round 720."

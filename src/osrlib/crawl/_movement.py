@@ -12,12 +12,11 @@ from osrlib.crawl._arrival import (
     _cannot_move_rejection,
     _enter_hooks,
     _keyed_encounter_check,
+    _leave_for_town,
     _leave_trap_check,
     _relocate,
     _room_trap_check,
-    _set_entry_checked,
     _swing_shut,
-    _swing_shut_on_leave,
 )
 from osrlib.crawl._doors import _door_state
 from osrlib.crawl._gating import _gate_refusal, _gate_success, _pay_toll
@@ -95,7 +94,7 @@ def _arrive(session, from_position, old_area) -> list[Event]:
     target = location.position
     session.dungeon_state.mark_explored(location.dungeon_id, location.level_number, target)
     events = _boundary_events(session, old_area, target)
-    events.extend(_swing_shut(session))
+    events.extend(_swing_shut(session.dungeon_state))
     events.extend(_enter_hooks(session))
     events.extend(_area_treasure_check(session))
     events.extend(_room_trap_check(session))
@@ -286,10 +285,8 @@ def _handle_travel_to_town(session, command: TravelToTown) -> tuple[list[Rejecti
     if not _can_travel_to_town(session):
         return [Rejection(code="exploration.travel.not_at_entrance")], []
     location = _location(session)
-    events = _swing_shut_on_leave(session)
+    events = _leave_for_town(session.dungeon_state)
     session.mode = SessionMode.TOWN
-    session.dungeon_state.location = PartyLocation(kind="town")
-    _set_entry_checked(session, None)
     travel = session.adventure.town.travel_turns.get(location.dungeon_id, 0)
     travel_events, _ = session.advance_turns(travel, field=False)
     events.extend(travel_events)

@@ -867,18 +867,17 @@ class TestAddingAMember:
         assert format_message(event) == f"Ylva, a level 1 fighter, joins the party as {NEW}, a companion."
 
 
-def test_a_companion_joins_through_the_helper_the_join_command_will_use():
-    # No command makes a companion yet. This is the internal step the one that does will take after it appends
-    # the member, so the records' rules already hold for it.
-    from osrlib.crawl._control import _join_as_companion
+def test_only_a_member_can_be_given_a_companion_record():
+    # The internal step that `JoinParty` takes once it has appended the member.
+    from osrlib.crawl.party import _put_companion
 
     session = new_session(build_adventure(wandering_chance=0))
     assert session.execute(AddMember(character=recruit())).accepted
 
-    _join_as_companion(session.party, NEW, controller_id=None, xp_share_pct=None)
+    _put_companion(session.party, CompanionRecord(member_id=NEW))
 
     assert session.party.companions == [CompanionRecord(member_id=NEW)]
     assert session.party.kind_of(NEW) is MemberKind.COMPANION
     with pytest.raises(ValueError, match="records are inconsistent"):
-        _join_as_companion(session.party, STRANGER, controller_id=None, xp_share_pct=None)
+        _put_companion(session.party, CompanionRecord(member_id=STRANGER))
     assert session.party.companions == [CompanionRecord(member_id=NEW)]

@@ -43,6 +43,15 @@ def _qualified_id(text: str) -> tuple[str, str] | None:
     return (match[1], match[2]) if match else None
 
 
+def _check_key(key: str) -> None:
+    """Raise `ValueError` if the key isn't a string or has an invalid format."""
+    if not isinstance(key, str) or not re.fullmatch(_KEY_PATTERN, key):
+        raise ValueError(
+            f"invalid adventure key {key!r}: use 1 to 40 lowercase ASCII letters, digits, hyphens, or underscores, "
+            "starting with a letter or digit"
+        )
+
+
 type _Kind = Literal["item", "spell", "effect", "valuable"]
 type _Change = Callable[[_Kind, str], str]
 
@@ -212,8 +221,7 @@ class _AdventureNames:
 
     def __init__(self, adventure: Adventure, key: str) -> None:
         """Index the adventure's definitions. Raise `ValueError` for an invalid key."""
-        if not re.fullmatch(_KEY_PATTERN, key):
-            raise ValueError("invalid adventure key")
+        _check_key(key)
         self.key = key
         self._items = {item.id for item in adventure.items}
         self._spells = {spell.id for spell in adventure.spells}

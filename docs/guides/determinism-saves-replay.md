@@ -57,11 +57,17 @@ For example, read the mode from `document["payload"]["run"]["mode"]` and the ela
 
 Keep the complete save on the server or with the referee. It includes hidden content and the seed that determines future rolls. Use the [player view](views-and-visibility.md) for a player's screen.
 
+## Save a party between adventures
+
+After victory or a voluntary departure, call [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off]. Pass the result's `party_state` to [`save_party_state`][osrlib.persistence.save_party_state] and store the complete `party_state` document. Pass it to [`load_party_state`][osrlib.persistence.load_party_state] when you're ready to [start the next adventure](carrying-a-party.md). The party retains its clock, effects, items, retainers, and companions. The document can reveal hidden information, so store it with the referee.
+
+Save the whole game if you need the towns, map, or logs too. To replay an adventure that started from a hand-off, use `replay_session` on that adventure's save. The opening includes the incoming state, so you don't have to replay earlier adventures.
+
 ## Replay from a seed and command log
 
 Use [`replay_game`][osrlib.persistence.replay_game] for a command log you stored without a save or a game you started before 3.0. If you have an older save, load it with `load_game` to get `master_seed`, `adventure`, `ruleset`, and `command_log`. You still need the starting characters, since the party can change during play.
 
-When recording a separate log, call [`party_to_document`][osrlib.core.character.party_to_document] before `GameSession.new` assigns member IDs. Store the result with the seed, adventure, ruleset, and log.
+To record a separate log for a game that starts with a plain `Party`, call [`party_to_document`][osrlib.core.character.party_to_document] before `GameSession.new` assigns member IDs. Store the result with the seed, adventure, ruleset, and log.
 
 ```{.python .no-run}
 party = new_party(7)
@@ -80,7 +86,7 @@ from_log = replay_game(
 assert save_game(from_log) == save_game(game)
 ```
 
-A party document contains only the characters. If the party starts with retainer or companion records, copy them before play and pass them to `replay_game` as `retainers` and `companions`. The log already includes commands that added members during play. Only the opening records the starting formation.
+The `party` document from `party_to_document` contains only the characters. If the party starts with retainer or companion records, copy them before play and pass them to `replay_game` as `retainers` and `companions`. The log already includes commands that added members during play. Only the opening records the starting formation.
 
 Pass the original `player_handle_key` if you supplied one and the log includes feature handles. If you omit the key, `replay_game` derives it from the master seed.
 
@@ -211,3 +217,4 @@ assert save_game(from_log) == save_game(game)
 - [Using the rules without a session](rules-without-a-session.md) - calling kernel functions directly with `RngStreams`.
 - [RNG streams](../reference/rng-streams.md) - named RNG streams used by `GameSession`.
 - [Sessions, commands, and events](sessions-commands-events.md) - executing commands that record to `command_log`.
+- [Carrying a party between adventures](carrying-a-party.md) - saving a party and starting another adventure.

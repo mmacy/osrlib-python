@@ -3787,7 +3787,7 @@ class PlayerView(_Model):
     location: PartyLocation
     """Where the party is: the town, or a dungeon cell with its facing."""
     clock_rounds: int
-    """How much game time has passed since the session began, in rounds."""
+    """Elapsed rounds on the party's clock, including earlier adventures."""
     hour: int | None = None
     """The hour of the day, from 0 (midnight) to 23, as
     [`GameSession.hour`][osrlib.crawl.session.GameSession.hour] reports it. The players see it everywhere,
@@ -3810,9 +3810,9 @@ class PlayerView(_Model):
     osrlib 2.18.0 built has no `daytime`, and it validates with `None`."""
     mode: str
     """The session mode as a [`SessionMode`][osrlib.crawl.commands.SessionMode] serialized
-    value: `"town"`, `"exploring"`, `"encounter"`, `"battle"`, `"game_over"`, or
-    `"victory"`. Read it to decide which commands to offer, because each mode
-    accepts different commands."""
+    value: `"town"`, `"exploring"`, `"encounter"`, `"battle"`, `"tactical"`,
+    `"game_over"`, `"victory"`, or `"left"`. Read it to decide which commands to offer, because each
+    mode accepts different commands."""
     explored: tuple[ExploredLevelView, ...]
     """The party's map, one entry per level it knows anything about."""
     dungeons: tuple[DungeonNameView, ...] = ()
@@ -3825,7 +3825,8 @@ class PlayerView(_Model):
     """Whether the party still needs to restore someone who fell. This can stay true after a move to town
     and even after a newcomer joins. While true, the party can't win. In town,
     [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon], [`EndExpedition`][osrlib.crawl.commands.EndExpedition],
-    and dungeon placements return `party.fallen`. Older views default to `False`."""
+    and dungeon placements return `party.fallen`, and [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] gives
+    up on the rescue. Older views default to `False`."""
     can_travel_to_town: bool = False
     """Whether the exploring party can use
     [`TravelToTown`][osrlib.crawl.commands.TravelToTown] from its current position. It's False away from the entrance
@@ -4271,10 +4272,10 @@ class RefereeView(_Model):
     """The [`SessionMode`][osrlib.crawl.commands.SessionMode] the session is in. The mode sets which
     commands the session accepts right now."""
     clock_rounds: int
-    """How much game time has passed since the session began, in rounds."""
+    """Elapsed rounds on the party's clock, including earlier adventures."""
     allocator: IdAllocator
-    """The source of session ids, as an [`IdAllocator`][osrlib.core.monsters.IdAllocator]. It hands out
-    each `<kind>-NNNN` id by counting up, so two runs of the same commands assign the same ids."""
+    """The party's [`IdAllocator`][osrlib.core.monsters.IdAllocator]. Each `<kind>-NNNN` ID continues
+    the count for that kind across adventures."""
     ledger: EffectsLedger
     """The active effects, as an [`EffectsLedger`][osrlib.core.effects.EffectsLedger]: spells running,
     conditions, a torch burning down, each with the round it expires at. It includes the effects
@@ -6128,22 +6129,15 @@ def _companion_view(session, member) -> CompanionView:
     The class is the one the adventure's author wrote for the players to see, when the companion joined from the
     adventure's characters and the author wrote one, and the companion's own otherwise.
     """
-    shown_class_id = member.class_id
-    class_name = member.definition.name
-    for character_ref, member_id in session.joined_characters.items():
-        if member_id != member.id:
-            continue
-        appears_as = next((spec.appears_as for spec in session.adventure.characters if spec.id == character_ref), None)
-        if appears_as is not None:
-            shown_class_id = appears_as
-            class_name = load_classes().get(appears_as).name
-        break
+    record = session.party.companion_record(member.id)
+    disguise = None if record is None or record.appears_as is None else load_classes().get(record.appears_as)
+    shown = disguise or member.definition
     inventory = member.inventory
     return CompanionView(
         id=member.id,
         name=member.name,
-        class_id=shown_class_id,
-        class_name=class_name,
+        class_id=shown.id,
+        class_name=shown.name,
         wielded=tuple(_one_in_hand(instance) for instance in inventory.wielded),
         worn_armour=_one_in_hand(inventory.worn_armour) if inventory.worn_armour is not None else None,
         shield=_one_in_hand(inventory.shield) if inventory.shield is not None else None,

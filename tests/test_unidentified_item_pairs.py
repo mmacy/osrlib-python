@@ -25,6 +25,8 @@ from pair_worlds import run_pair
 ROSTER = (pf.HILD, pf.WREN, pf.TAM)
 SCROLL = "magic-item-9001"
 RING = "magic-item-9002"
+CARRIED = {"Hild": (SCROLL, RING), "Tam": ("magic-item-9003", "magic-item-9004")}
+"""The ids of the scroll and the ring that each of the two readers carries."""
 ARCANE = {
     "sleep": {"spell_list": "magic_user", "spells": ("sleep",)},
     "fire_ball_web": {"spell_list": "magic_user", "spells": ("fire_ball", "web")},
@@ -41,22 +43,22 @@ def carrying(scroll: str, ring: str, *, in_battle: bool):
             pf.hold_monsters(game)
         else:
             game = pf.session(1, ROSTER, light=True)
-        for name in ("Hild", "Tam"):
+        for name, (scroll_id, ring_id) in CARRIED.items():
             member = game.member(pf.named(game, name))
             member.inventory.items.append(
-                MagicItemInstance(instance_id=SCROLL, template_id="spell_scroll_2", state=ARCANE[scroll])
+                MagicItemInstance(instance_id=scroll_id, template_id="spell_scroll_2", state=ARCANE[scroll])
             )
-            member.inventory.items.append(MagicItemInstance(instance_id=RING, template_id=ring))
+            member.inventory.items.append(MagicItemInstance(instance_id=ring_id, template_id=ring))
         return game
 
     return build
 
 
 def use_outside(game, rnd: random.Random):
-    member_id = pf.named(game, rnd.choice(("Hild", "Tam")))
+    name = rnd.choice(("Hild", "Tam"))
     return UseItem(
-        character_id=member_id,
-        item_id=rnd.choice((SCROLL, RING)),
+        character_id=pf.named(game, name),
+        item_id=rnd.choice(CARRIED[name]),
         spell_id=rnd.choice((None, "sleep", "fire_ball")),
         targets=rnd.choice(TARGETS),
     )
@@ -65,11 +67,12 @@ def use_outside(game, rnd: random.Random):
 def use_in_battle(game, rnd: random.Random):
     if game.battle is None:
         return None
-    user = pf.named(game, rnd.choice(("Hild", "Tam")))
+    name = rnd.choice(("Hild", "Tam"))
+    user = pf.named(game, name)
     declared = BattleDeclaration(
         character_id=user,
         action="use_item",
-        item_id=rnd.choice((SCROLL, RING)),
+        item_id=rnd.choice(CARRIED[name]),
         spell_id=rnd.choice((None, "sleep", "fire_ball")),
         targets=rnd.choice(TARGETS),
     )

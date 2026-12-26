@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `PartyState`, `TownState`, and `AdventureState` now store equipment and spell definitions from other adventures in `items` and `spells`. Characters can use that equipment and cast those spells without adding them to `GameSession.effective_equipment` or `GameSession.effective_spells` ([#1024](https://github.com/mmacy/osrlib-python/pull/1024)).
 - Inspect the party, setting, and adventure separately through `GameSession.party_state`, `GameSession.setting_state`, and `GameSession.adventure_state`. The new `osrlib.crawl.states` module defines the state models and six records you can still import by name from `osrlib.crawl.session` ([#1015](https://github.com/mmacy/osrlib-python/pull/1015)).
 - Check `PlayerView.expedition_open` and `party_fallen` before offering to end a trip. For authors, `review.quest.no_way_home` flags a concluding quest that requires a return but strands the party ([#1017](https://github.com/mmacy/osrlib-python/pull/1017)).
+- Finish an adventure or send `LeaveAdventure` in town, then pass `session.hand_off().party_state` to `GameSession.new` to continue with the same clock, effects, belongings, and retainers. Store the party between adventures with `save_party_state` and `load_party_state` ([#1027](https://github.com/mmacy/osrlib-python/pull/1027)).
 
 ### Changed
 
@@ -25,12 +26,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - New adventures default to victory on returning to town after the concluding quest. Set `QuestSpec.wins_on="completion"` to win on the spot, as older adventures still do when loaded through `check_document` or `load_game` ([#1017](https://github.com/mmacy/osrlib-python/pull/1017)).
 - After the whole party falls, a newcomer can help with a rescue but can't take over. Restore a member who fell before continuing the adventure ([#1017](https://github.com/mmacy/osrlib-python/pull/1017)).
 - A return reward can wait for combat to end, so `CommandHeldEvent.character_ref` can now be `None`. `CompleteQuest(grant_rewards=True)` now resolves each reward's effects before the next reward runs ([#1017](https://github.com/mmacy/osrlib-python/pull/1017)).
+- Handle `left` alongside `victory` and `game_over` in end screens. Use `GameSession.check_new` or catch `StartRefused`, a subclass of `ContentValidationError`, to find out why a party can't start an adventure ([#1027](https://github.com/mmacy/osrlib-python/pull/1027)).
 
 ### Fixed
 
 - Document loaders now raise `ContentValidationError` for payloads nested more than 128 levels deep. Previously, a deeply nested field could cause a `RecursionError` even if the loader ignored that field ([#1028](https://github.com/mmacy/osrlib-python/pull/1028)).
 - Winning in a dungeon now awards XP for the final trip and makes retainers' shares due. Only members who took part share the return award ([#1017](https://github.com/mmacy/osrlib-python/pull/1017)).
 - `PlaceParty` now opens a trip in a dungeon, and `EnterDungeon` can no longer discard an open trip in town. Use `EndExpedition` in town or set `ends_expedition=True` on the return placement ([#1017](https://github.com/mmacy/osrlib-python/pull/1017)).
+- When you start with a plain `Party`, new IDs now count past existing ones and duplicate magic item and valuable IDs get replaced. Worn items regain their effects without referring to effects from an earlier game ([#1027](https://github.com/mmacy/osrlib-python/pull/1027)).
+- Characters can now retrieve dropped gear even if they brought it from outside the adventure and no catalog defines it. The gear remains available after a save and reload ([#1027](https://github.com/mmacy/osrlib-python/pull/1027)).
 
 ## [2.38.0] - 2026-12-23
 

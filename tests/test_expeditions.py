@@ -24,6 +24,7 @@ from osrlib.crawl.commands import (
     GrantCoins,
     HoldUntilEncounterEnds,
     JoinParty,
+    LeaveAdventure,
     PlaceParty,
     PurchaseHealing,
     SessionMode,
@@ -36,6 +37,7 @@ from osrlib.crawl.commands import (
 from osrlib.crawl.dungeon import Direction, PartyLocation
 from osrlib.crawl.events import (
     AdventureCompletedEvent,
+    AdventureLeftEvent,
     AdventureXpAwardEvent,
     CommandHeldEvent,
     EncounterEndedEvent,
@@ -533,3 +535,29 @@ class TestAFallenParty:
         run(session, ClearMemberCondition(character_id=FOURTH, condition="petrified"))
         fall(session, FOURTH)
         assert session.party_state.fallen == [LEAD, SECOND, THIRD, FOURTH]
+
+    def test_leaving_gives_up_on_the_rescue_and_the_trip(self):
+        session = self.fallen()
+        run(session, AddMember(character=newcomer()))
+        (event,) = run(session, LeaveAdventure())
+        assert isinstance(event, GameOverEvent) and event.cause == "party_fallen"
+        assert session.mode is SessionMode.GAME_OVER
+        assert (session.party_state.expedition, session.party_state.fallen) == (None, [LEAD, SECOND, THIRD, FOURTH])
+
+
+class TestLeaving:
+    def test_the_party_leaves_from_town_once_its_trip_is_over(self):
+        session = play()
+        run(session, SetRetainer(member_id=FOURTH, employer_id=LEAD), ENTER)
+        run(session, GrantCoins(character_id=LEAD, coins=Coins(gp=70)), TOWN)
+        assert refusal(session, LeaveAdventure()) == "town.expedition.open"
+        run(session, EndExpedition())
+        # The share the retainer is owed keeps the party from setting out, and not from leaving.
+        assert refusal(session, ENTER) == "town.retainers.unsettled"
+        (event,) = run(session, LeaveAdventure())
+        assert event == AdventureLeftEvent()
+        assert format_message(event) == "The party leaves the adventure behind."
+        session = reloaded(session)
+        assert session.mode is SessionMode.LEFT
+        assert session.command_log[-1] == LeaveAdventure()
+        assert refusal(session, ENTER) == "session.command.wrong_mode"

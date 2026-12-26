@@ -251,4 +251,5 @@ assert hero.xp > 0  # the award applied, prime-requisite modifier and all
 - [The TUI crawler](../front-ends/tui-crawler.md) - an adventure-authored fetch quest alongside a custom wandering-monster table in a two-level barrow.
 - [Ruleset options](ruleset-options.md) - engine rule toggles on `Ruleset`, as distinct from game-defined `session.flags`.
 - [Determinism, saves, and replay](determinism-saves-replay.md) - how saving, loading, and replaying a game affect `listener_state`.
+- [Carrying a party between adventures](carrying-a-party.md) - starting another game with the same party and new listeners.
 - [Views and visibility](views-and-visibility.md) - why `RefereeView` exposes flags while `PlayerView` omits them.

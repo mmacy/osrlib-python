@@ -911,10 +911,11 @@ def party_to_document(characters: Sequence[Character]) -> dict[str, object]:
     characters to [`GameSession.new`][osrlib.crawl.session.GameSession.new], which assigns their
     ids.
 
-    The document contains only the characters. Marching order and the rest of a
-    [`Party`][osrlib.crawl.party.Party]'s state belong to a game in progress, which
-    [`save_game`][osrlib.persistence.save_game] stores. Load the document with
-    [`party_from_document`][osrlib.core.character.party_from_document].
+    This document contains only the characters. Load it with
+    [`party_from_document`][osrlib.core.character.party_from_document]. To preserve the party's formation,
+    clock, effects, and retainers between adventures, call [`save_party_state`][osrlib.persistence.save_party_state]
+    on the party state from [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off].
+    Use [`save_game`][osrlib.persistence.save_game] for a game in progress.
 
     Args:
         characters: The characters to store, in the order you want them back.

@@ -655,6 +655,8 @@ The adaptations register has the rulings: [a deserter with no player character l
 
 ## Saves and replay
 
+The party can leave an adventure with unpaid retainers. Their terms, unpaid shares, and employers' reputations go with the party. Use [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] in the next town before entering a dungeon if `town.retainers.unsettled` blocks departure. A referee-controlled companion still appears to the players as the class in [`CompanionRecord.appears_as`][osrlib.crawl.party.CompanionRecord.appears_as], even after leaving the adventure where they joined.
+
 [`load_game`][osrlib.persistence.load_game] restores retainer and companion records, hiring history, and pay. In the [save payload](determinism-saves-replay.md#read-the-save-payload), `party_state` includes employer reputations and the current trip's wages. The town in `setting_state.towns` includes applicants, departed candidates, ill will, and the waiting recruit. You can still read the combined hiring record through `session.hiring`.
 
 [`replay_session`][osrlib.persistence.replay_session] reads the starting records from the opening, the state before the first command. For a separate command log or a save from before 3.0, pass those records to [`replay_game`][osrlib.persistence.replay_game] as `retainers` and `companions`. A game that never searches for retainers or adds companions needs no extra draws for them.
@@ -662,6 +664,7 @@ The adaptations register has the rulings: [a deserter with no player character l
 ## Where next
 
 - [Views and visibility](views-and-visibility.md) - every field of the hiring and settlement screens, and the reduced view of a companion.
+- [Carrying a party between adventures](carrying-a-party.md) - preserving retainer debts and companion disguises.
 - [Gates, triggers, and quests](gates-triggers-quests.md#people-who-join-the-party) - writing companions into an adventure, and the patterns that match a member.
 - [Ruleset options](ruleset-options.md#documented-adaptations) - the five options for retainers and companions.
 - [The adaptations register](../adaptations.md#a-retainer-and-a-companion-are-party-members-with-a-record) - every ruling osrlib makes for retainers and companions, and the test that enforces it.

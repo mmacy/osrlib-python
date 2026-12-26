@@ -924,13 +924,13 @@ class TestIds:
         assert member_ids(session) == (LEAD, THIEF, CLERIC, NEW)
 
     def test_a_retired_id_is_passed_over_even_when_the_allocator_never_issued_it(self):
-        # `GameSession.new` keeps ids members already have and allocates nothing for them, so
-        # the allocator's next ids can be ones a member had. A removed member's id stays retired.
+        # `GameSession.new` starts the counter past the ids members already have. A save edited by hand can have it
+        # behind, so its next ids can be ones a member had. A removed member's id stays retired.
         members = build_party().members[:3]
         for number, member in enumerate(members, start=1):
             member.id = f"character-{number:04d}"
         session = GameSession.new(Party(members=members), quiet_adventure(), seed=SEED)
-        assert session.allocator.counters.get("character", 0) == 0
+        session.allocator.counters["character"] = 0
         remove(session, THIEF)
         result = session.execute(AddMember(character=recruit()))
         assert result.accepted

@@ -56,10 +56,10 @@ GUESSES = tuple(
 """Every guess a reader makes: a spell id, a mode, and a choice of targets."""
 
 
-def holding(game, member_id: str, scroll: str):
+def holding(game, member_id: str, scroll: str, instance_id: str = SCROLL):
     template_id, state = SCROLLS[scroll]
     game.member(member_id).inventory.items.append(
-        MagicItemInstance(instance_id=SCROLL, template_id=template_id, state=state)
+        MagicItemInstance(instance_id=instance_id, template_id=template_id, state=state)
     )
     return game
 
@@ -283,12 +283,20 @@ def test_a_read_whose_group_left_the_battle_fizzles_and_spends_nothing(scroll):
     assert format_message(fizzled[0]) == f"{MAGIC_USER} can't read the scroll, and it's unchanged."
 
 
+HELD = {"Hild": SCROLL, "Tam": "magic-item-9002"}
+
+
 def guess(game, rnd):
     """A read by the fighter or the cleric of the scroll they hold, with a random guess."""
-    member_id = pf.named(game, rnd.choice(("Hild", "Tam")))
+    name = rnd.choice(("Hild", "Tam"))
+    member_id = pf.named(game, name)
     spell_id, mode, choice = rnd.choice(GUESSES)
     return UseItem(
-        character_id=member_id, item_id=SCROLL, spell_id=spell_id, mode=mode, targets=targets(game, member_id, choice)
+        character_id=member_id,
+        item_id=HELD[name],
+        spell_id=spell_id,
+        mode=mode,
+        targets=targets(game, member_id, choice),
     )
 
 
@@ -297,8 +305,8 @@ def readers_holding(scroll: str):
 
     def build():
         game = pf.session(1, ROSTER, levels=LEVELS, light=True)
-        for name in ("Hild", "Tam"):
-            holding(game, pf.named(game, name), scroll)
+        for name, instance_id in HELD.items():
+            holding(game, pf.named(game, name), scroll, instance_id)
         return game
 
     return build

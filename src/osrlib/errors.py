@@ -22,6 +22,8 @@ Each subclass stands for one failure, with the response it needs:
   show the message and stop, because the same input fails the same way. For a refused replay,
   check the opening and engine version. If you supplied the starting party, adventure, ruleset,
   and seed separately, check them against the original game.
+- [`StartRefused`][osrlib.errors.StartRefused]: [`GameSession.new`][osrlib.crawl.session.GameSession.new] refused
+  the start. Use the codes in `rejections` to decide what to offer the player.
 - [`SaveVersionError`][osrlib.errors.SaveVersionError]: the document uses a newer schema than
   this library supports. Tell the player to upgrade.
 - [`ReplayVersionError`][osrlib.errors.ReplayVersionError]: the version you passed to
@@ -48,11 +50,18 @@ Examples:
     ```
 """
 
+from collections.abc import Iterable
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from osrlib.core.validation import Rejection
+
 __all__ = [
     "ContentValidationError",
     "OsrlibError",
     "ReplayVersionError",
     "SaveVersionError",
+    "StartRefused",
 ]
 
 
@@ -62,9 +71,8 @@ class OsrlibError(Exception):
     Catch this when you want one handler for every osrlib exception, at the edge of a web
     request or a command-line program, and you don't need to tell the cases apart. Catch a
     subclass instead when you do. You can offer the player a fix for
-    [`SaveVersionError`][osrlib.errors.SaveVersionError] and for
-    [`ReplayVersionError`][osrlib.errors.ReplayVersionError], and none for
-    [`ContentValidationError`][osrlib.errors.ContentValidationError].
+    [`SaveVersionError`][osrlib.errors.SaveVersionError], [`ReplayVersionError`][osrlib.errors.ReplayVersionError],
+    and [`StartRefused`][osrlib.errors.StartRefused].
 
     osrlib raises only the subclasses, never `OsrlibError` itself. Don't raise it from your own
     code either, because a handler that catches a bare `OsrlibError` can't tell what happened.
@@ -98,6 +106,7 @@ class ContentValidationError(OsrlibError):
 
     - [`parse`][osrlib.core.dice.parse], on a dice expression that doesn't match the grammar.
     - [`load_game`][osrlib.persistence.load_game],
+      [`load_party_state`][osrlib.persistence.load_party_state],
       [`check_document`][osrlib.versioning.check_document],
       [`Character.from_document`][osrlib.core.character.Character.from_document],
       [`party_from_document`][osrlib.core.character.party_from_document], and
@@ -107,9 +116,10 @@ class ContentValidationError(OsrlibError):
       [`parse_event`][osrlib.core.events.parse_event], and
       [`parse_any_event`][osrlib.crawl.events.parse_any_event], on a command or event of a
       known type whose fields don't fit that type.
-    - [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] and
-      [`GameSession.new`][osrlib.crawl.session.GameSession.new], on an adventure whose
-      structure is inconsistent or whose bundled monsters or items reuse a built-in id.
+    - [`validate_adventure`][osrlib.crawl.adventure.validate_adventure], on an invalid adventure.
+    - [`GameSession.new`][osrlib.crawl.session.GameSession.new], which raises the subclass
+      [`StartRefused`][osrlib.errors.StartRefused] for an invalid adventure, party, or setting, a fallen party,
+      an open trip, or a key conflict.
     - The loaders in [`osrlib.data`][osrlib.data], when the data included in the package fails
       model validation.
     - [`replay_session`][osrlib.persistence.replay_session], when the save is invalid or its
@@ -134,6 +144,52 @@ class ContentValidationError(OsrlibError):
         # invalid dice expression: '2d'
         ```
     """
+
+
+class StartRefused(ContentValidationError):
+    """Raised when [`GameSession.new`][osrlib.crawl.session.GameSession.new] can't start a party on an adventure.
+
+    Catch this before [`ContentValidationError`][osrlib.errors.ContentValidationError] to handle a refused start
+    separately. Log the message for the developer. To decide what to offer players, check each rejection's `code`.
+    [`GameSession.check_new`][osrlib.crawl.session.GameSession.check_new] lists the codes and returns the same
+    rejections without starting a game.
+
+    Attributes:
+        rejections: Reasons for refusal, each a [`Rejection`][osrlib.core.validation.Rejection].
+
+    Examples:
+        ```python
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+        from osrlib.errors import StartRefused
+
+        rules = Ruleset()
+        roll = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        pc = create_character(name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=rules, stream=roll)
+
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        town = TownSpec(name="Startingdale", travel_turns={"tomb": 1})  # there's no dungeon with the id "tomb"
+        adventure = Adventure(name="A First Delve", town=town, dungeons=(crypt,))
+        try:
+            GameSession.new(Party(members=[pc.character]), adventure, seed=7, ruleset=rules)
+        except StartRefused as refused:
+            print([rejection.code for rejection in refused.rejections])
+        # ['session.start.adventure_invalid']
+        ```
+    """
+
+    def __init__(self, message: str, rejections: Iterable[Rejection] = ()) -> None:
+        """Record the diagnostic message and the reasons for refusal."""
+        super().__init__(message)
+        self.rejections: tuple[Rejection, ...] = tuple(rejections)
+        """The same refusals as [`GameSession.check_new`][osrlib.crawl.session.GameSession.check_new]."""
 
 
 class SaveVersionError(OsrlibError):

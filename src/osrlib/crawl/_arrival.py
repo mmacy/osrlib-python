@@ -37,6 +37,7 @@ from osrlib.crawl._treasure import (
 from osrlib.crawl.dungeon import (
     AreaSpec,
     Direction,
+    DungeonState,
     FeatureSpec,
     PartyLocation,
     Position,
@@ -595,7 +596,7 @@ def _relocate(
     if same_level:
         old_area = _level(session).area_at(old_location.position)
     elif old_location.kind == "dungeon":
-        leave_events = _swing_shut_on_leave(session)
+        leave_events = _swing_shut(state, leaving_level=True)
     state.location = PartyLocation(
         kind="dungeon", dungeon_id=dungeon_id, level_number=level_number, position=position, facing=facing
     )
@@ -649,7 +650,7 @@ def _relocate(
     state.mark_explored(dungeon_id, level_number, position)
     events.extend(_boundary_events(session, old_area, position))
     if (walked or placed) and same_level:
-        events.extend(_swing_shut(session))
+        events.extend(_swing_shut(state))
     if placed:
         area = _level(session).area_at(position)
         if area is not None and _area_ref(session, area.id) == met_area:
@@ -830,10 +831,10 @@ def _condition_holds_now(session, area: AreaSpec) -> bool:
 def _set_entry_checked(session, area: AreaSpec | None, *, met: bool = False, opens: bool = True) -> bool:
     """Record the party's entry into `area`, decide whether its monsters are home, and say whether to meet them.
 
-    Every path that changes `DungeonState.entry_checked_area` goes through here, so each entry decides the away
-    latch, `DungeonState.entry_found_away`, in one place. `area` is the area the party now stands in, on the level it
-    is on, or `None` for a corridor or for a party leaving the level. When it's the area already recorded, nothing
-    changes and the call returns False. Otherwise:
+    Every path that changes `DungeonState.entry_checked_area` in a dungeon goes through here, so each entry decides
+    the away latch, `DungeonState.entry_found_away`, in one place. `area` is the area the party now stands in, on the
+    level it is on, or `None` for a corridor or for a party leaving the level. When it's the area already recorded,
+    nothing changes and the call returns False. Otherwise:
 
     - A cell outside every keyed area, or a resolved area, is recorded with no latch.
     - An area whose `requires` doesn't hold now is recorded with the latch set: nobody is home for the stay.
@@ -1019,30 +1020,33 @@ def _area_extent_feet(area: AreaSpec, origin: Position) -> int:
     return max(1, farthest) * _CELL_FEET
 
 
-def _swing_shut(session, *, leaving_level: bool = False) -> list[Event]:
+def _swing_shut(state: DungeonState, *, leaving_level: bool = False) -> list[Event]:
     """Doors the party opened swing shut behind it unless wedged.
 
     With `leaving_level` (a transition or the trip to town), every party-opened
     unwedged door on the departed level shuts, because the party is gone from all
     of them.
     """
-    location = _location(session)
+    location = state.location
     events: list[Event] = []
-    for ref, state in session.dungeon_state.doors.items():
+    for ref, door in state.doors.items():
         dungeon_id, level_number, (x, y), side = _edge_ref_parts(ref)
         if (dungeon_id, level_number) != (location.dungeon_id, location.level_number):
             continue
-        if not state.open or state.wedged or not state.opened_by_party:
+        if not door.open or door.wedged or not door.opened_by_party:
             continue
         # The canonical key identifies the edge from its south/east cell's north/west
         # side: the two adjoining cells are (x, y) and its north/west neighbour.
         neighbour = step((x, y), Direction.NORTH if side == "north" else Direction.WEST)
         if leaving_level or location.position not in ((x, y), neighbour):
-            state.open = False
+            door.open = False
             events.append(DoorEvent(code="exploration.door.swung_shut", x=x, y=y, direction=side))
     return events
 
 
-def _swing_shut_on_leave(session) -> list[Event]:
-    """Close every party-opened unwedged door on the level being left."""
-    return _swing_shut(session, leaving_level=True)
+def _leave_for_town(state: DungeonState) -> list[Event]:
+    """Put a party that stands in a dungeon in town, and close the unwedged doors it opened on the level it leaves."""
+    events = _swing_shut(state, leaving_level=True)
+    state.location = PartyLocation(kind="town")
+    state.entry_checked_area = state.entry_found_away = None
+    return events

@@ -118,7 +118,7 @@ def _after_command(session, events: Sequence[Event]) -> list[Event]:
     # A member this command made a retainer gets their baseline in their record, even in a game that has ended, so
     # the record and the session agree in every save.
     _sync_treasure_baselines(session)
-    if session.mode in (SessionMode.GAME_OVER, SessionMode.VICTORY):
+    if session.mode.terminal:
         return []
     reported: list[Event] = []
     if session.ruleset.retainer_peril_checks:

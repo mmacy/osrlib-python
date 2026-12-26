@@ -98,14 +98,15 @@ A dead member's items don't count until a living member takes them, and neither 
 
 To show what a rest will do before the players choose one, read [`PlayerView.rests`][osrlib.crawl.views.PlayerView.rests]. It has a [`RestView`][osrlib.crawl.views.RestView] for each kind a [`Rest`][osrlib.crawl.commands.Rest] takes, `"turn"`, `"night"`, and `"day"`, with how long it lasts, the hour it ends, whether it counts as sleep and lifts fatigue or exhaustion, who heals, and how many times the party eats. A night lasts 48 turns from the moment you send it, so one that starts at 8 in the morning ends at 4 in the afternoon. The healing is rolled when the day ends, so show `healing_dice`, not a number, and use `can_be_interrupted` to warn that monsters might cut the rest short. The tuple is empty while the session wouldn't accept a `Rest`.
 
-To turn a count of rounds on the session's clock into an hour of the day, use [`PlayerView.start_hour`][osrlib.crawl.views.PlayerView.start_hour], the hour when play started: `(start_hour + rounds // 360) % 24`.
+To turn a count of rounds on the session's clock into an hour of the day, use [`PlayerView.start_hour`][osrlib.crawl.views.PlayerView.start_hour], the hour at round zero of the party's first adventure, in the formula `(start_hour + rounds // 360) % 24`.
 
 To show what the party can spend on equipment, read [`PlayerView.town_healing_funds_gp`][osrlib.crawl.views.PlayerView.town_healing_funds_gp]. A [`PurchaseEquipment`][osrlib.crawl.commands.PurchaseEquipment] is affordable when its price is at most this number, whoever the buyer is.
 
 Check the party's mode before you show the town screen. In `town`, two fields tell you whether the party still has to [finish its trip](sessions-commands-events.md#settle-a-trip).
 
-- If [`party_fallen`][osrlib.crawl.views.PlayerView.party_fallen] is true, offer a rescue. The party needs to restore someone who fell, even if a new member can act.
+- If [`party_fallen`][osrlib.crawl.views.PlayerView.party_fallen] is true, offer a rescue. The party needs to restore someone who fell, even if a new member can act. Label `LeaveAdventure` as giving up on the rescue, since the party will forfeit the trip and return to `game_over`.
 - If [`expedition_open`][osrlib.crawl.views.PlayerView.expedition_open] is true and `party_fallen` is false, offer [`EndExpedition`][osrlib.crawl.commands.EndExpedition] before shopping. Refresh the view afterwards. The party might have won.
+- If both are false, offer [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] to move on without winning.
 
 Use these fields to show what's available in town.
 
@@ -465,6 +466,7 @@ assert session.quests["the-lamps"].status == "active"  # the hidden objective is
 ## Where next
 
 - [Sessions, commands, and events](sessions-commands-events.md) - executing commands and reading `CommandResult`.
+- [Carrying a party between adventures](carrying-a-party.md) - deciding when to offer the party a new adventure.
 - [Listeners and flags](listeners-and-flags.md) - referee-only flags and listener state.
 - [Gates, triggers, and quests](gates-triggers-quests.md) - authoring journal beats, quest objectives, and gate refusal messages.
 - [The FastAPI pattern](../front-ends/fastapi-pattern.md) - serving `PlayerView` over HTTP while keeping `GameSession` on the server.

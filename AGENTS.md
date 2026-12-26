@@ -19,7 +19,7 @@ You own the design and quality of this codebase. Existing code might have been w
 
 Check these contracts before changing the code they govern:
 
-- **Determinism:** Route all randomness through named PCG64 streams in `core/rng.py`. Never use `random` directly, iterate sets or other order-unstable structures on event-emitting paths, or use UUIDs for entity IDs (use monotonic, session-scoped IDs).
+- **Determinism:** Route all randomness through named PCG64 streams in `core/rng.py`. Never use `random` directly, iterate sets or other order-unstable structures on event-emitting paths, or use UUIDs for entity IDs (use the monotonic IDs of the party's allocator, which travel with the party from one adventure to the next and are never reused).
 - **Layering:** `osrlib.core` must never import from `osrlib.crawl`.
 - **Events:** Emit structured fields and message codes only—never English prose—and enforce `player`/`referee` visibility.
 - **Pure validation:** Command validation runs as a pure pre-phase; kernel functions validate arguments before their first draw and raise `ValueError` on invalid inputs. Refused commands and calls consume no RNG draws or clock time, mutate no state, and never return a plausible result built on bad input.

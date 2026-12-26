@@ -404,4 +404,5 @@ for line in lines[-6:]:
 - [The adaptations register](../adaptations.md#the-tactical-grid-5-foot-squares-and-a-step-cost-of-2-or-3) - the B/X basis and design rationale for each grid and tactical combat rule.
 - [Views and visibility](views-and-visibility.md) - `PlayerView` fields and `player_copy` event filtering.
 - [Determinism, saves, and replay](determinism-saves-replay.md) - serializing sessions and replaying command logs.
+- [Carrying a party between adventures](carrying-a-party.md) - starting another adventure after a win or a rescue.
 - [Ruleset options](ruleset-options.md) - configuring `combat_mode`, `tactical_side_turns`, `back_stab_engaged_foe`, and other `Ruleset` flags.

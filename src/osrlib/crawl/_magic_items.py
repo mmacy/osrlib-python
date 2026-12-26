@@ -245,13 +245,26 @@ def _healing_target(session, user, instance: MagicItemInstance, target_id: str |
     return target, []
 
 
+_HEALED = "healed:"
+
+
 def _healed_key(target_id: str) -> str:
     """The key in a staff of healing's `MagicItemInstance.state` that stores the day it last healed `target_id`.
 
     The value is the session clock's day count. A save stores the instance's state, so the key is part of the
     save's format.
     """
-    return f"healed:{target_id}"
+    return f"{_HEALED}{target_id}"
+
+
+def _forget_last_game(instance: MagicItemInstance) -> None:
+    """Clear the wearer's effect IDs and the last day a staff of healing healed each target.
+
+    A plain party starts with a new effects ledger and clock (see `_start._clean`).
+    """
+    instance.state = {
+        name: value for name, value in instance.state.items() if name != "effect_ids" and not name.startswith(_HEALED)
+    }
 
 
 def _healed_today(session, instance: MagicItemInstance, target_id: str) -> bool:

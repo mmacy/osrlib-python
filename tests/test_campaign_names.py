@@ -108,15 +108,13 @@ def _play(game, *commands):
 
 
 def _attach(state, adventure=None, *, tactical=False, home=False):
-    """Play with a copy of a block until GameSession.new takes the block itself."""
+    """Start another adventure with the party, or the same one again with `home`."""
     rules = Ruleset(combat_mode="tactical") if tactical else Ruleset()
     destination = adventure or _adventure("other-")
     if not home:
         destination = destination.model_copy(update={"name": "Tomb"})
-    game = GameSession.new(build_party(), destination, seed=2, ruleset=rules)
-    game.party_state = state.model_copy(deep=True)
-    game._use_definitions()
-    return game
+    # These tests qualify a party in the middle of a trip, and a hand-off closes the trip as well.
+    return GameSession.new(state.model_copy(update={"expedition": None}), destination, seed=2, ruleset=rules)
 
 
 def _cast(spell=GLOW):
@@ -496,14 +494,14 @@ _OTHER = {
     "ActiveModifier": "kind dice element save_categories effect_id",
     "Character": "id name class_id race scores alignment extra_languages",
     "RetainerRecord": "member_id employer_id controller_id",
-    "CompanionRecord": "member_id controller_id",
+    "CompanionRecord": "member_id controller_id appears_as",
     "IdAllocator": "counters",
     "EffectDefinition": "duration_unit duration_dice tick stacking expiry condition params",
     "ActiveEffect": "effect_id target_ref state",
     "DeathRecord": "cause",
     "DefeatedMonsterRecord": "monster_id template_id outcome",
     "Expedition": "members treasure_baselines_cp",
-    "PartyState": "player_effect_ids death_records deprivation reputation last_prepared_sleep fallen",
+    "PartyState": "player_effect_ids death_records deprivation reputation last_prepared_sleep fallen needed",
     "PartyLocation": "kind dungeon_id facing",
     "DoorState": "wizard_lock_caster_id wizard_lock_pick_failures",
     "GeneratedCache": "cell_ref treasure_types origin lair_area_ref",
@@ -520,7 +518,7 @@ _OTHER = {
     "JournalEntry": "text speaker",
     "AdventureState": (
         "key monsters npcs flags flag_rounds fired_triggers quests joined_characters listener_state "
-        "alerted_areas heard_areas concluded_by"
+        "alerted_areas heard_areas concluded_by parked_player_effect_ids"
     ),
     "Applicant": "id candidate_id refused",
     "AbilityScoreRolls": "scores rolls dropped",
