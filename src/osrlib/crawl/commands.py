@@ -5402,6 +5402,14 @@ class Evade(Command):
     pursuit, or a member who stands is caught in a *web*, the party stops running, and the
     pursuers close the gap at their own rate.
 
+    On a hex, the wilderness rules apply instead. If only the monsters are surprised, the party gets away. Otherwise
+    the session rolls against [`evasion_chance`][osrlib.core.wilderness.evasion_chance] when hostile or attacking
+    monsters can follow. If the roll fails, the party runs for a day and ends on a neighbouring hex. It eats, but it
+    doesn't sleep, and it has marched for the day. A town on that hex ends the chase. If the monsters are faster, they
+    have a 50% chance of catching the party. If they don't, the players can send `Evade` again, and any other
+    order that takes a round means that the party stops. Bait doesn't stop pursuers in the open, but dropping coins
+    can still make a load light enough to run with.
+
     Modes:
         `encounter`
 
@@ -5410,6 +5418,10 @@ class Evade(Command):
         - `encounter.none_active` - a second check behind the mode gate, which normal
           play never reaches.
         - `encounter.evade.already_evading` - a pursuit is already running.
+        - `encounter.evade.surprised` - on a hex, the monsters surprised the party and it didn't surprise them.
+          In a forest or a jungle the party can still try.
+        - `encounter.evade.caught` - on a hex, the monsters caught the party after a day's flight, or it stopped
+          to face them. It can still run once a battle has begun.
         - `encounter.evade.nobody_able_to_act` - no living member can act, because each one
           is paralysed, petrified, asleep, or confused. A party with nobody able to act can't run.
         - `encounter.evade.cannot_move` - the party can't run. The `reason` param says why, and
@@ -5459,6 +5471,12 @@ class Evade(Command):
         [`ConditionGainedEvent`][osrlib.core.events.ConditionGainedEvent] for the
         exhaustion), or when the monsters catch the party and battle starts
         ([`BattleStartedEvent`][osrlib.crawl.events.BattleStartedEvent]).
+
+        On a hex, a referee [`EvasionRolledEvent`][osrlib.crawl.events.EvasionRolledEvent] comes before the
+        `EvasionEvent`. After `encounter.evasion.pursuit` come the events of the day's hours, the arrival on the next
+        hex as for a [`Travel`][osrlib.crawl.commands.Travel], a referee
+        [`FlightRolledEvent`][osrlib.crawl.events.FlightRolledEvent], and the day's
+        [`FlightEvent`][osrlib.crawl.events.FlightEvent].
 
         When the encounter ends, the session emits an
         [`EncounterEndedEvent`][osrlib.crawl.events.EncounterEndedEvent], a

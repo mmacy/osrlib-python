@@ -1090,6 +1090,10 @@ _allow(
     "BearingsFoundEvent.reckoned",
 )
 _allow(
+    "the way the party ran from its pursuers, which it knows even when it doesn't know which hex it ran from",
+    "FlightEvent.direction",
+)
+_allow(
     "the direction the party chose for its march",
     "MarchEndedEvent.direction",
 )

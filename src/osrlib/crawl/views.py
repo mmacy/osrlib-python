@@ -311,6 +311,7 @@ from osrlib.crawl.encounter import (
     _chase_pursuers,
     _engage_rejections,
     _evade_rejections,
+    _group_able_to_pursue,
     _group_intro,
     _group_kind,
     _group_labels,
@@ -2297,7 +2298,8 @@ class EncounterGroupView(_Model):
     party."""
     pursuing: bool = False
     """True while the party is running from a chase and this group is one of the pursuers. False when no
-    chase is running, in a battle, and for a group that isn't chasing the party.
+    chase is running, in a battle, and for a group that isn't chasing the party. On a hex, it's true between the
+    days of a flight until the monsters catch the party or it stops.
 
     Use it to name the pursuers, such as "The goblins give chase", rather than reading `fled`. A group
     that hasn't fled can still be out of the chase. Its living members are held by a condition that
@@ -2520,6 +2522,11 @@ class EncounterView(_Model):
     nearest pursuer's distance is this value. Each group's
     [`pursuing`][osrlib.crawl.views.EncounterGroupView.pursuing] says whether it's one of the
     pursuers."""
+    flight_days: int | None = None
+    """How many days the party has run from these monsters in the open, or `None` when it hasn't. While they're still
+    behind it, each group's [`pursuing`][osrlib.crawl.views.EncounterGroupView.pursuing] is true and the party can
+    run on with [`Evade`][osrlib.crawl.commands.Evade]. Once they catch it, or it stops, `evade_rejections` has
+    `encounter.evade.caught`."""
     declarers: tuple[str, ...] = ()
     """Every member who has to declare this round, in marching order: the ones living and
     able to act. A [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] with any
@@ -7050,9 +7057,12 @@ def _encounter_view(session) -> EncounterView | None:
     hidden_ids = _referee_companion_ids(session)
     # The pursuers come from the check the next chase round runs, asked once for the whole view. A group's distance
     # and conditions already show the players whether it keeps up, so the flag reveals nothing new.
-    pursuer_ids = (
-        {group.id for group in _chase_pursuers(session, state.pursuit)} if state.pursuit is not None else set()
-    )
+    pursuer_ids = set()
+    if state.pursuit is not None:
+        pursuer_ids = {group.id for group in _chase_pursuers(session, state.pursuit)}
+    elif state.flight is not None and not state.flight.caught and battle is None:
+        # Everyone who didn't give chase stayed on the hex that the party ran from.
+        pursuer_ids = {group.id for group in state.groups if _group_able_to_pursue(session, group)}
     # The movement events' rank fields read the same function, so a client that applies them arrives at this view.
     group_front_ranks = _group_front_ranks(session, placement) if battle is not None else {}
     grid_seen = (
@@ -7216,6 +7226,7 @@ def _encounter_view(session) -> EncounterView | None:
         in_battle=battle is not None,
         battle_round=battle.round if battle is not None else None,
         pursuit_gap_feet=state.pursuit.gap_feet if state.pursuit is not None else None,
+        flight_days=state.flight.days if state.flight is not None else None,
         evade_returns_to=_way_back(session, state) if state.fled_through is None else None,
         declarers=tuple(member.id for member in declarers),
         front_rank=ranks[0] if ranks else (),

@@ -5671,7 +5671,8 @@ def _handle_spawn_monsters(session: GameSession, command: SpawnMonsters) -> tupl
         template = session.effective_monsters.get(command.template_id)
     except ValueError:
         return [Rejection(code="session.command.unknown_monster", params={"template": command.template_id})], []
-    if session.encounter is not None and session.encounter.pursuit is not None:
+    chase = session.encounter
+    if chase is not None and (chase.pursuit is not None or (chase.flight is not None and not chase.flight.caught)):
         # The SRD's pursuit rules give no way for a new group to join a chase, so a chase keeps the groups the
         # encounter had when it started (osrlib's rule).
         return [Rejection(code="encounter.spawn.mid_pursuit")], []

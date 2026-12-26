@@ -157,11 +157,14 @@ __all__ = [
     "EncounterRoundPassedEvent",
     "EncounterStartedEvent",
     "EvasionEvent",
+    "EvasionRolledEvent",
     "ExhaustionEvent",
     "FallenStruckEvent",
     "FatigueEvent",
     "FeatureUsedEvent",
     "FlagSetEvent",
+    "FlightEvent",
+    "FlightRolledEvent",
     "ForagingEvent",
     "GameOverEvent",
     "GroupMoraleSetEvent",
@@ -2142,11 +2145,15 @@ class EvasionEvent(Event):
     rounds arrive as [`PursuitEvent`][osrlib.crawl.events.PursuitEvent]s, the first in
     this same result.
 
+    On a hex, a chase is counted in days. `encounter.evasion.pursuit` follows the referee's
+    [`EvasionRolledEvent`][osrlib.crawl.events.EvasionRolledEvent], after a retreat from battle as well, and the day's
+    [`FlightEvent`][osrlib.crawl.events.FlightEvent] comes in the same result.
+
     A [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] whose formation
     retreat ends the battle emits `encounter.evasion.succeeded` too, right after the
     `battle.ended.fled` [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent], when
     the party gets clear at once because no group pursues it or the party outruns every
-    group that would pursue it. A retreat that starts a chase emits no `EvasionEvent`: the session
+    group that would pursue it. In a dungeon, a retreat that starts a chase emits no `EvasionEvent`: the session
     is in `encounter` mode with a [`PursuitState`][osrlib.crawl.encounter.PursuitState],
     and the chase's first round runs on the next [`Wait`][osrlib.crawl.commands.Wait].
     """
@@ -2159,6 +2166,73 @@ class EvasionEvent(Event):
     """The event type, `evasion`, which identifies this class in serialized form."""
     visibility: Visibility = Visibility.PLAYER
     """Player visibility: the party knows whether it's being followed."""
+
+
+class EvasionRolledEvent(Event):
+    """The referee's roll for a party that runs from an encounter in the open.
+
+    The roll follows an [`Evade`][osrlib.crawl.commands.Evade] on a hex or a retreat from battle there, when something
+    gives chase. An [`EvasionEvent`][osrlib.crawl.events.EvasionEvent] then tells the players how it went.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"encounter.evasion.rolled"})
+    """The only message code this event uses."""
+
+    event_type: Literal["evasion_rolled"] = "evasion_rolled"
+    """The event type, `evasion_rolled`, which identifies this class in serialized form."""
+    code: str = "encounter.evasion.rolled"
+    """The message code, always `encounter.evasion.rolled`."""
+    visibility: Literal[Visibility.REFEREE] = Visibility.REFEREE
+    """Referee visibility. The chance would tell the players how fast their pursuers are."""
+    chance: int
+    """The percentage from [`evasion_chance`][osrlib.core.wilderness.evasion_chance]."""
+    roll: int | None = None
+    """The percentile roll, or `None` when the monsters are unaware of the party, so it gets away without one."""
+    escaped: bool
+    """Whether the party got away."""
+
+
+class FlightEvent(Event):
+    """The party has run from its pursuers for a day in the open.
+
+    The event comes at the end of the day, after the events of the hours and of the arrival on the next hex.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset(
+        {"encounter.flight.caught", "encounter.flight.pursued", "encounter.flight.sheltered"}
+    )
+    """`encounter.flight.pursued` when they're still behind the party, which can run on with another
+    [`Evade`][osrlib.crawl.commands.Evade]. `encounter.flight.caught` when they caught up, so the party can fight or
+    talk. `encounter.flight.sheltered` when the party reached a town, which ends the encounter."""
+
+    event_type: Literal["flight"] = "flight"
+    """The event type, `flight`, which identifies this class in serialized form."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party knows which way it ran and who is behind it."""
+    day: int
+    """Which day of the flight has ended, counting from one."""
+    direction: str | None
+    """The [`HexDirection`][osrlib.crawl.region.HexDirection] in which the party left the hex, or `None` if it's still
+    there."""
+
+
+class FlightRolledEvent(Event):
+    """The referee's rolls for a day of flight in the open."""
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"encounter.flight.rolled"})
+    """The only message code this event uses."""
+
+    event_type: Literal["flight_rolled"] = "flight_rolled"
+    """The event type, `flight_rolled`, which identifies this class in serialized form."""
+    code: str = "encounter.flight.rolled"
+    """The message code, always `encounter.flight.rolled`."""
+    visibility: Literal[Visibility.REFEREE] = Visibility.REFEREE
+    """Referee visibility. The players see only where the party ran and whether it was caught."""
+    heading: int
+    """The d6 for the direction, clockwise from 1 for north. The party turns aside from water and the map's edge."""
+    catch_up: int | None = None
+    """The d2 for faster pursuers, who catch the party on a 1. `None` when nobody rolls, because they aren't faster,
+    the party reached a town, or it can no longer run."""
 
 
 class PursuitEvent(Event):
@@ -6117,6 +6191,9 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     SurpriseRolledEvent,
     StanceChangedEvent,
     EvasionEvent,
+    EvasionRolledEvent,
+    FlightEvent,
+    FlightRolledEvent,
     PursuitEvent,
     ExhaustionEvent,
     LootDroppedEvent,
