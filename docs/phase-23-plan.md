@@ -8,7 +8,7 @@ This design answers #1001 and replaces the sketch in step 3 of the [phase 22 pla
 
 - **`Setting` is a separate document.** It contains a map at 6 miles per hex, all the towns on it, zones with their own encounters, and bundled monsters. An adventure can bundle a setting so a hex crawl fits in one document.
 - **A placement puts an adventure on the map.** It identifies the adventure's home town and the hex of each dungeon you place. You can place a published adventure without editing it.
-- **A game without a setting plays as it does in 3.1.** It still uses `travel_turns` and produces the same saves and events. The one exception is a fix that applies everywhere: picking up what the party dropped earns no experience (#1021).
+- **A game without a setting plays as it does in 3.1.** It still uses `travel_turns` and produces the same saves and events. The one exception is a fix that applies everywhere: treasure earns experience only once, even if the party drops it and picks it up again (#1021).
 - **The current hex determines the party's speed, chance of losing direction, and encounters.** The party can see the terrain there. Neither the cost of a move nor a refusal reveals an unseen hex.
 - **A lost party has two positions.** The referee knows the true position. Players see the address where they believe they are until something they observe contradicts their map.
 - **One march order takes the party at most one hex.** The march stops at the day's limit or when a death or other event interrupts it. The session logs each order so triggers and replays follow the march step by step.

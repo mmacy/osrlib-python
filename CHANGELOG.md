@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Leave gear or treasure on a hex and come back for it. If the party falls on the road, `CarryOn` leaves items an unfinished adventure needs on that hex for the next party ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
 - Omit `character_id` from `GrantItem`, `GrantCoins`, or `GrantValuable` to place a reward on the current hex or dungeon cell for the party to pick up ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
-- Walk a party from town to dungeon one hex at a time, camp overnight, or force a longer march at the cost of a day's rest. Any town settles the trip, and you can set `Ruleset.winning_town="any"` to let the party win there too ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
+- Walk a party from town to dungeon one hex at a time, camp overnight, or force a longer march at the cost of a day's rest. Any town settles the trip, and you can set `Ruleset.winning_town="any"` to let the party win there too ([#1049](https://github.com/mmacy/osrlib-python/pull/1049)).
 - Create a reusable hex map with towns, routes, encounter zones, and monsters in a `Setting`. Use `AdventurePlacement` to place an existing adventure on the map or bundle both documents with the adventure ([#1048](https://github.com/mmacy/osrlib-python/pull/1048)).
 - Use `osrlib.core.wilderness` without a `GameSession` to calculate travel time, check whether the party gets lost, forage, roll wandering encounters by terrain, and find out whether the party gets away ([#1045](https://github.com/mmacy/osrlib-python/pull/1045)).
 
