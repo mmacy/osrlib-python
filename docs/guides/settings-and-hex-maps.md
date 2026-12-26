@@ -54,7 +54,32 @@ Give each [`SettingTown`][osrlib.crawl.adventure.SettingTown] a unique ID, a dry
 
 Mark the mine entrance on two grids. Use [`SitePlacement(at="0401")`][osrlib.crawl.adventure.SitePlacement] for its hex on Crow Tor. Set [`LevelSpec.entrance`][osrlib.crawl.dungeon.LevelSpec.entrance] to `(0, 0)` for the first cell inside the mine. Dungeon cells count from zero.
 
-Use `region.charted` for the terrain on the players' starting chart. Use `"all"` to reveal the whole region or omit the field to start with no terrain marked. Entrances have a separate `charted` switch that defaults to `True`. Set it to `False` for discovery on arrival. To hide the entrance until an informant reveals it, use `shown_when` with an adventure flag.
+## Choose what the players know
+
+[`RegionSpec.charted`][osrlib.crawl.region.RegionSpec.charted] controls how much of the map you give the players. Set `charted=road.path` to show the King's Road and both towns. Each hex reveals its terrain, routes, shore, town, and any place name and description. Put secrets in `HexSpec.referee_notes`. Use `"all"` for the whole region or omit `charted` to let the party fill in the map as it travels. The party sees its starting hex either way.
+
+Mark dungeon entrances independently with [`SitePlacement.charted`][osrlib.crawl.adventure.SitePlacement.charted]. The default (`True`) puts the mine at `0401` even when the surrounding hills are blank. Set `charted=False` for discovery on the spot. In either case, `shown_when` must hold for the party to see the entrance. If the condition later fails, the chart still shows the discovery, but the party can't enter.
+
+### Choose how the party finds its way
+
+- Set [`HexSpec.landmark_range`][osrlib.crawl.region.HexSpec.landmark_range] to the greatest distance in hexes at which the party can see a landmark, from `0` to `99`. Use `0` for a milestone visible only on its hex and `2` for Crow Tor. Omit the field for an ordinary named place. Give each landmark a unique name if you want it to restore bearings on sight. Players can still follow a landmark that shares its name with another.
+- Set [`AdventurePlacement.guided_when`][osrlib.crawl.adventure.AdventurePlacement.guided_when] to one or more conditions on the adventure's flags, items, or characters. All must hold and none can consume an item. An empty sequence gives the party no guide. A guide restores bearings and prevents wrong turns in any direction.
+
+For example, an informant can reveal the mine and give the party a reliable map at the same time. Have a [trigger](gates-triggers-quests.md#patterns-and-conditions) set `map_found` to `True`.
+
+```python
+from osrlib.crawl.adventure import AdventurePlacement, SitePlacement
+from osrlib.crawl.gates import FlagEqualsCondition
+
+has_map = FlagEqualsCondition(key="map_found", value=True)
+placement = AdventurePlacement(
+    town="alder",
+    dungeons={"mine": SitePlacement(at="0401", shown_when=has_map)},
+    guided_when=(has_map,),
+)
+```
+
+To let the party [lose its way](overland-travel.md#lose-the-way-and-get-your-bearings-back) even after learning where the mine is, leave out `guided_when`.
 
 ## Validate and save the Ashvale
 

@@ -363,9 +363,7 @@ def _handle_carry_on(session, command: CarryOn) -> tuple[list[Rejection], list[E
     if not in_town:
         for member in fallen:
             events.extend(_drop_needed(session, member, needed))
-        if session.dungeon_state.location.kind == "wilderness":
-            # Record the hex where the party fell before starting the new journey in town.
-            _journey._survey(session)
+        events.extend(_journey._get_bearings(session, "fall"))
     session.party.members = [*fallen, *(record.character for record in records)]
     if in_town:
         recipient = session.party.member(able[0])

@@ -131,6 +131,7 @@ __all__ = [
     "BattleRoundEvent",
     "BattleStartedEvent",
     "BattlefieldSetEvent",
+    "BearingsFoundEvent",
     "CRAWL_EVENT_CLASSES",
     "CarryingTreasureSetEvent",
     "CharacterLeveledUpEvent",
@@ -143,6 +144,7 @@ __all__ = [
     "CombatantPlacedEvent",
     "CommandHeldEvent",
     "ControlChangedEvent",
+    "CourseRolledEvent",
     "CurseRevealedEvent",
     "DawnDuskEvent",
     "DeclarationDroppedEvent",
@@ -159,12 +161,14 @@ __all__ = [
     "FatigueEvent",
     "FeatureUsedEvent",
     "FlagSetEvent",
+    "ForagingEvent",
     "GameOverEvent",
     "GroupMoraleSetEvent",
     "GroupMovedEvent",
     "HazardAppliedEvent",
     "HealingPurchasedEvent",
     "HexEnteredEvent",
+    "HexReachedEvent",
     "HiddenStateSetEvent",
     "HideAttemptedEvent",
     "HitEffectDueEvent",
@@ -1615,7 +1619,8 @@ class ProvisionsEvent(Event):
     passes, which can happen inside any command that passes time, and most often inside a
     [`Rest`][osrlib.crawl.commands.Rest].
 
-    The party eats and drinks from what it carries together, so a member with no ration of
+    A [`ForagingEvent`][osrlib.crawl.events.ForagingEvent] can precede the meal. Members who eat
+    foraged food use no ration. The party shares supplies, so a member with no ration of
     their own can eat a companion's, and one waterskin waters every member (see
     [`consume_provisions`][osrlib.crawl.exploration.consume_provisions]). Going short adds a
     day to a count the session keeps for that member. Whether the count brings a penalty
@@ -1640,15 +1645,15 @@ class ProvisionsEvent(Event):
     the session gives their own events referee visibility, because whether they ate from their pack or went short
     states what it holds."""
     character_id: str
-    """The member whose rations or water this was."""
+    """The member who ate, drank, or went short."""
     kind: str
     """Which supply the event is about: `"food"` or `"water"`. Each member gets one of each per
     day."""
     from_id: str | None = None
     """The companion whose pack the member's ration came from, on an `exploration.provisions.consumed` food event
     when the member carried no ration of their own and ate one of theirs. It's `None` when the member ate from their
-    own pack, was fed in town, or went short, on every water event, and on an event that osrlib 2.29.0 or earlier
-    wrote. It's `None` in the players' copy of an event with `source_hidden`."""
+    own pack, ate what the party foraged, was fed in town, or went short, on every water event, and on an event that
+    osrlib 2.29.0 or earlier wrote. It's `None` in the players' copy of an event with `source_hidden`."""
     source_hidden: bool = False
     """True when `from_id` names a companion the referee controls, whose pack the players don't see.
 
@@ -5884,6 +5889,9 @@ class HexEnteredEvent(Event):
     hex, [`PlaceParty`][osrlib.crawl.commands.PlaceParty] moves the party onto a different wilderness hex, or
     [`LeaveDungeon`][osrlib.crawl.commands.LeaveDungeon] brings it outside. Setting out from town on the
     same hex produces only a [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent].
+
+    Use the terrain and place name to describe what the party sees. The address can be wrong while the party
+    is lost. Only the referee gets [`HexReachedEvent`][osrlib.crawl.events.HexReachedEvent].
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"travel.hex.entered"})
@@ -5894,9 +5902,9 @@ class HexEnteredEvent(Event):
     code: str = "travel.hex.entered"
     """The message code, always `travel.hex.entered`."""
     visibility: Visibility = Visibility.PLAYER
-    """Players see the hex they reached."""
+    """Players see the surroundings at their estimated position."""
     at: str
-    """The hex's address on the map, such as `"0204"`."""
+    """The address where the party believes it is, such as `"0204"`. Never replace it with the referee's address."""
     terrain: str
     """The hex's [`Terrain`][osrlib.core.wilderness.Terrain], such as `"forest"`."""
     name: str = ""
@@ -5920,9 +5928,113 @@ class MarchEndedEvent(Event):
     visibility: Visibility = Visibility.PLAYER
     """Players see the direction, duration, and outcome of their march."""
     direction: str
-    """The [`HexDirection`][osrlib.crawl.region.HexDirection] of the march, such as `"northeast"`."""
+    """The [`HexDirection`][osrlib.crawl.region.HexDirection] that the players chose, such as `"northeast"`.
+    Never substitute the actual direction from the referee's event."""
     rounds: int
     """How long the party marched for this command, in rounds of ten seconds."""
+
+
+class HexReachedEvent(Event):
+    """The actual arrival hex, for the referee alone.
+
+    [`HexEnteredPattern`][osrlib.crawl.triggers.HexEnteredPattern] matches this event. Players receive a later
+    [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent] with the address they believe they reached.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"travel.hex.reached"})
+    """The only message code this event uses."""
+
+    event_type: Literal["hex_reached"] = "hex_reached"
+    """The event type, `hex_reached`, which identifies this class in serialized form."""
+    code: str = "travel.hex.reached"
+    """The message code, always `travel.hex.reached`."""
+    visibility: Literal[Visibility.REFEREE] = Visibility.REFEREE
+    """Only the referee sees the actual course and position."""
+    at: str
+    """The true address on the map, such as `"0204"`. Never send this field to players."""
+    reckoned: str | None = None
+    """Where a lost party believed it was as it came to the hex, or `None` for a party with its bearings."""
+    direction: str | None = None
+    """The actual [`HexDirection`][osrlib.crawl.region.HexDirection] on a march, or `None` for other arrivals.
+    Compare with [`MarchEndedEvent.direction`][osrlib.crawl.events.MarchEndedEvent.direction] on the referee screen."""
+
+
+class CourseRolledEvent(Event):
+    """The referee's check on the first risky hex crossing of a marching day.
+
+    Apply the same turn to every risky crossing that day, even after the party regains its bearings.
+    Water or the map edge can force the party back onto its intended course.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"travel.course.kept", "travel.course.lost"})
+    """`travel.course.kept` for no turn and `travel.course.lost` for a left or right turn before checking obstacles."""
+
+    event_type: Literal["course_rolled"] = "course_rolled"
+    """The event type, `course_rolled`, which identifies this class in serialized form."""
+    visibility: Literal[Visibility.REFEREE] = Visibility.REFEREE
+    """Referee visibility. The players find out in play that they're lost."""
+    roll: int
+    """The d6."""
+    chance: int
+    """A roll this low or lower gives a turn. The terrain of the hex the party leaves sets the threshold."""
+    veer: Literal[-1, 0, 1]
+    """Turn 60° left for `-1` or right for `1`. Continue straight for `0`."""
+
+
+class BearingsFoundEvent(Event):
+    """The players learn where to correct their chart.
+
+    Redraw the whole chart from [`PlayerView.travel`][osrlib.crawl.views.PlayerView.travel] because earlier
+    discoveries can move. A correction on arrival precedes [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent].
+    If a game opens with a correction, the first view already includes it and there's no event.
+    After [`CarryOn`][osrlib.crawl.commands.CarryOn], use the new view for the new party's position.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"travel.bearings.found"})
+    """The only message code this event uses."""
+
+    event_type: Literal["bearings_found"] = "bearings_found"
+    """The event type, `bearings_found`, which identifies this class in serialized form."""
+    code: str = "travel.bearings.found"
+    """The message code, always `travel.bearings.found`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Players see the corrected address and the earlier estimate."""
+    at: str
+    """The corrected address. For `reason="fall"`, this is the hex where the party fell outdoors or the hex
+    where it went underground, even if it later crossed a tunnel."""
+    reckoned: str
+    """Where the party believed it was. It can equal `at` when only the chart was wrong."""
+    reason: Literal["town", "landmark", "guide", "place", "chart", "arrival", "fall"]
+    """Why the game corrected the chart.
+
+    - `town` means the party reached a town hex.
+    - `landmark` means a landmark with a unique name came into sight.
+    - `guide` means the conditions for a reliable guide hold.
+    - `place` means the party recognizes a named place, an entrance, or a pile of goods charted elsewhere.
+    - `chart` means the surroundings contradict the chart.
+    - `arrival` covers a referee placement, emerging on another hex, or reaching a hex named in a
+      [`HexEnteredPattern`][osrlib.crawl.triggers.HexEnteredPattern].
+    - `fall` means [`CarryOn`][osrlib.crawl.commands.CarryOn] corrected the fallen party's chart."""
+
+
+class ForagingEvent(Event):
+    """The result of one marching day's foraging at a meal outside town.
+
+    Read this before the individual [`ProvisionsEvent`][osrlib.crawl.events.ProvisionsEvent] records.
+    A meal in town cancels pending rolls and produces no foraging event.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"travel.foraging.found", "travel.foraging.nothing"})
+    """`travel.foraging.found` when the party found food, and `travel.foraging.nothing` when it didn't."""
+
+    event_type: Literal["foraging"] = "foraging"
+    """The event type, `foraging`, which identifies this class in serialized form."""
+    visibility: Visibility = Visibility.PLAYER
+    """Players see what they found."""
+    roll: int
+    """The d6. The party finds food on a 1."""
+    people: int = 0
+    """Meals found, from 1 to 6 on success or 0 on failure. This can exceed the party size. Discard any surplus."""
 
 
 class RestOwedEvent(Event):
@@ -6064,6 +6176,10 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     AdventureLeftEvent,
     AdventureResumedEvent,
     HexEnteredEvent,
+    HexReachedEvent,
+    CourseRolledEvent,
+    BearingsFoundEvent,
+    ForagingEvent,
     MarchEndedEvent,
     RestOwedEvent,
 )

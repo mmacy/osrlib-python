@@ -24,7 +24,14 @@ from osrlib.persistence import session_state
 WITHHELD = ("master_seed", "rng_streams", "player_handle_key", "player_effect_ids")
 """The save keys a referee view never contains."""
 
-WRITTEN_ONCE_FILLED = ("hiring", "joined_characters", "held_commands", "adventure_wages_cp", "town_recruit")
+WRITTEN_ONCE_FILLED = (
+    "hiring",
+    "journey",
+    "joined_characters",
+    "held_commands",
+    "adventure_wages_cp",
+    "town_recruit",
+)
 """The fields the referee view omits until they hold something."""
 
 
