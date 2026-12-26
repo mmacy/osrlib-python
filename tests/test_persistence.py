@@ -2,11 +2,12 @@
 
 import copy
 import json
+import math
 from pathlib import Path
 
 import pytest
 
-from crawl_fixtures import build_adventure, build_party, schema_five_delve
+from crawl_fixtures import RITE_KEY, build_adventure, build_party, schema_five_delve
 from osrlib import persistence
 from osrlib.core.character import party_to_document
 from osrlib.core.clock import TimeUnit
@@ -31,6 +32,8 @@ from osrlib.crawl.commands import (
     UnequipItem,
 )
 from osrlib.crawl.dungeon import Direction
+from osrlib.crawl.events import AdventureCompletedEvent, AdventureXpAwardEvent
+from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.session import GameSession
 from osrlib.errors import ContentValidationError, ReplayVersionError, SaveVersionError
 from osrlib.persistence import (
@@ -39,6 +42,7 @@ from osrlib.persistence import (
     migrate_4_to_5,
     migrate_5_to_6,
     replay_game,
+    replay_session,
     save_game,
     session_state,
 )
@@ -217,6 +221,76 @@ class TestReplay:
         party_document = party_to_document(build_party().members)
         with pytest.raises(ContentValidationError):
             replay_game(SEED, party_document, build_adventure(), Ruleset(), [{"command_type": "cast_wish"}])
+
+
+class TestOpening:
+    def test_replay_session_rebuilds_the_run_from_the_save_alone(self):
+        session, _ = drive_session()
+        document = json.loads(json.dumps(save_game(session)))
+        replayed = replay_session(document)
+        assert session_state(replayed) == session_state(session)
+        # A load keeps the opening, so a resumed game replays from the same start.
+        assert save_game(load_game(document)) == document
+
+    def test_a_migrated_save_has_no_opening(self):
+        migrated = load_game(schema_five_delve())
+        assert migrated.opening is None
+        with pytest.raises(ContentValidationError, match="replay_game"):
+            replay_session(save_game(migrated))
+
+    def test_a_misshapen_opening_does_not_load(self):
+        document = save_game(drive_session()[0])
+        del document["payload"]["run"]["opening"]["party_state"]
+        with pytest.raises(ContentValidationError, match="opening"):
+            load_game(document)
+
+    @pytest.mark.parametrize(
+        "damage",
+        [
+            lambda opening: opening.update(party_state={}),
+            lambda opening: opening.update(ruleset={"combat_mode": 7}),
+            lambda opening: opening.update(seed=-1),
+            lambda opening: opening.update(key="elsewhere"),
+            lambda opening: opening.update(adventure_digest="0" * 64),
+        ],
+        ids=["state", "ruleset", "seed", "key", "digest"],
+    )
+    def test_replay_refuses_an_opening_it_cannot_use(self, damage):
+        document = save_game(drive_session()[0])
+        damage(document["payload"]["run"]["opening"])
+        load_game(document)  # Play doesn't depend on the opening, so the save still loads.
+        with pytest.raises(ContentValidationError):
+            replay_session(document)
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            lambda opening: opening.update(seed=opening["seed"] + 1),
+            lambda opening: opening["ruleset"].update(max_hp_at_first_level=True),
+            lambda opening: (
+                opening.update(key="elsewhere"),
+                opening["adventure_state"].update(key="elsewhere"),
+                opening["setting_state"].update(towns={"elsewhere": {}}),
+            ),
+        ],
+        ids=["seed", "ruleset", "key"],
+    )
+    def test_replay_refuses_an_opening_that_disagrees_with_its_save(self, change):
+        document = save_game(drive_session()[0])
+        change(document["payload"]["run"]["opening"])
+        with pytest.raises(ContentValidationError, match="isn't the save's"):
+            replay_session(document)
+
+    def test_a_loaded_opening_is_saved_as_json(self):
+        document = save_game(drive_session()[0])
+        opening = document["payload"]["run"]["opening"]
+        opening["later_field"] = {"a set"}
+        opening["limits"] = [math.inf, math.nan]
+        saved = save_game(load_game(document))
+        restored = json.loads(json.dumps(saved))["payload"]["run"]["opening"]
+        assert restored["later_field"] == ["a set"]
+        limit, missing = restored["limits"]
+        assert limit == math.inf and math.isnan(missing)
 
 
 class TestMigrations:
@@ -398,6 +472,7 @@ class TestSchemaFiveRenamesTheAbstractBattle:
 
     def test_a_range_track_ruleset_loads_as_abstract_and_plays_on(self):
         session, _ = drive_session()
+        session.opening = None  # A migrated save has none.
         restored = load_game(self.schema_four("range_track"))
         assert restored.ruleset.combat_mode == "abstract"
         assert session_state(restored) == session_state(session)
@@ -410,6 +485,7 @@ class TestSchemaFiveRenamesTheAbstractBattle:
     def test_a_ruleset_without_the_old_value_loads_unchanged(self, combat_mode):
         ruleset = Ruleset(combat_mode="tactical") if combat_mode else Ruleset()
         session, _ = drive_session(ruleset=ruleset)
+        session.opening = None
         document = self.schema_four(combat_mode)
         payload = copy.deepcopy(document["payload"])
         assert migrate_4_to_5(payload) == payload
@@ -419,6 +495,7 @@ class TestSchemaFiveRenamesTheAbstractBattle:
 
     def test_a_save_in_the_middle_of_an_abstract_battle_loads_and_plays_on(self):
         session, _ = drive_session()
+        session.opening = None  # A migrated save has none.
         assert session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=10)).accepted
         assert session.execute(EngageBattle()).accepted
         assert session.mode is SessionMode.BATTLE
@@ -655,6 +732,51 @@ class TestSchemaSix:
         assert not a.inventory.rings[0].state
         assert b.inventory.rings[0].state == {"effect_ids": ("effect-0001",)}
         assert not b.inventory.rings[1].state
+
+    @staticmethod
+    def barrow(name: str) -> dict:
+        """A save that 2.38.0 wrote of the adventure in `build_barrow_adventure`, after the party found 80 gp in it."""
+        path = Path(__file__).parent / "saves" / f"barrow_{name}_2.38.0.json"
+        document = json.loads(path.read_text(encoding="utf-8"))
+        assert (document["schema_version"], document["engine_version"]) == (5, "2.38.0")
+        return document
+
+    def test_a_save_mid_trip_wins_where_it_did_and_pays_for_the_trip(self):
+        session = load_game(self.barrow("mid_trip"))
+        party = [member.id for member in session.party.members]
+        assert session.party_state.expedition.members == party
+        assert (session.party_state.fallen, session.adventure_state.concluded_by) == ([], None)
+        session.register_listener(Interpreter(session))
+        events = session.execute(SetFlag(key=RITE_KEY, value="spoken")).events
+        # The next command won the game in 2.38.0, in the dungeon, and paid nothing for the 80 gp.
+        assert session.mode is SessionMode.VICTORY and session.dungeon_state.location.kind == "dungeon"
+        assert [event.treasure_xp for event in events if isinstance(event, AdventureXpAwardEvent)] == [80]
+        assert sum(isinstance(event, AdventureCompletedEvent) for event in events) == 1
+
+    def test_a_save_in_victory_stays_won(self):
+        document = self.barrow("won")
+        for member in document["payload"]["party"]["members"]:
+            member["conditions"] = [{"condition": "dead"}]
+        session = load_game(document)
+        state, now = session.adventure_state, session.clock.rounds
+        assert session.mode is SessionMode.VICTORY
+        assert (state.concluded_by, state.concluded_round, state.won_round) == ("the-idol", now, now)
+        assert session.party_state.expedition is not None
+        assert session.party_state.fallen == []
+
+    @pytest.mark.parametrize("mode", ["game_over", "town"])
+    def test_a_party_with_nobody_standing_has_fallen(self, mode):
+        document = schema_five_delve()
+        old = document["payload"]
+        old["mode"] = mode
+        if mode == "town":
+            old["dungeon_state"]["location"] = {"kind": "town"}
+        members = old["party"]["members"]
+        for member, condition in zip(members, ("dead", "petrified", "dead", "dead"), strict=True):
+            member["conditions"] = [{"condition": condition}]
+        assert load_game(document).party_state.fallen == [member["id"] for member in members]
+        members[1]["conditions"] = []
+        assert load_game(document).party_state.fallen == []
 
     def test_migration_identifies_a_malformed_wielded_item(self):
         document = schema_five_delve()

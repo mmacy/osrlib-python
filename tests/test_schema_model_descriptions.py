@@ -231,12 +231,11 @@ purchases, `origin` `"purchase"`, with who paid in `payers` and `payments_gp`.""
 # What the description of `TownSpec` becomes: the text before `Attributes:`, `Raises:`, and `Examples:`, which are all
 # left out. Each property describes its field, and each constraint that `Raises:` lists is in its field's description.
 _TOWN_SPEC = """\
-The base town: where the party is safe, buys gear, and comes back to.
+The party's home base and the usual place to settle a trip.
 
-Every adventure has exactly one town, and a session starts there. The town is not a map: it has
-no grid, no rooms, and nothing to explore. It is where the rules that need a safe place apply.
-In town the party can rest, buy equipment, sell treasure, and pay a temple for healing. Under
-the default ruleset, the party earns the experience for a delve only once it is back in town."""
+Each adventure has one town. The party starts there and can return to rest,
+buy equipment, sell treasure, and pay a temple for healing. Walking home settles the
+`Expedition`. A temporary visit can leave it open."""
 
 # What the description of `Event`, the base class of every event, becomes: the text before `Examples:`.
 _EVENT = """\

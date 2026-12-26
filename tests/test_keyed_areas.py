@@ -28,6 +28,7 @@ from osrlib.core.character import party_to_document
 from osrlib.core.combat import DamageSource, deal_damage, incapacitated
 from osrlib.core.effects import EFFECTS_STREAM, Condition, has_condition, kill
 from osrlib.core.events import HealingAppliedEvent, HitPointsReportedEvent, Visibility
+from osrlib.core.items import Coins
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import ReactionResult
 from osrlib.crawl.commands import (
@@ -38,9 +39,11 @@ from osrlib.crawl.commands import (
     EngageBattle,
     EnterDungeon,
     Evade,
+    GrantCoins,
     InspectTreasure,
     MoveParty,
     PlaceParty,
+    PurchaseHealing,
     RemoveTreasureTrap,
     ResolveBattleRound,
     Rest,
@@ -742,8 +745,16 @@ class TestPartyWipedOut:
     def test_a_referee_who_resumes_play_finds_the_same_trolls(self):
         game = self.wiped()
         survivors = recorded_ids(game)
+        # A fallen party goes back only once one of its own has been brought back.
+        lead = game.party.members[0].id
+        for command in (
+            PlaceParty(location=PartyLocation(kind="town")),
+            GrantCoins(character_id=lead, coins=Coins(gp=1500)),
+            PurchaseHealing(character_id=lead, service="raise_dead"),
+            AddMember(character=character("Newt", "fighter", hp=50)),
+        ):
+            assert game.execute(command).accepted
         place(game, 5)
-        assert game.execute(AddMember(character=character("Newt", "fighter", hp=50))).accepted
         result = game.execute(MoveParty(direction=EAST))
         assert started(result)
         assert monster_ids(game) == survivors

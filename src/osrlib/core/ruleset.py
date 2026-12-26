@@ -65,19 +65,18 @@ class XpAwardTiming(_StrEnum):
     """When a party receives the experience points it has earned.
 
     Set it on [`Ruleset.xp_award_timing`][osrlib.core.ruleset.Ruleset]. The choice affects
-    the game's pacing. With `ON_RETURN`, the party gets its experience only once it's back
-    in town alive. With `IMMEDIATE`, it gets experience as it earns it, which suits a game
-    with no trip home.
+    the game's pacing. With `ON_RETURN`, survivors earn XP at the end of each trip.
+    With `IMMEDIATE`, the party earns XP as it goes, which suits a game with no trip home.
 
     Saved games contain the lowercase values, and they stay fixed within a
     `schema_version`, the version stamp that identifies a serialized model's format.
     """
 
     ON_RETURN = "on_return"
-    """Award experience when the party survives and returns to town, as in the tabletop rules.
+    """Award XP for defeated monsters and recovered treasure when the party reaches safety.
 
-    osrlib awards the experience for defeated monsters and recovered treasure only when the
-    party gets back to town. Treasure lost on the way earns nothing.
+    Usually the trip ends in town. An adventure can also end the trip where the party completes
+    a concluding quest. Treasure lost or spent before the trip ends reduces the gain.
     """
 
     IMMEDIATE = "immediate"

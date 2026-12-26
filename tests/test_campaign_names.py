@@ -502,8 +502,8 @@ _OTHER = {
     "ActiveEffect": "effect_id target_ref state",
     "DeathRecord": "cause",
     "DefeatedMonsterRecord": "monster_id template_id outcome",
-    "Expedition": "treasure_baselines_cp",
-    "PartyState": "player_effect_ids death_records deprivation reputation last_prepared_sleep",
+    "Expedition": "members treasure_baselines_cp",
+    "PartyState": "player_effect_ids death_records deprivation reputation last_prepared_sleep fallen",
     "PartyLocation": "kind dungeon_id facing",
     "DoorState": "wizard_lock_caster_id wizard_lock_pick_failures",
     "GeneratedCache": "cell_ref treasure_types origin lair_area_ref",
@@ -520,7 +520,7 @@ _OTHER = {
     "JournalEntry": "text speaker",
     "AdventureState": (
         "key monsters npcs flags flag_rounds fired_triggers quests joined_characters listener_state "
-        "alerted_areas heard_areas"
+        "alerted_areas heard_areas concluded_by"
     ),
     "Applicant": "id candidate_id refused",
     "AbilityScoreRolls": "scores rolls dropped",

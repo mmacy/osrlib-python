@@ -743,6 +743,7 @@ def build_barrow_adventure() -> Adventure:
             SetFlag(key="quest.idol", value="recovered"),
         ),
         concludes_adventure=True,
+        wins_on="completion",
         narrative=NarrativeBlock(
             offer="Sister Halda wants the ninth idol back in the temple, rite and all.",
             completion="The barrow is quiet. The idol is yours to carry home.",

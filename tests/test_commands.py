@@ -167,6 +167,7 @@ def sample_command(command_class):
         "CastSpell": dict(character_id="pc-1", spell_id="light", mode="illuminate"),
         "UseStairs": dict(),
         "EnterDungeon": dict(dungeon_id="delve"),
+        "EndExpedition": dict(),
         "TravelToTown": dict(),
         "PurchaseEquipment": dict(character_id="pc-1", item_ids=("torch",)),
         "Parley": dict(character_id="pc-1"),
@@ -373,7 +374,7 @@ class TestConsequenceCensus:
             # no document written before play can make.
             "set_reputation",
             "set_hiring_ill_will",
-            # What the interpreter sends for an authored `join_party` or `leave_party` during a fight.
+            # What the interpreter sends for an authored command that has to wait for a fight to end.
             "hold_until_encounter_ends",
             # What the session writes at the end of a rest of several days.
             "conclude_rest",

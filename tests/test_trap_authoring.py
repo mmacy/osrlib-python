@@ -302,7 +302,7 @@ def test_a_save_from_before_reset_traps_loads_with_none():
     """A save from osrlib 2.16.0 has no `reset_traps`, and it loads with the list empty."""
     session = hall_session(1, pit=_trap(chance_in_six=6, resets=True))
     document = json.loads(json.dumps(save_game(session)))
-    stack: list = [document]
+    stack: list = [document["payload"]["adventure_state"]]
     removed = 0
     while stack:
         node = stack.pop()

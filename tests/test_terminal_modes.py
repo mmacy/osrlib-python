@@ -6,9 +6,8 @@ The centralized wipe check, which routes every party wipe to `game_over` whateve
 killed the party, and leaves a concluded session alone. And the wiped-party guards
 that keep a mid-command procedure from starting something new for corpses.
 
-Nothing in this phase transitions *into* `victory` (the entrance arrives with the
-authored quest layer), so these tests assign `session.mode` directly, the same
-direct-state posture the battle tests use for hit points.
+These tests assign `victory` to `session.mode` directly. `test_expeditions.py` has
+the ways to win it.
 """
 
 import json
@@ -30,6 +29,7 @@ from osrlib.crawl.commands import (
     AddJournalEntry,
     AdvanceTime,
     AwardXP,
+    EndExpedition,
     EnterDungeon,
     Evade,
     GrantCoins,
@@ -286,6 +286,7 @@ class TestTheSalvageFlow:
         raised = session.execute(PurchaseHealing(character_id=str(member.id), service="raise_dead"))
         assert raised.accepted, [rejection.code for rejection in raised.rejections]
         assert session.party.living_members() == [member]
+        assert session.execute(EndExpedition()).accepted
         assert session.execute(EnterDungeon(dungeon_id="vault")).accepted
         assert session.mode is SessionMode.EXPLORING
 

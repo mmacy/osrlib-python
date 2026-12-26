@@ -1,7 +1,8 @@
 """Authored quests, their objectives, and the clauses that start, finish, and fail them.
 
-A quest is a task the session tracks for the party: what starts it, what it asks for, what it
-pays, what makes it fail, and whether finishing it ends the adventure.
+A quest defines a task for the party, its rewards, and the conditions for success and failure.
+For a quest that can win the adventure, [`QuestSpec.wins_on`][osrlib.crawl.quests.QuestSpec.wins_on]
+determines whether victory requires a return to town.
 
 You write [`QuestSpec`][osrlib.crawl.quests.QuestSpec]s into the `quests` tuple of an
 [`Adventure`][osrlib.crawl.adventure.Adventure], each with one or more
@@ -10,8 +11,9 @@ You write [`QuestSpec`][osrlib.crawl.quests.QuestSpec]s into the `quests` tuple 
 `session.quests`, keyed by quest id and in the order of the tuple. Each quest's objective
 states are in the order of [`QuestSpec.objectives`][osrlib.crawl.quests.QuestSpec.objectives].
 
-Quests don't advance until you register an
-[`Interpreter`][osrlib.crawl.interpreter.Interpreter] on the session. The interpreter advances
+For automatic quest progress, register an
+[`Interpreter`][osrlib.crawl.interpreter.Interpreter] on the [`GameSession`][osrlib.crawl.session.GameSession].
+The interpreter advances
 quest state with the quest commands
 [`ActivateQuest`][osrlib.crawl.commands.ActivateQuest],
 [`RevealObjective`][osrlib.crawl.commands.RevealObjective],
@@ -22,8 +24,9 @@ events: [`QuestActivatedEvent`][osrlib.crawl.events.QuestActivatedEvent],
 [`ObjectiveRevealedEvent`][osrlib.crawl.events.ObjectiveRevealedEvent],
 [`ObjectiveCompletedEvent`][osrlib.crawl.events.ObjectiveCompletedEvent],
 [`QuestCompletedEvent`][osrlib.crawl.events.QuestCompletedEvent],
-[`QuestFailedEvent`][osrlib.crawl.events.QuestFailedEvent], and, for a quest that ends
-the adventure, [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent]. To
+and [`QuestFailedEvent`][osrlib.crawl.events.QuestFailedEvent]. Watch for
+[`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent] when the party wins.
+It can come later, on the way home. To
 show the active and failed quests with their revealed objectives, read
 [`PlayerView.quests`][osrlib.crawl.views.PlayerView].
 
@@ -191,10 +194,9 @@ class QuestSpec(_Model):
 
     Put your quests in the `quests` tuple of an
     [`Adventure`][osrlib.crawl.adventure.Adventure], and register an
-    [`Interpreter`][osrlib.crawl.interpreter.Interpreter] on the session to run them. The
-    interpreter is the only part of osrlib that reads a quest, so without it the quest
-    doesn't advance. The session tracks each quest in play as a
-    [`QuestState`][osrlib.crawl.states.QuestState] in `session.quests`, and you get each
+    [`Interpreter`][osrlib.crawl.interpreter.Interpreter] to advance them automatically.
+    [`GameSession`][osrlib.crawl.session.GameSession] stores a
+    [`QuestState`][osrlib.crawl.states.QuestState] for each quest in `session.quests`. You get each
     active or failed quest as a [`QuestView`][osrlib.crawl.views.QuestView].
 
     The interpreter runs the rewards after a completion it decides, in the order you write
@@ -324,13 +326,30 @@ class QuestSpec(_Model):
     objective that wasn't complete stays incomplete, even when the same event matched its
     clause."""
     concludes_adventure: bool = False
-    """Whether completing this quest ends the adventure. The session moves to `victory`
-    mode and emits an
-    [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent] before the
-    interpreter runs the first reward. A reward that `victory` mode doesn't allow, like
-    [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] or
-    [`PlaceParty`][osrlib.crawl.commands.PlaceParty], is rejected, and the interpreter drops
-    it and records a note. Grants and experience awards still apply."""
+    """Set to `True` to let the party win the adventure through this quest. Choose
+    [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] to decide when. A win produces one
+    [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent].
+
+    Rewards follow quest completion. If the party wins immediately, they run in `victory`.
+    Grants and XP awards still work, but the engine drops commands such as
+    [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] and [`PlaceParty`][osrlib.crawl.commands.PlaceParty]
+    with a referee note."""
+    wins_on: Literal["return", "completion"] = "return"
+    """When the party wins through this quest. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure]
+    rejects `"completion"` unless [`concludes_adventure`][osrlib.crawl.quests.QuestSpec.concludes_adventure] is true.
+
+    Choose `"return"` (default) if the party must make it home alive. Once the quest is complete, the party
+    wins in town with no trip open. To bring it home from a sealed room, use a
+    [`PlaceParty`][osrlib.crawl.commands.PlaceParty] reward with `ends_expedition=True`.
+
+    Choose `"completion"` if the party reaches safety by completing the quest. An open encounter ends as with
+    [`EndEncounter`][osrlib.crawl.commands.EndEncounter] and `outcome="departed"`. The party settles the trip
+    and wins where it stands. If it has fallen or falls during the closing turn, the win waits for a rescue
+    and a return to town with no trip open.
+
+    For adventure documents before schema 6, [`check_document`][osrlib.versioning.check_document] fills in
+    `"completion"` on concluding quests. [`load_game`][osrlib.persistence.load_game] does the same for
+    older saves. A bare payload without the envelope uses the new default."""
     narrative: NarrativeBlock | None = None
     """The quest's text. osrlib reads three fields of the block: `offer`, the line shown and
     added to the journal when the quest starts, `completion`, the line shown and added

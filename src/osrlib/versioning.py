@@ -64,6 +64,8 @@ from collections.abc import Mapping
 from importlib import metadata
 from typing import Final
 
+from pydantic import TypeAdapter, ValidationError
+
 from osrlib.errors import ContentValidationError, SaveVersionError
 
 __all__ = [
@@ -107,7 +109,9 @@ What each version changes in an older save:
   that mode plays on as it did.
 - Version 6 splits the save payload into `party_state`, `setting_state`, `adventure_state`,
   `adventure`, and `run`. [`migrate_5_to_6`][osrlib.persistence.migrate_5_to_6] also repairs
-  duplicate item IDs and stale effect references and restores missing trips.
+  duplicate item IDs and stale effect references and restores missing trips. It sets
+  [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] to `"completion"` on each quest that concludes the save's
+  adventure, as [`check_document`][osrlib.versioning.check_document] does for an adventure document.
 """
 
 
@@ -189,6 +193,28 @@ def stamp_document(kind: str, payload: Mapping[str, object]) -> dict[str, object
     }
 
 
+_FLAG = TypeAdapter(bool)
+
+
+def _win_on_completion(adventure: dict) -> None:
+    """Apply the pre-schema-6 victory rule to a private copy of an adventure.
+
+    Those engines had no `wins_on`, so drop a value that's already there. Read the flag as the model
+    does, including `1` and `"true"`. Leave malformed values for validation to refuse.
+    """
+    quests = adventure.get("quests")
+    for quest in quests if isinstance(quests, list | tuple) else ():
+        if not isinstance(quest, dict):
+            continue
+        quest.pop("wins_on", None)
+        try:
+            concludes = _FLAG.validate_python(quest.get("concludes_adventure", False))
+        except ValidationError:
+            continue
+        if concludes:
+            quest["wins_on"] = "completion"
+
+
 def check_document(document: Mapping[str, object], expected_kind: str) -> dict[str, object]:
     """Check a stamped document's envelope and return the payload inside it.
 
@@ -202,9 +228,13 @@ def check_document(document: Mapping[str, object], expected_kind: str) -> dict[s
     and then validate the payload, so call it directly only for a document kind you
     stamped yourself with [`stamp_document`][osrlib.versioning.stamp_document].
 
-    A document with an older schema version passes, and you upgrade its payload yourself, as
-    `load_game` does through [`MIGRATIONS`][osrlib.persistence.MIGRATIONS]. The function
-    ignores extra keys in the envelope, so you can still read a document that a later release
+    An older document passes. For saves, `load_game` runs [`MIGRATIONS`][osrlib.persistence.MIGRATIONS]
+    separately. For an `"adventure"` at schema 5 or earlier, this function fills in missing
+    [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] values on concluding quests with `"completion"`.
+    Validate the returned payload to preserve the original ending. Validating an adventure without
+    its envelope gives a missing `wins_on` the new default, `"return"`.
+
+    The function ignores extra keys in the envelope, so you can still read a document that a later release
     wrote with the same schema version. It doesn't check the `engine_version` key.
 
     Args:
@@ -216,9 +246,8 @@ def check_document(document: Mapping[str, object], expected_kind: str) -> dict[s
             save.
 
     Returns:
-        A deep copy of the document's payload, still at whatever schema version the document
-            was written under. It shares nothing with `document`, so you can change it without
-            changing the document.
+        A deep copy of the payload, with `wins_on` filled in for older adventures. The original
+            document is unchanged.
 
     Raises:
         ContentValidationError: If the document is not a mapping, is missing `kind`,
@@ -262,4 +291,7 @@ def check_document(document: Mapping[str, object], expected_kind: str) -> dict[s
     payload = document["payload"]
     if not isinstance(payload, Mapping):
         raise ContentValidationError(f"document payload must be a mapping, got {type(payload).__name__}")
-    return copy.deepcopy(dict(payload))
+    payload = copy.deepcopy(dict(payload))
+    if kind == "adventure" and schema_version < 6:
+        _win_on_completion(payload)
+    return payload

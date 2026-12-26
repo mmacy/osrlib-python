@@ -1301,7 +1301,9 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "session.member.control_changed": _control_changed,
     "session.retainer.deserting": _deserting,
     "session.command.held": lambda event: (
-        f"The {event.command_type} of {event.character_ref} waits until the encounter is over."
+        f"The {event.command_type} command"
+        + (f" for {event.character_ref}" if event.character_ref is not None else "")
+        + " waits until no encounter is open."
     ),
     "session.member.kind_changed": lambda event: (
         f"{event.character_id} is now a {_kind_name(event.kind)}"
@@ -1463,6 +1465,10 @@ _FINDINGS: dict[FindingCode, Callable[[Mapping[str, str | int | bool]], str]] = 
     "review.quest.objective_never_completes": lambda params: (
         f"Nothing in the adventure can complete the objective {params['objective_id']} of the quest "
         f"{params['quest_id']}, which concludes the adventure."
+    ),
+    "review.quest.no_way_home": lambda params: (
+        f"Quest {params['quest_id']} requires a return to town, but the party has no way home "
+        "after meeting its objectives."
     ),
     "review.flag.never_set": lambda params: (
         f"This reads the flag {params['key']}, and nothing in the adventure sets it."

@@ -102,7 +102,7 @@ restored = load_game(json.loads(json.dumps(document)))
 assert save_game(restored) == document
 ```
 
-To audit or test a game by re-executing `session.command_log` from scratch, call [`replay_game`][osrlib.persistence.replay_game] with the master seed, a pre-session party document captured with [`party_to_document`][osrlib.core.character.party_to_document] before `GameSession.new`, the adventure, and the ruleset. Saves do not store the starting party, so see [Determinism, saves, and replay](../guides/determinism-saves-replay.md) for the full replay setup.
+To reproduce a bug, pass the same document to [`replay_session`][osrlib.persistence.replay_session]. It starts from the opening, the state before the first command, and runs the logged commands again. For an older save without an opening or a separate command log, see [Determinism, saves, and replay](../guides/determinism-saves-replay.md).
 
 ## The complete program
 
@@ -120,7 +120,7 @@ from osrlib.crawl.events import player_copy
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
 from osrlib.messages import format_message
-from osrlib.persistence import load_game, save_game
+from osrlib.persistence import load_game, replay_session, save_game
 
 # Roll two 1st-level characters; every random draw comes from a named, seeded stream.
 rules = Ruleset()
@@ -155,6 +155,7 @@ print(lines[0])
 document = save_game(session)
 restored = load_game(json.loads(json.dumps(document)))
 assert save_game(restored) == document
+assert save_game(replay_session(document)) == document
 ```
 
 ## Where next
@@ -162,5 +163,5 @@ assert save_game(restored) == document
 - [Building an adventure](building-an-adventure.md) - laying out dungeon grids, edges, doors, keyed areas, traps, and treasure.
 - [Gates, triggers, and quests](../guides/gates-triggers-quests.md) - gating doors and stairs, reacting to events with triggers, and defining quests.
 - [Sessions, commands, and events](../guides/sessions-commands-events.md) - handling session modes, command rejections, JSON parsing, and the event log.
-- [Determinism, saves, and replay](../guides/determinism-saves-replay.md) - saving sessions, migrating older saves, and replaying command logs from a seed.
+- [Determinism, saves, and replay](../guides/determinism-saves-replay.md) - saving sessions, migrating older saves, and replaying a save or a separate command log.
 - [The TUI crawler](../front-ends/tui-crawler.md) - walking through a complete terminal dungeon crawler built on osrlib.

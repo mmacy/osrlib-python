@@ -10,6 +10,7 @@ import pytest
 from crawl_fixtures import build_adventure, build_party
 from osrlib.core.effects import ActiveCondition, Condition
 from osrlib.core.events import Visibility
+from osrlib.core.items import ItemInstance
 from osrlib.core.ruleset import Ruleset, XpAwardTiming
 from osrlib.crawl.commands import (
     EndEncounter,
@@ -62,6 +63,7 @@ THE_RUN = {
     "held_commands",
     "master_seed",
     "mode",
+    "opening",
     "ruleset",
     "streams",
     "_player_handle_key",
@@ -115,15 +117,20 @@ NO_FORWARD = {
     ("adventure_state", "items"),
     ("adventure_state", "spells"),
     ("party_state", "expedition"),
+    ("party_state", "fallen"),
     ("party_state", "provisions_day"),
     ("party_state", "reputation"),
     ("party_state", "start_hour"),
+    ("party_state.expedition", "members"),
     ("setting_state", "towns"),
     ("_town_state", "applicants"),
     ("_town_state", "departed_candidates"),
     ("_town_state", "ill_will"),
+    ("adventure_state", "concluded_by"),
+    ("adventure_state", "concluded_round"),
     ("adventure_state", "dungeon"),
     ("adventure_state", "key"),
+    ("adventure_state", "won_round"),
 }
 """Fields outside _FORWARDS, including those read through the hiring and dungeon_state properties."""
 
@@ -163,7 +170,7 @@ def slay_goblins(session: GameSession, count: int = 2) -> list:
 
 
 def place_in_delve(session: GameSession) -> None:
-    """Move the party from town into the dungeon as a referee, which opens no trip."""
+    """Move the party from town into the dungeon as a referee, which opens a trip as walking there does."""
     location = PartyLocation(kind="dungeon", dungeon_id="delve", level_number=1, position=(0, 0), facing=Direction.EAST)
     assert session.execute(PlaceParty(location=location)).accepted
 
@@ -199,12 +206,16 @@ class TestEveryAttributeHasOnePlace:
                 "last_prepared_sleep",
                 "provisions_day",
                 "expedition",
+                "fallen",
             },
-            Expedition: {"treasure_snapshot_cp", "treasure_baselines_cp", "wages_cp", "defeated_monsters"},
+            Expedition: {"members", "treasure_snapshot_cp", "treasure_baselines_cp", "wages_cp", "defeated_monsters"},
             SettingState: {"towns"},
             TownState: {"applicants", "ill_will", "departed_candidates", "recruit"},
             AdventureState: {
                 "key",
+                "concluded_by",
+                "concluded_round",
+                "won_round",
                 "dungeon",
                 "monsters",
                 "npcs",
@@ -225,6 +236,7 @@ class TestEveryAttributeHasOnePlace:
         assert {name for name, field in _Run.model_fields.items() if not field.is_required()} == {
             "player_handle_key",
             "held_commands",
+            "opening",  # Migrated saves have no record of the starting state.
             "event_log",
         }
 
@@ -313,26 +325,45 @@ class TestTheTrip:
     def test_a_party_the_referee_placed_is_still_paid_for_its_kills(self):
         session = new_session()
         place_in_delve(session)
-        assert session.party_state.expedition is None
+        worth = session.party_valuation_cp()
         slay_goblins(session)
         loaded = load_game(json.loads(json.dumps(save_game(session))))
         for game in (session, loaded):
             assert [record.xp for record in game.defeated_monsters] == [5, 5]
-            assert game.treasure_snapshot_cp is None
+            assert game.treasure_snapshot_cp == worth
             events = game.execute(TravelToTown()).events
             (award,) = [event for event in events if isinstance(event, AdventureXpAwardEvent)]
             assert (award.monster_xp, award.treasure_xp) == (10, 0)
             assert game.party_state.expedition is None
 
-    def test_an_immediate_award_leaves_no_trip_open_for_a_placed_party(self):
+    def test_an_immediate_award_takes_the_kills_and_leaves_the_trip_open(self):
         session = new_session(ruleset=Ruleset(xp_award_timing=XpAwardTiming.IMMEDIATE))
         place_in_delve(session)
         events = slay_goblins(session)
         assert [event.award for event in events if isinstance(event, XpAwardedEvent)] == [2, 2, 2, 2]
-        assert session.party_state.expedition is None
+        assert session.party_state.expedition is not None
+        assert session.defeated_monsters == []
 
 
 class TestATownsApplicants:
+    def test_a_load_leaves_the_item_names_of_another_town_as_saved(self):
+        session = new_session()
+        assert session.execute(SeekRetainers()).accepted
+        applicant = session.hiring.applicants[0]
+        torch = session.effective_equipment.get("torch")
+        renamed = torch.model_copy(update={"display_name": "other torch"})
+        applicant.character.inventory.items.append(ItemInstance(template=renamed, quantity=1))
+        document = save_game(session)
+        towns = document["payload"]["setting_state"]["towns"]
+        towns["elsewhere"] = copy.deepcopy(towns[session.adventure_state.key])
+
+        loaded = load_game(document).setting_state.towns
+
+        def name(town: str) -> str:
+            return loaded[town].applicants[0].character.inventory.items[-1].template.display_name
+
+        assert (name(session.adventure_state.key), name("elsewhere")) == (torch.display_name, "other torch")
+
     def test_a_refused_assignment_keeps_the_applicants_the_town_had(self):
         town = played_session()._town_state
         before = list(town.applicants)
