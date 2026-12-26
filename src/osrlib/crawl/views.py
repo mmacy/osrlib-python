@@ -242,7 +242,7 @@ from osrlib.crawl._travel import (
     _travel_refusal,
 )
 from osrlib.crawl._waking import _sleeper_rejection
-from osrlib.crawl.adventure import Adventure, _Placed
+from osrlib.crawl.adventure import Adventure, Setting
 from osrlib.crawl.battle import BattleState, _rank_width
 from osrlib.crawl.commands import (
     REFEREE_CONDITIONS,
@@ -1444,6 +1444,12 @@ class CampaignView(_Model):
     adventures: tuple[CampaignAdventureView, ...]
     """Adventures in the order you added them. Players see only those opened at least once,
     even if you later abandoned the run."""
+    chart: ChartView | None = Field(default=None, exclude_if=lambda value: value is None)
+    """The players' [`ChartView`][osrlib.crawl.views.ChartView] as of the last hand-off, if the campaign has a map."""
+    at: HexAddress | None = Field(default=None, exclude_if=lambda value: value is None)
+    """Where the party believes it is on the map. Unset until the first hand-off."""
+    town_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    """The town where the party stopped, if any."""
 
 
 class EdgeView(_Model):
@@ -5651,7 +5657,7 @@ def _travel_view(session) -> TravelView | None:
     if placed is None or journey is None:
         return None
     region = session.setting_state.regions[placed.setting.id]
-    chart = _chart_view(placed, region, journey, session._hex_views)
+    chart = _chart_view(placed.setting, region, journey, session._hex_views)
     day = _march_day_view(session, journey)
     fields: dict[str, Any] = {}
     if session.dungeon_state.location.kind == "wilderness":
@@ -5694,17 +5700,16 @@ def _order_rejections(session, command: Command, refusal: Rejection | None) -> t
 
 
 def _chart_view(
-    placed: _Placed, region: RegionState, journey: Journey | None, drawn: dict[HexAddress, HexView]
+    setting: Setting, region: RegionState, journey: Journey | None, drawn: dict[HexAddress, HexView]
 ) -> ChartView:
     """The players' chart of a map. `drawn` keeps the hexes at their true addresses from one view to the next."""
-    setting = placed.setting
     chart = _Chart(setting, region, journey)
     hexes = []
     for address in chart.addresses():
         true = chart.drawn_at(address)
         assert true is not None, "every address of the chart has a hex"
         if true not in drawn:
-            drawn[true] = _hex_view(placed, true)
+            drawn[true] = _hex_view(setting, true)
         view = drawn[true]
         hexes.append(view if true == address else view.model_copy(update={"at": address}))
     sites = [
@@ -5722,8 +5727,8 @@ def _chart_view(
     )
 
 
-def _hex_view(placed: _Placed, address: HexAddress) -> HexView:
-    look = _look(placed.setting, address)
+def _hex_view(setting: Setting, address: HexAddress) -> HexView:
+    look = _look(setting, address)
     name, description = look.place or ("", "")
     return HexView(
         at=address,
@@ -5733,7 +5738,7 @@ def _hex_view(placed: _Placed, address: HexAddress) -> HexView:
         name=name,
         description=description,
         town_id=look.town,
-        town_name="" if look.town is None else placed.towns[look.town].name.strip(),
+        town_name="" if look.town is None else setting._towns_by_hex[address].town.name.strip(),
     )
 
 

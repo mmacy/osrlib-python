@@ -117,13 +117,15 @@ from osrlib.crawl.adventure import (
     _CANDIDATES_LIMIT,
     MAX_ID_LENGTH,
     Adventure,
+    AdventurePlacement,
     Setting,
     _bundled_place,
     _disguise_problem,
     _validate_canonical_references,
+    validate_setting,
 )
 from osrlib.crawl.battle import BattleState
-from osrlib.crawl.campaign import Campaign
+from osrlib.crawl.campaign import Campaign, CampaignAdventure
 from osrlib.crawl.commands import Command, JoinParty, LeaveParty, PlaceParty, SessionMode, parse_command
 from osrlib.crawl.dungeon import DroppedItem, DropPile, _PartyDrop
 from osrlib.crawl.encounter import EncounterState, _restore_chase_distances
@@ -906,6 +908,8 @@ def _flag_round_problems(flag_rounds: dict[str, int], flags: dict[str, str | int
 
 _OPTIONAL_STATE_FIELDS: dict[type[_Model], frozenset[str]] = {
     _Opening: frozenset({"campaign_id", "run_number"}),
+    Campaign: frozenset({"setting", "from_party_state"}),
+    CampaignAdventure: frozenset({"placement"}),
     PartyState: frozenset({"items", "spells", "player_effect_ids", "away", "journey"}),
     SettingState: frozenset({"regions"}),
     RegionState: frozenset({"items", "spells", "piles", "flags", "flag_rounds"}),
@@ -2132,7 +2136,9 @@ def save_campaign(campaign: Campaign) -> dict:
         # campaign save
         ```
     """
-    payload = campaign.model_dump(mode="json", exclude={"adventures": {"__all__": {"state": {"listener_state"}}}})
+    # Each adventure plays with the campaign's map. Store it once, even for a bundled adventure.
+    omit = {"state": {"listener_state"}, "adventure": {"setting", "placement"}}
+    payload = campaign.model_dump(mode="json", exclude={"adventures": {"__all__": omit}})
     for entry, saved in zip(campaign.adventures, payload["adventures"], strict=True):
         if entry.state is not None:
             # As in a game save, listener data may contain non-finite numbers. The envelope copies it.
@@ -2161,6 +2167,32 @@ def _parsed_campaign(payload: dict) -> dict:
     return {**payload, "adventures": parsed}
 
 
+def _restore_campaign_map(payload: dict) -> None:
+    """Reassemble placed adventures on the private copy returned by `check_document`.
+
+    An adventure without dungeons needs its setting even for model validation. Parse the map once.
+    """
+    setting = payload.get("setting")
+    if setting is not None:
+        setting = Setting.model_validate(setting)
+        validate_setting(setting)
+        payload["setting"] = setting
+    entries = payload.get("adventures")
+    if not isinstance(entries, list | tuple):
+        return
+    for entry in entries:
+        if not isinstance(entry, dict) or not isinstance(adventure := entry.get("adventure"), dict):
+            continue
+        if adventure.get("setting") is not None or adventure.get("placement") is not None:
+            raise ContentValidationError("a campaign stores the setting and placement outside the adventure")
+        if entry.get("placement") is not None:
+            if setting is None:
+                raise ContentValidationError("a placement needs a campaign setting")
+            placement = AdventurePlacement.model_validate(entry["placement"])
+            entry["placement"] = placement
+            entry["adventure"] = {**adventure, "setting": setting, "placement": placement}
+
+
 def _check_campaign_states(campaign: Campaign) -> None:
     """Check each state at rest against its adventure and the common ID counters."""
     party, setting = campaign.party_state, campaign.setting_state
@@ -2173,16 +2205,26 @@ def _check_campaign_states(campaign: Campaign) -> None:
     # Attaching states links doors and refreshes item names. Keep those changes out of the document.
     # Copy the party just once, regardless of how many adventures it has played.
     people = party.model_copy(deep=True)
+    regional = setting.model_copy(deep=True)
     for entry in campaign.adventures:
         _refuse_over_limits(entry.adventure)
-        _validate_canonical_references(entry.adventure)
         state = entry.state
         saved_states = None
         if state is not None:
             _check_numbers(items=items, adventure_state=state)
             _check_adventure_state(state)
-            town = setting.towns[entry.key].model_copy(deep=True)
-            saved_states = (people, SettingState(towns={entry.key: town}), state.model_copy(deep=True))
+            progress = state.model_copy(deep=True)
+            if people.journey is not None:
+                # History checks each departure. A return starts where the party is now, even after a win
+                # underground. Check the recorded chart before emerging from a tunnel can correct it.
+                placed = _bundled_place(entry.adventure)
+                assert placed is not None
+                if people.journey.entered is not None and (
+                    problems := _journey._map_state_problems(people, regional, placed)
+                ):
+                    raise ContentValidationError("\n".join(problems))
+                _journey._open_place(people, regional, progress, placed)
+            saved_states = (people, regional, progress)
         # The constructor checks play references such as entrances, including in unplayed adventures.
         game = GameSession(
             party=people.party,
@@ -2198,6 +2240,7 @@ def _check_campaign_states(campaign: Campaign) -> None:
         _check_ending(state, entry.adventure, state.left_round)
         # A state at rest is what a return starts with.
         game.mode = SessionMode.RETURNING
+        game._check_packs_against_piles()
         _check_adventure_references(game)
         _check_party_references(game, at_rest=True)
         if problems := _open_state_problems(game):
@@ -2267,6 +2310,7 @@ def load_campaign(document: Mapping[str, object]) -> Campaign:
         payload = check_document(document, "campaign")
         if problem := _costly_keys_problem(_parsed_campaign(payload)):
             raise ContentValidationError(f"campaign document failed validation: {problem}")
+        _restore_campaign_map(payload)
         campaign = Campaign.model_validate(payload)
         campaign._check_history()
         _check_campaign_states(campaign)
