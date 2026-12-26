@@ -19,6 +19,7 @@ Use `osrlib.core` to roll characters, resolve attacks, or roll treasure without 
 
 - **Write adventures.** Use `osrlib.crawl` to bundle custom monsters, items, and spells with an adventure. Use gates to set conditions for opening doors or using stairs. Define quests and use triggers to script responses to game events. You can also include a credit for the author, a license notice, a version, and the cover image filename.
 - **[Draw a hex map](https://mmacy.github.io/osrlib-python/guides/settings-and-hex-maps/).** Define terrain, routes, towns, encounter zones, and monsters in a setting. Choose a home town and dungeon entrances for each adventure you place there.
+- **[Travel overland](https://mmacy.github.io/osrlib-python/guides/overland-travel/).** Walk from town to a dungeon, camp on the road, and bring the party home by a different route.
 - **Check an adventure before play.** Call `review_adventure` from `osrlib.crawl.review` to spot problems such as a final quest the party can't complete, a trigger that depends on a flag the adventure never sets, or referee notes in a game without a referee.
 - **Generate dungeons and parties.** Use `osrlib.crawl.generation` to create a stocked dungeon from a new seed each time a game starts. Roll a party with `osrlib.crawl.party_generation`.
 - **Play with or without a referee.** A person or a language model can referee the game. For solo play or a group that shares control of the party, set `Ruleset(referee="absent")`. The players then control every party member, including retainers and companions.
@@ -162,7 +163,7 @@ assert rolls_a == rolls_b
 
 **To resume play**, use `save_game` and `load_game`.
 
-Store the whole JSON-compatible dictionary from `save_game`, including its `schema_version` and `engine_version`. The [schema 6 save payload](https://mmacy.github.io/osrlib-python/guides/determinism-saves-replay/#read-the-save-payload) groups the current party, town, and explored dungeon under `party_state`, `setting_state`, and `adventure_state`. The `adventure` block contains the adventure as written. The `run` block includes the seed, RNG stream positions, `command_log`, and optional `event_log`.
+Store the whole JSON-compatible dictionary from `save_game`, including its `schema_version` and `engine_version`. The [schema 6 save payload](https://mmacy.github.io/osrlib-python/guides/determinism-saves-replay/#read-the-save-payload) groups the current party, town, and explored dungeon under `party_state`, `setting_state`, and `adventure_state`. The `adventure` block includes the setting and placement used for play, if any. The `run` block includes the seed, RNG stream positions, `command_log`, and optional `event_log`.
 
 Pass the dictionary to `load_game` to upgrade older saves and resume play without rerunning commands. Register your event listeners and custom monster AI policies (`action_policies`) again before the next command.
 
@@ -170,7 +171,7 @@ Pass the dictionary to `load_game` to upgrade older saves and resume play withou
 
 Use the same osrlib version for replay. Both replay functions use built-in monster policies and skip direct edits. They repeat commands that listeners issued, but omit private listener state and events that listeners returned directly.
 
-**For a single hand-off**, pass `session.hand_off().party_state` to `GameSession.new` after victory or after the party uses `LeaveAdventure` in town. To store the party between adventures, use `save_party_state` and `load_party_state` from `osrlib.persistence`.
+**For a single hand-off**, pass `session.hand_off().party_state` to `GameSession.new` after victory or after the party uses `LeaveAdventure` in town or on the road. To continue an open trip, pass the same map and the hand-off's `setting_state` too. To store the party between adventures, use `save_party_state` and `load_party_state` from `osrlib.persistence`.
 
 **For a series of adventures**, use [`Campaign`](https://mmacy.github.io/osrlib-python/guides/campaigns/) to open and close each game. Store the campaign with `save_campaign` and the open game with `save_game`.
 
