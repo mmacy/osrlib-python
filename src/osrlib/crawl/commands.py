@@ -3609,12 +3609,16 @@ class ResumeAdventure(Command):
     The clock already shows the days the party spent elsewhere. The command does this, in order:
 
     1. It runs the effects left on monsters, doors, and cells through the time away. Durations end, a hurt troll
-       regenerates, a charmed monster rolls the saves it was due, and what's still running continues.
+       regenerates, a charmed monster rolls the saves it was due, and what's still running continues. A save that no
+       roll can pass isn't rolled.
     2. It ends each *hold portal* whose time is up.
     3. It reports the moments the party missed, in the order they fell: a
        [`TimeElapsedEvent`][osrlib.crawl.events.TimeElapsedEvent] for each count that ended, and the latest dawn and
        the latest dusk. A count that repeats is reported once, at its latest mark.
     4. It puts the session in `town`.
+
+    Nobody in the party saw any of it. The players get the `AdventureResumedEvent`, and every other event of the time
+    away has referee visibility, even the end of a light or a hold the party knew of.
 
     An adventure the party has won can be visited again but not won again.
     [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] ends the visit.
@@ -3627,8 +3631,10 @@ class ResumeAdventure(Command):
 
     Events:
         - [`AdventureResumedEvent`][osrlib.crawl.events.AdventureResumedEvent].
-        - The events of the effects that ticked or ended, with a [`LightEvent`][osrlib.crawl.events.LightEvent] for
-          each light that burned out.
+        - The events of the effects that ended and the saves that were rolled, one creature or place after another, with
+          a [`LightEvent`][osrlib.crawl.events.LightEvent] for each light that burned out. What a creature regenerates
+          comes as one [`HealingAppliedEvent`][osrlib.core.events.HealingAppliedEvent], or as one for each stretch
+          between two effects that ended.
         - A [`DoorEvent`][osrlib.crawl.events.DoorEvent] at `exploration.door.hold_ended` for each hold that ended.
         - A [`TimeElapsedEvent`][osrlib.crawl.events.TimeElapsedEvent] or a
           [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] for each missed moment.

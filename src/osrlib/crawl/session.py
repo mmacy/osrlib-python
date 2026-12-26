@@ -95,7 +95,7 @@ print(restored.view(Visibility.PLAYER) == view)
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from operator import attrgetter
 from typing import Any, Literal, Protocol, overload
 
@@ -1090,8 +1090,10 @@ class GameSession:
                 `adventure_state`, so omit it there or pass the same one.
             setting_state: The [`SettingState`][osrlib.crawl.states.SettingState] to copy from the hand-off.
                 Omit it to start with only this adventure's town.
-            adventure_state: The [`AdventureState`][osrlib.crawl.states.AdventureState] to copy for a return, as the
-                hand-off gave it. It needs a `PartyState` whose clock is at or past
+            adventure_state: The [`AdventureState`][osrlib.crawl.states.AdventureState] to copy for a return, from the
+                party's latest hand-off of this adventure. `new` can't tell an earlier one, which would let the party
+                win again and collect the same rewards. A `Campaign` keeps the latest state for you. The return needs
+                a `PartyState` whose clock is at or past
                 [`left_round`][osrlib.crawl.states.AdventureState.left_round]. Omit it for a fresh start.
 
         Returns:
@@ -1190,9 +1192,11 @@ class GameSession:
         - `session.start.adventure_state_invalid` means the state fails the checks of a save's `adventure_state`, or
           has no [`left_round`][osrlib.crawl.states.AdventureState.left_round] because it didn't come from a hand-off.
         - `session.start.wrong_adventure` means the state has quests, characters, or places that `adventure` doesn't
-          have. Pass the adventure the party left, unedited.
-        - `session.start.wrong_party` means the party isn't a `PartyState`, its clock is before `left_round`, or its
-          ID counters or effects don't fit the state. Pass the party as the latest hand-off gave it.
+          have, or `PartyState.needed` lists something under the state's key that `adventure` never asks for. Pass the
+          adventure the party left, unedited.
+        - `session.start.wrong_party` means the party isn't a `PartyState`, its clock is before `left_round`, its
+          ID counters or effects don't fit the state, or an effect in the state is on a member. Pass the party as the
+          latest hand-off gave it.
 
         Args:
             party: A [`Party`][osrlib.crawl.party.Party] for a fresh start or a
@@ -2766,10 +2770,23 @@ class GameSession:
 
         Raises:
             ValueError: If `n` is negative. The clock never runs backwards.
+                Also in `returning` mode, before
+                [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] has settled the time away.
         """
+        _refuse_before_resume(self)
+        member_ids = {member.id for member in self.party.members}
         sky = _party_location._open_sky(self)
         start = self.clock.rounds
-        out = self._advance_effects(self.ledger, self.clock, n)
+        running = list(self.ledger.effects)
+        events = self.ledger.advance(
+            self.clock,
+            n,
+            TimeUnit.ROUND,
+            self.registry(),
+            stream=self.streams.get(EFFECTS_STREAM),
+            allocator=self.allocator,
+        )
+        out = _with_expiry_notices(self, events, running, member_ids)
         out.extend(_doors._expire_holds(self))
         # Each dawn and dusk gets a referee event wherever the party is, for the adventure's triggers. On a level open
         # to the sky, the daylight changes the party's light, and the players hear of it first, as they hear of a torch
@@ -2788,44 +2805,6 @@ class GameSession:
             self.party_state.provisions_day += 1
             out.extend(exploration.consume_provisions(self))
             out.extend(_pay._pay_wages(self))
-        return out
-
-    def _advance_effects(self, ledger: EffectsLedger, clock: GameClock, n: int) -> list[Event]:
-        """Advance a ledger and its clock by `n` rounds, and return its events with those the session adds.
-
-        An expiring light is followed by a `LightEvent`, and an expiring lasting modifier by its own event.
-        """
-        member_ids = {member.id for member in self.party.members}
-        light_sources = {
-            effect.effect_id: (str(effect.definition.params.get("source", effect.definition.kind)), effect.target_ref)
-            for effect in ledger.effects
-            if effect.definition.kind in LIGHT_EFFECT_KINDS
-        }
-        modifiers = {
-            effect.effect_id: effect for effect in ledger.effects if _lasting_modifiers._is_lasting_modifier(effect)
-        }
-        events = ledger.advance(
-            clock,
-            n,
-            TimeUnit.ROUND,
-            self.registry(),
-            stream=self.streams.get(EFFECTS_STREAM),
-            allocator=self.allocator,
-        )
-        out: list[Event] = []
-        for event in events:
-            out.append(event)
-            if isinstance(event, EffectExpiredEvent) and event.effect_id in light_sources:
-                source, bearer = light_sources[event.effect_id]
-                out.append(
-                    LightEvent(
-                        code="exploration.light.expired",
-                        character_id=bearer if bearer in member_ids else None,
-                        source=source,
-                    )
-                )
-            elif isinstance(event, EffectExpiredEvent) and event.effect_id in modifiers:
-                out.append(_lasting_modifiers._modifier_event(self, modifiers[event.effect_id], "expired"))
         return out
 
     def _dawn_and_dusk(self, start: int, end: int, *, sky: bool) -> list[tuple[int, list[Event]]]:
@@ -2947,6 +2926,8 @@ class GameSession:
         Raises:
             ValueError: If `turns` is negative. The clock never runs backwards, and the method
                 changes nothing.
+                Also in `returning` mode, before
+                [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] has settled the time away.
 
         Examples:
             ```python
@@ -2983,6 +2964,7 @@ class GameSession:
         """
         from osrlib.crawl import exploration
 
+        _refuse_before_resume(self)
         if turns < 0:
             raise ValueError(f"cannot advance the clock backwards, got turns={turns}")
         events: list[Event] = []
@@ -4231,6 +4213,43 @@ def _handle_set_carrying_treasure(
         return [], []
     member.carrying_treasure = command.carrying
     return [], [CarryingTreasureSetEvent(character_id=_member_id(member), carrying=command.carrying)]
+
+
+def _refuse_before_resume(session: GameSession) -> None:
+    """Raise `ValueError` in `returning` mode, in which the clock stands still.
+
+    `ResumeAdventure` reports the marks up to the clock, so an advance before it would report some of them twice.
+    """
+    if session.mode is SessionMode.RETURNING:
+        raise ValueError("the party hasn't resumed the adventure: execute ResumeAdventure before time passes")
+
+
+def _with_expiry_notices(
+    session: GameSession, events: Iterable[Event], running: Iterable[ActiveEffect], member_ids: Collection[str | None]
+) -> list[Event]:
+    """Put what the players are told after the ledger's event for each light and lasting modifier that ran out.
+
+    Only the referee sees the ledger's own event. `running` is the effects as they were before the time passed, and
+    `member_ids` the people a light can be on.
+    """
+    by_id = {effect.effect_id: effect for effect in running}
+    told: list[Event] = []
+    for event in events:
+        told.append(event)
+        effect = by_id.get(event.effect_id) if isinstance(event, EffectExpiredEvent) else None
+        if effect is None:
+            continue
+        if effect.definition.kind in LIGHT_EFFECT_KINDS:
+            told.append(
+                LightEvent(
+                    code="exploration.light.expired",
+                    character_id=effect.target_ref if effect.target_ref in member_ids else None,
+                    source=str(effect.definition.params.get("source", effect.definition.kind)),
+                )
+            )
+        elif _lasting_modifiers._is_lasting_modifier(effect):
+            told.append(_lasting_modifiers._modifier_event(session, effect, "expired"))
+    return told
 
 
 def _check_party(party: Party) -> None:

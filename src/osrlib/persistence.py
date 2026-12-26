@@ -90,7 +90,6 @@ from pydantic_core import to_jsonable_python
 
 from osrlib import _schema_6
 from osrlib._parsing import _MOST_IDS, _costly_keys_problem, _parse_problems, _quoted
-from osrlib.core.clock import _ADVANCE_DAYS_LIMIT, ROUNDS_PER_DAY
 from osrlib.core.effects import Condition, has_condition
 from osrlib.core.frozen import _Model
 from osrlib.core.items import ItemInstance, MagicItemInstance
@@ -960,8 +959,15 @@ def _check_setting_state(state: SettingState) -> None:
             raise ContentValidationError("a template in the save is over a limit:\n" + "\n".join(lines))
 
 
+_MOST_PARKED_ON_CREATURES = 1_000
+"""The most effects on creatures that an adventure keeps while the party is away. Effects on one creature depend on each
+other, so the time to settle them grows faster than their number. A fight that ends takes the effects on its creatures
+with it, and a party leaves or wins an adventure outside a fight, so play leaves few or none. An effect on a place, such
+as a light or a web, only runs out, and those have no limit."""
+
+
 def _check_adventure_state(state: AdventureState) -> None:
-    """Check creature ids and the templates carried by monsters and adventurers."""
+    """Check creature ids, the templates carried by monsters and adventurers, and the number of parked effects."""
     _require_saved_fields(state, "adventure_state")
     _refuse_overlong_names(state)
     monsters, npcs = list(state.monsters.values()), list(state.npcs.values())
@@ -973,6 +979,11 @@ def _check_adventure_state(state: AdventureState) -> None:
     for key, npc in state.npcs.items():
         if not npc.id or key != npc.id:
             raise ContentValidationError(f"an NPC in the save carries no id or an id different from {key!r}")
+    creatures = state.monsters.keys() | state.npcs.keys()
+    if sum(effect.target_ref in creatures for effect in state.parked_effects) > _MOST_PARKED_ON_CREATURES:
+        raise ContentValidationError(
+            f"save parked_effects has more than {_MOST_PARKED_ON_CREATURES:,} effects on creatures"
+        )
 
 
 def _check_ending(state: AdventureState, adventure: Adventure, clock: int) -> None:
@@ -1112,28 +1123,6 @@ def _check_adventure_references(session: GameSession) -> None:
         raise ContentValidationError("save monsters failed validation:\n" + "\n".join(problems))
 
 
-_MOST_PARKED_TICKS = _ADVANCE_DAYS_LIMIT * ROUNDS_PER_DAY
-"""The most times the effects parked with an adventure can tick for the days the party was away: as often as one effect
-can in the longest `AdvanceTime`. A return has no limit on the days, and only an edited save gets near this one."""
-
-
-def _parked_ticks(session: GameSession) -> int:
-    """Return the most times the parked effects can tick while `ResumeAdventure` runs them through the days away."""
-    state, creatures = session.adventure_state, session.registry()
-    if state.left_round is None:
-        return 0
-    away = session.clock.rounds - state.left_round
-    ticks = 0
-    for effect in state.parked_effects:
-        target = creatures.get(effect.target_ref)
-        if target is None or effect.definition.tick is None:
-            continue
-        due = away // effect.definition.tick_interval_rounds
-        # Regeneration ticks only while the creature is hurt.
-        ticks += due if effect.definition.tick == "charm_resave" else min(due, target.max_hp)
-    return ticks
-
-
 def _check_party_references(session: GameSession) -> None:
     """Raise `ContentValidationError` if the adventure's state doesn't fit the party's clock, counters, and members."""
     party, state = session.party_state, session.adventure_state
@@ -1150,11 +1139,12 @@ def _check_party_references(session: GameSession) -> None:
     running = {effect.effect_id for effect in party.ledger.effects}
     if shared := sorted(running.intersection(parked)):
         raise ContentValidationError(f"save parked_effects has effects the party's ledger already has: {shared!r}")
-    if _parked_ticks(session) > _MOST_PARKED_TICKS:
-        raise ContentValidationError(f"save parked_effects would tick more than {_MOST_PARKED_TICKS:,} times")
     if problems := _flag_round_problems(state.flag_rounds, state.flags, party.clock.rounds):
         raise ContentValidationError("save flag_rounds failed validation:\n" + "\n".join(problems))
     member_ids = {member.id for member in party.party.members if member.id is not None}
+    # A hand-off leaves the effects on a member with the party.
+    if theirs := [effect.effect_id for effect in state.parked_effects if effect.target_ref in member_ids]:
+        raise ContentValidationError(f"save parked_effects has effects on members of the party: {theirs!r}")
     problems = _joined_character_problems(state.joined_characters, session.adventure, member_ids, party.allocator)
     if problems:
         raise ContentValidationError("save joined_characters failed validation:\n" + "\n".join(problems))

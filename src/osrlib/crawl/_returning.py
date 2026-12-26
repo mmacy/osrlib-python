@@ -4,16 +4,16 @@
 registered its listeners. Between the two, the session is in `returning` mode and accepts nothing else.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 
 from osrlib._parsing import _parse_problems
-from osrlib.core.clock import ROUNDS_PER_DAY, GameClock
-from osrlib.core.effects import EffectsLedger
-from osrlib.core.events import Event
+from osrlib.core.clock import ROUNDS_PER_DAY
+from osrlib.core.effects import EFFECTS_STREAM, EffectsLedger
+from osrlib.core.events import Event, Visibility
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _doors
-from osrlib.crawl._names import _local_items, _restore_names
+from osrlib.crawl._names import _local, _local_items, _restore_names
 from osrlib.crawl.adventure import Adventure, _equipment_ids
 from osrlib.crawl.commands import ResumeAdventure, SessionMode
 from osrlib.crawl.events import AdventureResumedEvent
@@ -80,8 +80,11 @@ def _restore(
     return party, setting, state
 
 
-def _check_belongs(session) -> None:
-    """Raise `StartRefused` unless the session's adventure state belongs to its adventure and to its party."""
+def _check_belongs(session, needed: Iterable[str]) -> None:
+    """Raise `StartRefused` unless the session's adventure state belongs to its adventure and to its party.
+
+    `needed` is what the party's `PartyState.needed` had under the state's key.
+    """
     from osrlib.persistence import (
         _check_adventure_references,
         _check_ending,
@@ -91,7 +94,7 @@ def _check_belongs(session) -> None:
 
     state = session.adventure_state
     with _refusing(Rejection(code="session.start.wrong_adventure")):
-        if problems := _stranger_problems(state, session.adventure):
+        if problems := _stranger_problems(state, session.adventure) or _needed_problems(session, needed):
             raise ContentValidationError("\n".join(problems))
         _check_adventure_references(session)
     with _refusing(Rejection(code="session.start.adventure_state_invalid")):
@@ -121,23 +124,50 @@ def _stranger_problems(state: AdventureState, adventure: Adventure) -> list[str]
     return problems
 
 
+def _needed_problems(session, needed: Iterable[str]) -> list[str]:
+    """Return a message if the party's things under the state's key are wanted by another adventure than this one.
+
+    A hand-off lists there what the adventure still depends on, and nothing for one that was won. An adventure comes to
+    depend on less as it's played, so an earlier state of the same adventure depends on everything the list has.
+    """
+    from osrlib.crawl.session import _quest_item_ids
+
+    state = session.adventure_state
+    wanted = _quest_item_ids(session) if state.won_round is None else set()
+    if strangers := sorted({_local("item", name, state.key) for name in needed} - wanted):
+        return [f"the party keeps {strangers!r} for the adventure {state.key!r}, which this one doesn't ask for"]
+    return []
+
+
 # ---------------------------------------------------------------------------- resuming
 
 
 def _handle_resume_adventure(session, command: ResumeAdventure) -> tuple[list[Rejection], list[Event]]:
-    """Run the parked effects through the time away, end overdue holds, and report the marks that were missed."""
+    """Run the parked effects through the time away, end overdue holds, and report the marks that were missed.
+
+    Nobody in the party saw what became of a creature, a door, or a cell, so those events are the referee's.
+    """
+    from osrlib.crawl.session import _with_expiry_notices
+
     state = session.adventure_state
     left, now = state.left_round, session.clock.rounds
-    events: list[Event] = [AdventureResumedEvent(rounds_away=now - left)]
     session.player_effect_ids = {**session.player_effect_ids, **state.parked_player_effect_ids}
     parked = EffectsLedger(effects=state.parked_effects)
-    events.extend(session._advance_effects(parked, GameClock(rounds=left), now - left))
+    settled = parked._settle_absence(
+        left, now, session.registry(), stream=session.streams.get(EFFECTS_STREAM), allocator=session.allocator
+    )
+    settled = _with_expiry_notices(session, settled, state.parked_effects, ())
     # The ledger lists effects in the order they were attached, and the ids of one round tell their order.
     session.ledger.effects = sorted(
         [*session.ledger.effects, *parked.effects],
         key=lambda effect: (effect.attached_round, len(effect.effect_id), effect.effect_id),
     )
-    events.extend(_doors._expire_holds(session))
+    settled.extend(_doors._expire_holds(session))
+    # A disguise that ended with its creature is revealed here too, or the end of the command would tell the players.
+    unseen = [
+        event.model_copy(update={"visibility": Visibility.REFEREE}) for event in session._reveal_disguises(settled)
+    ]
+    events: list[Event] = [AdventureResumedEvent(rounds_away=now - left), *unseen]
     # A trigger can keep a flag for night and day, so the latest dusk and the latest dawn count as missed marks. Any 24
     # hours have one of each.
     moments = [

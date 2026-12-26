@@ -1,21 +1,32 @@
 """A party goes back to an adventure it left: the start with its state, `returning` mode, and `ResumeAdventure`."""
 
 import json
+import tracemalloc
 
 import pytest
 
 from crawl_fixtures import build_party
 from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN
-from osrlib.core.effects import EffectDefinition, regeneration_definition
+from osrlib.core.effects import (
+    ActiveEffect,
+    Condition,
+    EffectDefinition,
+    ModifierSpec,
+    has_condition,
+    regeneration_definition,
+)
 from osrlib.core.events import Visibility
 from osrlib.core.items import ItemInstance
 from osrlib.crawl.adventure import Adventure
 from osrlib.crawl.commands import (
     ALL_COMMAND_CLASSES,
     AdvanceTime,
+    BattleDeclaration,
     CompleteQuest,
     DropItems,
     EndEncounter,
+    EngageBattle,
+    EquipItem,
     GrantItem,
     IncrementFlag,
     LeaveAdventure,
@@ -23,6 +34,7 @@ from osrlib.crawl.commands import (
     OpenDoor,
     RemoveItem,
     RemoveMember,
+    ResolveBattleRound,
     ResumeAdventure,
     SessionMode,
     SetDoorState,
@@ -32,6 +44,7 @@ from osrlib.crawl.commands import (
     TravelToTown,
 )
 from osrlib.crawl.dungeon import Direction
+from osrlib.crawl.events import player_copy
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.states import Handoff
@@ -41,6 +54,7 @@ from osrlib.messages import format_message
 from osrlib.persistence import load_game, replay_session, save_game, session_state
 from test_commands import sample_command
 from test_hand_off import IN_THE_VAULT, LEAD, SECOND, adventure, codes, hand_over, play
+from test_weapon_default_and_device_recheck import declarations
 
 DAY = ROUNDS_PER_DAY
 
@@ -61,6 +75,15 @@ def come_back(left: Handoff, latest: Handoff, played: Adventure | None = None) -
         setting_state=latest.setting_state,
         adventure_state=left.adventure_state,
     )
+
+
+def attach(game: GameSession, definition: EffectDefinition, target: str) -> ActiveEffect:
+    """Put an effect on a creature or a place, as the referee of a game might through the ledger."""
+    effect, _ = game.ledger.attach(
+        definition, target, clock=game.clock, allocator=game.allocator, registry=game.registry()
+    )
+    assert effect is not None
+    return effect
 
 
 def copied(game: GameSession) -> dict:
@@ -89,9 +112,7 @@ class TestTheRoundTrip:
         curse = EffectDefinition(kind="curse", duration_unit="day", duration_amount=30)
         light = EffectDefinition(kind="light", duration_unit="day", duration_amount=1)
         effects = [
-            mines.ledger.attach(
-                definition, target, clock=mines.clock, allocator=mines.allocator, registry=mines.registry()
-            )[0]
+            attach(mines, definition, target)
             for definition, target in ((regeneration, troll.id), (curse, troll.id), (light, "cell:vault:1:0,0"))
         ]
         mines.player_effect_ids = {effects[1].effect_id: mines.allocator.allocate("player-effect")}
@@ -159,8 +180,108 @@ class TestTheRoundTrip:
         back = come_back(left, away(left, RemoveItem(character_id=LEAD, item_id="@the-mines/yew-arrows")), plain)
         play(back, ResumeAdventure())
         assert [item.id for item in back.adventure_state.items] == ["yew-arrows", "yew-bow"]
+        play(back, EquipItem(character_id=LEAD, item_id="yew-bow"), IN_THE_VAULT)
+        play(back, SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=20), EngageBattle())
+        shot = BattleDeclaration(
+            character_id=LEAD, action="attack", weapon_id="yew-bow", target_group_id=back.encounter.groups[0].id
+        )
+        fired = back.execute(ResolveBattleRound(declarations=declarations(back, shot)))
+        assert codes(fired.rejections) == ["battle.declaration.no_ammunition"]
+        play(back, EndEncounter(outcome="departed"), TravelToTown())
         again = hand_over(back)
         assert [item.id for item in again.party_state.items] == ["@the-mines/yew-arrows", "@the-mines/yew-bow"]
+
+
+class TestTheTimeAway:
+    """Settling an absence follows the rules of time in play, at a cost that depends on the effects and not the days."""
+
+    def test_the_days_away_do_to_a_creature_what_the_same_days_in_play_would(self):
+        mines = GameSession.new(build_party(), adventure(), seed=3)
+        ogre, troll = (mines.spawn(name, 1)[0] for name in ("ogre", "troll"))
+        troll.current_hp = 1
+        for target, fields in (
+            (ogre.id, {"kind": "stone", "condition": "petrified", "duration_unit": "turn", "duration_amount": 2}),
+            (ogre.id, {"kind": "curse", "condition": "afraid", "duration_unit": "turn", "duration_amount": 142}),
+            (ogre.id, {"kind": "charm", "condition": "charmed", "tick": "charm_resave", "tick_interval_rounds": 60}),
+            (troll.id, {"kind": "regeneration", "tick": "regeneration", "params": {"per_round": 3}}),
+            (troll.id, {"kind": "oil", "expiry": "death", "duration_unit": "round", "duration_amount": 5}),
+        ):
+            attach(mines, EffectDefinition(**fields), target)
+        left = hand_over(mines)
+        stayed, returned = come_back(left, left), come_back(left, away(left, AdvanceTime(n=1, unit="day")))
+        play(stayed, ResumeAdventure(), AdvanceTime(n=1, unit="day"))
+        play(returned, ResumeAdventure())
+        assert returned.monsters == stayed.monsters and returned.ledger == stayed.ledger
+        # The charm broke, the curse waited for the stone to end, and the troll had healed before it died.
+        assert [effect.definition.kind for effect in returned.ledger.effects] == ["regeneration"]
+        assert has_condition(returned.monsters[troll.id], Condition.DEAD)
+
+    def test_a_hundred_years_with_hundreds_of_effects_take_little_memory(self):
+        mines = GameSession.new(build_party(), adventure(), seed=3)
+        web = EffectDefinition(kind="web", duration_unit="day", duration_amount=1)
+        charm = EffectDefinition(kind="charm_monster", tick="charm_resave", tick_interval_rounds=7 * DAY)
+        for _ in range(300):
+            attach(mines, web, "cell:vault:1:0,0")
+        for ogre in mines.spawn("ogre", 47):
+            attach(mines, charm, ogre.id)
+        left = hand_over(mines)
+        left.party_state.clock.rounds += 36_500 * DAY
+        left.party_state.provisions_day = left.party_state.clock.days
+        back = come_back(left, left)
+        tracemalloc.start()
+        try:
+            play(back, ResumeAdventure())
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        assert back.ledger.effects == [], "every web ended, and every charm broke"
+        assert peak < 10_000_000
+
+    def test_ticks_that_change_nothing_are_passed_over_for_any_number_of_days(self):
+        mines = GameSession.new(build_party(), adventure(), seed=3)
+        numb, giant, thrall = mines.spawn("ogre", 3)
+        numb.current_hp = giant.current_hp = 1
+        giant.max_hp = 10**12
+        attach(mines, regeneration_definition({"per_round": 0}), numb.id)
+        attach(mines, regeneration_definition({"per_round": 1}), giant.id)
+        hopeless = (ModifierSpec(kind="save_bonus", value=-20),)
+        attach(mines, EffectDefinition(kind="charm_person", tick="charm_resave", modifiers=hopeless), thrall.id)
+        left = hand_over(mines)
+        left.party_state.clock.rounds += 10**12 * DAY
+        left.party_state.provisions_day = left.party_state.clock.days
+        back = load_game(copied(come_back(left, left)))
+        events = play(back, ResumeAdventure())
+        assert codes(events)[1:3] == ["combat.healing.applied", "combat.state.hit_points"]
+        assert [event.target_id for event in events if event.code == "combat.healing.applied"] == [giant.id]
+        assert [back.monsters[ogre.id].current_hp for ogre in (numb, giant)] == [1, 10**12]
+        assert len(back.ledger.effects) == 3 and len(events) == 5
+
+    def test_the_players_learn_nothing_of_what_happened_there(self):
+        """A creature, a door, and a cell that changed while nobody was there, against the same game without effects."""
+
+        def back(*, eventful: bool) -> tuple[list, object]:
+            mines = GameSession.new(build_party(), adventure(), seed=3)
+            shapeless = mines.effective_monsters.get("ogre").model_copy(update={"appears_as": "goblin"})
+            (ogre,) = mines.spawn("ogre", 1)
+            ogre.template = shapeless
+            if eventful:
+                day = {"duration_unit": "day", "duration_amount": 1}
+                attach(mines, EffectDefinition(kind="invisibility", condition="invisible", **day), ogre.id)
+                attach(mines, EffectDefinition(kind="poison", expiry="death", **day), ogre.id)
+                attach(mines, EffectDefinition(kind="light", **day), "cell:vault:1:0,0")
+            play(mines, SetDoorState(dungeon_id="vault", level_number=1, x=1, y=0, direction="west", held_turns=6))
+            (door,) = mines.dungeon_state.doors.values()
+            door.known_held = eventful
+            left = hand_over(mines)
+            game = come_back(left, away(left, AdvanceTime(n=2, unit="day")))
+            events = play(game, ResumeAdventure())
+            assert has_condition(game.monsters[ogre.id], Condition.DEAD) == eventful
+            assert "exploration.door.hold_ended" in codes(events)
+            return [copy for event in events if (copy := player_copy(event)) is not None], game.view(Visibility.PLAYER)
+
+        shown, view = back(eventful=True)
+        assert codes(shown) == ["session.adventure.resumed"]
+        assert (shown, view) == back(eventful=False)
 
 
 class TestMissedMarks:
@@ -227,6 +348,17 @@ class TestReturningMode:
         play(back, ResumeAdventure())
         assert session_state(loaded) == session_state(back)
 
+    def test_the_clock_stands_still_until_the_party_resumes(self):
+        left = hand_over(GameSession.new(build_party(), adventure(), seed=3))
+        back = come_back(left, left)
+        before = session_state(back)
+        for advance in (back.advance_rounds, back.advance_turns):
+            with pytest.raises(ValueError, match="hasn't resumed the adventure"):
+                advance(1)
+        assert session_state(back) == before
+        play(back, ResumeAdventure())
+        back.advance_rounds(1)
+
     @pytest.mark.parametrize(
         ("mode", "left_round"), [("town", 0), ("returning", None)], ids=["town with a round", "returning without one"]
     )
@@ -287,6 +419,9 @@ class TestRefusals:
         play(mines, IN_THE_VAULT, TravelToTown())
         left = hand_over(mines)
         vault = adventure().dungeons[0]
+        level = vault.levels[0]
+        edges = {ref: edge for ref, edge in level.edges.items() if ref != "2,0:west"}
+        open_vault = vault.model_copy(update={"levels": (level.model_copy(update={"edges": edges}),)})
         elsewhere = adventure().model_copy(
             update={
                 "town": adventure().town.model_copy(update={"travel_turns": {"crypt": 0}}),
@@ -295,14 +430,18 @@ class TestRefusals:
         )
         for other in (elsewhere, adventure().model_copy(update={"quests": ()})):
             assert self.refused(left.party_state, other, left.adventure_state) == ["session.start.wrong_adventure"]
+        # The tomb needs its silver key, and a cave without the locked door doesn't, so the tomb's key isn't the cave's.
+        tomb = away(left)
+        cave = adventure().model_copy(update={"dungeons": (open_vault,)})
+        caves = hand_over(GameSession.new(build_party(), cave, seed=3)).adventure_state
+        caves.key = tomb.adventure_state.key
+        assert self.refused(tomb.party_state, cave, caves) == ["session.start.wrong_adventure"]
 
     def test_a_party_that_was_never_there_or_has_not_got_there_yet(self):
         mines = GameSession.new(build_party(), adventure(), seed=3)
         early = mines.party_state.model_copy(deep=True)
         light = EffectDefinition(kind="light")
-        lit, _ = mines.ledger.attach(
-            light, "cell:vault:1:0,0", clock=mines.clock, allocator=mines.allocator, registry=mines.registry()
-        )
+        lit = attach(mines, light, "cell:vault:1:0,0")
         state = hand_over(mines).adventure_state
         # A plain party, a party that has yet to give out the light's id, and one that has another effect with it.
         assert self.refused(build_party(), adventure(), state) == ["session.start.wrong_party"]
@@ -317,22 +456,25 @@ class TestRefusals:
         early.ledger.effects.clear()
         assert self.refused(early, adventure(), later) == ["session.start.wrong_party"]
 
-    def test_effects_that_would_tick_without_end_are_refused(self):
+    def test_a_parked_effect_on_a_member_is_refused_by_the_start_and_by_a_load(self):
         mines = GameSession.new(build_party(), adventure(), seed=3)
-        play(
-            mines,
-            IN_THE_VAULT,
-            SpawnMonsters(template_id="ogre", count_fixed=1, distance_feet=60),
-            EndEncounter(outcome="departed"),
-            TravelToTown(),
-        )
-        charm = EffectDefinition(kind="charm_person", tick="charm_resave")
-        (ogre,) = mines.monsters
-        mines.ledger.attach(charm, ogre, clock=mines.clock, allocator=mines.allocator, registry=mines.registry())
+        attach(mines, EffectDefinition(kind="curse"), mines.spawn("ogre", 1)[0].id)
         left = hand_over(mines)
-        left.party_state.clock.rounds += 10**12 * DAY
-        left.party_state.provisions_day = left.party_state.clock.days
+        saved = copied(come_back(left, left))
+        left.adventure_state.parked_effects[0].target_ref = LEAD
         assert self.refused(left.party_state, adventure(), left.adventure_state) == ["session.start.wrong_party"]
+        saved["payload"]["adventure_state"]["parked_effects"][0]["target_ref"] = LEAD
+        with pytest.raises(ContentValidationError, match="on members of the party"):
+            load_game(saved)
+
+    def test_more_effects_on_creatures_than_play_leaves_are_refused(self):
+        mines = GameSession.new(build_party(), adventure(), seed=3)
+        curse = attach(mines, EffectDefinition(kind="curse"), mines.spawn("ogre", 1)[0].id)
+        left = hand_over(mines)
+        left.adventure_state.parked_effects = [curse] * 1_001
+        assert self.refused(left.party_state, adventure(), left.adventure_state) == [
+            "session.start.adventure_state_invalid"
+        ]
 
     def test_a_key_that_is_not_the_states_is_a_value_error_from_both(self):
         left = hand_over(GameSession.new(build_party(), adventure(), seed=3))

@@ -595,7 +595,9 @@ class AdventureState(_WithDefinitions):
     parked_effects: list[ActiveEffect] = []
     """Effects left on monsters, doors, and cells at hand-off. During play these effects share
     [`PartyState.ledger`][osrlib.crawl.states.PartyState.ledger] with effects on members and this list is empty.
-    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] runs them through the time the party was away."""
+    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] runs them through the time the party was away. A state
+    with one on a member, or with more than 1,000 on creatures, is refused. Play leaves few or none on creatures,
+    because the end of an encounter ends the effects on its creatures."""
     parked_player_effect_ids: dict[str, str] = {}
     """The id the players know each parked effect by, keyed by effect id, taken from
     [`PartyState.player_effect_ids`][osrlib.crawl.states.PartyState.player_effect_ids]."""
@@ -645,4 +647,6 @@ class Handoff(_Model):
     adventure_state: AdventureState
     """The adventure at departure, including [`parked_effects`][osrlib.crawl.states.AdventureState.parked_effects].
     Keep it to inspect the outcome, or to return the party to this adventure later. For a return, pass it to
-    [`GameSession.new`][osrlib.crawl.session.GameSession.new] as `adventure_state`, with the same adventure."""
+    [`GameSession.new`][osrlib.crawl.session.GameSession.new] as `adventure_state`, with the same adventure. Always
+    pass the state from the latest hand-off of the adventure. The start can't tell an earlier one, which would let the
+    party win again and collect the same rewards. A `Campaign` keeps the latest state for you."""

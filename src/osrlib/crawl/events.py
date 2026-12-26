@@ -504,14 +504,17 @@ class DoorEvent(Event):
     emits `.held` and `.wizard_locked` when it places a hold or a wizard lock, and `.hold_ended` and
     `.wizard_lock_lifted` when it removes one. A hold that runs out, or that a *dispel magic* ends, reports
     `.hold_ended`, and a wizard lock that a *dispel magic* ends reports `.wizard_lock_dispelled`. Each is a player
-    event when the party knew of the hold or the lock, and a referee event otherwise."""
+    event when the party knew of the hold or the lock, and a referee event otherwise. A hold that ran out while the
+    party was in another adventure, which [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] reports, is
+    always a referee event."""
 
     event_type: Literal["door"] = "door"
     """The event type, `door`, which identifies this class in serialized form."""
     visibility: Visibility = Visibility.PLAYER
-    """Player visibility, except on an event from the referee's `SetDoorState`, on a pursuer's `.hold_broken`, and on
-    a door a monster opens in a tactical battle where the party sees neither the monster nor a square beside the
-    door, which are referee."""
+    """Player visibility, except on an event from the referee's `SetDoorState`, on a pursuer's `.hold_broken`, on a hold
+    that the party didn't know of or that ran out while the party was in another adventure, and on a door a monster
+    opens in a tactical battle where the party sees neither the monster nor a square beside the door, which are
+    referee."""
     x: int
     """The column of the cell the door is named from. For a door command it's the party's cell,
     for `SetDoorState` it's the cell given in the command, and for a door swinging shut it's the cell

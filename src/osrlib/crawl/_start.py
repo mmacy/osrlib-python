@@ -54,7 +54,7 @@ def _start(
         raise StartRefused(str(error), (Rejection(code="session.start.adventure_invalid"),)) from error
     try:
         state, setting, items = _starting_states(party, adventure, setting_state)
-        progress = None
+        progress, needed = None, ()
         if adventure_state is not None:
             progress = _returning._returning_state(party, adventure_state, items=items)
         _refuse_unready(state, setting, key if progress is None else None, continued=isinstance(party, PartyState))
@@ -63,6 +63,7 @@ def _start(
             setting.towns = {**setting.towns, key: TownState()}
             progress = AdventureState(key=key, opened_round=state.clock.rounds)
         else:
+            needed = state.needed.get(progress.key, ())
             state, setting, progress = _returning._restore(state, setting, progress, adventure)
         with _member_ids(state):
             session = cls(
@@ -80,7 +81,7 @@ def _start(
         raise StartRefused(str(error), (Rejection(code="session.start.party_invalid"),)) from error
     if adventure_state is not None:
         session.mode = SessionMode.RETURNING
-        _returning._check_belongs(session)
+        _returning._check_belongs(session, needed)
     if isinstance(party, Party):
         _clean(session)
     session._identify_packed_bags()
