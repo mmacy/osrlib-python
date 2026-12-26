@@ -3358,9 +3358,13 @@ class _PartyDrop(_Model):
     model_config = ConfigDict(frozen=True)
 
     trip_id: str | None = Field(default=None, exclude_if=is_none)
+    """The expedition's drop ID, or `None` when drops from earlier trips have been combined."""
     coins: Coins = Field(default=Coins(), exclude_if=lambda amount: not amount.total_coins)
+    """The party's coins still in the pile, by denomination."""
     valuable_ids: tuple[str, ...] = Field(default=(), exclude_if=not_)
+    """Instance IDs of the party's gems and jewellery still in the pile."""
     brought_cp: int = Field(default=0, ge=0, exclude_if=not_)
+    """How much of this drop counts toward the trip's starting treasure, in copper pieces."""
 
 
 class DropPile(_Model):
