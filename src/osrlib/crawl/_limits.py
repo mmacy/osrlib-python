@@ -128,9 +128,9 @@ def _plan(model: type[BaseModel]) -> tuple[tuple[str, _Limit | None], ...]:
     )
 
 
-def _refuse_overlong_names(*blocks: BaseModel) -> None:
-    """Check qualified references even when the save supplies no corresponding template."""
-    for role, name in _names_in(blocks):
+def _refuse_overlong_names(block: BaseModel) -> None:
+    """Check qualified references even when the block supplies no corresponding template."""
+    for role, name in _names_in(block):
         if role == "effect":
             # A spell or disease can supply a free-form kind. Only a lasting modifier embeds an ID here.
             if not name.startswith(_LASTING_MODIFIER_PREFIX):

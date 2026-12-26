@@ -1,10 +1,12 @@
-"""Upgrade the JSON in a flat save. Only play state changes. Authored content and the logs keep their ids."""
+"""Convert schema 5 save data to nested blocks without rewriting IDs in the adventure or logs."""
 
 import re
 from collections.abc import Iterator
 
+from osrlib._parsing import _MOST_IDS
 from osrlib.core.items import COIN_VALUES_CP
 from osrlib.crawl.states import _adventure_key
+from osrlib.data import load_magic_items
 from osrlib.errors import ContentValidationError
 
 __all__ = []
@@ -24,7 +26,7 @@ def _worth(member: dict) -> int:
 
 
 def _baselines(party: dict, snapshot: int, written: dict) -> dict:
-    """Recover omitted shares as schema 5 did, counting retainers' records before what everyone else carries."""
+    """Infer missing treasure baselines from retainer records first, then from other members' coins and valuables."""
     records = {r["member_id"]: r.get("treasure_baseline_cp") for r in party.get("retainers", ())}
     known = {}
     carried = {}
@@ -47,7 +49,7 @@ def _baselines(party: dict, snapshot: int, written: dict) -> dict:
 
 
 def _expedition(old: dict) -> dict | None:
-    """Open a missing trip at today's valuation and keep any defeats since the placement."""
+    """Restore the trip, using current treasure as the starting value if the snapshot is missing."""
     snapshot = old.get("treasure_snapshot_cp")
     wages = old.get("adventure_wages_cp", 0)
     written = old.get("treasure_baselines_cp", {})
@@ -73,26 +75,30 @@ def _expedition(old: dict) -> dict | None:
     }
 
 
-def _inventory(pack: dict) -> Iterator[tuple[str, dict, bool]]:
-    """Yield the items in Inventory.all_instances order and the valuables, marking equipped items."""
-    for item in pack.get("items", ()):
-        if item.get("instance_type") == "magic_item":
-            yield "magic-item", item, False
-    for slot in ("worn_armour", "shield"):
-        item = pack.get(slot)
-        if item is not None and item.get("instance_type") == "magic_item":
-            yield "magic-item", item, True
-    for item in pack.get("wielded", ()):
-        if item.get("instance_type") == "magic_item":
-            yield "magic-item", item, True
-    for item in pack.get("rings", ()):
-        yield "magic-item", item, True
-    for piece in pack.get("valuables", ()):
-        yield "valuable", piece, False
+def _inventory(pack: dict) -> Iterator[tuple[str, dict, str]]:
+    """Yield magic items in inventory lookup order, then valuables, keeping the slot each came from."""
+    if not isinstance(pack, dict):
+        raise ContentValidationError("save inventory must be an object")
+    for slot in ("items", "worn_armour", "shield", "wielded", "rings", "valuables"):
+        if slot in ("worn_armour", "shield"):
+            if (single := pack.get(slot)) is None:
+                continue
+            entries = [single]
+        else:
+            entries = pack.get(slot, [])
+            if not isinstance(entries, list):
+                raise ContentValidationError(f"save inventory.{slot} must be a list")
+        for index, item in enumerate(entries):
+            if not isinstance(item, dict):
+                raise ContentValidationError(f"save inventory.{slot}.{index} must be an item")
+            if slot == "valuables":
+                yield "valuable", item, slot
+            elif slot == "rings" or item.get("instance_type") == "magic_item":
+                yield "magic-item", item, slot
 
 
 def _treasure(old: dict) -> Iterator[dict]:
-    """Yield loose treasure in a fixed order, including that of live and resting encounter groups."""
+    """Yield piles, caches, and treasure from keyed groups and the open encounter in a fixed order."""
     dungeon = old["dungeon_state"]
     for field in ("piles", "generated_caches"):
         stores = dungeon.get(field, {})
@@ -110,16 +116,16 @@ def _treasure(old: dict) -> Iterator[dict]:
             yield group["group_treasure"]
 
 
-def _items(old: dict, people: list[dict]) -> Iterator[tuple[str | None, str, dict, bool]]:
+def _items(old: dict, people: list[dict]) -> Iterator[tuple[str | None, str, dict, str | None]]:
     """Yield each instance with its holder, kind and equipment status, the party first."""
     for person in people:
-        for prefix, item, worn in _inventory(person.get("inventory", {})):
-            yield person.get("id"), prefix, item, worn
+        for prefix, item, slot in _inventory(person.get("inventory", {})):
+            yield person.get("id"), prefix, item, slot
     for bundle in _treasure(old):
         for item in bundle.get("magic_items", ()):
-            yield None, "magic-item", item, False
+            yield None, "magic-item", item, None
         for piece in bundle.get("valuables", ()):
-            yield None, "valuable", piece, False
+            yield None, "valuable", piece, None
 
 
 _ALLOCATED = re.compile(
@@ -131,8 +137,9 @@ def _reserve(counters: dict, key: str | None) -> None:
     """Advance the counter for an id the engine can issue, including one brought from another game."""
     if key and (match := _ALLOCATED.fullmatch(key)):
         prefix, digits = match.groups()
-        if int(digits) > counters.get(prefix, 0):
-            counters[prefix] = int(digits)
+        number = int(digits)
+        if counters.get(prefix, 0) < number <= _MOST_IDS:
+            counters[prefix] = number
 
 
 def _allocate(counters: dict, prefix: str) -> str:
@@ -141,37 +148,52 @@ def _allocate(counters: dict, prefix: str) -> str:
     return f"{prefix}-{counters[prefix]:04d}"
 
 
-def _repair_references(old: dict, first: dict[tuple[str, str], str]) -> None:
-    """Keep sword flames and declarations with the first matching item on their own bearer."""
+def _repair_references(
+    old: dict,
+    carried: dict[tuple[str, str], str],
+    wielded: dict[tuple[str, str], str],
+    swords: dict[str, dict[str, str]],
+) -> None:
+    """Resolve each reference in the order play looks up that kind of item."""
     for effect in old["ledger"]["effects"]:
         definition = effect["definition"]
         params = definition.get("params", {})
         if definition["kind"] == "light" and params.get("source") == "sword":
-            key = (effect["target_ref"], params.get("instance_id"))
-            if key in first:
-                params["instance_id"] = first[key]
+            # A duplicate could have moved the light to an earlier member carrying a different item.
+            # The bearers below were indexed in marching order, with the first matching sword per bearer.
+            if bearers := swords.get(params.get("instance_id")):
+                if effect["target_ref"] not in bearers:
+                    effect["target_ref"] = next(iter(bearers))
+                params["instance_id"] = bearers[effect["target_ref"]]
     grid = (old.get("battle") or {}).get("grid")
     if grid and (current := grid.get("round")):
         for member, declaration in current.get("declarations", {}).items():
-            key = (member, declaration.get("item_id"))
-            if key in first:
-                declaration["item_id"] = first[key]
+            for field, lookup in (("item_id", carried), ("weapon_id", wielded)):
+                key = (member, declaration.get(field))
+                if key in lookup:
+                    declaration[field] = lookup[key]
 
 
-def _worn_effects(item: dict, wearer: str | None, effects: dict, claimed: set[str]) -> None:
-    """Keep only an equipped item's unclaimed effects on its wearer."""
+_WORN_EFFECTS = {"regeneration": "regeneration", "weakness": "ring_of_weakness_onset"}
+"""Ledger effect attached for each template effect in `_attach_worn_item_effects`."""
+
+
+def _worn_effects(item: dict, wearer: str | None, kind: str | None, effects: dict, claimed: set[str]) -> None:
+    """Keep only unclaimed effects this item's template attaches to its wearer."""
     state = item.get("state", {})
     if "effect_ids" not in state:
         return
-    kept = []
     keys = state.pop("effect_ids")
     if not isinstance(keys, list) or not all(isinstance(key, str) for key in keys):
         raise ContentValidationError("save item effect_ids must be a list of ids")
+    if wearer is None or kind is None or kind not in _WORN_EFFECTS:
+        return
+    kept = []
     for key in keys:
         effect = effects.get(key)
-        if wearer is None or not effect or effect["target_ref"] != wearer or key in claimed:
+        if not effect or effect["target_ref"] != wearer or key in claimed:
             continue
-        if effect["definition"]["kind"] in ("regeneration", "ring_of_weakness_onset"):
+        if effect["definition"]["kind"] == _WORN_EFFECTS[kind]:
             kept.append(key)
             claimed.add(key)
     if kept:
@@ -181,22 +203,32 @@ def _worn_effects(item: dict, wearer: str | None, effects: dict, claimed: set[st
 def _repair_items(old: dict, people: list[dict], counters: dict, effects: dict) -> None:
     """Give repeated instances fresh ids without changing which item a member's reference selects."""
     seen: dict[str, set[str]] = {"magic-item": set(), "valuable": set()}
-    first: dict[tuple[str, str], str] = {}
+    carried: dict[tuple[str, str], str] = {}
+    wielded: dict[tuple[str, str], str] = {}
+    swords: dict[str, dict[str, str]] = {}
+    members = {member["id"] for member in old["party"]["members"]}
+    kinds = {template.id: template.effect.kind for template in load_magic_items().items if template.effect is not None}
     claimed: set[str] = set()
-    for holder, prefix, item, worn in _items(old, people):
+    for holder, prefix, item, slot in _items(old, people):
         key = item["instance_id"]
         if key in seen[prefix]:
             item["instance_id"] = _allocate(counters, prefix)
         seen[prefix].add(item["instance_id"])
         if prefix == "magic-item":
-            if holder is not None:
-                first.setdefault((holder, key), item["instance_id"])
-            _worn_effects(item, holder if worn else None, effects, claimed)
-    _repair_references(old, first)
+            kind = kinds.get(item["template_id"])
+            if holder is not None and holder in members:
+                carried.setdefault((holder, key), item["instance_id"])
+                if slot == "wielded":
+                    wielded.setdefault((holder, key), item["instance_id"])
+                if kind == "light":
+                    swords.setdefault(key, {}).setdefault(holder, item["instance_id"])
+            wearer = holder if slot in ("worn_armour", "shield", "wielded", "rings") else None
+            _worn_effects(item, wearer, kind, effects, claimed)
+    _repair_references(old, carried, wielded, swords)
 
 
 def _repair_grants(creature: dict, effects: dict, old: dict, counters: dict) -> None:
-    """Remove grants from a different effect or creature. A statue gets its own permanent effect."""
+    """Drop conditions and modifiers with stale effect IDs. Give each affected statue a new petrification effect."""
     target = creature.get("id")
 
     def source(key: str) -> dict:
@@ -237,7 +269,7 @@ def _repair_grants(creature: dict, effects: dict, old: dict, counters: dict) -> 
 
 
 def _repair_identities(old: dict) -> None:
-    """Reserve all live ids before assigning any, without inspecting the logs or arbitrary listener data."""
+    """Advance counters before issuing replacement IDs. Leave logs and listener data untouched."""
     counters = old["allocator"].setdefault("counters", {})
     if any(not isinstance(count, int) or count < 0 for count in counters.values()):
         raise ContentValidationError("save id counters must be non-negative integers")
@@ -357,13 +389,15 @@ def _blocks(old: dict) -> dict:
         "command_log",
         "event_log",
         "held_commands",
-        "encounter",
-        "battle",
     )
     return {
         "party_state": _party_state(old),
         "setting_state": {"towns": {key: _town(old)}},
         "adventure_state": _adventure_state(old, key),
         "adventure": adventure,
-        "run": {k: old[k] for k in run_fields if k in old},
+        "run": {
+            **{k: old[k] for k in run_fields if k in old},
+            "encounter": old.get("encounter"),
+            "battle": old.get("battle"),
+        },
     }

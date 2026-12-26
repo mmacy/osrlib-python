@@ -159,7 +159,9 @@ assert rolls_a == rolls_b
 
 **To resume play**, use `save_game` and `load_game`.
 
-Call `save_game` to get a JSON-compatible dictionary with the `schema_version`, `engine_version`, adventure, current party, explored dungeon state, RNG stream positions, `command_log`, and `event_log`. Call `load_game` to upgrade older save formats and restore the session without running the commands again. JSON saves omit Python objects such as event listeners and custom monster AI policies (`action_policies`). Register them again before you run the next command.
+Store the whole JSON-compatible dictionary from `save_game`, including its `schema_version` and `engine_version`. The [schema 6 save payload](https://mmacy.github.io/osrlib-python/guides/determinism-saves-replay/#read-the-save-payload) groups the current party, town, and explored dungeon under `party_state`, `setting_state`, and `adventure_state`. The `adventure` block contains the adventure as written. The `run` block includes the seed, RNG stream positions, `command_log`, and optional `event_log`.
+
+Pass the dictionary to `load_game` to upgrade older saves and resume play without rerunning commands. Register your event listeners and custom monster AI policies (`action_policies`) again before the next command.
 
 **To audit or reproduce a game** with `replay_game`, save the starting party separately. The session save contains the current party, which can change during play.
 

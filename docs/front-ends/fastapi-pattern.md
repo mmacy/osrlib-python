@@ -88,7 +88,7 @@ Authored triggers and quests do not run until you register [`Interpreter`][osrli
 --8<-- "examples/fastapi_crawler/content.py:new-session"
 ```
 
-Save documents store JSON data (`quests`, `fired_triggers`, `journal`, and `flags`), whereas listeners are Python objects. [`load_game`][osrlib.persistence.load_game] therefore returns a session with no registered listeners, and `restore_session` must attach `Interpreter` again:
+The `adventure_state` block stores `quests`, `fired_triggers`, `journal`, `flags`, and `listener_state`. [`load_game`][osrlib.persistence.load_game] restores this data. Because listeners are Python objects, `restore_session` must register `Interpreter` again.
 
 ```{.python .no-run}
 --8<-- "examples/fastapi_crawler/content.py:restore-session"
@@ -185,7 +185,7 @@ Authored narrative also reaches web clients through `POST /sessions/{session_id}
 
 ## Keep save documents on the server
 
-A document returned by [`save_game`][osrlib.persistence.save_game] contains everything the HTTP API withholds from clients: `master_seed`, `rng_streams`, a supplied `player_handle_key`, referee state, and the unfiltered logs. `POST /sessions/{session_id}/save` therefore stores the save document on the server and returns only an opaque `save_id`:
+The [schema 6 payload](../guides/determinism-saves-replay.md#read-the-save-payload) from [`save_game`][osrlib.persistence.save_game] includes `master_seed`, `rng_streams`, the server's `player_handle_key`, and unfiltered logs under `run`. The other blocks also include hidden information, such as undiscovered traps. `POST /sessions/{session_id}/save` stores the complete document on the server and returns only an opaque `save_id`.
 
 ```{.python .no-run}
 --8<-- "examples/fastapi_crawler/app.py:save-session"

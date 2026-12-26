@@ -13,7 +13,16 @@ player_view = session.view(Visibility.PLAYER)
 referee_view = session.view(Visibility.REFEREE)
 ```
 
-[`PlayerView`][osrlib.crawl.views.PlayerView] builds its fields directly from current session state rather than from `session.event_log`, so referee-only events cannot leak hidden numbers into the snapshot. [`RefereeView`][osrlib.crawl.views.RefereeView] exposes the state that [`session_state`][osrlib.persistence.session_state] serializes into a save (including [`MonsterInstance`][osrlib.core.monsters.MonsterInstance] objects with current hit points, `flags`, `npcs`, `exploration` counters, and the unfiltered `event_log`), omitting the master seed, RNG stream states, and player-handle key. In place of the key, its `feature_handles` field maps each feature's save reference to the player handle the party sees, so a referee tool can show what the players see and send the same `feature_id` they do. Its `clear_member_condition_rejections` field gives, for each member and each condition the member has that a referee can set, the rejections a [`ClearMemberCondition`][osrlib.crawl.commands.ClearMemberCondition] would get, so a referee's form can offer only the conditions the command ends. Use `RefereeView` for LLM referees, test assertions, or debugging tools, and never send it to a player client:
+Use [`PlayerView`][osrlib.crawl.views.PlayerView] for the player's screen. The engine builds it from current game state, so referee-only events in the log can't reveal hidden numbers.
+
+Use [`RefereeView`][osrlib.crawl.views.RefereeView] for a referee screen, an LLM referee, a test, or a debugging tool. It includes [`MonsterInstance`][osrlib.core.monsters.MonsterInstance] objects with current hit points, `flags`, `npcs`, `exploration` counters, and the unfiltered `event_log`. Never send it to a player client.
+
+Both views still have flat fields. For example, read `referee_view.clock_rounds` and `referee_view.monsters[0]` when there's a monster. The [schema 6 save](determinism-saves-replay.md#read-the-save-payload) stores rounds under `party_state.clock.rounds` and indexes monsters by ID in `adventure_state.monsters`. You can't reconstruct a save from `referee_view.model_dump(mode="json")`. Call [`save_game`][osrlib.persistence.save_game] to store the game.
+
+The referee view omits the master seed, RNG stream positions, player-handle key, and mapping of effect IDs to player IDs. It includes two fields a referee tool can use directly.
+
+- `feature_handles` maps each feature's save reference to the handle the party sees. Send that handle as `feature_id` to use the same command a player would.
+- `clear_member_condition_rejections` lists the rejections [`ClearMemberCondition`][osrlib.crawl.commands.ClearMemberCondition] would return for each condition the referee can set on each member. Offer to clear a condition when its list is empty.
 
 ```{.python .no-run}
 # The referee sees the goblin's hit points; the player view never contains them.
@@ -310,7 +319,7 @@ When a quest activates, reveals an objective, completes an objective, completes,
 
 ## Enforce visibility on the server
 
-In a networked game, treat the player/referee split as an authority boundary. Keep `GameSession` and `RefereeView` on the server: accept a command per request, call `session.execute(command)` on the server, and return only `session.view(Visibility.PLAYER)` along with the copy of each event that `player_copy` returns. Give each new session an independent random `player_handle_key` of at least 32 bytes, and persist it in the server-side save so restored sessions resolve the same handles. Sending `RefereeView`, a save, or running `GameSession` on an untrusted client exposes referee state, the master seed, and the key. See [The FastAPI pattern](../front-ends/fastapi-pattern.md) for a reference HTTP server layout. The session carries out an order for any member, so a server also refuses a player's order to a member the player doesn't control, as [Enforce control on a server](retainers-and-companions.md#enforce-control-on-a-server) describes.
+In a networked game, treat the player/referee split as an authority boundary. Keep `GameSession` and `RefereeView` on the server: accept a command per request, call `session.execute(command)` on the server, and return only `session.view(Visibility.PLAYER)` along with the copy of each event that `player_copy` returns. Give each new session an independent random `player_handle_key` of at least 32 bytes, and persist it in the server-side save so restored sessions resolve the same handles. The referee view exposes hidden game state. A save or a live `GameSession` also exposes the master seed and any supplied key. See [The FastAPI pattern](../front-ends/fastapi-pattern.md) for a reference HTTP server layout. The session carries out an order for any member, so a server also refuses a player's order to a member the player doesn't control, as [Enforce control on a server](retainers-and-companions.md#enforce-control-on-a-server) describes.
 
 ## The complete example
 

@@ -216,7 +216,10 @@ class HiringState(_Model):
 
     @property
     def is_empty(self) -> bool:
-        """Whether all collections are empty and the town has no ill will. Saves omit `hiring` in that case."""
+        """Whether all collections are empty and the town has no ill will.
+
+        When true, [`RefereeView`][osrlib.crawl.views.RefereeView] omits `hiring` from its JSON dump.
+        """
         return not (self.applicants or self.reputation or self.ill_will or self.departed_candidates)
 
     def applicant(self, applicant_id: str) -> Applicant | None:
@@ -256,9 +259,8 @@ def _refuse_shared_applicant_ids(applicants: Sequence[Applicant]) -> None:
 def _refuse_oversized_hiring(applicants: Sequence[Applicant]) -> None:
     """Raise `ContentValidationError` for more applicants than a town can have, or an applicant id that's too long.
 
-    `load_game` calls it before it builds the session. The player view answers for every pair of a member and an
-    applicant, so neither can be left without a limit. Play stays inside both: `_MAX_APPLICANTS` says why, and the
-    session's allocator assigns every applicant's id. It goes through the applicants once.
+    [`load_game`][osrlib.persistence.load_game] checks each town separately. The player view
+    evaluates every pair of a party member and an applicant, so both counts need limits.
     """
     if len(applicants) > _MAX_APPLICANTS:
         raise ContentValidationError(

@@ -28,6 +28,7 @@ from osrlib.crawl.commands import (
     SessionMode,
     SetFlag,
     SpawnMonsters,
+    UnequipItem,
 )
 from osrlib.crawl.dungeon import Direction
 from osrlib.crawl.session import GameSession
@@ -483,50 +484,118 @@ class TestSchemaSix:
         assert loaded.setting_state.towns["the-test-delve"].ill_will
         assert loaded.allocator.allocate("valuable") == "valuable-0013"
 
-    def test_item_ids_follow_inventory_lookup_order_even_if_the_json_keys_are_reversed(self):
+    @pytest.mark.parametrize(("target", "bearer"), [(0, 1), (1, 1), (2, 2)])
+    def test_item_ids_follow_inventory_lookup_order_even_if_the_json_keys_are_reversed(self, target, bearer):
         old = schema_five_delve()["payload"]
-        first, second, *_ = old["party"]["members"]
-        sword = {"instance_type": "magic_item", "template_id": "sword_plus_1_flaming", "instance_id": "magic-item-0001"}
-        first["inventory"]["items"] = [sword.copy()]
-        pack = second["inventory"]
-        pack.update(
-            items=[sword.copy()],
-            worn_armour=sword.copy(),
-            shield=sword.copy(),
-            wielded=[sword.copy()],
-            rings=[sword.copy()],
+        members = old["party"]["members"]
+        fighter, holder, other, reader = members
+        key = "magic-item-0001"
+
+        def item(template):
+            return {"instance_type": "magic_item", "template_id": template, "instance_id": key}
+
+        fighter["inventory"].update(items=[item("potion_of_healing")], wielded=[item("axe_plus_1")])
+        holder["inventory"].update(
+            items=[item("potion_of_healing")],
+            worn_armour=item("armour_plus_1"),
+            shield=item("shield_plus_1"),
+            wielded=[item("sword_plus_1_flaming")],
+            rings=[item("ring_of_regeneration")],
+            valuables=[{"instance_id": "valuable-0003", "kind": "gem", "value_gp": 1} for _ in range(2)],
         )
-        pack["valuables"] = [{"instance_id": "valuable-0003", "kind": "gem", "value_gp": 1} for _ in range(2)]
+        other["inventory"]["wielded"] = [item("sword_plus_1_light")]
+        reader["inventory"]["items"] = [item("spell_scroll_1"), item("potion_of_healing")]
         old["ledger"]["effects"] = [
             {
                 "effect_id": "effect-0005",
-                "target_ref": second["id"],
+                "target_ref": members[target]["id"],
                 "attached_round": 0,
-                "definition": {"kind": "light", "params": {"source": "sword", "instance_id": sword["instance_id"]}},
+                "definition": {"kind": "light", "params": {"source": "sword", "instance_id": key}},
             }
         ]
-        old["battle"] = {"grid": {"round": {"declarations": {second["id"]: {"item_id": sword["instance_id"]}}}}}
-        old["event_log"].append({"instance_id": sword["instance_id"]})
+        declarations = {
+            fighter["id"]: {"character_id": fighter["id"], "weapon_id": key},
+            reader["id"]: {"character_id": reader["id"], "item_id": key},
+        }
+        old["battle"] = {"grid": {"round": {"declarations": declarations}}}
+        old["event_log"].append({"instance_id": key})
         before = copy.deepcopy(old)
         migrated = migrate_5_to_6(old)
         assert old == before
-        for member in old["party"]["members"]:
+        for member in members:
             member["inventory"] = dict(reversed(member["inventory"].items()))
         assert migrate_5_to_6(old) == migrated
+
         party = migrated["party_state"]
         town = migrated["setting_state"]["towns"]["the-test-delve"]
         for block in (party, town, migrated["adventure_state"]):
             assert block["items"] == block["spells"] == []
-        leader, holder, *_ = party["party"]["members"]
-        assert leader["inventory"]["items"][0]["instance_id"] == "magic-item-0001"
-        pack = holder["inventory"]
+        packs = [member["inventory"] for member in party["party"]["members"]]
+        assert packs[0]["items"][0]["instance_id"] == key
+        assert packs[0]["wielded"][0]["instance_id"] == "magic-item-0002"
+        pack = packs[1]
         items = [*pack["items"], pack["worn_armour"], pack["shield"], *pack["wielded"], *pack["rings"]]
-        assert [item["instance_id"] for item in items] == [f"magic-item-{n:04d}" for n in range(2, 7)]
+        assert [item["instance_id"] for item in items] == [f"magic-item-{n:04d}" for n in range(3, 8)]
         assert [v["instance_id"] for v in pack["valuables"]] == ["valuable-0003", "valuable-0004"]
-        assert party["ledger"]["effects"][0]["definition"]["params"]["instance_id"] == "magic-item-0002"
-        declarations = migrated["run"]["battle"]["grid"]["round"]["declarations"]
-        assert declarations[holder["id"]]["item_id"] == "magic-item-0002"
+        light = party["ledger"]["effects"][0]
+        assert light["target_ref"] == members[bearer]["id"]
+        assert light["definition"]["params"]["instance_id"] == packs[bearer]["wielded"][0]["instance_id"]
+        pending = migrated["run"]["battle"]["grid"]["round"]["declarations"]
+        assert pending[fighter["id"]]["weapon_id"] == "magic-item-0002"
+        assert pending[reader["id"]]["item_id"] == "magic-item-0009"
         assert migrated["run"]["event_log"] == before["event_log"]
+
+    def test_only_the_regeneration_ring_claims_and_releases_regeneration(self):
+        document = schema_five_delve()
+        old = document["payload"]
+        member = old["party"]["members"][0]
+        member["inventory"]["rings"] = [
+            {"template_id": template, "instance_id": f"magic-item-{n:04d}", "state": {"effect_ids": ["effect-0001"]}}
+            for n, template in enumerate(("ring_of_weakness", "ring_of_regeneration"), start=1)
+        ]
+        old["ledger"]["effects"] = [
+            {
+                "effect_id": "effect-0001",
+                "target_ref": member["id"],
+                "definition": {"kind": "regeneration"},
+                "attached_round": 0,
+            }
+        ]
+        game = load_game(document)
+        weakness, regeneration = game.party.members[0].inventory.rings
+        assert not weakness.state
+        assert regeneration.state["effect_ids"] == ("effect-0001",)
+        assert game.execute(UnequipItem(character_id=member["id"], item_id=regeneration.instance_id)).accepted
+        assert not game.ledger.effects
+
+    def test_a_timestamp_in_a_member_id_is_not_an_allocator_counter(self):
+        document = schema_five_delve()
+        old = document["payload"]
+        old["party"]["members"][0]["id"] = "character-1735142400000"
+        game = load_game(document)
+        assert game.party.members[0].id == "character-1735142400000"
+        assert game.allocator.counters["character"] == old["allocator"]["counters"]["character"]
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "party_state.clock",
+            "party_state.expedition.defeated_monsters",
+            "setting_state.towns",
+            "setting_state.towns.the-test-delve.ill_will",
+            "adventure_state.listener_state",
+            "run.battle",
+        ],
+    )
+    def test_a_missing_saved_field_cannot_reset_state_to_a_new_games_default(self, path):
+        document = save_game(drive_session()[0])
+        block = document["payload"]
+        *parents, field = path.split(".")
+        for name in parents:
+            block = block[name]
+        del block[field]
+        with pytest.raises(ContentValidationError, match=field):
+            load_game(document)
 
     def test_only_the_target_stays_blind_until_the_effect_ends(self):
         document = schema_five_delve()
@@ -586,6 +655,12 @@ class TestSchemaSix:
         assert not a.inventory.rings[0].state
         assert b.inventory.rings[0].state == {"effect_ids": ("effect-0001",)}
         assert not b.inventory.rings[1].state
+
+    def test_migration_identifies_a_malformed_wielded_item(self):
+        document = schema_five_delve()
+        document["payload"]["party"]["members"][0]["inventory"]["wielded"] = [None]
+        with pytest.raises(ContentValidationError, match=r"inventory\.wielded\.0"):
+            load_game(document)
 
     @pytest.mark.parametrize(("field", "bad"), [("inventory", []), ("conditions", {}), ("stat_modifiers", "")])
     def test_invalid_member_field_during_migration_is_a_content_error(self, field, bad):

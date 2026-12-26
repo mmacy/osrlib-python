@@ -49,7 +49,7 @@ from osrlib.crawl.states import AdventureState, PartyState, SettingState
 from osrlib.crawl.tactical import Battlefield
 from osrlib.data import load_equipment, load_monsters
 from osrlib.errors import ContentValidationError
-from osrlib.persistence import load_game, save_game
+from osrlib.persistence import _check_party_state, load_game, save_game
 from pair_worlds import observed, player_view
 
 LEAD = "character-0001"
@@ -257,8 +257,11 @@ def test_a_qualifier_costs_no_characters_and_cannot_hide_an_overlong_id():
             load_game(data)
         data = save_game(other)
         data["payload"]["party_state"]["party"]["members"][0]["spell_book"] = [bad]
-        with pytest.raises(ContentValidationError, match="an id has at most 200"):
+        with pytest.raises(ContentValidationError, match="an id has at most 200") as alone:
+            _check_party_state(PartyState.model_validate(data["payload"]["party_state"]))
+        with pytest.raises(ContentValidationError) as saved:
             load_game(data)
+        assert str(alone.value) == str(saved.value)
 
 
 def test_shared_kinds_survive_both_an_override_and_a_spell_named_for_an_engine_kind():

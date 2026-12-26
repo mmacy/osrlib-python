@@ -18,6 +18,7 @@ from osrlib.crawl.commands import (
     RollRecruit,
     SeekRetainers,
     SetFlag,
+    SetMemberCondition,
     SetReputation,
     SpawnMonsters,
     TravelToTown,
@@ -35,7 +36,8 @@ from osrlib.crawl.states import (
     TownState,
     _adventure_key,
 )
-from osrlib.persistence import load_game, save_game
+from osrlib.errors import ContentValidationError
+from osrlib.persistence import _OPTIONAL_STATE_FIELDS, _check_party_state, _Run, load_game, save_game
 
 LEAD = "character-0001"
 
@@ -181,6 +183,51 @@ class TestEveryAttributeHasOnePlace:
         assert set(forwarded) | NO_FORWARD == fields
         assert not set(forwarded) & NO_FORWARD
 
+    def test_every_saved_field_is_required_or_has_a_reason_to_be_optional(self):
+        required = {
+            PartyState: {
+                "party",
+                "clock",
+                "start_hour",
+                "allocator",
+                "ledger",
+                "death_records",
+                "deprivation",
+                "reputation",
+                "turns_since_rest",
+                "sleep_count",
+                "last_prepared_sleep",
+                "provisions_day",
+                "expedition",
+            },
+            Expedition: {"treasure_snapshot_cp", "treasure_baselines_cp", "wages_cp", "defeated_monsters"},
+            SettingState: {"towns"},
+            TownState: {"applicants", "ill_will", "departed_candidates", "recruit"},
+            AdventureState: {
+                "key",
+                "dungeon",
+                "monsters",
+                "npcs",
+                "flags",
+                "listener_state",
+                "alerted_areas",
+                "heard_areas",
+                "odometer_thirds",
+                "wandering_counter",
+                "noise_since_check",
+            },
+        }
+        assert required.keys() == set(BLOCKS.values())
+        for model, fields in required.items():
+            optional = _OPTIONAL_STATE_FIELDS.get(model, frozenset())
+            assert fields.isdisjoint(optional)
+            assert fields | optional == model.model_fields.keys(), model.__name__
+        assert {name for name, field in _Run.model_fields.items() if not field.is_required()} == {
+            "player_handle_key",
+            "held_commands",
+            "event_log",
+        }
+
     def test_the_class_declares_every_forward(self):
         # The declarations are what a type checker and the reference pages read.
         assert set(GameSession.__annotations__) == set(_FORWARDS)
@@ -207,6 +254,20 @@ class TestEveryAttributeHasOnePlace:
 
 
 class TestEachBlockStandsAlone:
+    @pytest.mark.parametrize(("prefix", "count"), [("character", -1), ("effect", 0), ("player-effect", 0)])
+    def test_a_party_alone_rejects_the_same_invalid_counters_as_a_save(self, prefix, count):
+        session = new_session()
+        assert session.execute(SetMemberCondition(character_id=LEAD, condition="blind")).accepted
+        document = save_game(session)
+        party = document["payload"]["party_state"]
+        assert party["allocator"]["counters"][prefix] > 0
+        party["allocator"]["counters"][prefix] = count
+        with pytest.raises(ContentValidationError, match=f"counter of '{prefix}'") as alone:
+            _check_party_state(PartyState.model_validate(party))
+        with pytest.raises(ContentValidationError) as saved:
+            load_game(document)
+        assert str(alone.value) == str(saved.value)
+
     @pytest.mark.parametrize("block", ["party_state", "setting_state", "adventure_state"])
     def test_a_block_dumps_and_validates_by_itself(self, block):
         state = getattr(played_session(), block)
