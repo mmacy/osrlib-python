@@ -200,7 +200,7 @@ from osrlib.crawl._lasting_modifiers import _is_lasting_modifier, _modifier_view
 from osrlib.crawl._light import _burn_rounds, _lantern_free, _light_carry_rejection, _light_reveal, _party_open_flame
 from osrlib.crawl._member_facts import _MemberFacts
 from osrlib.crawl._movement import _most_columns, _party_columns_rejections
-from osrlib.crawl._party_location import _can_travel_to_town, _level
+from osrlib.crawl._party_location import _can_travel_to_town, _level, _pile_site
 from osrlib.crawl._party_members import (
     _load_limit_coins,
     _member_able,
@@ -4077,7 +4077,8 @@ class PlayerView(_Model):
     `PlayerView` that osrlib 2.13.0 or earlier built validates with this map empty."""
     piles: dict[str, PileView]
     """The dropped piles the party knows about, keyed by the cell reference
-    [`cell_ref`][osrlib.crawl.dungeon.cell_ref] returns. A pile in a cell the party has
+    [`cell_ref`][osrlib.crawl.dungeon.cell_ref] returns. On the road, `"pile"` names the pile on the current hex.
+    A pile in a cell the party has
     not walked is left out."""
     emptied_caches: tuple[str, ...]
     """The authored treasure caches the party has emptied with
@@ -4938,6 +4939,11 @@ def _player_view(session) -> PlayerView:
     features_here = _features_here_view(explored, attempts.handles, session.dungeon_state.location)
     visible_refs = _visible_cell_refs(session)
     known_piles = {ref: pile for ref, pile in session.dungeon_state.piles.items() if ref in visible_refs}
+    if session.dungeon_state.location.kind == "wilderness":
+        site = _pile_site(session)
+        if site is not None and (here := site.get()) is not None:
+            # A true address would tell a lost party where it is.
+            known_piles["pile"] = here
     piles = {ref: _pile_view(pile) for ref, pile in known_piles.items()}
     fatigued = any(session.ledger.active_on(member.id, FATIGUE_KIND) for member in session.party.members)
     exhausted = any(session.ledger.active_on(member.id, EXHAUSTED_KIND) for member in session.party.members)

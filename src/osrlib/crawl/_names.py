@@ -30,7 +30,7 @@ from osrlib.data import load_magic_items, load_spells
 
 if TYPE_CHECKING:
     from osrlib.crawl.adventure import Adventure
-    from osrlib.crawl.states import AdventureState, PartyState, TownState
+    from osrlib.crawl.states import AdventureState, PartyState, RegionState, TownState
 
 
 _KEY_PATTERN = r"[a-z0-9][a-z0-9_-]{0,39}"
@@ -206,7 +206,7 @@ def _local_template[T](template: T) -> T:
     return _walk(template, lambda kind, text: _local(kind, text, None))
 
 
-def _local_items(key: str, *states: PartyState | TownState) -> list[ItemTemplate]:
+def _local_items(key: str, *states: PartyState | RegionState | TownState) -> list[ItemTemplate]:
     """Restore local IDs in the definitions of items qualified with `key` at hand-off."""
     return [
         _walk(item, lambda kind, text: _local(kind, text, key))
@@ -216,7 +216,7 @@ def _local_items(key: str, *states: PartyState | TownState) -> list[ItemTemplate
     ]
 
 
-def _restore_names[T: (PartyState, TownState, AdventureState)](state: T, key: str) -> T:
+def _restore_names[T: (PartyState, RegionState, TownState, AdventureState)](state: T, key: str) -> T:
     """Restore this adventure's names. Its own definitions come from the adventure again."""
     foreign = state.model_copy(
         update={
@@ -258,11 +258,11 @@ class _AdventureNames:
                 return text
         return prefix + (text if _qualified_id(text) else f"@{self.key}/{text}")
 
-    def qualify[T: (PartyState, TownState, AdventureState)](self, state: T) -> T:
+    def qualify[T: (PartyState, RegionState, TownState, AdventureState)](self, state: T) -> T:
         """Return an independent copy, even when the block has no local names to qualify."""
         return _walk(state.model_copy(deep=True), self.qualify_name)
 
-    def collect_definitions(self, *states: PartyState | TownState | AdventureState) -> None:
+    def collect_definitions(self, *states: PartyState | RegionState | TownState | AdventureState) -> None:
         """Replace each state's definitions in place with those it needs, sorted by ID.
 
         Pool definitions first because an item can move between states. Start with references

@@ -168,6 +168,8 @@ def _starting_states(
     except _BAD_SAVE as error:
         raise ContentValidationError(_parse_problems(error)) from error
     applicants = [applicant for town in setting.towns.values() for applicant in town.applicants]
+    for prefix, instance_id in _region_instances(setting):
+        state.allocator._count_past(prefix, instance_id)
     for applicant in applicants:
         state.allocator._count_past("applicant", applicant.id)
     _count_past(state.allocator, [*state._characters(), *(applicant.character for applicant in applicants)])
@@ -217,7 +219,7 @@ def _keys_used(state: PartyState, setting: SettingState) -> set[str]:
     `PartyState.needed` and `away`.
     """
     return (
-        _keys_named(state, *setting.towns.values())
+        _keys_named(state, *setting.towns.values(), *setting.regions.values())
         | state.needed.keys()
         | setting.towns.keys()
         | _journey._keys_on_maps(setting)
@@ -237,6 +239,16 @@ def _free_key(state: PartyState, setting: SettingState, adventure: Adventure) ->
 
 
 # ---------------------------------------------------------------------------- a plain party
+
+
+def _region_instances(setting: SettingState) -> Iterator[tuple[str, str]]:
+    """Yield allocated IDs in hex piles, including those on maps other than the current one."""
+    for region in setting.regions.values():
+        for pile in region.piles.values():
+            for item in pile.magic_items:
+                yield "magic-item", item.instance_id
+            for piece in pile.valuables:
+                yield "valuable", piece.instance_id
 
 
 def _instances(character: Character) -> Iterator[tuple[str, MagicItemInstance | ValuableInstance]]:

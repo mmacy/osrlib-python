@@ -110,7 +110,7 @@ from osrlib.crawl._feature_handles import _dungeon_state_reference_problems
 from osrlib.crawl._light import _mark_lights_without_lanterns
 from osrlib.crawl._limits import _refuse_over_limits, _refuse_overlong_names, _template_lines
 from osrlib.crawl._player_effect_ids import _map_live_effects_to_themselves
-from osrlib.crawl._start import _instances
+from osrlib.crawl._start import _instances, _region_instances
 from osrlib.crawl.adventure import MAX_ID_LENGTH, Adventure, Setting, _disguise_problem, _validate_canonical_references
 from osrlib.crawl.battle import BattleState
 from osrlib.crawl.campaign import Campaign
@@ -125,6 +125,7 @@ from osrlib.crawl.states import (
     AdventureState,
     Expedition,
     PartyState,
+    RegionState,
     SettingState,
     TownState,
     _adventure_state_data,
@@ -897,6 +898,7 @@ _OPTIONAL_STATE_FIELDS: dict[type[_Model], frozenset[str]] = {
     _Opening: frozenset({"campaign_id", "run_number"}),
     PartyState: frozenset({"items", "spells", "player_effect_ids", "away", "journey"}),
     SettingState: frozenset({"regions"}),
+    RegionState: frozenset({"items", "spells", "piles"}),
     TownState: frozenset({"items", "spells"}),
     AdventureState: frozenset(
         {"items", "spells", "flag_rounds", "fired_triggers", "journal", "quests", "joined_characters"}
@@ -1014,6 +1016,9 @@ def _check_expedition(trip: Expedition, party: Party) -> None:
 def _check_setting_state(state: SettingState) -> None:
     """Check the applicants of each saved town."""
     _require_saved_fields(state, "setting_state")
+    for key, region in state.regions.items():
+        _require_saved_fields(region, f"setting_state.regions.{key}")
+        _refuse_overlong_names(region)
     for key, town in state.towns.items():
         _require_saved_fields(town, f"setting_state.towns.{key}")
         _refuse_oversized_hiring(town.applicants)
@@ -1194,9 +1199,13 @@ def _check_party_references(session: GameSession) -> None:
     party, state = session.party_state, session.adventure_state
     clock = party.clock.rounds if state.left_round is None else state.left_round
     parked = [effect.effect_id for effect in state.parked_effects]
+    on_map: dict[str, list[str]] = {"magic-item": [], "valuable": []}
+    for prefix, instance_id in _region_instances(session.setting_state):
+        on_map[prefix].append(instance_id)
     _check_issued_ids(
         party.allocator,
         {
+            **on_map,
             "monster": state.monsters,
             "npc": state.npcs,
             "effect": parked,

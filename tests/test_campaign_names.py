@@ -526,7 +526,7 @@ _OTHER = {
     "TownState": "departed_candidates",
     "SettingState": "towns regions",
     "Journey": "setting at town",
-    "RegionState": "charted sites",
+    "RegionState": "charted sites piles",
     "KnownSite": "dungeon_id name at",
 }
 

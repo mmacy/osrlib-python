@@ -3,7 +3,9 @@
 Each reference string identifies one area, cell, door edge, or feature anywhere in the adventure.
 """
 
-from osrlib.crawl.dungeon import Direction, FeatureSpec, PartyLocation, Position, cell_ref, edge_ref
+from typing import NamedTuple
+
+from osrlib.crawl.dungeon import Direction, DropPile, FeatureSpec, PartyLocation, Position, cell_ref, edge_ref
 
 
 def _location(session) -> PartyLocation:
@@ -66,6 +68,29 @@ def _area_ref(session, area_id: str) -> str:
 def _cell_ref(session, position=None) -> str:
     dungeon_id, level_number, party_position = _dungeon_coords(session)
     return cell_ref(dungeon_id, level_number, position if position is not None else party_position)
+
+
+class _PileSite(NamedTuple):
+    """The pile collection and key for the ground under the party."""
+
+    piles: dict[str, DropPile]
+    key: str
+
+    def get(self) -> DropPile | None:
+        return self.piles.get(self.key)
+
+    def ensure(self) -> DropPile:
+        return self.piles.setdefault(self.key, DropPile())
+
+
+def _pile_site(session) -> _PileSite | None:
+    """Return the dungeon cell or true hex where goods land, or `None` in town."""
+    if _location(session).kind == "wilderness":
+        journey = session.party_state.journey
+        return _PileSite(session.setting_state.regions[journey.setting].piles, journey.at)
+    if _location(session).kind == "dungeon":
+        return _PileSite(session.dungeon_state.piles, _cell_ref(session))
+    return None
 
 
 def _edge_ref(session, direction: Direction) -> str:

@@ -23,14 +23,18 @@ from osrlib.crawl.commands import (
     ALL_COMMAND_CLASSES,
     CarryOn,
     DamageMember,
+    DropItems,
     EndExpedition,
     EnterDungeon,
     EnterTown,
     GrantCoins,
     GrantItem,
+    GrantValuable,
     LeaveAdventure,
     LeaveBehind,
     LeaveDungeon,
+    MoveParty,
+    OpenDoor,
     PlaceParty,
     Rejoin,
     Rest,
@@ -340,6 +344,68 @@ class TestTrips:
         events = play(won, ResumeAdventure())
         assert events[-1].code == "session.adventure.completed" and won.mode is SessionMode.VICTORY
         survives_a_save_and_a_replay(won)
+
+
+def test_a_hex_pile_is_here_only_on_the_road_on_that_hex():
+    game = start(crypt(at="0103"))
+    assert refused(game, GrantCoins(coins_dice="1d6")) == "session.grant.no_floor"
+    take = TakeTreasure(feature_id="pile", recipient_id=LEAD)
+    play(game, GrantItem(character_id=LEAD, item_id="silver-key"), SetOut())
+    assert refused(game, take) == "exploration.feature.unknown"
+    play(game, DropItems(character_id=LEAD, item_ids=("silver-key",)))
+    play(game, GrantCoins(coins={"sp": 7}), GrantValuable(kind="gem", name="Opal", value_gp=5))
+    view = game.view("player")
+    assert view.piles["pile"].coins.sp == 7
+    assert view.item_names["silver-key"] == "Silver key" and view.valuable_names["valuable-0001"] == "Opal"
+    assert not game.dungeon_state.piles
+    play(game, CRYPT)
+    assert refused(game, take) == "exploration.feature.unknown"
+    play(game, LeaveDungeon(), Travel(direction="southeast"))
+    assert "pile" not in game.view("player").piles
+    assert refused(game, take) == "exploration.feature.unknown"
+    play(game, Travel(direction="northwest"))
+    survives_a_save_and_a_replay(game)
+    before = game.clock.rounds
+    play(game, take)
+    assert game.clock.rounds == before + 60
+    assert not game.setting_state.regions["ashvale"].piles
+    assert game.member(LEAD).inventory.valuables[0].name == "Opal"
+
+
+def test_a_key_and_a_scroll_in_a_hex_pile_keep_their_definitions_in_another_adventure():
+    game = start()
+    play(game, SetOut(), GrantItem(item_id="silver-key"), GrantItem(item_id="spell_scroll_1", spell_ids=("glow",)))
+    play(game, LeaveAdventure())
+    left = game.hand_off(key="mine")
+    region = left.setting_state.regions["ashvale"]
+    assert [item.id for item in region.items] == ["@mine/silver-key"]
+    assert [spell.id for spell in region.spells] == ["@mine/glow"]
+    other = follow(left, crypt("Tomb", at="0103"))
+    survives_a_save_and_a_replay(other)
+    damaged = save_game(other)
+    del damaged["payload"]["setting_state"]["regions"]["ashvale"]["spells"]
+    with pytest.raises(ContentValidationError, match="undefined spell"):
+        load_game(damaged)
+    play(other, TakeTreasure(feature_id="pile", recipient_id=LEAD))
+    assert other.member(LEAD).inventory.magic_item("magic-item-0001").state["spells"] == ("@mine/glow",)
+    play(other, CRYPT, OpenDoor(direction="east"), MoveParty(direction="east"))
+    assert refused(other, OpenDoor(direction="east")) == "exploration.door.gate_refused"
+
+
+def test_two_adventures_put_keys_in_one_pile_and_only_the_returning_adventures_key_becomes_local():
+    first = start()
+    play(first, SetOut(), GrantItem(item_id="silver-key"), LeaveAdventure())
+    mines = first.hand_off()
+    second = follow(mines, crypt("Tomb"))
+    play(second, GrantItem(item_id="silver-key"), LeaveAdventure())
+    both = second.hand_off()
+    back = follow(both, crypt(), adventure_state=mines.adventure_state)
+    play(back, ResumeAdventure())
+    region = back.setting_state.regions["ashvale"]
+    assert [item.id for item in region.items] == ["@tomb/silver-key"]
+    assert [item.item_id for item in region.piles["0103"].items] == ["silver-key", "@tomb/silver-key"]
+    play(back, TakeTreasure(feature_id="pile", recipient_id=LEAD))
+    survives_a_save_and_a_replay(back)
 
 
 # ---------------------------------------------------------------------- several towns

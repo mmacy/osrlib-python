@@ -17,12 +17,12 @@ from osrlib.crawl.commands import SessionMode
 from osrlib.crawl.dungeon import PartyLocation
 from osrlib.crawl.gates import _LASTING_MODIFIER_PREFIX
 from osrlib.crawl.party import _put_retainer
-from osrlib.crawl.states import AdventureState, Handoff, PartyState, SettingState, TownState
+from osrlib.crawl.states import AdventureState, Handoff, PartyState, RegionState, SettingState, TownState
 
 # ---------------------------------------------------------------------------- keys
 
 
-def _keys_named(*states: PartyState | TownState | AdventureState) -> set[str]:
+def _keys_named(*states: PartyState | RegionState | TownState | AdventureState) -> set[str]:
     """Return the key of every adventure that wrote something these states mention, or whose town they mention."""
     named = (_qualified_id(name.removeprefix(_LASTING_MODIFIER_PREFIX)) for _, name in _names_in(states))
     towns = {record.town for state in states if isinstance(state, PartyState) for record in state.away}
@@ -41,7 +41,7 @@ def _hand_off_rejections(session, key: str) -> list[Rejection]:
     if key != adventure.key and _began_with_a_return(session):
         rejections.append(Rejection(code="session.hand_off.key_fixed", params={"key": adventure.key}))
     elif key != adventure.key and key in (
-        _keys_named(party, *setting.towns.values(), adventure)
+        _keys_named(party, *setting.towns.values(), *setting.regions.values(), adventure)
         | party.needed.keys()
         | setting.towns.keys()
         | _journey._keys_on_maps(setting)
@@ -83,7 +83,11 @@ def _hand_off(session, key: str) -> Handoff:
 
     party = names.qualify(party)
     towns = {name: names.qualify(town) for name, town in towns.items()}
-    names.collect_definitions(party, *towns.values(), adventure)
+    regions = {
+        name: names.qualify(region) for name, region in _journey._regions_in_play(setting, session._placed).items()
+    }
+    setting.regions.update(regions)
+    names.collect_definitions(party, *towns.values(), *regions.values(), adventure)
     if session._placed is None:
         del setting.towns[old_key]
         towns = {key: towns[old_key]}

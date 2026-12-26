@@ -294,7 +294,7 @@ class Campaign(_Model):
             raise ValueError(f"duplicate adventure key {key!r}")
         states = (entry.state for entry in self.adventures if entry.state is not None)
         if key in self.party_state.needed or key in _keys_named(
-            self.party_state, *self.setting_state.towns.values(), *states
+            self.party_state, *self.setting_state.towns.values(), *self.setting_state.regions.values(), *states
         ):
             raise ValueError(f"adventure key {key!r} is already in use")
         validate_adventure(adventure, load_monsters(), load_equipment())

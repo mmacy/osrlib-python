@@ -2253,13 +2253,13 @@ class LootDroppedEvent(Event):
     [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] with `feature_id="pile"` picks it up.
     """
 
-    allowed_codes: ClassVar[frozenset[str]] = frozenset({"encounter.loot.dropped"})
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"encounter.loot.dropped", "exploration.loot.placed"})
     """The only message code this event uses."""
 
     event_type: Literal["loot_dropped"] = "loot_dropped"
     """The event type, `loot_dropped`, which identifies this class in serialized form."""
     code: str = "encounter.loot.dropped"
-    """The message code, always `encounter.loot.dropped`."""
+    """A drop by the slain or `exploration.loot.placed` for a grant to the ground."""
     visibility: Visibility = Visibility.PLAYER
     """Player visibility: the party sees what the fallen left on the floor."""
     item_ids: tuple[str, ...] = ()

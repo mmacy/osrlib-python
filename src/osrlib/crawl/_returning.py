@@ -68,14 +68,19 @@ def _restore(
     """
     key = state.key
     towns = _journey._towns_in_play(setting, key, placed)
+    regions = _journey._regions_in_play(setting, placed)
     # A plain party can bring gear that neither catalog defines. Restore its definition under the local ID.
     known = _equipment_ids(load_equipment()) | {item.id for item in (*adventure.items, *state.items)}
-    brought = {item.id: item for item in _local_items(key, party, *towns.values()) if item.id not in known}
+    brought = {
+        item.id: item for item in _local_items(key, party, *towns.values(), *regions.values()) if item.id not in known
+    }
     state, party = _restore_names(state, key), _restore_names(party, key)
     if brought:
         state.items = (*state.items, *(brought[name] for name in sorted(brought)))
     party.needed = {other: names for other, names in party.needed.items() if other != key}
     setting.towns = {**setting.towns, **{name: _restore_names(town, key) for name, town in towns.items()}}
+    for name, region in regions.items():
+        setting.regions[name] = _restore_names(region, key)
     return party, setting, state
 
 

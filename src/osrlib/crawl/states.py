@@ -95,7 +95,7 @@ from osrlib.core.wilderness import HEX_PARTS
 from osrlib.crawl._limits import _template_lines
 from osrlib.crawl._names import _Key, _qualified_id, _TownKey
 from osrlib.crawl._ref_lists import _RefList
-from osrlib.crawl.dungeon import DungeonState
+from osrlib.crawl.dungeon import DropPile, DungeonState
 from osrlib.crawl.hiring import Applicant, _refuse_shared_applicant_ids
 from osrlib.crawl.party import CompanionRecord, Party, RetainerRecord, _drop_record, _member_valuation_cp
 from osrlib.crawl.region import HexAddress
@@ -730,11 +730,13 @@ class KnownSite(_Model):
     """The hex its entrance is on."""
 
 
-class RegionState(_Model):
+class RegionState(_WithDefinitions):
     """What play has changed on a setting's map."""
 
     model_config = ConfigDict(validate_assignment=True)
 
+    piles: dict[HexAddress, DropPile] = Field(default={}, exclude_if=not_)
+    """Goods on the ground by true hex address. See [`DropPile`][osrlib.crawl.dungeon.DropPile]."""
     charted: list[HexAddress] = []
     """The hexes the party has reached, in the order it first reached them. The ones the players know from the start are
     in [`RegionSpec.charted`][osrlib.crawl.region.RegionSpec.charted]."""

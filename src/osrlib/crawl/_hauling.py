@@ -28,13 +28,13 @@ from osrlib.core.validation import Rejection
 from osrlib.crawl._arrival import _feature_trap_check, _walkers
 from osrlib.crawl._feature_handles import _resolve_current_feature
 from osrlib.crawl._odometer import _spend_turn
-from osrlib.crawl._party_location import _cell_ref
+from osrlib.crawl._party_location import _pile_site
 from osrlib.crawl._party_members import _load_limit_coins, _member_able
 from osrlib.crawl._stated_hit_points import _referee_companion_ids
 from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.commands import TakeTreasure
 from osrlib.crawl.dungeon import DroppedItem, DropPile, _pile_goods
-from osrlib.crawl.events import ItemAcquiredEvent, ItemsLeftBehindEvent
+from osrlib.crawl.events import ItemAcquiredEvent, ItemsLeftBehindEvent, LootDroppedEvent
 
 
 def _handle_take_treasure(session, command: TakeTreasure) -> tuple[list[Rejection], list[Event]]:
@@ -53,11 +53,10 @@ def _handle_take_treasure(session, command: TakeTreasure) -> tuple[list[Rejectio
     state = session.dungeon_state
     events: list[Event] = []
     if command.feature_id == "pile":
-        ref = _cell_ref(session)
-        pile = state.piles.get(ref)
-        if pile is None:
+        site = _pile_site(session)
+        if site is None or (pile := site.get()) is None:
             return [Rejection(code="exploration.feature.unknown", params={"feature": "pile"})], []
-        del state.piles[ref]
+        del site.piles[site.key]
         events.extend(_take_haul(session, carriers, pile))
         turn_events, _ = _spend_turn(session)
         events.extend(turn_events)
@@ -480,7 +479,9 @@ def _add_to_pile(session, goods: DropPile) -> tuple[str, ...]:
     item_ids += [valuable.instance_id for valuable in goods.valuables]
     for dropped in goods.items:
         item_ids.extend([dropped.item_id] * dropped.quantity)
-    pile = session.dungeon_state.piles.setdefault(_cell_ref(session), DropPile())
+    site = _pile_site(session)
+    assert site is not None
+    pile = site.ensure()
     for dropped in goods.items:
         existing = next((entry for entry in pile.items if entry.item_id == dropped.item_id), None)
         if existing is None:
@@ -496,6 +497,17 @@ def _add_to_pile(session, goods: DropPile) -> tuple[str, ...]:
         }
     )
     return tuple(item_ids)
+
+
+def _place_loot(session, loot: DropPile, *, code: str = "exploration.loot.placed") -> LootDroppedEvent:
+    """Put a grant or the spoils of battle on the ground as unclaimed treasure."""
+    return LootDroppedEvent(
+        code=code,
+        item_ids=_add_to_pile(session, loot),
+        coins_gp_value=loot.coins.value_gp,
+        coins=loot.coins,
+        **_goods_name_fields(_pile_goods(session._all_equipment, loot)),
+    )
 
 
 def _leave_behind(session, leftovers: DropPile) -> list[Event]:

@@ -281,7 +281,7 @@ assert parse_command({"command_type": "fly_party"}) is None
 
 from collections.abc import Mapping
 from functools import cache
-from operator import not_
+from operator import is_none, not_
 from typing import Annotated, ClassVar, Literal, LiteralString, Self, Union, cast
 
 from pydantic import (
@@ -1849,7 +1849,7 @@ class TakeTreasure(Command):
     on that member first.
 
     Modes:
-        `exploring`
+        `traveling`, `exploring`
 
     Rejections:
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
@@ -1919,7 +1919,7 @@ class TakeTreasure(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TRAVELING, SessionMode.EXPLORING})
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.VARIES
     command_order_fields: ClassVar[tuple[str, ...]] = ("recipient_id",)
@@ -2150,7 +2150,7 @@ class DropItems(Command):
     for each light put out.
 
     Modes:
-        `exploring`, `encounter`
+        `traveling`, `exploring`, `encounter`
 
     Rejections:
         - `session.command.wrong_mode` - the session is in town or in battle, or has
@@ -2176,7 +2176,9 @@ class DropItems(Command):
         the drop as bait.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING, SessionMode.ENCOUNTER})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TRAVELING, SessionMode.EXPLORING, SessionMode.ENCOUNTER}
+    )
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
     command_order_fields: ClassVar[tuple[str, ...]] = ("character_id",)
@@ -7881,6 +7883,7 @@ class GrantItem(Command):
         `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
+        - `session.grant.no_floor` - a grant in town needs a recipient.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.unknown_item` - `item_id` matches no item in the session's
           [`effective_equipment`][osrlib.crawl.session.GameSession.effective_equipment]
@@ -7894,6 +7897,8 @@ class GrantItem(Command):
           `mixed_lists` when the spells come from both. The session checks them in that order.
 
     Events:
+        A grant to the ground gives a [`LootDroppedEvent`][osrlib.crawl.events.LootDroppedEvent] instead of an
+        acquisition.
         [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent] with `origin`
         `"grant"`. Its `item_ids` list a mundane item's catalog id once for each unit, and
         each new magic item's instance id.
@@ -7904,8 +7909,10 @@ class GrantItem(Command):
     command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["grant_item"] = "grant_item"
-    character_id: str
-    """The member who receives the item, by
+    character_id: str | None = Field(default=None, exclude_if=is_none)
+    """Omit to put the grant on the ground in a dungeon or on the road.
+
+    The member who receives the item, by
     [`MemberView.id`][osrlib.crawl.views.MemberView.id]. A command you issue yourself has a
     member id here, and the session refuses any other value with `session.command.unknown_member`.
     A consequence or a reward in an adventure document has a party selector instead,
@@ -7961,11 +7968,14 @@ class GrantCoins(Command):
         `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
+        - `session.grant.no_floor` - a grant in town needs a recipient.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `items.coins.nothing_named` - `coins` has no coins. As a trigger's consequence or a
           quest's reward, the interpreter drops the refused grant with a note.
 
     Events:
+        A grant to the ground gives a [`LootDroppedEvent`][osrlib.crawl.events.LootDroppedEvent] instead of an
+        acquisition.
         For a rolled grant, a referee-visible [`DiceRolledEvent`][osrlib.crawl.events.DiceRolledEvent] with the
         expression and the dice comes first. Then an [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent] with
         the coins and their value and `origin` `"grant"`, so you can tell a granted reward from treasure the party
@@ -7987,8 +7997,10 @@ class GrantCoins(Command):
     command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["grant_coins"] = "grant_coins"
-    character_id: str
-    """The member whose purse receives the coins, by
+    character_id: str | None = Field(default=None, exclude_if=is_none)
+    """Omit to put the grant on the ground in a dungeon or on the road.
+
+    The member whose purse receives the coins, by
     [`MemberView.id`][osrlib.crawl.views.MemberView.id]. A command you issue yourself has a
     member id here, and the session refuses any other value with `session.command.unknown_member`.
     A consequence or a reward in an adventure document has a party selector instead,
@@ -8047,12 +8059,15 @@ class GrantValuable(Command):
         `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
+        - `session.grant.no_floor` - a grant in town needs a recipient.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.valuable_id` - `id` can't name a valuable. The `reason` param is `item_id` when an item in
           the equipment or magic-item catalog has it, and `instance_id` when it's shaped like an instance id the
           session gives out, such as `"valuable-0002"`.
 
     Events:
+        A grant to the ground gives a [`LootDroppedEvent`][osrlib.crawl.events.LootDroppedEvent] instead of an
+        acquisition.
         [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent] with `origin` `"grant"`, the piece's instance id
         in `item_ids`, its kind in `item_names`, its `id` in `valuable_authored_ids` when the command has one, and,
         when the piece has a name of its own, that name and its phrase in `valuable_names` and `valuable_phrases`.
@@ -8074,8 +8089,10 @@ class GrantValuable(Command):
     command_order: ClassVar[CommandOrder | None] = None
 
     command_type: Literal["grant_valuable"] = "grant_valuable"
-    character_id: str
-    """The member who receives the piece, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. A consequence or a
+    character_id: str | None = Field(default=None, exclude_if=is_none)
+    """Omit to put the grant on the ground in a dungeon or on the road.
+
+    The member who receives the piece, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. A consequence or a
     reward in an adventure document has a party selector instead, `"@party"` for every living member, each of whom
     gets a piece of their own, or `"@first"` for the first living member.
 

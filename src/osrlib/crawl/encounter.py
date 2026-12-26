@@ -185,7 +185,7 @@ from osrlib.core.combat import cannot_move, effective_hd, incapacitated, roll_re
 from osrlib.core.effects import Condition, has_condition, regeneration_definition
 from osrlib.core.events import Event, UndeadTurnedEvent, Visibility
 from osrlib.core.frozen import _Model
-from osrlib.core.items import Coins, _goods_name_fields, _item_name_fields
+from osrlib.core.items import Coins, _item_name_fields
 from osrlib.core.monsters import MonsterInstance, MonsterTemplate, _regular_plural
 from osrlib.core.spells import MAGIC_STREAM, _turns_undead, turn_undead, validate_turn_undead
 from osrlib.core.tables import ReactionResult
@@ -205,7 +205,7 @@ from osrlib.crawl.commands import (
     TurnUndead,
     Wait,
 )
-from osrlib.crawl.dungeon import Direction, Position, TreasureBundle, _pile_goods
+from osrlib.crawl.dungeon import Direction, Position, TreasureBundle
 from osrlib.crawl.events import (
     BattleEndedEvent,
     EncounterEndedEvent,
@@ -215,7 +215,6 @@ from osrlib.crawl.events import (
     EvasionEvent,
     ExhaustionEvent,
     ItemsDroppedEvent,
-    LootDroppedEvent,
     MonsterDefeatedEvent,
     MonsterEscapedEvent,
     ParleyAnsweredEvent,
@@ -2476,9 +2475,10 @@ def _drop_loot(session, state: EncounterState) -> list[Event]:
     and a group whose members routed or fled keeps its shared bundle.
     """
     from osrlib.crawl import _hauling
+    from osrlib.crawl._party_location import _pile_site
     from osrlib.crawl.dungeon import DroppedItem, DropPile
 
-    if session.dungeon_state.location.kind != "dungeon":
+    if _pile_site(session) is None:
         return []
     dropped: list[TreasureBundle] = []
     npc_spoils: list = []
@@ -2542,15 +2542,7 @@ def _drop_loot(session, state: EncounterState) -> list[Event]:
     )
     if not (loot.items or loot.valuables or loot.magic_items or loot.coins.total_coins):
         return []
-    item_ids = _hauling._add_to_pile(session, loot)
-    return [
-        LootDroppedEvent(
-            item_ids=item_ids,
-            coins_gp_value=loot.coins.value_gp,
-            coins=loot.coins,
-            **_goods_name_fields(_pile_goods(session._all_equipment, loot)),
-        )
-    ]
+    return [_hauling._place_loot(session, loot, code="encounter.loot.dropped")]
 
 
 def end_encounter(session, outcome: str) -> list[Event]:
