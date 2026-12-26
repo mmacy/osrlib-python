@@ -410,7 +410,7 @@ class TravelDay(_Model):
     began: int = Field(ge=0)
     """The round on the party's clock when the party began to march."""
     marched: int = Field(default=0, ge=0)
-    """The rounds the party has marched on this day."""
+    """The rounds the party has marched on this day. Running from monsters counts, up to a total of 12 hours."""
     slept: bool = False
     """Whether the party has completed a night's or a day's rest since the day began."""
     veer: Literal[-1, 0, 1] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -420,12 +420,16 @@ class TravelDay(_Model):
 
 
 class DayCheck(_Model):
-    """The referee's schedule for wandering encounters on the road.
+    """The day's check for a wandering encounter on the road.
 
     Read [`Journey.check`][osrlib.crawl.states.Journey.check] in the referee view. The first time the clock advances
     outdoors after dawn, [`roll_encounter_hour`][osrlib.core.wilderness.roll_encounter_hour] sets a delay of 1-12 hours.
-    A check that falls in town, in a dungeon, during another encounter or during
-    [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] lapses. Never show the schedule to players.
+    The new schedule replaces a check that hasn't been made. Never show the schedule to players.
+
+    [`Travel`][osrlib.crawl.commands.Travel] and [`Rest`][osrlib.crawl.commands.Rest] make the check when it's due. A
+    check that comes due during an encounter or another passage of time, such as
+    [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime], waits until the next march or rest begins. Once due, it lapses
+    at the next dawn, when the party enters a town or a dungeon, or if it came due while the party ran from monsters.
     """
 
     model_config = ConfigDict(validate_assignment=True)

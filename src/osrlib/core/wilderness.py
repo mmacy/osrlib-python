@@ -7,7 +7,9 @@ travel cost and chances of losing direction and meeting a wandering group. Use
 Your game tracks time and position. These functions need no map or game state.
 
 Use the stream keys [`TRAVEL_STREAM`][osrlib.core.wilderness.TRAVEL_STREAM] for direction and food and
-[`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM] for encounters and pursuit.
+[`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM] for the daily encounter check. Roll distance,
+evasion, and pursuit on [`StreamName.ENCOUNTER`][osrlib.core.rng.StreamName.ENCOUNTER], as the game does, so a
+check that the players never see can't change a chase.
 Each roll validates its arguments before drawing from the stream.
 
 Typical usage:
@@ -66,7 +68,7 @@ TRAVEL_STREAM = StreamName.TRAVEL
 """The stream key for navigation and foraging."""
 
 WILDERNESS_STREAM = StreamName.WILDERNESS
-"""The stream key for wilderness encounters, evasion and pursuit."""
+"""The stream key for the daily encounter check and the group that it brings."""
 
 
 class Terrain(_StrEnum):
@@ -389,7 +391,7 @@ def roll_encounter_distance(*, surprised: bool, stream: RngStream) -> int:
         surprised: Pass `True` if either or both sides are surprised (1d4 × 30 feet).
             Otherwise the distance is 4d6 × 30 feet.
         stream: A stream from [`RngStreams.get`][osrlib.core.rng.RngStreams.get] with the key
-            [`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM].
+            [`StreamName.ENCOUNTER`][osrlib.core.rng.StreamName.ENCOUNTER].
 
     Raises:
         ValueError: If `surprised` isn't a boolean or the stream lacks a callable `randbelow`.
@@ -397,11 +399,11 @@ def roll_encounter_distance(*, surprised: bool, stream: RngStream) -> int:
     Examples:
         ```python
         from osrlib.core import wilderness as wild
-        from osrlib.core.rng import RngStreams
+        from osrlib.core.rng import RngStreams, StreamName
 
-        stream = RngStreams(42).get(wild.WILDERNESS_STREAM)
+        stream = RngStreams(42).get(StreamName.ENCOUNTER)
         print(wild.roll_encounter_distance(surprised=False, stream=stream))
-        # 450
+        # 210
         ```
     """
     _require_collaborators(stream=stream)
@@ -480,7 +482,7 @@ def roll_evasion(chance: int, stream: RngStream) -> tuple[int | None, bool]:
         chance: Percentage from [`evasion_chance`][osrlib.core.wilderness.evasion_chance].
             Zero always fails and 100 always succeeds. Both return `None` for the die without a draw.
         stream: A stream from [`RngStreams.get`][osrlib.core.rng.RngStreams.get] with the key
-            [`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM].
+            [`StreamName.ENCOUNTER`][osrlib.core.rng.StreamName.ENCOUNTER].
 
     Raises:
         ValueError: If the chance isn't an integer from 0 to 100 or the stream lacks a callable `randbelow`.
@@ -488,11 +490,11 @@ def roll_evasion(chance: int, stream: RngStream) -> tuple[int | None, bool]:
     Examples:
         ```python
         from osrlib.core import wilderness as wild
-        from osrlib.core.rng import RngStreams
+        from osrlib.core.rng import RngStreams, StreamName
 
-        stream = RngStreams(42).get(wild.WILDERNESS_STREAM)
+        stream = RngStreams(42).get(StreamName.ENCOUNTER)
         print(wild.roll_evasion(70, stream))
-        # (26, True)
+        # (16, True)
         ```
     """
     _require_collaborators(stream=stream)
@@ -513,7 +515,7 @@ def roll_catch_up(*, fleeing_rate: int, pursuit_rate: int, stream: RngStream) ->
         fleeing_rate: Movement rate of the fleeing side, zero or more.
         pursuit_rate: Movement rate of the pursuers in the same units, zero or more.
         stream: A stream from [`RngStreams.get`][osrlib.core.rng.RngStreams.get] with the key
-            [`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM].
+            [`StreamName.ENCOUNTER`][osrlib.core.rng.StreamName.ENCOUNTER].
 
     Raises:
         ValueError: If a rate isn't a nonnegative integer or the stream lacks a callable `randbelow`.
@@ -521,9 +523,9 @@ def roll_catch_up(*, fleeing_rate: int, pursuit_rate: int, stream: RngStream) ->
     Examples:
         ```python
         from osrlib.core import wilderness as wild
-        from osrlib.core.rng import RngStreams
+        from osrlib.core.rng import RngStreams, StreamName
 
-        stream = RngStreams(42).get(wild.WILDERNESS_STREAM)
+        stream = RngStreams(42).get(StreamName.ENCOUNTER)
         print(wild.roll_catch_up(fleeing_rate=60, pursuit_rate=120, stream=stream))
         # (1, True)
         ```
@@ -544,7 +546,7 @@ def roll_flight_direction(stream: RngStream) -> int:
 
     Args:
         stream: A stream from [`RngStreams.get`][osrlib.core.rng.RngStreams.get] with the key
-            [`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM].
+            [`StreamName.ENCOUNTER`][osrlib.core.rng.StreamName.ENCOUNTER].
 
     Raises:
         ValueError: If the stream lacks a callable `randbelow`.
@@ -552,12 +554,12 @@ def roll_flight_direction(stream: RngStream) -> int:
     Examples:
         ```python
         from osrlib.core import wilderness as wild
-        from osrlib.core.rng import RngStreams
+        from osrlib.core.rng import RngStreams, StreamName
 
-        stream = RngStreams(42).get(wild.WILDERNESS_STREAM)
+        stream = RngStreams(42).get(StreamName.ENCOUNTER)
         directions = ("N", "NE", "SE", "S", "SW", "NW")
         print(directions[wild.roll_flight_direction(stream) - 1])
-        # NE
+        # N
         ```
     """
     _require_collaborators(stream=stream)

@@ -21,7 +21,7 @@ Both views still have flat fields. For example, read `referee_view.clock_rounds`
 
 The referee view omits the master seed, RNG stream positions, player-handle key, and mapping of effect IDs to player IDs. A referee tool can use these fields directly.
 
-- [`journey`][osrlib.crawl.views.RefereeView.journey] gives the true hex (`at`), the party's estimate while lost (`reckoned`), and the day's error in direction (`day.veer`) once rolled. When `journey.check` is set, [`due`][osrlib.crawl.states.DayCheck.due] lists the scheduled encounter checks in clock rounds. Read `referee_view.adventure.setting` for the whole map. With no map, `journey` is `None` and the serialized referee view omits it.
+- [`journey`][osrlib.crawl.views.RefereeView.journey] gives the true hex (`at`), the party's estimate while lost (`reckoned`), and the day's error in direction (`day.veer`) once rolled. When `journey.check` is set, [`due`][osrlib.crawl.states.DayCheck.due] gives the clock round of the day's encounter check, or `None` once the check has been made or has lapsed. Read `referee_view.adventure.setting` for the whole map. With no map, `journey` is `None` and the serialized referee view omits it.
 - `feature_handles` maps each feature's save reference to the handle the party sees. Send that handle as `feature_id` to use the same command a player would.
 - `clear_member_condition_rejections` lists the checks for each condition the referee can set on each member. Offer [`ClearMemberCondition`][osrlib.crawl.commands.ClearMemberCondition] only when the mode is outside `returning` and the list is empty.
 

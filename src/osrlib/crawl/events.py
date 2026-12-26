@@ -2147,7 +2147,7 @@ class EvasionEvent(Event):
     `encounter.evasion.succeeded`. The encounter ends in the same result.
 
     On a hex, either command can report `encounter.evasion.pursuit`. The same command runs a day of flight.
-    Read [`FlightEvent`][osrlib.crawl.events.FlightEvent] for the result if the party completes the day.
+    Read [`FlightEvent`][osrlib.crawl.events.FlightEvent] for the result if the chase lasts all day.
 
     In a dungeon, `Evade` reports `encounter.evasion.pursuit` and runs the first round of the chase
     ([`PursuitEvent`][osrlib.crawl.events.PursuitEvent]). A retreat that starts a dungeon chase emits no
@@ -2192,8 +2192,7 @@ class FlightEvent(Event):
     """The party has run from its pursuers for a day in the open.
 
     Read this after any [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent] to show which way the party ran
-    and whether it got away. If the party or the last pursuer dies before completing the day, there's no flight
-    event.
+    and whether it got away. If nobody is left to run or to chase by the end of the day, there's no flight event.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset(
@@ -6009,7 +6008,8 @@ class MarchEndedEvent(Event):
     """The [`HexDirection`][osrlib.crawl.region.HexDirection] that the players chose, such as `"northeast"`.
     Never substitute the actual direction from the referee's event."""
     rounds: int
-    """How long the party marched for this command, in rounds of ten seconds."""
+    """How long the party marched for this command, in rounds of ten seconds. It leaves out the rounds of an
+    encounter, and it's 0 when an encounter opens before the party takes a step."""
 
 
 class HexReachedEvent(Event):

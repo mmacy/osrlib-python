@@ -383,9 +383,8 @@ _ROUNDS_PER_HOUR = ROUNDS_PER_TURN * 6
 ENCOUNTER_STREAM = StreamName.ENCOUNTER
 """The name of the stream the encounter procedure draws from.
 
-The game uses this stream for surprise and reaction rolls everywhere, and for distance and distraction
-checks in a dungeon. Outdoor distances come from [`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM].
-The encounter stream also determines group sizes for
+The game uses this stream for surprise, distance, and reaction rolls everywhere, for distraction checks in a
+dungeon, and for evasion and pursuit on a hex. It also determines group sizes for
 [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] and
 [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty]. See
 [`WANDERING_STREAM`][osrlib.crawl.session.WANDERING_STREAM] for how stream names are used.
@@ -2893,7 +2892,8 @@ class GameSession:
 
         To advance whole turns, with the required rests and the wandering-monster checks, call
         [`advance_turns`][osrlib.crawl.session.GameSession.advance_turns] instead. This method runs
-        neither. A wilderness check that falls during these rounds lapses.
+        neither. On the road, an encounter check that comes due during these rounds waits for the party's next
+        march or rest.
 
         Args:
             n: How many rounds to advance.
@@ -3048,8 +3048,8 @@ class GameSession:
         - The advance stops as soon as no party member is alive, because these rules apply only
           while someone is.
 
-        In `traveling` mode, a [`daily check`][osrlib.crawl.states.DayCheck] can interrupt the advance
-        partway through a turn. The method returns `True` with the events if an encounter opens.
+        In `traveling` mode, nothing interrupts the advance. A [daily check][osrlib.crawl.states.DayCheck] that
+        comes due waits for the party's next march or rest.
 
         In town and on the road, the advance continues even with every member dead. The time limit on
         bringing a dead character back still applies.

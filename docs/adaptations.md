@@ -1197,8 +1197,8 @@ The models for both are in `core/tables.py` because of layering. `osrlib/data/` 
 The game separates these [random streams](reference/rng-streams.md).
 
 - `"wandering"` covers the dungeon check, table roll, count and choice of variants.
-- `"wilderness"` covers the hour and result of the outdoor check, the group, distance, evasion and flight.
-- `"encounter"` covers surprise and reaction everywhere, plus distance and distraction in dungeons.
+- `"wilderness"` covers the hour and result of the outdoor check and the group it brings.
+- `"encounter"` covers surprise, distance and reaction everywhere, distraction in dungeons, and evasion and flight on a hex. The outdoor check is hidden from the players, so its rolls never shift those of an encounter or a chase.
 - `"exploration"` covers forcing doors, listening, searching, traps, tinder and thief skills.
 - `"monster_action"` covers monster decisions so a different policy never shifts attack or damage draws.
 
@@ -1664,23 +1664,25 @@ Wilderness Adventuring gives the frequency but leaves the hour to the referee.
 
 > **Frequency:** A check is typically rolled once per day, but the referee may choose to make more checks: up to three or four per day.
 
-The first time the clock advances outdoors after each dawn, osrlib rolls 1d12 and schedules a check that many hours later. A late start can leave two checks due between the next two dawns. If they coincide, the game makes one check. A check lapses if the party is in town, in a dungeon or already in an encounter at that moment. Advancing time by rounds directly or with [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] also skips checks that fall during the advance.
+The first time the clock advances outdoors after each dawn, osrlib rolls 1d12 and schedules a check that many hours later. The new roll replaces a check that hasn't been made, so there's at most one check from each dawn to the next. A party that sets out late in the day has a smaller chance of a check before dawn, because it spends less time outdoors.
 
-See `crawl/_travel.py`, [`DayCheck`][osrlib.crawl.states.DayCheck] and `test_travel.py::TestTheDaysCheck::test_the_hour_lapses_in_town_and_in_a_referees_time`.
+[`Travel`][osrlib.crawl.commands.Travel] and [`Rest`][osrlib.crawl.commands.Rest] make the check. If it comes due during an encounter, or while time passes in any other way, it waits until the party next marches or rests outdoors. [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] never brings an encounter itself. Once due, a check lapses at the next dawn, when the party enters a town or a dungeon, or if it came due while the party [ran from monsters](#a-day-of-flight).
+
+See `crawl/_travel.py`, [`DayCheck`][osrlib.crawl.states.DayCheck] and `test_travel.py::TestTheDaysCheck`, especially `test_dawns_roll_replaces_a_check_that_has_not_come`, `test_a_check_that_comes_due_at_another_moment_waits_for_the_next_march_or_rest` and `test_a_check_lapses_in_town_and_at_dawn`.
 
 #### Which hex supplies the encounter
 
 Wilderness Adventuring says “The chance of encountering a wandering monster depends on the terrain being explored”. Hazards and Challenges adds “Each area should have its own table of wandering monsters, which the referee rolls on when an encounter takes place.”
 
-Use the terrain of the party's true hex when the check falls. A [zone](guides/settings-and-hex-maps.md#choose-what-the-party-can-meet) can replace the chance, the table or both. If the chosen row's condition fails, nothing appears. The game makes no second roll. Dungeon modifiers for noise, light and hiding don't apply. Even on the last step of a crossing, an encounter stops the party just inside its old hex. If the party stays there, one round of marching remains before it can enter the next hex.
+Use the terrain of the party's true hex when the check falls. A [zone](guides/settings-and-hex-maps.md#choose-what-the-party-can-meet) can replace the chance, the table or both. If the chosen row's condition fails, nothing appears. The game makes no second roll. Dungeon modifiers for noise, light and hiding don't apply. Even on the last step of a crossing, an encounter stops the party just inside its old hex. If the party stays there, one round of marching remains before it can enter the next hex. Only the rounds that the party walked count toward the crossing and the day's march. A round lost to surprise belongs to the encounter.
 
-See `crawl/_travel.py` and `test_travel.py::TestTheDaysCheck`, especially `test_something_met_on_the_last_step_keeps_the_party_on_its_hex_until_it_is_dealt_with` and `test_a_zones_own_table_names_what_comes_and_a_row_can_wait_for_a_flag`.
+See `crawl/_travel.py` and `test_travel.py::TestTheDaysCheck`, especially `test_a_round_lost_to_surprise_belongs_to_the_encounter_and_not_to_the_march`, `test_something_met_on_the_last_step_keeps_the_party_on_its_hex_until_it_is_dealt_with` and `test_a_zones_own_table_names_what_comes_and_a_row_can_wait_for_a_flag`.
 
 #### Interrupted sleep in camp
 
-Wilderness Adventuring calls for checks as part of the daily sequence. “The referee makes checks as applicable.”
+Wilderness Adventuring calls for checks as part of the daily sequence. “The referee makes checks as applicable.” Damage, Healing, and Death says “If the rest is interrupted, the character or monster will not heal that day.” Rules of Magic lets a spell caster memorize spells only “after an uninterrupted night’s sleep.”
 
-Even a party that rests all day faces a check. An encounter interrupts the current rest even on its last round. Whole turns already spent resting count toward recovery from fatigue and exhaustion. The interrupted rest gives no sleep or natural healing. Start a new rest after the encounter. In a rest of several days, completed days still count.
+Even a party that rests all day faces a check. An encounter interrupts the current rest even on its last round. Whole turns already spent resting count toward recovery from fatigue and exhaustion. The interrupted rest gives no sleep or natural healing, so the party has to start it over after the encounter. In a rest of several days, completed days still count.
 
 See `crawl/exploration.py` and `test_travel.py::TestTheDaysCheck::test_an_encounter_in_camp_has_a_fire_and_ends_a_rest_that_the_party_can_begin_again`.
 
@@ -1698,9 +1700,13 @@ See `crawl/encounter.py` and `test_travel.py::TestGettingAway::test_monsters_tha
 
 Encounters says “Any sides that are not surprised decide how they will respond to the encounter.” When both are surprised, “neither side has any advantage.”
 
-A wandering group that attacks on sight can still be hundreds of feet away. Unless the attackers alone gained surprise, osrlib gives the party an order before battle on a hex. The party can try [`Evade`][osrlib.crawl.commands.Evade]. If it spends a round instead, the usual rules for surprise and reaction apply. A referee who explicitly sets `stance="attacks"` on [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] starts battle immediately.
+A wandering group that attacks on sight can still be hundreds of feet away. Unless the attackers alone gained surprise, osrlib gives the party an order before battle on a hex. The party can try [`Evade`][osrlib.crawl.commands.Evade]. If it spends a round instead, the usual rules for surprise and reaction apply. Attackers that alone are surprised lose one round. If the party spends that round on anything but `Evade`, battle begins when it has passed.
 
-See `crawl/encounter.py` and `test_travel.py::TestTheDaysCheck::test_a_party_that_sees_its_attackers_gives_the_first_order`.
+In forest and jungle, a party that alone is surprised by attacking or hostile monsters still gives its first order, because dense woodland gives it [a chance to evade](#cover-and-surprise-during-evasion). If `Evade` fails, a day of flight begins. Any other order gives the monsters their free round first, so the party can't talk or turn undead in time. Everywhere else the monsters take that round at once.
+
+A referee who explicitly sets `stance="attacks"` on [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] starts battle immediately.
+
+See `crawl/encounter.py`, `test_travel.py::TestTheDaysCheck::test_a_party_that_sees_its_attackers_gives_the_first_order`, `test_travel.py::TestTheDaysCheck::test_attackers_that_are_surprised_lose_one_round` and `test_travel.py::TestGettingAway::test_a_party_surprised_in_a_forest_can_run_before_the_monsters_act`.
 
 ### The encounter procedure
 
@@ -1933,17 +1939,17 @@ Evasion and Pursuit specifies a direction but no distance.
 
 > The fleeing side moves in a random direction, determined by the referee (no mapping is possible).
 
-A failed evasion costs 24 hours of flight. The party eats, gets no sleep and uses up its march. Roll 1d6 clockwise from north. Move one hex, turning aside from water and the map edge [as on a wrong turn](#breaking-a-tie-between-open-directions). Stay put if there's no way out. The players learn the direction and see the arrival as usual. Flight alone neither loses nor restores bearings. One hex gives the party one arrival where it can recognize a landmark or trigger an event.
+A failed evasion costs 24 hours of flight. The party eats, gets no sleep and uses up its march. A whole day's flight brings no forage. It isn't a forced march, so it adds no rest debt beyond the marching day's. If [the chase ends early](#where-a-chase-ends), it costs the hours it lasted, added to what the party had marched that day, up to the 12 hours of a forced march. After a whole day, roll 1d6 clockwise from north. Move one hex, turning aside from water and the map edge [as on a wrong turn](#breaking-a-tie-between-open-directions). Stay put if there's no way out. The players learn the direction and see the arrival as usual. Flight alone neither loses nor restores bearings. One hex gives the party one arrival where it can recognize a landmark or trigger an event.
 
-See `crawl/_flight.py`, `test_travel.py::TestGettingAway::test_a_party_that_runs_for_a_day_and_then_escapes` and `test_losing_the_way.py::test_a_chase_says_nothing_of_where_the_party_is`.
+See `crawl/_flight.py`, `test_travel.py::TestGettingAway::test_a_party_that_runs_for_a_day_and_then_escapes`, `test_travel.py::TestGettingAway::test_a_vampire_that_chases_the_party_until_dawn_burns` and `test_losing_the_way.py::test_a_chase_says_nothing_of_where_the_party_is`.
 
 #### Where a chase ends
 
 Evasion and Pursuit says “If the pursuing side’s movement rate is greater than that of the fleeing side, there is a 50% chance of it catching up.”
 
-Reaching a town hex ends the chase before this roll. The party still has to enter town. A party unable to run at day's end is caught where it stands. If the last pursuer dies during the day, the chase ends on the current hex at that time.
+Reaching a town hex ends the chase before this roll. The party still has to enter town. A party unable to run at day's end is caught where it stands. If the last pursuer dies during the day, the chase ends on the current hex at that time. If nobody in the party is left standing, the game ends there before any roll. When the day has passed, osrlib works out who can still chase and how fast. If nobody can, the party escapes without leaving its hex.
 
-See `crawl/_flight.py` and `test_travel.py::TestGettingAway`, especially `test_a_town_shelters_the_party`, `test_a_party_that_can_no_longer_run_is_caught_where_it_is_and_still_has_an_order` and `test_a_vampire_that_chases_the_party_until_dawn_burns`.
+See `crawl/_flight.py` and `test_travel.py::TestGettingAway`, especially `test_a_town_shelters_the_party`, `test_a_party_that_can_no_longer_run_is_caught_where_it_is_and_still_has_an_order`, `test_a_pursuer_that_dies_on_the_way_catches_nobody` and `test_a_party_that_falls_as_it_runs_falls_on_its_hex`.
 
 #### Stopping to face pursuers
 
@@ -1951,9 +1957,9 @@ Evasion and Pursuit leaves the next move to the fleeing side.
 
 > If the fleeing group decides to stop fleeing, it is caught (the pursuit ends).
 
-Pursuers who catch up finish 5 feet away. Otherwise roll a fresh encounter distance without surprise. The party can try to evade again or stop at that distance. Entering battle or spending a round on anything else, even waiting or talking, counts as stopping. A caught party can't evade while the group still threatens it. A successful parley can remove the threat.
+Pursuers who catch up finish 5 feet away. Otherwise roll a fresh encounter distance without surprise. The party can try to evade again or stop at that distance. Spending a round on anything else, even waiting or talking, counts as stopping. So does any battle, including one that a failed attempt to turn undead starts. A caught party can't evade while the group still threatens it. A successful parley can remove the threat.
 
-See `crawl/encounter.py`, `crawl/_flight.py` and `test_travel.py::TestGettingAway`, especially `test_a_party_that_stops_running_fights_at_a_distance` and `test_a_party_that_talks_its_pursuers_round_can_leave`.
+See `crawl/encounter.py`, `crawl/_flight.py` and `test_travel.py::TestGettingAway`, especially `test_a_party_that_stops_running_fights_at_a_distance`, `test_a_failed_turning_ends_the_chase` and `test_a_party_that_talks_its_pursuers_round_can_leave`.
 
 #### What stays behind
 
@@ -1961,7 +1967,7 @@ Treasure Types says “Each individual carries this much treasure.” Evasion an
 
 > **Dropping treasure:** Intelligent monsters have a 3-in-6 chance of stopping pursuit to pick up treasure dropped by fleeing characters.
 
-On a hex, the slain leave their goods in the pile where the flight begins. Groups that can't or won't pursue stay behind. The dungeon rules for distracting pursuers with food or treasure don't apply outdoors. Goods scattered with `Evade` are lost, though dropping coins can lighten the load enough to run.
+On a hex, the slain leave their goods in the pile where the flight begins, and so do pursuers that die on the way. Groups that can't or won't pursue stay behind. The dungeon rules for distracting pursuers with food or treasure don't apply outdoors. Goods scattered with `Evade` are lost, though dropping coins can lighten the load enough to run.
 
 See `crawl/_flight.py`, `crawl/encounter.py` and `test_travel.py::TestGettingAway::test_the_slain_and_the_helpless_stay_on_the_hex_that_the_party_runs_from`.
 

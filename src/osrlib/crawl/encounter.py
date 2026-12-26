@@ -95,7 +95,8 @@ The stance is the monsters' current attitude toward the party, set by the reacti
 encounter opens. The OSE SRD leaves what each result means in play to a human referee, so osrlib
 applies these rules:
 
-- 2 or less: the monsters attack. On a hex the party can still try to evade unless only the party is surprised.
+- 2 or less: the monsters attack. On a hex the party can try to evade first, unless only the party is surprised
+  outside forest or jungle.
 - 3 to 5, hostile: the monsters attack at the end of the next encounter round, unless the party
   has started to evade or a parley has improved the stance.
 - 6 to 8, uncertain: the monsters wait. At the end of each encounter round, osrlib rolls the
@@ -503,7 +504,8 @@ class EncounterState(_Model):
     anything."""
     monsters_skip_rounds: int = 0
     """The rounds the monsters still have to sit out because they were surprised. Each round they sit
-    out reduces it by one. A battle that starts while any remain gives the party a free round."""
+    out reduces it by one. A battle that starts while any remain gives the party a free round. On a hex, monsters
+    that attack start the battle once the round has passed."""
     party_skip_rounds: int = Field(default=0, ge=0, exclude_if=not_)
     """The rounds that a party surprised in a forest or jungle still has to lose. While it's 1, the party can give
     one order: [`Evade`][osrlib.crawl.commands.Evade] has its chance, and any other order gives the monsters their
@@ -869,8 +871,8 @@ def start_encounter(
     monsters with [`GameSession.spawn`][osrlib.crawl.session.GameSession.spawn], which adds them to
     the session, then pass them here as `(label, instances)` pairs. Read `session.encounter`, an
     [`EncounterState`][osrlib.crawl.encounter.EncounterState], to show the encounter. An
-    attacking stance usually starts a battle immediately. On a hex, the party gets the first decision unless
-    only the party is surprised or you set `pinned_stance` to `ReactionResult.ATTACKS`.
+    attacking stance usually starts a battle immediately. On a hex, the party gives an order first unless only the
+    party is surprised outside forest or jungle, or you set `pinned_stance` to `ReactionResult.ATTACKS`.
     Check `session.battle` and `session.mode`. From there, drive the encounter with the encounter commands, like
     [`Parley`][osrlib.crawl.commands.Parley] and [`Wait`][osrlib.crawl.commands.Wait].
     [`end_encounter`][osrlib.crawl.encounter.end_encounter] closes it.
@@ -1410,12 +1412,13 @@ def _end_of_round(
     victory, and the round ends there too. Unless the monsters are surprised, each
     group that runs from the party gets away as the round closes (see `_run_off`),
     and when that leaves nobody to meet, the encounter ends in victory before the
-    monsters' stance acts.
+    monsters' stance acts. On a hex, attackers that sat out this round open the battle as it closes.
 
     Args:
         session (osrlib.crawl.session.GameSession): The running session.
         party_lost_beat: True when this is the round the surprised party loses.
-            A battle opening here starts with the monsters' free round.
+            A battle opening here starts with the monsters' free round. A round with
+            `party_skip_rounds` left counts as one.
         waited: True when the party spent the round on a `Wait`. The round then reports itself to the players with
             an `EncounterRoundPassedEvent`, before the monsters act on their stance.
         answered: True when the monsters answered a parley this round. The answer is their reaction for the round, so

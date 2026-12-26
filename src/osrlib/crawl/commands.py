@@ -2735,7 +2735,8 @@ class Rest(Command):
     its first turn clears nothing.
 
     On the road, camp lasts until dawn or for eight hours, whichever takes longer. A death or a wandering
-    encounter can interrupt the rest. An interrupted night or day gives no sleep or healing. Start a new
+    encounter can interrupt the rest. A check that has been [waiting][osrlib.crawl.states.DayCheck] comes as the
+    rest begins. An interrupted night or day gives no sleep or healing. Start a new
     rest after the encounter. A night or day in camp has a fire. A one-turn rest has none.
     A new marching day requires both a dawn and a completed night's or day's rest since the first march of
     the current day. A full day's rest anywhere clears the [marching penalty][osrlib.crawl.commands.Travel].
@@ -3635,7 +3636,8 @@ class Travel(Command):
     another day's march.
 
     A [wandering encounter][osrlib.crawl.events.EncounterCheckEvent] stops the march on the current hex,
-    even on the last step. If the party gets away there, send `Travel` again to finish the crossing.
+    even on the last step. If the party gets away there, send `Travel` again to finish the crossing. A check that
+    has been [waiting][osrlib.crawl.states.DayCheck] comes before the party takes a step.
 
     Modes:
         `traveling`
@@ -3656,8 +3658,8 @@ class Travel(Command):
 
     Events:
         The events of the time that passes, as [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] lists them, a
-        referee [`EncounterCheckEvent`][osrlib.crawl.events.EncounterCheckEvent] at the hour of the day's check, any
-        events that open an encounter, and a
+        referee [`EncounterCheckEvent`][osrlib.crawl.events.EncounterCheckEvent] when the game makes the day's check,
+        any events that open an encounter, and a
         [`RestOwedEvent`][osrlib.crawl.events.RestOwedEvent] when the party comes to owe a day's rest. Then a
         [`MarchEndedEvent`][osrlib.crawl.events.MarchEndedEvent].
 
@@ -5343,6 +5345,9 @@ class Parley(Command):
     otherwise stays hostile: it still attacks when its patience runs out, which can be at the end
     of the parley's own round.
 
+    In forest or jungle, attacking or hostile monsters that surprised only the party act before it can talk. The
+    round passes with no reaction roll and no answer, and they attack.
+
     An adventure reacts to the answer with a
     [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern], such as a trigger that ends
     the encounter when the monsters answer friendly.
@@ -5398,7 +5403,8 @@ class Evade(Command):
     Each failed attempt costs 24 hours. The party eats, gets no sleep and uses up its march. It runs to a
     random neighbouring hex if possible. A town there ends the chase. Faster pursuers have a 50% chance of
     catching the party. If the party can still run, send `Evade` again. Spending a round on another order
-    means stopping. Once battle begins, use a formation retreat to try to escape again.
+    means stopping. Once battle begins, use a formation retreat to try to escape again. If the last pursuer
+    dies on the way, the chase ends there, and the hours count toward the day's march.
 
     In a dungeon, the party escapes if it outruns every willing pursuer. Each group that can keep up runs at
     its own rate. Monsters use their fastest movement mode that works in a dungeon, including flight but
@@ -5602,7 +5608,8 @@ class EngageBattle(Command):
     happen only in battle, so this is how the party starts a fight.
     [`TurnUndead`][osrlib.crawl.commands.TurnUndead] is the one aggressive act the
     party can take in an encounter without starting a battle first. When the monsters were
-    surprised at the start of the encounter, the party gets a free first round. During a
+    surprised at the start of the encounter, the party gets a free first round. In forest or jungle, attacking or
+    hostile monsters that surprised only the party get the free round instead. During a
     pursuit, the party turns and fights, and each group stands where the chase has left it, as
     its [`EncounterGroup.distance_feet`][osrlib.crawl.encounter.EncounterGroup.distance_feet] shows,
     and no nearer than 5'. In `battle` mode, send one
@@ -5899,6 +5906,9 @@ class TurnUndead(Command):
     destroyed, the monsters that weren't turned attack at once, and battle starts. In a group
     that was only partly turned, the turned monsters, and any afraid ones, split off as a new
     group and flee.
+
+    In forest or jungle, attacking or hostile monsters that surprised only the party act before the member can
+    present the symbol. Nothing is turned, and battle starts.
 
     To learn which members the session would refuse, and why, before you send the command, read
     [`EncounterView.turn_undead_rejections`][osrlib.crawl.views.EncounterView.turn_undead_rejections] in the
@@ -10349,7 +10359,7 @@ class SpawnMonsters(Command):
         [`EncounterStartedEvent`][osrlib.crawl.events.EncounterStartedEvent], the
         reaction roll, and a
         [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent]. On a hex, the party can try to evade attackers
-        before battle unless only the party is surprised or you set `stance="attacks"`.
+        before battle unless only the party is surprised outside forest or jungle, or you set `stance="attacks"`.
         A group with morale 2 flees as battle opens, with a
         [`MonsterFledEvent`][osrlib.crawl.events.MonsterFledEvent] followed right away by a
         [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent].
@@ -11046,7 +11056,8 @@ class AdvanceTime(Command):
     Use it for a week of travel or a referee's "an hour later". This command is legal in every mode except
     `returning`. You can advance the clock even after the party dies.
     The clock sets the deadline for raising the dead. Effects expire and the party eats provisions as usual.
-    The referee decides on encounters. Any wilderness check due during the advance lapses.
+    The referee decides on encounters, so the advance never brings one. A wilderness check that comes due
+    [waits][osrlib.crawl.states.DayCheck] for the party's next march or rest.
     The time doesn't count toward the party's rest.
 
     The clock moves by exactly `n` of `unit` from wherever it stands. A turn is 60 rounds and a day 8,640, so one turn
