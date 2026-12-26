@@ -3136,6 +3136,9 @@ class UseItem(Command):
     damage. The light has no duration, stays with the sword when it changes hands, and goes out
     when no member carries the sword.
 
+    In forest or jungle, attacking or hostile monsters that surprised only the party act before the member can use
+    the item. Nothing is spent, and battle starts.
+
     The player view names a magic item the party hasn't identified only by its category, as "a ring" or
     "a scroll", or by the weapon or armour underneath it, as in "a sword with a faint aura". So a command
     of such an item is accepted or refused only on what the view shows, and an accepted one takes the
@@ -5397,7 +5400,9 @@ class Evade(Command):
     can pursue. Groups fleeing after a failed morale check or entirely turned or afraid won't follow.
 
     On a hex, the party can slip away automatically while only the monsters are surprised. If only the party
-    was surprised, it has a 10% chance against pursuers in forest or jungle and can't evade them elsewhere.
+    was surprised, it has a 10% chance against pursuers in forest or jungle and can't evade them elsewhere. Any
+    other first order that takes a round comes too late there: the monsters take a free round, and the order has no
+    effect.
     Otherwise [`evasion_chance`][osrlib.core.wilderness.evasion_chance] uses group sizes, running rates and terrain.
 
     Each failed attempt costs 24 hours. The party eats, gets no sleep and uses up its march. It runs to a

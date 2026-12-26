@@ -202,6 +202,8 @@ from osrlib.crawl._group_fields import _group_fields
 from osrlib.crawl._stated_hit_points import _referee_companion_ids
 from osrlib.crawl.commands import (
     Approach,
+    Command,
+    CommandKind,
     DropItems,
     EngageBattle,
     Evade,
@@ -508,9 +510,9 @@ class EncounterState(_Model):
     that attack start the battle once the round has passed."""
     party_skip_rounds: int = Field(default=0, ge=0, exclude_if=not_)
     """The rounds that a party surprised in a forest or jungle still has to lose. While it's 1, the party can give
-    one order: [`Evade`][osrlib.crawl.commands.Evade] has its chance, and any other order gives the monsters their
-    free round. Elsewhere, the monsters take that round before the party's first order. Saves omit this field when
-    it's 0."""
+    one order: [`Evade`][osrlib.crawl.commands.Evade] has its chance. Any other order that takes a round comes too
+    late, so the monsters take their free round and nothing else comes of it. Elsewhere, the monsters take that round
+    before the party's first order. Saves omit this field when it's 0."""
     hostile_deadline: int | None = None
     """The encounter round at which hostile monsters attack. The session sets it each time the stance
     becomes hostile, and it's None until then. It applies only while the stance is hostile, so once a
@@ -1514,6 +1516,24 @@ def _pass_round(session, *, bait: str | None = None, waited: bool = False) -> li
     return [*events, *_end_of_round(session, waited=waited)]
 
 
+def _carry_out_ambushed(session, command: Command, handler) -> tuple[list[Rejection], list[Event]]:
+    """Carry out a command while a party surprised in a forest or jungle still has a round to lose.
+
+    `Evade` has its chance first. Any other order that takes time comes too late, whatever it is: the monsters take
+    their free round, and nothing else comes of the order. The order runs on a copy of the session to learn whether
+    it would be refused, or takes no time, as when readying is free. A referee's command is carried out as always.
+    """
+    if isinstance(command, Evade) or command.command_kind is not CommandKind.PLAY:
+        return handler(session, command)
+    trial = session._copy()
+    rejections, _ = handler(trial, command)
+    if rejections:
+        return rejections, []
+    if trial.mode is SessionMode.ENCOUNTER and trial.clock.rounds == session.clock.rounds:
+        return handler(session, command)
+    return [], _pass_round(session, waited=isinstance(command, Wait))
+
+
 # ---------------------------------------------------------------------- command handlers
 
 
@@ -1648,9 +1668,6 @@ def _handle_parley(session, command: Parley) -> tuple[list[Rejection], list[Even
     member, rejections = _party_members._member_able(session, command.character_id)
     if rejections:
         return rejections, []
-    if state.party_skip_rounds:
-        # Surprised, the party gets no word out before the monsters act.
-        return [], _end_of_round(session)
     events: list[Event] = []
     before = state.stance
     assert before is not None, "an open encounter has a stance once its opening is done"
@@ -2018,8 +2035,8 @@ def _handle_engage_battle(session, command: EngageBattle) -> tuple[list[Rejectio
         return rejections, []
     # The party gets a free round only if the monsters were surprised: the
     # round they would have sat out becomes the party's free round.
-    party_free, monsters_free = state.monsters_skip_rounds > 0, state.party_skip_rounds > 0
-    state.monsters_skip_rounds = state.party_skip_rounds = 0
+    party_free = state.monsters_skip_rounds > 0
+    state.monsters_skip_rounds = 0
     if state.pursuit is not None:
         # Turning to fight mid-chase: each group stands where the chase has left it, and no nearer than melee range.
         for group in state.groups:
@@ -2027,7 +2044,7 @@ def _handle_engage_battle(session, command: EngageBattle) -> tuple[list[Rejectio
         state.pursuit = None
         # The party fights where its flight began, so it no longer leaves by the door it named.
         state.fled_through = None
-    return [], battle_module.start_battle(session, party_free_round=party_free, monsters_free_round=monsters_free)
+    return [], battle_module.start_battle(session, party_free_round=party_free)
 
 
 def _turn_undead_rejections(session, character_id: str) -> tuple[Any, list[Rejection]]:
@@ -2062,9 +2079,6 @@ def _handle_turn_undead(session, command: TurnUndead) -> tuple[list[Rejection], 
     if rejections:
         return rejections, []
     state = session.encounter
-    if state.party_skip_rounds:
-        # Surprised, the cleric presents no symbol before the monsters act.
-        return [], _end_of_round(session)
     definition = member.definition
     from osrlib.crawl import battle as battle_module
 

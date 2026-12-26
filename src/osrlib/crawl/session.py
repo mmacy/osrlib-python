@@ -1937,7 +1937,12 @@ class GameSession:
             from osrlib.crawl import _tactical_monsters
 
             fallen_before = _tactical_monsters._fallen(self, self.battle.grid)
-        rejections, events = handler(self, command)
+        if self.encounter is not None and self.encounter.party_skip_rounds:
+            from osrlib.crawl import encounter as encounter_module
+
+            rejections, events = encounter_module._carry_out_ambushed(self, command, handler)
+        else:
+            rejections, events = handler(self, command)
         if rejections:
             return rejections, []
         if self._slew_a_monster(events):
@@ -2117,10 +2122,13 @@ class GameSession:
             # () town
             ```
         """
+        return tuple(self._copy().execute(command).rejections)
+
+    def _copy(self) -> GameSession:
+        """Return a copy of the session with no listeners and no event log, to try a command on."""
         from osrlib.persistence import load_game, save_game
 
-        copy = load_game(save_game(self, include_event_log=False))
-        return tuple(copy.execute(command).rejections)
+        return load_game(save_game(self, include_event_log=False))
 
     def ordered_members(self, command: Command) -> tuple[str, ...]:
         """Return the party members a command gives orders to, without carrying the command out.
@@ -3067,7 +3075,7 @@ class GameSession:
                 [`Rest`][osrlib.crawl.commands.Rest] with `hidden` set passes both `resting`
                 and `hidden`.
             field: Whether the dungeon rules for rest and wandering monsters apply. Defaults to
-                whether the game is in `exploring` mode. This flag has no effect on wilderness checks.
+                whether the game is in `exploring` mode. This flag has no effect on the road.
 
         Returns:
             The events, and True when a wandering encounter interrupted the span.
@@ -3117,6 +3125,9 @@ class GameSession:
         events: list[Event] = []
         for _ in range(turns):
             events.extend(self.advance_rounds(ROUNDS_PER_TURN - self.clock.rounds % ROUNDS_PER_TURN))
+            if self.dungeon_state.location.kind == "wilderness":
+                # A march and a rest have rules of their own on the road, whatever `field` says.
+                continue
             in_field = field if field is not None else self.mode is SessionMode.EXPLORING
             if in_field and not self.party.living_members():
                 # The rest and wandering rules apply only to a living party: a span that kills the last

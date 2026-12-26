@@ -1664,7 +1664,7 @@ Wilderness Adventuring gives the frequency but leaves the hour to the referee.
 
 > **Frequency:** A check is typically rolled once per day, but the referee may choose to make more checks: up to three or four per day.
 
-The first time the clock advances outdoors after each dawn, osrlib rolls 1d12 and schedules a check that many hours later. The new roll replaces a check that hasn't been made, so there's at most one check from each dawn to the next. A party that sets out late in the day has a smaller chance of a check before dawn, because it spends less time outdoors.
+The first time the clock advances outdoors after each dawn, osrlib rolls 1d12 and schedules a check that many hours later. The new roll replaces a check that hasn't been made, and a check whose hour would be the next dawn or later never comes. So there's at most one check from each dawn to the next. A party that sets out late in the day has a smaller chance of a check before dawn, because it spends less time outdoors.
 
 [`Travel`][osrlib.crawl.commands.Travel] and [`Rest`][osrlib.crawl.commands.Rest] make the check. If it comes due during an encounter, or while time passes in any other way, it waits until the party next marches or rests outdoors. [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] never brings an encounter itself. Once due, a check lapses at the next dawn, when the party enters a town or a dungeon, or if it came due while the party [ran from monsters](#a-day-of-flight).
 
@@ -1702,11 +1702,11 @@ Encounters says “Any sides that are not surprised decide how they will respond
 
 A wandering group that attacks on sight can still be hundreds of feet away. Unless the attackers alone gained surprise, osrlib gives the party an order before battle on a hex. The party can try [`Evade`][osrlib.crawl.commands.Evade]. If it spends a round instead, the usual rules for surprise and reaction apply. Attackers that alone are surprised lose one round. If the party spends that round on anything but `Evade`, battle begins when it has passed.
 
-In forest and jungle, a party that alone is surprised by attacking or hostile monsters still gives its first order, because dense woodland gives it [a chance to evade](#cover-and-surprise-during-evasion). If `Evade` fails, a day of flight begins. Any other order gives the monsters their free round first, so the party can't talk or turn undead in time. Everywhere else the monsters take that round at once.
+In forest and jungle, a party that alone is surprised by attacking or hostile monsters still gives its first order, because dense woodland gives it [a chance to evade](#cover-and-surprise-during-evasion). If `Evade` fails, a day of flight begins. Any other order that takes a round comes too late, whether it's talk, a wand or a holy symbol. The monsters take their free round, and nothing else comes of the order. Everywhere else the monsters take that round at once.
 
 A referee who explicitly sets `stance="attacks"` on [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] starts battle immediately.
 
-See `crawl/encounter.py`, `test_travel.py::TestTheDaysCheck::test_a_party_that_sees_its_attackers_gives_the_first_order`, `test_travel.py::TestTheDaysCheck::test_attackers_that_are_surprised_lose_one_round` and `test_travel.py::TestGettingAway::test_a_party_surprised_in_a_forest_can_run_before_the_monsters_act`.
+See `crawl/encounter.py`, `test_travel.py::TestTheDaysCheck::test_a_party_that_sees_its_attackers_gives_the_first_order`, `test_travel.py::TestTheDaysCheck::test_attackers_that_are_surprised_lose_one_round`, `test_travel.py::TestGettingAway::test_a_party_surprised_in_a_forest_can_run_before_the_monsters_act` and `test_travel.py::TestGettingAway::test_an_order_that_takes_a_round_comes_too_late_in_an_ambush`.
 
 ### The encounter procedure
 

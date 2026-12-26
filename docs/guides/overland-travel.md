@@ -312,7 +312,7 @@ Read [`EncounterStartedEvent`][osrlib.crawl.events.EncounterStartedEvent] for su
 
 ### Get away before the fight
 
-Offer [`Evade()`][osrlib.crawl.commands.Evade] when `view.encounter.evade_rejections["none"]` is empty. Only hostile or attacking groups give chase. If only the monsters are surprised, run before they recover to get away automatically. If only the party is surprised, it has a 10% chance to evade pursuers in forest or jungle and no chance elsewhere. Any other first order gives those monsters a free round. When both or neither are surprised, the odds depend on numbers, speed and cover.
+Offer [`Evade()`][osrlib.crawl.commands.Evade] when `view.encounter.evade_rejections["none"]` is empty. Only hostile or attacking groups give chase. If only the monsters are surprised, run before they recover to get away automatically. If only the party is surprised, it has a 10% chance to evade pursuers in forest or jungle and no chance elsewhere. Any other first order that takes a round comes too late: those monsters get a free round, and the order has no effect. When both or neither are surprised, the odds depend on numbers, speed and cover.
 
 Run this example with osrlib 3.2. Three hours north of Alder, the party spots two hostile wereboars 150 yards away. With seed 1188 the party slips away and finishes the march.
 

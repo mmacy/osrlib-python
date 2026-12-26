@@ -56,6 +56,7 @@ from osrlib.crawl.commands import (
     Parley,
     PlaceParty,
     PrepareSpells,
+    ReadyItem,
     Rejoin,
     ResolveBattleRound,
     Rest,
@@ -75,6 +76,7 @@ from osrlib.crawl.commands import (
     TravelToTown,
     TurnUndead,
     UseFeature,
+    UseItem,
     UseStairs,
     Wait,
 )
@@ -435,6 +437,12 @@ class TestTheMarchsPenalty:
         assert "exploration.fatigue.recovered" in codes(play(game, LeaveDungeon()))
         assert game.ledger.effects == [] and game.turns_since_rest == 0
 
+    def test_the_dungeons_hourly_rest_isnt_owed_on_the_road(self):
+        game = start()
+        play(game, SetOut())
+        assert game.advance_turns(6, field=True) == ([], False)
+        assert (game.turns_since_rest, game.wandering_counter, game.ledger.effects) == (0, 0, [])
+
 
 def attackers(template_id: str, count: int, distance: int) -> SpawnMonsters:
     """Start a fight without surprise or a reaction roll."""
@@ -584,18 +592,22 @@ class TestTheDaysCheck:
         assert not checks(play(game, Rest(kind="turn")))
 
     def test_dawns_roll_replaces_a_check_that_has_not_come(self):
-        game = start()
+        game = start(seed=BOARS)
+        play(game, SetOut(), Rest(kind="turn"))
+        assert game.party_state.journey.check.due == HOUR
+        game = start(seed=BOARS)
         play(game, AdvanceTime(n=21 * 6, unit="turn"), SetOut(), Rest(kind="turn"))
         check = game.party_state.journey.check
-        assert check.due > check.next_dawn, "it's five in the morning"
+        assert (check.due, check.next_dawn) == (None, 22 * HOUR), "the hour rolled at five in the morning is dawn"
         assert len(checks(play(game, Rest(kind="day")))) == 1
 
-    def test_attackers_that_are_surprised_lose_one_round(self):
+    @pytest.mark.parametrize("order", [Wait(), Parley(character_id=LEAD)])
+    def test_attackers_that_are_surprised_lose_one_round(self, order):
         game = start(crypt(chance=None, setting=one_zone(ASHVALE, 6, table("zombie"))), seed=ZOMBIES)
         play(game, SetOut(), Rest(kind="night"))
         assert (game.encounter.stance, game.encounter.monsters_surprised) == ("attacks", True)
         assert not game.encounter.party_surprised and game.mode is SessionMode.ENCOUNTER
-        play(game, Wait())
+        play(game, order)
         assert (game.mode, game.battle.round, game.battle.monsters_hold_rounds) == (SessionMode.BATTLE, 0, 0)
 
     def test_a_group_has_the_treasure_that_was_generated_with_it(self):
@@ -694,6 +706,22 @@ class TestGettingAway:
         answered = play(game, order)
         assert (game.mode, game.battle.round) == (SessionMode.BATTLE, 1), "the monsters had their free round"
         assert "encounter.parley.answered" not in codes(answered)
+        survives_a_save_and_a_replay(game)
+
+    def test_an_order_that_takes_a_round_comes_too_late_in_an_ambush(self):
+        game = start(seed=AMBUSHED, ruleset=Ruleset(readying_takes_action=False))
+        play(game, *(GrantItem(character_id=MAGE, item_id=item) for item in ("wand_of_fire_balls", "dagger")), SetOut())
+        play(game, PlaceParty(location=PartyLocation(kind="wilderness"), hex="0404"))
+        play(game, SpawnMonsters(template_id="orc", count_fixed=1, distance_feet=30, stance="hostile", aware=True))
+        wand = next(i for i in game.member(MAGE).inventory.all_instances() if isinstance(i, MagicItemInstance))
+        before = session_state(game)
+        assert not game.execute(UseItem(character_id=SECOND, item_id=wand.instance_id)).accepted
+        assert session_state(game) == before, "a refusal costs nothing"
+        play(game, ReadyItem(character_id=MAGE, item_id="dagger"))
+        assert game.encounter.party_skip_rounds == 1, "readying is free here"
+        used = play(game, UseItem(character_id=MAGE, item_id=wand.instance_id, target_id=game.encounter.groups[0].id))
+        assert used[0].code == "battle.started" and "items.device.activated" not in codes(used)
+        assert (game.mode, game.battle.round) == (SessionMode.BATTLE, 1)
         survives_a_save_and_a_replay(game)
 
     def test_a_party_that_runs_for_a_day_and_then_escapes(self):

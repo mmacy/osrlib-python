@@ -98,13 +98,15 @@ def _pass_outdoors(
 def _roll_the_hour(session) -> None:
     """Roll the hour of the day's check, the first time the clock moves outdoors after a dawn.
 
-    The roll replaces a check that hasn't been made, so there's one check from each dawn to the next.
+    The roll replaces a check that hasn't been made. A check whose hour is the next dawn or later never comes, because
+    that dawn's roll replaces it, so there's at most one from each dawn to the next.
     """
     journey, now = _journey(session), session.clock.rounds
     if journey.check is not None and now < journey.check.next_dawn:
         return
     hours = roll_encounter_hour(session.streams.get(WILDERNESS_STREAM))
-    journey.check = DayCheck(next_dawn=_dawn_after(session, now), due=now + hours * _ROUNDS_PER_HOUR)
+    due, next_dawn = now + hours * _ROUNDS_PER_HOUR, _dawn_after(session, now)
+    journey.check = DayCheck(next_dawn=next_dawn, due=due if due < next_dawn else None)
 
 
 def _check_is_due(session) -> bool:

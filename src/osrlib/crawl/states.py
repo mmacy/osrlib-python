@@ -437,8 +437,8 @@ class DayCheck(_Model):
     next_dawn: int = Field(ge=0)
     """The first dawn after the last scheduling roll, in rounds from the start of the game clock."""
     due: int | None = Field(default=None, ge=0)
-    """The round of the check on the game clock, or `None` once it's made or has lapsed. A check whose round has passed
-    waits for the party to march or rest."""
+    """The round of the check on the game clock, or `None` when none is to come: it has been made, it has lapsed, or its
+    hour would be the next dawn or later. A check whose round has passed waits for the party to march or rest."""
 
 
 class KnownSite(_Model):
