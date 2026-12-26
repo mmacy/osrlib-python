@@ -4539,21 +4539,20 @@ class PromoteRetainer(Command):
 class LeaveBehind(Command):
     """Leave a dead or petrified member behind in town, or retire a player character who still stands.
 
-    Use it when the party won't bring a fallen member back now, or when a player wants to stop playing a character for a
-    while or for good. It takes
-    out a player character, a retainer, or a companion who is dead or turned to stone, or a living player character.
-    [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer] lets a living retainer go, and the adventure decides when
-    a living companion parts from the party.
+    Use it when the party won't bring a fallen member back now, or when a player wants to stop playing a character for
+    a while or for good. It takes out a player character, a retainer, or a companion who is dead or turned to stone, or
+    a living player character. [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer] lets a living retainer go,
+    and the adventure decides when a living companion parts from the party.
 
     The member stays in the town, in [`PartyState.away`][osrlib.crawl.states.PartyState.away], and can come back with
     [`Rejoin`][osrlib.crawl.commands.Rejoin]. While the party is [`fallen`][osrlib.crawl.states.PartyState.fallen], a
     member who leaves is gone for good.
 
-    They keep everything they carry, except that items any adventure still needs pass
-    first to a member who stands, and to a companion the referee controls only when nobody else does. So take what the
-    party wants before you send this: a [`TakeItems`][osrlib.crawl.commands.TakeItems] takes gear and coins from a dead
-    member. It refuses to take anything from a member turned to stone, and a player character who is retiring hands
-    things over with [`GiveItems`][osrlib.crawl.commands.GiveItems].
+    They keep everything they carry, except that items any adventure still needs pass first to a member who stands, and
+    to a companion the referee controls only when nobody else does. So take what the party wants before you send this:
+    a [`TakeItems`][osrlib.crawl.commands.TakeItems] takes gear and coins from a dead member. It refuses to take
+    anything from a member turned to stone, and a player character who is retiring hands things over with
+    [`GiveItems`][osrlib.crawl.commands.GiveItems].
 
     A dead retainer's record goes with them, and comes back with them. The session pays nothing they are owed, and
     nobody's reputation changes.
