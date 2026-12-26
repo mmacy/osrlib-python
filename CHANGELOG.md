@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Use `osrlib.core.wilderness` without a `GameSession` to calculate travel time, check whether the party gets lost, forage, roll wandering encounters by terrain, and find out whether the party gets away ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
+- Use `osrlib.core.wilderness` without a `GameSession` to calculate travel time, check whether the party gets lost, forage, roll wandering encounters by terrain, and find out whether the party gets away ([#1045](https://github.com/mmacy/osrlib-python/pull/1045)).
 
 ## [3.1.0] - 2026-12-25
 
