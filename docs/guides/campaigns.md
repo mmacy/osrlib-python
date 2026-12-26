@@ -112,6 +112,8 @@ print([entry.status for entry in campaign.adventures])
 
 Read [`campaign.runs`][osrlib.crawl.campaign.Campaign.runs] for what happened on each run. Read [`entry.status`][osrlib.crawl.campaign.CampaignAdventure.status] for the result at the last hand-off. A first visit still shows as `"new"` until you close it.
 
+To take the party back to an adventure it left, open it again with the same key, register your listeners, and send [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] before any other command.
+
 Between runs you can assign a new [`Ruleset`][osrlib.core.ruleset.Ruleset] to `campaign.ruleset`. Assigning one while a run is open raises `ValueError` with `campaign.run.open`. To spend time traveling between towns, send [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] after opening the next adventure.
 
 ## Handle a refusal
@@ -121,7 +123,6 @@ Call [`check_open`][osrlib.crawl.campaign.Campaign.check_open] with the key, see
 | Code | What to do |
 | --- | --- |
 | `campaign.adventure.unknown` | Check the spelling against `entry.key` in `campaign.adventures`. Add the adventure if it's missing. |
-| `campaign.adventure.played` | You can't reopen an adventure after a hand-off. To play it from the beginning, add it under another key. |
 | `campaign.run.open` | Find the saved game for `params["run"]`. Resume it, close it if play has ended, or [abandon a lost game](#recover-when-the-game-save-is-lost). |
 | `campaign.run.limit` | The history is full at `params["limit"]` runs (10,000 including abandoned runs). You can still save and read the campaign. |
 | `campaign.over` | [Start a new campaign](#when-the-campaign-ends) with new characters. |

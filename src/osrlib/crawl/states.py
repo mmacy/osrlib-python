@@ -666,4 +666,5 @@ class Handoff(_Model):
     Keep it to inspect the outcome, or to return the party to this adventure later. For a return, pass it to
     [`GameSession.new`][osrlib.crawl.session.GameSession.new] as `adventure_state`, with the same adventure. Always
     pass the state from the latest hand-off of the adventure. The start can't tell an earlier one, which would let the
-    party win again and collect the same rewards. A `Campaign` keeps the latest state for you."""
+    party win again and collect the same rewards. A [`Campaign`][osrlib.crawl.campaign.Campaign] keeps the latest state
+    for you."""

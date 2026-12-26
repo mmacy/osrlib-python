@@ -962,7 +962,7 @@ class GameSession:
         and adventure states, the adventure key and digest, the seed, the ruleset, and the engine version.
         [`Campaign.open`][osrlib.crawl.campaign.Campaign.open] adds `campaign_id` and `run_number` together.
         [`Campaign.check_close`][osrlib.crawl.campaign.Campaign.check_close] checks both and compares a digest
-        of the whole opening. Treat this dictionary as read-only. Play changes only the live state.
+        of the opening, without its listener data. Treat this dictionary as read-only. Play changes only the live state.
 
         [`save_game`][osrlib.persistence.save_game] includes the snapshot in `payload["run"]["opening"]`.
         [`replay_session`][osrlib.persistence.replay_session] checks the adventure digest only under
@@ -1096,8 +1096,8 @@ class GameSession:
                 Omit it to start with only this adventure's town.
             adventure_state: The [`AdventureState`][osrlib.crawl.states.AdventureState] to copy for a return, from the
                 party's latest hand-off of this adventure. `new` can't tell an earlier one, which would let the party
-                win again and collect the same rewards. A `Campaign` keeps the latest state for you. The return needs
-                a `PartyState` whose clock is at or past
+                win again and collect the same rewards. A [`Campaign`][osrlib.crawl.campaign.Campaign] keeps the
+                latest state for you. The return needs a `PartyState` whose clock is at or past
                 [`left_round`][osrlib.crawl.states.AdventureState.left_round]. Omit it for a fresh start.
 
         Returns:

@@ -18,12 +18,15 @@ from osrlib.crawl.commands import (
     EnterDungeon,
     GrantItem,
     LeaveAdventure,
+    ResumeAdventure,
     SessionMode,
     SetFlag,
     SetHiringIllWill,
     TravelToTown,
 )
+from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.session import GameSession
+from osrlib.crawl.triggers import TimeElapsedPattern, TriggerSpec
 from osrlib.errors import ContentValidationError, StartRefused
 from osrlib.persistence import (
     MAX_CAMPAIGN_ADVENTURES,
@@ -97,7 +100,7 @@ def test_two_adventures_and_independent_saves():
     refused(campaign, game)
     assert campaign.adventures[0].state.flags == {"gate": True}
     assert [entry.status for entry in campaign.adventures] == ["unfinished", "new"]
-    assert campaign.check_open("mines")[0].code == "campaign.adventure.played"
+    assert campaign.check_open("mines") == ()
 
     campaign.ruleset = Ruleset(max_hp_at_first_level=True)
     tomb = campaign.open("tomb", seed=9)
@@ -142,6 +145,75 @@ def test_same_start_in_two_campaigns_and_a_lost_game_found_after_abandoning():
     refused(first, altered)
     first.close(again)
     assert restored(first).runs[-1].number == 2
+
+
+def test_a_party_returns_to_an_adventure_it_left_wins_it_and_visits_it_again():
+    def go(game, *commands):
+        for command in commands:
+            result = game.execute(command)
+            assert result.accepted, result.rejections
+
+    relic = GearTemplate(id="relic", name="Relic", cost_gp=0)
+    quest = build_fetch_quest(concludes_adventure=True, activation=None)
+    ritual = TriggerSpec(
+        id="ritual", when=TimeElapsedPattern(turns=3), consequences=(SetFlag(key="ritual", value=True),)
+    )
+    campaign = prepared()
+    mines = build_adventure(0).model_copy(update={"items": (relic,), "quests": (quest,), "triggers": (ritual,)})
+    campaign.add_adventure(mines, key="salt")
+    game = campaign.open("salt", seed=7)
+    go(game, GrantItem(character_id="character-0001", item_id="relic"), SetFlag(key="gate", value=True))
+    go(game, AdvanceTime(n=1, unit="turn"), LeaveAdventure())
+    campaign.close(game)
+    campaign = restored(campaign)
+
+    tomb = campaign.open("tomb", seed=8)
+    campaign, tomb = resume(campaign, tomb)
+    assert tomb.member("character-0001").inventory.items[-1].template.id == "@salt/relic"
+    go(tomb, AdvanceTime(n=5, unit="turn"), LeaveAdventure())
+    campaign.close(tomb)
+    campaign = restored(campaign)
+
+    at_rest = save_campaign(campaign)
+    assert campaign.check_open("salt") == () and save_campaign(campaign) == at_rest
+    lost = campaign.open("salt", seed=9)
+    go(lost, ResumeAdventure(), SetFlag(key="gate", value=False), AdvanceTime(n=1, unit="day"), LeaveAdventure())
+    campaign = restored(campaign)
+    campaign.abandon()
+    campaign = restored(campaign)
+    refused(campaign, lost)
+    assert save_campaign(campaign)["payload"] | {"runs": at_rest["payload"]["runs"]} == at_rest["payload"]
+
+    game = campaign.open("salt", seed=9)
+    campaign, game = resume(campaign, game)
+    assert game.mode is SessionMode.RETURNING
+    assert campaign.open_run.opened_round == game.clock.rounds == 360
+    refused(campaign, game, "session.hand_off.still_playing")
+    game.register_listener(Interpreter(game))
+    go(game, ResumeAdventure())
+    assert game.flags == {"gate": True, "ritual": True}
+    assert game.member("character-0001").inventory.items[-1].template.id == "relic"
+    campaign, game = resume(campaign, game)
+    go(game, AdvanceTime(n=1, unit="turn"), CompleteQuest(quest_id=quest.id))
+    campaign, game = resume(campaign, game)
+    campaign.close(replay_session(save_game(game)))
+    campaign = restored(campaign)
+    assert [run.outcome for run in campaign.runs] == ["left", "left", "abandoned", "won"]
+    state = campaign.adventures[-1].state
+    assert (state.opened_round, state.won_round, state.left_round) == (0, 420, 420)
+    assert "salt" not in campaign.party_state.needed
+
+    # The party can look in again, and the adventure stays won by the run that won it.
+    game = campaign.open("salt", seed=10)
+    go(game, ResumeAdventure(), AdvanceTime(n=1, unit="turn"), LeaveAdventure())
+    campaign.close(game)
+    campaign = restored(campaign)
+    assert campaign.runs[-1].outcome == "left" and campaign.adventures[-1].status == "won"
+    assert (campaign.adventures[-1].state.won_round, campaign.adventures[-1].state.left_round) == (420, 480)
+    document = save_campaign(campaign)
+    document["payload"]["runs"][-1]["outcome"] = "won"
+    with pytest.raises(ContentValidationError, match="victory"):
+        load_campaign(document)
 
 
 def test_winning_on_round_zero_survives_the_document():
@@ -231,12 +303,20 @@ def test_listener_data_is_opaque_to_serialization_and_the_costly_keys_check():
     campaign = prepared()
     game = campaign.open("mines", seed=7)
     assert game.execute(LeaveAdventure()).accepted
-    game.listener_state["probe"] = {"bytes": b"\xff", "k" * 2_000: [0] * 1_000}
+    game.listener_state["probe"] = {"bytes": b"\xff", 3: (1, 2), "k" * 2_000: [0] * 1_000}
     expected = save_game(game)["payload"]["adventure_state"]["listener_state"]
     campaign.close(game)
     document = save_campaign(campaign)
     assert document["payload"]["adventures"][0]["state"]["listener_state"] == expected
     assert load_campaign(document).adventures[0].state.listener_state == expected
+
+    again = campaign.open("mines", seed=8)
+    again.listener_state["probe"].clear()
+    assert campaign.adventures[0].state.listener_state == expected
+    loaded = load_game(save_game(again))
+    assert loaded.opening == again.opening
+    assert loaded.execute(ResumeAdventure()).accepted and loaded.execute(LeaveAdventure()).accepted
+    assert campaign.check_close(loaded) == ()
 
 
 def test_a_handed_off_party_keeps_its_clock_and_prior_commitments():

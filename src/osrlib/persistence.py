@@ -1178,6 +1178,20 @@ def _restore_morale_checks_held(session: GameSession) -> None:
             group.morale_checks_held = held
 
 
+def _loaded_opening(opening: Mapping | None) -> dict | None:
+    """Normalize a checked opening's containers without dropping unknown fields or replacing non-finite floats.
+
+    The listeners' data can be anything, so it's copied as it is.
+    """
+    if opening is None:
+        return None
+    state = dict(opening["adventure_state"])
+    listeners = {"listener_state": copy.deepcopy(state.pop("listener_state"))} if "listener_state" in state else {}
+    loaded = to_jsonable_python({**opening, "adventure_state": state}, inf_nan_mode="constants")
+    loaded["adventure_state"].update(listeners)
+    return loaded
+
+
 def load_game(document: Mapping[str, object]) -> GameSession:
     """Restore a [`GameSession`][osrlib.crawl.session.GameSession] from a saved game.
 
@@ -1412,8 +1426,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             _saved_states=(party, setting, state),
         )
         session.mode = run.mode
-        # Normalize Python containers on input without dropping unknown fields or replacing non-finite floats.
-        session.opening = to_jsonable_python(payload["run"].get("opening"), inf_nan_mode="constants")
+        session.opening = _loaded_opening(payload["run"].get("opening"))
         if run.encounter is not None:
             _check_issued_ids(party.allocator, {"group": (group.id for group in run.encounter.groups)})
         _check_adventure_references(session)

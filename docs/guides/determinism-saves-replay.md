@@ -23,7 +23,7 @@ assert save_game(replayed) == document
 
 You can inspect the opening through [`GameSession.opening`][osrlib.crawl.session.GameSession.opening] or `document["payload"]["run"]["opening"]`. It includes the starting party, setting, and adventure states, the adventure key and digest, the seed, the ruleset, and the engine version. If the party started two abreast, replay starts two abreast even if the party later changed formation. The opening adds roughly the size of the starting party to each save, even if you omit the event log. Neither the player view nor the referee view includes it.
 
-For a [campaign](campaigns.md), the opening also includes `campaign_id` and `run_number`. [`Campaign.close`][osrlib.crawl.campaign.Campaign.close] checks those fields and a digest of the entire opening against the open run. Standalone games omit both fields.
+For a [campaign](campaigns.md), the opening also includes `campaign_id` and `run_number`. [`Campaign.close`][osrlib.crawl.campaign.Campaign.close] checks those fields and a digest of the opening, without its listener data, against the open run. Standalone games omit both fields.
 
 Each [random stream](../reference/rng-streams.md) starts from the master seed, so the same commands under the same rules draw the same rolls. Replay uses the player-handle key from the save, or derives it from the seed if you omitted it. For an exact replay, use the same osrlib version. `replay_session` doesn't require a version match or compare the final states for you. Custom monster action policies and direct edits to the game aren't in the log. [Listeners](#listeners-during-replay) can also affect what matches.
 
