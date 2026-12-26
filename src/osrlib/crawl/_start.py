@@ -182,12 +182,12 @@ def _count_past(allocator: IdAllocator, people: Iterable[Character]) -> None:
 
 def _repeats(party: Party) -> Iterator[tuple[str, MagicItemInstance | ValuableInstance]]:
     """Yield the prefix and object for every use of an instance ID after the first in inventory order."""
-    seen: set[str] = set()
+    seen: set[tuple[str, str]] = set()
     for member in party.members:
         for prefix, thing in _instances(member):
-            if thing.instance_id in seen:
+            if (prefix, thing.instance_id) in seen:
                 yield prefix, thing
-            seen.add(thing.instance_id)
+            seen.add((prefix, thing.instance_id))
 
 
 def _separate_packs(party: Party) -> None:

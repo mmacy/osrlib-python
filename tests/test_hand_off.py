@@ -481,6 +481,14 @@ class TestAPlainPartyStartsClean:
         assert [len(pack.items) for pack in packs[:2]] == [len(packs[1].items) - 1, len(packs[1].items)]
         assert session_state(load_game(save_game(game))) == session_state(game)
 
+    def test_a_potion_and_a_gem_with_one_id_both_keep_it(self):
+        party = build_party()
+        potion = MagicItemInstance(instance_id="shared", template_id="potion_of_healing")
+        party.members[0].inventory.items.append(potion)
+        party.members[1].inventory.valuables.append(ValuableInstance(instance_id="shared", kind="gem", value_gp=10))
+        game = GameSession.new(party, adventure(), seed=9)
+        assert potion.instance_id == game.party.members[1].inventory.valuables[0].instance_id == "shared"
+
     def test_a_staff_forgets_the_day_it_healed_somebody_in_an_earlier_game(self):
         first = GameSession.new(build_party(), adventure(), seed=3)
         heal = UseItem(character_id=THIRD, item_id="magic-item-0001", target_id=LEAD)
