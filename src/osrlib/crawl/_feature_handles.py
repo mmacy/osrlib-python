@@ -123,9 +123,11 @@ def _use_handle(session, dungeon_id: str | None, level_number: int | None, featu
     return _USE_HANDLE_PREFIX + hmac.digest(_player_handle_key(session), _USE_DOMAIN + identity, sha256).hex()
 
 
-def _conditions_hold(session, conditions) -> bool:
-    """Whether every condition of a `shown_when` holds right now. An empty one always does."""
-    return all(session._condition_holds(condition) for condition in conditions)
+def _setting_feature(session, feature: FeatureSpec) -> bool:
+    """Only features supplied by the setting read its flags. An adventure wins ties at home."""
+    if session._placed is None or session.dungeon_state.location.kind != "town":
+        return False
+    return session._town_id != session._home_id or feature.id not in _adventure_index(session).home_feature_ids
 
 
 def _feature_shown(session, feature: FeatureSpec) -> bool:
@@ -134,7 +136,8 @@ def _feature_shown(session, feature: FeatureSpec) -> bool:
     The player view and the commands both ask this function, so a feature the view leaves out is one the commands
     don't know.
     """
-    return _conditions_hold(session, feature.shown_when)
+    setting = _setting_feature(session, feature)
+    return all(session._condition_holds(condition, setting=setting) for condition in feature.shown_when)
 
 
 def _shown_uses(session, feature: FeatureSpec) -> tuple[FeatureUseSpec, ...]:
@@ -142,7 +145,12 @@ def _shown_uses(session, feature: FeatureSpec) -> tuple[FeatureUseSpec, ...]:
 
     The player view lists these uses, and `UseFeature` resolves its `use_id` against them alone.
     """
-    return tuple(use for use in feature.all_uses if _conditions_hold(session, use.shown_when))
+    setting = _setting_feature(session, feature)
+    return tuple(
+        use
+        for use in feature.all_uses
+        if all(session._condition_holds(condition, setting=setting) for condition in use.shown_when)
+    )
 
 
 def _generated_feature_id(session, dungeon_id: str, level_number: int, cache_id: str) -> str:

@@ -38,6 +38,7 @@ from osrlib.crawl.commands import (
     GrantCoins,
     GrantItem,
     GrantValuable,
+    IncrementFlag,
     LeaveAdventure,
     LeaveBehind,
     LeaveDungeon,
@@ -48,6 +49,7 @@ from osrlib.crawl.commands import (
     Rejoin,
     Rest,
     ResumeAdventure,
+    RollFlag,
     SeekRetainers,
     SessionMode,
     SetFlag,
@@ -61,6 +63,7 @@ from osrlib.crawl.commands import (
     UseStairs,
 )
 from osrlib.crawl.dungeon import (
+    DescriptionVariant,
     Direction,
     DungeonSpec,
     FeatureSpec,
@@ -72,7 +75,7 @@ from osrlib.crawl.dungeon import (
 )
 from osrlib.crawl.encounter import EncounterGroup, EncounterState, _drop_loot
 from osrlib.crawl.events import TimeElapsedEvent
-from osrlib.crawl.gates import EffectActiveCondition, HasItemCondition, MemberCondition
+from osrlib.crawl.gates import EffectActiveCondition, FlagEqualsCondition, GateSpec, HasItemCondition, MemberCondition
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.region import RegionSpec, RouteSpec
 from osrlib.crawl.session import GameSession
@@ -706,6 +709,37 @@ def two_towns() -> Adventure:
 def drink(game: GameSession) -> UseFeature:
     (feature,) = game.view("player").town_features
     return UseFeature(character_id=LEAD, feature_id=feature.id, use_id=feature.uses[0].id)
+
+
+def test_only_features_from_the_setting_read_its_flags_even_in_the_home_town():
+    open_gate = FlagEqualsCondition(key="bells", value=2)
+    variant = DescriptionVariant(condition=open_gate, text="Open.")
+    use = FeatureUseSpec(id="drink", label="Drink", shown_when=(open_gate,), requires=GateSpec(conditions=(open_gate,)))
+    fountain = well("Water").model_copy(
+        update={"uses": (use,), "shown_when": (open_gate,), "description_when": (variant,)}
+    )
+    alder = TownSpec(name="Alder", features=(fountain,), description_when=(variant,))
+    towns = (SettingTown(id="alder", at="0103", town=alder),)
+    local = fountain.model_copy(update={"id": "gate"})
+    game = start(
+        crypt(
+            setting=ASHVALE.model_copy(update={"towns": towns}),
+            placement=AdventurePlacement(town="alder", flags={"rings": "bells"}),
+            town=TownSpec(name="Home", features=(local,)),
+        )
+    )
+    play(game, SetFlag(key="bells", value=2))
+    assert not game.view("player").town_description
+    assert len(game.view("player").town_features) == 1
+    play(game, SetFlag(key="bells", value=0), SetFlag(key="rings", value=1), AdvanceTime(n=7, unit="round"))
+    play(game, IncrementFlag(key="rings", by=1))
+    region = game.setting_state.regions["ashvale"]
+    assert region.flags == {"bells": 2} and region.flag_rounds == {"bells": 7}
+    view = game.view("player")
+    assert view.town_description == view.town_features[0].description == "Open."
+    play(game, drink(game), AdvanceTime(n=5, unit="round"), RollFlag(key="rings", expression="1d6"))
+    assert region.flags == {"bells": game.flags["rings"]} and region.flag_rounds == {"bells": game.clock.rounds}
+    survives_a_save_and_a_replay(game)
 
 
 def test_each_town_has_its_own_features_people_and_triggers():

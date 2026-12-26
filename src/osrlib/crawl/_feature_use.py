@@ -31,6 +31,7 @@ from osrlib.crawl._feature_handles import (
     _FeatureCandidates,
     _resolve_current_feature,
     _ResolvedFeature,
+    _setting_feature,
     _shown_uses,
     _use_handle,
 )
@@ -161,7 +162,7 @@ def _find_use(
 def _terms_refusal(session, found: _FoundUse) -> Rejection | None:
     """Make checks 5 and 6 of `_use_feature_rejections`, the gate and the price, which don't read who acts."""
     use, params = found.use, dict(found.params)
-    refusal = _gate_refusal(session, use.requires)
+    refusal = _gate_refusal(session, use.requires, setting=_setting_feature(session, found.feature))
     if refusal is not None:
         if refusal:
             params["refusal"] = refusal

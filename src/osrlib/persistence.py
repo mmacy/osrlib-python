@@ -908,7 +908,7 @@ _OPTIONAL_STATE_FIELDS: dict[type[_Model], frozenset[str]] = {
     _Opening: frozenset({"campaign_id", "run_number"}),
     PartyState: frozenset({"items", "spells", "player_effect_ids", "away", "journey"}),
     SettingState: frozenset({"regions"}),
-    RegionState: frozenset({"items", "spells", "piles"}),
+    RegionState: frozenset({"items", "spells", "piles", "flags", "flag_rounds"}),
     DropPile: frozenset({"party_drops"}),
     _PartyDrop: frozenset({"coins", "valuable_ids", "brought_cp"}),
     TownState: frozenset({"items", "spells", "met_candidates"}),
@@ -1044,11 +1044,13 @@ def _check_remembered_candidates(town: TownState) -> None:
             )
 
 
-def _check_setting_state(state: SettingState) -> None:
-    """Check the applicants of each saved town."""
+def _check_setting_state(state: SettingState, clock: int) -> None:
+    """Check the flags on each map and the applicants of each saved town."""
     _require_saved_fields(state, "setting_state")
     for key, region in state.regions.items():
         _require_saved_fields(region, f"setting_state.regions.{key}")
+        if problems := _flag_round_problems(region.flag_rounds, region.flags, clock):
+            raise ContentValidationError(f"save region {key!r} failed validation:\n" + "\n".join(problems))
         _refuse_overlong_names(region)
     for key, town in state.towns.items():
         _require_saved_fields(town, f"setting_state.towns.{key}")
@@ -1224,10 +1226,11 @@ def _check_adventure_references(session: GameSession) -> None:
         raise ContentValidationError("save monsters failed validation:\n" + "\n".join(problems))
 
 
-def _check_party_references(session: GameSession) -> None:
+def _check_party_references(session: GameSession, *, at_rest: bool = False) -> None:
     """Raise `ContentValidationError` if the adventure's state doesn't fit the party's clock, counters, and members.
 
-    The state is that of the adventure in play, or one from a hand-off, whose rounds are at or before its `left_round`.
+    A campaign entry at rest has no writes after its `left_round`. A game opened for a return has already
+    imported the setting's latest writes, even those made while the party was away.
     """
     party, state = session.party_state, session.adventure_state
     clock = party.clock.rounds if state.left_round is None else state.left_round
@@ -1248,7 +1251,17 @@ def _check_party_references(session: GameSession) -> None:
     running = {effect.effect_id for effect in party.ledger.effects}
     if shared := sorted(running.intersection(parked)):
         raise ContentValidationError(f"save parked_effects has effects the party's ledger already has: {shared!r}")
-    if problems := _flag_round_problems(state.flag_rounds, state.flags, clock):
+    rounds = state.flag_rounds
+    placement, setting = session.adventure.placement, session.adventure.setting
+    if not at_rest and state.left_round is not None and placement is not None and setting is not None:
+        region = session.setting_state.regions.get(setting.id)
+        if region is not None:
+            for own, key in placement.flags.items():
+                if rounds.get(own) != region.flag_rounds.get(key) or state.flags.get(own) != region.flags.get(key):
+                    raise ContentValidationError(f"shared flag {own!r} disagrees with the map on return")
+            # The region's rounds were checked against the party's clock by _check_setting_state.
+            rounds = {key: at for key, at in rounds.items() if key not in placement.flags}
+    if problems := _flag_round_problems(rounds, state.flags, clock):
         raise ContentValidationError("save flag_rounds failed validation:\n" + "\n".join(problems))
     member_ids = {member.id for member in party.party.members if member.id is not None}
     # A hand-off leaves the effects on a member with the party.
@@ -1508,7 +1521,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         _validate_canonical_references(adventure, placed=_bundled_place(adventure))
         items = _check_party_state(party)
         _check_numbers(items=items, setting_state=setting, adventure_state=state, run=run)
-        _check_setting_state(setting)
+        _check_setting_state(setting, party.clock.rounds)
         _check_adventure_state(state)
         _check_ending(state, adventure, party.clock.rounds)
         if adventure.setting is None and state.key not in setting.towns:
@@ -2153,7 +2166,7 @@ def _check_campaign_states(campaign: Campaign) -> None:
     party, setting = campaign.party_state, campaign.setting_state
     items = _check_party_state(party)
     items = _check_numbers(items=items, setting_state=setting, ruleset=campaign.ruleset)
-    _check_setting_state(setting)
+    _check_setting_state(setting, party.clock.rounds)
     members = {member.id for member in party.party.members}
     if any(effect.target_ref not in members for effect in party.ledger.effects):
         raise ContentValidationError("campaign party ledger has effects on nonmembers")
@@ -2186,7 +2199,7 @@ def _check_campaign_states(campaign: Campaign) -> None:
         # A state at rest is what a return starts with.
         game.mode = SessionMode.RETURNING
         _check_adventure_references(game)
-        _check_party_references(game)
+        _check_party_references(game, at_rest=True)
         if problems := _open_state_problems(game):
             raise ContentValidationError("campaign adventure failed validation:\n" + "\n".join(problems))
 

@@ -529,7 +529,7 @@ _OTHER = {
     "SettingState": "towns regions",
     "Journey": "setting at town reckoned entered",
     "ChartNote": "reckoned at sites",
-    "RegionState": "charted sites piles",
+    "RegionState": "charted sites piles flags flag_rounds",
     "KnownSite": "dungeon_id name at",
 }
 

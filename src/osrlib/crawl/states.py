@@ -798,6 +798,10 @@ class RegionState(_WithDefinitions):
 
     model_config = ConfigDict(validate_assignment=True)
 
+    flags: dict[str, str | int | bool] = Field(default={}, exclude_if=not_)
+    """The setting's flags, including values shared by adventures through their placements."""
+    flag_rounds: dict[str, int] = Field(default={}, exclude_if=not_)
+    """The round of the last write to each setting flag. A shared timer keeps counting between adventures."""
     piles: dict[HexAddress, DropPile] = Field(default={}, exclude_if=not_)
     """One [`DropPile`][osrlib.crawl.dungeon.DropPile] per dry land hex with goods on it, keyed by address.
     Saves omit this field when empty. Use [`PlayerView.piles`][osrlib.crawl.views.PlayerView.piles]

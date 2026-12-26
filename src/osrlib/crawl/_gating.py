@@ -11,7 +11,7 @@ from osrlib.crawl._party_members import _consume_item, _consumed_item_id
 from osrlib.crawl.events import ItemConsumedEvent
 
 
-def _gate_refusal(session, gate) -> str | None:
+def _gate_refusal(session, gate, *, setting: bool = False) -> str | None:
     """The gate's refusal beat when one of its conditions fails right now, else `None`.
 
     A gate check is the last validation step of the command that checks it: every
@@ -23,6 +23,7 @@ def _gate_refusal(session, gate) -> str | None:
         session (osrlib.crawl.session.GameSession): The running session.
         gate (osrlib.crawl.gates.GateSpec | None): The authored gate, or `None`
             for an ungated door or transition.
+        setting: Whether the gate belongs to a feature in a setting's town.
 
     Returns:
         `None` when the way is open (an absent gate included), else the gate's
@@ -30,7 +31,7 @@ def _gate_refusal(session, gate) -> str | None:
     """
     if gate is None:
         return None
-    if all(session._condition_holds(condition) for condition in gate.all_conditions):
+    if all(session._condition_holds(condition, setting=setting) for condition in gate.all_conditions):
         return None
     return gate.narrative.refusal if gate.narrative is not None else ""
 

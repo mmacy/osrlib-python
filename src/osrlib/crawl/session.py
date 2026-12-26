@@ -2753,17 +2753,20 @@ class GameSession:
         """Return the hour of the day when the clock reads `rounds`, from 0 to 23."""
         return (self.party_state.start_hour + rounds // _ROUNDS_PER_HOUR) % 24
 
-    def _condition_holds(self, condition: ConditionSpec) -> bool:
+    def _condition_holds(self, condition: ConditionSpec, *, setting: bool = False) -> bool:
         """Evaluate an authored condition against this session, the hour included.
 
         Every place the engine reads a condition, a gate, a trigger, a quest clause, a keyed encounter's
         `requires`, a wandering row's `requires`, a `shown_when`, and a description variant's `condition`, goes through
         here, so none can judge a time condition without the hour.
         """
+        flags = self.flags
+        if setting and self._placed is not None:
+            flags = self.setting_state.regions[self._placed.setting.id].flags
         return condition_holds(
             condition,
             members=self.party.members,
-            flags=self.flags,
+            flags=flags,
             ledger=self.ledger,
             daytime=self.daytime,
             valuable_ids=self._valuable_ids,
@@ -5126,10 +5129,21 @@ def _handle_award_xp(session: GameSession, command: AwardXP) -> tuple[list[Rejec
     return [], _control._award_member_xp(session, member, command.amount)
 
 
+def _write_flag(session: GameSession, key: str, value: str | int | bool) -> FlagSetEvent:
+    """Record one write in the adventure and, for a shared flag, on the map at the same round."""
+    session.flags[key] = value
+    session.flag_rounds[key] = session.clock.rounds
+    placement = session.adventure.placement
+    if placement is not None and key in placement.flags:
+        region = session.setting_state.regions[_journey._journey(session).setting]
+        shared = placement.flags[key]
+        region.flags[shared] = value
+        region.flag_rounds[shared] = session.clock.rounds
+    return FlagSetEvent(key=key, value=value)
+
+
 def _handle_set_flag(session: GameSession, command: SetFlag) -> tuple[list[Rejection], list[Event]]:
-    session.flags[command.key] = command.value
-    session.flag_rounds[command.key] = session.clock.rounds
-    return [], [FlagSetEvent(key=command.key, value=command.value)]
+    return [], [_write_flag(session, command.key, command.value)]
 
 
 def _handle_increment_flag(session: GameSession, command: IncrementFlag) -> tuple[list[Rejection], list[Event]]:
@@ -5140,9 +5154,7 @@ def _handle_increment_flag(session: GameSession, command: IncrementFlag) -> tupl
         return [
             Rejection(code="session.command.flag_count_limit", params={"key": command.key, "limit": _FLAG_COUNT_LIMIT})
         ], []
-    session.flags[command.key] = stored + command.by
-    session.flag_rounds[command.key] = session.clock.rounds
-    return [], [FlagSetEvent(key=command.key, value=stored + command.by)]
+    return [], [_write_flag(session, command.key, stored + command.by)]
 
 
 def _handle_roll_flag(session: GameSession, command: RollFlag) -> tuple[list[Rejection], list[Event]]:
@@ -5151,11 +5163,9 @@ def _handle_roll_flag(session: GameSession, command: RollFlag) -> tuple[list[Rej
     # The command's validator already parsed the expression, so nothing can refuse the roll. The total goes in as
     # rolled, with no floor of 1, because an author tests the exact number the dice show.
     result = roll(command.expression, session.streams.get(ADJUDICATION_STREAM))
-    session.flags[command.key] = result.total
-    session.flag_rounds[command.key] = session.clock.rounds
     return [], [
         DiceRolledEvent(expression=command.expression, total=result.total, rolls=result.rolls),
-        FlagSetEvent(key=command.key, value=result.total),
+        _write_flag(session, command.key, result.total),
     ]
 
 
