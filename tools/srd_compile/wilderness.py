@@ -10,8 +10,7 @@ from .pipetable import parse_range, parse_tables, section_prose, tables_after_he
 
 SOURCE_PAGES = ("Wilderness_Encounters.md", "Evasion_and_Pursuit.md")
 
-# Additional names beyond the dungeon table's vocabulary. Resolve the printed
-# names exactly, including the category prefixes that aren't in the template ids.
+# Match names unique to the land tables, including category prefixes absent from the template IDs.
 _LAND_ENTRIES = {
     "Boar": "boar",
     "Brigand": "brigand",
@@ -58,7 +57,7 @@ _LAND_ENTRIES = {
     "Snake, Rattler": "giant_rattler",
     "Snake, Rock Python": "rock_python",
     "Snake, Spitting Cobra": "spitting_cobra",
-    "Termite, Water": "swamp_termite",  # Only S - Swimmer is reachable on foot.
+    "Termite, Water": "swamp_termite",  # Parties on foot meet water termites only in swamps.
     "Treant": "treant",
     "Unicorn": "unicorn",
     "Wolf, Dire": "dire_wolf",
@@ -74,7 +73,12 @@ def _columns(table: list[list[str]], sides: int) -> dict[str, list[str]]:
 
 
 def land_tables(page: str) -> tuple[dict, dict]:
-    """Read the stacked d8 table and only the d12 columns it references on land."""
+    """Return terrain labels mapped to d8 results and the d12 columns those results select.
+
+    Read both halves of the terrain table in `Wilderness_Encounters.md`. Reject missing
+    columns, out-of-order rolls, and unexpected names in the Dragon entries that depend
+    on whether the encounter takes place at sea.
+    """
     stacked, *subtables = parse_tables(page)
     if len(stacked) != 18:
         raise ValueError("expected two stacked d8 blocks")
@@ -116,7 +120,11 @@ _COMPOSITIONS = {
 
 
 def high_level_parties(page: str, caps: dict[str, int]) -> dict:
-    """Parse and check the three high-level parties against class and spawn limits."""
+    """Return each high-level party's roles in the order printed in `Adventuring_Parties.md`.
+
+    Reject unrecognized compositions, empty roles, and rolls that could exceed a class
+    level limit in `caps` or the maximum encounter size.
+    """
     parties = {}
     for name, pattern in _COMPOSITIONS.items():
         match = re.search(r"Composition: " + pattern + r"\.", section_prose(page, name))
@@ -126,7 +134,7 @@ def high_level_parties(page: str, caps: dict[str, int]) -> dict:
         classes = (leader, None) if leader == "fighter" else (leader, leader, "fighter")
         roles = []
         maximum = 0
-        # Each pair is (number appearing, level). The leader always appears alone.
+        # Each pair gives the count and level dice. The leader has a fixed count of one.
         dice = batched((None, *match.groups()), 2, strict=True)
         for class_id, (count, level) in zip(classes, dice, strict=True):
             cap = caps[class_id] if class_id else min(caps.values())
@@ -150,7 +158,10 @@ def _bounds(cell: str, expected: int | None) -> tuple[int, int | None]:
 
 
 def evasion(page: str) -> list[dict]:
-    """Compile the wilderness percentile table into contiguous bands."""
+    """Return the lower bounds and percentage for each entry in the wilderness evasion table.
+
+    Read `Evasion_and_Pursuit.md` in row order. Reject gaps, overlaps, and missing open-ended bands.
+    """
     header, *rows = tables_after_heading(page, "In the Wilderness")[0]
     if header[0] != "Fleeing Group Size" or len(rows) != 4:
         raise ValueError("expected four evasion rows")
@@ -173,7 +184,11 @@ def evasion(page: str) -> list[dict]:
 
 
 def groups(columns: dict, monsters: list[dict], entries: dict, parties: set[str]) -> dict:
-    """Resolve every reachable land cell and copy each template's wilderness count."""
+    """Return the monster variants and wilderness counts for each name on the land tables.
+
+    Skip NPC parties. Resolve the remaining names against dungeon entries and the land
+    name map. Reject unknown names, missing templates, and counts outside the spawn limits.
+    """
     catalog = {m["id"]: m for m in monsters}
     mapping = entries | _LAND_ENTRIES
     groups = {}
@@ -186,6 +201,7 @@ def groups(columns: dict, monsters: list[dict], entries: dict, parties: set[str]
         for monster_id in (ids,) if isinstance(ids, str) else ids:
             if monster_id not in catalog:
                 raise ValueError(f"{name!r} references unknown monster {monster_id!r}")
+            # The second Number Appearing value covers both dungeon lairs and wandering groups outdoors.
             count = catalog[monster_id]["number_appearing"]["lair"]
             groups[name].append(WildernessGroup(monster_id=monster_id, count=count).model_dump())
     return groups

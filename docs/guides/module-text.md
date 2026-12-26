@@ -373,12 +373,12 @@ The player view's [`EnteredAreaView.description`][osrlib.crawl.views.EnteredArea
 
 ## A wandering table on any die
 
-The built-in wandering monster tables are rolled on a d20, with one row for each result. A printed module often rolls its own table on another die, such as a d6, 2d6, or d100, with rows that cover ranges like "5-9". Enter the table as printed:
+The built-in dungeon encounter tables use a d20, with one row for each result. If a printed module uses other dice, such as a d6, 2d6, or d100, you can enter its table as printed, including ranges such as "5-9".
 
 - Set [`EncounterTable.dice`][osrlib.core.tables.EncounterTable.dice] to the module's dice expression, such as `"2d6"`. The default is `"1d20"`.
 - Give each row the lowest total it covers in `roll` and the highest in [`EncounterTableRow.roll_max`][osrlib.core.tables.EncounterTableRow.roll_max]. Leave `roll_max` as `None` for a row that covers one total.
 
-The session's wandering check rolls the level's table on the wandering stream with [`roll_encounter_row`][osrlib.core.tables.roll_encounter_row], which rolls the table's dice on the stream it's given and returns the row that covers the total. [`stock_area`][osrlib.crawl.stocking.stock_area] and [`stock_level`][osrlib.crawl.stocking.stock_level] roll a table the same way. To look up a total you rolled yourself, call [`EncounterTable.row_for_roll`][osrlib.core.tables.EncounterTable.row_for_roll]. A row covers a range, so `rows[roll - 1]` finds the row for a roll only on a table of single rows that starts at 1, like the built-in tables.
+[`GameSession`][osrlib.crawl.session.GameSession], [`stock_area`][osrlib.crawl.stocking.stock_area], and [`stock_level`][osrlib.crawl.stocking.stock_level] use [`roll_encounter_row`][osrlib.core.tables.roll_encounter_row] to roll the level's table. To look up a total you rolled yourself, call [`EncounterTable.row_for_roll`][osrlib.core.tables.EncounterTable.row_for_roll]. Indexing `rows[roll - 1]` works only when the table starts at 1 and has one row per result.
 
 ```python
 from pydantic import ValidationError

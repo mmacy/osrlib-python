@@ -5,9 +5,8 @@ returns a [`CombatTables`][osrlib.core.tables.CombatTables] with the attack matr
 monster saving throws, the experience awards for monsters, the table for clerics turning
 undead, and the monster reaction table.
 [`load_encounter_tables`][osrlib.data.load_encounter_tables] returns an
-[`EncounterTables`][osrlib.core.tables.EncounterTables] with the wandering monster table for
-each dungeon level and the tables for generating an NPC adventuring party. Both loaders cache
-what they load, so calling them again costs almost nothing.
+[`EncounterTables`][osrlib.core.tables.EncounterTables] with dungeon and wilderness encounters,
+wilderness evasion chances, and NPC adventuring parties. Both loaders cache their results.
 
 The lookups:
 
@@ -20,6 +19,9 @@ The lookups:
   [`roll_encounter_row`][osrlib.core.tables.roll_encounter_row] rolls a row of it, and
   [`select_encounter_individuals`][osrlib.core.tables.select_encounter_individuals] turns the
   row into the monster ids that appear.
+- [`roll_wilderness_encounter`][osrlib.core.wilderness.roll_wilderness_encounter] selects a
+  group by terrain. [`evasion_chance`][osrlib.core.wilderness.evasion_chance] applies surprise,
+  terrain, and movement rates to the chance of escape.
 - [`turning_column`][osrlib.core.tables.turning_column] and
   [`TurningTable.result`][osrlib.core.tables.TurningTable.result] return whether a cleric
   can turn undead.
@@ -565,13 +567,10 @@ class MonsterEncounterEntry(_Model):
 class NpcPartyEncounterEntry(_Model):
     """The entry of an encounter table row for a party of NPC adventurers instead of monsters.
 
-    Roll the party's size from the row's `count_dice`, which are the same dice as the
-    matching entry in
-    [`EncounterTables.npc_compositions`][osrlib.core.tables.EncounterTables.npc_compositions].
-    Then pass `party_kind` and the size to
-    [`generate_npc_party`][osrlib.core.npc.generate_npc_party], which rolls each member's
-    class, level, scores, and gear. In a session, the engine does both steps when it resolves a
-    [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty] command.
+    For a [`HighLevelPartyRow`][osrlib.core.npc.HighLevelPartyRow], pass the whole row to
+    [`generate_high_level_party`][osrlib.core.npc.generate_high_level_party]. Otherwise take
+    `count_fixed` or roll `count_dice` and pass the size and `party_kind` to
+    [`generate_npc_party`][osrlib.core.npc.generate_npc_party].
     """
 
     model_config = ConfigDict(frozen=True)
@@ -660,8 +659,10 @@ class EncounterTableRow(_Model):
     many appear. For a [`MonsterEncounterEntry`][osrlib.core.tables.MonsterEncounterEntry],
     pass the entry and the count to
     [`select_encounter_individuals`][osrlib.core.tables.select_encounter_individuals]. For an
-    [`NpcPartyEncounterEntry`][osrlib.core.tables.NpcPartyEncounterEntry], pass them to
-    [`generate_npc_party`][osrlib.core.npc.generate_npc_party].
+    [`NpcPartyEncounterEntry`][osrlib.core.tables.NpcPartyEncounterEntry], pass `entry.party_kind` and
+    the count to [`generate_npc_party`][osrlib.core.npc.generate_npc_party], except for a
+    [`HighLevelPartyRow`][osrlib.core.npc.HighLevelPartyRow]. Pass that whole row to
+    [`generate_high_level_party`][osrlib.core.npc.generate_high_level_party].
 
     A row creates at most 100 monsters or adventurers, so an adventure's own wandering monster
     table can't spawn more at once than a
@@ -678,7 +679,7 @@ class EncounterTableRow(_Model):
     roll: int = Field(ge=1, le=100)
     """The lowest total of the table's dice that this row covers, from 1 to 100. A table's rows are in this order.
 
-    On a built-in table, which is rolled on a d20, it's the d20 result the row is for.
+    On a built-in dungeon table it's the d20 result. For a wilderness encounter it's the d12 result.
     """
 
     roll_max: int | None = Field(default=None, ge=1, le=100)
@@ -1064,7 +1065,11 @@ class NpcPartyComposition(_Model):
 
 
 class WildernessColumn(_Model):
-    """One d12 column in the SRD's wilderness encounter sub-tables."""
+    """One d12 column selected by a terrain roll.
+
+    Look up its `id` in [`EncounterTables.wilderness_columns`][osrlib.core.tables.EncounterTables.wilderness_columns].
+    Index `names` by the d12 roll minus one. Each column requires exactly 12 entries.
+    """
 
     model_config = ConfigDict(frozen=True)
 
@@ -1079,7 +1084,12 @@ class WildernessColumn(_Model):
 
 
 class WildernessGroup(_Model):
-    """One possible form of a wilderness group, with its own number appearing."""
+    """One monster variant and the number that appear together in the wilderness.
+
+    [`roll_wilderness_encounter`][osrlib.core.wilderness.roll_wilderness_encounter] picks one
+    group per encounter from the variants under the rolled name. A fixed count or every
+    possible dice total must be between 1 and 100.
+    """
 
     model_config = ConfigDict(frozen=True)
 
@@ -1087,7 +1097,7 @@ class WildernessGroup(_Model):
     """The template used for the entire group."""
 
     count: NumberAppearingValue
-    """The wilderness count from the template."""
+    """The second Number Appearing value from this variant's template, as dice or a fixed count."""
 
     @model_validator(mode="after")
     def _spawnable(self) -> WildernessGroup:
@@ -1101,7 +1111,11 @@ class WildernessGroup(_Model):
 
 
 class NpcRole(_Model):
-    """One group in a high-level NPC party, starting with the leader."""
+    """Class, count, and level rules for one role in a high-level NPC party.
+
+    [`generate_high_level_party`][osrlib.core.npc.generate_high_level_party] generates members
+    in the order of these roles, starting with the leader.
+    """
 
     model_config = ConfigDict(frozen=True)
 
@@ -1116,7 +1130,12 @@ class NpcRole(_Model):
 
 
 class EvasionBand(_Model):
-    """One cell of the wilderness evasion table, with inclusive lower bounds."""
+    """Base chance of escape for two group sizes, with inclusive lower bounds.
+
+    The last band in [`EncounterTables.evasion`][osrlib.core.tables.EncounterTables.evasion] that
+    both sizes reach applies. Use [`evasion_chance`][osrlib.core.wilderness.evasion_chance]
+    to include terrain, speed, and surprise.
+    """
 
     model_config = ConfigDict(frozen=True)
 
@@ -1131,13 +1150,15 @@ class EvasionBand(_Model):
 
 
 class EncounterTables(_Model):
-    """Every wandering monster table, and the tables for generating an NPC adventuring party.
+    """Dungeon encounters, wilderness encounters and evasion, and NPC party generation.
 
     Get it from [`load_encounter_tables`][osrlib.data.load_encounter_tables]. Start with
     [`for_level`][osrlib.core.tables.EncounterTables.for_level], which returns the table for
-    a dungeon level.
+    a dungeon level. For a land encounter,
+    [`roll_wilderness_encounter`][osrlib.core.wilderness.roll_wilderness_encounter]
+    rolls the d8 and d12 for the terrain and returns the selected row.
 
-    A [`GameSession`][osrlib.crawl.session.GameSession] rolls wandering monsters for you, and
+    A [`GameSession`][osrlib.crawl.session.GameSession] rolls dungeon encounters for you, and
     an adventure's dungeon level can replace these tables with a different table in
     [`WanderingSpec.table`][osrlib.crawl.dungeon.WanderingSpec.table]. Use this model
     yourself to stock rooms or roll wandering monsters outside a session.
@@ -1158,7 +1179,8 @@ class EncounterTables(_Model):
     """The dice for how many adventurers a party has: one entry for `"basic"` parties and one for `"expert"`."""
 
     wilderness_by_terrain: Annotated[Mapping[str, tuple[str, ...]], FrozenMap] = FrozenMap()
-    """The eight d12 column ids for each printed land terrain, in d8 order."""
+    """The eight d12 column IDs in d8 order for each land terrain label.
+    Use the `column` from [`TERRAIN_RULES`][osrlib.core.wilderness.TERRAIN_RULES] as the key."""
 
     wilderness_columns: Annotated[Mapping[str, WildernessColumn], FrozenMap] = FrozenMap()
     """The d12 columns reachable on foot, keyed by column id."""
@@ -1167,10 +1189,11 @@ class EncounterTables(_Model):
     """Possible groups for each monster name on the land tables."""
 
     high_level_parties: Annotated[Mapping[str, tuple[NpcRole, ...]], FrozenMap] = FrozenMap()
-    """High-level parties by printed name, in role order."""
+    """Roles by party name, leader first. Each role corresponds to one count in
+    [`HighLevelPartyRow.role_counts`][osrlib.core.npc.HighLevelPartyRow.role_counts]."""
 
     evasion: tuple[EvasionBand, ...] = ()
-    """Wilderness evasion chances in row order, then column order."""
+    """Base evasion chances ordered by fleeing group size, then number of pursuers."""
 
     @model_validator(mode="after")
     def _bands_must_be_contiguous_from_one(self) -> EncounterTables:

@@ -43,6 +43,8 @@ The kernel has these modules, in the order you usually need them:
   with rolled hit points.
 - [`osrlib.core.items`][osrlib.core.items]: buy and equip items, and work out encumbrance.
 - [`osrlib.core.spells`][osrlib.core.spells]: memorize and cast spells, and turn undead.
+- Calculate travel time with [`osrlib.core.wilderness`][osrlib.core.wilderness], check direction,
+  forage, and roll wilderness encounters and evasion.
 - [`osrlib.core.tables`][osrlib.core.tables]: look up a cell of the printed tables from Hit Dice,
   an armour class, or a 2d6 total.
 - [`osrlib.core.character`][osrlib.core.character]: roll a 1st-level character from a class id,
