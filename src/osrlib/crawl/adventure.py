@@ -1213,7 +1213,8 @@ class SitePlacement(_Model):
     shown_when: ConditionSpec | None = None
     """Optional [`ConditionSpec`][osrlib.crawl.gates.ConditionSpec] that must hold to reveal the entrance. Use the
     adventure's flags, items, and characters. For example, require a flag set by an informant. The condition can't
-    consume an item. With `None`, only `charted` controls discovery."""
+    consume an item. With `None`, only `charted` controls discovery. If the condition later fails, the entrance
+    stays on the chart but the party can't enter. Its absence doesn't reveal a wrong turn."""
 
     @field_validator("shown_when")
     @classmethod
@@ -1275,7 +1276,8 @@ class AdventurePlacement(_Model):
     guided_when: tuple[ConditionSpec, ...] = ()
     """A sequence of [`ConditionSpec`][osrlib.crawl.gates.ConditionSpec] checks for a reliable guide. All must
     hold for the party to count as guided and avoid losing direction. Use the adventure's flags, items, or characters.
-    Conditions can't consume items. The default empty tuple gives the party no guide."""
+    Gaining a guide outdoors also restores a lost party's bearings. Conditions can't consume items.
+    The default empty tuple gives the party no guide."""
 
     @field_validator("guided_when")
     @classmethod

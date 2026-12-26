@@ -1,16 +1,95 @@
 # Overland travel
 
-The party leaves Alder at 8 in the morning, reaches the mine at Crow Tor by 4, and camps outside. Next day the players have a choice. They can stop in Bell or push on along the King's Road to Alder. **Entering either town settles the trip.** Under the default rules the party must return to Alder to win.
+A party can walk north all afternoon and end up miles west of where the players marked their camp. As the party travels, the players fill in their map. A familiar landmark or an unexpected stretch of shoreline can reveal a wrong turn.
+
+## Draw the players' map
+
+Read [`PlayerView.travel`][osrlib.crawl.views.PlayerView.travel] after each command and whenever a player reconnects. It's available even in town and underground. In a game without a map it's `None`.
+
+**The player view and player events report where the party *believes* it is. Never show players anything from the referee's view or events, even to correct a marker or suggest a route.** Send only the copies that [`player_copy`][osrlib.crawl.events.player_copy] returns. Skip `None`.
+
+The players' map is called the **chart**. Try this small example first. The party leaves Alder (`T`) and follows a trail north into the forest (`F`), then southeast. The players already know two hexes of clear ground (`C`). The party marker (`@`) covers the second forest hex. Every `?` is still unexplored.
+
+```python
+from osrlib.core.character import CHARACTER_CREATION_STREAM
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import Adventure, AdventurePlacement, Setting, SettingTown, TownSpec
+from osrlib.crawl.commands import SetOut, Travel
+from osrlib.crawl.party import Party
+from osrlib.crawl.party_generation import generate_party
+from osrlib.crawl.region import RegionSpec, RouteSpec, parse_address
+from osrlib.crawl.session import GameSession
+
+
+def draw(travel):
+    chart = travel.chart
+    grid = [["?"] * chart.width for _ in range(chart.height)]
+    for tile in chart.hexes:
+        col, row = parse_address(tile.at)
+        grid[row - 1][col - 1] = "T" if tile.town_id else tile.terrain.value[0].upper()
+    col, row = parse_address(travel.at)
+    grid[row - 1][col - 1] = "@"
+    lines = []
+    for cells in grid:
+        lines.append("   ".join(cells[::2]))
+        lines.append("  " + "   ".join(cells[1::2]))
+    return "\n".join(lines)
+
+
+trail = RouteSpec(kind="trail", path=("0102", "0101", "0201"))
+region = RegionSpec(
+    rows=("FFPPP", "PPPPP"),
+    legend={"F": "forest", "P": "clear"},
+    routes=(trail,),
+    charted=("0301", "0302"),
+)
+town = TownSpec(name="Alder")
+vale = Setting(id="vale", name="The Vale", region=region, towns=(SettingTown(id="alder", at="0102", town=town),))
+walk = Adventure(name="The trail", town=town, setting=vale, placement=AdventurePlacement(town="alder"))
+rules = Ruleset(encumbrance="none")
+stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+party = Party(members=list(generate_party(count=4, ruleset=rules, stream=stream).characters))
+game = GameSession.new(party, walk, seed=7, ruleset=rules)
+for order in (SetOut(), Travel(direction="north"), Travel(direction="southeast")):
+    result = game.execute(order)
+    assert result.accepted, result.rejections
+
+travel = game.view("player").travel
+print(draw(travel))
+# F   C   ?
+#   @   ?
+# T   C   ?
+#   ?   ?
+print([move.direction.value for move in travel.moves if not move.rejections])
+# ['northeast', 'southeast', 'south', 'southwest', 'northwest']
+```
+
+Draw the whole grid at the dimensions in [`travel.chart`][osrlib.crawl.views.ChartView], with even columns half a hex lower. Draw each route from the centre of its hex to the sides in `route.directions`. Stop at the edge of the charted area. Mark water along the sides in `tile.shore`. Draw `chart.sites` separately because the party can know a dungeon's address before it knows the terrain there.
+
+### Offer the next move
+
+In `traveling` mode, [`travel.moves`][osrlib.crawl.views.TravelView.moves] lists all six directions clockwise from north. In other modes it's empty. For each [`MoveView`][osrlib.crawl.views.MoveView], use these fields to build your menu.
+
+| Question | What to read |
+| --- | --- |
+| Where would we go? | `to` gives the intended address, even for water. It's `None` off the map. `open` means the way leads to dry land. `follows` identifies a road, trail, or river along the way. |
+| Can we start? | Offer `Travel(direction=move.direction)` when `rejections` is empty. Check `forced_rejections` separately for `forced=True`. |
+| Can we finish today? | `rounds` estimates the remaining time at the current pace. Check `arrives_today` or `arrives_today_forced`. A party can start a march and finish it tomorrow. |
+
+Check `travel.town_id` and `travel.dungeon_ids` for the town and visible entrances to this adventure's dungeons here. Use `travel.crossed_percent` for progress across the current hex. [`travel.day`][osrlib.crawl.views.MarchDayView] shows the time spent marching, time left on a normal or forced march, and whether the party owes rest. Divide rounds by 360 for hours.
 
 ## Start a game on a map
 
 Pass a [setting and placement](settings-and-hex-maps.md) together to [`GameSession.new`][osrlib.crawl.session.GameSession.new]. They override any pair bundled with the adventure. Omit both to use the bundled pair. Passing just one raises `ValueError`, even in [`GameSession.check_new`][osrlib.crawl.session.GameSession.check_new].
 
-The example uses the Ashvale from the settings guide and adds one objective to *The Mine at Crow Tor*. The party must enter the mine and return home. Register [`Interpreter`][osrlib.crawl.interpreter.Interpreter] so entering the mine counts toward the quest. Set `encumbrance="none"` so everyone moves at 120 feet per turn regardless of armour.
+The [walk from Alder to the mine](#walk-from-alder-to-the-mine-and-back) uses the Ashvale from the settings guide and adds one objective to *The Mine at Crow Tor*. The party must enter the mine and return home. Register [`Interpreter`][osrlib.crawl.interpreter.Interpreter] so entering the mine counts toward the quest. Set `encumbrance="none"` so everyone moves at 120 feet per turn regardless of armour.
 
 ## Walk from Alder to the mine and back
 
-Run the whole block with osrlib 3.2. The `send` helper checks every command. The `march` helper checks how each march ended, since an accepted command can leave the party partway across a hex.
+Leave Alder at 8 in the morning, reach the mine at Crow Tor by 4, and camp outside. The next day the party can stop in Bell or push on along the King's Road to Alder. **Entering either town settles the trip.** Under the default rules the party must return to Alder to win.
+
+Run the whole block with osrlib 3.2. With this seed the party stays on course both days. The `send` helper checks every command. The `march` helper checks how each march ended, since an accepted command can leave the party partway across a hex.
 
 ```python
 from osrlib.core.character import CHARACTER_CREATION_STREAM
@@ -127,6 +206,29 @@ A refusal such as `travel.day.spent` costs no time. It means the party had alrea
 
 The slowest member sets the pace. The time depends on the **hex the party leaves**. At 120 feet, it takes two hours to leave clear ground, three hours to leave the hills at Crow Tor, and an hour and 20 minutes to follow each stretch of the King's Road. A road replaces the terrain cost. Progress counts even if the party changes direction.
 
+## Lose the way and get your bearings back
+
+Suppose the players choose north twice in a forest. The party might walk northwest twice. If the forest looks the same in every direction, the players see two new forest hexes due north of their starting point. They get no warning. Even if they walk due north tomorrow, they'll still be west of where they think they are.
+
+The game rolls once, on the first crossing of a hex boundary that day where the party could stray. The [terrain the party leaves](../adaptations.md#terrain-on-a-six-mile-hex-map) sets the chance. A failed check turns each risky crossing that marching day 60° to the same side. If that would take the party into water or off the map, it takes the nearest open direction, favouring the intended course.
+
+Following a road, trail, or river prevents a wrong turn. So does leaving a city or settled land, travelling with a guide, or moving closer to a landmark in sight. Taking a safe step doesn't by itself fix an earlier mistake.
+
+A lost party gets its bearings when any of these things happens.
+
+- It reaches a town hex, sees a landmark, or gains a guide.
+- The land contradicts the chart. A road ends unexpectedly, a shore appears too soon, or a landmark that should be in sight is missing. Even on a blank chart, the players know where the map ends.
+- It recognizes a named place or dungeon entrance marked elsewhere on the chart.
+- It reaches a hex named in a [trigger or quest](gates-triggers-quests.md#reaching-a-hex).
+
+When [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] arrives, **redraw the whole chart** from the next player view. In the forest example, both discoveries move to their true addresses, along with any sites the party found there. Moving only the party marker would leave the old trail on the map. If the party gets its bearings as a game opens, the first view already shows the correction and there's no event.
+
+## Give the party a guide or a landmark
+
+To give players a reliable way through a forest, draw a trail they can follow. To let them choose their route, give them a guide. For example, set `guided_when` on the adventure's placement to require a flag that an informant sets when they give the party a surveyor's map. The guide works as long as all the conditions hold.
+
+To help the party find one destination, give a named place a `landmark_range`. In the Ashvale, the party can see Crow Tor from two hexes away. Seeing it restores the party's bearings. Only steps that bring the party closer to the tor get its protection. Read `travel.landmarks` for each visible landmark's name and directions, then check the corresponding moves before offering them. See [how to set up the chart and guides](settings-and-hex-maps.md#choose-what-the-players-know).
+
 ## Camp or force the march
 
 A normal march lasts up to eight hours. Start a new marching day after **both** a dawn and a completed night's or day's [`Rest`][osrlib.crawl.commands.Rest] since the first march of the current day. The party can rest anywhere. Camping with `Rest(kind="night")` lasts until dawn or for eight hours, whichever takes longer. Get `view = game.view("player")` and check `view.rests` for the end time and `view.supplies` for food and water.
@@ -135,9 +237,15 @@ Entering Bell closes the first trip but leaves only three hours to march that da
 
 Marching past eight hours or sleeping after six days of marching brings a [`RestOwedEvent`][osrlib.crawl.events.RestOwedEvent] with `travel.rest.owed`. The party can finish today's forced march and march normally on later days. Until it completes `Rest(kind="day")`, members take −1 on attack and damage rolls and the party can't force another day's march. The penalty applies once. A full day's rest lifts it (`travel.rest.taken`).
 
+## Forage on the march
+
+The party automatically forages once per marching day, even on a forced march. It costs no time. At the next daily meal outside town, even underground, the party has a 1-in-6 chance of finding food for 1d6 people. A meal in town cancels any pending foraging rolls.
+
+Read [`ForagingEvent`][osrlib.crawl.events.ForagingEvent] for the result before the individual [`ProvisionsEvent`][osrlib.crawl.events.ProvisionsEvent]s. If food is scarce, the hungriest members eat first, with ties in marching order. Among those who eat, members without rations get the foraged food first. The rest use packed rations as needed. The party can't save surplus foraged food. `view.supplies.food_days` counts only the food in the packs.
+
 ## Enter a dungeon or a town
 
-Use [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] on the entrance hex. A hidden entrance, a distant dungeon, and an unknown ID all give `travel.site.none_here`. Use [`LeaveDungeon`][osrlib.crawl.commands.LeaveDungeon] at an entrance cell to step outside. Both commands take no travel time and leave the trip open. A tunnel into another placed dungeon changes the exit hex to that dungeon's site. An unplaced dungeon leaves the hex unchanged.
+Use [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] on the entrance hex. A hidden entrance, a distant dungeon, and an unknown ID all give `travel.site.none_here`. Use [`LeaveDungeon`][osrlib.crawl.commands.LeaveDungeon] at an entrance cell to step outside. Both commands take no travel time and leave the trip open. Returning through the same entrance can leave a lost party just as lost. A tunnel into another placed dungeon changes the exit hex to that dungeon's site. The marker stays at the entry hex until the party emerges and gets its bearings. An unplaced dungeon leaves the exit hex unchanged.
 
 Send [`EnterTown`][osrlib.crawl.commands.EnterTown] on the town's hex to settle the trip and award XP under the default rules. Pay unsettled retainers before setting out again. With [`winning_town="any"`](ruleset-options.md#documented-adaptations), the example ends in victory at Bell. Stop there instead of sending `SetOut`. To leave an adventure on the road and continue the trip in another, [hand off the party and map state](carrying-a-party.md).
 

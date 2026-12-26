@@ -367,22 +367,21 @@ class TownEnteredPattern(_Model):
 
 
 class HexEnteredPattern(_Model):
-    """Match arrival on a hex of the setting's map, however the party comes there.
+    """Match the party's arrival on a particular hex for a trigger or quest.
 
-    Match a march that reaches the hex, a referee's placement on it, and coming out of a dungeon onto it. Leaving a
-    town doesn't match, because the party is on the town's hex already. Use it for something that waits at a place in
-    the wilds, or for an objective that completes when the party gets there.
+    A march to the hex, a referee moving the party to a different wilderness hex, or emerging from a dungeon
+    there produces a [`HexReachedEvent`][osrlib.crawl.events.HexReachedEvent]. Leaving town on the same hex
+    doesn't count.
 
-    The pattern matches the hex the party has truly come to, from
-    [`HexReachedEvent`][osrlib.crawl.events.HexReachedEvent]. A lost party that comes to a hex in one of the
-    adventure's patterns gets its bearings, because what happens next would tell it where it is.
+    The pattern matches the true address. A lost party gets its bearings on arrival even if the trigger
+    already fired or a condition fails. Validation requires a map and a hex on dry land.
 
     Examples:
         ```python
         from osrlib.crawl.triggers import HexEnteredPattern
 
-        ambush = HexEnteredPattern(at="0204")
-        print(ambush.model_dump(mode="json"))
+        arrival = HexEnteredPattern(at="0204")
+        print(arrival.model_dump(mode="json"))
         # {'pattern_type': 'hex_entered', 'at': '0204'}
         ```
     """

@@ -237,7 +237,7 @@ def _handle_travel(session, command: Travel) -> tuple[list[Rejection], list[Even
 
 
 def _cross_over(session, day: TravelDay, aim: HexDirection) -> list[Event]:
-    """Take the party to the next hex, perhaps not the one that it's making for, and return the events."""
+    """Resolve the day's turn if needed, then record the actual and intended destinations."""
     journey = _journey(session)
     region = session._placed.setting.region
     sight = _sight(session)
@@ -264,7 +264,7 @@ def _cross_over(session, day: TravelDay, aim: HexDirection) -> list[Event]:
 
 
 def _keeps_course(session, sight: _Sight, aim: HexDirection) -> bool:
-    """Return whether a step can't go astray: along a route, toward a landmark, with a guide, or over easy country."""
+    """Return whether this crossing is safe even if the party veers off course elsewhere today."""
     return (
         bool(sight.look.follows(aim))
         or any(aim in landmark.ways for landmark in sight.landmarks)

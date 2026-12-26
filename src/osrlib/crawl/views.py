@@ -26,6 +26,7 @@ The player view has a fixed list of fields, each one safe to show a player. It i
   party's location and facing
 - for a companion the referee controls, only what the party can observe: the name, the class, the weapon
   in hand, the armour and shield worn, the conditions, and whether they are dead
+- the players' chart, the party's estimated position, and the next moves on a setting's map
 - the mapped cells and their edges: the cells the party walked, the cells its light has
   shown it, and what its light shows right now, with an undiscovered secret door shown
   as wall
@@ -3263,17 +3264,17 @@ class SuppliesView(_Model):
     food_days: int
     """How many feedings the party's rations cover for every member, as the packs are now.
 
-    The party eats from its rations together, one ration per member a day, so this is the living members' rations
-    divided by the number of living members, rounded down. Only members who aren't petrified count, as everywhere in
-    the food fields. The session feeds the party at the start of each new day. The party eats for `food_days` days,
-    and at the feeding after those, the members in `food_short_first_ids` go short. In town nobody goes short,
-    because a member with no rations is fed anyway, but this is still the number of days the party's rations last.
-    It's 0 when every member is dead."""
+    Divide the number of rations by the number of living members who aren't petrified and round down.
+    The result is zero when nobody eats. This estimate excludes food from
+    [`ForagingEvent`][osrlib.crawl.events.ForagingEvent] and meals the town provides.
+    """
     food_days_shared: int
     """The same number as `food_days`, because the party eats from its rations together. It's 0 when every member is
     dead."""
     food_short_first_ids: tuple[str, ...]
-    """The ids of the living members who go short at the first feeding the rations don't cover, in marching order.
+    """Member IDs in marching order for the first meal the packed rations alone can't cover.
+
+    This predicts who would go short without foraging or help from a town.
 
     At that feeding every ration left is eaten, one to a member, and the rest go short. The rations go to the members
     with the most days in a row without food, then to the first in marching order. When `food_days` is 0 the next
@@ -4017,8 +4018,10 @@ class PlayerView(_Model):
     It's empty when the session wouldn't accept a [`Rest`][osrlib.crawl.commands.Rest]: in an encounter or a battle, and
     once the session has ended. A `PlayerView` that osrlib 2.36.0 or earlier built validates with this empty."""
     travel: TravelView | None = None
-    """The players' map, where the party believes it is on it, and the marches it can make, or `None` in a game
-    without a map. The session fills it in every mode, so a client can show the map in town and underground."""
+    """The [`TravelView`][osrlib.crawl.views.TravelView] for a game on a map, or `None` without a map.
+
+    Use it in every mode, including in town and underground. This view and player events report where the party
+    *believes* it is. Never show players referee data, even to correct their map."""
     daytime: bool | None = None
     """Whether it's day by the adventure's hours of dawn and dusk, as
     [`GameSession.daytime`][osrlib.crawl.session.GameSession.daytime] reports it. On a level whose
@@ -4480,9 +4483,11 @@ class RefereeView(_Model):
     [`companions`][osrlib.crawl.party.Party.companions] records are here whole, each retainer's loyalty score
     included, which no player view contains."""
     journey: Journey | None = Field(default=None, exclude_if=lambda value: value is None)
-    """A copy of [`PartyState.journey`][osrlib.crawl.states.PartyState.journey]: the party's true hex, `at`, where a
-    lost party believes it is, `reckoned`, and its error in direction today, `day.veer`. The map itself is in
-    `adventure.setting`. It's `None`, and a dump leaves it out, in a game without a map."""
+    """A private copy of [`PartyState.journey`][osrlib.crawl.states.PartyState.journey] for the referee.
+
+    Read `at` for the true position, `reckoned` for a lost party's estimate and `day.veer` for the day's error
+    once rolled. The full map is in `adventure.setting`. Never use these fields to correct the players' chart.
+    Without a map, `journey` is `None` and the serialized view omits it."""
     away: tuple[MemberRecord, ...] = ()
     """Copies of the full [`MemberRecord`][osrlib.crawl.states.MemberRecord] entries in
     [`PartyState.away`][osrlib.crawl.states.PartyState.away], in departure order. The records show the
@@ -5402,7 +5407,7 @@ def _rest_views(session) -> tuple[RestView, ...]:
 
 
 class RouteView(_Model):
-    """The roads, trails, or rivers of one name that leave a hex, on a [`HexView`][osrlib.crawl.views.HexView]."""
+    """One [`HexView`][osrlib.crawl.views.HexView] route, grouping paths with the same kind and name."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -5421,7 +5426,7 @@ class HexView(_Model):
     model_config = ConfigDict(frozen=True)
 
     at: HexAddress
-    """Where to draw the hex. A lost party can have it in the wrong place."""
+    """Draw the hex at this address, where the party believes it belongs. Never substitute a referee address."""
     terrain: Terrain
     """The hex's [`Terrain`][osrlib.core.wilderness.Terrain]."""
     routes: tuple[RouteView, ...] = ()
@@ -5453,14 +5458,15 @@ class SiteView(_Model):
     name: str
     """The dungeon's name when the party found it."""
     at: HexAddress
-    """Where to draw the entrance. The chart might not have the hex yet, and a lost party can have the entrance in the
-    wrong place."""
+    """Draw the entrance where the party believes it is, even on a blank hex. Never substitute a referee address."""
 
 
 class ChartView(_Model):
-    """The players' map of the setting: every hex and dungeon entrance that the party knows of.
+    """The hexes and dungeon entrances the party knows about.
 
-    The hexes it leaves out are blank. Draw the grid from `width` and `height`, and the hexes on it.
+    Draw the grid from `width` and `height`. Leave unknown terrain blank and overlay `sites` separately.
+    Replace the chart after a [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] because earlier
+    discoveries can move.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -5474,20 +5480,21 @@ class ChartView(_Model):
     height: int
     """The number of rows on the whole map, blank hexes included."""
     hexes: tuple[HexView, ...]
-    """The charted hexes in order of address, west to east and then north to south."""
+    """The charted hexes ordered by column from west to east, then by row from north to south."""
     sites: tuple[SiteView, ...] = ()
     """The known dungeon entrances, in order of address, then adventure and dungeon id."""
 
 
 class LandmarkView(_Model):
-    """A landmark that the party can see from its hex. A march toward it can't go astray."""
+    """A landmark in sight. Seeing it restores bearings and walking toward it prevents a wrong turn."""
 
     model_config = ConfigDict(frozen=True)
 
     name: str
     """The landmark's name, such as `"Crow Tor"`."""
     directions: tuple[HexDirection, ...] = ()
-    """The ways that lead closer to it, clockwise from north, or empty when the party is on its hex."""
+    """Directions that reduce the distance, clockwise from north. Empty on the landmark's hex.
+    Check [`TravelView.moves`][osrlib.crawl.views.TravelView.moves] for which directions are open."""
 
 
 class MarchDayView(_Model):
@@ -5506,18 +5513,19 @@ class MarchDayView(_Model):
     forced_rounds_left: int
     """The rounds left of the twelve hours of a forced march, whether or not the party can force one."""
     can_force: bool
-    """Whether the rest that the party owes allows a march with
-    [`Travel.forced`][osrlib.crawl.commands.Travel.forced] today."""
+    """Whether the rest rules allow a forced march today. Check
+    [`MoveView.forced_rejections`][osrlib.crawl.views.MoveView.forced_rejections] for the full decision."""
     days_since_rest: int
-    """The days of marching since the party's last full day of rest. At six, it owes another."""
+    """Marching days followed by a night's rest since the last full day off. At six, the party owes another."""
     rest_owed: bool
     """Whether the party owes a full day of rest, and marches with -1 on attack and damage rolls until it takes one."""
 
 
 class MoveView(_Model):
-    """What a [`Travel`][osrlib.crawl.commands.Travel] in one direction will do, as far as the party can tell.
+    """A preview of [`Travel`][osrlib.crawl.commands.Travel] in one direction.
 
-    A party on open ground can lose its way and come to another hex than the one it makes for. Nothing here says so.
+    Check `rejections` for a normal march and `forced_rejections` for a forced one. The estimates assume the
+    current pace. A wrong turn can take the party to a different hex without alerting the players.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -5525,9 +5533,10 @@ class MoveView(_Model):
     direction: HexDirection
     """The way to send as [`Travel.direction`][osrlib.crawl.commands.Travel.direction]."""
     to: HexAddress | None
-    """The address that the party makes for, counted from where it believes it is, or `None` off the edge of the map."""
+    """The intended neighbour from the party's believed position, even for water. Only an off-map move gives `None`.
+    Never replace this address with one calculated from the referee's position."""
     open: bool
-    """Whether there's dry land that way."""
+    """True for dry land on the map. The party can still be unable to march today."""
     follows: Literal["road", "trail", "river"] | None = None
     """The kind of route that the march follows, or `None` across open country. Where several lead the same way, a road
     comes before a trail, and a trail before a river."""
@@ -5536,26 +5545,22 @@ class MoveView(_Model):
     `None` when the way isn't open, or when something keeps the party from setting out in any direction. A meal, a
     missed one, or a change of load on the way can change the pace."""
     arrives_today: bool = False
-    """Whether the party gets there in what's left of the day's march."""
+    """True if the party can start and reach another hex today at its current pace on a normal march."""
     arrives_today_forced: bool = False
-    """Whether it gets there today on a forced march."""
+    """True if the party can start and reach another hex today at its current pace with a forced march."""
     rejections: tuple[Rejection, ...] = ()
-    """Why the session would refuse the command, or empty when it accepts it. A march that starts and doesn't arrive
-    today keeps its progress."""
+    """Reasons to disable a normal march. An empty tuple means the party can start even if it can't finish today."""
     forced_rejections: tuple[Rejection, ...] = ()
-    """Why the session would refuse the command with [`Travel.forced`][osrlib.crawl.commands.Travel.forced], or empty
-    when it accepts it."""
+    """Reasons to disable a march with [`Travel.forced`][osrlib.crawl.commands.Travel.forced].
+    An empty tuple means the party can start."""
 
 
 class TravelView(_Model):
-    """The party's travels on a setting's map, as the players know them.
+    """The players' chart, party marker, and options for the next march.
 
-    You get it from [`PlayerView.travel`][osrlib.crawl.views.PlayerView.travel]. It has everything a client needs to
-    draw the map, mark the party on it, and offer the next march, including after a reconnect.
-
-    Everything here is what the party believes. A party can be lost without knowing it, and the view never says so.
-    When the party finds out where it is, a [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] comes, and
-    the next view has the chart put right.
+    Read [`PlayerView.travel`][osrlib.crawl.views.PlayerView.travel] after each command or reconnect.
+    A lost party charts real terrain at the address it believes it reached. After a
+    [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent], redraw the whole chart from the new view.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -5563,7 +5568,9 @@ class TravelView(_Model):
     chart: ChartView
     """The map as far as the party knows it."""
     at: HexAddress
-    """Where the party believes it is. While the party is in a dungeon, this is the hex where it went in."""
+    """Where the party believes it is, as in [`HexEnteredEvent.at`][osrlib.crawl.events.HexEnteredEvent.at].
+    Never move the marker to the referee's address. While underground, show the entry hex even after a tunnel
+    crossing."""
     crossed_percent: int = 0
     """How much of its hex the party has crossed on the way to the next one, from 0 to 99. It's 0 in a town or a
     dungeon."""
@@ -5578,8 +5585,8 @@ class TravelView(_Model):
     day: MarchDayView
     """The day's march and the rest that the party owes."""
     moves: tuple[MoveView, ...] = ()
-    """The six ways to march, clockwise from north, in the `"traveling"` mode. In any other mode it's empty. A party in
-    town leaves with [`SetOut`][osrlib.crawl.commands.SetOut] first."""
+    """Six [`MoveView`][osrlib.crawl.views.MoveView] entries clockwise from north, including blocked directions.
+    Empty outside `"traveling"` mode. In town send [`SetOut`][osrlib.crawl.commands.SetOut] first."""
 
 
 def _travel_view(session) -> TravelView | None:

@@ -286,7 +286,8 @@ class HexSpec(_Model):
     """Optional text for the referee alone. Put secrets here and leave this field off player maps."""
     landmark_range: StrictInt | None = Field(default=None, ge=0, le=99)
     """Maximum distance in hexes at which travellers recognize the landmark, from 0 to 99 inclusive. Use 0 for a
-    landmark recognizable only in its own hex. The default, `None`, marks an ordinary place."""
+    landmark recognizable only in its own hex. Seeing a landmark restores bearings. Moving closer to one in sight
+    prevents a wrong turn. The default, `None`, marks an ordinary place."""
 
 
 class ZoneSpec(_Model):
@@ -380,8 +381,8 @@ class RegionSpec(_Model):
     Use [`MAX_ZONES`][osrlib.crawl.region.MAX_ZONES] for the limit. By default every hex uses its terrain's rules."""
     charted: tuple[HexAddress, ...] | Literal["all"] = ()
     """Addresses to show on the players' starting map, each with its terrain, routes, shore, named place, and town.
-    Supply a sequence such as `("0101", "0201")`, or `"all"` for the whole region. The default empty tuple reveals
-    nothing. Mark each dungeon entrance separately with
+    Supply a sequence such as `("0101", "0201")`, or `"all"` for the whole region. The default empty tuple adds
+    no hexes beyond those the party discovers, starting with its first hex. Mark each entrance separately with
     [`SitePlacement.charted`][osrlib.crawl.adventure.SitePlacement.charted]."""
 
     @model_validator(mode="before")

@@ -1,7 +1,7 @@
-"""What a hex looks like to a party on it, and the chart that the players see.
+"""Describe visible terrain and reconstruct the players' chart.
 
-Nothing here knows whether a party is lost. `_look` describes a true hex without its address, and `_Chart` shows each
-hex where the party believes it is. `_journey` compares the two.
+`_look` describes a hex without giving its address. `_Chart` places discoveries at the party's estimated
+addresses until it regains its bearings. The caller handles landmarks and dungeon entrances separately.
 """
 
 from functools import cached_property
@@ -24,9 +24,9 @@ class _Route(NamedTuple):
 
 
 class _Look(NamedTuple):
-    """What anyone on a hex sees of the map. A party can't tell two hexes with equal looks apart.
+    """Terrain and features visible on a hex.
 
-    Nothing in it gives away which hex it is, so the routes have an order of their own and not the author's.
+    Sort routes by kind and name so their order in the setting can't give away the party's position.
     """
 
     terrain: Terrain
@@ -107,8 +107,8 @@ def _landmarks(region: RegionSpec, address: HexAddress) -> tuple[_Landmark, ...]
 class _Chart:
     """The players' chart of a map.
 
-    It has the hexes that the setting charts and those where the party has been, all at their true addresses. A lost
-    party adds each hex and site where it believes it is, which can be wrong.
+    Combine the starting chart and confirmed discoveries with the notes a party made while lost.
+    Those notes can put a hex or site at the wrong address.
     """
 
     def __init__(self, setting: Setting, state: RegionState, journey: Journey | None) -> None:

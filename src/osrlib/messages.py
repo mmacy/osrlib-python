@@ -1074,26 +1074,25 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"The party reaches hex {event.at}, " + (f"{event.name} ({event.terrain})" if event.name else event.terrain)
     ),
     "travel.hex.reached": lambda event: (
-        f"The party is truly on hex {event.at}"
-        + (f", having gone {event.direction}" if event.direction else "")
-        + (f", and believed that it was on hex {event.reckoned}." if event.reckoned else ".")
+        f"The party reached hex {event.at}"
+        + (f" by marching {event.direction}" if event.direction else "")
+        + (f". It thought it was on hex {event.reckoned}." if event.reckoned else ".")
     ),
     "travel.course.kept": lambda event: (
-        f"Losing direction: rolled {event.roll} against {event.chance}-in-6. The party keeps its course."
+        f"The party stays on course today (rolled {event.roll} against a {event.chance}-in-6 risk)."
     ),
     "travel.course.lost": lambda event: (
-        f"Losing direction: rolled {event.roll} against {event.chance}-in-6. The party veers "
-        f"{'left' if event.veer < 0 else 'right'} for the day."
+        f"Rolled {event.roll} against a {event.chance}-in-6 risk. The party veers 60° "
+        f"{'left' if event.veer < 0 else 'right'} on risky crossings today."
     ),
     "travel.bearings.found": lambda event: (
         f"The party gets its bearings on hex {event.at}"
-        + ("." if event.reckoned == event.at else f". It believed that it was on hex {event.reckoned}.")
+        + ("." if event.reckoned == event.at else f". It thought it was on hex {event.reckoned}.")
     ),
     "travel.foraging.found": lambda event: (
-        f"The party forages along the way and finds food for {event.people} "
-        f"{'person' if event.people == 1 else 'people'}."
+        f"The party finds food for {event.people} {'person' if event.people == 1 else 'people'}."
     ),
-    "travel.foraging.nothing": lambda event: "The party forages along the way and finds nothing.",
+    "travel.foraging.nothing": lambda event: "The party finds no food along the way.",
     "travel.march.arrived": lambda event: f"The party marches {event.direction} for {_march_time(event.rounds)}.",
     "travel.march.spent": lambda event: (
         f"After marching {event.direction} for {_march_time(event.rounds)}, the party stops short of the next hex."
