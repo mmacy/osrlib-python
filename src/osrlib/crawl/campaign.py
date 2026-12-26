@@ -8,8 +8,9 @@ what the party changed there. Each [`CampaignRun`][osrlib.crawl.campaign.Campaig
 game in the party's history, even if you lost the game and had to abandon it.
 
 Save the campaign and the open [`GameSession`][osrlib.crawl.session.GameSession] separately.
-Both documents contain referee secrets. Use [`GameSession.view`][osrlib.crawl.session.GameSession.view]
-with player visibility to show the party's progress during play.
+Both documents contain referee secrets. Use [`Campaign.view`][osrlib.crawl.campaign.Campaign.view]
+between games and [`GameSession.view`][osrlib.crawl.session.GameSession.view] during play.
+Pass [`Visibility.PLAYER`][osrlib.core.events.Visibility.PLAYER] to either for the players' screen.
 """
 
 import hashlib
@@ -18,19 +19,20 @@ from typing import Any, Literal, Self
 
 from pydantic import ConfigDict, Field
 
+from osrlib.core.events import Visibility
 from osrlib.core.frozen import _Model
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.validation import Rejection
 from osrlib.crawl._away import _who_can_carry_on
 from osrlib.crawl._hand_off import _keys_named
 from osrlib.crawl._names import _check_key
-from osrlib.crawl._start import _refuse_unready
-from osrlib.crawl.adventure import MAX_ID_LENGTH, MAX_NAME_LENGTH, Adventure, TownSpec, validate_adventure
+from osrlib.crawl._start import _refuse_unready, _stand_in
+from osrlib.crawl.adventure import MAX_ID_LENGTH, MAX_NAME_LENGTH, Adventure, validate_adventure
 from osrlib.crawl.commands import SessionMode
-from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession, _canonical
 from osrlib.crawl.states import AdventureState, PartyState, SettingState, _AdventureKey
+from osrlib.crawl.views import CampaignAdventureView, CampaignRunView, CampaignView
 from osrlib.data import load_equipment, load_monsters
 from osrlib.errors import StartRefused
 
@@ -245,15 +247,10 @@ class Campaign(_Model):
         """
         if not isinstance(party, Party | PartyState):
             raise TypeError("a campaign needs a Party or PartyState")
-        # Use the same ID, equipment, and condition checks as a standalone game. Discard
-        # the temporary adventure and town. The first real run sets a new party's starting hour.
-        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
-        empty = Adventure(
-            name="Start", town=TownSpec(name="Start"), dungeons=(DungeonSpec(id="start", levels=(level,)),)
-        )
-        # GameSession.new copies a PartyState but modifies a plain Party in place.
+        # Run the same checks as a standalone game. GameSession.new copies a PartyState
+        # but modifies a plain Party in place. Discard the temporary adventure and town.
         starting = party.model_copy(deep=True) if isinstance(party, Party) else party
-        game = GameSession.new(starting, empty, seed=0, ruleset=ruleset)
+        game = GameSession.new(starting, _stand_in(), seed=0, ruleset=ruleset)
         if isinstance(party, Party):
             _refuse_unready(game.party_state, game.setting_state, None, continued=True)
         return cls(
@@ -325,6 +322,82 @@ class Campaign(_Model):
         [`abandon`][osrlib.crawl.campaign.Campaign.abandon] if you lost it.
         """
         return self.runs[-1] if self.runs and self.runs[-1].outcome is None else None
+
+    def view(self, visibility: Visibility) -> CampaignView:
+        """Return the campaign history and the party as of the last hand-off.
+
+        Players see an adventure as soon as you open it, even if you later abandon the run.
+        While `run_open` is true, use [`GameSession.view`][osrlib.crawl.session.GameSession.view]
+        for live play. Until you first [`close`][osrlib.crawl.campaign.Campaign.close] a run,
+        the summary shows the starting party. If you started with a plain
+        [`Party`][osrlib.crawl.party.Party], the hour is provisional until then.
+
+        Both audiences see the same party summary under the campaign's rules. Referees can read
+        [`Campaign.party_state`][osrlib.crawl.campaign.Campaign.party_state] for hidden details.
+
+        Args:
+            visibility: [`Visibility.PLAYER`][osrlib.core.events.Visibility.PLAYER] for the adventures
+                the party has opened or [`Visibility.REFEREE`][osrlib.core.events.Visibility.REFEREE]
+                for all adventures and the opening digest of each run.
+
+        Returns:
+            A [`CampaignView`][osrlib.crawl.views.CampaignView] including any open run.
+
+        Raises:
+            ValueError: The visibility is unknown.
+
+        Examples:
+            ```python
+            from osrlib.core.character import CHARACTER_CREATION_STREAM
+            from osrlib.core.events import Visibility
+            from osrlib.core.rng import RngStreams
+            from osrlib.core.ruleset import Ruleset
+            from osrlib.crawl.adventure import TownSpec
+            from osrlib.crawl.campaign import Campaign
+            from osrlib.crawl.generation import generate_adventure
+            from osrlib.crawl.party import Party
+            from osrlib.crawl.party_generation import generate_party
+
+            stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+            rolled = generate_party(count=2, ruleset=Ruleset(), stream=stream)
+            campaign = Campaign.start("The Salt Road", Party(members=list(rolled.characters)), id="road-31")
+            mines = generate_adventure(name="Salt Mines", town=TownSpec(name="Clayford"), seed=11).adventure
+            campaign.add_adventure(mines, key="mines")
+            assert not campaign.view(Visibility.PLAYER).adventures
+            game = campaign.open("mines", seed=17)
+            view = campaign.view(Visibility.PLAYER)
+            print(view.runs[-1].adventure_name, view.run_open)
+            # Salt Mines True
+            ```
+        """
+        visibility = Visibility(visibility)
+        referee = visibility is Visibility.REFEREE
+        opened = {run.key for run in self.runs}
+        adventures = {
+            entry.key: CampaignAdventureView(key=entry.key, name=entry.adventure.name, status=entry.status)
+            for entry in self.adventures
+            if referee or entry.key in opened
+        }
+        return CampaignView(
+            id=self.id,
+            name=self.name,
+            party=self.party_state.view(ruleset=self.ruleset),
+            adventures=tuple(adventures.values()),
+            runs=tuple(
+                CampaignRunView(
+                    number=run.number,
+                    key=run.key,
+                    adventure_name=adventures[run.key].name,
+                    opened_round=run.opened_round,
+                    closed_round=run.closed_round,
+                    outcome=run.outcome,
+                    opening_digest=run.opening_digest if referee else None,
+                )
+                for run in self.runs
+            ),
+            run_open=self.open_run is not None,
+            over=self.over,
+        )
 
     def _prepare(self, key: str, seed: int, player_handle_key: bytes | None) -> GameSession:
         """Build the proposed game on copies so only `open` changes the history."""

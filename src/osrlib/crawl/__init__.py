@@ -100,7 +100,7 @@ print([event.code for event in result.events])
 import importlib
 from types import ModuleType
 
-_LOADED_ON_FIRST_USE = frozenset({"session"})
+_LOADED_ON_FIRST_USE = frozenset({"session", "views"})
 """Crawl modules loaded lazily when referenced as package attributes in type annotations."""
 
 

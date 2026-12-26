@@ -1,6 +1,6 @@
 # Views and visibility
 
-B/X hides monster hit points, morale and reaction rolls, undiscovered secret doors, and quest triggers from players. osrlib separates player-visible data from referee data in two places: whole-session snapshots returned by [`GameSession.view`][osrlib.crawl.session.GameSession.view] and the [`Visibility`][osrlib.core.events.Visibility] field on individual events.
+B/X hides monster hit points, morale and reaction rolls, undiscovered secret doors, and quest triggers from players. During play, use [`GameSession.view`][osrlib.crawl.session.GameSession.view] for the current game and check [`Visibility`][osrlib.core.events.Visibility] on each event. Between games, show players a [campaign or party summary](#show-a-party-between-games).
 
 ## Build player and referee views
 
@@ -41,6 +41,16 @@ assert [copy.code for copy in player_events] == [
     event.code for event in result.events if event.visibility is Visibility.PLAYER
 ]
 ```
+
+## Show a party between games
+
+For a [campaign screen](campaigns.md#show-the-campaign-to-players), call [`campaign.view(Visibility.PLAYER)`][osrlib.crawl.campaign.Campaign.view]. The [`CampaignView`][osrlib.crawl.views.CampaignView] includes the run history, adventures the party has opened, and a [`PartyView`][osrlib.crawl.views.PartyView] in `party`. Passing `Visibility.REFEREE` adds unopened adventures and each run's opening digest. Both audiences get the same party summary. Referees can read [`Campaign.party_state`][osrlib.crawl.campaign.Campaign.party_state] for full character records, true classes, and item identities.
+
+Without a campaign, call [`party_state.view(ruleset=game.ruleset)`][osrlib.crawl.states.PartyState.view] on the [hand-off](carrying-a-party.md) to get a `PartyView`. A campaign supplies its rules automatically. Omitting `ruleset` on a standalone party uses the defaults, which can change encumbrance, movement, and which companions' sheets players see.
+
+Combine `members` and `companions` by ID in `marching_order`. Show `away` separately. As in play, players see only what they've learned about magic items. For a magic item or valuable, use its `instance_id`, such as `party:item:1`, to look up its label in `item_names` or its individual name in `valuable_names`.
+
+These handles number visible items in this snapshot. The same handle can refer to a different item after the party changes. **Never send a `party:item:` handle in a command.** The game uses its own instance IDs. Read them from `game.view(Visibility.PLAYER)` when play resumes.
 
 ## Read character sheets and masked magic items
 

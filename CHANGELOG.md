@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Use `Campaign.view(Visibility.PLAYER)` between games to show players the party, run history, and adventures they've opened. For a party without a campaign, use `PartyState.view(ruleset=...)` ([#1041](https://github.com/mmacy/osrlib-python/pull/1041)).
 - Leave a character in town with `LeaveBehind` and bring them back with `Rejoin` in any town, even in another adventure. Both views list who's `away`, and the game resolves rest and effects on return ([#1040](https://github.com/mmacy/osrlib-python/pull/1040)).
 - If the party falls, use `CarryOn` to continue with characters who stayed in town. `Campaign.check_close` returns `campaign.party.can_carry_on` with eligible IDs when you need to make that choice before closing ([#1040](https://github.com/mmacy/osrlib-python/pull/1040)).
 - Return to an adventure with `Campaign.open` using the same key, or pass its latest hand-off state as `adventure_state` to `GameSession.new`. Register listeners and send `ResumeAdventure` first to apply the time away to effects, door holds, and missed triggers ([#1039](https://github.com/mmacy/osrlib-python/pull/1039)).

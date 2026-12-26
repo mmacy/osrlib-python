@@ -78,16 +78,18 @@ import copy
 import re
 import unicodedata
 from operator import not_
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
+import osrlib.crawl
 from osrlib.core.character import AbilityScoreRolls, Character
 from osrlib.core.clock import GameClock
 from osrlib.core.effects import ActiveEffect, EffectsLedger
 from osrlib.core.frozen import _Model
 from osrlib.core.items import ItemTemplate
 from osrlib.core.monsters import IdAllocator, MonsterInstance
+from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import SpellTemplate
 from osrlib.crawl._limits import _template_lines
 from osrlib.crawl._names import _KEY_PATTERN, _qualified_id
@@ -95,6 +97,9 @@ from osrlib.crawl._ref_lists import _RefList
 from osrlib.crawl.dungeon import DungeonState
 from osrlib.crawl.hiring import Applicant, _refuse_shared_applicant_ids
 from osrlib.crawl.party import CompanionRecord, Party, RetainerRecord, _drop_record, _member_valuation_cp
+
+if TYPE_CHECKING:
+    import osrlib.crawl.views
 
 __all__ = [
     "AdventureState",
@@ -531,6 +536,44 @@ class PartyState(_WithDefinitions):
     order they left. [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] adds to it, and
     [`Rejoin`][osrlib.crawl.commands.Rejoin] and [`CarryOn`][osrlib.crawl.commands.CarryOn] take from it. The records
     go with the party to its next adventure. Defaults to an empty list. Saves omit this field when empty."""
+
+    def view(self, *, ruleset: Ruleset | None = None) -> osrlib.crawl.views.PartyView:
+        """Return a player-safe summary of the party between games, even after it falls.
+
+        Call this on the [`PartyState`][osrlib.crawl.states.PartyState] from a
+        [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] or
+        [`load_party_state`][osrlib.persistence.load_party_state]. For a campaign,
+        [`Campaign.view`][osrlib.crawl.campaign.Campaign.view] includes the same summary.
+        During play, get command IDs and available actions from
+        [`GameSession.view`][osrlib.crawl.session.GameSession.view].
+
+        Args:
+            ruleset: Pass the game's [`Ruleset`][osrlib.core.ruleset.Ruleset] to match its
+                sheets. The default uses basic encumbrance and assumes a referee. Other rules
+                can change the load, movement rate, and which companions' sheets players see.
+
+        Returns:
+            A [`PartyView`][osrlib.crawl.views.PartyView] built from a copy of this state.
+
+        Examples:
+            ```python
+            from osrlib.core.character import CHARACTER_CREATION_STREAM
+            from osrlib.core.rng import RngStreams
+            from osrlib.core.ruleset import Ruleset
+            from osrlib.crawl.party import Party
+            from osrlib.crawl.party_generation import generate_party
+            from osrlib.crawl.states import PartyState
+
+            rules = Ruleset(encumbrance="detailed")
+            stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+            rolled = generate_party(count=2, ruleset=rules, stream=stream)
+            state = PartyState(party=Party(members=list(rolled.characters)))
+            view = state.view(ruleset=rules)
+            print([member.name for member in view.members])
+            # ['Kell', 'Maren']
+            ```
+        """
+        return osrlib.crawl.views._party_view(self, ruleset if ruleset is not None else Ruleset())
 
     def _characters(self) -> list[Character]:
         """Return the party's members in marching order, and then everyone who is away."""
