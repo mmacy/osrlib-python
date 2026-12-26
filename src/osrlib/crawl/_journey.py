@@ -175,7 +175,8 @@ def _take_road(
     elif left == "dungeon":
         came = "emerged"
     if moved or left == "dungeon":
-        events.append(HexReachedEvent(at=journey.at, reckoned=journey.reckoned, direction=way))
+        gone = None if way is None else way.value
+        events.append(HexReachedEvent(at=journey.at, reckoned=journey.reckoned, direction=gone))
     if came is not None:
         events.extend(_survey(session, came))
     if moved or left == "dungeon":

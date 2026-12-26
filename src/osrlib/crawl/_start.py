@@ -123,6 +123,7 @@ def _start(
         exploration._clear_fatigue(session)
         if state.expedition is None:
             session.snapshot_treasure()
+    # A start reports no events. A lost party that finds its bearings here has its chart right in the first view.
     _journey._survey(session)
     return session
 

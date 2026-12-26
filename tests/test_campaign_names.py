@@ -526,7 +526,8 @@ _OTHER = {
     "AbilityScoreRolls": "scores rolls dropped",
     "TownState": "departed_candidates",
     "SettingState": "towns regions",
-    "Journey": "setting at town",
+    "Journey": "setting at town reckoned",
+    "ChartNote": "reckoned at sites",
     "RegionState": "charted sites",
     "KnownSite": "dungeon_id name at",
 }
