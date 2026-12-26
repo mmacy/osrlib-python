@@ -82,6 +82,7 @@ from osrlib.core.items import EquipmentCatalog
 from osrlib.core.monsters import MonsterCatalog, MonsterTemplate
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import SpellTemplate
+from osrlib.core.wilderness import TERRAIN_RULES
 from osrlib.crawl._spells import _REMOVE_CURSE_SPELL_IDS
 from osrlib.crawl._unknown_fields import _location
 from osrlib.crawl.adventure import (
@@ -156,7 +157,7 @@ from osrlib.crawl.gates import (
 )
 from osrlib.crawl.party import MemberKind
 from osrlib.crawl.quests import QuestSpec, TriggerClause
-from osrlib.crawl.region import HexSpec, ZoneSpec
+from osrlib.crawl.region import HexDirection, HexSpec, RegionSpec, ZoneSpec
 from osrlib.crawl.triggers import (
     AreaEnteredPattern,
     DawnDuskPattern,
@@ -214,6 +215,7 @@ FindingCode = Literal[
     "review.quest.objective_never_completes",
     "review.quest.no_way_home",
     "review.dungeon.not_placed",
+    "review.dungeon.cut_off",
     "review.flag.never_set",
     "review.flag.value_never_set",
     "review.flag.never_reached",
@@ -302,6 +304,9 @@ class ReviewFinding(_Model):
     - `review.dungeon.not_placed`: the adventure bundles a setting, and its
       [`placement`][osrlib.crawl.adventure.Adventure.placement] gives the dungeon `dungeon_id` no place on the map, so
       the party can reach it only from inside another dungeon.
+    - `review.dungeon.cut_off`: the placement puts the dungeon `dungeon_id` on a hex that the party can't walk to from
+      its home town, because water lies between them. A way through another dungeon or a
+      [`PlaceParty`][osrlib.crawl.commands.PlaceParty] can still take the party there.
     - `review.flag.never_set`: a condition or a pattern reads the flag `key`, and nothing in the adventure sets it.
     - `review.flag.value_never_set`: something sets the flag `key`, but never to `value`, which a condition or a
       pattern reads.
@@ -364,7 +369,10 @@ def review_adventure(
     a pattern that matches no event of the game, and a condition that asks for night where there is none. A referee can
     set a flag, open a gate, complete a quest, or read a note aloud, so none of those is a problem. It also reports each
     dungeon that has no place on the map of the [`setting`][osrlib.crawl.adventure.Adventure.setting] the adventure
-    bundles.
+    bundles, and each one that the party can't walk to from its home town.
+
+    On a map it reviews what's in play. The features of the adventure's own town are, and the rest of that town isn't.
+    Neither is a feature of the home town that one of the adventure's replaces.
 
     **With no referee** (`"absent"`), it reports these too:
 
@@ -407,8 +415,9 @@ def review_adventure(
       [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit]. The review doesn't read
       [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec.max_size], which can refuse the second.
     - The party doesn't bring one of the adventure's own items or valuables with it.
-    - On a setting's map, the party can reach the entrance of every dungeon, one with no place on the map included, and
-      can meet any monster on the road but the adventure's own.
+    - On a setting's map, the party can reach the entrance of every dungeon, even one that it can't walk to, and can
+      meet any monster on the road but the adventure's own.
+    - Another adventure can give any value to a flag of the setting, and so to a flag that the adventure shares with it.
     - A placement or hazard that offers a way home can help from anywhere unless it requires the party
       to be in town already. The review can miss a dead end if the party can't trigger the escape there.
     - Conditions don't get in each other's way. It misses a quest that needs a flag to have two values at once, an item
@@ -507,8 +516,9 @@ class _Review:
     def __init__(self, adventure: Adventure, ruleset: Ruleset) -> None:
         self.adventure = adventure
         self.ruleset = ruleset
-        self.models = _walk(adventure)
-        self.order = {path: index for index, (path, _) in enumerate(self.models)}
+        everything = _walk(adventure)
+        self.order = {path: index for index, (path, _) in enumerate(everything)}
+        self.models = _in_play(adventure, everything)
         # Whether each member of an `any_of` counts as negated, which depends on the `any_of` too.
         self.members: dict[_Path, bool] = {
             (*path, "conditions", index): negated
@@ -540,10 +550,16 @@ class _Review:
     def check_impossible(self) -> None:
         """Report what no event of the game and no referee can make happen."""
         always_day = _always_day(self.adventure)
-        if self.adventure.placement is not None:
+        setting, placement = self.adventure.setting, self.adventure.placement
+        if setting is not None and placement is not None:
+            ashore = _walkable_from(setting.town(placement.town).at, setting.region) if placement.dungeons else set()
             for index, dungeon in enumerate(self.adventure.dungeons):
-                if dungeon.id not in self.adventure.placement.dungeons:
+                site = placement.dungeons.get(dungeon.id)
+                if site is None:
                     self.report("review.dungeon.not_placed", _NEVER, ("dungeons", index), dungeon_id=dungeon.id)
+                elif site.at not in ashore:
+                    path = ("placement", "dungeons", dungeon.id)
+                    self.report("review.dungeon.cut_off", _NEVER, path, dungeon_id=dungeon.id)
         for path, model in self.models:
             if isinstance(model, StanceChangedPattern | MemberJoinedPattern):
                 if _never_matches(model):
@@ -644,9 +660,6 @@ class _Review:
         if adventure.referee_sections and not adventure.description.strip() and not any(adventure.hooks):
             self._referee_text(("referee_sections",))
         for path, model in self.models:
-            if path == ("town",) and adventure.placement is not None:
-                # On a map the party plays in the setting's town, and nobody reads this one's texts.
-                continue
             if isinstance(model, TownSpec | DungeonSpec | LevelSpec | AreaSpec | FeatureSpec | HexSpec):
                 if model.referee_notes.strip() and not _readable(model):
                     self._referee_text((*path, "referee_notes"))
@@ -754,6 +767,42 @@ class _Review:
 
 def _table_monsters(table: WanderingTable) -> list[str]:
     return [monster_id for row in table.rows if row.entry.kind == "monster" for monster_id in row.entry.monster_ids]
+
+
+def _in_play(adventure: Adventure, models: list[tuple[_Path, BaseModel]]) -> list[tuple[_Path, BaseModel]]:
+    """Return the models without those that a bundled placement ignores or replaces.
+
+    They are the adventure's own town but for its features, and the features of the home town that one of those
+    replaces.
+    """
+    setting, placement = adventure.setting, adventure.placement
+    if setting is None or placement is None:
+        return models
+    own = {feature.id for feature in adventure.town.features}
+    home = next(index for index, town in enumerate(setting.towns) if town.id == placement.town)
+    features = ("setting", "towns", home, "town", "features")
+    replaced = {
+        (*features, index) for index, feature in enumerate(setting.towns[home].town.features) if feature.id in own
+    }
+    return [
+        (path, model)
+        for path, model in models
+        if (path[:1] != ("town",) or path[:2] == ("town", "features")) and path[: len(features) + 1] not in replaced
+    ]
+
+
+def _walkable_from(start: str, region: RegionSpec) -> set[str]:
+    """Return the hexes that a party on foot can reach from a hex, with that one."""
+    found = {start}
+    ahead = [start]
+    while ahead:
+        here = ahead.pop()
+        for way in HexDirection:
+            onward = region.neighbour(here, way)
+            if onward is not None and onward not in found and TERRAIN_RULES[region.terrain(onward)].walkable:
+                found.add(onward)
+                ahead.append(onward)
+    return found
 
 
 def _home(adventure: Adventure) -> TownSpec:
@@ -1081,8 +1130,9 @@ class _Play:
             for fact in (("built_in_monsters",), ("npcs",), ("encounter",)):
                 self._add(fact, _FREE)
         town = _home(adventure)
+        own = {feature.id for feature in adventure.town.features}
         for feature in town.features:
-            self._place_feature(feature, None, None, _FREE, None)
+            self._place_feature(feature, None, None, _FREE, None, of_setting=feature.id not in own)
         if town.retainers is not None:
             for candidate in town.retainers.candidates:
                 self._get_items(candidate.item_ids or (), _FREE)
@@ -1393,9 +1443,19 @@ class _Play:
             self._wait(self._conditions(() if encounter.requires is None else (encounter.requires,)), meet)
 
     def _place_feature(
-        self, feature: FeatureSpec, dungeon_id: str | None, number: int | None, label: _Label, here: _Fact | None
+        self,
+        feature: FeatureSpec,
+        dungeon_id: str | None,
+        number: int | None,
+        label: _Label,
+        here: _Fact | None,
+        *,
+        of_setting: bool = False,
     ) -> None:
-        """Set a feature where the party can reach it waiting to be shown, and then each of its uses."""
+        """Set a feature where the party can reach it waiting to be shown, and then each of its uses.
+
+        The conditions of a feature `of_setting` read the setting's flags, which have keys of their own.
+        """
 
         def show(way: _Label) -> None:
             shown = _first_gate(label, way)
@@ -1409,17 +1469,17 @@ class _Play:
                     for use_id in (use.id, None):
                         self._add(("use", dungeon_id, number, feature.id, use_id), _first_gate(shown, way))
 
-                self._wait(self._use(use), work)
+                self._wait(self._use(use, of_setting), work)
 
-        self._wait(self._conditions(feature.shown_when), show)
+        self._wait(self._conditions(feature.shown_when, of_setting), show)
 
-    def _use(self, use: FeatureUseSpec) -> list[_Need]:
+    def _use(self, use: FeatureUseSpec, of_setting: bool) -> list[_Need]:
         """What working a use needs."""
         price = use.price.items if use.price is not None else ()
         gate = use.requires.all_conditions if use.requires is not None else ()
         return [
-            *self._conditions(use.shown_when),
-            *self._conditions(gate),
+            *self._conditions(use.shown_when, of_setting),
+            *self._conditions(gate, of_setting),
             *(partial(self._item, item.item_id) for item in price),
         ]
 
@@ -1437,19 +1497,22 @@ class _Play:
     def _clause(self, clause: TriggerClause) -> list[_Need]:
         return [partial(self.match, clause.pattern), *self._conditions(clause.conditions)]
 
-    def _conditions(self, conditions: Iterable[ConditionSpec]) -> list[_Need]:
+    def _conditions(self, conditions: Iterable[ConditionSpec], of_setting: bool = False) -> list[_Need]:
         """A need for each of these conditions, which are each taken by themselves."""
-        return [partial(self._holds, condition) for condition in conditions]
+        return [partial(self._holds, condition, of_setting) for condition in conditions]
 
-    def _holds(self, condition: ConditionSpec) -> _Label | None:
-        leaves = (self._leaf(leaf, negated) for leaf, negated in _leaf_conditions((condition,)))
+    def _holds(self, condition: ConditionSpec, of_setting: bool = False) -> _Label | None:
+        leaves = (self._leaf(leaf, negated, of_setting) for leaf, negated in _leaf_conditions((condition,)))
         negated_list = isinstance(condition, AnyOfCondition) and condition.negate
         return _all(leaves) if negated_list else _any(leaves)
 
-    def _leaf(self, condition: SingleConditionSpec, negated: bool) -> _Label | None:
+    def _leaf(self, condition: SingleConditionSpec, negated: bool, of_setting: bool) -> _Label | None:
         """The label under which a condition might hold. A type the table lacks might always hold."""
         if not self._step():
             return None
+        if of_setting and isinstance(condition, FlagEqualsCondition | FlagAtLeastCondition):
+            # This adventure might write the flag through a pair of its placement, and any other adventure might too.
+            return _FREE
         test = _CONDITIONS.get(type(condition))
         return _FREE if test is None else test(self, condition, negated)
 

@@ -1133,6 +1133,41 @@ class TestOnAMap:
         assert review(omitted)[0].params == {"dungeon_id": "crypt"}
         assert summary(crypt(**self.on_a_map())) == []
 
+    def test_a_dungeon_across_the_water(self):
+        """The party can walk around the first water, and not past the second."""
+        rows, legend = ("PWPWP", "PPPWP", "PPPWP"), {"P": "clear", "W": "water"}
+        for at, expected in (("0301", []), ("0501", [(NEVER, "review.dungeon.cut_off", "placement.dungeons.crypt")])):
+            placement = AdventurePlacement(town="alder", dungeons={"crypt": SitePlacement(at=at)})
+            adventure = crypt(**self.on_a_map(placement, region=RegionSpec(rows=rows, legend=legend)))
+            assert summary(adventure, "present") == summary(adventure) == expected
+        assert review(adventure)[0].params == {"dungeon_id": "crypt"}
+
+    def test_a_setting_reads_its_own_flags(self):
+        """The adventure's `idol_returned` is the setting's `grateful`, which the adventure has no other name for."""
+        placement = AdventurePlacement(town="alder", dungeons=self.PLACED.dungeons, flags={"idol_returned": "grateful"})
+        patron = self.PATRON.model_copy(update={"shown_when": (flag("grateful", True),)})
+        fields = {
+            "triggers": (trigger(HOME, SetFlag(key="idol_returned", value=True)),),
+            "quests": (quest(FeatureUsedPattern(feature_id="patron")),),
+        }
+        assert summary(crypt(**fields, **self.on_a_map(placement, town={"features": (patron,)}))) == []
+        # One of the adventure's own features reads the adventure's flags, and nothing sets this one.
+        own = TownSpec(name="Ford", features=(patron,))
+        assert [code for _, code, _ in summary(crypt(town=own, **fields, **self.on_a_map(placement)))] == [
+            OBJECTIVE[1],
+            "review.flag.never_set",
+        ]
+
+    def test_what_a_placement_ignores_or_replaces(self):
+        night = DescriptionVariant(condition=TimeOfDayCondition(period="night"), text="Dark.")
+        unset = DescriptionVariant(condition=flag("nobody_sets_it"), text="Changed.")
+        own_town = TownSpec(name="Ford", referee_notes="Unread.", description_when=(unset,), features=(self.PATRON,))
+        replaced = self.PATRON.model_copy(
+            update={"use": None, "referee_notes": "Unread.", "description_when": (night,)}
+        )
+        on_a_map = self.on_a_map(town={"features": (replaced,)}, dawn_hour=0, dusk_hour=24)
+        assert summary(crypt(town=own_town, **on_a_map)) == []
+
     def test_what_the_setting_has_can_win_the_adventure(self):
         lever = AdventurePlacement(town="alder", dungeons=self.PLACED.dungeons, flags={"lever": "bridge_down"})
         on_a_map = self.on_a_map(lever, town={"features": (self.PATRON,)})
