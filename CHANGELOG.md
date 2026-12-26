@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Draw the players' map and offer the next march from `PlayerView.travel`. The party forages as it travels and can lose its way without knowing it, so only the referee sees the true position until the party gets its bearings ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
+- Draw the players' map and offer the next march from `PlayerView.travel`. The party forages as it travels and can lose its way without knowing it, so only the referee sees the true position until the party gets its bearings ([#1052](https://github.com/mmacy/osrlib-python/pull/1052)).
 - Leave gear or treasure on a hex and come back for it. If the party falls on the road, `CarryOn` leaves items an unfinished adventure needs on that hex for the next party ([#1050](https://github.com/mmacy/osrlib-python/pull/1050)).
 - Omit `character_id` from `GrantItem`, `GrantCoins`, or `GrantValuable` to place a reward on the current hex or dungeon cell for the party to pick up ([#1050](https://github.com/mmacy/osrlib-python/pull/1050)).
 - Walk a party from town to dungeon one hex at a time, camp overnight, or force a longer march at the cost of a day's rest. Any town settles the trip, and you can set `Ruleset.winning_town="any"` to let the party win there too ([#1049](https://github.com/mmacy/osrlib-python/pull/1049)).
