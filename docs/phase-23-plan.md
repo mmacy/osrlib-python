@@ -8,7 +8,7 @@ This design answers #1001 and replaces the sketch in step 3 of the [phase 22 pla
 
 - **`Setting` is a separate document.** It contains a map at 6 miles per hex, all the towns on it, zones with their own encounters, and bundled monsters. An adventure can bundle a setting so a hex crawl fits in one document.
 - **A placement puts an adventure on the map.** It identifies the adventure's home town and the hex of each dungeon you place. You can place a published adventure without editing it.
-- **A game without a setting plays as it does in 3.1.** It still uses `travel_turns` and produces the same saves and events.
+- **A game without a setting plays as it does in 3.1.** It still uses `travel_turns` and produces the same saves and events. The one exception is a fix that applies everywhere: picking up what the party dropped earns no experience (#1021).
 - **The current hex determines the party's speed, chance of losing direction, and encounters.** The party can see the terrain there. Neither the cost of a move nor a refusal reveals an unseen hex.
 - **A lost party has two positions.** The referee knows the true position. Players see the address where they believe they are until something they observe contradicts their map.
 - **One march order takes the party at most one hex.** The march stops at the day's limit or when a death or other event interrupts it. The session logs each order so triggers and replays follow the march step by step.
@@ -64,7 +64,7 @@ Setting(
 - **`charted`** lists the hexes on the players' chart at the start of play. Use `"all"` for the whole map. By default the setting supplies no charted hexes.
 - **The setting's hours of dawn and dusk** override the adventure's.
 
-Versions of osrlib before 3.2 ignore a bundled setting and use the adventure's `travel_turns`.
+Versions of osrlib before 3.2 ignore a bundled setting and use the adventure's `travel_turns`. They refuse an adventure with no dungeons.
 
 `validate_setting` checks the setting independently of any adventure. Every address must be on the map. Routes and towns must be on dry land, and consecutive hexes on a route must be neighbours. IDs must be unique, and conditions can refer only to things defined for the setting. `save_setting` and `load_setting` use the usual document envelope with the kind `setting`.
 
@@ -72,10 +72,10 @@ Triggers, quests, and keyed encounters belong to adventures. To put a lair on th
 
 ## Placing an adventure
 
-A `Placement` connects an adventure to a setting. In this example, Alder is the home town and the mine entrance is at Crow Tor.
+A `AdventurePlacement` connects an adventure to a setting. In this example, Alder is the home town and the mine entrance is at Crow Tor.
 
 ```python
-Placement(
+AdventurePlacement(
     town="alder",
     dungeons={"mine": SitePlacement(at="0401"), "vault": SitePlacement(at="0205", shown_when=FlagEqualsCondition(...))},
     flags={"idol_returned": "alder_grateful"},
@@ -137,7 +137,7 @@ The SRD bases miles per day on movement rate. Terrain can make travel "33% slowe
 
 Leaving a hex costs 60 in open country, 90 in slower terrain, 120 in the slowest terrain, or 40 along a road. To find the time for a whole hex, divide the cost by the party's movement rate and multiply by 4 hours. A party with a movement rate of 120' crosses a clear hex in 2 hours and four clear hexes in an 8-hour day.
 
-- **Charge for the hex the party leaves.** Over a journey the total is the same as charging for the hex it enters. Players can always see the terrain that determines the cost, even when they're lost.
+- **Charge for the hex the party leaves.** There and back, the total is the same as charging for the hex it enters. Players can always see the terrain that determines the cost, even when they're lost.
 - **A road replaces the underlying terrain for speed.** The SRD lists roads as a terrain type.
 - **Progress through a hex counts in any direction.** A party moving at 30' needs two days to leave a mountain hex. After the first day, `crossed` records half a hex. If the party turns onto a road halfway through a hex, it needs only half the usual time by road to leave.
 - **The slowest member sets the pace.** Account for encumbrance and conditions as in a dungeon.
@@ -255,8 +255,8 @@ The referee view adds the true position, the deviation from the intended course,
 
 ## Compatibility
 
-- **New fields are optional.** Omit unset fields from saves and events. A game without a map must make the same draws and produce the same save and events as in 3.1, apart from the version stamp. No golden files change. List each new state field among the optional fields in `persistence.py` and test loading a 3.1 save.
-- **Version 3.1 refuses a save from a game on a map** because it doesn't recognize the mode, location, or town key. It reads a party document from such a game and drops the party's position on the map.
+- **New fields are optional.** Omit unset fields from saves and events. Apart from the version stamp and the fix for #1021, a game without a map must make the same draws and produce the same save and events as in 3.1. No golden files change. List each new state field among the optional fields in `persistence.py` and test loading a 3.1 save.
+- **Version 3.1 refuses a save from a game on a map** because it doesn't recognize the mode, location, or town key. It reads a party document from such a game and drops the party's position on the map, unless a character is waiting in one of the setting's towns. Then it refuses the document because of the town key.
 - **Save the setting and placement once each,** whether the caller supplied them or the adventure bundled them.
 - **If a session began on the road,** `replay_session` starts the replay at the position recorded in the opening.
 - **Add two random streams.** Use one for direction and food and the other for wilderness encounters.
@@ -266,7 +266,7 @@ The referee view adds the true position, the deviation from the intended course,
 Use one pull request per item. Follow the order below where one item depends on another. Release all eight together in 3.2 so parties face wilderness encounters from the start and can evade them.
 
 1. **Wilderness tables and rules in `osrlib.core`.** Implement terrain, hex costs, losing direction, foraging, and the evasion table. Compile the encounter tables, including high-level NPC parties. This work has no dependencies.
-2. **The setting document.** Add `Setting`, `RegionSpec`, addresses and neighbours, `Placement`, validation, and the document functions. This needs the terrain list from item 1.
+2. **The setting document.** Add `Setting`, `RegionSpec`, addresses and neighbours, `AdventurePlacement`, validation, and the document functions. This needs the terrain list from item 1.
 3. **Travel.** Add `setting` and `placement` to the session. Support several towns, the new mode and commands, time outdoors, distance, rest, and trips on the road. Cover opening and resuming sessions on the road, saves, and replay. This needs item 2.
 4. **Hex piles.** Add piles on hexes with their authored names and definitions. Prevent experience awards for picking up what the party dropped (#1021). Handle `CarryOn` when the party falls on the road. This needs item 3.
 5. **Losing the way and the travel view.** Add bearings, the chart, foraging, `HexEnteredPattern`, `PlayerView.travel`, and the test that checks what players can learn while lost. This needs item 3.
