@@ -133,6 +133,7 @@ NO_FORWARD = {
     ("_town_state", "applicants"),
     ("_town_state", "departed_candidates"),
     ("_town_state", "ill_will"),
+    ("_town_state", "met_candidates"),
     ("adventure_state", "concluded_by"),
     ("adventure_state", "concluded_round"),
     ("adventure_state", "dungeon"),

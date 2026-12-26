@@ -110,6 +110,9 @@ def _rename_on_map(setting: SettingState, towns: Iterable[TownState], old_key: s
             else applicant
             for applicant in town.applicants
         ]
+        town.met_candidates = [
+            met.model_copy(update={"candidate_id": renamed(met.candidate_id)}) for met in town.met_candidates
+        ]
 
 
 def _close_trip(party: PartyState) -> None:

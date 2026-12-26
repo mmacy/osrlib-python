@@ -499,6 +499,38 @@ def test_each_town_has_its_own_features_people_and_triggers():
     assert left.setting_state.regions["ashvale"].sites.keys() == {"first"}
 
 
+def test_a_town_offers_the_people_of_the_adventure_in_play_and_remembers_the_others():
+    def recruiting(name: str) -> Adventure:
+        people = tuple(RetainerCandidate(id=f"c{n}", name=f"{name} {n}", class_id="fighter") for n in range(61))
+        town = TownSpec(name="Home", retainers=TownRetainers(candidates=people))
+        return crypt(name, at="0103").model_copy(update={"town": town})
+
+    mines = start(recruiting("The mines"))
+    play(mines, SeekRetainers())
+    asked = mines.hiring.applicants[0]
+    mines._town_state.applicants = [
+        asked.model_copy(update={"refused": (LEAD,)}),
+        *mines._town_state.applicants[1:],
+    ]
+    play(mines, LeaveAdventure())
+    first = mines.hand_off()
+
+    tomb = follow(first, recruiting("The tomb"))
+    assert [person.candidate_id for person in tomb.hiring.applicants if person.candidate_id] == []
+    play(tomb, SeekRetainers())
+    named = [person for person in tomb.hiring.applicants if person.candidate_id is not None]
+    assert len(named) == 61 and all(person.candidate_id.startswith("@the-tomb/") for person in named)
+    assert len(tomb._town_state.met_candidates) == 61
+    survives_a_save_and_a_replay(tomb)
+    play(tomb, LeaveAdventure())
+
+    back = follow(tomb.hand_off(), recruiting("The mines"), adventure_state=first.adventure_state)
+    play(back, ResumeAdventure(), SeekRetainers())
+    again = back.hiring.applicant(asked.id)
+    assert (again.candidate_id, again.refused) == (asked.candidate_id, (LEAD,))
+    survives_a_save_and_a_replay(back)
+
+
 def test_a_party_that_falls_on_the_road_carries_on_in_the_town_where_the_others_stayed():
     game = start(two_towns())
     play(game, LeaveBehind(character_id=SECOND), SetOut(), Travel(direction="southeast"), EnterTown())

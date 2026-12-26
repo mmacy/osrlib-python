@@ -89,6 +89,7 @@ print(session_state(replayed) == session_state(restored))
 
 import copy
 import re
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Annotated, cast
@@ -109,9 +110,17 @@ from osrlib.crawl import _companions, _journey, _peril
 from osrlib.crawl._feature_handles import _dungeon_state_reference_problems
 from osrlib.crawl._light import _mark_lights_without_lanterns
 from osrlib.crawl._limits import _refuse_over_limits, _refuse_overlong_names, _template_lines
+from osrlib.crawl._names import _qualified_id
 from osrlib.crawl._player_effect_ids import _map_live_effects_to_themselves
 from osrlib.crawl._start import _instances
-from osrlib.crawl.adventure import MAX_ID_LENGTH, Adventure, Setting, _disguise_problem, _validate_canonical_references
+from osrlib.crawl.adventure import (
+    _CANDIDATES_LIMIT,
+    MAX_ID_LENGTH,
+    Adventure,
+    Setting,
+    _disguise_problem,
+    _validate_canonical_references,
+)
 from osrlib.crawl.battle import BattleState
 from osrlib.crawl.campaign import Campaign
 from osrlib.crawl.commands import Command, JoinParty, LeaveParty, PlaceParty, SessionMode, parse_command
@@ -897,7 +906,7 @@ _OPTIONAL_STATE_FIELDS: dict[type[_Model], frozenset[str]] = {
     _Opening: frozenset({"campaign_id", "run_number"}),
     PartyState: frozenset({"items", "spells", "player_effect_ids", "away", "journey"}),
     SettingState: frozenset({"regions"}),
-    TownState: frozenset({"items", "spells"}),
+    TownState: frozenset({"items", "spells", "met_candidates"}),
     AdventureState: frozenset(
         {"items", "spells", "flag_rounds", "fired_triggers", "journal", "quests", "joined_characters"}
     ),
@@ -1011,12 +1020,30 @@ def _check_expedition(trip: Expedition, party: Party) -> None:
         raise ContentValidationError(f"save treasure_baselines_cp is missing party members {missing!r}")
 
 
+def _check_remembered_candidates(town: TownState) -> None:
+    """Check that a town on a map remembers each candidate once, and no more for an adventure than one can name."""
+    ids = [met.applicant_id for met in town.met_candidates] + [applicant.id for applicant in town.applicants]
+    names = [met.candidate_id for met in town.met_candidates]
+    if len(set(ids)) != len(ids) or len(set(names)) != len(names):
+        raise ContentValidationError("save setting_state has a candidate for hire twice in one town")
+    if any(len(applicant_id) > MAX_ID_LENGTH for applicant_id in ids):
+        raise ContentValidationError("save setting_state has a met candidate with an applicant_id that's too long")
+    for remembered in (names, town.departed_candidates):
+        by_adventure = Counter(parts[0] if (parts := _qualified_id(name)) else None for name in remembered)
+        if any(count > _CANDIDATES_LIMIT for count in by_adventure.values()):
+            raise ContentValidationError(
+                f"save setting_state remembers more than {_CANDIDATES_LIMIT} candidates of one adventure in a town"
+            )
+
+
 def _check_setting_state(state: SettingState) -> None:
     """Check the applicants of each saved town."""
     _require_saved_fields(state, "setting_state")
     for key, town in state.towns.items():
         _require_saved_fields(town, f"setting_state.towns.{key}")
         _refuse_oversized_hiring(town.applicants)
+        if ":" in key:
+            _check_remembered_candidates(town)
         _refuse_overlong_names(town)
         if lines := _template_lines(applicants=town.applicants):
             raise ContentValidationError("a template in the save is over a limit:\n" + "\n".join(lines))

@@ -17,6 +17,8 @@ from osrlib.core.npc import generate_npc_adventurer, roll_npc_class_and_level
 from osrlib.core.retainers import HIRING_STREAM, HiringReaction, roll_hiring_reaction, starting_loyalty
 from osrlib.core.rng import RngStream
 from osrlib.core.validation import Rejection
+from osrlib.crawl._journey import _town_key
+from osrlib.crawl._names import _qualified_id
 from osrlib.crawl._party_members import _grant_mundane, _member_able, _party_full
 from osrlib.crawl._town import _paying_members, _purse_payable_gp, _temple_funds_gp
 from osrlib.crawl.adventure import RetainerCandidate
@@ -30,7 +32,7 @@ from osrlib.crawl.events import (
     OfferAnsweredEvent,
     RetainerHiredEvent,
 )
-from osrlib.crawl.hiring import Applicant, _set_reputation
+from osrlib.crawl.hiring import Applicant, MetCandidate, _set_reputation
 from osrlib.crawl.party import MemberKind, RetainerRecord, _put_retainer
 from osrlib.crawl.states import TownState
 
@@ -105,20 +107,55 @@ applicant a name nobody in the party or among the applicants has, so two people 
 # ---------------------------------------------------------------------------- seeking
 
 
-def _named_candidates(session) -> dict[str, RetainerCandidate]:
-    """Return the people the town names for hire, by the id that the town remembers each by.
+def _named_candidates(session, town_id: str | None) -> dict[str, RetainerCandidate]:
+    """Return the people a town names for hire in the adventure in play, by the id that the town remembers each by.
 
     Several adventures on a map can share a town, so what an adventure adds to its home town has the adventure's key in
     its id. Then a Hild who left with one adventure isn't the Hild of another.
     """
-    retainers = session._town.retainers
+    retainers = session._towns[town_id].retainers
     candidates = () if retainers is None else retainers.candidates
     own: set[str] = set()
     placed = session._placed
-    if placed is not None and session._town_id == placed.home_id and session.adventure.town.retainers is not None:
+    if placed is not None and town_id == placed.home_id and session.adventure.town.retainers is not None:
         own = {candidate.id for candidate in session.adventure.town.retainers.candidates}
     key = session.adventure_state.key
     return {(f"@{key}/{candidate.id}" if candidate.id in own else candidate.id): candidate for candidate in candidates}
+
+
+def _offer_only_the_named(session) -> None:
+    """Take the candidates of other adventures off the lists of the map's towns as a game starts, and remember them.
+
+    Each town then offers the people of the adventure in play, whose number validation limits, and the ones its last
+    search rolled. It forgets a candidate whom neither the setting nor their own adventure names any more, so it never
+    remembers more of them than those documents can name.
+    """
+    if session._placed is None:
+        return
+    for town_id in session._placed.towns:
+        town = session.setting_state.towns.get(_town_key(session._placed.setting.id, town_id))
+        if town is None:
+            continue
+        named = _named_candidates(session, town_id)
+        retainers = session._placed.setting.town(town_id).town.retainers
+        known = named.keys() | (set() if retainers is None else {candidate.id for candidate in retainers.candidates})
+        staying: list[Applicant] = []
+        met = list(town.met_candidates)
+        for one in town.applicants:
+            if one.candidate_id is None or one.candidate_id in named:
+                staying.append(one)
+            else:
+                met.append(MetCandidate(candidate_id=one.candidate_id, applicant_id=one.id, refused=one.refused))
+        key = session.adventure_state.key
+        town.applicants = staying
+        town.met_candidates = [one for one in met if one.candidate_id in known or _of_another(one.candidate_id, key)]
+        town.departed_candidates = [one for one in town.departed_candidates if one in known or _of_another(one, key)]
+
+
+def _of_another(candidate_id: str, key: str) -> bool:
+    """Whether an adventure other than the one with the key names the candidate."""
+    parts = _qualified_id(candidate_id)
+    return parts is not None and parts[0] != key
 
 
 def _applicants_dice(session) -> str:
@@ -198,15 +235,20 @@ def _next_applicant_id(session) -> str:
     The allocator counts up and never repeats, so the loop runs once in a session that osrlib wrote. It guards a
     loaded save whose counter is behind its applicants.
     """
-    taken = {applicant.id for applicant in session._town_state.applicants}
+    town: TownState = session._town_state
+    taken = {applicant.id for applicant in town.applicants} | {met.applicant_id for met in town.met_candidates}
     applicant_id = session.allocator.allocate("applicant")
     while applicant_id in taken:
         applicant_id = session.allocator.allocate("applicant")
     return applicant_id
 
 
-def _candidate_applicant(session, candidate_id: str, candidate: RetainerCandidate, stream: RngStream) -> Applicant:
+def _candidate_applicant(
+    session, candidate_id: str, candidate: RetainerCandidate, met: MetCandidate | None, stream: RngStream
+) -> Applicant:
     """Build the applicant for a named candidate of the town, with the gear and the asking terms the adventure states.
+
+    One whom the party has `met` before keeps their applicant id and the refusals they gave.
 
     `validate_adventure` and the session's own check of a loaded adventure have vouched for the class, the level,
     and every item id, so nothing here raises for a candidate the session holds.
@@ -237,11 +279,12 @@ def _candidate_applicant(session, candidate_id: str, candidate: RetainerCandidat
     wage = _asking_wage_cp(candidate.level) if candidate.wage_cp_per_day is None else candidate.wage_cp_per_day
     share = _TREASURE_SHARE_PCT if candidate.treasure_share_pct is None else candidate.treasure_share_pct
     return Applicant(
-        id=_next_applicant_id(session),
+        id=_next_applicant_id(session) if met is None else met.applicant_id,
         character=character,
         wage_cp_per_day=wage,
         treasure_share_pct=share,
         candidate_id=candidate_id,
+        refused=() if met is None else met.refused,
     )
 
 
@@ -291,12 +334,15 @@ def _handle_seek_retainers(session, command: SeekRetainers) -> tuple[list[Reject
     stream = session.streams.get(HIRING_STREAM)
     staying = [applicant for applicant in town.applicants if applicant.candidate_id is not None]
     here = {applicant.candidate_id for applicant in staying} | set(town.departed_candidates)
-    candidates = _named_candidates(session)
+    candidates = _named_candidates(session, session._town_id)
+    met = {one.candidate_id: one for one in town.met_candidates}
     arrived = [
-        _candidate_applicant(session, candidate_id, candidate, stream)
+        _candidate_applicant(session, candidate_id, candidate, met.pop(candidate_id, None), stream)
         for candidate_id, candidate in candidates.items()
         if candidate_id not in here
     ]
+    if len(met) < len(town.met_candidates):
+        town.met_candidates = list(met.values())
     count = max(0, roll(_applicants_dice(session), stream).total)
     cap = _level_cap(session)
     taken = {member.name for member in session.party.members}
