@@ -1964,7 +1964,8 @@ class EffectsLedger(_Model):
                         f"effect {effect.effect_id!r} attaches a follow-on effect when it expires; "
                         "advance with an allocator"
                     )
-        clock.advance(n, unit)
+        # `GameClock.advance` would build an event for every turn on the way, which nobody here reads.
+        clock.rounds = end
         events: list[Event] = []
         current_round = start + 1
         while (current_round := self._skip_quiet_rounds(current_round, end, registry)) <= end:

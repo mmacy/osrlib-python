@@ -222,6 +222,19 @@ class TestTheTimeAway:
         assert game.death_records[MAGE] == DeathRecord(round=ROUNDS_PER_DAY + 7, cause="poison")
         assert game.mode is SessionMode.TOWN
 
+    def test_a_save_whose_clock_is_far_ahead_costs_no_more_than_ten_years(self):
+        """Each turn and each day of the time away once cost something, so a clock like this one never got there."""
+        game = town()
+        game.member(MAGE).max_hp = 10**6
+        play(game, SetMemberCondition(character_id=MAGE, condition="blind"), LeaveBehind(character_id=MAGE))
+        saved = json.loads(json.dumps(save_game(game)))
+        ahead = saved["payload"]["party_state"]
+        ahead["clock"]["rounds"], ahead["provisions_day"] = 10**15, 10**15 // ROUNDS_PER_DAY
+        game = load_game(saved)
+        events = play(game, Rejoin(character_id=MAGE))
+        assert len([event for event in events if isinstance(event, HealingAppliedEvent)]) == 3_650
+        assert game.clock.rounds == 10**15 and has_condition(game.member(MAGE), Condition.BLIND)
+
     def test_the_town_feeds_them_and_a_statue_waits(self):
         game = town()
         game.party_state.deprivation[MAGE] = DeprivationState(food_days=2)

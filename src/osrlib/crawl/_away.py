@@ -38,9 +38,9 @@ from osrlib.crawl.party import (
 )
 from osrlib.crawl.states import DeathRecord, MemberRecord, PartyState
 
-_MOST_REST_DAYS = 10_000
-"""The most days of rest a return counts, about 27 years. It's more than any character needs, and it bounds the work for
-a save whose clock is far ahead."""
+_MOST_REST_DAYS = 3_650
+"""The most days of rest a return counts, ten years. Even with mummy rot, that's hundreds of hit points, and it bounds
+the work for a save whose clock is far ahead."""
 
 
 # ---------------------------------------------------------------------------- the time away
