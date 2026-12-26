@@ -184,6 +184,7 @@ from osrlib.core.combat import (
     SaveCategory,
     TargetingMode,
     _absorbed,
+    _scaled_feet,
     _select_from,
     apply_healing,
     attack_roll,
@@ -2224,6 +2225,9 @@ class CastContext(_Model):
     without a roll.
     """
 
+    range_scale: Literal[1, 3] = Field(default=1, exclude_if=lambda scale: scale == 1)
+    """Multiplier for spell ranges in feet. Use 3 outdoors. Touch, yards and areas stay unchanged."""
+
     distance_feet: int | None = None
     """How far the target is from the caster, in feet.
 
@@ -2334,13 +2338,40 @@ def _missile_count(effect: SpellEffect, caster_level: int) -> int:
     return base + step * ((caster_level - 1) // per)
 
 
-def _max_range_feet(spell: SpellTemplate, caster_level: int, *, reversed: bool) -> int | None:
+def _scaled_range(spell: SpellTemplate, range_scale: Literal[1, 3], *, reversed: bool) -> RangeSpec:
+    """Give both the view and the cast the same range, including any extra feet per level."""
+    spec = spell.range_spec_for(reversed=reversed)
+    if range_scale == 1 or spec.kind not in ("feet", "per_level"):
+        return spec
+    form = spell.reversed_form if reversed and spell.reversed_form is not None else spell
+    if form.modes and all(
+        mode.targeting is not None
+        and mode.targeting.mode is TargetingMode.AREA
+        and mode.effect is not None
+        and _flag_param(mode.effect.params, "includes_caster")
+        for mode in form.modes
+    ):
+        # A ward centred on the caster gives its radius as its range.
+        return spec
+    return spec.model_copy(
+        update={
+            "feet": _scaled_feet(spec.feet, range_scale) if spec.feet is not None else None,
+            "per_level_feet": _scaled_feet(spec.per_level_feet, range_scale)
+            if spec.per_level_feet is not None
+            else None,
+        }
+    )
+
+
+def _max_range_feet(
+    spell: SpellTemplate, caster_level: int, *, reversed: bool, range_scale: Literal[1, 3] = 1
+) -> int | None:
     """How far the cast reaches at the caster level, in feet, or None when its range has no distance to check.
 
     A reversed cast reaches as far as `spell.range_spec_for(reversed=True)` says. A touch spell reaches as far as a
     melee attack, `MELEE_REACH_FEET`, because the caster has to touch the target.
     """
-    spec = spell.range_spec_for(reversed=reversed)
+    spec = _scaled_range(spell, range_scale, reversed=reversed)
     if spec.kind == "touch":
         return MELEE_REACH_FEET
     if spec.kind in ("feet", "yards"):
@@ -2593,7 +2624,7 @@ def validate_cast(
             if not (isinstance(target, str) and target.startswith(_DOOR_REF_PREFIX))
         )
     if context.distance_feet is not None:
-        maximum = _max_range_feet(spell, caster.level, reversed=reversed)
+        maximum = _max_range_feet(spell, caster.level, reversed=reversed, range_scale=context.range_scale)
         if maximum is not None and context.distance_feet > maximum:
             rejections.append(
                 Rejection(
