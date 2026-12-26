@@ -134,7 +134,7 @@ from osrlib.core.classes import ClassDefinition, level_title
 from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN
 from osrlib.core.combat import _HELPLESS, TargetingMode, _next_rest_day_heals
 from osrlib.core.effects import Condition, EffectsLedger, ModifierSpec, has_condition
-from osrlib.core.events import Event, Visibility
+from osrlib.core.events import Event
 from osrlib.core.frozen import _Model
 from osrlib.core.items import (
     _MASKED_CATEGORY_NAMES,
@@ -1303,18 +1303,27 @@ class PartyView(_Model):
     model_config = ConfigDict(frozen=True)
 
     members: tuple[MemberView, ...]
-    """Sheets in marching order, with unidentified items masked and no orders or spell choices.
-    The referee sees a sheet for every member."""
+    """Player-visible sheets in marching order, with unidentified items masked and no orders or spell choices."""
     companions: tuple[CompanionView, ...]
     """Companions whose sheets the referee keeps hidden, in marching order."""
+    marching_order: tuple[str, ...]
+    """IDs of all members, including companions and the dead. Use this order to combine `members` and
+    `companions` as in [`PlayerView.marching_order`][osrlib.crawl.views.PlayerView.marching_order]."""
     away: tuple[AwayView, ...]
     """Characters who stayed in town, in the order they left."""
     effects: tuple[MemberEffectView, ...]
     """Visible effects on the members, with durations at the time of the hand-off."""
-    day: int
-    """Whole days elapsed, starting at zero, as in [`GameClock.days`][osrlib.core.clock.GameClock.days]."""
+    deprivation: dict[str, dict[str, int]]
+    """Consecutive `food_days` and `water_days` without supplies, keyed by member ID.
+    Omits members with both counts at zero and companions the referee controls."""
+    clock_rounds: int
+    """Elapsed rounds on the party's clock, including earlier adventures."""
     hour: int
-    """Hour of the day from 0 to 23, including the party's starting hour."""
+    """Hour of the day from 0 (midnight) to 23, as in [`PlayerView.hour`][osrlib.crawl.views.PlayerView.hour]."""
+    start_hour: int
+    """Hour at round zero, from 0 to 23. Use `divmod(start_hour + rounds // 360, 24)` to get the
+    day offset and hour for `clock_rounds` or a run's opening or closing round. For a plain party,
+    the hour is provisional until the first adventure sets it."""
     fallen: bool
     """Whether the party fell and nobody who fell has been restored."""
     spell_names: dict[str, str]
@@ -1377,7 +1386,8 @@ class CampaignView(_Model):
     name: str
     """The campaign's display name."""
     party: PartyView
-    """The party at the last hand-off, or the starting party before the first hand-off."""
+    """The same player-safe summary for both audiences, at the last hand-off or the campaign's start.
+    Referees can read [`Campaign.party_state`][osrlib.crawl.campaign.Campaign.party_state] for hidden details."""
     runs: tuple[CampaignRunView, ...]
     """Every run, oldest first."""
     run_open: bool
@@ -4777,7 +4787,16 @@ def _effect_remaining_rounds(session, effect) -> int | None:
     return max(0, effect.expires_round - session.clock.rounds)
 
 
-def _party_view(state: PartyState, visibility: Visibility, ruleset: Ruleset) -> PartyView:
+def _visible_deprivation(session, hidden: frozenset[str]) -> dict[str, dict[str, int]]:
+    """Show food and water shortages only for members whose sheets players see."""
+    return {
+        member_id: {"food_days": state.food_days, "water_days": state.water_days}
+        for member_id, state in session.deprivation.items()
+        if state.worst > 0 and member_id not in hidden
+    }
+
+
+def _party_view(state: PartyState, ruleset: Ruleset) -> PartyView:
     """Attach the party as on load, without starting play or requiring a member who can stand."""
     state = state.model_copy(deep=True)
     # A freshly assembled party can still lack IDs. Leave the allocator for the first game.
@@ -4794,17 +4813,16 @@ def _party_view(state: PartyState, visibility: Visibility, ruleset: Ruleset) -> 
         streams=RngStreams(master_seed=0),
         _saved_states=(state, SettingState(towns={"start": TownState()}), AdventureState(key="start")),
     )
-    referee = visibility is Visibility.REFEREE
-    hidden = frozenset() if referee else _referee_companion_ids(game)
+    hidden = _referee_companion_ids(game)
     # Number only visible instances. The copy gives the sheets and all four name maps the same handles.
     instances = (
         item for item in _visible_inventory(game, hidden) if isinstance(item, MagicItemInstance | ValuableInstance)
     )
     for number, instance in enumerate(instances, 1):
         instance.instance_id = f"party:item:{number}"
-    shown = game.party.members if referee else _creatures_with_stated_hit_points(game)
+    shown = _creatures_with_stated_hit_points(game)
     members = tuple(_member_view(game, member, between_games=True) for member in shown)
-    companions = () if referee else tuple(_companion_view(game, member) for member in _reduced_companions(game))
+    companions = tuple(_companion_view(game, member) for member in _reduced_companions(game))
     # Keep equal modifiers together without publishing a handle derived from the stand-in's predictable seed.
     handles: dict[str, str] = {}
     effects = []
@@ -4818,10 +4836,13 @@ def _party_view(state: PartyState, visibility: Visibility, ruleset: Ruleset) -> 
     return PartyView(
         members=members,
         companions=companions,
-        away=tuple(_away_view(game, record, referee=referee) for record in state.away),
+        marching_order=tuple(_control._member_id(member) for member in game.party.members),
+        away=tuple(_away_view(game, record) for record in state.away),
         effects=tuple(effects),
-        day=game.clock.days,
+        deprivation=_visible_deprivation(game, hidden),
+        clock_rounds=game.clock.rounds,
         hour=game.hour,
+        start_hour=state.start_hour,
         fallen=bool(state.fallen),
         spell_names=spells.names,
         reversed_spell_names=spells.reversed_names,
@@ -4906,11 +4927,6 @@ def _player_view(session) -> PlayerView:
     piles = {ref: _pile_view(pile) for ref, pile in known_piles.items()}
     fatigued = any(session.ledger.active_on(member.id, FATIGUE_KIND) for member in session.party.members)
     exhausted = any(session.ledger.active_on(member.id, EXHAUSTED_KIND) for member in session.party.members)
-    deprivation = {
-        member_id: {"food_days": state.food_days, "water_days": state.water_days}
-        for member_id, state in session.deprivation.items()
-        if state.worst > 0 and member_id not in hidden
-    }
     spells = _spell_names(session, _shown_spell_ids(members, effects, recruit))
     item_names, item_names_plural, valuable_names, valuable_phrases = _item_names(session, known_piles.values(), hidden)
     healing_rejections, healing_levels, mode_rejections = _town_healing_offers(session)
@@ -4994,7 +5010,7 @@ def _player_view(session) -> PlayerView:
         valuable_phrases=valuable_phrases,
         fatigued=fatigued,
         exhausted=exhausted,
-        deprivation=deprivation,
+        deprivation=_visible_deprivation(session, hidden),
         journal=tuple(session.journal),
         quests=tuple(_quest_views(session)),
         encounter=_encounter_view(session),
@@ -6384,16 +6400,11 @@ def _apparent_class(member: Character, record: CompanionRecord | None) -> ClassD
     return disguise or member.definition
 
 
-def _away_view(session, record: MemberRecord, *, referee: bool = False) -> AwayView:
+def _away_view(session, record: MemberRecord) -> AwayView:
     """A character who is away, with a companion the referee controlled shown as `_companion_view` shows them."""
     character = record.character
     companion = record.companion
-    hidden = (
-        not referee
-        and companion is not None
-        and companion.controller_id is None
-        and not _control._referee_absent(session)
-    )
+    hidden = companion is not None and companion.controller_id is None and not _control._referee_absent(session)
     shown = _apparent_class(character, companion) if hidden else character.definition
     if companion is not None:
         kind = MemberKind.COMPANION

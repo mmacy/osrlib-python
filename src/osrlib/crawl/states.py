@@ -86,7 +86,6 @@ import osrlib.crawl
 from osrlib.core.character import AbilityScoreRolls, Character
 from osrlib.core.clock import GameClock
 from osrlib.core.effects import ActiveEffect, EffectsLedger
-from osrlib.core.events import Visibility
 from osrlib.core.frozen import _Model
 from osrlib.core.items import ItemTemplate
 from osrlib.core.monsters import IdAllocator, MonsterInstance
@@ -538,25 +537,26 @@ class PartyState(_WithDefinitions):
     [`Rejoin`][osrlib.crawl.commands.Rejoin] and [`CarryOn`][osrlib.crawl.commands.CarryOn] take from it. The records
     go with the party to its next adventure. Defaults to an empty list. Saves omit this field when empty."""
 
-    def view(self, visibility: Visibility) -> osrlib.crawl.views.PartyView:
-        """Show the party between games, even if everyone has fallen.
+    def view(self, *, ruleset: Ruleset | None = None) -> osrlib.crawl.views.PartyView:
+        """Show players the party between games, even if everyone has fallen.
 
-        This uses the default [`Ruleset`][osrlib.core.ruleset.Ruleset]. For campaign rules, read
-        [`Campaign.view`][osrlib.crawl.campaign.Campaign.view] and take its `party` field.
         During play, use [`GameSession.view`][osrlib.crawl.session.GameSession.view] for current
-        equipment IDs and available actions.
+        equipment IDs and available actions. Referees can read this state directly, including
+        [`Campaign.party_state`][osrlib.crawl.campaign.Campaign.party_state] in a campaign.
 
         Args:
-            visibility: `Visibility.PLAYER` to respect disguises and hide the sheets of companions
-                the referee controls, or `Visibility.REFEREE` to see all members' sheets.
+            ruleset: Pass the game's [`Ruleset`][osrlib.core.ruleset.Ruleset] to match its
+                sheets. As in [`GameSession.new`][osrlib.crawl.session.GameSession.new], `None`
+                uses the default rules. Basic encumbrance can give a different load and speed
+                from detailed encumbrance. The default also assumes a referee, so it can hide
+                companion sheets that players see in a game without one.
 
         Returns:
             A [`PartyView`][osrlib.crawl.views.PartyView] built from a copy of this state.
-
-        Raises:
-            ValueError: The visibility is unknown.
+            For a plain party the first adventure sets the starting hour. Until then the
+            hours in the view are provisional.
         """
-        return osrlib.crawl.views._party_view(self, Visibility(visibility), Ruleset())
+        return osrlib.crawl.views._party_view(self, ruleset if ruleset is not None else Ruleset())
 
     def _characters(self) -> list[Character]:
         """Return the party's members in marching order, and then everyone who is away."""

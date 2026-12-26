@@ -27,6 +27,7 @@ from osrlib.crawl.commands import (
     JoinParty,
     LeaveAdventure,
     LeaveBehind,
+    ReorderParty,
     SetFlag,
     SetMemberCondition,
     SetRetainer,
@@ -34,7 +35,7 @@ from osrlib.crawl.commands import (
 from osrlib.crawl.dungeon import TrapEffect
 from osrlib.crawl.party import MemberKind
 from osrlib.crawl.session import GameSession
-from osrlib.crawl.states import PartyState
+from osrlib.crawl.states import DeprivationState, PartyState
 from osrlib.crawl.views import CampaignView, PartyView
 from osrlib.persistence import load_campaign, load_party_state, save_campaign, save_game, save_party_state
 from test_campaign import prepared, restored
@@ -82,16 +83,17 @@ def test_every_secret_stays_out_of_both_player_views():
             state={"description": "private-inscription"},
         )
     )
-    play(game, LeaveAdventure())
+    # The companion's hidden ring and gem come before the wand in marching order.
+    assert game.member(FIRST_JOINED).inventory.magic_item("magic-item-7777") is not None
+    play(game, ReorderParty(order=(FIRST_JOINED, LEAD, SECOND, MAGE)), LeaveAdventure())
     campaign.close(game)
     campaign = restored(campaign)
     referee = campaign.view(REFEREE)
     assert [entry.key for entry in referee.adventures] == ["never-opened", "keep"]
     assert referee.runs[0].opening_digest == campaign.runs[0].opening_digest
-    assert referee.party.members[-1].class_id == "elf" and leaks(referee.model_dump(mode="json"))
     player = campaign.view(PLAYER)
-    party = campaign.party_state.view(PLAYER)
-    assert player.party == party
+    party = campaign.party_state.view()
+    assert referee.party == player.party == party
     assert [member.kind for member in party.members] == [
         MemberKind.PLAYER_CHARACTER,
         MemberKind.RETAINER,
@@ -99,6 +101,7 @@ def test_every_secret_stays_out_of_both_player_views():
     ]
     assert party.companions[0].class_id == "fighter" and party.away[0].id == THIRD
     assert party.effects[0].modifier_handle == "party:modifier:1"
+    assert party.members[0].inventory["items"][0]["instance_id"] == "party:item:1"
     assert party.item_names["party:item:1"] == "wand"
     assert set(party.item_names) == {"party:item:1", "sword", "chainmail"}
     for view in (player, party):
@@ -140,7 +143,7 @@ def test_every_secret_stays_out_of_both_player_views():
             "guidance",
             "cache-",
             "trap_ref",
-            "Start",
+            '"Start"',
         ):
             assert secret.lower() not in blob, secret
 
@@ -155,6 +158,8 @@ def test_an_opening_reveals_only_its_adventure_and_keeps_the_last_hand_off():
     campaign.add_adventure(adventure("Buried secret"), key="hidden")
     campaign.add_adventure(adventure("Tomb"), key="tomb")
     assert campaign.view("player") == before
+    with pytest.raises(ValueError):
+        campaign.view("unknown")
     campaign.open("tomb", seed=13)
     campaign.abandon()
     game = campaign.open("mines", seed=14)
@@ -177,7 +182,10 @@ def test_an_opening_reveals_only_its_adventure_and_keeps_the_last_hand_off():
         "companions",
         "away",
         "effects",
-        "day",
+        "marching_order",
+        "deprivation",
+        "clock_rounds",
+        "start_hour",
         "hour",
         "fallen",
         "spell_names",
@@ -190,7 +198,13 @@ def test_an_opening_reveals_only_its_adventure_and_keeps_the_last_hand_off():
     play(game, CompleteQuest(quest_id=quest.id))
     campaign.close(game)
     won = campaign.view(PLAYER)
-    assert (won.party.day, won.party.hour) == (1, 0)
+    live = game.view(PLAYER)
+    assert (won.party.clock_rounds, won.party.start_hour, won.party.hour) == (
+        live.clock_rounds,
+        live.start_hour,
+        live.hour,
+    )
+    assert divmod(won.party.start_hour + won.runs[-1].closed_round // 360, 24) == (2, 0)
     assert won.adventures[0].status == won.runs[-1].outcome == "won"
     assert (won.runs[-1].opened_round, won.runs[-1].closed_round) == (0, game.clock.rounds)
     assert not won.run_open and not won.over
@@ -218,7 +232,7 @@ def test_a_party_keeps_names_from_two_games_without_either_adventure():
     second.member(MAGE).spell_book = ("glow",)
     play(second, GrantItem(character_id=LEAD, item_id="silver-key"), LeaveAdventure())
     state = load_party_state(save_party_state(second.hand_off().party_state))
-    view = state.view(PLAYER)
+    view = state.view()
     assert view.item_names == {"@mines/silver-key": "Silver key", "@tomb/silver-key": "bone key"}
     assert view.item_names_plural["@tomb/silver-key"] == "bone keys"
     assert view.spell_names == {"@mines/glow": "Silver light", "@tomb/glow": "Ghost light"}
@@ -236,7 +250,7 @@ def test_a_hidden_foreign_spell_changes_neither_view(companion):
         game = _secret_game(secret, companion=companion)
         play(game, LeaveAdventure())
         state = game.hand_off().party_state
-        return state.view(PLAYER), Campaign.start("Road", state, id="road").view(PLAYER)
+        return state.view(), Campaign.start("Road", state, id="road").view(PLAYER)
 
     assert views("zq-glow") == views("sleep")
 
@@ -253,7 +267,7 @@ def test_unrevealed_curses_stay_hidden_on_worn_equipment(cursed, lookalike):
             LeaveAdventure(),
         )
         campaign.close(game)
-        return campaign.view(PLAYER), campaign.party_state.view(PLAYER)
+        return campaign.view(PLAYER), campaign.party_state.view()
 
     assert views(cursed) == views(lookalike)
 
@@ -281,7 +295,7 @@ def test_display_handles_are_repeatable_and_do_not_belong_to_the_game(monkeypatc
     monkeypatch.setattr(IdAllocator, "allocate", forbidden)
     view = campaign.view(PLAYER)
     assert view == campaign.view(PLAYER) == reloaded.view(PLAYER)
-    assert view.party == campaign.party_state.view(PLAYER)
+    assert view.party == campaign.party_state.view()
     assert CampaignView.model_validate(view.model_dump(mode="json")) == view
     assert PartyView.model_validate(view.party.model_dump(mode="json")) == view.party
     assert campaign.view(REFEREE).party == view.party
@@ -312,7 +326,7 @@ def test_an_ended_campaign_can_still_be_read(condition):
         view = campaign.view(visibility)
         assert view.over and view.party.fallen and view.runs[-1].outcome == "fallen"
         assert condition in view.party.members[0].conditions
-        assert campaign.party_state.view(visibility) == view.party
+        assert campaign.party_state.view() == view.party
 
 
 def test_a_party_of_statues_before_its_first_game():
@@ -320,10 +334,24 @@ def test_a_party_of_statues_before_its_first_game():
     for member in state.party.members:
         member.conditions = (ActiveCondition(condition=Condition.PETRIFIED),)
     before = state.model_copy(deep=True)
-    view = state.view(PLAYER)
+    view = state.view()
     assert len({m.id for m in view.members}) == len(state.party.members)
     assert all("petrified" in member.conditions for member in view.members)
     assert state == before
+
+
+def test_marching_order_includes_a_hidden_companion_but_deprivation_omits_them():
+    game = GameSession.new(build_party(), with_people(adventure(), GUIDE), seed=5)
+    order = (LEAD, FIRST_JOINED, SECOND, MAGE)
+    play(game, JoinParty(character_ref=GUIDE.id), LeaveBehind(character_id=THIRD), ReorderParty(order=order))
+    game.deprivation[LEAD] = DeprivationState(food_days=2, water_days=1)
+    game.deprivation[SECOND] = DeprivationState()
+    game.deprivation[FIRST_JOINED] = DeprivationState(water_days=3)
+    play(game, LeaveAdventure())
+    live = game.view(PLAYER)
+    party = game.hand_off().party_state.view()
+    assert party.marching_order == live.marching_order == order
+    assert party.deprivation == live.deprivation == {LEAD: {"food_days": 2, "water_days": 1}}
 
 
 def test_campaign_rules_and_away_disguises():
@@ -333,15 +361,21 @@ def test_campaign_rules_and_away_disguises():
     play(
         game,
         JoinParty(character_ref=GUIDE.id),
+        GrantItem(character_id=LEAD, item_id="plate_mail"),
         DamageMember(character_id=FIRST_JOINED, amount=999),
         LeaveBehind(character_id=FIRST_JOINED),
         LeaveAdventure(),
     )
     campaign.close(game)
     player = campaign.view(PLAYER).party
-    assert player.away == game.view(PLAYER).away and player.away[0].class_id == "fighter"
+    live = game.view(PLAYER)
+    assert player.away == live.away and player.away[0].class_id == "fighter"
+    assert player == campaign.party_state.view(ruleset=game.ruleset)
+    basic = campaign.party_state.view().members[0]
     assert player.members[0].encumbrance.mode == "detailed"
-    assert campaign.view(REFEREE).party.away[0].class_id == "thief"
-    for source in (campaign, campaign.party_state):
-        with pytest.raises(ValueError):
-            source.view("unknown")
+    assert player.members[0].encumbrance == live.party[0].encumbrance
+    assert player.members[0].movement_rate_feet == live.party[0].movement_rate_feet
+    assert basic.encumbrance.carried_coins < live.party[0].encumbrance.carried_coins
+    assert basic.movement_rate_feet > live.party[0].movement_rate_feet
+    without_referee = campaign.party_state.view(ruleset=Ruleset(referee="absent"))
+    assert without_referee.away[0].class_id == "thief"

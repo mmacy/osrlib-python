@@ -31,7 +31,7 @@ from osrlib.crawl.commands import SessionMode
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession, _canonical
 from osrlib.crawl.states import AdventureState, PartyState, SettingState, _AdventureKey
-from osrlib.crawl.views import CampaignAdventureView, CampaignRunView, CampaignView, _party_view
+from osrlib.crawl.views import CampaignAdventureView, CampaignRunView, CampaignView
 from osrlib.data import load_equipment, load_monsters
 from osrlib.errors import StartRefused
 
@@ -328,11 +328,16 @@ class Campaign(_Model):
 
         The first opening makes an adventure visible, even if you later abandon that run.
         While `run_open` is true, use [`GameSession.view`][osrlib.crawl.session.GameSession.view]
-        for the party's current state. Closing the run updates the campaign.
+        for the party's current state. Closing the run updates the campaign. For a plain party,
+        the first adventure sets the starting hour, so the campaign shows provisional hours
+        until the first hand-off.
+
+        Both views show the same party summary. For true names, scores and item IDs, the referee
+        can read [`Campaign.party_state`][osrlib.crawl.campaign.Campaign.party_state] directly.
 
         Args:
             visibility: `Visibility.PLAYER` for the party's known adventures or `Visibility.REFEREE`
-                for every adventure, every member's sheet and the opening digests.
+                for every adventure and the opening digests.
 
         Returns:
             A [`CampaignView`][osrlib.crawl.views.CampaignView] with the party, runs and adventures.
@@ -351,7 +356,7 @@ class Campaign(_Model):
         return CampaignView(
             id=self.id,
             name=self.name,
-            party=_party_view(self.party_state, visibility, self.ruleset),
+            party=self.party_state.view(ruleset=self.ruleset),
             adventures=tuple(adventures.values()),
             runs=tuple(
                 CampaignRunView(
