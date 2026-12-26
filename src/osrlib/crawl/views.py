@@ -5533,8 +5533,8 @@ class MoveView(_Model):
     comes before a trail, and a trail before a river."""
     rounds: int | None = None
     """The rounds of marching to the next hex at the party's present pace, less what it has already crossed. It's
-    `None` when the way isn't open or the party can't march. A meal, a missed one, or a change of load on the way can
-    change the pace."""
+    `None` when the way isn't open, or when something keeps the party from setting out in any direction. A meal, a
+    missed one, or a change of load on the way can change the pace."""
     arrives_today: bool = False
     """Whether the party gets there in what's left of the day's march."""
     arrives_today_forced: bool = False
@@ -5676,7 +5676,7 @@ def _move_views(session, journey: Journey, look: _Look) -> tuple[MoveView, ...]:
         kinds = {kind for kind, _ in look.follows(direction)}
         is_open = direction not in look.edge and direction not in look.shore
         rounds = None
-        if is_open and rate > 0:
+        if is_open and obstacle is None:
             rounds = rounds_to_leave(look.terrain, rate, road="road" in kinds, crossed=journey.crossed)
         arrives = {
             forced: rounds is not None and refusals[forced] is None and rounds <= limit - day.marched

@@ -5,6 +5,7 @@ import json
 import pytest
 
 from crawl_fixtures import build_party
+from osrlib.core.effects import EffectDefinition
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.wilderness import TRAVEL_STREAM
 from osrlib.crawl.adventure import (
@@ -38,6 +39,7 @@ from osrlib.data import load_equipment, load_monsters
 from osrlib.errors import ContentValidationError
 from osrlib.persistence import load_game, save_game
 from test_hand_off import LEAD, MAGE, SECOND, THIRD, adventure, codes, play
+from test_returning import attach
 from test_setting import MAP_FOUND
 from test_travel import CRYPT, GUIDED, HOUR, follow, survives_a_save_and_a_replay
 from world_pairs import player_events, player_view, run_pair, streams
@@ -368,6 +370,10 @@ def test_the_view_offers_the_marches_that_the_game_accepts():
     assert [first[way].follows for way in ("north", "southeast", "south")] == ["road", "river", None]
     assert [first[way].rounds for way in ("north", "southeast", "south")] == [2 * HOUR * 2 // 3, 3 * HOUR, None]
     assert (first["south"].open, first["south"].to) == (False, "0506")
+    hold = EffectDefinition(kind="held", condition="paralysed", duration_unit="day", duration_amount=1)
+    attach(held := start(played), hold, LEAD)
+    for move in held.view("player").travel.moves:
+        assert codes(move.rejections) == ["exploration.move.cannot_move"] and move.rounds is None
 
 
 def test_the_view_has_the_map_in_town_and_underground_and_none_without_a_map():
