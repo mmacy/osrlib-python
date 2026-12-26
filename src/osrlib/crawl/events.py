@@ -81,6 +81,7 @@ print(table)
 
 from collections.abc import Mapping
 from functools import cache
+from operator import not_
 from typing import Annotated, Any, ClassVar, Literal, Union, overload
 
 from pydantic import (
@@ -4307,6 +4308,11 @@ class MemberAddedEvent(Event):
     The players' copy keeps it, as the mark that the class in `class_id` is the one shown to the players and that
     `level` is withheld: the copy has this class in `class_id` too, and `0` in `level`, which a client doesn't
     show. Test this field, not the level, because a level of 0 can be a real level."""
+    returned: bool = Field(default=False, exclude_if=not_)
+    """Whether the member was in the party before, stayed behind in a town, and has now come back with a
+    [`Rejoin`][osrlib.crawl.commands.Rejoin] or a [`CarryOn`][osrlib.crawl.commands.CarryOn]. A
+    [`MemberJoinedPattern`][osrlib.crawl.triggers.MemberJoinedPattern] doesn't match such an event. The event's JSON has
+    the field only when it's true."""
 
     @model_validator(mode="before")
     @classmethod

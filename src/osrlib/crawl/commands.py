@@ -4638,17 +4638,22 @@ class Rejoin(Command):
 
     The character rested in town while they were away, so they get back 1d3 hit points for each full day, up to their
     maximum, unless an effect on them slows or stops the healing. Their effects ran on too. One whose time was up has
-    ended on the round it was due, and a poison that was due has killed them. A caster who was away for a full day has
-    slept since they last prepared spells, so they can prepare them again unless the party itself has never slept. If a
-    day began, they went neither hungry nor thirsty, and they ate none of their own rations. A statue stays as it was,
-    and so do the effects on it. The dead stay dead, and their days count from the death.
+    ended on the round it was due, and a poison that was due has killed them. If an effect hurt them as it ended, the
+    days of healing count from that round. A caster who was away for a full day has slept since they last prepared
+    spells, so they can prepare them again unless the party itself has never slept. If a day began, they went neither
+    hungry nor thirsty, and they ate none of their own rations. A statue stays as it was, and so do the effects on it.
+    The dead stay dead, and their days count from the death.
 
     A retainer comes back to the same employer with the debt they left with. If the employer has left the party
     for good, or is no player character now, the retainer comes back as a player character and nobody owes them
     anything. A companion comes back to the player who controlled them, or to the next one if that character is gone.
 
-    If the party's last trip is still open, what they carry counts as brought and not as treasure found, so take from
-    them what the party found on the trip before you leave them behind.
+    If the trip they left on is still open, they're on it again, with the share of the award they would have had, and
+    the treasure they carry counts as it did before: what they brought as brought, and what they found as found. If the
+    party has set out on another trip since, or they left before this one, everything they carry counts as brought.
+
+    The return starts nothing that waits for a newcomer: a
+    [`MemberJoinedPattern`][osrlib.crawl.triggers.MemberJoinedPattern] doesn't match it.
 
     Modes:
         `town`
@@ -4667,7 +4672,8 @@ class Rejoin(Command):
         The engine reports the first failed check in this order.
 
     Events:
-        A [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent], and then what happened while they were away, in
+        A [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent] with
+        [`returned`][osrlib.crawl.events.MemberAddedEvent.returned] set, and then what happened while they were away, in
         order: the events of each effect that ended and of each day's healing, as for a
         [`Rest`][osrlib.crawl.commands.Rest], and a [`DeathEvent`][osrlib.core.events.DeathEvent] if a poison ran its
         course.
@@ -4717,14 +4723,14 @@ class CarryOn(Command):
     with [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off]. If a rescue has begun in town, give it up
     with a [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] first. Offer this command while
     [`PlayerView.party_fallen`][osrlib.crawl.views.PlayerView.party_fallen] is true and
-    [`PlayerView.away`][osrlib.crawl.views.PlayerView.away] has somebody who isn't dead or turned to stone.
+    [`PlayerView.away`][osrlib.crawl.views.PlayerView.away] has a player character who isn't dead or turned to stone.
 
     It takes no game time, and it does this in order:
 
     1. Every member of the fallen party leaves for good, with all they carried. That includes the statues, and anyone
-       who had joined for the rescue. Only the things that an unfinished adventure needs stay. If the party lies
-       in a dungeon, they stay in a pile where it fell. If it's in town, they pass to the first of the characters named
-       who stands.
+       who had joined for the rescue. Only the things that an unfinished adventure needs stay, and this one needs
+       nothing once it's won. If the party lies in a dungeon, they stay in a pile where it fell. If it's in town, they
+       pass to the first player character named who stands.
     2. The characters named come back as a [`Rejoin`][osrlib.crawl.commands.Rejoin] brings them, in the order named.
        Anyone else who is away stays away, and can rejoin later.
     3. The party is no longer [`fallen`][osrlib.crawl.states.PartyState.fallen], it's in town, and its open trip is
@@ -4740,8 +4746,9 @@ class CarryOn(Command):
         - `party.carry_on.not_fallen` - the party hasn't fallen.
         - `party.rejoin.not_away` - a `character` named isn't away.
         - `party.rejoin.employer_away` - a `character` named is a retainer whose `employer` is away too and isn't named.
-        - `party.carry_on.nobody_stands` - none of the `characters` named would stand: they're dead or turned to stone,
-          or a poison has killed them since they left.
+        - `party.carry_on.nobody_stands` - none of the `characters` named would be a player character who stands.
+          They're dead or turned to stone, or a poison has killed them since they left, or they would come back as a
+          retainer or a companion.
 
         The engine reports the first failed check in this order.
 

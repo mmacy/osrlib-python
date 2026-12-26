@@ -772,12 +772,14 @@ class MemberJoinedPattern(_Model):
 
     It matches a [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent]: a companion a
     [`JoinParty`][osrlib.crawl.commands.JoinParty] added, a member a referee's
-    [`AddMember`][osrlib.crawl.commands.AddMember] added, a retainer the players hired, a new player character the
-    players enrolled with [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit], or a character who stayed in town and
-    came back with a [`Rejoin`][osrlib.crawl.commands.Rejoin] or a [`CarryOn`][osrlib.crawl.commands.CarryOn]. Set
-    `kind` or `character_ref` when only one sort of newcomer should match. Use it to start what depends on someone
-    being with the party, such as a quest objective that completes when the prisoner is freed, or a journal line when
-    the guide agrees to come.
+    [`AddMember`][osrlib.crawl.commands.AddMember] added, a retainer the players hired, or a new player character the
+    players enrolled with [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit]. Set `kind` or `character_ref` when only
+    one sort of newcomer should match. Use it to start what depends on someone being with the party, such as a quest
+    objective that completes when the prisoner is freed, or a journal line when the guide agrees to come.
+
+    It never matches a character who stayed behind in a town and comes back with a
+    [`Rejoin`][osrlib.crawl.commands.Rejoin] or a [`CarryOn`][osrlib.crawl.commands.CarryOn], so nobody is rewarded
+    twice for joining.
 
     With `character_ref`, it matches only the joining of that one of the adventure's
     [`characters`][osrlib.crawl.adventure.Adventure.characters]. The session records which member each character

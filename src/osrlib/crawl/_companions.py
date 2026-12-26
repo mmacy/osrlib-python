@@ -193,7 +193,7 @@ def _handle_join_party(session, command: JoinParty) -> tuple[list[Rejection], li
     return [], [_member_added(session, member)]
 
 
-def _member_added(session, member: Character) -> MemberAddedEvent:
+def _member_added(session, member: Character, *, returned: bool = False) -> MemberAddedEvent:
     """The event of a member who is in the party already, with their kind and controller from the party's records."""
     member_id = _control._member_id(member)
     companion = session.party.companion_record(member_id)
@@ -208,6 +208,7 @@ def _member_added(session, member: Character) -> MemberAddedEvent:
         kind=session.party.kind_of(member_id),
         controller_id=session.party.controller_of(member_id),
         shown_class_id=shown_class_id,
+        returned=returned,
     )
 
 

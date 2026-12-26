@@ -8,16 +8,18 @@ from companion_fixtures import FIRST_JOINED, GUIDE, WARD, people_session
 from crawl_fixtures import build_party
 from osrlib.core.clock import ROUNDS_PER_DAY, TimeUnit
 from osrlib.core.effects import EFFECTS_STREAM, Condition, EffectDefinition, has_condition
-from osrlib.core.events import DeathEvent, EffectExpiredEvent, HealingAppliedEvent, Visibility
+from osrlib.core.events import DamageDealtEvent, DeathEvent, EffectExpiredEvent, HealingAppliedEvent, Visibility
 from osrlib.core.items import MagicItemInstance, ValuableInstance
 from osrlib.core.treasure import TREASURE_STREAM, instantiate_magic_item
 from osrlib.crawl.adventure import PartySpec, RetainerCandidate, TownRetainers, TownSpec
 from osrlib.crawl.commands import (
     AddMember,
     AdvanceTime,
+    AwardXP,
     CarryOn,
     CompleteQuest,
     DamageMember,
+    EndExpedition,
     EquipItem,
     GrantCoins,
     GrantItem,
@@ -36,10 +38,13 @@ from osrlib.crawl.commands import (
 )
 from osrlib.crawl.dungeon import PartyLocation
 from osrlib.crawl.events import ItemsDroppedEvent, ItemsGivenEvent, MemberAddedEvent, MemberRemovedEvent
+from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.party import MemberKind
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.states import DeathRecord, DeprivationState
+from osrlib.crawl.triggers import ACTOR_SELECTOR, MemberJoinedPattern, TriggerSpec
 from osrlib.errors import ContentValidationError
+from osrlib.messages import format_message
 from osrlib.persistence import (
     load_game,
     load_party_state,
@@ -76,6 +81,17 @@ def away(game: GameSession) -> list[str | None]:
 
 def attach(game: GameSession, member_id: str, definition: EffectDefinition) -> None:
     game.ledger.attach(definition, member_id, clock=game.clock, allocator=game.allocator, registry=game.registry())
+
+
+def oil(*, rounds: int, dice: str) -> EffectDefinition:
+    """Burning oil that hurts whoever it's on when it ends."""
+    return EffectDefinition(
+        kind="oil",
+        expiry="splash_damage",
+        duration_unit=TimeUnit.ROUND,
+        duration_amount=rounds,
+        params={"dice": dice},
+    )
 
 
 def magic_ring(game: GameSession) -> MagicItemInstance:
@@ -235,6 +251,47 @@ class TestTheTimeAway:
         assert len([event for event in events if isinstance(event, HealingAppliedEvent)]) == 3_650
         assert game.clock.rounds == 10**15 and has_condition(game.member(MAGE), Condition.BLIND)
 
+    @pytest.mark.xfail(
+        run=False,
+        reason="never ends until the ledger skips the ticks of a regeneration of 0",
+    )
+    def test_a_regeneration_of_nothing_costs_nothing(self):
+        game = town()
+        game.member(MAGE).max_hp, game.member(MAGE).current_hp = 9, 1
+        nothing = EffectDefinition(kind="regeneration", tick="regeneration", params={"per_round": 0})
+        attach(game, MAGE, nothing)
+        play(game, SetMemberCondition(character_id=MAGE, condition="weakened"), LeaveBehind(character_id=MAGE))
+        saved = json.loads(json.dumps(save_game(game)))
+        ahead = saved["payload"]["party_state"]
+        ahead["clock"]["rounds"], ahead["provisions_day"] = 10**15, 10**15 // ROUNDS_PER_DAY
+        game = load_game(saved)
+        play(game, Rejoin(character_id=MAGE))
+        assert game.member(MAGE).current_hp == 1
+
+    def test_the_days_of_rest_count_from_the_round_an_effect_hurt_them(self):
+        game = town()
+        game.member(MAGE).max_hp = game.member(MAGE).current_hp = 40
+        attach(game, MAGE, oil(rounds=ROUNDS_PER_DAY + 5, dice="6d4"))
+        play(game, LeaveBehind(character_id=MAGE), days(3))
+        events = play(game, Rejoin(character_id=MAGE))
+        (burned,) = [event.amount for event in events if isinstance(event, DamageDealtEvent)]
+        healed = [event.amount for event in events if isinstance(event, HealingAppliedEvent)]
+        assert len(healed) == 1, "the oil burned five rounds into the second day, so one full day of rest was left"
+        assert game.member(MAGE).current_hp == 40 - burned + sum(healed)
+
+    def test_effects_that_end_together_end_in_the_order_they_began(self):
+        fates = []
+        for leaves in (False, True):
+            game = town()
+            for member_id in (MAGE, LEAD):
+                game.member(member_id).max_hp = game.member(member_id).current_hp = 40
+                attach(game, member_id, oil(rounds=1, dice="1d6"))
+            if leaves:
+                play(game, LeaveBehind(character_id=MAGE), Rejoin(character_id=MAGE))
+            play(game, AdvanceTime(n=1, unit=TimeUnit.ROUND))
+            fates.append([game.member(member_id).current_hp for member_id in (MAGE, LEAD)])
+        assert fates[0] == fates[1] and fates[0][0] != fates[0][1]
+
     def test_the_town_feeds_them_and_a_statue_waits(self):
         game = town()
         game.party_state.deprivation[MAGE] = DeprivationState(food_days=2)
@@ -284,6 +341,45 @@ class TestWhoTheyComeBackAs:
         play(game, Rejoin(character_id=MAGE))
         assert game.treasure_snapshot_cp == found + game.treasure_baselines_cp[MAGE]
         assert game.treasure_baselines_cp[MAGE] >= 4_000
+
+    def test_treasure_from_the_trip_they_left_on_still_counts_as_found(self):
+        awards = []
+        for leaves in (False, True):
+            game = town()
+            play(game, GrantCoins(character_id=MAGE, coins={"gp": 40}))
+            play(game, SetRetainer(member_id=SECOND, employer_id=LEAD, loyalty=12, treasure_share_pct=100))
+            play(game, IN_THE_VAULT, GrantCoins(character_id=MAGE, coins={"gp": 400}))
+            play(game, PlaceParty(location=PartyLocation(kind="town")))
+            trip = game.party_state.expedition.model_copy(deep=True)
+            if leaves:
+                play(game, LeaveBehind(character_id=MAGE), Rejoin(character_id=MAGE))
+                assert game.party_state.expedition == trip
+            play(game, EndExpedition())
+            awards.append(([member.xp for member in game.party.members], game.party.retainer_record(SECOND).owed_cp))
+        assert awards[0] == awards[1] and awards[0][1] > 0
+
+    def test_treasure_from_an_earlier_trip_counts_as_brought(self):
+        game = town()
+        play(game, IN_THE_VAULT, GrantCoins(character_id=MAGE, coins={"gp": 400}))
+        play(game, PlaceParty(location=PartyLocation(kind="town")), LeaveBehind(character_id=MAGE), EndExpedition())
+        play(game, IN_THE_VAULT, PlaceParty(location=PartyLocation(kind="town")))
+        found_cp = game.party_valuation_cp() - game.treasure_snapshot_cp
+        play(game, Rejoin(character_id=MAGE))
+        assert game.party_valuation_cp() - game.treasure_snapshot_cp == found_cp == 0
+
+    def test_nobody_is_rewarded_twice_for_joining(self):
+        reward = AwardXP(character_id=ACTOR_SELECTOR, amount=100)
+        joined = TriggerSpec(id="welcome", when=MemberJoinedPattern(), consequences=(reward,), repeatable=True)
+        game = town(triggers=(joined,))
+        game.register_listener(Interpreter(game))
+        play(game, AddMember(character=build_party().members[0].model_copy(update={"id": None})))
+        assert game.member(NEWCOMER).xp == 100
+        play(game, LeaveBehind(character_id=NEWCOMER))
+        added, *_ = play(game, Rejoin(character_id=NEWCOMER))
+        play(game, LeaveBehind(character_id=NEWCOMER), *fell(LEAD, SECOND, THIRD, MAGE))
+        play(game, CarryOn(character_ids=(NEWCOMER,)))
+        assert game.member(NEWCOMER).xp == 100
+        assert added.returned and format_message(added).endswith("rejoins the party as character-0005.")
 
 
 class TestTheView:
@@ -407,13 +503,28 @@ class TestCarryOn:
         assert game.ledger.effects == []
         load_game(json.loads(json.dumps(save_game(game))))
 
+    def test_only_a_player_character_can_lead_the_party(self):
+        """A statue whose spell wears off stands again, so a companion who's away can stand."""
+        game = people_session(GUIDE)
+        play(game, JoinParty(character_ref="guide"))
+        play(game, SetMemberCondition(character_id=FIRST_JOINED, condition="petrified", rounds=1))
+        play(game, LeaveBehind(character_id=FIRST_JOINED), LeaveBehind(character_id=MAGE))
+        play(game, *fell(LEAD, SECOND, THIRD), AdvanceTime(n=1, unit=TimeUnit.ROUND))
+        alone = (FIRST_JOINED,)
+        assert_refused(game, CarryOn(character_ids=alone), "party.carry_on.nobody_stands", characters=alone)
+        play(game, CarryOn(character_ids=(FIRST_JOINED, MAGE)))
+        assert not has_condition(game.member(FIRST_JOINED), Condition.PETRIFIED)
+        assert game.party.kind_of(FIRST_JOINED) is MemberKind.COMPANION
+
     def test_a_party_that_dies_after_it_won_keeps_the_win(self):
         """A death in `victory` records the fall and stays there, so the command has to work there too."""
         game = town()
-        play(game, LeaveBehind(character_id=MAGE), IN_THE_VAULT, CompleteQuest(quest_id="last"))
+        play(game, LeaveBehind(character_id=MAGE), IN_THE_VAULT, GrantItem(character_id=LEAD, item_id="silver-key"))
+        play(game, CompleteQuest(quest_id="last"))
         assert game.mode is SessionMode.VICTORY
         play(game, *fell(LEAD, SECOND, THIRD))
         assert game.party_state.fallen == [LEAD, SECOND, THIRD]
         play(game, CarryOn(character_ids=(MAGE,)))
         assert game.mode is SessionMode.VICTORY and ids(game) == [MAGE]
+        assert game.dungeon_state.piles == {}, "nothing needs the key of an adventure that's won"
         assert codes(game.check_hand_off()) == []

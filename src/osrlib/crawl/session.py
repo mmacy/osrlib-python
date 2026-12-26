@@ -3168,6 +3168,8 @@ class GameSession:
             defeated_monsters=self.defeated_monsters,
         )
         self.party_state.expedition = trip
+        for record in self.party_state.away:
+            record.treasure_baseline_cp = None
         _peril._sync_treasure_baselines(self)
 
     def award_adventure_xp(self) -> list[Event]:
@@ -4261,17 +4263,20 @@ def _join_party(session: GameSession, member: Character) -> Character:
     return member
 
 
-def _count_as_brought(session: GameSession, member: Character) -> None:
+def _count_as_brought(session: GameSession, member: Character, baseline_cp: int | None = None) -> None:
     """Count the treasure of a member who joins an open trip as brought, because the party didn't find it.
 
     It goes into the snapshot, and into the member's baseline, which is the most of it they can take off when they
-    leave.
+    leave. `baseline_cp` is for a member who left on this trip and comes back: the baseline they had. The snapshot gets
+    back what their leaving took off it, and what they found on the trip still counts as found.
     """
     if session.treasure_snapshot_cp is None:
         return
-    brought_cp = _member_valuation_cp(member)
-    session.treasure_snapshot_cp += brought_cp
-    _set_treasure_baseline(session, _member_id(member), brought_cp)
+    carried_cp = _member_valuation_cp(member)
+    if baseline_cp is None:
+        baseline_cp = carried_cp
+    session.treasure_snapshot_cp += min(carried_cp, baseline_cp)
+    _set_treasure_baseline(session, _member_id(member), baseline_cp)
 
 
 def _handle_add_member(session: GameSession, command: AddMember) -> tuple[list[Rejection], list[Event]]:
@@ -4506,7 +4511,6 @@ def _remove_one_member(
     to another member moves no value out of the party: it moves the member's brought value to the recipient first,
     through `_move_treasure_baseline`, and what was handed over no longer counts as carried.
     """
-    member_id = _member_id(member)
     events: list[Event] = []
     if recipient is not None and reason in _KEEPS_OWN_GEAR:
         events.extend(_hand_over_treasure(session, member, recipient))
@@ -4518,6 +4522,25 @@ def _remove_one_member(
         events.extend(_carry_sword_flames(session))
     elif reason is not MemberLeaveReason.REMOVED:
         events.extend(_hand_over_needed(session, member))
+    given_to = None if recipient is None else _member_id(recipient)
+    return [*events, *_depart(session, member, reason=reason, given_to=given_to, removed_with=removed_with)]
+
+
+def _depart(
+    session: GameSession,
+    member: Character,
+    *,
+    reason: MemberLeaveReason,
+    given_to: str | None = None,
+    removed_with: str | None = None,
+) -> list[Event]:
+    """Take out a member who has handed over whatever they had to, and return the events of the departure itself.
+
+    `_remove_one_member` ends with it. `CarryOn` calls it for each member of the fallen party, because it has its own
+    rule for what they leave behind. `given_to` and `removed_with` are the event's.
+    """
+    member_id = _member_id(member)
+    events: list[Event] = []
     # Whatever the member still carries leaves with them, and so does every effect on them. An
     # effect the member cast on another member targets that other member, so it stays. Each light still burning on
     # the member when the effects go is one the party loses, so each gets an event after the removal's.
@@ -4536,7 +4559,7 @@ def _remove_one_member(
         MemberRemovedEvent(
             character_id=member_id,
             name=member.name,
-            given_to=None if recipient is None else _member_id(recipient),
+            given_to=given_to,
             removed_with=removed_with,
             reason=reason,
         )
@@ -4568,16 +4591,15 @@ def _hand_over_needed(session: GameSession, member: Character) -> list[Event]:
     hidden = _referee_companion_ids(session)
     staying = [other for other in staying if other.id not in hidden] or staying
     recipient = next((other for other in staying if not incapacitated(other)), staying[0])
-    return _pass_on_needed(session, member, recipient)
+    return _pass_on_needed(session, member, recipient, _still_needed_ids(session))
 
 
-def _take_out_needed(session: GameSession, member: Character) -> tuple[str, ...]:
-    """Return the ids of what `member` carries that an adventure depends on, ready for a hand-over or a drop.
+def _take_out_needed(session: GameSession, member: Character, needed: set[str]) -> tuple[str, ...]:
+    """Return the ids of what `member` carries of the `needed` things, ready for a hand-over or a drop.
 
     An id is there once for each item of a stack. The curse of a cursed item is hidden again, because it held only the
     member who leaves.
     """
-    needed = _still_needed_ids(session)
     item_ids: list[str] = []
     for instance in member.inventory.all_instances():
         if instance.quantity < 1:
@@ -4596,12 +4618,12 @@ def _take_out_needed(session: GameSession, member: Character) -> tuple[str, ...]
     return tuple(item_ids)
 
 
-def _pass_on_needed(session: GameSession, member: Character, recipient: Character) -> list[Event]:
-    """Hand what `member` carries that an adventure depends on to `recipient`, as a member who leaves does."""
+def _pass_on_needed(session: GameSession, member: Character, recipient: Character, needed: set[str]) -> list[Event]:
+    """Hand what `member` carries of the `needed` things to `recipient`, as a member who leaves does."""
     from osrlib.crawl import _items
     from osrlib.crawl._magic_items import _carry_sword_flames
 
-    item_ids = _take_out_needed(session, member)
+    item_ids = _take_out_needed(session, member, needed)
     if not item_ids:
         return []
     # The member leaves with everything else, so what they keep counts as what they brought before the hand-over.

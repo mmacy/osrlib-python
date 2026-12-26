@@ -495,7 +495,8 @@ def _member_added(event: Any) -> str:
     """
     shows_level = event.shown_class_id is None and event.level > 0
     described = f"a level {event.level} {event.class_id}" if shows_level else f"a {event.class_id}"
-    line = f"{event.name}, {described}, joins the party as {event.character_id}"
+    verb = "rejoins" if getattr(event, "returned", False) else "joins"
+    line = f"{event.name}, {described}, {verb} the party as {event.character_id}"
     return line + ("." if _kind_name(event.kind) == "player character" else f", a {_kind_name(event.kind)}.")
 
 

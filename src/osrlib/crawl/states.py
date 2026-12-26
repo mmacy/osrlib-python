@@ -354,6 +354,12 @@ class MemberRecord(_Model):
     """The terms a retainer worked on, with what they're owed, or `None` for anyone else."""
     companion: CompanionRecord | None = None
     """Who controlled a companion and what they appeared to be, or `None` for anyone else."""
+    treasure_baseline_cp: int | None = Field(default=None, ge=0)
+    """What the character had brought on the trip that was open when they left, in copper pieces, from
+    [`Expedition.treasure_baselines_cp`][osrlib.crawl.states.Expedition.treasure_baselines_cp]. If they come back on the
+    same trip, only that much of what they carry counts as brought, and the rest as treasure the party found. `None` if
+    no trip was open. It becomes `None` when the party sets out on its next trip, and then all they carry counts as
+    brought."""
     refused_by: list[str] = []
     """The IDs of the applicants for hire who had turned the character down, in any town."""
     left_round: int = Field(ge=0)
@@ -537,6 +543,7 @@ class PartyState(_WithDefinitions):
             retainer = retainer.model_copy(update={"treasure_baseline_cp": None})
         _drop_record(party, member_id)
         party.members = [member for member in party.members if member is not character]
+        brought_cp = None
         if self.expedition is not None:
             # The baseline went into the snapshot when it was recorded, so no more than that comes off.
             brought_cp = self.expedition.treasure_baselines_cp.pop(member_id, 0)
@@ -555,6 +562,7 @@ class PartyState(_WithDefinitions):
             last_prepared_sleep=self.last_prepared_sleep.pop(member_id, None),
             retainer=retainer,
             companion=companion,
+            treasure_baseline_cp=brought_cp,
             left_round=self.clock.rounds,
             town=town,
         )
