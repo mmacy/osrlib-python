@@ -75,6 +75,7 @@ nav:
       - Quickstart: getting-started/quickstart.md
       - Building an adventure: getting-started/building-an-adventure.md
   - Guides:
+      - Upgrading to osrlib 3.0: guides/upgrading-to-3.md
       - Sessions, commands, and events: guides/sessions-commands-events.md
       - Views and visibility: guides/views-and-visibility.md
       - Tactical combat: guides/tactical-combat.md

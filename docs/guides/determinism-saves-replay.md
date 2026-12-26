@@ -110,6 +110,8 @@ If you replay commands yourself with `GameSession.execute`, you can register lis
 
 ## Schema versions and migrations
 
+If you're moving from 2.38.0, follow [Upgrading to osrlib 3.0](upgrading-to-3.md) to convert your saves and preserve the endings of your adventures.
+
 Every stamped document has four keys, `kind`, `schema_version`, `engine_version`, and `payload`. [`stamp_document`][osrlib.versioning.stamp_document] creates this envelope and [`check_document`][osrlib.versioning.check_document] checks it.
 
 - [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION] is `6` for every document kind, including adventures, characters, parties, content packs, and saves. New optional fields can use the same version. Renaming a field, removing one, or changing its meaning requires a new version.

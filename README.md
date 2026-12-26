@@ -31,6 +31,8 @@ You can use osrlib in several ways:
 
 ## Installation
 
+Moving from 2.x? Follow [Upgrading to osrlib 3.0](https://mmacy.github.io/osrlib-python/guides/upgrading-to-3/) before writing new saves or adventures. Older versions can't read schema 6.
+
 osrlib requires Python 3.14 or later, and its only runtime dependency is [pydantic](https://docs.pydantic.dev/). Public APIs follow semantic versioning.
 
 In an existing [uv](https://docs.astral.sh/uv/) project (run `uv init` first in a new directory), install [osrlib from PyPI](https://pypi.org/project/osrlib/):
