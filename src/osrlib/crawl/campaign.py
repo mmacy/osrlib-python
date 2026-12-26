@@ -105,7 +105,7 @@ class CampaignRun(_Model):
     """How the run ended, or `None` until you close or abandon it.
 
     Closing records `"won"` for `victory`, `"left"` for a voluntary departure, and `"fallen"` for `game_over`.
-    An adventure is won in one run at most, and a later visit to it ends as `"left"` or `"fallen"`.
+    After a win, closing a later visit records `"left"` or `"fallen"` without changing the win.
     [`Campaign.abandon`][osrlib.crawl.campaign.Campaign.abandon] records `"abandoned"` without a hand-off.
     Read [`Campaign.over`][osrlib.crawl.campaign.Campaign.over] to decide whether the party can continue.
     """
@@ -383,9 +383,10 @@ class Campaign(_Model):
         - `session.start.expedition_open` means the party is still on a trip. Finish it before handing off.
         - `session.start.key_in_use` means the party or towns already use the key in `params["key"]`.
           Add the adventure under a different key.
-        - `session.start.adventure_state_invalid`, `session.start.wrong_adventure`, and `session.start.wrong_party`
-          mean the entry's [`state`][osrlib.crawl.campaign.CampaignAdventure.state] doesn't fit its adventure or the
-          party. Only an edited campaign has such a state.
+        - `session.start.adventure_state_invalid` means the saved
+          [`state`][osrlib.crawl.campaign.CampaignAdventure.state] failed validation. Restore a valid campaign.
+        - `session.start.wrong_adventure` or `session.start.wrong_party` means the saved progress conflicts with
+          the adventure or party. Check the original adventure and the party's clock, IDs, and effects.
 
         Args:
             key: The key you supplied to [`add_adventure`][osrlib.crawl.campaign.Campaign.add_adventure].
@@ -411,11 +412,10 @@ class Campaign(_Model):
         The game uses copies of the party and towns. Time continues from the last hand-off without
         any travel time between adventures. Register listeners on the new game before playing.
 
-        If the party has been to the adventure before, the game also uses a copy of its
-        [`state`][osrlib.crawl.campaign.CampaignAdventure.state] and starts in the mode `returning`. Register your
-        listeners and then execute [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure]. The party can visit an
-        adventure it has won, but it can't win it again, so that run ends as `"left"` or `"fallen"`. To play an
-        adventure from the beginning again, add it under another key.
+        If the entry has a [`state`][osrlib.crawl.campaign.CampaignAdventure.state] from an earlier hand-off,
+        the game copies it and starts in `returning`. Send [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure]
+        first so listeners can respond to events the party missed. The party can visit a won adventure but
+        can't win it again. To start over, add the adventure under another key.
 
         Save the campaign with [`save_campaign`][osrlib.persistence.save_campaign] immediately and
         the game with [`save_game`][osrlib.persistence.save_game] as play progresses.

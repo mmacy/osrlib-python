@@ -1111,7 +1111,7 @@ Locked by `test_hazards.py::TestTheMemberWhoActs`, `TestATrapOnACustomFeature`, 
 - One command strikes every member it names, in order, so the players read its text once, and a hazard that moves the party moves it once.
 - An adventure can name one of its companions by [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], as any consequence can. A companion who is dead, petrified, or not in the party is left out, so the others the command names are still struck, and the interpreter records a note only when nobody is left.
 - The `"@party"` and `"@first"` selectors pass over dead and petrified members, as a trap does. A hazard on an `"@actor"` who is dead is dropped with a note.
-- A hazard that moves the party works while the party explores a dungeon, and in front of calm creatures, whatever sent it: a use, the clock, a flag, or a referee. As with a trap's chute, the encounter ends as `"departed"` before the move. In front of any other creatures, and in town, the session refuses it. A hazard that doesn't move the party works in every mode, in town and in a fight.
+- A hazard that moves the party works while the party explores a dungeon, and in front of calm creatures, whatever sent it: a use, the clock, a flag, or a referee. As with a trap's chute, the encounter ends as `"departed"` before the move. In front of any other creatures, and in town, the session refuses it. A hazard that doesn't move the party works in every mode except `returning`.
 - An `EndEncounter` after such a hazard in the same trigger ends the encounter the party landed in. When it landed in none, the command is dropped with a note, because the hazard already ended the encounter.
 - The act's turns pass before the hazard that a use triggers, and after the trap that a use springs. A three-turn act in front of calm creatures therefore costs 180 rounds when a triggered hazard drops the party into an empty area, because those turns count toward the encounter's minimum of one turn, and 240 rounds when the feature's trap does, because the encounter ends first and the turns pass after it.
 - Validation follows a trigger's consequences in order, and refuses a hazard that moves the party where the pattern or an earlier consequence puts the party in town or in an encounter. A sale and an act on a feature of the town happen only in town, so their triggers start there. It follows a quest's rewards the same way, from a start it can't know, because a quest can complete anywhere. An encounter counts even though the hazard would run in front of calm creatures, because an author can't rely on their being calm. An `EndEncounter` before it makes it run every time. A trigger on an encounter ending can have one, because the encounter has closed by then.
@@ -1361,6 +1361,14 @@ The SRD counts time in rounds, turns, and days, and gives no hours for day and n
 - A `TimeOfDayCondition` holds by day or by night wherever a condition is read: a gate, a trigger, a quest clause, a keyed encounter's `requires`, which is read as the party enters and held for its stay, a wandering row's `requires`, which is read when the row comes up, and a description variant's `condition`.
 
 Locked by `test_time_of_day.py`.
+
+### Time away from an adventure
+
+The OSE SRD's *Time, Weight, Movement* says, “The referee must adjudicate what may be accomplished in a given period of time.” It includes “durations of spells or magical effects” among the resources to track. osrlib uses the party's clock across adventures. Only play advances it. Opening and closing a game take no time.
+
+On a [return visit](guides/campaigns.md#return-to-an-adventure), `ResumeAdventure` applies the elapsed rounds to effects on creatures and places, ends overdue door holds, then reports [missed marks](guides/gates-triggers-quests.md#marks-missed-while-the-party-is-away). Each one-time deadline still matters. For a recurring event such as a patrol, osrlib reports only the latest occurrence so a long absence can't trigger a patrol for every day away. The same limit applies separately to dawn and dusk. Only the referee sees what happened in the party's absence.
+
+Time away counts toward natural healing when the party next meets the survivors of a keyed encounter. It doesn't replace slain monsters or restock treasure. See `test_returning.py` and `test_campaign.py`.
 
 ### A level lit by daylight
 

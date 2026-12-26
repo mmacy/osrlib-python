@@ -2,7 +2,7 @@
 
 After victory or a voluntary departure from town, call [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off]. Pass the resulting `party_state` to [`GameSession.new`][osrlib.crawl.session.GameSession.new] with the next adventure and a seed. The party starts in the new town at the same hour, with the same members, belongings, debts, and active effects.
 
-Use this hand-off for a single transfer. To track the party, its towns, adventures, and run history together, use a [campaign](campaigns.md). You can [start one from a hand-off](campaigns.md#start-from-a-hand-off) you already have.
+Use a hand-off if you manage the states yourself. To track the party, its towns, adventures, and run history together, use a [campaign](campaigns.md). You can [start one from a hand-off](campaigns.md#start-from-a-hand-off) you already have.
 
 If the players are stopping for the evening and want to pick up where they left off, [save the game](determinism-saves-replay.md#saves) instead.
 
@@ -13,7 +13,7 @@ Check `game.mode.terminal` after each command. It becomes true in three modes.
 | Mode | What happened | What to do |
 | --- | --- | --- |
 | `victory` | The party won [on return or on completion](gates-triggers-quests.md#the-completion-rule-and-the-ending). | Hand off immediately, even if the party won in a dungeon. |
-| `left` | The players sent [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] in town without winning. | Hand off after you receive [`AdventureLeftEvent`][osrlib.crawl.events.AdventureLeftEvent]. |
+| `left` | The players sent [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] in town to end the visit. | Hand off after you receive [`AdventureLeftEvent`][osrlib.crawl.events.AdventureLeftEvent]. |
 | `game_over` | The party fell or gave up on a rescue. | You can hand off the outcome, but a fallen party can't start another adventure. [Rescue someone who fell](sessions-commands-events.md#rescue-a-fallen-party) in the original game or start with new characters. |
 
 To leave voluntarily, return to town. If `PlayerView.expedition_open` is true and `PlayerView.party_fallen` is false, send [`EndExpedition`][osrlib.crawl.commands.EndExpedition] and check the mode again. Settling the trip can win the adventure. Send `LeaveAdventure()` only if the mode is still `town` and the players want to move on.
@@ -22,7 +22,7 @@ To leave voluntarily, return to town. If `PlayerView.expedition_open` is true an
 
 ## Start the next adventure
 
-A referee blinds the leader for 600 rounds in the mining town of Clayford. The party leaves after three turns (180 rounds). The example saves the party as JSON, starts The Barrow with the same retainer and 420 rounds of blindness remaining, and sends the first order.
+A referee blinds the leader for 600 rounds in the mining town of Clayford. The party leaves after three turns (180 rounds). The example saves the party as JSON, starts The Barrow with the same retainer and 420 rounds of blindness remaining, then returns the party to the mines.
 
 ```python
 import json
@@ -31,7 +31,15 @@ from osrlib.core.character import CHARACTER_CREATION_STREAM
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.adventure import TownSpec
-from osrlib.crawl.commands import AdvanceTime, EnterDungeon, LeaveAdventure, SetMemberCondition, SetRetainer
+from osrlib.crawl.commands import (
+    AdvanceTime,
+    EnterDungeon,
+    LeaveAdventure,
+    ResumeAdventure,
+    SetMemberCondition,
+    SetRetainer,
+    TravelToTown,
+)
 from osrlib.crawl.generation import generate_adventure
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.party import Party
@@ -74,6 +82,25 @@ entered = second.execute(EnterDungeon(dungeon_id="dungeon"))
 assert entered.accepted, entered.rejections
 print(second.mode.value)
 # exploring
+
+# Leave the barrow and return to the mines.
+for command in (TravelToTown(), LeaveAdventure()):
+    result = second.execute(command)
+    assert result.accepted, result.rejections
+latest = second.hand_off()
+back = GameSession.new(
+    latest.party_state,
+    mines,
+    seed=9,
+    ruleset=rules,
+    setting_state=latest.setting_state,
+    adventure_state=handoff.adventure_state,
+)
+back.register_listener(Interpreter(back))
+resumed = back.execute(ResumeAdventure())
+assert resumed.accepted, resumed.rejections
+print(back.mode.value, back.clock.rounds == latest.party_state.clock.rounds)
+# town True
 ```
 
 The party can leave with unpaid retainers. If a retainer in service is still unsettled after a trip, `EnterDungeon` returns `town.retainers.unsettled` in the next town. Send [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] there before setting out.
@@ -84,27 +111,45 @@ The party can leave with unpaid retainers. If a retainer in service is still uns
 
 - **`party_state`** includes the formation, retainers, companions, employer reputations, inventory, clock, ID counters, and effects on members. Pass it directly to `GameSession.new` if you're starting the next adventure now.
 - **`setting_state`** includes each town's applicants, ill will, and waiting recruit. Pass it as the `setting_state` argument to preserve those records. The example keeps it in memory.
-- **`adventure_state`** records the dungeon, quests, and effects on monsters, doors, and cells. `GameSession.new` starts a fresh adventure and doesn't accept this block. To preserve all three blocks and the logs, save the original game. You can load it later and call `hand_off()` again.
+- **`adventure_state`** records the dungeon, quests, and effects on monsters, doors, and cells. Pass it to `GameSession.new` to return to that adventure. Omit it to start a fresh adventure. To preserve all three blocks and the logs, save the original game. You can load it later and call `hand_off()` again.
 
 For the party alone, store the whole dictionary from [`save_party_state`][osrlib.persistence.save_party_state] and pass it to [`load_party_state`][osrlib.persistence.load_party_state]. The `party_state` document excludes towns, adventure progress, ruleset, seed, random streams, and player-handle key. Supply your ruleset again and register listeners on the new game. Keep the document with the referee or server because it can reveal unidentified items and disguised companions. Use the [player view](views-and-visibility.md) for display.
 
 `load_party_state` accepts up to [5,000 items and valuables][osrlib.persistence.MAX_PARTY_STATE_ITEMS] across all members, counting each stack once. Only loading a separate party document enforces this limit. Both `load_game` and `load_party_state` reject a `PartyState` if two magic items or two valuables share an instance ID. Handle [`ContentValidationError`][osrlib.errors.ContentValidationError] for an invalid, oversized, or deeply nested document and [`SaveVersionError`][osrlib.errors.SaveVersionError] if you need a newer engine.
 
+## Return without a campaign
+
+In osrlib 3.1 or later, give `GameSession.new` the party and towns from the party's latest hand-off (`latest` in the example). Pass the original adventure and the `adventure_state` from the last time the party left **that adventure** (`handoff` for the mines). Omit `key` to reuse the state's key. A different `key` raises `ValueError` in both `new` and `check_new`.
+
+**Replace the saved state for that key after each hand-off.** An older copy can pass validation and let the party collect the same reward or win the same adventure twice. A [campaign](campaigns.md) tracks the latest copy for you.
+
+The game starts in `returning`. Register listeners, then send [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] to [settle the time away](campaigns.md#return-to-an-adventure). Check the resulting player view before offering the next command. Items from this adventure have their local IDs again. For example, `@mines/silver-key` becomes `silver-key`.
+
 ## Handle a refusal
 
-Call [`check_hand_off()`][osrlib.crawl.session.GameSession.check_hand_off] before offering a transfer. An empty tuple means you can proceed. Otherwise `hand_off()` raises `ValueError`. For `session.hand_off.still_playing`, wait for a terminal mode. For `session.hand_off.key_in_use`, omit the override or choose another key. A pre-3.0 save with a reserved ID (`session.hand_off.reserved_id`) still plays, but you can't hand it off.
+Call [`check_hand_off()`][osrlib.crawl.session.GameSession.check_hand_off] before offering a transfer. An empty tuple means you can proceed. Otherwise `hand_off()` raises `ValueError`.
+
+| Code | What to do |
+| --- | --- |
+| `session.hand_off.still_playing` | In `returning`, send `ResumeAdventure()` after registering listeners. Continue to a terminal mode. |
+| `session.hand_off.key_in_use` | Omit the override or choose an unused key. |
+| `session.hand_off.key_fixed` | Omit the override. After a return the key must stay the same because items left elsewhere can already use it. Read the original key from `params["key"]`. |
+| `session.hand_off.reserved_id` | A pre-3.0 save with a reserved ID still plays, but you can't hand it off. |
 
 To check a destination, pass the same arguments you would use for `new` to [`GameSession.check_new`][osrlib.crawl.session.GameSession.check_new]. It leaves the inputs unchanged. You can also call `new` directly and catch [`StartRefused`][osrlib.errors.StartRefused], a subclass of `ContentValidationError`. Inspect each `rejection.code` in the returned tuple or the exception's `rejections`.
 
 | Code | What to do |
 | --- | --- |
 | `session.start.adventure_invalid` | Check the exception message or run [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] and correct the adventure. |
-| `session.start.party_invalid` | Check the exception message for duplicate member IDs, invalid party or town data, or a limit. Allow room for new IDs so no counter exceeds `10**12`. In a `PartyState`, check for duplicate magic item or valuable IDs and effects on targets outside the party. |
+| `session.start.adventure_state_invalid` | Use the state from the latest hand-off of this adventure. The hand-off copy includes the departure round (`left_round`). Check the exception message for other invalid data or more than 1,000 effects left on creatures. |
+| `session.start.wrong_adventure` | Pass the original adventure unchanged. Check the quest and objective IDs, characters, explored levels, and items listed for this key in `PartyState.needed`. |
+| `session.start.wrong_party` | Use the latest `PartyState` for this party. A plain `Party` can't return. The clock must have reached `left_round`, the ID counters and effects must agree, and effects on members belong with the party. |
+| `session.start.party_invalid` | Check the exception message for duplicate member IDs, invalid party or town data, conflicting item definitions, or a limit. Allow room for new IDs so no counter exceeds `10**12`. In a `PartyState`, check for duplicate magic item or valuable IDs and effects on targets outside the party. |
 | `session.start.party_fallen` | Restore a member who fell in the original game before handing off again. Adding a newcomer won't clear the fall. |
 | `session.start.expedition_open` | Finish the trip and end the original game, then hand off. |
 | `session.start.key_in_use` | Omit `key` or choose an unused key. |
 
-A key identifies the adventure and its town. By default osrlib derives it from the name and adds a suffix such as `-2` to avoid conflicts. Every town in `setting_state` reserves its key, even after victory. A fresh start also needs a key absent from `PartyState.needed` and from qualified IDs in the party and towns.
+A key identifies the adventure and its town. For a fresh start, osrlib derives it by default from the name and adds a suffix such as `-2` to avoid conflicts. Every town in `setting_state` reserves its key, even after victory. A fresh start also needs a key absent from `PartyState.needed` and from qualified IDs in the party and towns.
 
 If you supply `key`, use a string of 1 to 40 lowercase ASCII letters, digits, hyphens, or underscores, starting with a letter or digit. The start and hand-off methods raise `ValueError` for any other type or format. The start methods also raise `ValueError` for a `player_handle_key` shorter than 32 bytes.
 

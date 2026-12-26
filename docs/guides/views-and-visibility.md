@@ -22,7 +22,7 @@ Both views still have flat fields. For example, read `referee_view.clock_rounds`
 The referee view omits the master seed, RNG stream positions, player-handle key, and mapping of effect IDs to player IDs. It includes two fields a referee tool can use directly.
 
 - `feature_handles` maps each feature's save reference to the handle the party sees. Send that handle as `feature_id` to use the same command a player would.
-- `clear_member_condition_rejections` lists the rejections [`ClearMemberCondition`][osrlib.crawl.commands.ClearMemberCondition] would return for each condition the referee can set on each member. Offer to clear a condition when its list is empty.
+- `clear_member_condition_rejections` lists the checks for each condition the referee can set on each member. Offer [`ClearMemberCondition`][osrlib.crawl.commands.ClearMemberCondition] only when the mode is outside `returning` and the list is empty.
 
 ```{.python .no-run}
 # The referee sees the goblin's hit points; the player view never contains them.
@@ -102,11 +102,11 @@ To turn a count of rounds on the session's clock into an hour of the day, use [`
 
 To show what the party can spend on equipment, read [`PlayerView.town_healing_funds_gp`][osrlib.crawl.views.PlayerView.town_healing_funds_gp]. A [`PurchaseEquipment`][osrlib.crawl.commands.PurchaseEquipment] is affordable when its price is at most this number, whoever the buyer is.
 
-Check the party's mode before you show the town screen. In `town`, two fields tell you whether the party still has to [finish its trip](sessions-commands-events.md#settle-a-trip).
+Check the party's mode before you show the town screen. In `returning`, [resume the adventure](campaigns.md#return-to-an-adventure) and refresh the view first. In `town`, two fields tell you whether the party still has to [finish its trip](sessions-commands-events.md#settle-a-trip).
 
 - If [`party_fallen`][osrlib.crawl.views.PlayerView.party_fallen] is true, offer a rescue. The party needs to restore someone who fell, even if a new member can act. Label `LeaveAdventure` as giving up on the rescue, since the party will forfeit the trip and return to `game_over`.
 - If [`expedition_open`][osrlib.crawl.views.PlayerView.expedition_open] is true and `party_fallen` is false, offer [`EndExpedition`][osrlib.crawl.commands.EndExpedition] before shopping. Refresh the view afterwards. The party might have won.
-- If both are false, offer [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] to move on without winning.
+- If both are false, offer [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] to end the visit.
 
 Use these fields to show what's available in town.
 

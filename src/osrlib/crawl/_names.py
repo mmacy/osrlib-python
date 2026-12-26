@@ -202,7 +202,7 @@ def _local_template[T](template: T) -> T:
 
 
 def _local_items(key: str, *states: PartyState | TownState) -> list[ItemTemplate]:
-    """Return the states' definitions of the items that a hand-off qualified with `key`, with its names local again."""
+    """Restore local IDs in the definitions of items qualified with `key` at hand-off."""
     return [
         _walk(item, lambda kind, text: _local(kind, text, key))
         for state in states

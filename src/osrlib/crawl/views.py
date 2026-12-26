@@ -4468,12 +4468,13 @@ class RefereeView(_Model):
     the session derives each handle from the player-handle key, and neither view contains the key.
     The session removes a generated cache when the party takes it, and its entry leaves with it."""
     clear_member_condition_rejections: dict[str, dict[str, tuple[Rejection, ...]]] = {}
-    """Why the session would refuse a [`ClearMemberCondition`][osrlib.crawl.commands.ClearMemberCondition] now, for
+    """Condition checks for [`ClearMemberCondition`][osrlib.crawl.commands.ClearMemberCondition], for
     each party member and each condition the member has, keyed by [`MemberView.id`][osrlib.crawl.views.MemberView.id]
     and then by the [`Condition`][osrlib.core.effects.Condition] value, like `"paralysed"`.
 
-    Read it to offer, in a referee's form, only the conditions the command can end, and to show the reason for the
-    others. Each value is a tuple of [`Rejection`][osrlib.core.validation.Rejection] models with the `code` and
+    Check the mode first. In `returning`, the game refuses the command with `session.command.wrong_mode`
+    regardless of the condition checks. In every other mode, offer to clear a condition when its tuple is empty.
+    Each value is a tuple of [`Rejection`][osrlib.core.validation.Rejection] models with the `code` and
     `params` that a `ClearMemberCondition` of that condition on that member gets, from the same check the command
     makes. An empty tuple means that the session accepts it and ends the effect the referee set with
     [`SetMemberCondition`][osrlib.crawl.commands.SetMemberCondition]. The code you'll meet is
@@ -4487,8 +4488,8 @@ class RefereeView(_Model):
     and the `reason` param `not_held`. When the referee set a condition and another cause gives it too, its value is
     an empty tuple: the command ends the referee's effect, and the member keeps the condition from the other cause, as
     the member's `conditions` show afterwards. Every member has an entry, the dead included, in marching order, and
-    the entry of a member who has none of these conditions is empty. The command is legal in every mode, so the map is
-    filled in every mode. Like `feature_handles`, this field isn't in the save: the session works it out from the
+    the entry of a member who has none of these conditions is empty. The game builds this map in every
+    mode. Like `feature_handles`, this field isn't in the save. The game derives it from the
     party and the effects when it builds the view. A `RefereeView` that osrlib 2.18.0 built validates with this map
     empty."""
 

@@ -10,6 +10,8 @@ See [Upgrading to osrlib 3.0](https://mmacy.github.io/osrlib-python/guides/upgra
 
 ### Added
 
+- Return to an adventure with `Campaign.open` using the same key, or pass its latest hand-off state as `adventure_state` to `GameSession.new`. Register listeners and send `ResumeAdventure` first to apply the time away to effects, door holds, and missed triggers ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
+- Use `AdventureResumedEvent.rounds_away` to tell players how long they were gone. Only the referee sees what happened while they were away, including each missed one-time mark and the latest mark of each repeating count ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
 - Use `osrlib.crawl.campaign.Campaign` to take a party through several adventures and track its towns, progress, and run history. Store the campaign with `save_campaign` and `load_campaign`, and save the open game separately to resume play ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
 - Replay a game from its save alone with `osrlib.persistence.replay_session(document)`. New games record the starting state in `GameSession.opening`, which adds roughly the size of the party to each save ([#1023](https://github.com/mmacy/osrlib-python/pull/1023)).
 - `PartyState`, `TownState`, and `AdventureState` now store equipment and spell definitions from other adventures in `items` and `spells`. Characters can use that equipment and cast those spells without adding them to `GameSession.effective_equipment` or `GameSession.effective_spells` ([#1024](https://github.com/mmacy/osrlib-python/pull/1024)).
