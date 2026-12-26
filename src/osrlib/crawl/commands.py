@@ -4792,8 +4792,9 @@ class CarryOn(Command):
 
     Send it when play has ended because the last member standing fell, and the players go on with characters whom a
     [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] had left in a town. The party can then go to its next adventure
-    with [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off]. If a rescue has begun in town, give it up
-    with a [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] first. Offer this command while
+    with [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off]. In a campaign,
+    [`Campaign.close`][osrlib.crawl.campaign.Campaign.close] refuses the game until you send it. If a rescue has begun
+    in town, give it up with a [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] first. Offer this command while
     [`PlayerView.party_fallen`][osrlib.crawl.views.PlayerView.party_fallen] is true and
     [`PlayerView.away`][osrlib.crawl.views.PlayerView.away] has a player character who isn't dead or turned to stone.
 

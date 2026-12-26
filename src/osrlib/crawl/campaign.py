@@ -21,6 +21,7 @@ from pydantic import ConfigDict, Field
 from osrlib.core.frozen import _Model
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.validation import Rejection
+from osrlib.crawl._away import _who_can_carry_on
 from osrlib.crawl._hand_off import _keys_named
 from osrlib.crawl._names import _check_key
 from osrlib.crawl._start import _refuse_unready
@@ -307,7 +308,8 @@ class Campaign(_Model):
         True means the campaign has ended. You can read its history, but
         [`open`][osrlib.crawl.campaign.Campaign.open] refuses further play with `campaign.over`.
         While a game is open, check [`PlayerView.party_fallen`][osrlib.crawl.views.PlayerView.party_fallen]
-        and attempt any rescue before closing. Winning an adventure alone never ends the campaign.
+        and attempt any rescue before closing. Characters who stayed in a town can go on with
+        [`CarryOn`][osrlib.crawl.commands.CarryOn]. Winning an adventure alone never ends the campaign.
         """
         return bool(self.party_state.fallen)
 
@@ -456,11 +458,15 @@ class Campaign(_Model):
           `returning`, execute [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] first.
         - `session.hand_off.reserved_id` identifies a local ID in the reserved form `@<key>/<id>`
           in `params["id"]`. That game can't be handed off.
+        - `campaign.party.can_carry_on` means the party fell, and the characters in `params["characters"]` are
+          away in a town and could go on without it. Closing now would end the campaign while they can still
+          play. Send [`CarryOn`][osrlib.crawl.commands.CarryOn] with one or more of them, and check again.
 
         The game must match the opening digest, adventure and key, seed, and ruleset. Its town keys
         must match the campaign's keys plus the current adventure's key. The clock must be at or
         after the opening round. Once those checks pass,
         [`GameSession.check_hand_off`][osrlib.crawl.session.GameSession.check_hand_off] checks the ending.
+        A game that passes that check too is checked for characters who can carry on.
 
         Args:
             session: The game from [`open`][osrlib.crawl.campaign.Campaign.open] or its restored copy
@@ -486,12 +492,17 @@ class Campaign(_Model):
             or not any(e.key == run.key and e.adventure == session.adventure for e in self.adventures)
         ):
             return (Rejection(code="campaign.run.mismatch"),)
-        return session.check_hand_off()
+        if rejections := session.check_hand_off():
+            return rejections
+        if session.party_state.fallen and (able := _who_can_carry_on(session, session.party_state.away)):
+            return (Rejection(code="campaign.party.can_carry_on", params={"characters": tuple(able)}),)
+        return ()
 
     def close(self, session: GameSession) -> None:
         """Record the game's outcome and copy the party, towns, and adventure progress back to the campaign.
 
-        Call this in `victory`, `left`, or `game_over`. Finish any rescue first. If the party is
+        Call this in `victory`, `left`, or `game_over`. Finish any rescue first. If the party fell and somebody
+        who stayed in a town can go on, send [`CarryOn`][osrlib.crawl.commands.CarryOn] first. If the party is
         still fallen at hand-off, [`over`][osrlib.crawl.campaign.Campaign.over] becomes true.
         The game stays unchanged. Save the updated campaign with
         [`save_campaign`][osrlib.persistence.save_campaign] before discarding the game.
@@ -502,7 +513,7 @@ class Campaign(_Model):
                 [`load_game`][osrlib.persistence.load_game] for the current run.
 
         Raises:
-            ValueError: The game doesn't match the open run or can't be handed off.
+            ValueError: The game doesn't match the open run or can't be handed off, or somebody can still carry on.
                 The campaign stays unchanged. Call [`check_close`][osrlib.crawl.campaign.Campaign.check_close]
                 for the refusal codes and their parameters.
         """

@@ -8,13 +8,12 @@ moves it draws and reports the same whoever is away. So their days are made up w
 `_spend_time_away`.
 """
 
-import re
 from collections.abc import Collection, Mapping, Sequence
 
 from osrlib.core.character import Character
-from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN, GameClock, TimeUnit
+from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN
 from osrlib.core.combat import _healing_blocked, natural_healing
-from osrlib.core.effects import EFFECTS_STREAM, ActiveEffect, Condition, EffectsLedger, has_condition
+from osrlib.core.effects import EFFECTS_STREAM, Condition, EffectsLedger, has_condition
 from osrlib.core.events import DamageDealtEvent, DeathEvent, EffectExpiredEvent, Event
 from osrlib.core.monsters import IdAllocator
 from osrlib.core.rng import RngStream
@@ -64,35 +63,37 @@ def _spend_time_away(session, record: MemberRecord, stream: RngStream, allocator
 
     character = record.character
     member_id = _control._member_id(character)
-    clock = GameClock(rounds=record.left_round)
     ledger = EffectsLedger(effects=record.effects)
     registry = {member_id: character}
-    away_rounds = session.clock.rounds - record.left_round
+    at, now = record.left_round, session.clock.rounds
+    away_rounds = now - at
     was_dead = has_condition(character, Condition.DEAD)
     events: list[Event] = []
 
-    def pass_rounds(rounds: int) -> list[Event]:
+    def pass_to(end: int) -> list[Event]:
         running = list(ledger.effects)
-        passed = ledger.advance(clock, rounds, TimeUnit.ROUND, registry, stream=stream, allocator=allocator)
+        passed = ledger._settle_absence(at, end, registry, stream=stream, allocator=allocator)
         events.extend(_with_expiry_notices(session, passed, running, {member_id}))
         return passed
 
-    now = session.clock.rounds
-    rested_from, rests = clock.rounds, 0
+    rested_from, rests = at, 0
     # Each pass ends a day of rest or an effect, so the passes are as few as the days that count and the effects.
-    while clock.rounds < now and not has_condition(character, Condition.DEAD):
+    while at < now and not has_condition(character, Condition.DEAD):
         resting = _stands(character) and character.current_hp < character.max_hp and rests < _MOST_REST_DAYS
-        stop = _next_ending(ledger, registry, clock.rounds, now)
+        stop = _next_ending(ledger, registry, at, now)
         if resting:
             stop = min(stop, rested_from + ROUNDS_PER_DAY)
-        passed = pass_rounds(stop - clock.rounds)
+        passed = pass_to(stop)
+        at = stop
         if not resting or any(isinstance(event, DamageDealtEvent) and event.amount for event in passed):
             rested_from = stop
         elif stop == rested_from + ROUNDS_PER_DAY:
-            if _stands(character) and not _healing_blocked(character, "natural"):
+            # A ring can have healed them already.
+            hurt = character.current_hp < character.max_hp
+            if hurt and _stands(character) and not _healing_blocked(character, "natural"):
                 events.extend(natural_healing(character, stream, ledger=ledger))
             rested_from, rests = stop, rests + 1
-    pass_rounds(now - clock.rounds)
+    pass_to(now)
 
     if _stands(character):
         turns = away_rounds // ROUNDS_PER_TURN
@@ -255,18 +256,8 @@ def _restore(session, records: Sequence[MemberRecord]) -> None:
             state.last_prepared_sleep[member_id] = record.last_prepared_sleep
         _remember_refusals(session, member_id, record.refused_by)
         _count_as_brought(session, record.character, record.treasure_baseline_cp)
-    theirs = [effect for record in records for effect in record.effects]
-    state.ledger.effects = sorted([*state.ledger.effects, *theirs], key=_attachment)
-
-
-def _attachment(effect: ActiveEffect) -> int:
-    """Where an effect belongs among the others: the number in its id, because the ids count up as effects attach.
-
-    Effects that end on one round are resolved in the ledger's order, so somebody who leaves and comes back mustn't
-    change it.
-    """
-    numbered = re.fullmatch(r"effect-([0-9]{4,13})", effect.effect_id)
-    return int(numbered[1]) if numbered else 0
+    # Effects that end on one round are resolved in the order they began, whoever left and came back in between.
+    state.ledger._take_back(effect for record in records for effect in record.effects)
 
 
 def _handle_rejoin(session, command: Rejoin) -> tuple[list[Rejection], list[Event]]:

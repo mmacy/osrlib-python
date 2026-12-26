@@ -251,10 +251,6 @@ class TestTheTimeAway:
         assert len([event for event in events if isinstance(event, HealingAppliedEvent)]) == 3_650
         assert game.clock.rounds == 10**15 and has_condition(game.member(MAGE), Condition.BLIND)
 
-    @pytest.mark.xfail(
-        run=False,
-        reason="never ends until the ledger skips the ticks of a regeneration of 0",
-    )
     def test_a_regeneration_of_nothing_costs_nothing(self):
         game = town()
         game.member(MAGE).max_hp, game.member(MAGE).current_hp = 9, 1
@@ -267,6 +263,16 @@ class TestTheTimeAway:
         game = load_game(saved)
         play(game, Rejoin(character_id=MAGE))
         assert game.member(MAGE).current_hp == 1
+
+    def test_nobody_rolls_for_rest_once_a_ring_has_healed_them(self):
+        game = town()
+        game.member(MAGE).max_hp, game.member(MAGE).current_hp = 9, 1
+        ring = magic_ring(game)
+        game.member(MAGE).inventory.items.append(ring)
+        play(game, EquipItem(character_id=MAGE, item_id=ring.instance_id), LeaveBehind(character_id=MAGE), days(3))
+        events = play(game, Rejoin(character_id=MAGE))
+        healed = [(event.source, event.amount) for event in events if isinstance(event, HealingAppliedEvent)]
+        assert healed == [("regeneration", 8)]
 
     def test_the_days_of_rest_count_from_the_round_an_effect_hurt_them(self):
         game = town()
