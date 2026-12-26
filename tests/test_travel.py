@@ -551,7 +551,7 @@ class TestEncountersOnTheRoad:
         strike = BattleDeclaration(character_id=THIRD, action="attack", target_group_id=group.id)
         assert not any(preview_battle_round(game, (shot, flask, strike)).rejections.values())
 
-    def test_sleepers_leave_places_for_the_next_group_to_strike(self):
+    def test_sleepers_leave_places_to_strike_and_the_party_can_strike_back(self):
         game = start()
         game.member(LEAD).max_hp = game.member(LEAD).current_hp = 400
         play(
@@ -565,6 +565,34 @@ class TestEncountersOnTheRoad:
             grant_condition(game.combatant(monster), Condition.ASLEEP, None)
         events = play(game, ResolveBattleRound(declarations=hold_all(game)))
         assert [event.attacker_id for event in events if event.event_type == "attack_rolled"] == ogres.monster_ids
+
+        game = listening(GameSession.new(build_party(), crypt(), seed=5))
+        for member in game.party.members:
+            member.max_hp = member.current_hp = 400
+        play(game, SetOut(), attackers("orc", 12, 5))
+        group = game.encounter.groups[0]
+        sleep = BattleDeclaration(
+            character_id=prepare_spell(game, "sleep"),
+            action="cast",
+            spell_id="sleep",
+            spell_mode="hd_budget",
+            target_group_id=group.id,
+        )
+        events = play(game, ResolveBattleRound(declarations=hold_all(game, extra=(sleep,))))
+        orcs = game.view("player").encounter.groups[0].members
+        assert [orc.id for orc in orcs if orc.helpless] == group.monster_ids[:5]
+        assert [event.attacker_id for event in events if event.event_type == "attack_rolled"] == group.monster_ids[5:]
+        strike = BattleDeclaration(
+            character_id=LEAD, action="attack", target_group_id=group.id, targets=(group.monster_ids[-1],)
+        )
+        assert not preview_battle_round(game, (strike,)).rejections[LEAD]
+        events = play(game, ResolveBattleRound(declarations=hold_all(game, extra=(strike,))))
+        assert any(
+            event.event_type == "attack_rolled"
+            and event.attacker_id == LEAD
+            and event.defender_id == group.monster_ids[-1]
+            for event in events
+        )
 
     def test_only_the_living_fill_the_front_row(self):
         game = start()

@@ -2337,8 +2337,8 @@ class EncounterGroupView(_Model):
     party's ranks toward their group.
 
     On a hex, enemies able to attack share places to strike these members in encounter order.
-    A row of one faces five enemies at most, and a row of three faces seven. The party can still
-    strike each group's first living monsters, up to
+    A row of one faces five enemies at most, and a row of three faces seven. The party can strike
+    every enemy with a place and each group's first living monsters, up to
     [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width].
     In a dungeon each group's front rank gets the full width, so six
     skeletons in a 10' corridor strike with two at most, the smaller of `count` and the width. A
@@ -2627,7 +2627,8 @@ class EncounterView(_Model):
     [`formation_width_limit`][osrlib.core.ruleset.Ruleset.formation_width_limit] is off.
 
     On a wilderness hex, this is four more than [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width].
-    Each group presents this many living targets at most in its front rank. Enemies able to attack
+    The party can strike each group's first living monsters up to this width and any other enemy
+    with a place to strike the party. Enemies able to attack
     share places to strike in encounter order. A shorter row offers fewer places, four more than the
     number of members in [`EncounterGroupView.front_rank`][osrlib.crawl.views.EncounterGroupView.front_rank].
 
@@ -4190,7 +4191,7 @@ class PlayerView(_Model):
       that could cast it instead, whatever the reader's level.
     - `touch`: 5', the reach of a melee attack. In a battle, the session also refuses a touch spell on a monster with
       `battle.declaration.not_in_front_rank` when the caster isn't in the party's front rank toward the monster's
-      group, and with `combat.attack.out_of_reach` when the monster isn't in its group's front rank.
+      group, and with `combat.attack.out_of_reach` when the monster is beyond melee reach.
     - `caster` and `special`: no distance that the session checks.
 
     It's read from the same catalog as `spell_names`, and every spell there has an entry. A `PlayerView` that

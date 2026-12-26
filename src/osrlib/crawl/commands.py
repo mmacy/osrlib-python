@@ -6104,7 +6104,7 @@ class BattleDeclaration(_Model):
       charge, and a strike is a melee attack, so only a member in the group's `front_rank` can
       strike with one. A staff is slow, so the strike comes after both sides' blocks, as an
       `attack` with the staff does, and it spends the charge then. A strike can name a living monster
-      of the group's front rank in `targets`, on the terms of an `attack` that names one, and a
+      within melee reach in `targets`, on the terms of an `attack` that names one, and a
       strike that names a fallen creature is refused with `battle.declaration.unknown_target` and the
       reason `"fallen"`. A use of the staff of power
       or wizardry with no `target_group_id` is one of their other powers instead, like the cone
@@ -6441,9 +6441,10 @@ class BattleDeclaration(_Model):
     spell on a monster follows the rule for melee, because the OSE SRD's touch needs a melee
     attack roll. The caster has to stand in the party's front rank toward the monster's group, or
     the session refuses the cast with `battle.declaration.not_in_front_rank`. The monster has to
-    be in its group's front rank. Each group presents its own first living members, up to
-    [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width], even on a hex.
-    If the monster is behind the front rank, the game refuses the cast with `combat.attack.out_of_reach`.
+    be within melee reach. Each group presents its own first living members, up to
+    [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width]. On a hex the
+    party can also reach every enemy with a place to strike it. For a monster beyond that reach,
+    the game refuses the cast with `combat.attack.out_of_reach`.
     The `target` parameter is the monster's id.
 
     An `attack` or a thrown flask can name one creature of the group in `target_group_id` here,
@@ -6452,12 +6453,13 @@ class BattleDeclaration(_Model):
     member can see in its reachable rank, as it always has.
 
     - An `"alive"` entry is the target when the member can see it and reach it. A melee blow reaches
-      the group's front rank. A shot or a thrown flask reaches any member of the group at the group's range. The entry's
+      the group's front rank and, on a hex, every enemy with a place to strike the party. A shot or
+      a thrown flask reaches any member of the group at the group's range. The entry's
       [`helpless`][osrlib.crawl.views.EncounterMemberView.helpless] says when the players can see
       that it's asleep, paralysed, or turned to stone, and a melee blow at such a creature hits
       without a roll. A thief's back-stab, in the free round or from hiding, can name one too. When
       the blow comes up and the creature has died, left the group, turned invisible, or, for a
-      melee blow, left the front rank, the blow goes to the first living, visible monster of the
+      melee blow, moved out of reach, the blow goes to the first living, visible monster of the
       front rank, as a blow that names nobody does, because the SRD's Combat page says "Other
       actions need not be declared". The `AttackRolledEvent` names the monster actually struck.
       The blow fizzles only when the group has no such monster either. A second blow under *haste*
@@ -6479,7 +6481,7 @@ class BattleDeclaration(_Model):
     The session refuses an `attack` or a flask with `battle.declaration.unknown_target`, whose
     `reason` param is `"count"` for more than one id, `"not_in_group"` for an id that isn't a
     creature of the group, `"back_stab"` for a back-stab at a fallen creature, and `"out_of_reach"`
-    for a melee blow at a living creature behind its group's front rank. An invisible living
+    for a melee blow at a living creature beyond melee reach. An invisible living
     creature gets `battle.declaration.invisible_target`, as a spell aimed at it does. To learn which
     creatures a member can strike, judge the attack in
     [`preview_battle_round`][osrlib.crawl.battle.preview_battle_round] with a
@@ -6981,7 +6983,7 @@ class ResolveBattleRound(Command):
           once the round's moves are made, and a touch spell reaches 5'. A touch spell on a
           monster also gets `battle.declaration.not_in_front_rank` when the caster isn't in the
           party's front rank toward the monster's group, and `combat.attack.out_of_reach` when the
-          monster isn't in its group's front rank.
+          monster is beyond melee reach.
         - Turn-undead declarations: `magic.turning.not_a_turner` and
           `magic.turning.caster_incapacitated`. A turning also gets
           `battle.declaration.no_target` when no living monster is left in any group that
