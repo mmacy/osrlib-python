@@ -108,6 +108,7 @@ class ContentValidationError(OsrlibError):
 
     - [`parse`][osrlib.core.dice.parse], on a dice expression that doesn't match the grammar.
     - [`load_game`][osrlib.persistence.load_game],
+      [`load_party_state`][osrlib.persistence.load_party_state],
       [`check_document`][osrlib.versioning.check_document],
       [`Character.from_document`][osrlib.core.character.Character.from_document],
       [`party_from_document`][osrlib.core.character.party_from_document], and
