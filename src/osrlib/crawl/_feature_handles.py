@@ -124,7 +124,7 @@ def _use_handle(session, dungeon_id: str | None, level_number: int | None, featu
 
 
 def _setting_feature(session, feature: FeatureSpec) -> bool:
-    """Only features supplied by the setting read its flags. An adventure wins ties at home."""
+    """Return whether the setting supplies this feature. At home the adventure takes precedence for matching IDs."""
     if session._placed is None or session.dungeon_state.location.kind != "town":
         return False
     return session._town_id != session._home_id or feature.id not in _adventure_index(session).home_feature_ids

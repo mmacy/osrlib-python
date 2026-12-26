@@ -23,7 +23,7 @@ assert save_game(replayed) == document
 
 You can inspect the opening through [`GameSession.opening`][osrlib.crawl.session.GameSession.opening] or `document["payload"]["run"]["opening"]`. It includes the starting party, setting, and adventure states, the adventure key and digest, the seed, the ruleset, and the engine version. If the party started two abreast, replay starts two abreast even if the party later changed formation. The opening adds a copy of the starting states to each save, including any progress from earlier visits, even if you omit the event log. Neither the player view nor the referee view includes it.
 
-For a [campaign](campaigns.md), the opening also includes `campaign_id` and `run_number`. [`Campaign.close`][osrlib.crawl.campaign.Campaign.close] checks those fields and a digest of the opening, without its listener data, against the open run. Standalone games omit both fields.
+For a [campaign](campaigns.md), the opening also includes `campaign_id` and `run_number`. [`Campaign.close`][osrlib.crawl.campaign.Campaign.close] checks those fields and a digest of the opening, without its listener data, against the open run. The adventure, setting, and placement must also match the campaign's copies. Standalone games omit both identifiers.
 
 A [return visit](campaigns.md#return-to-an-adventure) starts in `returning`. You can save before or after `ResumeAdventure`. After loading, register listeners and send it only if the game is still in `returning`. Replay starts in that mode and repeats the command if the log includes it.
 
@@ -65,11 +65,15 @@ Keep the complete save on the server or with the referee. It includes hidden con
 
 ## Save a party between adventures
 
-For a [campaign](campaigns.md#decide-what-to-save), save the campaign after opening, closing, or abandoning a run. Save the open game separately to resume play.
+Call [`save_campaign`][osrlib.persistence.save_campaign] after adding or placing an adventure and after opening, closing, or abandoning a run. [Save the open game separately](campaigns.md#decide-what-to-save) to resume play. A campaign save includes the latest hand-off, even when the party left an adventure on the road with a trip still open.
+
+On a [campaign map](campaigns.md#play-on-a-map), `payload.setting` contains the setting once. Each placed entry in `payload.adventures` has its `placement` alongside `adventure`, even if the author bundled both documents. [`load_campaign`][osrlib.persistence.load_campaign] restores the pair on each placed adventure and checks the party's journey, open trip, towns, and known sites against the map and run history. Use osrlib 3.2 or later to load these campaigns. Campaigns saved by 3.1 still load without a map under schema 6.
+
+Look up changes in `campaign.setting_state.regions[setting.id]`. [`RegionState.flags`][osrlib.crawl.states.RegionState.flags] contains the setting's flag values and [`flag_rounds`][osrlib.crawl.states.RegionState.flag_rounds] records when each was last written. An adventure's saved values reflect its last visit. Opening it again updates [shared flags](gates-triggers-quests.md#share-a-flag-between-adventures) from the region.
 
 For a single hand-off after victory or a voluntary departure, call [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off]. Pass the result's `party_state` to [`save_party_state`][osrlib.persistence.save_party_state] and store the complete `party_state` document. Pass it to [`load_party_state`][osrlib.persistence.load_party_state] when you're ready to [start the next adventure](carrying-a-party.md). The party retains its clock, effects, items, retainers, and companions. The document can reveal hidden information, so store it with the referee.
 
-Save the whole game if you need the towns, map, or logs too. To replay an adventure that started from a hand-off, use `replay_session` on that adventure's save. The opening includes the incoming state, so you don't have to replay earlier adventures.
+Save the whole game if you need the towns, map, or logs too. A party document alone can't [continue an open trip](carrying-a-party.md#continue-on-the-same-map). To replay an adventure that started from a hand-off, use `replay_session` on that adventure's save. The opening includes the incoming state, so you don't have to replay earlier adventures.
 
 ## Save a setting for reuse
 

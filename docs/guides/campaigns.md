@@ -1,6 +1,6 @@
 # Campaigns
 
-Use a [`Campaign`][osrlib.crawl.campaign.Campaign] in osrlib 3.1 or later to track one party's progress across adventures. Each adventure and its town share a **key**, a short name such as `mines`. Open a game by key and close it when play ends.
+Use a [`Campaign`][osrlib.crawl.campaign.Campaign] in osrlib 3.1 or later to track one party's progress across adventures. Give each adventure a **key**, a short name such as `mines`. Open a game by key and close it when play ends. From 3.2, you can [play on one map](#play-on-a-map) and walk from one adventure to the next.
 
 If you only need to take the party to the next adventure, [hand it off](carrying-a-party.md). You can [start a campaign from that hand-off](#start-from-a-hand-off) later.
 
@@ -10,7 +10,7 @@ A **run** lasts from [`campaign.open`][osrlib.crawl.campaign.Campaign.open] unti
 
 | Document | When to save | What you can recover |
 | --- | --- | --- |
-| [`save_campaign(campaign)`][osrlib.persistence.save_campaign] | After setup and each campaign change, including immediately after `open`, `close`, or `abandon`. | The ruleset, prepared adventures, and run history, including which run is open. The party, towns, and adventure progress reflect the last hand-off. |
+| [`save_campaign(campaign)`][osrlib.persistence.save_campaign] | After setup and each campaign change, including immediately after `open`, `close`, or `abandon`. | The ruleset, prepared adventures, and run history, including which run is open. The party, towns, chart, shared flags, and adventure progress reflect the last hand-off. |
 | [`save_game(game)`][osrlib.persistence.save_game] | When the run opens and between commands, as often as you want. Save the ending too if you want a replay. | The live [`GameSession`][osrlib.crawl.session.GameSession], including progress since the run opened, random streams, and logs. |
 
 Keep both documents on the server or with the referee because they contain secrets. Find the game save by campaign ID and [`campaign.open_run.number`][osrlib.crawl.campaign.CampaignRun.number].
@@ -21,7 +21,7 @@ A campaign can include up to [100 adventures][osrlib.persistence.MAX_CAMPAIGN_AD
 
 ## Play two adventures
 
-The players pause at the entrance to the Salt Mines. When they resume, they return to Clayford and leave the mines unfinished. In Hollin, they win their second adventure by scouting the barrow and reporting back.
+This campaign has no map, so each adventure has a separate town. The players pause at the entrance to the Salt Mines. When they resume, they return to Clayford and leave the mines unfinished. In Hollin, they win their second adventure by scouting the barrow and reporting back.
 
 1. Give [`Campaign.start`][osrlib.crawl.campaign.Campaign.start] an ID unique among your campaigns. It copies the characters. The first adventure sets their starting hour.
 2. Call [`add_adventure`][osrlib.crawl.campaign.Campaign.add_adventure] with a unique key for each adventure and its town. Use 1 to 40 lowercase ASCII letters, digits, hyphens, or underscores, starting with a letter or digit.
@@ -110,11 +110,137 @@ print([entry.status for entry in campaign.adventures])
 # ['unfinished', 'won']
 ```
 
-Between runs you can assign a new [`Ruleset`][osrlib.core.ruleset.Ruleset] to `campaign.ruleset`. Assigning one while a run is open raises `ValueError` with `campaign.run.open`. To spend time traveling between towns, send [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] once the next game is in `town`.
+Between runs you can assign a new [`Ruleset`][osrlib.core.ruleset.Ruleset] to `campaign.ruleset`. Assigning one while a run is open raises `ValueError` with `campaign.run.open`. If you play without a map, you can charge travel time between towns by sending [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] once the next game is in `town`.
+
+## Play on a map
+
+The party leaves Alder and lights a beacon at the ford. The players switch adventures there and walk on to Bell. When they arrive, the market is empty and the old shelter is open.
+
+Use osrlib 3.2 or later. Choose one [setting](settings-and-hex-maps.md) when you call `Campaign.start`. You can't add or replace it later. The party starts in the first adventure's home town. **Switching adventures takes no time and doesn't move the party to the next home town.** Play out the rest of the trip in the next game.
+
+### Place the adventures
+
+Give each adventure a key for its progress and an [`AdventurePlacement`][osrlib.crawl.adventure.AdventurePlacement] for its home town and dungeon entrances. You can use published adventures unchanged. The campaign stores a copy with its setting and the placement you chose.
+
+- Pass `placement` to `add_adventure`, or add an adventure without a map and call [`place_adventure`][osrlib.crawl.campaign.Campaign.place_adventure] before opening it. You can change the placement until the first successful `open`. Even [abandoning](#recover-when-the-game-save-is-lost) that run leaves the placement fixed.
+- If the adventure bundles the same setting, `add_adventure` uses its placement by default. If it bundles a different setting, supply a replacement placement when you add it. A campaign without a setting refuses both bundled maps and explicit placements.
+
+### Walk from Alder to Bell
+
+Run the whole block to play both adventures on [the Ashvale](settings-and-hex-maps.md#validate-and-save-the-ashvale). The King's Road crosses the River Ash at `0303`, halfway to Bell. Both adventures [share a flag](gates-triggers-quests.md#share-a-flag-between-adventures) through their placements. The referee records the party's signal by setting `beacon_lit` in *The River Watch*. Bell's description depends on `bell_warned` in the setting. In *The Siege*, the same signal reveals the shelter through `alarm`.
+
+```python
+from osrlib.core.character import CHARACTER_CREATION_STREAM
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import Adventure, AdventurePlacement, Setting, SettingTown, SitePlacement, TownSpec
+from osrlib.crawl.campaign import Campaign
+from osrlib.crawl.commands import EnterDungeon, EnterTown, LeaveAdventure, LeaveDungeon, SetFlag, SetOut, Travel
+from osrlib.crawl.dungeon import DescriptionVariant, DungeonSpec, LevelSpec
+from osrlib.crawl.gates import FlagEqualsCondition
+from osrlib.crawl.party import Party
+from osrlib.crawl.party_generation import generate_party
+from osrlib.crawl.region import HexSpec, RegionSpec, RouteSpec, ZoneSpec
+from osrlib.persistence import load_campaign, save_campaign
+
+road = RouteSpec(kind="road", name="The King's Road", path=("0103", "0203", "0303", "0403", "0503"))
+river = RouteSpec(kind="river", name="River Ash", path=("0301", "0302", "0303"))
+region = RegionSpec(
+    rows=("FFPHH", "FPPPH", "PPPPP"),
+    legend={"F": "forest", "P": "clear", "H": "hills"},
+    routes=(road, river),
+    places=(HexSpec(at="0401", name="Crow Tor", landmark_range=2),),
+    zones=(
+        ZoneSpec(id="old-wood", hexes=("0101", "0201", "0102"), chance_in_six=3),
+        ZoneSpec(id="patrol", hexes=road.path, chance_in_six=0),
+    ),
+    charted=road.path,
+)
+alarm = DescriptionVariant(
+    condition=FlagEqualsCondition(key="bell_warned", value=True),
+    text="The market is empty. The watch has opened the old shelter.",
+)
+bell = TownSpec(name="Bell", description="Stalls fill the market square.", description_when=(alarm,))
+vale = Setting(
+    id="ashvale",
+    name="The Ashvale",
+    region=region,
+    towns=(
+        SettingTown(id="alder", at="0103", town=TownSpec(name="Alder")),
+        SettingTown(id="bell", at="0503", town=bell),
+    ),
+)
+
+level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+tower = DungeonSpec(id="tower", name="Signal Tower", levels=(level,))
+shelter = DungeonSpec(id="shelter", name="Old Shelter", levels=(level,))
+watch = Adventure(name="The River Watch", town=TownSpec(name="Ford"), dungeons=(tower,))
+siege = Adventure(name="The Siege", town=TownSpec(name="Highgate"), dungeons=(shelter,))
+
+rules = Ruleset(encumbrance="none")
+stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+party = Party(members=list(generate_party(count=4, ruleset=rules, stream=stream).characters))
+campaign = Campaign.start("The Ashvale", party, id="vale-32", ruleset=rules, setting=vale)
+ford = AdventurePlacement(
+    town="alder",
+    dungeons={"tower": SitePlacement(at="0303", charted=False)},
+    flags={"beacon_lit": "bell_warned"},
+)
+campaign.add_adventure(watch, key="watch", placement=ford)
+campaign.add_adventure(siege, key="siege")
+open_shelter = FlagEqualsCondition(key="alarm", value=True)
+gates = AdventurePlacement(
+    town="bell",
+    dungeons={"shelter": SitePlacement(at="0503", shown_when=open_shelter)},
+    flags={"alarm": "bell_warned"},
+)
+campaign.place_adventure("siege", gates)
+
+
+def play(game, *orders):
+    for order in orders:
+        result = game.execute(order)
+        assert result.accepted, result.rejections
+
+
+# Reach the tower at the ford. Light the beacon inside the tower.
+first = campaign.open("watch", seed=17)
+east = (Travel(direction="southeast"), Travel(direction="northeast"))
+play(first, SetOut(), *east, EnterDungeon(dungeon_id="tower"))
+play(first, SetFlag(key="beacon_lit", value=True), LeaveDungeon(), LeaveAdventure())
+campaign.close(first)
+campaign = load_campaign(save_campaign(campaign))
+view = campaign.view("player")
+print(view.at, [site.name for site in view.chart.sites])
+# 0303 ['Signal Tower']
+
+# Continue the same trip from the tower to Bell.
+second = campaign.open("siege", seed=18)
+player = second.view("player")
+assert second.flags["alarm"] is True
+print(player.travel.at, player.expedition_open)
+# 0303 True
+print([(site.adventure, site.name) for site in player.travel.chart.sites])
+# [('watch', 'Signal Tower'), ('siege', 'Old Shelter')]
+play(second, *east, EnterTown())
+print(second.view("player").town_description)
+# The market is empty. The watch has opened the old shelter.
+play(second, LeaveAdventure())
+campaign.close(second)
+assert campaign.party_state.expedition is None
+print(campaign.view("player").town_id)
+# bell
+```
+
+Send [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] on the road, then call `close` to end the run. The campaign save includes the open trip and the tower the party discovered. The next game starts in `traveling` at `0303`. Entering Bell settles the whole trip. Under the default rules, new treasure the party brings back from either adventure counts toward the award.
+
+The chart shows known entrances from both adventures. Use [`site.adventure`][osrlib.crawl.views.SiteView.adventure] to offer a switch. The party can enter the tower again only while playing `watch`. To go back, leave the current adventure, close the run, and [reopen the other adventure](#return-to-an-adventure) by key.
 
 ## Show the campaign to players
 
 Send players [`campaign.view(Visibility.PLAYER)`][osrlib.crawl.campaign.Campaign.view] between games. The history includes any open run, but the [party summary](views-and-visibility.md#show-a-party-between-games) and clock reflect the last hand-off or the start of the campaign. If `view.run_open` is true, use [`game.view(Visibility.PLAYER)`][osrlib.crawl.session.GameSession.view] for live play.
+
+On a map, draw [`view.chart`][osrlib.crawl.views.CampaignView.chart] and place the party at `view.at` once it has a position. The chart includes discoveries the party made while lost. Use `view.town_id` to tell whether the party stopped inside a town. Standing on its hex still leaves the party outside.
 
 Kell stays in Clayford while the others visit Hollin. Only adventures the party has opened appear, so the Old Keep stays hidden. The summary shows each run's opening day, counting from day 1 with 360 rounds per hour.
 
@@ -176,6 +302,8 @@ Offer new adventures separately. For example, if [`campaign.check_open("keep", s
 
 Reopen an adventure by key after closing a run there. The game starts in `returning` mode. Register your listeners, including the [`Interpreter`][osrlib.crawl.interpreter.Interpreter] for triggers and quests, then send [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure]. It's the only command you can send first, even if no time passed.
 
+On a map, the party resumes at its current location, even if it left this adventure elsewhere. Check the mode after `ResumeAdventure`. The party might be on the road, in town, or already victorious if it returned to a [qualifying town](gates-triggers-quests.md#the-completion-rule-and-the-ending) with its quest complete.
+
 After a day in Hollin, the party returns to Clayford and a trigger adds news to the journal.
 
 ```python
@@ -234,7 +362,7 @@ The party's clock already includes the day in Hollin. `ResumeAdventure` takes no
 
 Pass events through [`player_copy`][osrlib.crawl.events.player_copy] and show only the copies it returns. Players see [`AdventureResumedEvent`][osrlib.crawl.events.AdventureResumedEvent] with the rounds away. Only the referee sees events from the time away, even for a known light or door. Refresh the [player view](views-and-visibility.md) to show new journal entries. To keep the flood a surprise, set a hidden flag instead and reveal the damage at the shaft.
 
-You can revisit a won adventure to collect treasure you left behind. You can't win it twice. Send `LeaveAdventure()` in town to end the visit. The run ends as `"left"` and the adventure stays `"won"`. For a fresh start, [add the adventure][osrlib.crawl.campaign.Campaign.add_adventure] under another key, such as `mines-2`.
+You can revisit a won adventure to collect treasure you left behind. You can't win it twice. Send `LeaveAdventure()` in town or on the road to end the visit. The run ends as `"left"` and the adventure stays `"won"`. For a fresh start, [add the adventure][osrlib.crawl.campaign.Campaign.add_adventure] under another key, such as `mines-2`. On a map, the new adventure still shares the towns and any flags you pair in its placement.
 
 ## Handle a refusal
 
@@ -243,12 +371,13 @@ Call [`check_open`][osrlib.crawl.campaign.Campaign.check_open] with the key, see
 | Code | What to do |
 | --- | --- |
 | `campaign.adventure.unknown` | Check the spelling against `entry.key` in `campaign.adventures`. Add the adventure if it's missing. |
+| `campaign.adventure.unplaced` | Call `campaign.place_adventure(params["key"], placement)` with a placement for this map, then check again. |
 | `campaign.run.open` | Find the saved game for `params["run"]`. Resume it, close it if play has ended, or [abandon a lost game](#recover-when-the-game-save-is-lost). |
 | `campaign.run.limit` | The history is full at `params["limit"]` runs (10,000 including abandoned runs). You can still save and read the campaign. |
 | `campaign.over` | [Start a new campaign](#when-the-campaign-ends) with new characters. |
 | `session.start.*` | Look up [the code and how to respond](carrying-a-party.md#handle-a-refusal). For `session.start.key_in_use`, choose another key. `add_adventure` raises `ValueError` if the party, a town, or an adventure state already uses the key in a qualified ID or if the key appears in `party_state.needed` or as a town in `party_state.away`. |
-| `campaign.run.mismatch` | Check `campaign.open_run`. Load the game whose [opening](determinism-saves-replay.md#replay-a-save) matches the campaign ID and run number. A game from a closed or abandoned run can't close another run. |
-| `session.hand_off.still_playing` | In `returning`, register listeners and send `ResumeAdventure()` first. Continue play to a terminal mode. To leave voluntarily, [finish the trip and leave in town](carrying-a-party.md#decide-when-to-hand-off). |
+| `campaign.run.mismatch` | Check `campaign.open_run`. Load the game whose [opening](determinism-saves-replay.md#replay-a-save) matches the campaign ID and run number. The adventure, setting, and placement must match the campaign's copies. A game from a closed or abandoned run can't close another run. |
+| `session.hand_off.still_playing` | In `returning`, register listeners and send `ResumeAdventure()` first. Continue play to a terminal mode. To leave voluntarily, [leave in town or on the road](carrying-a-party.md#decide-when-to-hand-off). |
 | `campaign.party.can_carry_on` | [Choose who carries on](#when-the-campaign-ends) before closing the game. |
 | `session.hand_off.reserved_id` | The game uses a reserved ID. Preserve the game save. You can't transfer that progress. |
 
@@ -322,7 +451,7 @@ The party forfeits any open trip's award. Everyone in the fallen party leaves fo
 
 ## Start from a hand-off
 
-If you already ended a standalone game, pass `game.hand_off().party_state` or the result of [`load_party_state`][osrlib.persistence.load_party_state] to `Campaign.start`. Supply the ruleset you want to use. The party retains its clock, starting hour, effects, characters who stayed in town, and items needed by earlier adventures. The campaign starts without any towns, adventures, or run history. Keep the earlier game save if you need those records.
+If you already ended a standalone game, pass `game.hand_off().party_state` or the result of [`load_party_state`][osrlib.persistence.load_party_state] to `Campaign.start`. Supply the ruleset you want to use. The party retains its clock, starting hour, effects, characters who stayed in town, and items needed by earlier adventures. Finish any open trip first. Even if you supply the same setting, a new campaign starts with fresh town records and the initial chart, without any adventures or run history. Keep the earlier game save if you need those records.
 
 ## Recover when the game save is lost
 

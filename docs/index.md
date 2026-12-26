@@ -54,7 +54,7 @@ pip install osrlib
 - [Gates, triggers, and quests](guides/gates-triggers-quests.md): Gate doors and transitions behind conditions, react to play events with triggers, and define quests that end in `victory`.
 - [Retainers and companions](guides/retainers-and-companions.md): Hire, pay, and lose retainers or add companions from an adventure. Set limits on who can issue orders on a server. Learn how to [play with no referee](guides/retainers-and-companions.md#play-with-no-referee) or [replace characters who die](guides/retainers-and-companions.md#when-characters-die).
 - [Carrying a party between adventures](guides/carrying-a-party.md) - Start another adventure with the same party, clock, effects, and retainers.
-- [Campaigns](guides/campaigns.md) - Manage a party, its towns, adventures, and run history in one document.
+- [Campaigns](guides/campaigns.md) - Play several adventures on one map, share flags between them, and save the party's progress.
 - [Guides](guides/sessions-commands-events.md): Work with the command and event loop, player and referee visibility, deterministic saves and replay, standalone `osrlib.core` functions, custom listeners and flags, custom content catalogs, and ruleset options.
 - [Front-end walk-throughs](front-ends/tui-crawler.md) and [LLM referees](front-ends/llm-referees.md): Inspect the TUI, tactical battle, and FastAPI example applications, or connect an LLM agent to commands and events.
 - [Reference](reference/api/index.md): Look up every public symbol, command, event, rejection code, message code, RNG stream, and content ID.

@@ -173,7 +173,7 @@ Use the same osrlib version for replay. Both replay functions use built-in monst
 
 **For a single hand-off**, pass `session.hand_off().party_state` to `GameSession.new` after victory or after the party uses `LeaveAdventure` in town or on the road. To continue an open trip, pass the same map and the hand-off's `setting_state` too. To store the party between adventures, use `save_party_state` and `load_party_state` from `osrlib.persistence`.
 
-**For a series of adventures**, use [`Campaign`](https://mmacy.github.io/osrlib-python/guides/campaigns/) to open and close each game. Store the campaign with `save_campaign` and the open game with `save_game`.
+**For a series of adventures**, use [`Campaign`](https://mmacy.github.io/osrlib-python/guides/campaigns/) to open and close each game. Pass a setting to [play on one map](https://mmacy.github.io/osrlib-python/guides/campaigns/#play-on-a-map) and switch adventures without ending the trip. Store the campaign with `save_campaign` and the open game with `save_game`.
 
 **For a separate command log or a save from before 3.0**, use `replay_game` with the original seed, starting party document, adventure, ruleset, and commands. Older saves have no opening, even after migration. See [how to record the starting party](https://mmacy.github.io/osrlib-python/guides/determinism-saves-replay/#replay-from-a-seed-and-command-log).
 

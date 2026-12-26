@@ -1445,11 +1445,15 @@ class CampaignView(_Model):
     """Adventures in the order you added them. Players see only those opened at least once,
     even if you later abandoned the run."""
     chart: ChartView | None = Field(default=None, exclude_if=lambda value: value is None)
-    """The players' [`ChartView`][osrlib.crawl.views.ChartView] as of the last hand-off, if the campaign has a map."""
+    """The players' [`ChartView`][osrlib.crawl.views.ChartView] at the last hand-off, including known sites
+    from earlier adventures. Before the first hand-off both audiences see the starting chart.
+    `None` without a map. During play use [`PlayerView.travel`][osrlib.crawl.views.PlayerView.travel]."""
     at: HexAddress | None = Field(default=None, exclude_if=lambda value: value is None)
-    """Where the party believes it is on the map. Unset until the first hand-off."""
+    """The party's believed address at hand-off, even for the referee. After a win underground, draw the
+    marker at the entrance until the next game reveals the exit. `None` before the first hand-off or without a map."""
     town_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
-    """The town where the party stopped, if any."""
+    """The [`SettingTown.id`][osrlib.crawl.adventure.SettingTown.id] if the party stopped inside a town
+    on the map. Otherwise `None`, even on a town's hex before entry."""
 
 
 class EdgeView(_Model):

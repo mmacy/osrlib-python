@@ -3,8 +3,8 @@
 Create a [`Campaign`][osrlib.crawl.campaign.Campaign] with
 [`start`][osrlib.crawl.campaign.Campaign.start] or restore one with
 [`load_campaign`][osrlib.persistence.load_campaign]. Each
-[`CampaignAdventure`][osrlib.crawl.campaign.CampaignAdventure] pairs the adventure as written with
-what the party changed there. Each [`CampaignRun`][osrlib.crawl.campaign.CampaignRun] records one
+[`CampaignAdventure`][osrlib.crawl.campaign.CampaignAdventure] pairs the adventure as played
+with the party's progress there. Each [`CampaignRun`][osrlib.crawl.campaign.CampaignRun] records one
 game in the party's history, even if you lost the game and had to abandon it.
 
 Save the campaign and the open [`GameSession`][osrlib.crawl.session.GameSession] separately.
@@ -54,8 +54,8 @@ class CampaignAdventure(_Model):
     """One entry in [`Campaign.adventures`][osrlib.crawl.campaign.Campaign.adventures].
 
     Call [`Campaign.add_adventure`][osrlib.crawl.campaign.Campaign.add_adventure] to create an entry.
-    [`Campaign.close`][osrlib.crawl.campaign.Campaign.close] replaces it with an updated copy.
-    Read the entry again after closing to see the result.
+    Read the entry again after [`Campaign.place_adventure`][osrlib.crawl.campaign.Campaign.place_adventure]
+    or [`Campaign.close`][osrlib.crawl.campaign.Campaign.close]. Both replace it with an updated copy.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -68,9 +68,12 @@ class CampaignAdventure(_Model):
     """The complete [`Adventure`][osrlib.crawl.adventure.Adventure] as played, including referee secrets.
     A placed adventure bundles the campaign's setting and its placement."""
     placement: AdventurePlacement | None = Field(default=None, exclude_if=is_none)
-    """The adventure's home town, dungeon sites, guides, and shared flags on the campaign's map."""
+    """The [`AdventurePlacement`][osrlib.crawl.adventure.AdventurePlacement] for this entry, or `None` if
+    the campaign has no map or you haven't placed the adventure yet. On a map, call
+    [`Campaign.place_adventure`][osrlib.crawl.campaign.Campaign.place_adventure] before the first run to set or
+    change the placement."""
     state: AdventureState | None
-    """The [`AdventureState`][osrlib.crawl.states.AdventureState] at the last hand-off, including the map,
+    """The [`AdventureState`][osrlib.crawl.states.AdventureState] at the last hand-off, including dungeon maps,
     flags, and quests. `None` until you close a run here. Opening or abandoning a run leaves it unchanged.
     """
 
@@ -145,7 +148,9 @@ class Campaign(_Model):
 
     Use [`start`][osrlib.crawl.campaign.Campaign.start] for a new campaign and
     [`load_campaign`][osrlib.persistence.load_campaign] to continue a saved one.
-    Call [`add_adventure`][osrlib.crawl.campaign.Campaign.add_adventure] once per adventure.
+    To play several adventures on the same map, choose a [`Setting`][osrlib.crawl.adventure.Setting]
+    at the start. Call [`add_adventure`][osrlib.crawl.campaign.Campaign.add_adventure] once per adventure
+    and supply a placement for each one on the map.
     Each call to [`open`][osrlib.crawl.campaign.Campaign.open] starts a run, one
     [`GameSession`][osrlib.crawl.session.GameSession] in one adventure. Only one run can be open at a time.
 
@@ -209,11 +214,14 @@ class Campaign(_Model):
     campaign. The value is fixed at creation.
     """
     setting_state: SettingState
-    """Towns and chart at the last hand-off. Look up hiring history in
+    """Towns and map changes at the last hand-off. Look up hiring history in
     [`towns`][osrlib.crawl.states.SettingState.towns] by adventure key or, on a map, `<setting>:<town>`.
+    Look up discoveries, piles, and shared flags in
+    [`regions`][osrlib.crawl.states.SettingState.regions] by setting ID.
     """
     setting: Setting | None = Field(default=None, frozen=True, exclude_if=is_none)
-    """The [`Setting`][osrlib.crawl.adventure.Setting] chosen at the start, or `None` without a map."""
+    """The [`Setting`][osrlib.crawl.adventure.Setting] chosen at the start, or `None` without a map.
+    You can't add or replace the setting later."""
     adventures: list[CampaignAdventure]
     """Entries in the order you added them. Read each
     [`CampaignAdventure.status`][osrlib.crawl.campaign.CampaignAdventure.status] to distinguish new,
@@ -246,7 +254,8 @@ class Campaign(_Model):
         with the first adventure's starting hour. The fresh start rules of
         [`GameSession.new`][osrlib.crawl.session.GameSession.new] apply to IDs, equipment, and effects.
         To preserve the clock, ID counters, active effects, and items needed by unfinished adventures,
-        pass the [`PartyState`][osrlib.crawl.states.PartyState] from a hand-off.
+        pass the [`PartyState`][osrlib.crawl.states.PartyState] from a hand-off after settling any open trip.
+        A new campaign starts with fresh town records and a fresh chart even on the same map.
 
         Args:
             name: Display name of 1 to 200 characters.
@@ -255,10 +264,11 @@ class Campaign(_Model):
                 [`load_party_state`][osrlib.persistence.load_party_state].
             id: Permanent ID of 1 to 200 characters. Your application must ensure it's unique among its campaigns.
             ruleset: Rules for all runs until you replace them. Defaults to [`Ruleset`][osrlib.core.ruleset.Ruleset]().
-            setting: Optional map for the whole campaign. The first game starts in its home town.
+            setting: Optional [`Setting`][osrlib.crawl.adventure.Setting] for the whole campaign. The party
+                starts in the first adventure's home town. Omit this to give each adventure a separate town.
 
         Returns:
-            A campaign with no towns, adventures, or runs. Call
+            A campaign with no adventures or runs. Call
             [`add_adventure`][osrlib.crawl.campaign.Campaign.add_adventure] to choose what to play.
 
         Raises:
@@ -300,18 +310,24 @@ class Campaign(_Model):
         Keys in [`PartyState.needed`][osrlib.crawl.states.PartyState.needed] and towns in
         [`PartyState.away`][osrlib.crawl.states.PartyState.away] also reserve their keys.
 
+        On a map, you can add an adventure without a placement and call
+        [`place_adventure`][osrlib.crawl.campaign.Campaign.place_adventure] before its first run.
+        If the adventure bundles a different setting, supply a replacement placement now.
+        A campaign without a map accepts only adventures without a setting or placement.
+
         Args:
-            adventure: The [`Adventure`][osrlib.crawl.adventure.Adventure] to store in full.
+            adventure: The [`Adventure`][osrlib.crawl.adventure.Adventure] to play. Placing it creates
+                a copy with the campaign's map and the chosen placement. The original stays unchanged.
             key: A name of 1 to 40 lowercase ASCII letters, digits, hyphens, or underscores.
                 Start with a letter or digit.
-            placement: Where to play on the campaign's map. Defaults to the bundled placement on that
-                setting, or leave it unset and call [`place_adventure`][osrlib.crawl.campaign.Campaign.place_adventure].
+            placement: The [`AdventurePlacement`][osrlib.crawl.adventure.AdventurePlacement] to use.
+                Defaults to the bundled placement if the bundled setting matches the campaign's.
 
         Raises:
             ValueError: The key is malformed, already registered, or reserved by a qualified ID,
                 `PartyState.needed`, or a town in `PartyState.away`. Also raised if the campaign has reached
-                [`MAX_CAMPAIGN_ADVENTURES`][osrlib.persistence.MAX_CAMPAIGN_ADVENTURES] (100), a placement
-                has no campaign map, or a different bundled map has no replacement placement.
+                [`MAX_CAMPAIGN_ADVENTURES`][osrlib.persistence.MAX_CAMPAIGN_ADVENTURES] (100), you supply or bundle
+                a placement without a campaign map, or a different bundled map has no replacement placement.
             osrlib.errors.ContentValidationError: The adventure or placement failed validation.
         """
         from osrlib.persistence import MAX_CAMPAIGN_ADVENTURES
@@ -346,13 +362,47 @@ class Campaign(_Model):
     def place_adventure(self, key: str, placement: AdventurePlacement) -> None:
         """Set or change an adventure's placement before its first opening.
 
+        Call this when [`check_open`][osrlib.crawl.campaign.Campaign.check_open] returns
+        `campaign.adventure.unplaced` or to move an unplayed adventure. The first successful
+        [`open`][osrlib.crawl.campaign.Campaign.open] fixes the placement even if you abandon that run.
+        A failed placement leaves the previous entry unchanged.
+
         Args:
-            key: The adventure's key in this campaign.
+            key: The key you passed to [`add_adventure`][osrlib.crawl.campaign.Campaign.add_adventure].
             placement: Its [`AdventurePlacement`][osrlib.crawl.adventure.AdventurePlacement] on the map.
 
         Raises:
-            ValueError: The campaign lacks a setting, the key is unknown, or a run has already opened.
+            ValueError: The campaign lacks a setting, the key is unknown, or this adventure has already opened.
             osrlib.errors.ContentValidationError: The adventure can't be played at this placement.
+
+        Examples:
+            ```python
+            from osrlib.core.character import CHARACTER_CREATION_STREAM
+            from osrlib.core.rng import RngStreams
+            from osrlib.core.ruleset import Ruleset
+            from osrlib.crawl.adventure import AdventurePlacement, Setting, SettingTown, SitePlacement, TownSpec
+            from osrlib.crawl.campaign import Campaign
+            from osrlib.crawl.generation import generate_adventure
+            from osrlib.crawl.party import Party
+            from osrlib.crawl.party_generation import generate_party
+            from osrlib.crawl.region import RegionSpec
+
+            region = RegionSpec(rows=("PP",), legend={"P": "clear"})
+            alder = SettingTown(id="alder", at="0101", town=TownSpec(name="Alder"))
+            vale = Setting(id="vale", name="The Vale", region=region, towns=(alder,))
+            stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+            rolled = generate_party(count=4, ruleset=Ruleset(), stream=stream)
+            campaign = Campaign.start("The Vale", Party(members=list(rolled.characters)), id="vale-1", setting=vale)
+            mine = generate_adventure(name="Mine", town=TownSpec(name="Ford"), seed=11).adventure
+            campaign.add_adventure(mine, key="mine")
+            print(campaign.check_open("mine")[0].code)
+            # campaign.adventure.unplaced
+            site = AdventurePlacement(town="alder", dungeons={"dungeon": SitePlacement(at="0201")})
+            campaign.place_adventure("mine", site)
+            game = campaign.open("mine", seed=17)
+            print(game.view("player").town_name, game.view("player").travel.chart.sites[0].at)
+            # Alder 0201
+            ```
         """
         if any(run.key == key for run in self.runs):
             raise ValueError("an adventure's placement is fixed after its first opening")
@@ -387,7 +437,7 @@ class Campaign(_Model):
         return self.runs[-1] if self.runs and self.runs[-1].outcome is None else None
 
     def view(self, visibility: Visibility) -> CampaignView:
-        """Return the campaign history and the party as of the last hand-off.
+        """Return the run history and the party and chart as of the last hand-off.
 
         Players see an adventure as soon as you open it, even if you later abandon the run.
         While `run_open` is true, use [`GameSession.view`][osrlib.crawl.session.GameSession.view]
@@ -395,7 +445,9 @@ class Campaign(_Model):
         the summary shows the starting party. If you started with a plain
         [`Party`][osrlib.crawl.party.Party], the hour is provisional until then.
 
-        Both audiences see the same party summary under the campaign's rules. Referees can read
+        Both audiences see the same party summary and, on a map, the players'
+        [`chart`][osrlib.crawl.views.CampaignView.chart]. A lost party's marker and discoveries appear
+        where the party believes they are. Referees can read
         [`Campaign.party_state`][osrlib.crawl.campaign.Campaign.party_state] for hidden details.
 
         Args:
@@ -530,11 +582,17 @@ class Campaign(_Model):
 
         - `session.start.adventure_invalid` means the adventure failed authoring checks.
           Call [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] for details.
+        - `session.start.setting_invalid` or `session.start.placement_invalid` means the map or the adventure
+          on it failed validation. Run [`validate_setting`][osrlib.crawl.adventure.validate_setting]
+          and [`validate_placement`][osrlib.crawl.adventure.validate_placement] for details.
+        - `session.start.wrong_setting` means the saved journey or region doesn't fit the map.
+          Restore a matching campaign save.
         - `session.start.party_invalid` means the party or towns failed validation. Inspect the
           [`StartRefused`][osrlib.errors.StartRefused] message from `open` for the invalid data or limit.
         - `session.start.party_fallen` means nobody stands or the party still needs a rescue.
           Rescue someone or use [`CarryOn`][osrlib.crawl.commands.CarryOn] in the original game before hand-off.
-        - `session.start.expedition_open` means the party is still on a trip. Finish it before handing off.
+        - `session.start.expedition_open` means the trip can't continue with the saved party and map.
+          Restore a save with the same map and region as the open trip.
         - `session.start.key_in_use` means the party or towns already use the key in `params["key"]`.
           Add the adventure under a different key.
         - `session.start.adventure_state_invalid` means the saved
@@ -563,9 +621,10 @@ class Campaign(_Model):
     def open(self, key: str, *, seed: int, player_handle_key: bytes | None = None) -> GameSession:
         """Start a game and append a numbered run to the history.
 
-        The game uses copies of the party and towns. Time continues from the last hand-off without
-        any travel time between adventures. On a map the first game starts at home. Later games
-        start in the town or on the road where the party stopped, keeping any open trip.
+        Opening a run fixes this adventure's placement. The game copies the party and setting state.
+        Without a map, each run starts in the adventure's town. On a map, the first run starts in
+        its home town. Later runs start where the party stopped, with any trip still open.
+        Switching adventures takes no time. Travel to the next town or dungeon during play.
         Register listeners on the new game before playing.
 
         If the entry has a [`state`][osrlib.crawl.campaign.CampaignAdventure.state] from an earlier hand-off,
@@ -610,7 +669,7 @@ class Campaign(_Model):
           campaign ID and run number in [`GameSession.opening`][osrlib.crawl.session.GameSession.opening].
           Load the matching save. A closed or abandoned run can't accept a later save.
         - `session.hand_off.still_playing` includes the current mode in `params["mode"]`. Continue play
-          or send [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] in town when ready to leave. In
+          or send [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] in town or on the road. In
           `returning`, execute [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] first.
         - `session.hand_off.reserved_id` identifies a local ID in the reserved form `@<key>/<id>`
           in `params["id"]`. That game can't be handed off.
@@ -621,8 +680,8 @@ class Campaign(_Model):
           with one or more IDs from a single group and check again.
 
         The game must match the opening digest, adventure and key, setting, placement, seed, and ruleset.
-        It keeps all previous towns and can add towns on the map. The clock must be at or
-        after the opening round. Once those checks pass,
+        The game must include all previous towns and can add towns on the map. The clock must be
+        at or after the opening round. Once those checks pass,
         [`GameSession.check_hand_off`][osrlib.crawl.session.GameSession.check_hand_off] checks the ending.
         Only then does the game check who can carry on after the time away.
 
@@ -724,7 +783,10 @@ class Campaign(_Model):
         return not required
 
     def close(self, session: GameSession) -> None:
-        """Record the game's outcome and copy the party, towns, and adventure progress back to the campaign.
+        """Record the outcome and transfer the party, setting state, and adventure progress to the campaign.
+
+        Leaving on the road preserves the open trip for the next run. A win settles the trip even
+        on the road or underground. The next game outside town opens a new trip.
 
         Call this in `victory`, `left`, or `game_over`. Finish any rescue first. If the party fell and somebody
         who stayed in a town can go on, send [`CarryOn`][osrlib.crawl.commands.CarryOn] first. If the party is
@@ -761,8 +823,9 @@ class Campaign(_Model):
     def abandon(self) -> None:
         """Give up a lost game and record its run as `"abandoned"`.
 
-        Use this only when you can't recover the open game's save. The party, clock, towns, and
-        adventure progress stay as they were before the run. Its number remains in the history. Even if you
+        Use this only when you can't recover the open game's save. The party, clock, towns, chart,
+        shared flags, and adventure progress stay as they were before the run. The run stays in the
+        history, so the adventure's placement remains fixed. Even if you
         later find the save, [`close`][osrlib.crawl.campaign.Campaign.close] will refuse it.
         Save the campaign with [`save_campaign`][osrlib.persistence.save_campaign] before opening a
         replacement game.

@@ -23,7 +23,7 @@ def _gate_refusal(session, gate, *, setting: bool = False) -> str | None:
         session (osrlib.crawl.session.GameSession): The running session.
         gate (osrlib.crawl.gates.GateSpec | None): The authored gate, or `None`
             for an ungated door or transition.
-        setting: Whether the gate belongs to a feature in a setting's town.
+        setting: Whether to read the setting's flags. Only features supplied by the setting use them.
 
     Returns:
         `None` when the way is open (an absent gate included), else the gate's

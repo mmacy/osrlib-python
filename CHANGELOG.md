@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Play a whole campaign on one map with `Campaign.start(setting=...)`. The party can switch adventures mid-trip, see earlier discoveries in `Campaign.view`, and change a town for later adventures through shared flags ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
+- Check standalone settings and placements for misspelled fields by passing `kind="setting"` or `kind="placement"` to `find_unknown_fields` ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
 - Draw the players' map and offer the next march from `PlayerView.travel`. The party forages as it travels and can lose its way without knowing it, so only the referee sees the true position until the party gets its bearings ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
 - Leave gear or treasure on a hex and come back for it. If the party falls on the road, `CarryOn` leaves items an unfinished adventure needs on that hex for the next party ([#1050](https://github.com/mmacy/osrlib-python/pull/1050)).
 - Omit `character_id` from `GrantItem`, `GrantCoins`, or `GrantValuable` to place a reward on the current hex or dungeon cell for the party to pick up ([#1050](https://github.com/mmacy/osrlib-python/pull/1050)).

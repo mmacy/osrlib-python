@@ -1270,9 +1270,13 @@ class AdventurePlacement(_Model):
         FrozenMap()
     )
     """Map adventure flag keys to setting flag keys, for example `{"idol_returned": "alder_grateful"}`.
-    Use a distinct setting key for each adventure key. Both keys must be 1 to 200 characters and can't have the
-    reserved form `@<key>/<id>`. Use the setting key in town and zone conditions defined in the setting. Omit the
-    mapping to share no flags."""
+    Use a distinct setting key for each pair in this placement. Other adventures can pair their flags with
+    the same setting key. Both keys must be 1 to 200 characters and can't have the reserved form `@<key>/<id>`.
+
+    Opening the adventure copies each paired value and last write round from
+    [`RegionState`][osrlib.crawl.states.RegionState]. Commands write both values together. Use the setting key
+    in the setting's town and zone conditions and the local key in the adventure. Omit the mapping to share
+    no flags."""
     guided_when: tuple[ConditionSpec, ...] = ()
     """A sequence of [`ConditionSpec`][osrlib.crawl.gates.ConditionSpec] checks for a reliable guide. All must
     hold for the party to count as guided and avoid losing direction. Use the adventure's flags, items, or characters.
@@ -4153,14 +4157,13 @@ def measure_adventure(adventure: Adventure) -> AdventureLength:
 
 
 class UnknownField(_Model):
-    """A field in an adventure document that the adventure's models don't define.
+    """A field the model doesn't define in an adventure, setting, or placement.
 
     [`find_unknown_fields`][osrlib.crawl.adventure.find_unknown_fields] returns one for each such field.
 
     Loading the document drops the field without an error, so it has no effect on play. It's
     usually a misspelling, a field that belongs on another model, or a field from a newer osrlib.
-    Show it to the author before you save the document, because a save from the loaded
-    [`Adventure`][osrlib.crawl.adventure.Adventure] doesn't contain it.
+    Warn the author before saving because the saved copy omits the field.
 
     The model is frozen. Its `model_dump(mode="json")` returns `path`, `model`, and `location`,
     which you can send to a client.
@@ -4206,40 +4209,28 @@ def find_unknown_fields(
 ) -> tuple[UnknownField, ...]:
     """Find unknown fields in an adventure, a setting, or a placement.
 
-    Call it on the raw document, the `dict` you parsed from JSON, before you validate it, and show
-    each warning to the author. It's for authoring tools and scripts. Validating the document with
-    `Adventure.model_validate` ignores a field that the models don't define, so a misspelled field, such as
-    `target` for a trap's `affects`, loads without an error and does nothing in play. This
-    function finds those fields. It doesn't change what loading accepts: a document with unknown
-    fields still validates and plays as before, and
-    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] still checks the loaded
-    adventure.
+    Pass the dictionary you parsed from JSON to warn authors about misspelled fields before
+    loading drops them. For example, a site with `chated=False` loads with the default `charted=True`.
+    The check includes bundled content and commands in triggers and quests. It recognizes field
+    aliases and treats mapping keys such as dungeon IDs as data.
 
-    It checks the whole document, with everything the adventure bundles: the town, the dungeons
-    and their levels, areas, features, traps, keyed encounters, and treasure, the bundled
-    monsters, items, and spells, and the triggers and quests. A command that a trigger or a quest
-    runs as a consequence or a reward is checked as any other model is, although a command you
-    pass to [`GameSession.execute`][osrlib.crawl.session.GameSession.execute] ignores unknown
-    fields by design. It reads the models' field definitions, so it covers a field that a
-    later osrlib adds without a change of its own. It accepts a field by its name or by its
-    alias, finds the member of a discriminated union by the member's tag, and reads the keys of
-    a mapping field, such as a level's `edges`, as data rather than field names.
-
-    The function doesn't validate the document. It skips a part of the document whose structure
-    doesn't fit the model there, and checks the rest. Examples are a string where a model is
-    expected, and a union member whose tag is missing or matches no member. The function returns
-    no warning for that part, and validating the document reports the part as an error. A
-    document that isn't a JSON object returns no warnings. The function never raises for a value
-    parsed from JSON.
+    This check skips malformed parts, such as a command without a recognized tag. Validate the
+    document separately to catch those errors.
 
     Args:
-        document: The raw JSON object. For a setting you can also pass the entire document from
-            [`save_setting`][osrlib.persistence.save_setting]. Paths then start with `payload`.
-        kind: Which model to check. Defaults to `"adventure"`. A setting envelope identifies itself.
+        document: A decoded adventure, setting, or placement. For a full adventure document,
+            first extract the payload with [`check_document`][osrlib.versioning.check_document].
+            You can pass the entire result of [`save_setting`][osrlib.persistence.save_setting].
+            The function then checks only its payload and prefixes paths with `payload`.
+        kind: Use `"adventure"` (the default), `"setting"`, or `"placement"` for a bare object.
+            A document with `kind="setting"` and a `payload` always uses the setting model.
 
     Returns:
-        One [`UnknownField`][osrlib.crawl.adventure.UnknownField] for each unknown field, in the
-        order they appear in the document. The tuple is empty when every field is known.
+        One [`UnknownField`][osrlib.crawl.adventure.UnknownField] per unknown field in document
+            order. The tuple is empty if the check finds none or the document isn't a JSON object.
+
+    Raises:
+        ValueError: The document kind is unknown.
 
     Examples:
         ```python
@@ -4281,6 +4272,11 @@ def find_unknown_fields(
         adventure = Adventure.model_validate(document)  # still loads, without the field
         print(adventure.dungeon("crypt").level(1).areas[0].trap.affects)
         # triggerer
+
+        placement = {"dungeons": {"mine": {"at": "0401", "chated": False}}}
+        warning = find_unknown_fields(placement, kind="placement")[0]
+        print(warning.location, warning.model)
+        # dungeons.mine.chated SitePlacement
         ```
     """
     prefix: tuple[str, ...] = ()

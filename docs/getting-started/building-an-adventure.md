@@ -145,6 +145,8 @@ adventure = Adventure.model_validate(document)
 
 The example reads a bare adventure payload. If your file has a `schema_version` and a `payload`, first call [`check_document(document, "adventure")`][osrlib.versioning.check_document] and use its return value for both checks. This preserves [when older adventures end](../guides/gates-triggers-quests.md#load-an-older-adventure).
 
+The default `kind="adventure"` includes a bundled setting and placement. For [separate drafts](../guides/settings-and-hex-maps.md#check-a-draft-before-publishing), pass `kind="setting"` or `kind="placement"`.
+
 `find_unknown_fields` reports the fields and refuses nothing. The document still loads and plays as it did, so a document written for a newer osrlib still loads in an older one, and the older osrlib reports the fields it doesn't know. The function checks the whole document, including the commands that triggers and quests run. It skips a part of the document with the wrong structure, such as a string where a model is expected, and validating the document reports that part as an error.
 
 ### Review the adventure

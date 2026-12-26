@@ -1233,8 +1233,8 @@ def _check_adventure_references(session: GameSession) -> None:
 def _check_party_references(session: GameSession, *, at_rest: bool = False) -> None:
     """Raise `ContentValidationError` if the adventure's state doesn't fit the party's clock, counters, and members.
 
-    A campaign entry at rest has no writes after its `left_round`. A game opened for a return has already
-    imported the setting's latest writes, even those made while the party was away.
+    A saved campaign entry has no writes after `left_round`. When a game opens for a return, the
+    adventure already includes shared flag changes made while the party was away.
     """
     party, state = session.party_state, session.adventure_state
     clock = party.clock.rounds if state.left_round is None else state.left_round
@@ -2093,12 +2093,15 @@ count. [`load_campaign`][osrlib.persistence.load_campaign] accepts a full histor
 def save_campaign(campaign: Campaign) -> dict:
     """Return a snapshot of a campaign, including all its adventures and run history.
 
-    Store the whole dictionary after you add adventures, change rules, or open, close, or abandon a run.
+    Store the dictionary after adding or placing adventures, changing rules, or opening, closing,
+    or abandoning a run. The payload includes the campaign setting once and each placement alongside
+    its adventure, even if the adventure originally bundled them.
     Pass it to [`load_campaign`][osrlib.persistence.load_campaign] to restore the campaign.
     Keep it with the referee or on the server because it includes hidden content.
 
-    While a run is open, the campaign records its number and opening digest. The party, towns, and
-    adventure progress still reflect the start of the campaign or the last hand-off.
+    While a run is open, the campaign records its number and opening digest. The party, towns, chart,
+    shared flags, and adventure progress still reflect the start of the campaign or the last hand-off.
+    A hand-off on the road can include an open trip.
     Use [`save_game`][osrlib.persistence.save_game] separately for the current game and its logs.
     If you store either document as JSON, supply JSON-compatible listener data.
 
@@ -2255,7 +2258,9 @@ def load_campaign(document: Mapping[str, object]) -> Campaign:
     If you lost that save, [`Campaign.abandon`][osrlib.crawl.campaign.Campaign.abandon] discards the run's
     progress. Between runs, call [`Campaign.open`][osrlib.crawl.campaign.Campaign.open] to play.
 
-    Loading checks the run history against the clock, towns, and adventure states. It checks references
+    Loading restores each placed adventure with the campaign's setting and its placement. It checks
+    the run history against the clock, towns, and adventure states. On a map, it also checks the
+    party's journey, open trip, known sites, and shared flag rounds. It checks references
     needed for play even in adventures the party hasn't visited. Opening an adventure also runs full
     authoring validation, so a new authoring rule can prevent one adventure from starting while the rest
     of the campaign remains available.

@@ -54,6 +54,10 @@ Give each [`SettingTown`][osrlib.crawl.adventure.SettingTown] a unique ID, a dry
 
 Mark the mine entrance on two grids. Use [`SitePlacement(at="0401")`][osrlib.crawl.adventure.SitePlacement] for its hex on Crow Tor. Set [`LevelSpec.entrance`][osrlib.crawl.dungeon.LevelSpec.entrance] to `(0, 0)` for the first cell inside the mine. Dungeon cells count from zero.
 
+To [play several adventures on the same map](campaigns.md#play-on-a-map), pass the setting once to [`Campaign.start`][osrlib.crawl.campaign.Campaign.start] and a placement for each adventure to [`add_adventure`][osrlib.crawl.campaign.Campaign.add_adventure]. Adventures based in Alder share its applicants and hiring history. Look them up in `campaign.setting_state.towns["ashvale:alder"]` after a hand-off. The adventure's extra features and candidates appear only while you play that adventure.
+
+To let one adventure change another town, pair an adventure flag with a setting flag in [`AdventurePlacement.flags`][osrlib.crawl.adventure.AdventurePlacement.flags]. For example, `flags={"beacon_lit": "bell_warned"}` lets a referee in Alder's adventure change Bell's description. Use `bell_warned` in the town's `description_when`. Each setting flag can appear only once per placement. Other adventures can [share it under different names](gates-triggers-quests.md#share-a-flag-between-adventures).
+
 ## Choose what the players know
 
 [`RegionSpec.charted`][osrlib.crawl.region.RegionSpec.charted] controls how much of the map you give the players. Set `charted=road.path` to show the King's Road and both towns. Each hex reveals its terrain, routes, shore, town, and any place name and description. Put secrets in `HexSpec.referee_notes`. Use `"all"` for the whole region or omit `charted` to let the party fill in the map as it travels. The party sees its starting hex either way.
@@ -158,6 +162,23 @@ assert Adventure.model_validate_json(bundled.model_dump_json()) == bundled
 For a single adventure document, include both `setting` and `placement`. You still need `Adventure.town`, but you can omit `dungeons` for an adventure set entirely outdoors. Versions before 3.2 require at least one dungeon.
 
 ## Check a draft before publishing
+
+Check for misspelled fields in the JSON before loading a draft into a model. Pass a raw setting to [`find_unknown_fields`][osrlib.crawl.adventure.find_unknown_fields] with `kind="setting"` or a separate placement with `kind="placement"`. You can pass the entire decoded `save_setting` document without a `kind` argument. The function checks its payload and includes `payload` in each warning's path.
+
+```python
+from osrlib.crawl.adventure import find_unknown_fields
+
+setting = {"region": {"routes": [{"paht": ["0103", "0203"]}]}}
+placement = {"dungeons": {"mine": {"at": "0401", "chated": False}}}
+print(find_unknown_fields(setting, kind="setting")[0].location)
+# region.routes[0].paht
+print(find_unknown_fields({"kind": "setting", "payload": setting})[0].location)
+# payload.region.routes[0].paht
+print(find_unknown_fields(placement, kind="placement")[0].location)
+# dungeons.mine.chated
+```
+
+Correct `paht` to `path` and `chated` to `charted`. Without that second correction, the entrance appears on the initial chart because `charted` defaults to `True`.
 
 The validators return `None` on success and raise [`ContentValidationError`][osrlib.errors.ContentValidationError] with a line for each reported problem. For separate documents, run both checks in order.
 

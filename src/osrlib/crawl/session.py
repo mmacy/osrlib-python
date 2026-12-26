@@ -748,14 +748,16 @@ class GameSession:
     npcs: dict[str, Character]
     """NPC adventurers by ID. They fight under the same rules as the party."""
     flags: dict[str, str | int | bool]
-    """Flags that triggers, quests, doors, and level exits can test. Choose the keys and their meanings.
-    Use [`SetFlag`][osrlib.crawl.commands.SetFlag] to record changes in the command log. Assigning a dictionary
-    directly validates and copies it but skips the log and leaves `flag_rounds` unchanged."""
+    """Adventure flags that triggers, quests, doors, and level exits can test. Pair local keys with setting keys
+    in [`AdventurePlacement.flags`][osrlib.crawl.adventure.AdventurePlacement.flags] to share values.
+    Use [`SetFlag`][osrlib.crawl.commands.SetFlag] to log changes and update paired values.
+    Assigning a dictionary directly validates and copies it but skips the log, the setting, and `flag_rounds`."""
     flag_rounds: dict[str, int]
     """The round of each flag's most recent write, keyed by flag, as `clock.rounds` counted it.
 
-    [`SetFlag`][osrlib.crawl.commands.SetFlag] and [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] record
-    it for every flag they write, whatever the value, and whether or not a pattern reads it. A
+    [`SetFlag`][osrlib.crawl.commands.SetFlag], [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag],
+    and [`RollFlag`][osrlib.crawl.commands.RollFlag] record every write. When a game opens, shared flags
+    start with the rounds in [`RegionState.flag_rounds`][osrlib.crawl.states.RegionState.flag_rounds]. A
     [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] with a `since_flag` counts its turns from it,
     so writing a flag again starts that count over. For a trigger that fires 6 turns after the party first enters a
     dungeon, a trigger that fires once on a [`DungeonEnteredPattern`][osrlib.crawl.triggers.DungeonEnteredPattern]
@@ -1091,7 +1093,9 @@ class GameSession:
         To play on a map, pass a `setting` and a `placement`, or an adventure that bundles them. The first game on a
         map starts in the adventure's home town. A party that comes from another adventure on the same map starts where
         it stopped, in a town or on the road, with any open trip still open. On the road without an open trip, the
-        game opens one. Pass the `setting_state` from the hand-off along with the party.
+        game opens one. Pass the `setting_state` from the hand-off along with the party. Each flag paired in
+        [`AdventurePlacement.flags`][osrlib.crawl.adventure.AdventurePlacement.flags] starts with the setting's
+        current value and last write round, even on a return.
 
         For a fresh start at round zero, put characters from
         [`create_character`][osrlib.core.character.create_character] in a [`Party`][osrlib.crawl.party.Party].
@@ -2754,11 +2758,10 @@ class GameSession:
         return (self.party_state.start_hour + rounds // _ROUNDS_PER_HOUR) % 24
 
     def _condition_holds(self, condition: ConditionSpec, *, setting: bool = False) -> bool:
-        """Evaluate an authored condition against this session, the hour included.
+        """Evaluate a condition using the current hour and the flags of the document that defines it.
 
-        Every place the engine reads a condition, a gate, a trigger, a quest clause, a keyed encounter's
-        `requires`, a wandering row's `requires`, a `shown_when`, and a description variant's `condition`, goes through
-        here, so none can judge a time condition without the hour.
+        Pass `setting=True` for the setting's town descriptions and features. Features the adventure
+        adds to its home town still use the adventure's flags.
         """
         flags = self.flags
         if setting and self._placed is not None:
@@ -5130,7 +5133,7 @@ def _handle_award_xp(session: GameSession, command: AwardXP) -> tuple[list[Rejec
 
 
 def _write_flag(session: GameSession, key: str, value: str | int | bool) -> FlagSetEvent:
-    """Record one write in the adventure and, for a shared flag, on the map at the same round."""
+    """Update paired flags at the same round and emit one event under the adventure's local key."""
     session.flags[key] = value
     session.flag_rounds[key] = session.clock.rounds
     placement = session.adventure.placement

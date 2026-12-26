@@ -26,9 +26,9 @@ gated_door = Edge(kind=EdgeKind.DOOR, door=DoorSpec(requires=sentinel))
 The engine evaluates the gate's condition against live session state each time the party attempts to open a closed door (`OpenDoor`) or cross a transition. If the party drops or sells a required key, the gate blocks them again the next time the door is closed and opened. These are the condition types:
 
 - [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition]: checks whether any party member carries or equips an item matching `item_id` (resolved against the equipment catalog, bundled `Adventure.items`, or the magic-item catalog, see [authoring custom content](authoring-custom-content.md)), or carries the gem or piece of jewellery whose authored id, a [`ValuableSpec.id`][osrlib.crawl.dungeon.ValuableSpec.id] or a [`GrantValuable.id`][osrlib.crawl.commands.GrantValuable.id], is `item_id`. Setting `consumes=True` turns the gate into a toll: each time `OpenDoor` opens the closed door (or the party crosses the gated transition), the engine removes one matching item from the first carrying member in marching order and emits [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] before the door or arrival event (walking through an already-open door consumes nothing, whereas closing and reopening the door consumes another item). A gate takes no coins. To charge a coin toll, see [Taking a toll at a door](#taking-a-toll-at-a-door).
-- [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition]: checks whether `session.flags[key]` strictly equals `value` (set via [`SetFlag`][osrlib.crawl.commands.SetFlag]). Missing keys never match `False`, and `True` does not match `1`.
+- [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition] checks whether the [flag](#share-a-flag-between-adventures) named by `key` strictly equals `value`. Set it with [`SetFlag`][osrlib.crawl.commands.SetFlag]. Missing keys never match `False`, and `True` does not match `1`.
 - [`EffectActiveCondition`][osrlib.crawl.gates.EffectActiveCondition]: checks whether any party member currently has an active effect of the specified kind (useful when an item or spell must be active rather than in a pack).
-- [`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition]: checks whether `session.flags[key]` holds an `int` of at least `value`. A missing key, a string, and a `bool` never satisfy it. Use it to test a count that [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] keeps, as [Counting with a flag](#counting-with-a-flag) shows.
+- [`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition] checks whether the [flag](#share-a-flag-between-adventures) named by `key` is an `int` of at least `value`. A missing key, a string, and a `bool` never satisfy it. Use it to test a count that [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] keeps, as [Counting with a flag](#counting-with-a-flag) shows.
 - [`TimeOfDayCondition`][osrlib.crawl.gates.TimeOfDayCondition]: checks whether it's day or night, with `period` set to `"day"` or `"night"`. Day runs from the adventure's [`dawn_hour`][osrlib.crawl.adventure.Adventure.dawn_hour] up to its [`dusk_hour`][osrlib.crawl.adventure.Adventure.dusk_hour], 6 and 18 by default, and the party's first adventure sets the clock's [`start_hour`][osrlib.crawl.adventure.Adventure.start_hour], 8 by default. Use it for a gate that shuts at dusk, a trigger that fires only after dark, or a keyed encounter whose monsters are home only by night.
 - [`KeyedGroupCondition`][osrlib.crawl.gates.KeyedGroupCondition]: checks the monsters keyed to an area (`dungeon_id`, `level_number`, and `area_id`), with `state` set to `"calm"`, `"present"`, or `"gone"`. A group is calm while it's indifferent or friendly, present while any of it still stands, met or not, and gone once the area is resolved. A calm group is present too. Use it for a guard who opens the gate only to friends, or a room that reads differently once its monsters are gone. `validate_adventure` reports a condition that names an area with no keyed encounter.
 - [`PartyCoinCondition`][osrlib.crawl.gates.PartyCoinCondition]: checks whether the coins the party can spend are worth at least `value_cp` copper pieces. It takes nothing.
@@ -149,6 +149,24 @@ The roll comes last. The interpreter rolls only when the pattern matches, the tr
 
 The interpreter rolls by executing [`RollDice`][osrlib.crawl.commands.RollDice] with `"1d6"` and `source="trigger:{id}"`, before `MarkTriggerFired`. The roll draws from [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM], and the command log records it, so a replay draws the same. The referee sees the roll in a `DiceRolledEvent`, followed by the trigger's `TriggerFiredEvent` when it succeeds. The players never see the chance or the roll, only what the consequences show. A trigger without a chance draws nothing, so an adventure that sets no chance plays draw for draw as it did before the field existed.
 
+### Share a flag between adventures
+
+Use [`AdventurePlacement.flags`][osrlib.crawl.adventure.AdventurePlacement.flags] to let adventures on the same map react to each other. Map each local flag name to a distinct setting flag name. Two flags with the same spelling stay independent unless you pair them.
+
+In [the Ashvale campaign](campaigns.md#walk-from-alder-to-bell), the referee records the party's signal with `SetFlag(key="beacon_lit", value=True)`. A trigger can issue the same command. Each author uses the name defined for their part of the game.
+
+| Where you test the flag | Key | How the placement connects it |
+| --- | --- | --- |
+| *The River Watch* | `beacon_lit` | `flags={"beacon_lit": "bell_warned"}` |
+| Bell's town description | `bell_warned` | The town belongs to the setting and reads its flags directly. |
+| *The Siege* | `alarm` | `flags={"alarm": "bell_warned"}` |
+
+Use the setting's keys for town descriptions and for the descriptions, visibility, uses, and gates of features the setting supplies. Features the adventure adds to its home town use the adventure's keys. If both define a feature with the same ID there, the adventure's feature takes precedence.
+
+Each time you open an adventure, the game copies each paired flag's current value and last write round from the setting. If the setting flag is unset, the game clears any old local value and round. Opening the adventure emits no [`FlagSetEvent`][osrlib.crawl.events.FlagSetEvent]. To react to an earlier write, test the flag as a condition.
+
+During play, `SetFlag`, `IncrementFlag`, and `RollFlag` update both flags at the same round and emit one `FlagSetEvent` with the local flag name.
+
 ### Dawn and dusk
 
 A [`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern] matches the moment the clock reaches the adventure's [`dawn_hour`][osrlib.crawl.adventure.Adventure.dawn_hour] or [`dusk_hour`][osrlib.crawl.adventure.Adventure.dusk_hour], in town, underground, or on a level open to the sky. Use it for a gate that shuts at nightfall, by setting a flag the gate reads, or for a creature that leaves its lair at dusk:
@@ -170,7 +188,7 @@ A dawn trigger whose consequence advances the clock past another dawn matches it
 
 ### After a number of turns
 
-A referee keeps a module's world moving on the turn count: a rival party breaks through a wall, water rises, a ritual completes. A [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] matches the moment the clock reaches the end of a count. With `turns` alone, the count runs from [`AdventureState.opened_round`][osrlib.crawl.states.AdventureState.opened_round]. If the party starts this adventure at round 180, a one-turn trigger first fires at round 240. With `since_flag`, it runs from the most recent write of that flag by `SetFlag` or `IncrementFlag`, whatever value was written, so one trigger can start another's count. A flag that is never written starts no count.
+Use the turn count to decide when a rival party breaks through a wall, water rises, or a ritual ends. A [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] matches the moment the clock reaches the end of a count. With `turns` alone, the count runs from [`AdventureState.opened_round`][osrlib.crawl.states.AdventureState.opened_round]. If the party starts this adventure at round 180, a one-turn trigger first fires at round 240. With `since_flag`, it runs from the most recent write of that flag by `SetFlag`, `IncrementFlag`, or [`RollFlag`][osrlib.crawl.commands.RollFlag], whatever value was written, so one trigger can start another's count. A flag that is never written starts no count.
 
 For "the workers break through 6 turns after the party arrives", a trigger that fires once on the party entering the mine sets a flag, and a second trigger counts from it:
 
@@ -250,6 +268,8 @@ The interpreter reads a command's events after the command is done, so a trigger
 `turns` is a whole number from 1 to 4,032, 28 days, the most one `AdvanceTime` passes. A save records the flag rounds, and a save without them loads with none, so a flag it already holds starts no count until it's written again. Nothing checks that the adventure writes a `since_flag`, as nothing checks the key of a `FlagSetPattern`.
 
 ### Marks missed while the party is away
+
+A timer on a [shared flag](#share-a-flag-between-adventures) uses the most recent write across adventures. If a second adventure writes the flag at round 13, a one-turn timer in the first adventure is due at round 73, even if the party is still away. Use the first adventure's local name in `since_flag`.
 
 When the party [returns to an adventure](campaigns.md#return-to-an-adventure), register the [`Interpreter`][osrlib.crawl.interpreter.Interpreter] before sending [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure]. The count still starts at the adventure's first opening or the last write of `since_flag`. The game reports marks after the round the party left through the round it returned, in chronological order. It includes only the latest missed dawn and the latest missed dusk.
 
