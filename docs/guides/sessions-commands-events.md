@@ -35,7 +35,7 @@ Use [views](views-and-visibility.md) to draw a player or referee screen. If you 
 | [`session.setting_state`][osrlib.crawl.session.GameSession.setting_state] | Applicants, ill will, and the recruit waiting in town. Look up the town with `session.setting_state.towns[session.adventure_state.key]`. |
 | [`session.adventure_state`][osrlib.crawl.session.GameSession.adventure_state] | The party's location, changes to the map, monsters, flags, quests, and journal |
 
-The seed, random streams, mode, current encounter and battle, and logs belong to the run itself. Read them directly on `GameSession`.
+The seed, random streams, mode, current encounter and battle, and logs belong to the run itself. Read them directly on `GameSession`. To inspect the state before the first command, use [`session.opening`][osrlib.crawl.session.GameSession.opening]. It's `None` for games loaded from saves made before 3.0.
 
 Existing attributes such as `session.clock` and `session.flags` still work. For example, `session.flags` refers to the same dictionary as `session.adventure_state.flags`. Assigning to a forwarded attribute validates the value and copies a list or dictionary, so after `session.flags = d`, editing `d` has no effect on the game. Use commands such as [`SetFlag`][osrlib.crawl.commands.SetFlag] to make changes you can [replay](determinism-saves-replay.md). Direct edits bypass the command log.
 
@@ -64,7 +64,7 @@ Exceptions signal broken API contracts or invalid data rather than illegal playe
 
 - [`ContentValidationError`][osrlib.errors.ContentValidationError] (a subclass of [`OsrlibError`][osrlib.errors.OsrlibError]): invalid adventure content (such as an unknown monster ID) or a serialized command or event with a recognized type whose fields fail validation.
 - [`SaveVersionError`][osrlib.errors.SaveVersionError]: a save document written by a newer `schema_version` than the installed library supports.
-- [`ReplayVersionError`][osrlib.errors.ReplayVersionError]: a command log replayed under an engine version different from the recorded version.
+- [`ReplayVersionError`][osrlib.errors.ReplayVersionError] occurs when you pass [`replay_game`][osrlib.persistence.replay_game] a `recorded_engine_version` that differs from the installed version. [`replay_session`][osrlib.persistence.replay_session] allows a version mismatch.
 - `ValueError` and `TypeError`: invalid Python arguments, such as an unrecognized command class or an out-of-range RNG seed.
 
 Lookup failures inside referee commands (for example, `GrantItem` with a stale `character_id` or unknown `item_id`) return rejections (`session.command.unknown_member` or `session.command.unknown_item`) instead of raising exceptions. If you expose `GameSession` over HTTP, map rejections and exception classes to separate status codes, as shown in [the FastAPI pattern](../front-ends/fastapi-pattern.md).
@@ -197,7 +197,7 @@ assert session.view(Visibility.PLAYER).journal[-1].text == "The lever grinds."
 
 The built-in [`Interpreter`][osrlib.crawl.interpreter.Interpreter] sets `source="trigger:{id}"` or `source="quest:{id}"` on every referee command it executes (see [Gates, triggers, and quests](gates-triggers-quests.md)), and records a referee note when a consequence is dropped.
 
-Authored content and custom listeners also use referee lifecycle commands to record trigger firings, journal entries, notes, and quest state in `GameSession` (so [`replay_game`][osrlib.persistence.replay_game] can rebuild that state from `command_log` without running listeners):
+Authored content and custom listeners also use referee lifecycle commands to record trigger firings, journal entries, notes, and quest state in `GameSession`. Both replay functions rebuild that state from `command_log` without running listeners.
 
 - [`MarkTriggerFired`][osrlib.crawl.commands.MarkTriggerFired], [`AddJournalEntry`][osrlib.crawl.commands.AddJournalEntry], and [`RecordNote`][osrlib.crawl.commands.RecordNote]: record fired trigger IDs, player-visible journal entries, and referee notes. `MarkTriggerFired.trigger_id` accepts any string ID, even if no authored trigger uses it.
 - [`ActivateQuest`][osrlib.crawl.commands.ActivateQuest], [`RevealObjective`][osrlib.crawl.commands.RevealObjective], [`CompleteObjective`][osrlib.crawl.commands.CompleteObjective], [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest], and [`FailQuest`][osrlib.crawl.commands.FailQuest]: advance quest progress in `session.quests`. Because [`PlayerView`][osrlib.crawl.views.PlayerView] reads display names and offer text from the adventure's [`QuestSpec`][osrlib.crawl.quests.QuestSpec] definitions, these commands validate `quest_id` and `objective_id` against the adventure (`session.command.unknown_quest`, `session.command.unknown_objective`) and reject out-of-order state transitions (`session.command.quest_state`). `CompleteQuest` and `FailQuest` require the quest to be active. `CompleteQuest` doesn't verify the quest's completion rule, and it pays the quest's rewards only with `grant_rewards=True`. `Interpreter` checks the completion rule first and issues the reward commands afterward. `FailQuest` makes the quest [failed for good](gates-triggers-quests.md#when-a-quest-fails), with no rewards.
@@ -312,5 +312,5 @@ assert session.view(Visibility.PLAYER).journal[-1].text == "The lever grinds."
 - [Views and visibility](views-and-visibility.md) - player and referee snapshots built from session state.
 - [Listeners and flags](listeners-and-flags.md) - registering listeners that run after accepted commands.
 - [Retainers and companions](retainers-and-companions.md) - the commands that hire, pay, and control retainers and companions.
-- [Determinism, saves, and replay](determinism-saves-replay.md) - saving sessions and replaying `command_log` from a master seed.
+- [Determinism, saves, and replay](determinism-saves-replay.md) - saving a game and replaying it from a save or a separate command log.
 - [The FastAPI pattern](../front-ends/fastapi-pattern.md) - mapping rejections and `osrlib.errors` exceptions to HTTP responses.

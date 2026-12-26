@@ -10,6 +10,7 @@ import pytest
 from crawl_fixtures import build_adventure, build_party
 from osrlib.core.effects import ActiveCondition, Condition
 from osrlib.core.events import Visibility
+from osrlib.core.items import ItemInstance
 from osrlib.core.ruleset import Ruleset, XpAwardTiming
 from osrlib.crawl.commands import (
     EndEncounter,
@@ -62,6 +63,7 @@ THE_RUN = {
     "held_commands",
     "master_seed",
     "mode",
+    "opening",
     "ruleset",
     "streams",
     "_player_handle_key",
@@ -225,6 +227,7 @@ class TestEveryAttributeHasOnePlace:
         assert {name for name, field in _Run.model_fields.items() if not field.is_required()} == {
             "player_handle_key",
             "held_commands",
+            "opening",  # Migrated saves have no record of the starting state.
             "event_log",
         }
 
@@ -334,6 +337,24 @@ class TestTheTrip:
 
 
 class TestATownsApplicants:
+    def test_a_load_leaves_the_item_names_of_another_town_as_saved(self):
+        session = new_session()
+        assert session.execute(SeekRetainers()).accepted
+        applicant = session.hiring.applicants[0]
+        torch = session.effective_equipment.get("torch")
+        renamed = torch.model_copy(update={"display_name": "other torch"})
+        applicant.character.inventory.items.append(ItemInstance(template=renamed, quantity=1))
+        document = save_game(session)
+        towns = document["payload"]["setting_state"]["towns"]
+        towns["elsewhere"] = copy.deepcopy(towns[session.adventure_state.key])
+
+        loaded = load_game(document).setting_state.towns
+
+        def name(town: str) -> str:
+            return loaded[town].applicants[0].character.inventory.items[-1].template.display_name
+
+        assert (name(session.adventure_state.key), name("elsewhere")) == (torch.display_name, "other torch")
+
     def test_a_refused_assignment_keeps_the_applicants_the_town_had(self):
         town = played_session()._town_state
         before = list(town.applicants)

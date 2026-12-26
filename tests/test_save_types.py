@@ -179,6 +179,10 @@ def _cases(document: dict):
         return True
 
     for path, value in _nodes(document["payload"]):
+        # A load checks the opening's own fields and stores the states inside them unread. `replay_session` sends those
+        # states through `load_game`, so the cases for the live blocks cover them.
+        if path[:2] == ("run", "opening") and len(path) > 3:
+            continue
         pattern = sweep_patterns.pattern(document["payload"], path, KIND)
         where = "/".join(map(str, path))
         for label, new in WRONG.items():

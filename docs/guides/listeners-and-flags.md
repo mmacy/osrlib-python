@@ -85,7 +85,7 @@ session.execute(SetFlag(key="crypt.curse", value="lifted"))
 
 ## Lifecycle commands: fired-marks, the journal, and notes
 
-Alongside `SetFlag`, listeners and authored content use referee lifecycle commands that work in every mode, record to `command_log`, and rebuild state automatically during [`replay_game`][osrlib.persistence.replay_game] even though replay runs without listeners:
+Listeners and authored content can issue these referee commands in any mode. [`replay_session`][osrlib.persistence.replay_session] and [`replay_game`][osrlib.persistence.replay_game] repeat them from `command_log` without running listeners.
 
 - [`MarkTriggerFired`][osrlib.crawl.commands.MarkTriggerFired]: appends `trigger_id` to `session.fired_triggers` so once-only triggers don't fire again. Marking an already-recorded ID leaves `session.fired_triggers` unchanged (preserving first-fired order) while still emitting [`TriggerFiredEvent`][osrlib.crawl.events.TriggerFiredEvent] for repeatable triggers.
 - [`AddJournalEntry`][osrlib.crawl.commands.AddJournalEntry]: appends a player-visible entry with the current clock round to `session.journal`, exposes it on `PlayerView.journal`, and emits [`JournalEntryAddedEvent`][osrlib.crawl.events.JournalEntryAddedEvent].
@@ -250,5 +250,5 @@ assert hero.xp > 0  # the award applied, prime-requisite modifier and all
 
 - [The TUI crawler](../front-ends/tui-crawler.md) - an adventure-authored fetch quest alongside a custom wandering-monster table in a two-level barrow.
 - [Ruleset options](ruleset-options.md) - engine rule toggles on `Ruleset`, as distinct from game-defined `session.flags`.
-- [Determinism, saves, and replay](determinism-saves-replay.md) - how `save_game`, `load_game`, and `replay_game` handle `listener_state`.
+- [Determinism, saves, and replay](determinism-saves-replay.md) - how saving, loading, and replaying a game affect `listener_state`.
 - [Views and visibility](views-and-visibility.md) - why `RefereeView` exposes flags while `PlayerView` omits them.

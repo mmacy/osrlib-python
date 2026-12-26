@@ -8,7 +8,8 @@ Read these three blocks on [`GameSession`][osrlib.crawl.session.GameSession] to 
   [`TownState`][osrlib.crawl.states.TownState], where you can find applicants and the recruit waiting in town.
 - [`AdventureState`][osrlib.crawl.states.AdventureState] tracks changes to the map, creatures, flags, and quests.
 
-The seed, random streams, mode, current encounter and battle, and logs belong to the run itself.
+The seed, random streams, mode, current encounter and battle, logs, and
+[`opening`][osrlib.crawl.session.GameSession.opening] belong to the run itself.
 You can still read individual fields directly on `GameSession`. For example,
 [`GameSession.flags`][osrlib.crawl.session.GameSession.flags] and
 [`AdventureState.flags`][osrlib.crawl.states.AdventureState.flags] refer to the same dictionary.
@@ -104,6 +105,37 @@ def _adventure_key(name: str) -> str:
     plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
     slug = re.sub(r"[^a-z0-9_]+", "-", plain).strip("-_")
     return slug[:40].rstrip("-_") or "adventure"
+
+
+class _Opening(_Model):
+    """The initial state and settings for replaying a saved game.
+
+    [`load_game`][osrlib.persistence.load_game] checks the fields here.
+    [`replay_session`][osrlib.persistence.replay_session] also validates the contents
+    of the state and ruleset dictionaries before executing commands.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    party_state: dict[str, object]
+    """The [`PartyState`][osrlib.crawl.states.PartyState] the run started from."""
+    setting_state: dict[str, object]
+    """The [`SettingState`][osrlib.crawl.states.SettingState] the run started from."""
+    adventure_state: dict[str, object]
+    """The [`AdventureState`][osrlib.crawl.states.AdventureState] the run started from."""
+    key: str
+    """The adventure's key."""
+    seed: int
+    """The run's master seed."""
+    ruleset: dict[str, object]
+    """The ruleset the run started under."""
+    adventure_digest: str
+    """The SHA-256 of the adventure's JSON."""
+    engine_version: str
+    """The osrlib version that recorded the opening.
+
+    Compare digests only within the same version because a later release can add fields to the adventure.
+    """
 
 
 # ---------------------------------------------------------------------------- the records the blocks contain

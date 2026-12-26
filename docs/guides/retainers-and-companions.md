@@ -657,7 +657,7 @@ The adaptations register has the rulings: [a deserter with no player character l
 
 [`load_game`][osrlib.persistence.load_game] restores retainer and companion records, hiring history, and pay. In the [save payload](determinism-saves-replay.md#read-the-save-payload), `party_state` includes employer reputations and the current trip's wages. The town in `setting_state.towns` includes applicants, departed candidates, ill will, and the waiting recruit. You can still read the combined hiring record through `session.hiring`.
 
-If the starting party already has retainers or companions, pass the original records to [`replay_game`][osrlib.persistence.replay_game] in `retainers` and `companions`. A game that never searches for retainers or adds companions needs no extra draws for them.
+[`replay_session`][osrlib.persistence.replay_session] reads the starting records from the opening, the state before the first command. For a separate command log or a save from before 3.0, pass those records to [`replay_game`][osrlib.persistence.replay_game] as `retainers` and `companions`. A game that never searches for retainers or adds companions needs no extra draws for them.
 
 ## Where next
 

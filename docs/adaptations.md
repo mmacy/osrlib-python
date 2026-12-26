@@ -49,7 +49,7 @@ Each entry also cites the source files and test names that lock it. Those citati
 - **Purse** - A character's coins, a [`CoinPurse`][osrlib.core.items.CoinPurse].
 - **Hoard** - A pile of treasure the engine generates, like the treasure in a monster's lair.
 - **Compiler** - The build step in `tools/srd_compile/` that turns the SRD's pages into osrlib's data files.
-- **Replay** - Running a saved command log again from the same seed, as [`replay_game`][osrlib.persistence.replay_game] does, which reaches the same state, apart from the state and the events that listeners return.
+- **Replay** - Running the accepted commands again in order. [`replay_session`][osrlib.persistence.replay_session] starts from the opening, the state before the first command in a saved game. [`replay_game`][osrlib.persistence.replay_game] takes the starting inputs separately. Both repeat commands that listeners issued without running the listeners.
 - **Clamp** - To keep a value inside a range: a value below the range becomes the lowest value, and one above it becomes the highest.
 - **Player character, retainer, and companion** - The three kinds of party member. A retainer is a member whom a player character, the employer, hired. A companion travels with the party for the story and works for nobody. Every other member is a player character. See [A retainer and a companion are party members with a record](#a-retainer-and-a-companion-are-party-members-with-a-record).
 - **Controller** - The player character whose player gives a member's orders, or nobody, which means the referee. In [a game with no referee](#referee-default-present), nobody controls a member only while the party has no player character. See [Each member has a controller, and the server enforces it](#each-member-has-a-controller-and-the-server-enforces-it).
@@ -2817,7 +2817,7 @@ Locked by `test_companions.py::TestTakeControl`.
 
 ### Replaying a game that started with records
 
-[`replay_game`][osrlib.persistence.replay_game] builds the starting party from the members it's given, which makes every member a player character. A game whose starting [`Party`][osrlib.crawl.party.Party] had retainer or companion records replays when the caller passes the same records in the `retainers` and `companions` arguments. Without them the replay starts from player characters, as it always has, and its first command that depends on a record gives a different result. A caller that keeps a seed and a command log for replay keeps the starting records with them.
+[`replay_session`][osrlib.persistence.replay_session] restores the starting formation and the original retainer and companion records from the [`opening`][osrlib.crawl.session.GameSession.opening]. For a separate log or a save from before 3.0, pass the starting records to [`replay_game`][osrlib.persistence.replay_game] in `retainers` and `companions`. Without those records, `replay_game` treats every starting member as a player character.
 
 Locked by `test_companions.py::TestReplayWithRecords`.
 
