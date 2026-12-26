@@ -75,7 +75,7 @@ import unicodedata
 from operator import not_
 from typing import Annotated, Literal
 
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from osrlib.core.character import AbilityScoreRolls, Character
 from osrlib.core.clock import GameClock
@@ -150,6 +150,17 @@ class _Opening(_Model):
 
     Compare digests only within the same version because a later release can add fields to the adventure.
     """
+
+    campaign_id: str | None = Field(default=None, min_length=1, max_length=200)
+    """The game's campaign ID, absent when playing without a campaign."""
+    run_number: int | None = Field(default=None, ge=1, strict=True)
+    """The number in that campaign's history, counting from one."""
+
+    @model_validator(mode="after")
+    def _campaign_and_run_together(self):
+        if (self.campaign_id is None) != (self.run_number is None):
+            raise ValueError("an opening needs both campaign_id and run_number or neither")
+        return self
 
 
 # ---------------------------------------------------------------------------- the records the blocks contain

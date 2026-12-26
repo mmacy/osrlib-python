@@ -858,6 +858,12 @@ def _flag_round_problems(flag_rounds: dict[str, int], flags: dict[str, str | int
     return problems
 
 
+_LEGACY_DEFAULTS: dict[type[_Model], frozenset[str]] = {
+    _Opening: frozenset({"campaign_id", "run_number"}),
+}
+"""Fields added since schema 6 first shipped. Older documents use the model defaults."""
+
+
 _OPTIONAL_STATE_FIELDS: dict[type[_Model], frozenset[str]] = {
     PartyState: frozenset({"items", "spells", "player_effect_ids"}),
     TownState: frozenset({"items", "spells"}),
@@ -871,7 +877,8 @@ _OPTIONAL_STATE_FIELDS: dict[type[_Model], frozenset[str]] = {
 def _require_saved_fields(block: _Model, path: str) -> None:
     """Refuse missing state even when a new game would supply a default."""
     model = type(block)
-    missing = model.model_fields.keys() - block.model_fields_set - _OPTIONAL_STATE_FIELDS.get(model, frozenset())
+    optional = _OPTIONAL_STATE_FIELDS.get(model, frozenset()) | _LEGACY_DEFAULTS.get(model, frozenset())
+    missing = model.model_fields.keys() - block.model_fields_set - optional
     if missing:
         raise ContentValidationError(f"save {path} is missing required fields: {', '.join(sorted(missing))}")
 
@@ -1300,6 +1307,8 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             raise ContentValidationError(f"save payload failed validation: {problem}")
         saved = _SavePayload.model_validate(payload)
         party, setting, state, run = saved.party_state, saved.setting_state, saved.adventure_state, saved.run
+        if run.opening is not None:
+            _require_saved_fields(run.opening, "run.opening")
         player_handle_key = bytes.fromhex(run.player_handle_key) if run.player_handle_key is not None else None
         adventure = saved.adventure
         # Everything below, the views, and play copy the adventure's ids into keys and references, and repeat its names,

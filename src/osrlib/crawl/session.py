@@ -3779,7 +3779,7 @@ def _take_opening(session: GameSession) -> dict[str, object]:
         ruleset=session.ruleset.model_dump(mode="json"),
         adventure_digest=_adventure_digest(session.adventure),
         engine_version=engine_version(),
-    ).model_dump()
+    ).model_dump(exclude_unset=True)
 
 
 # ---------------------------------------------------------------------- the forwards to the state blocks
