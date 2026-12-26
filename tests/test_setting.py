@@ -46,7 +46,7 @@ from osrlib.crawl.gates import (
     KeyedGroupCondition,
     MemberCondition,
 )
-from osrlib.crawl.region import HexSpec, RegionSpec, RouteSpec, ZoneSpec
+from osrlib.crawl.region import HexSpec, RegionSpec, RouteSpec, ZoneSpec, hex_address
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.triggers import (
     DawnDuskPattern,
@@ -102,6 +102,14 @@ def region(**fields) -> Setting:
 
 def towns(**fields) -> Setting:
     return ASHVALE.model_copy(update={"towns": (ALDER.model_copy(update={"town": TownSpec(name="Alder", **fields)}),)})
+
+
+def one_zone(setting: Setting, chance: int, table: WanderingTable | None = None) -> Setting:
+    """The same map as a single encounter zone with this chance, in place of the zones it has."""
+    drawn = setting.region
+    hexes = tuple(hex_address(x + 1, y + 1) for y in range(drawn.height) for x in range(drawn.width))
+    zone = ZoneSpec(id="everywhere", hexes=hexes, chance_in_six=chance, table=table)
+    return setting.model_copy(update={"region": drawn.model_copy(update={"zones": (zone,)})})
 
 
 def problems(check, *documents) -> list[str]:

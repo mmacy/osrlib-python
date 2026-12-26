@@ -145,6 +145,7 @@ __all__ = [
     "CommandHeldEvent",
     "ControlChangedEvent",
     "CourseRolledEvent",
+    "EncounterCheckEvent",
     "CurseRevealedEvent",
     "DawnDuskEvent",
     "DeclarationDroppedEvent",
@@ -5981,6 +5982,40 @@ class CourseRolledEvent(Event):
     """Turn 60° left for `-1` or right for `1`. Continue straight for `0`."""
 
 
+class EncounterCheckEvent(Event):
+    """The referee's daily check for a wandering encounter on the road.
+
+    The session makes it at the hour in [`Journey.check`][osrlib.crawl.states.Journey.check] if the party is on the
+    road with no encounter open. If something comes, the encounter's events follow in the same result, and the march
+    or rest stops there.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"travel.encounter.checked"})
+    """The only message code this event uses."""
+
+    event_type: Literal["encounter_check"] = "encounter_check"
+    """The event type, `encounter_check`, which identifies this class in serialized form."""
+    code: str = "travel.encounter.checked"
+    """The message code, always `travel.encounter.checked`."""
+    visibility: Literal[Visibility.REFEREE] = Visibility.REFEREE
+    """Referee visibility. The players see only what comes of it, and `at` would tell a lost party where it is."""
+    at: str
+    """The party's true hex."""
+    terrain: str
+    """The [`Terrain`][osrlib.core.wilderness.Terrain] of that hex."""
+    zone: str | None = None
+    """The [`ZoneSpec.id`][osrlib.crawl.region.ZoneSpec.id] of the zone the hex is in, or `None` outside every zone."""
+    chance: int
+    """The chance in six, from the zone if it sets one and otherwise from the terrain."""
+    roll: int | None = None
+    """The d6, or `None` when the chance is 0 or 6 and nobody rolls."""
+    encounter: bool
+    """Whether something came."""
+    absent_row: str | None = None
+    """The `name` of the row that came up on the zone's own table and whose
+    [`requires`][osrlib.crawl.dungeon.WanderingRow.requires] condition didn't hold, or `None`. Nothing came then."""
+
+
 class BearingsFoundEvent(Event):
     """The players learn where to correct their chart.
 
@@ -6178,6 +6213,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     HexEnteredEvent,
     HexReachedEvent,
     CourseRolledEvent,
+    EncounterCheckEvent,
     BearingsFoundEvent,
     ForagingEvent,
     MarchEndedEvent,

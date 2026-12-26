@@ -1085,6 +1085,18 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"Rolled {event.roll} against a {event.chance}-in-6 risk. The party veers 60° "
         f"{'left' if event.veer < 0 else 'right'} on risky crossings today."
     ),
+    "travel.encounter.checked": lambda event: (
+        f"Encounter check on hex {event.at} ({event.terrain}{f', zone {event.zone}' if event.zone else ''}): "
+        + (f"rolled {event.roll} against " if event.roll is not None else "no roll against ")
+        + f"{event.chance} in 6. "
+        + (
+            "Something comes."
+            if event.encounter
+            else f"{event.absent_row} is absent."
+            if event.absent_row
+            else "Nothing comes."
+        )
+    ),
     "travel.bearings.found": lambda event: (
         f"The party {'fell' if event.reason == 'fall' else 'gets its bearings'} on hex {event.at}"
         + ("." if event.reckoned == event.at else f". It thought it was on hex {event.reckoned}.")

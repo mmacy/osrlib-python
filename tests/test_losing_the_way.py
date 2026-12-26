@@ -58,7 +58,7 @@ from osrlib.messages import format_message
 from osrlib.persistence import load_game, save_game
 from test_hand_off import LEAD, MAGE, SECOND, THIRD, adventure, codes, play
 from test_returning import attach
-from test_setting import MAP_FOUND
+from test_setting import MAP_FOUND, one_zone
 from test_travel import CRYPT, GUIDED, HOUR, cave, follow, survives_a_save_and_a_replay
 from world_pairs import player_events, player_view, run_pair, streams
 
@@ -79,9 +79,13 @@ def wood(
     guided_when=(),
     town: SettingTown = INN,
     region: dict | None = None,
+    chance: int = 0,
     **fields,
 ) -> Adventure:
-    """An adventure in a forest of 13 by 13 hexes where every hex looks the same, except for what a test puts there."""
+    """An adventure in a forest of 13 by 13 hexes where every hex looks the same, except for what a test puts there.
+
+    Something comes at the party each day in `chance` cases in six, so by default nothing does.
+    """
     rows = [["F"] * 13 for _ in range(13)]
     for address, letter in (hexes or {}).items():
         rows[int(address[2:]) - 1][int(address[:2]) - 1] = letter
@@ -92,6 +96,7 @@ def wood(
         region=RegionSpec(rows=tuple("".join(row) for row in rows), legend=legend, **(region or {})),
         towns=(town,),
     )
+    setting = one_zone(setting, chance)
     placement = AdventurePlacement(town="inn", dungeons=dungeons or VAULT, guided_when=guided_when)
     played = adventure("The wood")
     quests = tuple(quest.model_copy(update={"wins_on": "return"}) for quest in played.quests)

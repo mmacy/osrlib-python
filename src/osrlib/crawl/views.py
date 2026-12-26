@@ -3389,8 +3389,8 @@ class RestView(_Model):
     it with [`SuppliesView.food_days`][osrlib.crawl.views.SuppliesView.food_days] to warn a party whose food is
     running out."""
     can_be_interrupted: bool = False
-    """Whether monsters can interrupt the rest. It's true for every rest in a dungeon and false in town. It says nothing
-    about how likely that is here, or whether it will happen."""
+    """Whether monsters can interrupt the rest. It's true for every rest in a dungeon or on the road and false in town.
+    It says nothing about how likely that is here, or whether it will happen."""
 
 
 class SpellModeView(_Model):
@@ -5509,7 +5509,7 @@ def _rest_views(session) -> tuple[RestView, ...]:
                 heals=heals,
                 healing_dice="1d3" if heals else None,
                 feedings=max(0, ends // ROUNDS_PER_DAY - session.party_state.provisions_day),
-                can_be_interrupted=session.dungeon_state.location.kind == "dungeon",
+                can_be_interrupted=session.dungeon_state.location.kind != "town",
             )
         )
     return tuple(views)

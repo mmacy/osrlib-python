@@ -73,6 +73,7 @@ from osrlib.crawl.commands import (
     TravelToTown,
     UseFeature,
     UseStairs,
+    Wait,
 )
 from osrlib.crawl.dungeon import (
     Direction,
@@ -85,7 +86,7 @@ from osrlib.crawl.dungeon import (
     TreasureBundle,
 )
 from osrlib.crawl.encounter import EncounterGroup, EncounterState, _drop_loot, start_encounter
-from osrlib.crawl.events import TimeElapsedEvent
+from osrlib.crawl.events import EncounterCheckEvent, TimeElapsedEvent
 from osrlib.crawl.gates import EffectActiveCondition, HasItemCondition, MemberCondition
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.region import RegionSpec, RouteSpec
@@ -106,7 +107,7 @@ from test_campaign_names import _spell
 from test_commands import sample_command
 from test_hand_off import LEAD, MAGE, SECOND, THIRD, adventure, codes, play
 from test_returning import attach
-from test_setting import ASHVALE, MAP_FOUND, region
+from test_setting import ASHVALE, MAP_FOUND, one_zone, region, table
 
 HOUR = 360
 RICH = {"gp": 300}
@@ -120,20 +121,30 @@ TO_BELL = (Travel(direction="south"), Travel(direction="southeast"))
 GUIDED = (MemberCondition(alignment="lawful"),)
 
 
-def crypt(name: str = "The mines", at: str = "0401", home: str = "alder", **fields) -> Adventure:
+def crypt(
+    name: str = "The mines",
+    at: str = "0401",
+    home: str = "alder",
+    setting: Setting | None = ASHVALE,
+    chance: int | None = 0,
+    **fields,
+) -> Adventure:
     """An adventure that a party wins by bringing its idol home, with its map and its place there.
 
     Any of its members can guide the party, so it goes where it means to. `test_losing_the_way.py` has the parties
-    without a guide.
+    without a guide. Something comes at the party each day in `chance` cases in six, so by default nothing does. With
+    `None`, the map keeps its own chances.
     """
+    if setting is not None and chance is not None:
+        setting = one_zone(setting, chance)
     base = adventure(name)
     quest = base.quests[0].model_copy(update={"wins_on": "return"})
     placement = AdventurePlacement(town=home, dungeons={"vault": SitePlacement(at=at)}, guided_when=GUIDED)
-    return base.model_copy(update={"setting": ASHVALE, "placement": placement, "quests": (quest,), **fields})
+    return base.model_copy(update={"setting": setting, "placement": placement, "quests": (quest,), **fields})
 
 
-def start(played: Adventure | None = None, **fields) -> GameSession:
-    return listening(GameSession.new(build_party(), played or crypt(), seed=3, **fields))
+def start(played: Adventure | None = None, seed: int = 3, **fields) -> GameSession:
+    return listening(GameSession.new(build_party(), played or crypt(), seed=seed, **fields))
 
 
 def listening(game: GameSession) -> GameSession:
@@ -242,7 +253,9 @@ def test_a_slow_party_crosses_a_mountain_in_two_days_or_turns_onto_the_road_half
         assert game.member(LEAD).movement_rate(game.ruleset) == 30
         sheet = game.view("player").party[0]
         assert sheet.movement_rate_feet == sheet.encumbrance.movement_bands[-1].movement_rate_feet == 90
-        (event,) = [event for event in play(game, Travel(direction="northwest")) if event.code.startswith("travel.")]
+        (event,) = [
+            event for event in play(game, Travel(direction="northwest")) if event.code.startswith("travel.march")
+        ]
         assert (event.code, event.rounds) == ("travel.march.spent", 8 * HOUR)
         assert game.party_state.journey.crossed * 2 == 518_400, "eight hours of the sixteen"
         survives_a_save_and_a_replay(game)
@@ -428,6 +441,103 @@ def attackers(template_id: str, count: int, distance: int) -> SpawnMonsters:
         party_aware=True,
         aware=True,
     )
+
+
+PEGASI = 4
+"""A seed whose first check comes two hours out, the round in which the party would reach the next hex on a plain."""
+BOARS = 8
+"""A seed whose first check comes one hour out. Its boars surprise nobody and aren't hostile."""
+THOULS = 9
+"""A seed whose first check comes three hours out. Its thouls attack, and surprise nobody."""
+BASILISKS = 40
+"""A seed whose first check comes eleven hours out. Its basilisks surprise the party, and their gaze takes everyone."""
+
+
+def checks(events) -> list[EncounterCheckEvent]:
+    return [event for event in events if isinstance(event, EncounterCheckEvent)]
+
+
+class TestTheDaysCheck:
+    def test_something_met_on_the_march_stops_it_and_the_party_marches_on_from_there(self):
+        game = start(crypt(chance=6), seed=BOARS)
+        play(game, SetOut())
+        events = play(game, Travel(direction="northeast"))
+        (check,) = checks(events)
+        assert (check.at, check.terrain, check.zone, check.chance) == ("0103", "clear", "everywhere", 6)
+        assert (events[-1].code, events[-1].rounds) == ("travel.march.stopped", HOUR)
+        journey = game.party_state.journey
+        assert (journey.crossed * 2, journey.day.marched) == (518_400, HOUR)
+        assert game.mode is SessionMode.ENCOUNTER and not game.encounter.campfire
+        assert game.encounter.groups[0].distance_feet == 300, "farther than a dungeon's 2d6 times 10 feet"
+        survives_a_save_and_a_replay(game)
+        play(game, EndEncounter(outcome="departed"))
+        march = play(game, Travel(direction="northeast"))
+        assert not checks(march), "one check a day"
+        assert next(event.rounds for event in march if event.code == "travel.march.arrived") == HOUR
+
+    def test_something_met_on_the_last_step_keeps_the_party_on_its_hex_until_it_is_dealt_with(self):
+        game = start(crypt(chance=6), seed=PEGASI)
+        play(game, SetOut())
+        assert play(game, Travel(direction="northeast"))[-1].rounds == 2 * HOUR
+        assert (game.mode, game.party_state.journey.at) == (SessionMode.ENCOUNTER, "0103")
+        play(game, EndEncounter(outcome="departed"))
+        march = play(game, Travel(direction="northeast"))
+        assert next(event.rounds for event in march if event.code == "travel.march.arrived") == 1
+        assert game.party_state.journey.at == "0202"
+
+    def test_an_encounter_in_camp_has_a_fire_and_ends_a_rest_that_the_party_can_begin_again(self):
+        game = start(crypt(chance=6), seed=BOARS)
+        assert not any(rest.can_be_interrupted for rest in game.view("player").rests), "in town"
+        play(game, SetOut())
+        assert all(rest.can_be_interrupted for rest in game.view("player").rests)
+        assert play(game, Rest(kind="night"))[-1].code == "exploration.rest.interrupted"
+        assert game.encounter.campfire and (game.clock.rounds, game.sleep_count) == (HOUR, 0)
+        play(game, EndEncounter(outcome="departed"))
+        assert play(game, Rest(kind="night"))[-1].code == "exploration.rest.rested"
+        assert (game.hour, game.sleep_count) == (6, 1)
+
+    @pytest.mark.parametrize("order", [Wait(), EngageBattle()])
+    def test_a_party_that_sees_its_attackers_gives_the_first_order(self, order):
+        game = start(crypt(chance=6), seed=THOULS)
+        play(game, SetOut(), Rest(kind="night"))
+        assert (game.mode, game.encounter.stance) == (SessionMode.ENCOUNTER, "attacks")
+        assert not game.encounter.party_surprised
+        play(game, order)
+        assert game.mode is SessionMode.BATTLE
+
+    @pytest.mark.parametrize("at, zone, chance", [("0404", "old-wood", 3), ("0402", None, 1)])
+    def test_a_zone_sets_its_own_chance(self, at, zone, chance):
+        game = start(crypt(chance=None), seed=BOARS)
+        play(game, PlaceParty(location=PartyLocation(kind="wilderness"), hex=at))
+        (check,) = checks(play(game, Rest(kind="night")))
+        assert (check.zone, check.chance) == (zone, chance)
+
+    def test_a_zones_own_table_names_what_comes_and_a_row_can_wait_for_a_flag(self):
+        played = crypt(chance=None, setting=one_zone(ASHVALE, 6, table("goblin", requires=MAP_FOUND)))
+        for flags, met in (((), False), ((SetFlag(key="map_found", value=True),), True)):
+            game = start(played, seed=BOARS)
+            play(game, *flags, SetOut())
+            (check,) = checks(play(game, Travel(direction="northeast")))
+            assert (check.encounter, check.absent_row is None) == (met, met)
+            assert (game.mode is SessionMode.ENCOUNTER) == met
+        assert game.monsters[game.encounter.groups[0].monster_ids[0]].template.id == "goblin"
+
+    @pytest.mark.parametrize(
+        "meanwhile", [(EnterTown(), AdvanceTime(n=12, unit="turn"), SetOut()), (AdvanceTime(n=12, unit="turn"),)]
+    )
+    def test_the_hour_lapses_in_town_and_in_a_referees_time(self, meanwhile):
+        game = start(crypt(chance=6), seed=BOARS)
+        play(game, SetOut(), Rest(kind="turn"))
+        assert game.party_state.journey.check.due == [HOUR]
+        assert not checks(play(game, *meanwhile, Rest(kind="night")))
+        assert (game.mode, game.hour) == (SessionMode.TRAVELING, 6)
+
+    def test_a_check_can_end_the_party_in_its_camp(self):
+        game = start(crypt(chance=6), seed=BASILISKS)
+        play(game, SetOut(), Rest(kind="night"))
+        assert game.mode is SessionMode.GAME_OVER
+        assert game.party_state.fallen == [LEAD, SECOND, THIRD, MAGE]
+        survives_a_save_and_a_replay(game)
 
 
 class TestEncountersOnTheRoad:

@@ -2915,7 +2915,7 @@ class GameSession:
         if self.dungeon_state.location.kind == "wilderness" and n > 0:
             from osrlib.crawl._travel import _pass_outdoors
 
-            return _pass_outdoors(self, n)[0]
+            return _pass_outdoors(self, n, checks=False)[0]
         return self._pass_rounds(n)
 
     def _pass_rounds(self, n: int) -> list[Event]:
@@ -3045,6 +3045,9 @@ class GameSession:
         - The advance stops as soon as no party member is alive, because these rules apply only
           while someone is.
 
+        On the road, the day's encounter check runs at its hour, and an encounter stops the advance
+        in the same way.
+
         When they don't apply, as in town or on the road, the advance keeps going even with every
         member dead. The time limit on bringing a dead character back has to keep running while
         the party lies dead.
@@ -3066,8 +3069,7 @@ class GameSession:
                 monsters only in a dungeon. Time in town and on the road doesn't count.
 
         Returns:
-            The events, and True when a wandering encounter interrupted the span before it ran
-                out.
+            The events, and True when a wandering encounter interrupted the span.
 
         Raises:
             ValueError: If `turns` is negative or the game is in `returning`. On a return visit, execute
@@ -3106,14 +3108,21 @@ class GameSession:
             # ['exploration.wandering.checked'] False 180
             ```
         """
-        from osrlib.crawl import exploration
+        from osrlib.crawl import _travel, exploration
 
         _refuse_before_resume(self)
         if turns < 0:
             raise ValueError(f"cannot advance the clock backwards, got turns={turns}")
         events: list[Event] = []
         for _ in range(turns):
-            events.extend(self.advance_rounds(ROUNDS_PER_TURN - self.clock.rounds % ROUNDS_PER_TURN))
+            rounds = ROUNDS_PER_TURN - self.clock.rounds % ROUNDS_PER_TURN
+            if self.dungeon_state.location.kind == "wilderness":
+                passed, cut = _travel._pass_outdoors(self, rounds)
+                events.extend(passed)
+                if cut == "met":
+                    return events, True
+                continue
+            events.extend(self.advance_rounds(rounds))
             in_field = field if field is not None else self.mode is SessionMode.EXPLORING
             if in_field and not self.party.living_members():
                 # The rest and wandering rules apply only to a living party: a span that kills the last

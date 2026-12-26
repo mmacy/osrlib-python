@@ -193,6 +193,7 @@ from osrlib.core.monsters import MonsterInstance, MonsterTemplate, _regular_plur
 from osrlib.core.spells import MAGIC_STREAM, _turns_undead, turn_undead, validate_turn_undead
 from osrlib.core.tables import ReactionResult
 from osrlib.core.validation import Rejection
+from osrlib.core.wilderness import WILDERNESS_STREAM, roll_encounter_distance
 from osrlib.crawl import _party_location, _party_members
 from osrlib.crawl._arrival import _CALM_STANCES, _walkers
 from osrlib.crawl._group_fields import _group_fields
@@ -1061,6 +1062,8 @@ def _open_encounter(
         raise ValueError("a campfire requires a wilderness encounter")
     stream = session.streams.get(ENCOUNTER_STREAM)
     opened = [instance for _, _, instances in groups for instance in instances]
+    # Whoever pins a stance decides when the fight starts. Otherwise a party outdoors has time to run.
+    decides_first = outdoors and pinned_stance is None
     if pinned_stance is None and opened and all(_always_attacks(instance) for instance in opened):
         # Monsters whose SRD page says they always attack on sight roll no reaction: they attack at once.
         pinned_stance, stance_fixed = ReactionResult.ATTACKS, True
@@ -1095,7 +1098,11 @@ def _open_encounter(
             SurpriseRolledEvent(side="party", threshold=party_threshold, roll=party_roll, surprised=party_surprised)
         )
 
-    if distance_feet is None:
+    if distance_feet is None and outdoors:
+        distance_feet = roll_encounter_distance(
+            surprised=party_surprised or monsters_surprised, stream=session.streams.get(WILDERNESS_STREAM)
+        )
+    elif distance_feet is None:
         rolled_tens: int = stream.randbelow(6) + 1 + stream.randbelow(6) + 1
         distance_feet = rolled_tens * 10
     distance_feet = _space_capped_feet(session, distance_feet, kind=kind, area_ref=area_ref)
@@ -1149,7 +1156,7 @@ def _open_encounter(
     state.stance = stance.value
     events.append(StanceChangedEvent(stance=stance.value, cause="opened", **_encounter_facts(state)))
 
-    if stance is ReactionResult.ATTACKS:
+    if stance is ReactionResult.ATTACKS and not (decides_first and (both or not party_surprised)):
         # A surprise advantage becomes a free battle round for either side: the
         # round the surprised monsters would have sat out is the party's free
         # round, and a surprised party gives the monsters theirs.

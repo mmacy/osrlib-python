@@ -380,6 +380,7 @@ def sample_event(event_class, code):
         "HexEnteredEvent": dict(at="0202", terrain="forest", name="Crow Tor"),
         "HexReachedEvent": dict(at="0202", reckoned="0302", direction="southeast"),
         "CourseRolledEvent": dict(roll=1, chance=2, veer=1),
+        "EncounterCheckEvent": dict(at="0202", terrain="forest", chance=2, roll=1, encounter=True),
         "BearingsFoundEvent": dict(at="0202", reckoned="0302", reason="landmark"),
         "ForagingEvent": dict(roll=1, people=4),
         "MarchEndedEvent": dict(direction="northeast", rounds=720),

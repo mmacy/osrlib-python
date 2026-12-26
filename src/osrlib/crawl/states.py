@@ -107,6 +107,7 @@ if TYPE_CHECKING:
 __all__ = [
     "AdventureState",
     "ChartNote",
+    "DayCheck",
     "DeathRecord",
     "DefeatedMonsterRecord",
     "DeprivationState",
@@ -418,6 +419,25 @@ class TravelDay(_Model):
     `1` means turn 60° right, and `0` means go straight. Never expose this field to players."""
 
 
+class DayCheck(_Model):
+    """The hours at which the referee checks for a wandering encounter on the road.
+
+    Read [`Journey.check`][osrlib.crawl.states.Journey.check] on the server. The first time the clock moves outdoors
+    after each dawn, the session rolls [`roll_encounter_hour`][osrlib.core.wilderness.roll_encounter_hour] and makes
+    the check that many hours later. An hour that passes while the party is in town, in a dungeon, or in an encounter
+    lapses. Never show it to players.
+    """
+
+    model_config = ConfigDict(validate_assignment=True)
+
+    next_dawn: int = Field(ge=0)
+    """The round of the dawn after the last roll. The session rolls again the first time it passes time outdoors from
+    then on."""
+    due: list[Annotated[int, Field(ge=0)]] = []
+    """The rounds of the checks still to come. There can be two for a party that set out late in the day, because the
+    first can fall after the next dawn."""
+
+
 class KnownSite(_Model):
     """A dungeon entrance known to the party.
 
@@ -495,6 +515,9 @@ class Journey(_Model):
     forages: int = Field(default=0, ge=0, exclude_if=not_)
     """Pending foraging rolls. Each marching day adds one. Each meal outside town resolves one if available.
     A meal in town cancels them all."""
+    check: DayCheck | None = Field(default=None, exclude_if=not_)
+    """The [`DayCheck`][osrlib.crawl.states.DayCheck] for wandering encounters, or `None` before the clock first moves
+    while the party is on the road."""
 
 
 # ---------------------------------------------------------------------------- the blocks

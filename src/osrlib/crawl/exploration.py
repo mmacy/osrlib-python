@@ -1072,8 +1072,9 @@ def _handle_rest(session, command: Rest) -> tuple[list[Rejection], list[Event]]:
     if session.mode is SessionMode.TRAVELING:
         rounds = _camp_rounds(session, command.kind)
         turns = rounds // ROUNDS_PER_TURN
-        resting_events, _ = _pass_outdoors(session, rounds, until_death=True)
-        interrupted = session.clock.rounds < start + rounds
+        # A party that stops for a turn lights no fire.
+        resting_events, cut = _pass_outdoors(session, rounds, until_death=True, campfire=command.kind != "turn")
+        interrupted = cut == "met" or session.clock.rounds < start + rounds
     elif turns == 1:
         resting_events, interrupted = _spend_turn(session, resting=True, hidden=command.hidden)
     else:
@@ -1083,8 +1084,9 @@ def _handle_rest(session, command: Rest) -> tuple[list[Rejection], list[Event]]:
         session.odometer_thirds = 0
     if interrupted:
         # The wandering check is the first step of a turn, so every whole turn that passed before it is a full turn
-        # rested. On the road a death ends the rest, and every whole turn before it counts. Those turns still clear
-        # fatigue and count toward recovery from exhaustion, but an interrupted rest isn't sleep and heals nobody.
+        # rested. On the road a death or an encounter ends the rest, and every whole turn before it counts. Those turns
+        # still clear fatigue and count toward recovery from exhaustion, but an interrupted rest isn't sleep and heals
+        # nobody.
         rested_turns = (session.clock.rounds - start) // ROUNDS_PER_TURN
         if rested_turns:
             events.extend(_clear_fatigue(session))

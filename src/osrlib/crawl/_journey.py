@@ -94,8 +94,8 @@ def _open_place(
     setting = placed.setting
     region = setting_state.regions.get(setting.id, RegionState())
     if journey is None or journey.setting != setting.id:
-        # The party owes the same rest on any map.
-        owed = {} if journey is None else journey.model_dump(include={"day", "days_marched", "overmarched"})
+        # The party owes the same rest on any map, and one day has one check.
+        owed = {} if journey is None else journey.model_dump(include={"day", "days_marched", "overmarched", "check"})
         journey = Journey(setting=setting.id, at=setting.town(placed.home_id).at, town=placed.home_id, **owed)
         party.journey = journey
     elif _surface(journey):
