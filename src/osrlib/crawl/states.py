@@ -446,6 +446,10 @@ class ChartNote(_Model):
     sites: dict[_Key, list[KnownSite]] = {}
     """The dungeons that the party found on the hex, by the key of the adventure that has them. Each has its true
     address."""
+    pile: bool = False
+    """Whether goods lay on the ground when the party was last here. The goods are in
+    [`RegionState.piles`][osrlib.crawl.states.RegionState.piles] at the true address, and the players' chart marks them
+    at `reckoned`."""
 
 
 class Journey(_Model):

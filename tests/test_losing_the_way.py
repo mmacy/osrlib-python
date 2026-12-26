@@ -18,15 +18,21 @@ from osrlib.crawl.adventure import (
     validate_adventure,
 )
 from osrlib.crawl.commands import (
+    CarryOn,
+    DamageMember,
+    DropItems,
     EnterTown,
+    GrantCoins,
     GrantItem,
     LeaveAdventure,
+    LeaveBehind,
     LeaveDungeon,
     PlaceParty,
     Rest,
     SessionMode,
     SetFlag,
     SetOut,
+    TakeTreasure,
     Travel,
 )
 from osrlib.crawl.dungeon import Direction, PartyLocation
@@ -37,6 +43,7 @@ from osrlib.crawl.session import GameSession
 from osrlib.crawl.triggers import HexEnteredPattern, TriggerSpec
 from osrlib.data import load_equipment, load_monsters
 from osrlib.errors import ContentValidationError
+from osrlib.messages import format_message
 from osrlib.persistence import load_game, save_game
 from test_hand_off import LEAD, MAGE, SECOND, THIRD, adventure, codes, play
 from test_returning import attach
@@ -87,12 +94,17 @@ def start(played: Adventure, seed: int = LEFT) -> GameSession:
     return game
 
 
-def astray(played: Adventure, at: str, believed: str, veer: int = 0) -> GameSession:
+def astray(played: Adventure, at: str, believed: str, veer: int = 0, *, first=(), pile: str = "") -> GameSession:
     """A party on `at` that takes it for `believed`, or one with its bearings when they're the same hex.
 
-    The day's roll has been made, with `veer` for its result.
+    The day's roll has been made, with `veer` for its result. The party has given the orders in `first` by the town,
+    and the players know of a pile of coins on the hex `pile`.
     """
-    document = json.loads(json.dumps(save_game(start(played))))
+    game = start(played)
+    play(game, *first)
+    document = json.loads(json.dumps(save_game(game)))
+    if pile:
+        document["payload"]["setting_state"]["regions"]["wood"]["piles"] = {pile: {"coins": {"gp": 5}}}
     journey = document["payload"]["party_state"]["journey"]
     journey |= {"at": at, "day": {"began": 0, "marched": 0, "slept": False, "veer": veer}}
     if at == believed:
@@ -221,6 +233,18 @@ def test_what_tells_a_lost_party_where_it_is(fields, reason):
     survives_a_save(game)
 
 
+@pytest.mark.parametrize(("pile", "reason"), [("0306", "place"), ("0906", "chart"), ("0406", None)])
+def test_a_pile_tells_a_lost_party_where_it_is(pile, reason):
+    """The party comes to 0306 for 0906. It meets a pile that the chart has at 0306, or misses the one at 0906."""
+    game = astray(wood(), "0305", "0905", pile=pile)
+    assert game.view("player").travel.chart.piles == (pile,)
+    bearings = found(play(game, SOUTH))
+    assert (bearings.reason if bearings else None) == reason
+    view = game.view("player")
+    assert view.travel.at == ("0906" if reason is None else "0306") and view.travel.chart.piles == (pile,)
+    assert ("pile" in view.piles) == (pile == "0306")
+
+
 def survives_a_save(game: GameSession) -> None:
     again = load_game(json.loads(json.dumps(save_game(game))))
     assert player_view(again) == player_view(game)
@@ -293,6 +317,38 @@ def test_a_save_with_a_reckoning_that_play_cant_reach_is_refused():
         damage(document["payload"]["party_state"]["journey"])
         with pytest.raises(ContentValidationError, match=message):
             load_game(document)
+
+
+MAGE_WAITS = (EnterTown(), LeaveBehind(character_id=MAGE), SetOut())
+FALL = tuple(DamageMember(character_id=who, amount=99) for who in (LEAD, SECOND, THIRD))
+
+
+def test_the_players_learn_where_a_lost_party_fell_when_another_carries_on():
+    game = astray(wood(), "0305", "0905", first=MAGE_WAITS)
+    play(game, GrantItem(character_id=LEAD, item_id="silver-key"), SOUTH, *FALL)
+    before = game.view("player").travel
+    assert (before.at, before.chart.piles) == ("0906", ())
+    events = play(game, CarryOn(character_ids=(MAGE,)))
+    bearings = found(events)
+    assert (bearings.at, bearings.reckoned, bearings.reason) == ("0306", "0906", "fall")
+    assert format_message(bearings) == "The party fell on hex 0306. It believed that it was on hex 0906."
+    kinds = [event.event_type for event in events]
+    assert kinds.index("items_dropped") < kinds.index("bearings_found") < kinds.index("member_removed")
+    travel = game.view("player").travel
+    assert (travel.at, travel.chart.piles, charted(game)) == ("0505", ("0306",), ["0305", "0306", "0505"])
+    survives_a_save(game)
+
+
+def test_the_chart_of_a_lost_party_that_fell_underground_is_put_right():
+    vault = SitePlacement(at="0306", charted=False)
+    game = astray(wood(dungeons={"vault": vault}), "0305", "0905", first=MAGE_WAITS)
+    play(game, SOUTH, CRYPT, *FALL)
+    assert [site.at for site in game.view("player").travel.chart.sites] == ["0906"]
+    assert found(play(game, CarryOn(character_ids=(MAGE,)))) is None
+    travel = game.view("player").travel
+    assert (travel.at, charted(game)) == ("0505", ["0305", "0306", "0505"])
+    assert [site.at for site in travel.chart.sites] == ["0306"]
+    survives_a_save(game)
 
 
 # ---------------------------------------------------------------------------- waiting for the party on a hex
@@ -448,6 +504,20 @@ def test_two_roads_that_look_the_same():
     assert run.stopped_at is None
     marches = [event.rounds for event in lost.event_log if event.code == "travel.march.arrived"]
     assert marches[:3] == [4 * HOUR // 3, 4 * HOUR // 3, 3 * HOUR], "the road is faster than the forest"
+
+
+def test_goods_left_on_the_ground_while_lost():
+    """The chart has the hexes where both parties are, so a pile at its true address would give the lost one away."""
+    played = wood(region={"charted": ("0305", "0306", "0905", "0906")})
+    known, lost = astray(played, "0905", "0905"), astray(played, "0305", "0905")
+    drop, take = DropItems(character_id=LEAD, coins={"gp": 3}), TakeTreasure(feature_id="pile", recipient_id=LEAD)
+    grant = GrantCoins(character_id=LEAD, coins={"gp": 9})
+    run = same_steps(known, lost, grant, drop, SOUTH, take, drop, NIGHT, take)
+    assert run.stopped_at is None
+    assert lost.view("player").travel.chart.piles == ("0905",)
+    assert list(lost.setting_state.regions["wood"].piles) == ["0305"]
+    bearings = found(play(lost, PlaceParty(location=PartyLocation(kind="wilderness"), hex="0707")))
+    assert bearings is not None and lost.view("player").travel.chart.piles == ("0305",)
 
 
 def test_a_dungeon_that_should_be_here():

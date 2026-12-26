@@ -1086,7 +1086,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"{'left' if event.veer < 0 else 'right'} for the day."
     ),
     "travel.bearings.found": lambda event: (
-        f"The party gets its bearings on hex {event.at}"
+        f"The party {'fell' if event.reason == 'fall' else 'gets its bearings'} on hex {event.at}"
         + ("." if event.reckoned == event.at else f". It believed that it was on hex {event.reckoned}.")
     ),
     "travel.foraging.found": lambda event: (

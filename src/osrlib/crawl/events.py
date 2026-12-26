@@ -5999,18 +5999,20 @@ class BearingsFoundEvent(Event):
     visibility: Visibility = Visibility.PLAYER
     """Players learn where they are."""
     at: str
-    """The true address of the hex the party is on."""
+    """The true address of the hex the party is on, or where it fell."""
     reckoned: str
     """Where the party believed it was. It can equal `at` when only the chart was wrong."""
-    reason: Literal["town", "landmark", "guide", "place", "chart", "arrival"]
+    reason: Literal["town", "landmark", "guide", "place", "chart", "arrival", "fall"]
     """What told the party.
 
     - `town`: a town on the hex.
     - `landmark`: a landmark in sight.
     - `guide`: a guide, who joined or was found.
-    - `place`: a named place or a dungeon entrance that the chart has at another address.
+    - `place`: a named place, a dungeon entrance, or a pile of goods that the chart has at another address.
     - `chart`: something else in sight that isn't as the chart has it.
-    - `arrival`: the way it came here, or what waits here for it."""
+    - `arrival`: the way it came here, or what waits here for it.
+    - `fall`: nothing told it. The party fell here, and the players learn where when another
+      [carries on][osrlib.crawl.commands.CarryOn]."""
 
 
 class ForagingEvent(Event):

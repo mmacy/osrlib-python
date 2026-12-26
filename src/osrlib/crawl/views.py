@@ -4110,7 +4110,8 @@ class PlayerView(_Model):
     piles: dict[str, PileView]
     """Piles on dungeon cells the party has walked, keyed by [`cell_ref`][osrlib.crawl.dungeon.cell_ref].
     On the road, `piles.get("pile")` also returns the pile on the current hex or `None` if there isn't one.
-    Other hex piles and their addresses stay out of the view."""
+    For the other hexes, [`ChartView.piles`][osrlib.crawl.views.ChartView.piles] says where the piles are and not what's
+    in them."""
     emptied_caches: tuple[str, ...]
     """The authored treasure caches the party has emptied with
     [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure], as `"{dungeon}:{level}:{id}"` feature
@@ -5483,6 +5484,9 @@ class ChartView(_Model):
     """The charted hexes in order of address, west to east and then north to south."""
     sites: tuple[SiteView, ...] = ()
     """The known dungeon entrances, in order of address, then adventure and dungeon id."""
+    piles: tuple[HexAddress, ...] = ()
+    """Where the players know of goods on the ground, in order of address. A lost party can have them in the wrong
+    place. [`PlayerView.piles`][osrlib.crawl.views.PlayerView.piles] has what's in the pile on the party's own hex."""
 
 
 class LandmarkView(_Model):
@@ -5637,6 +5641,7 @@ def _chart_view(
         height=setting.region.height,
         hexes=tuple(hexes),
         sites=tuple(sorted(sites, key=lambda site: (site.at, site.adventure, site.dungeon_id))),
+        piles=tuple(sorted(chart.piles().values())),
     )
 
 

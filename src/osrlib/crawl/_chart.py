@@ -152,10 +152,19 @@ class _Chart:
         true = {(key, site.dungeon_id): (site.at, site) for key, sites in self._state.sites.items() for site in sites}
         return shown | true
 
+    def piles(self) -> dict[HexAddress, HexAddress]:
+        """Return the address where the chart shows each pile, by its true one.
+
+        The players know of every pile, because goods only land where a party stands. A lost party has its piles where
+        it believed it was, even on a hex that the chart also has in its true place.
+        """
+        noted = {note.at: note.reckoned for note in self._notes if note.pile}
+        return {address: noted.get(address, address) for address in self._state.piles}
+
     def disagrees(self, look: _Look, address: HexAddress) -> bool:
         """Return whether a party that sees this could tell from the chart that it isn't at `address`.
 
-        No landmark is in sight, because a party that sees one isn't lost. The caller compares the sites.
+        No landmark is in sight, because a party that sees one isn't lost. The caller compares the sites and piles.
         """
         # The players know how large the map is, even where the chart is blank.
         if look.edge != _edge(self.region, address) or self._water(address):

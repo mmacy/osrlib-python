@@ -230,6 +230,8 @@ class _Sight(NamedTuple):
     sites: tuple[tuple[str, str], ...]
     """The dungeon entrances here, each as the key of the adventure that has it and the dungeon's id. The adventure in
     play comes first, in its placement's order."""
+    pile: bool
+    """Whether goods lie on the ground here."""
 
 
 def _sight(session) -> _Sight:
@@ -254,6 +256,7 @@ def _sight(session) -> _Sight:
         look=_look(setting, journey.at),
         landmarks=_landmarks(setting.region, journey.at),
         sites=tuple(here),
+        pile=journey.at in region.piles,
     )
 
 
@@ -277,7 +280,7 @@ def _guided(session) -> bool:
 _Arrival = Literal["marched", "emerged", "placed"]
 """How the party came to the hex: on foot, out of a dungeon, or put there by a referee."""
 
-_Reason = Literal["town", "landmark", "guide", "place", "chart", "arrival"]
+_Reason = Literal["town", "landmark", "guide", "place", "chart", "arrival", "fall"]
 
 
 def _believed_at(journey: Journey) -> HexAddress:
@@ -304,6 +307,9 @@ def _survey(session, came: _Arrival | None = None) -> list[Event]:
     region: RegionState = session.setting_state.regions[journey.setting]
     key = session.adventure_state.key
     region.sites[key] += _new_sites(session, charted=True)
+    if came is None and (note := _note_here(journey)) is not None:
+        # Goods that a party puts down or picks up while it stays on a hex tell it nothing about where it is.
+        note.pile = journey.at in region.piles
     events: list[Event] = []
     if journey.reckoned is not None and (reason := _what_tells(session, journey, came)) is not None:
         events = _get_bearings(session, reason)
@@ -316,6 +322,7 @@ def _survey(session, came: _Arrival | None = None) -> list[Event]:
     if note is None:
         note = ChartNote(reckoned=journey.reckoned, at=journey.at)
         journey.notes.append(note)
+    note.pile = journey.at in region.piles
     if found := _new_sites(session):
         note.sites = {**note.sites, key: [*note.sites.get(key, ()), *found]}
     return events
@@ -361,9 +368,11 @@ def _what_tells(session, journey: Journey, came: _Arrival | None) -> _Reason | N
     if came != "marched" and _note_here(journey) is None:
         return "arrival"
     chart = _known_chart(session)
-    shown = chart.sites()
-    if (sight.look.place is not None and chart.shows(journey.at) - {believed}) or any(
-        site in shown and shown[site][0] != believed for site in sight.sites
+    shown, piles = chart.sites(), chart.piles()
+    if (
+        (sight.look.place is not None and chart.shows(journey.at) - {believed})
+        or any(site in shown and shown[site][0] != believed for site in sight.sites)
+        or (sight.pile and piles[journey.at] != believed)
     ):
         return "place"
     own = session.adventure_state.key
@@ -373,7 +382,7 @@ def _what_tells(session, journey: Journey, came: _Arrival | None) -> _Reason | N
         address == believed and (key, dungeon_id) not in sight.sites
         for (key, dungeon_id), (address, _) in shown.items()
         if key != own or dungeon_id not in sites or _shown(session, sites[dungeon_id])
-    )
+    ) or (not sight.pile and believed in piles.values())
     if missing or chart.disagrees(sight.look, believed):
         return "chart"
     return "arrival" if came is not None and journey.at in session._entry_hexes else None
@@ -388,6 +397,21 @@ def _get_bearings(session, reason: _Reason) -> list[Event]:
     wrong = believed != journey.at or any(note.reckoned != note.at for note in journey.notes)
     _correct(journey, session.setting_state.regions[journey.setting])
     return [BearingsFoundEvent(at=journey.at, reckoned=believed, reason=reason)] if wrong else []
+
+
+def _end_journey(session) -> list[Event]:
+    """Put a fallen party's chart right before another party starts on its own journey, and return what tells players.
+
+    The players learn the hex where a party fell on the road. From one that fell underground they get only the chart,
+    because a tunnel can have brought it under a hex that it never saw.
+    """
+    if session._placed is None:
+        return []
+    if session.dungeon_state.location.kind == "wilderness":
+        return _get_bearings(session, "fall")
+    journey = _journey(session)
+    _correct(journey, session.setting_state.regions[journey.setting])
+    return []
 
 
 def _correct(journey: Journey, region: RegionState) -> None:
