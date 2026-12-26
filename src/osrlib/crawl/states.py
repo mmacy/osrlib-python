@@ -11,6 +11,8 @@ Read these three blocks on [`GameSession`][osrlib.crawl.session.GameSession] to 
 [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] returns a [`Handoff`][osrlib.crawl.states.Handoff]
 when play ends. Pass its `party_state` and optionally `setting_state` to
 [`GameSession.new`][osrlib.crawl.session.GameSession.new] for the next adventure.
+When you use a [`Campaign`][osrlib.crawl.campaign.Campaign],
+[`close`][osrlib.crawl.campaign.Campaign.close] saves all three blocks in the campaign for you.
 
 The seed, random streams, mode, current encounter and battle, logs, and
 [`opening`][osrlib.crawl.session.GameSession.opening] belong to the run itself.
@@ -75,7 +77,7 @@ import unicodedata
 from operator import not_
 from typing import Annotated, Literal
 
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from osrlib.core.character import AbilityScoreRolls, Character
 from osrlib.core.clock import GameClock
@@ -150,6 +152,21 @@ class _Opening(_Model):
 
     Compare digests only within the same version because a later release can add fields to the adventure.
     """
+
+    campaign_id: str | None = Field(default=None, min_length=1, max_length=200)
+    """The permanent [`Campaign.id`][osrlib.crawl.campaign.Campaign.id] of the campaign that opened the game.
+    A standalone game omits both this field and `run_number`.
+    """
+    run_number: int | None = Field(default=None, ge=1, strict=True)
+    """The [`CampaignRun.number`][osrlib.crawl.campaign.CampaignRun.number] within `campaign_id`, starting at 1.
+    Only games opened by a campaign include this field.
+    """
+
+    @model_validator(mode="after")
+    def _campaign_and_run_together(self):
+        if (self.campaign_id is None) != (self.run_number is None):
+            raise ValueError("an opening needs both campaign_id and run_number or neither")
+        return self
 
 
 # ---------------------------------------------------------------------------- the records the blocks contain

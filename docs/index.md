@@ -52,6 +52,7 @@ pip install osrlib
 - [Gates, triggers, and quests](guides/gates-triggers-quests.md): Gate doors and transitions behind conditions, react to play events with triggers, and define quests that end in `victory`.
 - [Retainers and companions](guides/retainers-and-companions.md): Hire, pay, and lose retainers or add companions from an adventure. Set limits on who can issue orders on a server. Learn how to [play with no referee](guides/retainers-and-companions.md#play-with-no-referee) or [replace characters who die](guides/retainers-and-companions.md#when-characters-die).
 - [Carrying a party between adventures](guides/carrying-a-party.md) - Start another adventure with the same party, clock, effects, and retainers.
+- [Campaigns](guides/campaigns.md) - Manage a party, its towns, adventures, and run history in one document.
 - [Guides](guides/sessions-commands-events.md): Work with the command and event loop, player and referee visibility, deterministic saves and replay, standalone `osrlib.core` functions, custom listeners and flags, custom content catalogs, and ruleset options.
 - [Front-end walk-throughs](front-ends/tui-crawler.md) and [LLM referees](front-ends/llm-referees.md): Inspect the TUI, tactical battle, and FastAPI example applications, or connect an LLM agent to commands and events.
 - [Reference](reference/api/index.md): Look up every public symbol, command, event, rejection code, message code, RNG stream, and content ID.
@@ -73,6 +74,7 @@ osrlib uses specific API names for common RPG and game-engine concepts:
 | A random dungeon made for each new game | a generated adventure | [Generating dungeons](guides/dungeon-generation.md) |
 | Seedable random rolls | named streams and draws | [Determinism, saves, and replay](guides/determinism-saves-replay.md) |
 | The same party in another adventure | a hand-off | [Carrying a party between adventures](guides/carrying-a-party.md) |
+| One party's adventures and their outcomes | a campaign | [Campaigns](guides/campaigns.md) |
 | A save file | a stamped save document | [Determinism, saves, and replay](guides/determinism-saves-replay.md#saves) |
 | A hired follower who adventures with the party | a retainer | [Retainers and companions](guides/retainers-and-companions.md) |
 | A character who travels with the party for the story | a companion | [Retainers and companions](guides/retainers-and-companions.md#companions-in-an-adventure) |

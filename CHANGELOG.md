@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Use `osrlib.crawl.campaign.Campaign` to take a party through several adventures and track its towns, progress, and run history. Store the campaign with `save_campaign` and `load_campaign`, and save the open game separately to resume play ([#1038](https://github.com/mmacy/osrlib-python/pull/1038)).
+
 ## [3.0.0] - 2026-12-25
 
 See [Upgrading to osrlib 3.0](https://mmacy.github.io/osrlib-python/guides/upgrading-to-3/) to convert 2.38.0 saves, preserve adventure endings, and update your game loop.

@@ -169,7 +169,9 @@ Pass the dictionary to `load_game` to upgrade older saves and resume play withou
 
 Use the same osrlib version for replay. Both replay functions use built-in monster policies and skip direct edits. They repeat commands that listeners issued, but omit private listener state and events that listeners returned directly.
 
-**To start the next adventure**, pass `session.hand_off().party_state` to `GameSession.new` after victory or after the party uses `LeaveAdventure` in town. To store the party between adventures, use `save_party_state` and `load_party_state` from `osrlib.persistence`.
+**For a single hand-off**, pass `session.hand_off().party_state` to `GameSession.new` after victory or after the party uses `LeaveAdventure` in town. To store the party between adventures, use `save_party_state` and `load_party_state` from `osrlib.persistence`.
+
+**For a series of adventures**, use [`Campaign`](https://mmacy.github.io/osrlib-python/guides/campaigns/) to open and close each game. Store the campaign with `save_campaign` and the open game with `save_game`.
 
 **For a separate command log or a save from before 3.0**, use `replay_game` with the original seed, starting party document, adventure, ruleset, and commands. Older saves have no opening, even after migration. See [how to record the starting party](https://mmacy.github.io/osrlib-python/guides/determinism-saves-replay/#replay-from-a-seed-and-command-log).
 
@@ -183,6 +185,7 @@ The [documentation site](https://mmacy.github.io/osrlib-python/) includes guides
 - **[Sessions, commands, and events](https://mmacy.github.io/osrlib-python/guides/sessions-commands-events/)**. Run the command and event loop, see which commands each session mode allows, handle rejections, serialize data to JSON, and read the event log.
 - **[Views and visibility](https://mmacy.github.io/osrlib-python/guides/views-and-visibility/)**. Build player and referee views, render maps and character sheets, and filter events before showing them to players.
 - **[Carrying a party between adventures](https://mmacy.github.io/osrlib-python/guides/carrying-a-party/)**. Finish or leave an adventure and start another with the same party, clock, effects, equipment, and retainers.
+- **[Campaigns](https://mmacy.github.io/osrlib-python/guides/campaigns/)**. Play two adventures, resume a saved run, and recover from a lost game.
 - **[Determinism, saves, and replay](https://mmacy.github.io/osrlib-python/guides/determinism-saves-replay/)**. Save and load sessions, upgrade older saves, and replay a game from a save or a separate command log.
 - **[Tactical combat](https://mmacy.github.io/osrlib-python/guides/tactical-combat/)**. Compare combat modes and see how movement, attacks, and spell areas work on the battlefield. Build a turn loop that previews each member's legal moves and attacks.
 - **[Generating dungeons](https://mmacy.github.io/osrlib-python/guides/dungeon-generation/)**. Generate a stocked dungeon from a seed in one call and see what the dice put in each room. You can also generate the layout and populate rooms separately.
