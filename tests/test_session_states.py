@@ -98,6 +98,7 @@ SCRATCH = {
     "_executing",
     "_free_will",
     "_held_staff_uses",
+    "_death_rounds",
     "_masked_device_uses",
     "_monster_turns",
     "_ranks_stated",

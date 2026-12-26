@@ -1033,7 +1033,7 @@ def _handle_rest(session, command: Rest) -> tuple[list[Rejection], list[Event]]:
     if session.mode is SessionMode.TRAVELING:
         rounds = _camp_rounds(session, command.kind)
         turns = rounds // ROUNDS_PER_TURN
-        resting_events, _ = _pass_outdoors(session, rounds)
+        resting_events, _ = _pass_outdoors(session, rounds, until_death=True)
         interrupted = session.clock.rounds < start + rounds
     elif turns == 1:
         resting_events, interrupted = _spend_turn(session, resting=True, hidden=command.hidden)

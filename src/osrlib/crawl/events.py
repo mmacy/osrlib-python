@@ -1605,14 +1605,15 @@ class FatigueEvent(Event):
     a full day without food or water. See
     [`check_fatigue`][osrlib.crawl.exploration.check_fatigue].
 
-    `exploration.fatigue.recovered` comes from a [`Rest`][osrlib.crawl.commands.Rest] once the
+    `exploration.fatigue.recovered` comes when the party goes outdoors on a setting's map, or from a
+    [`Rest`][osrlib.crawl.commands.Rest] once the
     party has rested one full turn. One full turn of rest is enough, even if a wandering
     monster interrupts the rest after that.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"exploration.fatigue.gained", "exploration.fatigue.recovered"})
     """`exploration.fatigue.gained` when the party misses its rest,
-    `exploration.fatigue.recovered` when a rest clears the penalty."""
+    `exploration.fatigue.recovered` when a rest or going outdoors clears the penalty."""
 
     event_type: Literal["fatigue"] = "fatigue"
     """The event type, `fatigue`, which identifies this class in serialized form."""

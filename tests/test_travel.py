@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from crawl_fixtures import build_party
-from osrlib.core.effects import EffectDefinition
+from osrlib.core.effects import EffectDefinition, ModifierSpec
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.adventure import (
     Adventure,
@@ -21,6 +21,7 @@ from osrlib.crawl.adventure import (
 )
 from osrlib.crawl.commands import (
     ALL_COMMAND_CLASSES,
+    AdvanceTime,
     CarryOn,
     DamageMember,
     EndExpedition,
@@ -32,6 +33,7 @@ from osrlib.crawl.commands import (
     LeaveBehind,
     LeaveDungeon,
     PlaceParty,
+    PrepareSpells,
     Rejoin,
     Rest,
     ResumeAdventure,
@@ -106,10 +108,14 @@ def refused(game: GameSession, command) -> str:
     return code
 
 
-def survives_a_save_and_a_replay(game: GameSession) -> None:
+def survives_a_save(game: GameSession) -> dict:
     document = json.loads(json.dumps(save_game(game)))
-    state = session_state(game)
-    assert session_state(load_game(document)) == state
+    assert session_state(load_game(document)) == session_state(game)
+    return document
+
+
+def survives_a_save_and_a_replay(game: GameSession) -> None:
+    document, state = survives_a_save(game), session_state(game)
     # A replay runs the commands the listeners sent, and doesn't restore what the listeners keep for themselves.
     replayed = session_state(replay_session(document))
     for played in (state, replayed):
@@ -262,6 +268,82 @@ def test_a_death_on_the_march_stops_it_on_its_round():
     assert game.party_state.death_records[SECOND].round == 1220
     march = next(event for event in play(game, Travel(direction="northeast")) if event.code.startswith("travel."))
     assert march.rounds == 220, "the rest of the two hours"
+
+
+def poisoned(game: GameSession, member_id: str, rounds: int) -> None:
+    definition = EffectDefinition(kind="poison", duration_unit="round", duration_amount=rounds, expiry="death")
+    attach(game, definition, member_id)
+
+
+@pytest.mark.parametrize("command", [PrepareSpells(character_id=MAGE), AdvanceTime(n=720, unit="round")])
+def test_a_death_on_the_road_has_its_own_round_whatever_passes_the_time(command):
+    game = start()
+    play(game, SetOut(), Rest(kind="night"))
+    began = game.clock.rounds
+    poisoned(game, SECOND, 10)
+    play(game, command)
+    assert game.party_state.death_records[SECOND].round == began + 10
+    assert game.clock.rounds >= began + HOUR
+
+
+def test_a_party_that_misses_a_meal_on_the_march_slows_down_from_there():
+    game = start(ruleset=Ruleset(deprivation_penalties=True))
+    play(game, SetOut(), AdvanceTime(n=17_100, unit="round"))
+    march = play(game, Travel(direction="northeast"))[-2]
+    # The meal is due after 180 rounds, a quarter of the way, and the rest takes twice as long.
+    assert (march.code, march.rounds) == ("travel.march.arrived", 180 + 2 * 540)
+
+
+class TestTheMarchsPenalty:
+    def penalized(self, game: GameSession) -> list[str]:
+        return [effect.target_ref for effect in game.ledger.effects if effect.rule == "march"]
+
+    def test_an_authored_effect_of_the_same_kind_is_another_thing(self):
+        bold = EffectDefinition(
+            kind="march_fatigue",
+            stacking="refresh",
+            duration_unit="day",
+            duration_amount=5,
+            modifiers=(ModifierSpec(kind="attack_bonus", value=1),),
+        )
+        home = GameSession.new(build_party(), adventure("The mines"), seed=3)
+        theirs = attach(home, bold, LEAD)
+        assert "travel.rest.taken" not in codes(play(home, Rest(kind="day")))
+        assert home.ledger.effects == [theirs]
+
+        game = start()
+        play(game, SetOut(), *[Travel(direction="northeast", forced=True)] * 2, Travel(direction="south", forced=True))
+        play(game, *[Travel(direction="south", forced=True)] * 2)
+        play(game, Travel(direction="southeast", forced=True))
+        assert LEAD in self.penalized(game)
+        theirs = attach(game, bold, LEAD)
+        assert theirs.rule is None and len(game.ledger.active_on(LEAD, "march_fatigue")) == 2
+        play(game, LeaveAdventure())
+        party = game.hand_off().party_state
+        assert [effect.definition.kind for effect in party.ledger.effects if effect.rule] == ["march_fatigue"] * 4
+        play(game := follow(game.hand_off(), crypt("The tomb")), Rest(kind="day"))
+        assert self.penalized(game) == [] and len(game.ledger.active_on(LEAD, "march_fatigue")) == 1
+
+    def test_it_follows_what_the_party_owes(self):
+        game = start()
+        play(game, LeaveBehind(character_id=MAGE), SetOut())
+        game.party_state.journey.overmarched = True
+        play(game, Travel(direction="north"))
+        assert self.penalized(game) == [LEAD, SECOND, THIRD]
+        play(game, PlaceParty(location=PartyLocation(kind="town"), ends_expedition=False), Rejoin(character_id=MAGE))
+        play(game, PlaceParty(location=PartyLocation(kind="wilderness"), hex="0103"))
+        assert MAGE not in self.penalized(game)
+        play(game, Travel(direction="north"))
+        assert set(self.penalized(game)) == {LEAD, SECOND, THIRD, MAGE}
+        survives_a_save(game)
+
+    def test_a_dungeons_fatigue_ends_in_the_open(self):
+        game = start()
+        play(game, SetOut(), *TO_THE_CRYPT, CRYPT, AdvanceTime(n=1, unit="turn"))
+        game.advance_turns(6)
+        assert len(game.ledger.active_on(LEAD, "fatigue")) == 1
+        assert "exploration.fatigue.recovered" in codes(play(game, LeaveDungeon()))
+        assert game.ledger.effects == [] and game.turns_since_rest == 0
 
 
 class TestTrips:

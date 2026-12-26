@@ -1548,6 +1548,13 @@ class ActiveEffect(_Model):
     rest days counted so far for a slowed-healing effect. The ledger and
     [`natural_healing`][osrlib.core.combat.natural_healing] write it. Read it to show a countdown."""
 
+    rule: Literal["march"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    """The osrlib rule that keeps this effect, or `None` for every other effect. `"march"` is the penalty of a member
+    whose party owes a day's rest from marching. Tell the effect by this field and not by its kind, because an
+    adventure's own spell can have the same kind. The effect takes no part in the
+    [`stacking`][osrlib.core.effects.EffectDefinition.stacking] of its kind. A serialized effect omits the field when
+    it's `None`."""
+
 
 # An invariant test asserts that ledger effects and the conditions and stat modifiers
 # they grant never fall out of step: every mutation must flow through this class's
@@ -1755,7 +1762,7 @@ class EffectsLedger(_Model):
         _require_optional_int("caster_level", caster_level)
         if definition.duration_dice is not None and stream is None:
             raise ValueError(f"effect kind {definition.kind!r} rolls its duration; pass the effects stream")
-        existing = self.active_on(target_ref, definition.kind)
+        existing = [effect for effect in self.active_on(target_ref, definition.kind) if effect.rule is None]
         if existing and definition.stacking == "ignore":
             return None, []
         if existing and definition.stacking == "refresh":

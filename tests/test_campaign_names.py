@@ -296,7 +296,8 @@ def test_the_engines_literal_and_constant_effect_kinds_are_shared():
             elif isinstance(kind, ast.Name) and kind.id.isupper():
                 module = import_module(".".join(path.relative_to(src).with_suffix("").parts))
                 kinds.add(getattr(module, kind.id))
-    assert {"deprivation", "splash_douse"} <= kinds <= _shared_kinds()
+    # Names leave the penalty of a tired march alone, because `ActiveEffect.rule` marks it as osrlib's own.
+    assert {"deprivation", "splash_douse", "march_fatigue"} <= kinds <= _shared_kinds() | {"march_fatigue"}
 
 
 def test_a_foreign_bow_keeps_its_ammunition_through_a_pile_and_takes_no_place_in_the_shop():
@@ -497,7 +498,7 @@ _OTHER = {
     "CompanionRecord": "member_id controller_id appears_as",
     "IdAllocator": "counters",
     "EffectDefinition": "duration_unit duration_dice tick stacking expiry condition params",
-    "ActiveEffect": "effect_id target_ref state",
+    "ActiveEffect": "effect_id target_ref state rule",
     "DeathRecord": "cause",
     "DefeatedMonsterRecord": "monster_id template_id outcome",
     "Expedition": "members treasure_baselines_cp",

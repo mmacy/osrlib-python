@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from osrlib.core.character import Character
 from osrlib.core.classes import WeaponPolicy
-from osrlib.core.effects import Condition, EffectDefinition
+from osrlib.core.effects import ActiveEffect, Condition, EffectDefinition
 from osrlib.core.items import (
     AmmunitionTemplate,
     ItemTemplate,
@@ -103,6 +103,9 @@ def _walk_fields(model: type[BaseModel]) -> tuple[str, ...]:
 
 def _walk(value: Any, change: _Change, kind: _Kind | dict[str, _Kind] | None = None) -> Any:
     """Visit each name once, copying only the paths to changed names, including through frozen models."""
+    if isinstance(value, ActiveEffect) and value.rule is not None:
+        # The effect is osrlib's own, whatever an adventure calls its kinds.
+        return value
     if isinstance(value, BaseModel):
         places = _places(type(value))
         updates = {}
@@ -157,9 +160,9 @@ def _shared_kinds() -> frozenset[str]:
     """Effect kinds that play or the built-in catalogs give the same meaning everywhere."""
     kinds: set[str] = set(
         "anti_magic_shell blindness burning_oil_pool confusion cursed_slow_healing deprivation disease fatigue fear "
-        "infravision invulnerability_cooldown light march_fatigue mummy_rot paralysis petrification poison "
-        "potion_sickness protection_ward raise_dead_weakness regeneration ring_of_weakness ring_of_weakness_onset "
-        "silence sleep splash_douse web".split()
+        "infravision invulnerability_cooldown light mummy_rot paralysis petrification poison potion_sickness "
+        "protection_ward raise_dead_weakness regeneration ring_of_weakness ring_of_weakness_onset silence sleep "
+        "splash_douse web".split()
     )
     kinds.update(condition.value for condition in Condition)
     kinds.update(f"trap_{condition.value}" for condition in Condition)

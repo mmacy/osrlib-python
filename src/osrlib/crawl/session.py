@@ -940,6 +940,8 @@ class GameSession:
         # The traps that have rolled their spring die in the command being run, which `_arrival._spring_check` reads so
         # a trap rolls at most once in a command. `execute` empties it. A save doesn't include it.
         self._rolled_traps: set[str] = set()
+        # The round of each death on the road during the command under way, which can end long after it.
+        self._death_rounds: dict[str, int] = {}
         # The confused combatants who made this battle round's confusion save, so act with free will until the round
         # ends (see `battle._confusion_saves`). Empty between rounds. A save doesn't include it.
         self._free_will: frozenset[str] = frozenset()
@@ -1854,6 +1856,7 @@ class GameSession:
         commands before the next reward, as between interpreter commands.
         """
         begun = self.clock.rounds
+        self._death_rounds = {}
         # A command other than a round, sent while a battle is open, states the ranks it changes, as a round does.
         between_rounds = (
             self.battle is not None
@@ -2857,6 +2860,14 @@ class GameSession:
                 [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] before advancing the clock.
         """
         _refuse_before_resume(self)
+        if self.dungeon_state.location.kind == "wilderness" and n > 0:
+            from osrlib.crawl._travel import _pass_outdoors
+
+            return _pass_outdoors(self, n)[0]
+        return self._pass_rounds(n)
+
+    def _pass_rounds(self, n: int) -> list[Event]:
+        """Advance the clock in one step. On the road only `_pass_outdoors` calls it, for each step it takes."""
         member_ids = {member.id for member in self.party.members}
         sky = _party_location._open_sky(self)
         start = self.clock.rounds
@@ -3560,7 +3571,9 @@ class GameSession:
         return shown
 
     def _record_deaths(self, events: Sequence[Event]) -> None:
-        """Record party deaths with the clock round and the cause just resolved.
+        """Record party deaths with the round and the cause just resolved.
+
+        The round is the clock's, or for a death on the road the round it came on, which `_pass_outdoors` notes.
 
         The cause is `poison` when the death event says poison killed. Otherwise it's `damage` when
         the member took damage after their last failed save before the death, and `unknown` when
@@ -3582,7 +3595,8 @@ class GameSession:
         arrived = {event.character_id for event in events if isinstance(event, MemberAddedEvent)}
         for member_id, cause in _causes_of_death(events, {member.id for member in self.party.members}).items():
             if member_id not in arrived or member_id not in self.death_records:
-                self.death_records[member_id] = DeathRecord(round=self.clock.rounds, cause=cause)
+                at = self._death_rounds.get(member_id, self.clock.rounds)
+                self.death_records[member_id] = DeathRecord(round=at, cause=cause)
 
     def _party_lost_a_member(self, events: Sequence[Event]) -> bool:
         """Whether these events can have left nobody standing, which is when the session checks for a wipe.

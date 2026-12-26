@@ -133,8 +133,11 @@ def _enter_town(session, town_id: str | None) -> list[Event]:
 def _take_road(session, at: HexAddress | None = None) -> list[Event]:
     """Put the party outdoors, on the hex `at` or on the one it's in, and return the events of its arrival.
 
-    A march calls this too, to put the party on the next hex.
+    A march calls this too, to put the party on the next hex. The fatigue of a party that hasn't rested in a dungeon
+    ends in the open.
     """
+    from osrlib.crawl.exploration import _clear_fatigue
+
     state = session.dungeon_state
     journey = _journey(session)
     left = state.location.kind
@@ -145,6 +148,7 @@ def _take_road(session, at: HexAddress | None = None) -> list[Event]:
     session.mode = SessionMode.TRAVELING
     setting = session._placed.setting
     if left != "wilderness":
+        events.extend(_clear_fatigue(session))
         events.append(
             LocationEnteredEvent(location_kind="wilderness", location_id=setting.id, display_name=setting.name.strip())
         )

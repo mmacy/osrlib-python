@@ -16,7 +16,7 @@ from osrlib.core.monsters import IdAllocator
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _control, _journey, _peril, _returning
+from osrlib.crawl import _control, _journey, _peril, _returning, exploration
 from osrlib.crawl._hand_off import _keys_named
 from osrlib.crawl._magic_items import _attach_worn_item_effects, _forget_last_game
 from osrlib.crawl._names import _check_key
@@ -117,10 +117,13 @@ def _start(
     session._identify_packed_bags()
     _control._settle_control(session)
     _peril._sync_treasure_baselines(session)
+    if session.dungeon_state.location.kind == "wilderness":
+        # The party can have won its last adventure in a dungeon, where it hadn't rested.
+        exploration._clear_fatigue(session)
+        if state.expedition is None:
+            session.snapshot_treasure()
     if placed is not None:
         _journey._survey(session)
-        if session.dungeon_state.location.kind == "wilderness" and state.expedition is None:
-            session.snapshot_treasure()
     return session
 
 

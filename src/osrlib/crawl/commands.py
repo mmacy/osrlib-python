@@ -3725,7 +3725,9 @@ class LeaveDungeon(Command):
         The session checks in this order and reports the first that fails.
 
     Events:
-        [`DoorEvent`][osrlib.crawl.events.DoorEvent]s for the doors swinging shut, and then a
+        [`DoorEvent`][osrlib.crawl.events.DoorEvent]s for the doors swinging shut, a
+        [`FatigueEvent`][osrlib.crawl.events.FatigueEvent] at `exploration.fatigue.recovered` if the party was tired
+        from exploring without a rest, and then a
         [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` `"wilderness"`.
 
     Examples:
