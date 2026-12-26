@@ -7,6 +7,7 @@ wandering-monster roll or from the referee's `SpawnNpcParty` command.
 
 from typing import Literal
 
+from osrlib.core.npc import HighLevelPartyRow, NpcParty
 from osrlib.crawl._party_location import _area_ref, _dungeon_coords, _level, _position
 from osrlib.crawl.dungeon import cell_ref
 
@@ -74,16 +75,9 @@ def _generate_carried_treasure(session, instances):
 
 
 def _field_npc_party(session, kind: Literal["basic", "expert"], count: int):
-    """Generate an NPC party, register its members, and return them with the events.
-
-    Members register in `session.npcs` (allocator prefix `npc`). The referee-only
-    roster event contains classes and levels, while the player-facing encounter event
-    contains "adventurers" and the count.
-    """
+    """Generate a basic or expert NPC party, and register it as `_register_npc_party` does."""
     from osrlib.core.npc import NPC_PARTY_STREAM, generate_npc_party
     from osrlib.core.treasure import TREASURE_STREAM
-    from osrlib.crawl.dungeon import TreasureBundle
-    from osrlib.crawl.events import NpcPartySpawnedEvent
 
     party = generate_npc_party(
         kind,
@@ -92,6 +86,33 @@ def _field_npc_party(session, kind: Literal["basic", "expert"], count: int):
         treasure_stream=session.streams.get(TREASURE_STREAM),
         allocator=session.allocator,
     )
+    return _register_npc_party(session, party)
+
+
+def _field_high_level_party(session, row: HighLevelPartyRow):
+    """Generate the leader and followers of a high-level row, and register them as `_register_npc_party` does."""
+    from osrlib.core.npc import NPC_PARTY_STREAM, generate_high_level_party
+    from osrlib.core.treasure import TREASURE_STREAM
+
+    party = generate_high_level_party(
+        row,
+        npc_stream=session.streams.get(NPC_PARTY_STREAM),
+        treasure_stream=session.streams.get(TREASURE_STREAM),
+        allocator=session.allocator,
+    )
+    return _register_npc_party(session, party)
+
+
+def _register_npc_party(session, party: NpcParty):
+    """Register a generated party's members, and return the party, its treasure, and the events.
+
+    Members register in `session.npcs` (allocator prefix `npc`). The referee-only
+    roster event contains classes and levels, while the player-facing encounter event
+    contains "adventurers" and the count.
+    """
+    from osrlib.crawl.dungeon import TreasureBundle
+    from osrlib.crawl.events import NpcPartySpawnedEvent
+
     npc_ids: list[str] = []
     for member in party.members:
         if member.id is None:  # unreachable: the generator allocates ids
@@ -104,7 +125,7 @@ def _field_npc_party(session, kind: Literal["basic", "expert"], count: int):
         magic_items=list(party.treasure.magic_items),
     )
     event = NpcPartySpawnedEvent(
-        party_kind=kind,
+        party_kind=party.kind,
         npc_ids=tuple(npc_ids),
         class_ids=tuple(member.class_id for member in party.members),
         levels=tuple(member.level for member in party.members),

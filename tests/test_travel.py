@@ -10,10 +10,13 @@ from crawl_fixtures import build_party
 from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition, ModifierSpec, grant_condition, kill
 from osrlib.core.events import DeathEvent
 from osrlib.core.items import Coins, MagicItemInstance, MissileRanges, RangeBand, ValuableInstance
+from osrlib.core.npc import HighLevelPartyRow
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import MemorizedSpell
-from osrlib.core.tables import ReactionResult
+from osrlib.core.tables import NpcPartyEncounterEntry, ReactionResult
+from osrlib.core.wilderness import WILDERNESS_STREAM
+from osrlib.crawl import exploration
 from osrlib.crawl._away import _carry_on_options
 from osrlib.crawl.adventure import (
     Adventure,
@@ -757,6 +760,17 @@ class TestEncountersOnTheRoad:
         assert group.distance_feet == 360 and not group.fled
         play(game, round_)
         assert group.fled and game.mode is SessionMode.TRAVELING
+
+    def test_a_high_level_row_brings_its_leader_and_the_followers_its_roles_name(self):
+        game = start()
+        play(game, SetOut())
+        entry = NpcPartyEncounterEntry(party_kind="expert")
+        row = HighLevelPartyRow(roll=8, name="High-Level Magic-User", entry=entry, count_fixed=6, role_counts=(1, 2, 3))
+        stream = game.streams.get(WILDERNESS_STREAM)
+        exploration._meet(game, row, stream, kind="wandering", monsters_roll_surprise=True)
+        met = [game.npcs[member_id] for member_id in game.encounter.groups[0].monster_ids]
+        assert [member.class_id for member in met] == ["magic_user"] * 3 + ["fighter"] * 3
+        assert met[0].level >= 7 and all(member.level < met[0].level for member in met[1:])
 
     def test_a_referee_can_meet_adventurers_on_the_road(self):
         game = start()

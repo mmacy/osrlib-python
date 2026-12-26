@@ -118,7 +118,8 @@ from osrlib.core.dice import roll
 from osrlib.core.effects import EFFECTS_STREAM, Condition, EffectDefinition, ModifierSpec, has_condition
 from osrlib.core.events import Event
 from osrlib.core.items import MagicItemInstance
-from osrlib.core.tables import roll_encounter_row, select_encounter_individuals
+from osrlib.core.npc import HighLevelPartyRow
+from osrlib.core.tables import EncounterTableRow, roll_encounter_row, select_encounter_individuals
 from osrlib.core.validation import Rejection
 from osrlib.core.wilderness import TRAVEL_STREAM, roll_foraging
 from osrlib.crawl._arrival import _walkers
@@ -162,7 +163,12 @@ from osrlib.crawl._town import (
     _handle_purchase_healing,
     _handle_sell_treasure,
 )
-from osrlib.crawl._treasure import _assign_carried, _field_npc_party, _generate_carried_treasure
+from osrlib.crawl._treasure import (
+    _assign_carried,
+    _field_high_level_party,
+    _field_npc_party,
+    _generate_carried_treasure,
+)
 from osrlib.crawl._waking import _handle_wake_member
 from osrlib.crawl.commands import (
     CastSpell,
@@ -952,7 +958,6 @@ def wandering_check(session, *, resting: bool = False) -> tuple[list[Event], boo
         # (1, 4, False)
         ```
     """
-    from osrlib.crawl import encounter as encounter_module
     from osrlib.crawl.session import WANDERING_STREAM
 
     level = _level(session)
@@ -985,6 +990,22 @@ def wandering_check(session, *, resting: bool = False) -> tuple[list[Event], boo
         absent = WanderingCheckEvent(chance=chance, roll=check_roll, encounter=False, absent_row=row.name)
         return [absent], False
     events: list[Event] = [WanderingCheckEvent(chance=chance, roll=check_roll, encounter=True)]
+    # Wandering monsters know the dungeon, so nothing surprises them there.
+    events.extend(_meet(session, row, stream, kind="wandering", monsters_roll_surprise=False))
+    return events, True
+
+
+def _meet(
+    session, row: EncounterTableRow, stream, *, kind: str, monsters_roll_surprise: bool, campfire: bool = False
+) -> list[Event]:
+    """Field what an encounter table's row names, and open the encounter with it.
+
+    The dungeon's wandering check and the day's check on the road both end here. The row's count dice and its choice
+    of individuals draw from `stream`. An NPC party always rolls for surprise. `monsters_roll_surprise` says whether
+    monsters do.
+    """
+    from osrlib.crawl import encounter as encounter_module
+
     if row.count_fixed is not None:
         count = row.count_fixed
     else:
@@ -998,33 +1019,37 @@ def wandering_check(session, *, resting: bool = False) -> tuple[list[Event], boo
         # party, and the encounter opens as usual: surprise for both sides, distance,
         # and a reaction roll. NPC parties roll on the reaction table like monsters,
         # parley works on them, and an author's fixed stance doesn't apply.
-        party, bundle, npc_events = _field_npc_party(session, entry.party_kind, count)
-        events.extend(npc_events)
+        if isinstance(row, HighLevelPartyRow):
+            # Its leader and followers each have their own class and level rules, which `party_kind` doesn't say.
+            party, bundle, npc_events = _field_high_level_party(session, row)
+        else:
+            party, bundle, npc_events = _field_npc_party(session, entry.party_kind, count)
+        events: list[Event] = list(npc_events)
         events.extend(
             encounter_module._open_encounter(
                 session,
                 groups=[(*encounter_module._group_labels(session, party.members), party.members)],
-                kind="wandering",
+                kind=kind,
                 monsters_roll_surprise=True,
+                campfire=campfire,
             )
         )
         _assign_carried(session, [({}, bundle)])
-        return events, True
+        return events
     template_ids = select_encounter_individuals(entry, count, stream)
     instances = []
     for template_id in template_ids:
         instances.extend(session.spawn(template_id, 1))
     carried = [_generate_carried_treasure(session, instances)]
-    events.extend(
-        encounter_module._open_encounter(
-            session,
-            groups=[(*encounter_module._group_labels(session, instances, row_name=row.name), instances)],
-            kind="wandering",
-            monsters_roll_surprise=False,  # wandering monsters know the dungeon
-        )
+    events = encounter_module._open_encounter(
+        session,
+        groups=[(*encounter_module._group_labels(session, instances, row_name=row.name), instances)],
+        kind=kind,
+        monsters_roll_surprise=monsters_roll_surprise,
+        campfire=campfire,
     )
     _assign_carried(session, carried)
-    return events, True
+    return events
 
 
 # ---------------------------------------------------------------------- rest
