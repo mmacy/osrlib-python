@@ -414,9 +414,10 @@ class TravelDay(_Model):
     slept: bool = False
     """Whether the party has completed a night's or a day's rest since the day began."""
     veer: Literal[-1, 0, 1] | None = Field(default=None, exclude_if=lambda value: value is None)
-    """The referee's result from [`roll_losing_direction`][osrlib.core.wilderness.roll_losing_direction].
+    """The turn in effect after [`roll_losing_direction`][osrlib.core.wilderness.roll_losing_direction].
     Until the first risky crossing it's `None`. On each risky crossing that day, `-1` means turn 60° left,
-    `1` means turn 60° right, and `0` means go straight. Never expose this field to players."""
+    `1` means turn 60° right, and `0` means go straight. Regaining bearings changes a wrong turn to `0`
+    for the rest of the marching day. Never expose this field to players."""
 
 
 class DayCheck(_Model):

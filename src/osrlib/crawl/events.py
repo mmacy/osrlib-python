@@ -6042,7 +6042,7 @@ class HexReachedEvent(Event):
 class CourseRolledEvent(Event):
     """The referee's check on the first risky hex crossing of a marching day.
 
-    Apply the same turn to every risky crossing that day, even after the party regains its bearings.
+    Apply the same turn to each risky crossing until the party regains its bearings or the marching day ends.
     Water or the map edge can force the party back onto its intended course.
     """
 

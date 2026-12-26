@@ -441,12 +441,14 @@ def _get_bearings(session, reason: _Reason) -> list[Event]:
 
 
 def _correct(journey: Journey, region: RegionState) -> None:
-    """Move what a lost party has charted to the true addresses, and the party with it."""
+    """Correct the chart and cancel the day's wrong turn without granting another roll."""
     for note in journey.notes:
         if note.at not in region.charted:
             region.charted.append(note.at)
         for key, sites in note.sites.items():
             region.sites.setdefault(key, []).extend(sites)
+    if journey.reckoned is not None and journey.day is not None and journey.day.veer:
+        journey.day.veer = 0
     journey.reckoned, journey.notes = None, []
 
 

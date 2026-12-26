@@ -3627,7 +3627,8 @@ class Travel(Command):
     The game checks for a wrong turn on the first risky hex crossing of each marching day. Following a road,
     trail, or river, heading closer to a visible landmark, leaving settled land or a city, or travelling with a
     [guide][osrlib.crawl.adventure.AdventurePlacement.guided_when] prevents a wrong turn on that step.
-    The party can lose its way without knowing it.
+    The party can lose its way without knowing it. Once it regains its bearings, the day's wrong turn ends
+    without another roll.
 
     The party forages once per marching day, including a forced march. This takes no time and can save rations
     at the next meal outside town.

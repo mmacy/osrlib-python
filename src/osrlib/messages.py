@@ -1088,7 +1088,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     ),
     "travel.course.lost": lambda event: (
         f"Rolled {event.roll} against a {event.chance}-in-6 risk. The party veers 60° "
-        f"{'left' if event.veer < 0 else 'right'} on risky crossings today."
+        f"{'left' if event.veer < 0 else 'right'} on risky crossings today until it regains its bearings."
     ),
     "travel.encounter.checked": lambda event: (
         f"Encounter check on hex {event.at} ({event.terrain}{f', zone {event.zone}' if event.zone else ''}): "

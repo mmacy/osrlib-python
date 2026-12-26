@@ -277,6 +277,20 @@ def survives_a_save(game: GameSession) -> None:
     assert player_view(again) == player_view(game)
 
 
+def test_finding_its_bearings_ends_the_days_wrong_turn_without_another_roll():
+    oak = HexSpec(at="0404", name="The Old Oak", landmark_range=0)
+    game = start(wood(region={"places": (oak,)}), seed=LEFT)
+    events = play(game, NORTH)
+    assert "travel.course.lost" in codes(events) and found(events).reason == "landmark"
+    assert game.party_state.journey.at == "0404"
+    before = streams(game)[TRAVEL_STREAM]
+    onward = play(game, NORTH)
+    assert game.party_state.journey.at == "0403" and game.party_state.journey.reckoned is None
+    assert not any(isinstance(event, CourseRolledEvent) for event in onward)
+    assert streams(game)[TRAVEL_STREAM] == before
+    assert any(isinstance(event, CourseRolledEvent) for event in play(game, NIGHT, NORTH))
+
+
 def test_the_edge_of_the_map_tells_a_party_where_its_chart_is_blank():
     game = astray(wood(), "0310", "0912")
     bearings = found(play(game, SOUTH))
