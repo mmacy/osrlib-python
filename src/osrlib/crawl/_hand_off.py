@@ -56,9 +56,8 @@ def _hand_off(session, key: str) -> Handoff:
         _arrival._leave_for_town(adventure.dungeon)
     _park_effects(party, adventure)
     names = _AdventureNames(_with_brought_items(session, party, town), key)
-    party.needed = {**party.needed, key: _needed_names(session, names)}
-    if adventure.won_round is not None or not party.needed[key]:
-        del party.needed[key]
+    if adventure.won_round is None and (needed := _needed_names(session, names)):
+        party.needed = {**party.needed, key: needed}
     adventure.key = key
     adventure.left_round = party.clock.rounds
 
