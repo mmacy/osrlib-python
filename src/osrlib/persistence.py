@@ -911,7 +911,7 @@ def _check_party_state(state: PartyState) -> int:
 
 
 def _check_counters(counters: Mapping[str, int]) -> None:
-    """Check that each id counter is in the range a save can have."""
+    """Raise `ContentValidationError` if any ID counter falls outside the range 0 to `_MOST_IDS`."""
     problems = [
         f"the counter of {prefix!r} ids is out of range: it can be from 0 to {_MOST_IDS}"
         for prefix, count in counters.items()
@@ -1220,6 +1220,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
               groups with the same id, a group with a party member's id, or a monster or NPC adventurer listed twice
               in the encounter's groups.
             - A `columns` of the party above 100, the most members a party can have.
+            - Two magic items or two valuables in the party's inventories with the same instance ID.
             - A counter of the [`IdAllocator`][osrlib.core.monsters.IdAllocator] below 0 or above 10**12, or one lower
               than the number in an id the session has given to a monster, an NPC adventurer, an encounter group, or an
               effect. The session would give that id out again.
@@ -1474,9 +1475,11 @@ def load_party_state(document: Mapping[str, object]) -> PartyState:
         A [`PartyState`][osrlib.crawl.states.PartyState] with the saved clock, effects, and member records.
 
     Raises:
-        ContentValidationError: If the envelope is wrong, if the party fails the checks that
-            [`load_game`][osrlib.persistence.load_game] makes of a save's `party_state`, or if it has more than
-            [`MAX_PARTY_STATE_ITEMS`][osrlib.persistence.MAX_PARTY_STATE_ITEMS] separate items and valuables, 5,000.
+        ContentValidationError: The envelope is invalid, the document is nested too deeply, or the party has
+            more than [`MAX_PARTY_STATE_ITEMS`][osrlib.persistence.MAX_PARTY_STATE_ITEMS] items and valuables (5,000).
+            The party must also pass the same checks as a save's `party_state` in
+            [`load_game`][osrlib.persistence.load_game]. Both loaders refuse two magic items or two valuables
+            with the same instance ID.
         osrlib.errors.SaveVersionError: If the schema version exceeds
             [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION]. Upgrade osrlib before retrying.
 

@@ -44,7 +44,7 @@ def _qualified_id(text: str) -> tuple[str, str] | None:
 
 
 def _check_key(key: str) -> None:
-    """Raise `ValueError` for text that can't be an adventure's key."""
+    """Raise `ValueError` if the key isn't a string or has an invalid format."""
     if not isinstance(key, str) or not re.fullmatch(_KEY_PATTERN, key):
         raise ValueError(
             f"invalid adventure key {key!r}: use 1 to 40 lowercase ASCII letters, digits, hyphens, or underscores, "

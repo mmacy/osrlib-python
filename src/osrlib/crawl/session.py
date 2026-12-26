@@ -1038,10 +1038,12 @@ class GameSession:
         [`create_character`][osrlib.core.character.create_character] in a [`Party`][osrlib.crawl.party.Party].
         The game uses that party directly. If you supply characters from an earlier game, `new` updates them in place.
 
+        - If the same object appears twice in one pack or in two different packs, each copy becomes independent.
         - Each ID counter advances past existing IDs. When magic items or valuables share an instance ID,
           the first in inventory lookup order retains it and each duplicate gets a new ID.
-        - The engine removes conditions linked to old effects and clears stat modifiers. Death and petrification
-          persist. Equipped magic items grant their effects again.
+        - The engine removes conditions linked to old effects and clears stat modifiers. Death persists.
+          Each petrified member gets a new petrification effect that a cure can end.
+        - Equipped magic items grant their effects again. A staff of healing forgets the days it healed each target.
 
         If an unidentified bag of holding already reduces a member's load because they have more than
         600 coins of treasure outside identified bags, the game identifies it before the first view.
@@ -1071,7 +1073,7 @@ class GameSession:
                 directly.
             key: The [`adventure key`][osrlib.crawl.states.AdventureState.key] identifies the town and
                 distinguishes content from different adventures. Omit it to derive a free key from the name.
-                An explicit key can reuse the corresponding town in `setting_state`.
+                Every town in `setting_state` reserves its key, even after victory.
             setting_state: The [`SettingState`][osrlib.crawl.states.SettingState] to copy from the hand-off.
                 Omit it to start with only the new adventure's town.
 
@@ -1082,8 +1084,8 @@ class GameSession:
             StartRefused: The adventure, party, or setting failed validation, the party fell or has an open
                 trip, or the requested key is in use. Read [`StartRefused`][osrlib.errors.StartRefused] for
                 details and `check_new` for the codes. A refusal leaves member IDs unchanged.
-            ValueError: The player-handle key is shorter than 32 bytes, the adventure key is malformed,
-                or the ruleset combines `referee="absent"` with `companion_control="referee"`.
+            ValueError: The player-handle key is shorter than 32 bytes, the supplied adventure key isn't a string
+                or has an invalid format, or the ruleset combines `referee="absent"` with `companion_control="referee"`.
 
         Examples:
             ```python
@@ -1151,12 +1153,15 @@ class GameSession:
           [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, more than 100 columns,
           a member ID over [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH], or an item over a limit
           such as [`MAX_TEMPLATE_LENGTH`][osrlib.crawl.adventure.MAX_TEMPLATE_LENGTH]. It also covers invalid
-          party or town data and effects on targets outside the party.
+          party or town data and effects on targets outside the party. No ID counter may exceed `10**12`,
+          including after assigning missing member IDs and replacing duplicate IDs in a plain party.
+          In a `PartyState`, two magic items or two valuables can't share an instance ID.
         - `session.start.party_fallen` means nobody stands or the party still needs to restore someone who fell.
         - `session.start.expedition_open` means the party is still on a trip. Finish the trip and hand off.
-        - `session.start.key_in_use` identifies the conflicting `key` in `params`. The party or another town
-          refers to content from that adventure, or [`PartyState.needed`][osrlib.crawl.states.PartyState.needed]
-          includes the key. Omit `key` to choose a free one.
+        - `session.start.key_in_use` identifies the conflicting `key` in `params`. A town in `setting_state`
+          already has that key, the party or a town refers to content from that adventure, or
+          [`PartyState.needed`][osrlib.crawl.states.PartyState.needed] includes the key. Omit `key` to let the game
+          choose a free one.
 
         Args:
             party: A [`Party`][osrlib.crawl.party.Party] for a fresh start or a
@@ -1172,7 +1177,8 @@ class GameSession:
             An empty tuple if the game can start. Otherwise, the tuple contains the refusals.
 
         Raises:
-            ValueError: A malformed key or incompatible ruleset, as for `new`.
+            ValueError: The supplied adventure key isn't a string or has an invalid format, the player-handle
+                key is too short, or the ruleset is incompatible, as for `new`.
 
         Examples:
             ```python
@@ -3565,8 +3571,8 @@ class GameSession:
                 start its next adventure separately with [`check_new`][osrlib.crawl.session.GameSession.check_new].
 
         Raises:
-            ValueError: A malformed key. Use 1 to 40 lowercase ASCII letters, digits, hyphens, or underscores,
-                starting with a letter or digit.
+            ValueError: The supplied key isn't a string or has an invalid format. Use 1 to 40 lowercase ASCII
+                letters, digits, hyphens, or underscores, starting with a letter or digit.
 
         Examples:
             ```python
@@ -3622,8 +3628,9 @@ class GameSession:
                 [`save_party_state`][osrlib.persistence.save_party_state].
 
         Raises:
-            ValueError: The key is malformed or [`check_hand_off`][osrlib.crawl.session.GameSession.check_hand_off]
-                returned rejections. For a refusal the message lists the codes.
+            ValueError: The supplied key isn't a string or has an invalid format, or
+                [`check_hand_off`][osrlib.crawl.session.GameSession.check_hand_off] returned rejections.
+                For a refusal the message lists the codes.
 
         Examples:
             ```python

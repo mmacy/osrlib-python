@@ -86,7 +86,7 @@ The party can leave with unpaid retainers. If a retainer in service is still uns
 
 For the party alone, store the whole dictionary from [`save_party_state`][osrlib.persistence.save_party_state] and pass it to [`load_party_state`][osrlib.persistence.load_party_state]. The `party_state` document excludes towns, adventure progress, ruleset, seed, random streams, and player-handle key. Supply your ruleset again and register listeners on the new game. Keep the document with the referee or server because it can reveal unidentified items and disguised companions. Use the [player view](views-and-visibility.md) for display.
 
-`load_party_state` accepts up to [5,000 items and valuables][osrlib.persistence.MAX_PARTY_STATE_ITEMS] across all members, counting each stack once. Only loading a separate party document enforces this limit. Handle [`ContentValidationError`][osrlib.errors.ContentValidationError] for an invalid or oversized document and [`SaveVersionError`][osrlib.errors.SaveVersionError] if you need a newer engine.
+`load_party_state` accepts up to [5,000 items and valuables][osrlib.persistence.MAX_PARTY_STATE_ITEMS] across all members, counting each stack once. Only loading a separate party document enforces this limit. Both `load_game` and `load_party_state` reject a `PartyState` if two magic items or two valuables share an instance ID. Handle [`ContentValidationError`][osrlib.errors.ContentValidationError] for an invalid, oversized, or deeply nested document and [`SaveVersionError`][osrlib.errors.SaveVersionError] if you need a newer engine.
 
 ## Handle a refusal
 
@@ -97,12 +97,14 @@ To check a destination, pass the same arguments you would use for `new` to [`Gam
 | Code | What to do |
 | --- | --- |
 | `session.start.adventure_invalid` | Check the exception message or run [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] and correct the adventure. |
-| `session.start.party_invalid` | Check the exception message for duplicate member IDs, limits, or invalid party or town data. Use the state from `hand_off()` so only effects on members travel. |
+| `session.start.party_invalid` | Check the exception message for duplicate member IDs, invalid party or town data, or a limit. Allow room for new IDs so no counter exceeds `10**12`. In a `PartyState`, check for duplicate magic item or valuable IDs and effects on targets outside the party. |
 | `session.start.party_fallen` | Restore a member who fell in the original game before handing off again. Adding a newcomer won't clear the fall. |
 | `session.start.expedition_open` | Finish the trip and end the original game, then hand off. |
 | `session.start.key_in_use` | Omit `key` or choose an unused key. |
 
-A key identifies the adventure and its town. By default osrlib derives it from the name and adds a suffix such as `-2` to avoid conflicts. An explicit key can reuse a town in `setting_state` if the party and other towns have no conflicting references. Both start methods raise `ValueError` for a malformed key or a `player_handle_key` shorter than 32 bytes. Use 1 to 40 lowercase ASCII letters, digits, hyphens, or underscores for `key`, starting with a letter or digit.
+A key identifies the adventure and its town. By default osrlib derives it from the name and adds a suffix such as `-2` to avoid conflicts. Every town in `setting_state` reserves its key, even after victory. A fresh start also needs a key absent from `PartyState.needed` and from qualified IDs in the party and towns.
+
+If you supply `key`, use a string of 1 to 40 lowercase ASCII letters, digits, hyphens, or underscores, starting with a letter or digit. The start and hand-off methods raise `ValueError` for any other type or format. The start methods also raise `ValueError` for a `player_handle_key` shorter than 32 bytes.
 
 ## Use items from an earlier adventure
 
@@ -110,6 +112,8 @@ An item called `silver-key` from the adventure with key `mines` becomes `@mines/
 
 ## When to pass a plain party
 
-Pass a [`Party`][osrlib.crawl.party.Party] for newly rolled characters or a fresh start at round zero. `GameSession.new` uses those character objects directly, assigns missing IDs after the highest existing number, and replaces duplicate magic item and valuable IDs. It clears old effect references and stat modifiers, reapplies worn item effects, and preserves death and petrification.
+Pass a [`Party`][osrlib.crawl.party.Party] for newly rolled characters or a fresh start at round zero. `GameSession.new` uses those character objects directly, assigns missing IDs after the highest existing number, and replaces duplicate magic item and valuable IDs. If the same object appears twice in a pack or in two packs, the game makes two independent copies.
+
+The game clears old effect references and stat modifiers and reapplies worn item effects. A staff of healing forgets the days it healed each target. Dead members stay dead. Each statue gets a new petrification effect that a cure can end.
 
 Use [`party_to_document`][osrlib.core.character.party_to_document] to store characters alone. To continue the same party with the remaining duration of a spell, use [`PartyState`][osrlib.crawl.states.PartyState] from the hand-off. `GameSession.new` copies that state, so playing the next adventure leaves your hand-off intact.

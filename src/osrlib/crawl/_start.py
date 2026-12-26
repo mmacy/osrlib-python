@@ -78,11 +78,10 @@ def _start(
 def _starting_states(
     party: Party | PartyState, adventure: Adventure, setting_state: SettingState | None
 ) -> tuple[PartyState, SettingState]:
-    """Return the party's state and the towns to start with, checked as the same blocks of a save are.
+    """Copy and validate supplied states as on load, or wrap a plain party in a new state.
 
-    A block that's passed in is copied through its JSON form, so it gets the validation a loaded one gets. A plain
-    party's own members go into a new state. Either way, the counters start past every id in use, and they have to
-    leave room for the ids that `_start` gives out.
+    Advance the counters past the IDs in use. For a plain party, check that the counters can also accommodate
+    missing member IDs and replacements for duplicate item and valuable IDs before changing any member.
     """
     # The import is here because `osrlib.persistence` imports the session.
     from osrlib.persistence import (
@@ -144,7 +143,7 @@ def _refuse_unready(state: PartyState, setting: SettingState, key: str | None, *
 
 
 def _keys_used(state: PartyState, setting: SettingState) -> set[str]:
-    """Return the keys of the towns, and those that the party's or a town's things are named with."""
+    """Return town keys, keys in qualified IDs in the party or towns, and keys in `PartyState.needed`."""
     return _keys_named(state, *setting.towns.values()) | state.needed.keys() | setting.towns.keys()
 
 
@@ -182,7 +181,7 @@ def _count_past(allocator: IdAllocator, people: Iterable[Character]) -> None:
 
 
 def _repeats(party: Party) -> Iterator[tuple[str, MagicItemInstance | ValuableInstance]]:
-    """Yield each thing whose id an earlier one has, as `_instances` does. A caller can give it another id."""
+    """Yield the prefix and object for every use of an instance ID after the first in inventory order."""
     seen: set[str] = set()
     for member in party.members:
         for prefix, thing in _instances(member):
@@ -192,9 +191,9 @@ def _repeats(party: Party) -> Iterator[tuple[str, MagicItemInstance | ValuableIn
 
 
 def _separate_packs(party: Party) -> None:
-    """Copy each pack that has an object in two places, or one that an earlier member's pack has too.
+    """Copy a pack if it contains the same object twice or shares an object with an earlier pack.
 
-    Otherwise a new id, a use, or a sale would change both.
+    This lets the game assign an ID, use an item, or sell it without changing the other copy.
     """
     held: dict[int, object] = {}
     for member in party.members:

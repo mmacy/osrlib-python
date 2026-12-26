@@ -258,9 +258,9 @@ def _healed_key(target_id: str) -> str:
 
 
 def _forget_last_game(instance: MagicItemInstance) -> None:
-    """Take out what an item's state records by a game's ledger or clock: its wearer's effects and the days it healed.
+    """Clear the wearer's effect IDs and the last day a staff of healing healed each target.
 
-    A plain party brings neither of them to its next game (see `_start._clean`).
+    A plain party starts with a new effects ledger and clock (see `_start._clean`).
     """
     instance.state = {
         name: value for name, value in instance.state.items() if name != "effect_ids" and not name.startswith(_HEALED)
