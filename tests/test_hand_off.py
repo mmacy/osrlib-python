@@ -10,8 +10,10 @@ from osrlib.core.effects import Condition, EffectDefinition, has_condition
 from osrlib.core.items import (
     AmmunitionTemplate,
     GearTemplate,
+    Inventory,
     ItemInstance,
     MagicItemInstance,
+    ValuableInstance,
 )
 from osrlib.core.monsters import IdAllocator
 from osrlib.core.rng import RngStreams
@@ -61,11 +63,14 @@ from osrlib.crawl.session import GameSession
 from osrlib.crawl.states import Handoff
 from osrlib.crawl.triggers import ItemAcquiredPattern, TimeElapsedPattern, TriggerSpec
 from osrlib.data import load_equipment
-from osrlib.errors import StartRefused
+from osrlib.errors import ContentValidationError, StartRefused
 from osrlib.persistence import (
+    MAX_PARTY_STATE_ITEMS,
     load_game,
+    load_party_state,
     replay_session,
     save_game,
+    save_party_state,
     session_state,
 )
 
@@ -458,3 +463,47 @@ class TestAPlainPartyStartsClean:
         assert first.party.retainers[0].treasure_baseline_cp is not None
         game = GameSession.new(first.party.model_copy(deep=True), adventure(), seed=4)
         assert game.party.retainers[0].treasure_baseline_cp is None
+
+
+class TestThePartyDocument:
+    def test_a_party_goes_through_its_document_to_another_game(self):
+        game = GameSession.new(build_party(), adventure(), seed=3)
+        play(
+            game,
+            GrantItem(character_id=LEAD, item_id="yew-bow"),
+            SetMemberCondition(character_id=LEAD, condition="blind", rounds=600),
+            AdvanceTime(n=10, unit="round"),
+        )
+        state = hand_over(game).party_state
+        document = json.loads(json.dumps(save_party_state(state)))
+        assert document["kind"] == "party_state"
+        assert load_party_state(document) == state
+        assert GameSession.check_new(load_party_state(document), adventure("The tomb"), seed=9) == ()
+
+    def test_a_document_is_checked_as_the_same_block_of_a_save_is(self):
+        state = hand_over(GameSession.new(build_party(), adventure(), seed=3)).party_state
+        for field, value in (("provisions_day", 4), ("clock", {"rounds": "x"}), ("needed", {"The mines": []})):
+            document = save_party_state(state)
+            document["payload"][field] = value
+            with pytest.raises(ContentValidationError, match=field):
+                load_party_state(document)
+        document = save_party_state(state)
+        del document["payload"]["fallen"]
+        with pytest.raises(ContentValidationError, match="fallen"):
+            load_party_state(document)
+
+    def test_only_a_document_limits_how_much_a_party_carries(self):
+        party = build_party()
+        gems = [
+            ValuableInstance(instance_id=f"valuable-{number:04d}", kind="gem", value_gp=1)
+            for number in range(1, MAX_PARTY_STATE_ITEMS + 2)
+        ]
+        for member in party.members:
+            member.inventory = Inventory()
+        party.members[0].inventory.valuables = gems
+        state = hand_over(GameSession.new(party, adventure(), seed=3)).party_state
+        assert GameSession.check_new(state, adventure("The tomb"), seed=9) == ()
+        with pytest.raises(ContentValidationError, match="5,001 separate items and valuables"):
+            load_party_state(save_party_state(state))
+        state.party.members[0].inventory.valuables.pop()
+        assert load_party_state(save_party_state(state)) == state

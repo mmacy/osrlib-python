@@ -19,6 +19,12 @@ Every save includes the accepted commands. Pass `include_event_log=False` to omi
 history. To display events to players, filter them through
 [`player_copy`][osrlib.crawl.events.player_copy] first.
 
+To store a party between adventures, call [`save_party_state`][osrlib.persistence.save_party_state] with the
+[`PartyState`][osrlib.crawl.states.PartyState] from
+[`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off]. Read it back with
+[`load_party_state`][osrlib.persistence.load_party_state] and start the next adventure with it. The document has no
+seed and no handle key, so a player can take it from one game to another.
+
 To reproduce a bug, pass the save to [`replay_session`][osrlib.persistence.replay_session].
 It runs the commands from the [`opening`][osrlib.crawl.session.GameSession.opening], a snapshot
 of the game before the first command. For a separate log or a save from before 3.0, call
@@ -110,8 +116,10 @@ from osrlib.errors import ContentValidationError, ReplayVersionError
 from osrlib.versioning import SCHEMA_VERSION, check_document, engine_version, stamp_document
 
 __all__ = [
+    "MAX_PARTY_STATE_ITEMS",
     "MIGRATIONS",
     "load_game",
+    "load_party_state",
     "migrate_1_to_2",
     "migrate_2_to_3",
     "migrate_3_to_4",
@@ -120,6 +128,7 @@ __all__ = [
     "replay_game",
     "replay_session",
     "save_game",
+    "save_party_state",
     "session_state",
 ]
 
@@ -1369,6 +1378,118 @@ def load_game(document: Mapping[str, object]) -> GameSession:
     except _BAD_SAVE as error:
         raise ContentValidationError(f"save payload failed validation: {_parse_problems(error)}") from error
     return session
+
+
+MAX_PARTY_STATE_ITEMS = 5_000
+"""The most separate items and valuables that a document read by
+[`load_party_state`][osrlib.persistence.load_party_state] can have.
+
+A stack is one item, whatever its quantity. A party in a running game has no such limit, and neither does one you pass
+straight from [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] to
+[`GameSession.new`][osrlib.crawl.session.GameSession.new]."""
+
+
+def save_party_state(state: PartyState) -> dict:
+    """Serialize a party to a document of its own.
+
+    Pass the party from [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off]. The document has the
+    members with everything they carry, the clock, the id counters, the effects on the members, and the definitions of
+    what other adventures wrote. Like a save, it has secrets, such as the true nature of an unidentified ring, but no
+    seed, random stream, or handle key. To store only the characters, use
+    [`party_to_document`][osrlib.core.character.party_to_document].
+
+    Args:
+        state: The party to store.
+
+    Returns:
+        A JSON-compatible dictionary with `kind` set to `"party_state"`, `schema_version`, `engine_version`, and
+            `payload`.
+
+    Examples:
+        ```python
+        import json
+
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import AdvanceTime, LeaveAdventure
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+        from osrlib.persistence import load_party_state, save_party_state
+
+        rules = Ruleset()
+        roll = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        pc = create_character(name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=rules, stream=roll)
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        first = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
+        second = first.model_copy(update={"name": "A Second Delve"})
+
+        session = GameSession.new(Party(members=[pc.character]), first, seed=7, ruleset=rules)
+        session.execute(AdvanceTime(n=3, unit="day"))
+        session.execute(LeaveAdventure())
+        stored = json.dumps(save_party_state(session.hand_off().party_state))
+
+        party = load_party_state(json.loads(stored))
+        session = GameSession.new(party, second, seed=8, ruleset=rules)
+        print(session.clock.days, session.party.members[0].name)
+        # 3 Hild
+        ```
+    """
+    return stamp_document("party_state", state.model_dump(mode="json"))
+
+
+def load_party_state(document: Mapping[str, object]) -> PartyState:
+    """Read a party back from a document that [`save_party_state`][osrlib.persistence.save_party_state] wrote.
+
+    Pass the result to [`GameSession.new`][osrlib.crawl.session.GameSession.new] to start an adventure with the party.
+    Ask [`GameSession.check_new`][osrlib.crawl.session.GameSession.check_new] first whether it can start, because a
+    party that fell, or one in the middle of a trip, loads but can't.
+
+    Args:
+        document: The complete document from `save_party_state`.
+
+    Returns:
+        The party.
+
+    Raises:
+        ContentValidationError: If the envelope is wrong, if the party fails the checks that
+            [`load_game`][osrlib.persistence.load_game] makes of a save's `party_state`, or if it has more than
+            [`MAX_PARTY_STATE_ITEMS`][osrlib.persistence.MAX_PARTY_STATE_ITEMS] separate items and valuables, 5,000.
+        osrlib.errors.SaveVersionError: If the schema version exceeds
+            [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION]. Upgrade osrlib before retrying.
+
+    Examples:
+        ```python
+        from osrlib.errors import ContentValidationError
+        from osrlib.persistence import load_party_state
+
+        try:
+            load_party_state({"kind": "save", "schema_version": 6, "payload": {}})
+        except ContentValidationError as error:
+            print(error)
+        # expected a 'party_state' document, got kind 'save'
+        ```
+    """
+    payload = check_document(document, "party_state")
+    if problem := _costly_keys_problem(payload):
+        raise ContentValidationError(f"party_state document failed validation: {problem}")
+    try:
+        state = PartyState.model_validate(payload)
+        packs = [member.inventory for member in state.party.members]
+        items = sum(len(pack.all_instances()) + len(pack.valuables) for pack in packs)
+        if items > MAX_PARTY_STATE_ITEMS:
+            raise ContentValidationError(
+                f"the party has {items:,} separate items and valuables, and a party_state document can have at most "
+                f"{MAX_PARTY_STATE_ITEMS:,}"
+            )
+        _check_party_state(state)
+    except _BAD_SAVE as error:
+        raise ContentValidationError(f"party_state document failed validation: {_parse_problems(error)}") from error
+    return state
 
 
 def replay_session(document: Mapping[str, object]) -> GameSession:
