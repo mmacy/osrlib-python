@@ -126,6 +126,7 @@ NO_FORWARD = {
     ("party_state", "provisions_day"),
     ("party_state", "reputation"),
     ("party_state", "start_hour"),
+    ("party_state.expedition", "drop_id"),
     ("party_state.expedition", "members"),
     ("setting_state", "regions"),
     ("setting_state", "towns"),
