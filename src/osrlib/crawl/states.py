@@ -75,13 +75,13 @@ from pydantic import ConfigDict, Field, field_validator
 
 from osrlib.core.character import AbilityScoreRolls, Character
 from osrlib.core.clock import GameClock
-from osrlib.core.effects import EffectsLedger
+from osrlib.core.effects import ActiveEffect, EffectsLedger
 from osrlib.core.frozen import _Model
 from osrlib.core.items import ItemTemplate
 from osrlib.core.monsters import IdAllocator, MonsterInstance
 from osrlib.core.spells import SpellTemplate
 from osrlib.crawl._limits import _template_lines
-from osrlib.crawl._names import _qualified_id
+from osrlib.crawl._names import _KEY_PATTERN, _qualified_id
 from osrlib.crawl._ref_lists import _RefList
 from osrlib.crawl.dungeon import DungeonState
 from osrlib.crawl.hiring import Applicant, _refuse_shared_applicant_ids
@@ -100,6 +100,10 @@ __all__ = [
     "SettingState",
     "TownState",
 ]
+
+
+_AdventureKey = Annotated[str, Field(pattern=rf"^{_KEY_PATTERN}$")]
+"""The key of an adventure and its town."""
 
 
 def _adventure_key(name: str) -> str:
@@ -432,6 +436,11 @@ class PartyState(_WithDefinitions):
     Until then, the party can't win, and in town the engine refuses dungeon entry and trip settlement
     with `party.fallen`. For player displays use
     [`PlayerView.party_fallen`][osrlib.crawl.views.PlayerView.party_fallen]."""
+    needed: dict[_AdventureKey, list[str]] = {}
+    """The items and valuables that each adventure the party left unfinished still depends on, sorted, by the
+    adventure's key. [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] records them, with the
+    qualified id of anything the adventure wrote. The party can't sell them or lose them with a member who leaves,
+    exactly as in the adventure itself. An adventure has no entry once the party wins it or while the party plays it."""
 
 
 class TownState(_WithDefinitions):
@@ -477,7 +486,7 @@ class SettingState(_Model):
 
     model_config = ConfigDict(validate_assignment=True)
 
-    towns: dict[Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,39}$")], TownState] = {}
+    towns: dict[_AdventureKey, TownState] = {}
     """The adventure's town, indexed by [`AdventureState.key`][osrlib.crawl.states.AdventureState.key].
     Use `session.setting_state.towns[session.adventure_state.key]` to retrieve it."""
 
@@ -495,11 +504,17 @@ class AdventureState(_WithDefinitions):
 
     model_config = ConfigDict(validate_assignment=True, validate_default=True)
 
-    key: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,39}$")
+    key: _AdventureKey
     """The key for this adventure and its town. Use 1 to 40 lowercase ASCII letters, digits, hyphens, or
     underscores, starting with a letter or digit. A new game derives the key from
     [`Adventure.name`][osrlib.crawl.adventure.Adventure.name]. For example, `"The Mines of Ash"` becomes
     `"the-mines-of-ash"`. If no usable characters remain, the key is `"adventure"`."""
+    opened_round: int = Field(default=0, ge=0)
+    """The clock's round when the party started the adventure, which isn't 0 for a party that comes from another. A
+    [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] with no `since_flag` counts from it."""
+    left_round: int | None = Field(default=None, ge=0)
+    """The clock's round when the party was handed off, or `None` in a running game.
+    [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] sets it."""
     concluded_by: str | None = None
     """ID of the first completed quest with
     [`concludes_adventure`][osrlib.crawl.quests.QuestSpec.concludes_adventure], unless another quest wins
@@ -554,6 +569,13 @@ class AdventureState(_WithDefinitions):
     noise_since_check: bool = False
     """Whether the party has made noise since the last wandering check. See
     [`GameSession.noise_since_check`][osrlib.crawl.session.GameSession.noise_since_check]."""
+    parked_effects: list[ActiveEffect] = []
+    """The effects on this adventure's monsters, doors, and cells, which stay behind when the party is handed off. In a
+    running game it's empty, because those effects are in
+    [`PartyState.ledger`][osrlib.crawl.states.PartyState.ledger] with the members'."""
+    parked_player_effect_ids: dict[str, str] = {}
+    """The id the players know each parked effect by, keyed by effect id, taken from
+    [`PartyState.player_effect_ids`][osrlib.crawl.states.PartyState.player_effect_ids]."""
 
     @field_validator("fired_triggers", "alerted_areas", "heard_areas")
     @classmethod

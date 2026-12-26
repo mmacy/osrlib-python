@@ -778,6 +778,20 @@ class TestSchemaSix:
         members[1]["conditions"] = []
         assert load_game(document).party_state.fallen == []
 
+    def test_a_companion_keeps_their_disguise_and_the_adventure_opened_at_round_0(self):
+        """The view found the disguise through the adventure's characters, which the next adventure doesn't have."""
+        document = schema_five_delve()
+        old = document["payload"]
+        guide = old["party"]["members"][1]["id"]
+        old["adventure"]["characters"] = [
+            {"id": "guide", "name": "Brenna", "class_id": "thief", "level": 1, "appears_as": "fighter"}
+        ]
+        old["joined_characters"] = {"guide": guide}
+        old["party"]["companions"] = [{"member_id": guide, "controller_id": None, "xp_share_pct": 50}]
+        session = load_game(document)
+        assert [record.appears_as for record in session.party.companions] == ["fighter"]
+        assert (session.adventure_state.opened_round, session.adventure_state.left_round) == (0, None)
+
     def test_migration_identifies_a_malformed_wielded_item(self):
         document = schema_five_delve()
         document["payload"]["party"]["members"][0]["inventory"]["wielded"] = [None]

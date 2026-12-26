@@ -2740,14 +2740,14 @@ class GameSession:
         """A `TimeElapsedEvent` for each mark the adventure names from just after round `start` up to round `end`.
 
         Each comes with its round, in the order of the rounds and, on one round, in the order the pairs first appear. A
-        count's anchor is round 0, or the most recent write of its flag, and a flag never written has no mark. The
-        first mark is `turns` turns after the anchor, and a count that a repeating pattern names has one at every
-        multiple of `turns` after it. The multiples an advance passes come from division, so a long advance over a
-        short count costs one step for each mark, not one for each round.
+        count's anchor is the round the adventure opened, or the most recent write of its flag, and a flag never
+        written has no mark. The first mark is `turns` turns after the anchor, and a count that a repeating pattern
+        names has one at every multiple of `turns` after it. The multiples an advance passes come from division, so a
+        long advance over a short count costs one step for each mark, not one for each round.
         """
         marks: list[tuple[int, int, TimeElapsedEvent]] = []
         for order, (turns, since_flag, repeats) in enumerate(self._time_marks):
-            origin = 0 if since_flag is None else self.flag_rounds.get(since_flag)
+            origin = self.adventure_state.opened_round if since_flag is None else self.flag_rounds.get(since_flag)
             if origin is None:
                 continue
             step = turns * ROUNDS_PER_TURN

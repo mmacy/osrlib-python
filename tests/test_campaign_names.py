@@ -496,14 +496,14 @@ _OTHER = {
     "ActiveModifier": "kind dice element save_categories effect_id",
     "Character": "id name class_id race scores alignment extra_languages",
     "RetainerRecord": "member_id employer_id controller_id",
-    "CompanionRecord": "member_id controller_id",
+    "CompanionRecord": "member_id controller_id appears_as",
     "IdAllocator": "counters",
     "EffectDefinition": "duration_unit duration_dice tick stacking expiry condition params",
     "ActiveEffect": "effect_id target_ref state",
     "DeathRecord": "cause",
     "DefeatedMonsterRecord": "monster_id template_id outcome",
     "Expedition": "members treasure_baselines_cp",
-    "PartyState": "player_effect_ids death_records deprivation reputation last_prepared_sleep fallen",
+    "PartyState": "player_effect_ids death_records deprivation reputation last_prepared_sleep fallen needed",
     "PartyLocation": "kind dungeon_id facing",
     "DoorState": "wizard_lock_caster_id wizard_lock_pick_failures",
     "GeneratedCache": "cell_ref treasure_types origin lair_area_ref",
@@ -520,7 +520,7 @@ _OTHER = {
     "JournalEntry": "text speaker",
     "AdventureState": (
         "key monsters npcs flags flag_rounds fired_triggers quests joined_characters listener_state "
-        "alerted_areas heard_areas concluded_by"
+        "alerted_areas heard_areas concluded_by parked_player_effect_ids"
     ),
     "Applicant": "id candidate_id refused",
     "AbilityScoreRolls": "scores rolls dropped",

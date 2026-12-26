@@ -957,7 +957,7 @@ class DawnDuskPattern(_Model):
 
 
 class TimeElapsedPattern(_Model):
-    """A pattern that matches a number of turns passing, counted from the start of play or from a flag's last write.
+    """A pattern that matches a number of turns passing, counted from the adventure's start or a flag's last write.
 
     It matches a [`TimeElapsedEvent`][osrlib.crawl.events.TimeElapsedEvent], which the session emits when the clock
     reaches one of the pattern's marks, wherever the party is: in town, on the road, underground, in an encounter or a
@@ -967,7 +967,9 @@ class TimeElapsedPattern(_Model):
 
     The count runs from an anchor:
 
-    - With no `since_flag`, the anchor is the start of the session's clock, at round 0.
+    - With no `since_flag`, the anchor is the round the party started this adventure, from
+      [`AdventureState.opened_round`][osrlib.crawl.states.AdventureState.opened_round]. That's round 0 unless the
+      party came from another adventure with its clock running.
     - With a `since_flag`, the anchor is the most recent write of that flag by
       [`SetFlag`][osrlib.crawl.commands.SetFlag] or [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag], whatever
       value was written. A flag that has never been written has no anchor and no mark. Writing the flag again moves
@@ -1038,7 +1040,7 @@ class TimeElapsedPattern(_Model):
     [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] passes). A turn is 10 minutes, or 60 rounds, so the first mark
     falls on a round that is `60 * turns` after the anchor."""
     since_flag: str | None = Field(default=None, min_length=1)
-    """The flag whose most recent write is the anchor, or `None`, the default, to count from the start of play.
+    """The flag whose most recent write is the anchor, or `None`, the default, to count from the start of the adventure.
     Nothing checks that the adventure writes the flag, as nothing checks the key of a
     [`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern]. A flag that is never written never starts the count."""
     repeats: bool = False

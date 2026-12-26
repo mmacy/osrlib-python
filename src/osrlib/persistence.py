@@ -934,7 +934,7 @@ def _check_adventure_state(state: AdventureState) -> None:
 
 
 def _check_ending(state: AdventureState, adventure: Adventure, clock: int) -> None:
-    """Check that the quest an adventure ends by is one that concludes it and is complete, and that no round is ahead.
+    """Check that the quest an adventure ends by concludes it and is complete, and that no round is after the clock's.
 
     The party's return to town wins by that quest, and a round of winning means that the adventure is won already.
     """
@@ -946,7 +946,8 @@ def _check_ending(state: AdventureState, adventure: Adventure, clock: int) -> No
             )
         if ending not in state.quests or state.quests[ending].status != "completed":
             raise ContentValidationError(f"save concluded_by names {ending!r}, a quest that isn't completed")
-    for field, at in (("concluded_round", state.concluded_round), ("won_round", state.won_round)):
+    for field in ("opened_round", "left_round", "concluded_round", "won_round"):
+        at = getattr(state, field)
         if at is not None and at > clock:
             raise ContentValidationError(f"save {field} is {at}, after the clock's round {clock}")
 
@@ -1231,8 +1232,8 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             every field except `player_effect_ids`, `flag_rounds`, `fired_triggers`, `journal`, `quests`,
             and `joined_characters`, which older saves can lack. An open trip's `treasure_baselines_cp` must have
             exactly one entry per party member. `concluded_by` must name a completed quest that concludes the
-            adventure, `concluded_round` and `won_round` can't be after the clock's round, and a held `PlaceParty`
-            must set `ends_expedition`.
+            adventure, `opened_round`, `left_round`, `concluded_round`, and `won_round` can't be after the clock's
+            round, and a held `PlaceParty` must set `ends_expedition`.
         osrlib.errors.SaveVersionError: If the schema version exceeds
             [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION]. Upgrade osrlib before retrying.
 

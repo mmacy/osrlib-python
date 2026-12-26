@@ -40,7 +40,6 @@ from osrlib.crawl.events import (
     XpAwardedEvent,
 )
 from osrlib.crawl.party import (
-    CompanionRecord,
     MemberKind,
     Party,
     RetainerRecord,
@@ -390,19 +389,6 @@ def _become_player_character(party: Party, member_id: str) -> list[Event]:
         MemberKindChangedEvent(character_id=member_id, kind=MemberKind.PLAYER_CHARACTER, previous_kind=previous_kind),
         _control_event(member_id, member_id, previous_controller),
     ]
-
-
-def _join_as_companion(party: Party, member_id: str, *, controller_id: str | None, xp_share_pct: int | None) -> None:
-    """Make a member who has just joined the party a companion, with the given controller and experience share.
-
-    The command that adds a companion calls this after it appends the member, and reports the join itself. The
-    member mustn't have a record, and the controller is a player character or `None` for the referee. `None` for the
-    share gives the record's default. The party validates the new record.
-    """
-    fields: dict[str, object] = {"member_id": member_id, "controller_id": controller_id}
-    if xp_share_pct is not None:
-        fields["xp_share_pct"] = xp_share_pct
-    _put_companion(party, CompanionRecord.model_validate(fields))
 
 
 _HANDLERS = {

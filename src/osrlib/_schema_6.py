@@ -350,9 +350,18 @@ def _conclusion(old: dict) -> dict:
     }
 
 
+def _disguise_companions(old: dict) -> None:
+    """Copy the class each companion appears as from the adventure's characters to the companion's record."""
+    disguises = {spec["id"]: spec.get("appears_as") for spec in old["adventure"].get("characters", ())}
+    shown = {member: disguises.get(character) for character, member in old.get("joined_characters", {}).items()}
+    for record in old["party"].get("companions", ()):
+        record["appears_as"] = shown.get(record["member_id"])
+
+
 def _party_state(old: dict) -> dict:
     """Move the starting hour and hiring reputation with the party."""
     exploration = old["exploration"]
+    _disguise_companions(old)
     party = {
         "items": [],
         "spells": [],
@@ -366,6 +375,7 @@ def _party_state(old: dict) -> dict:
         "reputation": old.get("hiring", {}).get("reputation", {}),
         "expedition": _expedition(old),
         "fallen": _fallen(old),
+        "needed": {},
         **{k: exploration[k] for k in ("turns_since_rest", "sleep_count", "last_prepared_sleep", "provisions_day")},
     }
     if "player_effect_ids" in old:
@@ -393,6 +403,10 @@ def _adventure_state(old: dict, key: str) -> dict:
         "items": [],
         "spells": [],
         "key": key,
+        "opened_round": 0,
+        "left_round": None,
+        "parked_effects": [],
+        "parked_player_effect_ids": {},
         "dungeon": old["dungeon_state"],
         "monsters": _by_id(old["monsters"], "monsters"),
         "npcs": _by_id(old["npcs"], "npcs"),

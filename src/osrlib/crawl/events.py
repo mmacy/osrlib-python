@@ -5313,8 +5313,8 @@ class DawnDuskEvent(Event):
 class TimeElapsedEvent(Event):
     """The clock reached a mark of a count that an adventure's time-elapsed pattern names.
 
-    The session emits one when time passing reaches the round `turns` turns after the anchor, the start of play or the
-    most recent write of the flag `since_flag`, wherever the party is. When a
+    The session emits one when time passing reaches the round `turns` turns after the anchor, the round the party
+    started the adventure or the most recent write of the flag `since_flag`, wherever the party is. When a
     [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] with `repeats=True` names the pair, it also emits
     one at each later multiple of `turns`, with `occurrence` counting them. It emits one only for the `turns` and
     `since_flag` pairs that the adventure's triggers and quest clauses name, so an adventure that names none gets none.
@@ -5337,7 +5337,7 @@ class TimeElapsedEvent(Event):
         # 6 turn(s) have passed since flag mine.workers was written, at round 420.
         rise = TimeElapsedEvent(turns=3, occurrence=4, rounds_total=720)
         print(format_message(rise))
-        # 12 turn(s) have passed since play began, mark 4 of a count every 3 turn(s), at round 720.
+        # 12 turn(s) have passed since the adventure began, mark 4 of a count every 3 turn(s), at round 720.
         ```
     """
 
@@ -5355,7 +5355,7 @@ class TimeElapsedEvent(Event):
     """How many turns the count ran, as the pattern's
     [`TimeElapsedPattern.turns`][osrlib.crawl.triggers.TimeElapsedPattern.turns] gives it."""
     since_flag: str | None = None
-    """The flag whose most recent write started the count, or `None` for a count from the start of play, as the
+    """The flag whose most recent write started the count, or `None` for a count from the start of the adventure, as the
     pattern's [`TimeElapsedPattern.since_flag`][osrlib.crawl.triggers.TimeElapsedPattern.since_flag] gives it."""
     occurrence: int = Field(default=1, ge=1)
     """Which mark of the count this is: 1, the default, for the mark `turns` turns after the anchor, 2 for the mark

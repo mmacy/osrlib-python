@@ -59,6 +59,7 @@ from pydantic import (
     Field,
     SerializerFunctionWrapHandler,
     ValidationError,
+    field_validator,
     model_serializer,
     model_validator,
 )
@@ -69,7 +70,7 @@ from osrlib.core.character import Character
 from osrlib.core.effects import Condition, has_condition
 from osrlib.core.frozen import _Model
 from osrlib.core.ruleset import Ruleset
-from osrlib.data import load_ability_tables
+from osrlib.data import load_ability_tables, load_classes
 
 __all__ = [
     "MAX_PARTY_MEMBERS",
@@ -430,6 +431,18 @@ class CompanionRecord(_Model):
     osrlib's, the same half that the SRD gives a retainer. A person the party escorts, who takes no part in its
     decisions or its fights, has 0. [`Party.xp_share_pct`][osrlib.crawl.party.Party.xp_share_pct] reads it for every
     award."""
+    appears_as: str | None = None
+    """The id of the built-in class the players see while the referee controls the companion, or `None` for the
+    companion's own. [`JoinParty`][osrlib.crawl.commands.JoinParty] copies it from
+    [`CharacterSpec.appears_as`][osrlib.crawl.adventure.CharacterSpec.appears_as], so the disguise lasts into the
+    next adventure."""
+
+    @field_validator("appears_as")
+    @classmethod
+    def _appears_as_a_class(cls, value: str | None) -> str | None:
+        if value is not None:
+            load_classes().get(value)
+        return value
 
 
 class Party(_Model):

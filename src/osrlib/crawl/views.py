@@ -6128,22 +6128,15 @@ def _companion_view(session, member) -> CompanionView:
     The class is the one the adventure's author wrote for the players to see, when the companion joined from the
     adventure's characters and the author wrote one, and the companion's own otherwise.
     """
-    shown_class_id = member.class_id
-    class_name = member.definition.name
-    for character_ref, member_id in session.joined_characters.items():
-        if member_id != member.id:
-            continue
-        appears_as = next((spec.appears_as for spec in session.adventure.characters if spec.id == character_ref), None)
-        if appears_as is not None:
-            shown_class_id = appears_as
-            class_name = load_classes().get(appears_as).name
-        break
+    record = session.party.companion_record(member.id)
+    disguise = None if record is None or record.appears_as is None else load_classes().get(record.appears_as)
+    shown = disguise or member.definition
     inventory = member.inventory
     return CompanionView(
         id=member.id,
         name=member.name,
-        class_id=shown_class_id,
-        class_name=class_name,
+        class_id=shown.id,
+        class_name=shown.name,
         wielded=tuple(_one_in_hand(instance) for instance in inventory.wielded),
         worn_armour=_one_in_hand(inventory.worn_armour) if inventory.worn_armour is not None else None,
         shield=_one_in_hand(inventory.shield) if inventory.shield is not None else None,
