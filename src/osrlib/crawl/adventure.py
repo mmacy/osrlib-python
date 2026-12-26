@@ -1270,9 +1270,13 @@ class AdventurePlacement(_Model):
         FrozenMap()
     )
     """Map adventure flag keys to setting flag keys, for example `{"idol_returned": "alder_grateful"}`.
-    Use a distinct setting key for each adventure key. Both keys must be 1 to 200 characters and can't have the
-    reserved form `@<key>/<id>`. Use the setting key in town and zone conditions defined in the setting. Omit the
-    mapping to share no flags."""
+    Use a distinct setting key for each pair in this placement. Other adventures can pair their flags with
+    the same setting key. Both keys must be 1 to 200 characters and can't have the reserved form `@<key>/<id>`.
+
+    Opening the adventure copies each paired value and last write round from
+    [`RegionState`][osrlib.crawl.states.RegionState]. Commands write both values together. Use the setting key
+    in the setting's town and zone conditions and the local key in the adventure. Omit the mapping to share
+    no flags."""
     guided_when: tuple[ConditionSpec, ...] = ()
     """A sequence of [`ConditionSpec`][osrlib.crawl.gates.ConditionSpec] checks for a reliable guide. All must
     hold for the party to count as guided and avoid losing direction. Use the adventure's flags, items, or characters.
@@ -3132,6 +3136,8 @@ def _play_reference_problems(
     magic: MagicItemCatalog,
     spells: SpellCatalog,
     placed: _Placed | None = None,
+    *,
+    setting_checked: bool = False,
 ) -> list[str]:
     """Return a line for each reference in the adventure that play or a view looks up with a lookup that raises.
 
@@ -3154,7 +3160,11 @@ def _play_reference_problems(
     _validate_disguises(monsters, errors)
     refs = _References(adventure, monsters, equipment, magic, spells, placed)
     towns = {_TOWN_REF: adventure.town}
-    if placed is not None:
+    if placed is not None and setting_checked and not any(refs.has_catalog_item(key) for key in refs.valuables):
+        # Only the home town changes. If a valuable shadows a catalog item in a damaged adventure,
+        # check every price again because a town can ask for several of that item.
+        towns = {f"town {placed.home_id!r}": placed.home}
+    elif placed is not None:
         towns = {f"town {town_id!r}": town for town_id, town in placed.towns.items()}
     for owner, town in towns.items():
         _validate_town_retainers(town, owner, refs, errors)
@@ -3232,7 +3242,9 @@ def _validate_canonical_references(
     """
     problems = []
     # An id with colons in it could make the reference of a town's feature the reference of a dungeon's too.
-    towns: dict[str | None, TownSpec] = {None: adventure.town} if placed is None else {**placed.towns}
+    towns: dict[str | None, TownSpec] = {}
+    if any(dungeon.id.partition(":")[0] == _TOWN_REF for dungeon in adventure.dungeons):
+        towns = {None: adventure.town} if placed is None else {**placed.towns}
     seen: dict[str, tuple[str, str, int, str, str]] = {
         _town_feature_ref(town_id, feature.id): (
             "feature",
@@ -3988,11 +4000,6 @@ def _placed_problems(
                 errors.append(f"site of dungeon {dungeon_id!r}: shown_when references {problem}")
     for problem in _condition_problems(placement.guided_when, refs):
         errors.append(f"placement guided_when references {problem}")
-    shared: dict[str, str] = {}
-    for own, flag in placement.flags.items():
-        if flag in shared:
-            errors.append(f"placement pairs setting flag {flag!r} with both {shared[flag]!r} and {own!r}")
-        shared.setdefault(flag, own)
     of_setting = {template.id for template in setting.monsters}
     for template_id in dict.fromkeys(template.id for template in adventure.monsters if template.id in of_setting):
         errors.append(f"monster id {template_id!r} is bundled by both the adventure and the setting")
@@ -4002,7 +4009,7 @@ def _placed_problems(
 
 
 def _place(adventure: Adventure, setting: Setting, placement: AdventurePlacement) -> tuple[_Placed, list[str]]:
-    """Put an adventure on a map, and return what's wrong with its home town and its sites there."""
+    """Check the home town, sites and flag pairs, including for games and campaigns loaded from saves."""
     errors: list[str] = []
     placed = _Placed(setting, placement.town, _placed_home(adventure, setting, placement, errors))
     dungeons = {dungeon.id for dungeon in adventure.dungeons}
@@ -4010,10 +4017,15 @@ def _place(adventure: Adventure, setting: Setting, placement: AdventurePlacement
         if dungeon_id not in dungeons:
             errors.append(f"placement names unknown dungeon {dungeon_id!r}")
         _validate_hexes((site.at,), setting.region, f"site of dungeon {dungeon_id!r}", errors, dry=True)
+    shared: dict[str, str] = {}
+    for own, flag in placement.flags.items():
+        if flag in shared:
+            errors.append(f"placement pairs setting flag {flag!r} with both {shared[flag]!r} and {own!r}")
+        shared.setdefault(flag, own)
     return placed, errors
 
 
-def _bundled_place(adventure: Adventure) -> _Placed | None:
+def _bundled_place(adventure: Adventure, *, checked_setting: Setting | None = None) -> _Placed | None:
     """Return the map that an adventure bundles, with its home town there as it is in play, or `None` without a map.
 
     Raises:
@@ -4023,7 +4035,8 @@ def _bundled_place(adventure: Adventure) -> _Placed | None:
     if adventure.setting is None or adventure.placement is None:
         return None
     placed, errors = _place(adventure, adventure.setting, adventure.placement)
-    if problems := [*_map_problems(adventure.setting), *errors]:
+    problems = errors if adventure.setting is checked_setting else [*_map_problems(adventure.setting), *errors]
+    if problems:
         raise ContentValidationError("the adventure can't be played on its map:\n" + "\n".join(problems))
     return placed
 
@@ -4155,14 +4168,13 @@ def measure_adventure(adventure: Adventure) -> AdventureLength:
 
 
 class UnknownField(_Model):
-    """A field in an adventure document that the adventure's models don't define.
+    """A field the model doesn't define in an adventure, setting, or placement.
 
     [`find_unknown_fields`][osrlib.crawl.adventure.find_unknown_fields] returns one for each such field.
 
     Loading the document drops the field without an error, so it has no effect on play. It's
     usually a misspelling, a field that belongs on another model, or a field from a newer osrlib.
-    Show it to the author before you save the document, because a save from the loaded
-    [`Adventure`][osrlib.crawl.adventure.Adventure] doesn't contain it.
+    Warn the author before saving because the saved copy omits the field.
 
     The model is frozen. Its `model_dump(mode="json")` returns `path`, `model`, and `location`,
     which you can send to a client.
@@ -4203,41 +4215,33 @@ class UnknownField(_Model):
         return _location(self.path)
 
 
-def find_unknown_fields(document: object) -> tuple[UnknownField, ...]:
-    """Return every field of an adventure document that the adventure's models don't define.
+def find_unknown_fields(
+    document: object, *, kind: Literal["adventure", "setting", "placement"] = "adventure"
+) -> tuple[UnknownField, ...]:
+    """Find unknown fields in an adventure, a setting, or a placement.
 
-    Call it on the raw document, the `dict` you parsed from JSON, before you validate it, and show
-    each warning to the author. It's for authoring tools and scripts. Validating the document with
-    `Adventure.model_validate` ignores a field that the models don't define, so a misspelled field, such as
-    `target` for a trap's `affects`, loads without an error and does nothing in play. This
-    function finds those fields. It doesn't change what loading accepts: a document with unknown
-    fields still validates and plays as before, and
-    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] still checks the loaded
-    adventure.
+    Pass the dictionary you parsed from JSON to warn authors about misspelled fields before
+    loading drops them. For example, a site with `chated=False` loads with the default `charted=True`.
+    The check includes bundled content and commands in triggers and quests. It recognizes field
+    aliases and treats mapping keys such as dungeon IDs as data.
 
-    It checks the whole document, with everything the adventure bundles: the town, the dungeons
-    and their levels, areas, features, traps, keyed encounters, and treasure, the bundled
-    monsters, items, and spells, and the triggers and quests. A command that a trigger or a quest
-    runs as a consequence or a reward is checked as any other model is, although a command you
-    pass to [`GameSession.execute`][osrlib.crawl.session.GameSession.execute] ignores unknown
-    fields by design. It reads the models' field definitions, so it covers a field that a
-    later osrlib adds without a change of its own. It accepts a field by its name or by its
-    alias, finds the member of a discriminated union by the member's tag, and reads the keys of
-    a mapping field, such as a level's `edges`, as data rather than field names.
-
-    The function doesn't validate the document. It skips a part of the document whose structure
-    doesn't fit the model there, and checks the rest. Examples are a string where a model is
-    expected, and a union member whose tag is missing or matches no member. The function returns
-    no warning for that part, and validating the document reports the part as an error. A
-    document that isn't a JSON object returns no warnings. The function never raises for a value
-    parsed from JSON.
+    This check skips malformed parts, such as a command without a recognized tag. Validate the
+    document separately to catch those errors.
 
     Args:
-        document: The adventure document, as a JSON object parsed into a `dict`.
+        document: A decoded adventure, setting, or placement. For a full adventure document,
+            first extract the payload with [`check_document`][osrlib.versioning.check_document].
+            You can pass the entire result of [`save_setting`][osrlib.persistence.save_setting].
+            The function then checks only its payload and prefixes paths with `payload`.
+        kind: Use `"adventure"` (the default), `"setting"`, or `"placement"` for a bare object.
+            A document with `kind="setting"` and a `payload` always uses the setting model.
 
     Returns:
-        One [`UnknownField`][osrlib.crawl.adventure.UnknownField] for each unknown field, in the
-        order they appear in the document. The tuple is empty when every field is known.
+        One [`UnknownField`][osrlib.crawl.adventure.UnknownField] per unknown field in document
+            order. The tuple is empty if the check finds none or the document isn't a JSON object.
+
+    Raises:
+        ValueError: The document kind is unknown.
 
     Examples:
         ```python
@@ -4279,6 +4283,19 @@ def find_unknown_fields(document: object) -> tuple[UnknownField, ...]:
         adventure = Adventure.model_validate(document)  # still loads, without the field
         print(adventure.dungeon("crypt").level(1).areas[0].trap.affects)
         # triggerer
+
+        placement = {"dungeons": {"mine": {"at": "0401", "chated": False}}}
+        warning = find_unknown_fields(placement, kind="placement")[0]
+        print(warning.location, warning.model)
+        # dungeons.mine.chated SitePlacement
         ```
     """
-    return tuple(UnknownField(path=path, model=model) for path, model in _unknown_fields(Adventure, document))
+    prefix: tuple[str, ...] = ()
+    if isinstance(document, Mapping) and document.get("kind") == "setting" and "payload" in document:
+        kind, document, prefix = "setting", document["payload"], ("payload",)
+    roots = {"adventure": Adventure, "setting": Setting, "placement": AdventurePlacement}
+    if kind not in roots:
+        raise ValueError(f"unknown document kind {kind!r}")
+    return tuple(
+        UnknownField(path=(*prefix, *path), model=model) for path, model in _unknown_fields(roots[kind], document)
+    )

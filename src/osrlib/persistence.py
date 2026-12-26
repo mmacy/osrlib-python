@@ -117,13 +117,15 @@ from osrlib.crawl.adventure import (
     _CANDIDATES_LIMIT,
     MAX_ID_LENGTH,
     Adventure,
+    AdventurePlacement,
     Setting,
     _bundled_place,
     _disguise_problem,
     _validate_canonical_references,
+    validate_setting,
 )
 from osrlib.crawl.battle import BattleState
-from osrlib.crawl.campaign import Campaign
+from osrlib.crawl.campaign import Campaign, CampaignAdventure
 from osrlib.crawl.commands import Command, JoinParty, LeaveParty, PlaceParty, SessionMode, parse_command
 from osrlib.crawl.dungeon import DroppedItem, DropPile, _PartyDrop
 from osrlib.crawl.encounter import EncounterState, _restore_chase_distances
@@ -921,9 +923,11 @@ _OPTIONAL_STATE_FIELDS: dict[type[_Model], frozenset[str]] = {
     EncounterState: frozenset({"campfire"}),
     BattleState: frozenset({"range_scale"}),
     _Opening: frozenset({"campaign_id", "run_number"}),
+    Campaign: frozenset({"setting", "from_party_state"}),
+    CampaignAdventure: frozenset({"placement"}),
     PartyState: frozenset({"items", "spells", "player_effect_ids", "away", "journey"}),
     SettingState: frozenset({"regions"}),
-    RegionState: frozenset({"items", "spells", "piles"}),
+    RegionState: frozenset({"items", "spells", "piles", "flags", "flag_rounds"}),
     DropPile: frozenset({"party_drops"}),
     _PartyDrop: frozenset({"coins", "valuable_ids", "brought_cp"}),
     TownState: frozenset({"items", "spells", "met_candidates"}),
@@ -1059,11 +1063,13 @@ def _check_remembered_candidates(town: TownState) -> None:
             )
 
 
-def _check_setting_state(state: SettingState) -> None:
-    """Check the applicants of each saved town."""
+def _check_setting_state(state: SettingState, clock: int) -> None:
+    """Check the flags on each map and the applicants of each saved town."""
     _require_saved_fields(state, "setting_state")
     for key, region in state.regions.items():
         _require_saved_fields(region, f"setting_state.regions.{key}")
+        if problems := _flag_round_problems(region.flag_rounds, region.flags, clock):
+            raise ContentValidationError(f"save region {key!r} failed validation:\n" + "\n".join(problems))
         _refuse_overlong_names(region)
     for key, town in state.towns.items():
         _require_saved_fields(town, f"setting_state.towns.{key}")
@@ -1239,10 +1245,11 @@ def _check_adventure_references(session: GameSession) -> None:
         raise ContentValidationError("save monsters failed validation:\n" + "\n".join(problems))
 
 
-def _check_party_references(session: GameSession) -> None:
+def _check_party_references(session: GameSession, *, at_rest: bool = False) -> None:
     """Raise `ContentValidationError` if the adventure's state doesn't fit the party's clock, counters, and members.
 
-    The state is that of the adventure in play, or one from a hand-off, whose rounds are at or before its `left_round`.
+    A saved campaign entry has no writes after `left_round`. When a game opens for a return, the
+    adventure already includes shared flag changes made while the party was away.
     """
     party, state = session.party_state, session.adventure_state
     clock = party.clock.rounds if state.left_round is None else state.left_round
@@ -1263,7 +1270,17 @@ def _check_party_references(session: GameSession) -> None:
     running = {effect.effect_id for effect in party.ledger.effects}
     if shared := sorted(running.intersection(parked)):
         raise ContentValidationError(f"save parked_effects has effects the party's ledger already has: {shared!r}")
-    if problems := _flag_round_problems(state.flag_rounds, state.flags, clock):
+    rounds = state.flag_rounds
+    placement, setting = session.adventure.placement, session.adventure.setting
+    if not at_rest and state.left_round is not None and placement is not None and setting is not None:
+        region = session.setting_state.regions.get(setting.id)
+        if region is not None:
+            for own, key in placement.flags.items():
+                if rounds.get(own) != region.flag_rounds.get(key) or state.flags.get(own) != region.flags.get(key):
+                    raise ContentValidationError(f"shared flag {own!r} disagrees with the map on return")
+            # The region's rounds were checked against the party's clock by _check_setting_state.
+            rounds = {key: at for key, at in rounds.items() if key not in placement.flags}
+    if problems := _flag_round_problems(rounds, state.flags, clock):
         raise ContentValidationError("save flag_rounds failed validation:\n" + "\n".join(problems))
     member_ids = {member.id for member in party.party.members if member.id is not None}
     # A hand-off leaves the effects on a member with the party.
@@ -1523,7 +1540,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         _validate_canonical_references(adventure, placed=_bundled_place(adventure))
         items = _check_party_state(party)
         _check_numbers(items=items, setting_state=setting, adventure_state=state, run=run)
-        _check_setting_state(setting)
+        _check_setting_state(setting, party.clock.rounds)
         _check_adventure_state(state)
         _check_ending(state, adventure, party.clock.rounds)
         if adventure.setting is None and state.key not in setting.towns:
@@ -2091,12 +2108,15 @@ count. [`load_campaign`][osrlib.persistence.load_campaign] accepts a full histor
 def save_campaign(campaign: Campaign) -> dict:
     """Return a snapshot of a campaign, including all its adventures and run history.
 
-    Store the whole dictionary after you add adventures, change rules, or open, close, or abandon a run.
+    Store the dictionary after adding or placing adventures, changing rules, or opening, closing,
+    or abandoning a run. The payload includes the campaign setting once and each placement alongside
+    its adventure, even if the adventure originally bundled them.
     Pass it to [`load_campaign`][osrlib.persistence.load_campaign] to restore the campaign.
     Keep it with the referee or on the server because it includes hidden content.
 
-    While a run is open, the campaign records its number and opening digest. The party, towns, and
-    adventure progress still reflect the start of the campaign or the last hand-off.
+    While a run is open, the campaign records its number and opening digest. The party, towns, chart,
+    shared flags, and adventure progress still reflect the start of the campaign or the last hand-off.
+    A hand-off on the road can include an open trip.
     Use [`save_game`][osrlib.persistence.save_game] separately for the current game and its logs.
     If you store either document as JSON, supply JSON-compatible listener data.
 
@@ -2134,7 +2154,9 @@ def save_campaign(campaign: Campaign) -> dict:
         # campaign save
         ```
     """
-    payload = campaign.model_dump(mode="json", exclude={"adventures": {"__all__": {"state": {"listener_state"}}}})
+    # Each adventure plays with the campaign's map. Store it once, even for a bundled adventure.
+    omit = {"state": {"listener_state"}, "adventure": {"setting", "placement"}}
+    payload = campaign.model_dump(mode="json", exclude={"adventures": {"__all__": omit}})
     for entry, saved in zip(campaign.adventures, payload["adventures"], strict=True):
         if entry.state is not None:
             # As in a game save, listener data may contain non-finite numbers. The envelope copies it.
@@ -2163,28 +2185,64 @@ def _parsed_campaign(payload: dict) -> dict:
     return {**payload, "adventures": parsed}
 
 
+def _restore_campaign_map(payload: dict) -> None:
+    """Reassemble placed adventures on the private copy returned by `check_document`.
+
+    An adventure without dungeons needs its setting even for model validation. Parse the map once.
+    """
+    setting = payload.get("setting")
+    if setting is not None:
+        setting = Setting.model_validate(setting)
+        validate_setting(setting)
+        payload["setting"] = setting
+    entries = payload.get("adventures")
+    if not isinstance(entries, list | tuple):
+        return
+    for entry in entries:
+        if not isinstance(entry, dict) or not isinstance(adventure := entry.get("adventure"), dict):
+            continue
+        if adventure.get("setting") is not None or adventure.get("placement") is not None:
+            raise ContentValidationError("a campaign stores the setting and placement outside the adventure")
+        if entry.get("placement") is not None:
+            if setting is None:
+                raise ContentValidationError("a placement needs a campaign setting")
+            placement = AdventurePlacement.model_validate(entry["placement"])
+            entry["placement"] = placement
+            entry["adventure"] = {**adventure, "setting": setting, "placement": placement}
+
+
 def _check_campaign_states(campaign: Campaign) -> None:
     """Check each state at rest against its adventure and the common ID counters."""
     party, setting = campaign.party_state, campaign.setting_state
     items = _check_party_state(party)
     items = _check_numbers(items=items, setting_state=setting, ruleset=campaign.ruleset)
-    _check_setting_state(setting)
+    _check_setting_state(setting, party.clock.rounds)
     members = {member.id for member in party.party.members}
     if any(effect.target_ref not in members for effect in party.ledger.effects):
         raise ContentValidationError("campaign party ledger has effects on nonmembers")
     # Attaching states links doors and refreshes item names. Keep those changes out of the document.
     # Copy the party just once, regardless of how many adventures it has played.
     people = party.model_copy(deep=True)
+    regional = setting.model_copy(deep=True)
     for entry in campaign.adventures:
-        _refuse_over_limits(entry.adventure)
-        _validate_canonical_references(entry.adventure)
+        _refuse_over_limits(entry.adventure, checked_setting=campaign.setting)
+        placed = _bundled_place(entry.adventure, checked_setting=campaign.setting)
         state = entry.state
         saved_states = None
         if state is not None:
             _check_numbers(items=items, adventure_state=state)
             _check_adventure_state(state)
-            town = setting.towns[entry.key].model_copy(deep=True)
-            saved_states = (people, SettingState(towns={entry.key: town}), state.model_copy(deep=True))
+            progress = state.model_copy(deep=True)
+            if people.journey is not None:
+                # History checks each departure. A return starts where the party is now, even after a win
+                # underground. Check the recorded chart before emerging from a tunnel can correct it.
+                assert placed is not None
+                if people.journey.entered is not None and (
+                    problems := _journey._map_state_problems(people, regional, placed)
+                ):
+                    raise ContentValidationError("\n".join(problems))
+                _journey._open_place(people, regional, progress, placed)
+            saved_states = (people, regional, progress)
         # The constructor checks play references such as entrances, including in unplayed adventures.
         game = GameSession(
             party=people.party,
@@ -2193,6 +2251,7 @@ def _check_campaign_states(campaign: Campaign) -> None:
             master_seed=0,
             streams=RngStreams(master_seed=0),
             _saved_states=saved_states,
+            _campaign_place=placed,
         )
         if state is None:
             continue
@@ -2200,8 +2259,9 @@ def _check_campaign_states(campaign: Campaign) -> None:
         _check_ending(state, entry.adventure, state.left_round)
         # A state at rest is what a return starts with.
         game.mode = SessionMode.RETURNING
+        game._check_packs_against_piles()
         _check_adventure_references(game)
-        _check_party_references(game)
+        _check_party_references(game, at_rest=True)
         if problems := _open_state_problems(game):
             raise ContentValidationError("campaign adventure failed validation:\n" + "\n".join(problems))
 
@@ -2214,7 +2274,9 @@ def load_campaign(document: Mapping[str, object]) -> Campaign:
     If you lost that save, [`Campaign.abandon`][osrlib.crawl.campaign.Campaign.abandon] discards the run's
     progress. Between runs, call [`Campaign.open`][osrlib.crawl.campaign.Campaign.open] to play.
 
-    Loading checks the run history against the clock, towns, and adventure states. It checks references
+    Loading restores each placed adventure with the campaign's setting and its placement. It checks
+    the run history against the clock, towns, and adventure states. On a map, it also checks the
+    party's journey, open trip, known sites, and shared flag rounds. It checks references
     needed for play even in adventures the party hasn't visited. Opening an adventure also runs full
     authoring validation, so a new authoring rule can prevent one adventure from starting while the rest
     of the campaign remains available.
@@ -2269,6 +2331,7 @@ def load_campaign(document: Mapping[str, object]) -> Campaign:
         payload = check_document(document, "campaign")
         if problem := _costly_keys_problem(_parsed_campaign(payload)):
             raise ContentValidationError(f"campaign document failed validation: {problem}")
+        _restore_campaign_map(payload)
         campaign = Campaign.model_validate(payload)
         campaign._check_history()
         _check_campaign_states(campaign)

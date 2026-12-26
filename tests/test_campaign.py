@@ -1,6 +1,7 @@
 """Play, save and recover campaigns independently of their open games."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -9,6 +10,9 @@ from osrlib import persistence
 from osrlib.core.effects import ActiveCondition, Condition
 from osrlib.core.items import GearTemplate
 from osrlib.core.ruleset import Ruleset
+from osrlib.crawl import _limits
+from osrlib.crawl import adventure as documents
+from osrlib.crawl.adventure import AdventurePlacement, Setting, SitePlacement, TownSpec
 from osrlib.crawl.campaign import Campaign
 from osrlib.crawl.commands import (
     AdvanceTime,
@@ -17,21 +21,32 @@ from osrlib.crawl.commands import (
     DamageMember,
     DropItems,
     EnterDungeon,
+    EnterTown,
+    GrantCoins,
     GrantItem,
+    IncrementFlag,
     LeaveAdventure,
     LeaveBehind,
+    LeaveDungeon,
     MoveParty,
     OpenDoor,
+    PlaceParty,
     Rejoin,
+    Rest,
     ResumeAdventure,
     SessionMode,
     SetFlag,
     SetHiringIllWill,
+    SetOut,
     TakeTreasure,
+    Travel,
     TravelToTown,
+    UseStairs,
 )
-from osrlib.crawl.dungeon import Direction
+from osrlib.crawl.dungeon import DescriptionVariant, Direction
+from osrlib.crawl.gates import FlagEqualsCondition
 from osrlib.crawl.interpreter import Interpreter
+from osrlib.crawl.region import ZoneSpec
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.triggers import TimeElapsedPattern, TriggerSpec
 from osrlib.errors import ContentValidationError, StartRefused
@@ -45,6 +60,9 @@ from osrlib.persistence import (
     save_game,
 )
 from test_hand_off import IN_THE_VAULT, LEAD, MAGE, SECOND, THIRD, adventure, play
+from test_losing_the_way import LEFT, NORTH, wood
+from test_setting import ALDER, ASHVALE, BELL, region
+from test_travel import CRYPT, HOUR, TO_THE_CRYPT, cave, crypt, listening, loot
 
 
 def prepared(identity="road"):
@@ -477,3 +495,337 @@ def test_a_plain_party_of_statues_cannot_start_a_campaign():
         Campaign.start("Road", party, id="road")
     assert [reason.code for reason in error.value.rejections] == ["session.start.party_fallen"]
     assert party.members[0].id is None
+
+
+def test_a_campaign_saved_by_3_1_keeps_its_document_and_plays_on():
+    document = json.loads((Path(__file__).parent / "saves" / "campaign_3.1.0.json").read_text(encoding="utf-8"))
+    assert document["engine_version"] == "3.1.0"
+    campaign = load_campaign(document)
+    assert save_campaign(campaign)["payload"] == document["payload"]
+    assert campaign.setting is campaign.view("player").chart is None
+    game = campaign.open("mine", seed=12)
+    play(game, ResumeAdventure(), AdvanceTime(n=1, unit="turn"), LeaveAdventure())
+    campaign.close(replay_session(save_game(game)))
+    assert restored(campaign).adventures[0].state.flags == {"dug": 1}
+    assert [(run.opened_round, run.closed_round) for run in campaign.runs] == [(0, 7), (7, 67)]
+
+
+def test_the_refusal_for_a_bundled_map_says_how_to_play_it():
+    with pytest.raises(ValueError, match="start the campaign with"):
+        prepared().add_adventure(crypt(), key="crypt")
+    campaign = Campaign.start("Road", build_party(), id="road", setting=ASHVALE)
+    with pytest.raises(ValueError, match="different setting.*pass a placement"):
+        campaign.add_adventure(wood(), key="other")
+
+
+def test_a_campaign_chooses_one_map_and_fixes_a_placement_at_the_first_opening():
+    here, there = AdventurePlacement(town="alder"), AdventurePlacement(town="bell")
+    invalid = AdventurePlacement(town="nowhere")
+    no_map = prepared()
+    with pytest.raises(ValueError, match="setting"):
+        no_map.add_adventure(adventure(), key="crypt", placement=here)
+    with pytest.raises(ValueError, match="setting"):
+        no_map.place_adventure("mines", here)
+    with pytest.raises(ValueError, match="frozen"):
+        no_map.setting = ASHVALE
+    with pytest.raises(ContentValidationError, match="off the map"):
+        bad = ASHVALE.model_copy(update={"towns": (ALDER.model_copy(update={"at": "9901"}),)})
+        Campaign.start("Road", build_party(), id="road", setting=bad)
+    campaign = Campaign.start("Road", build_party(), id="road", setting=ASHVALE)
+    with pytest.raises(ContentValidationError, match="unknown town"):
+        campaign.add_adventure(adventure(), key="crypt", placement=invalid)
+    campaign.add_adventure(adventure(), key="crypt")
+    campaign = restored(campaign)
+    assert campaign.check_open("crypt")[0].code == "campaign.adventure.unplaced"
+    with pytest.raises(StartRefused, match="campaign.adventure.unplaced"):
+        campaign.open("crypt", seed=11)
+    assert not campaign.runs
+    with pytest.raises(ValueError, match="unknown adventure"):
+        campaign.place_adventure("absent", here)
+    campaign.place_adventure("crypt", here)
+    with pytest.raises(ContentValidationError, match="unknown town"):
+        campaign.place_adventure("crypt", invalid)
+    assert campaign.adventures[0].placement == here
+    campaign.place_adventure("crypt", there)
+    game = campaign.open("crypt", seed=11)
+    assert game.view("player").town_name == "Bell"
+    with pytest.raises(ValueError, match="fixed"):
+        campaign.place_adventure("crypt", here)
+    campaign.abandon()
+    with pytest.raises(ValueError, match="fixed"):
+        campaign.place_adventure("crypt", here)
+
+
+def test_a_bundled_map_is_stored_once_and_close_compares_both_documents():
+    campaign = Campaign.start("Road", build_party(), id="road", setting=ASHVALE)
+    bundled = crypt(placement=AdventurePlacement(town="alder"), dungeons=(), quests=())
+    campaign.add_adventure(bundled, key="road")
+    game = campaign.open("road", seed=0)
+    play(game, LeaveAdventure())
+    campaign, game = resume(campaign, game)
+    payload = save_campaign(campaign)["payload"]
+    assert payload["setting"] == ASHVALE.model_dump(mode="json")
+    entry = payload["adventures"][0]
+    assert entry["placement"] == bundled.placement.model_dump(mode="json")
+    assert {"setting", "placement"}.isdisjoint(entry["adventure"])
+    original = game.adventure
+    game.adventure = original.model_copy(update={"setting": ASHVALE.model_copy(update={"name": "Elsewhere"})})
+    refused(campaign, game)
+    game.adventure = original.model_copy(update={"placement": AdventurePlacement(town="bell")})
+    refused(campaign, game)
+    game.adventure = original
+    campaign.close(game)
+    assert restored(campaign).adventures[0].adventure == bundled
+
+
+QUIET_VALE = region(
+    zones=(ZoneSpec(id="patrol", hexes=("0103", "0202", "0302", "0402", "0401", "0503"), chance_in_six=0),)
+)
+
+
+def test_starting_a_campaign_keeps_the_marching_day_but_starts_at_the_new_home_town():
+    game = listening(GameSession.new(build_party(), crypt(setting=QUIET_VALE), seed=3))
+    play(game, SetOut(), *TO_THE_CRYPT, Travel(direction="south", forced=True), Travel(direction="north", forced=True))
+    play(game, PlaceParty(location={"kind": "town", "town_id": "alder"}, ends_expedition=True), LeaveAdventure())
+    party = game.hand_off().party_state
+    assert party.journey.overmarched and party.journey.day.marched == 12 * HOUR
+    campaign = Campaign.start("Road", party, id="road", setting=QUIET_VALE)
+    campaign.add_adventure(crypt(home="bell", setting=QUIET_VALE), key="next")
+    campaign = restored(campaign)
+    assert campaign.view("player").at is None
+    game = campaign.open("next", seed=5)
+    assert game.view("player").town_name == "Bell"
+    play(game, SetOut())
+    march = Travel(direction="northwest", forced=True)
+    assert [reason.code for reason in game.preview(march)] == ["travel.day.spent"]
+    play(game, Rest(kind="night"))
+    assert [reason.code for reason in game.preview(march)] == ["travel.day.rest_owed"]
+    play(game, Rest(kind="day"), march)
+
+
+def on_the_road():
+    campaign = Campaign.start("Road", build_party(), id="road", setting=QUIET_VALE)
+    campaign.add_adventure(crypt(at="0302", setting=QUIET_VALE), key="first")
+    other = crypt("The tomb", at="0402", home="bell")
+    bare = other.model_copy(update={"setting": None, "placement": None})
+    campaign.add_adventure(bare, key="second", placement=other.placement)
+    assert campaign.view("player").chart.sites == ()
+    game = campaign.open("first", seed=3)
+    assert game.view("player").town_name == "Alder"
+    play(game, LeaveBehind(character_id=MAGE), SetOut(), *TO_THE_CRYPT[:2])
+    play(game, GrantCoins(character_id=LEAD, coins={"gp": 100}), LeaveAdventure())
+    campaign, game = resume(campaign, game)
+    campaign.close(game)
+    return campaign
+
+
+def test_the_chart_keeps_the_name_found_even_after_a_dungeon_is_renamed():
+    document = save_campaign(on_the_road())
+    dungeon = document["payload"]["adventures"][0]["adventure"]["dungeons"][0]
+    original = dungeon["name"]
+    dungeon["name"] = "The renamed vault"
+    campaign = load_campaign(document)
+    game = campaign.open("first", seed=8)
+    play(game, ResumeAdventure(), LeaveAdventure())
+    campaign.close(game)
+    assert campaign.view("player").chart.sites[0].name == original
+    document["payload"]["adventures"][0]["placement"]["dungeons"]["vault"]["at"] = "0402"
+    with pytest.raises(ContentValidationError, match="first.*vault"):
+        load_campaign(document)
+
+
+def test_loading_checks_the_whole_setting_only_once(monkeypatch):
+    document = save_campaign(on_the_road())
+    checked, measured = [], []
+    check_map, excesses = documents._map_problems, _limits._excesses
+
+    def check(setting):
+        checked.append(setting.id)
+        return check_map(setting)
+
+    def measure(value, *args, **kwargs):
+        if isinstance(value, Setting):
+            measured.append(value.id)
+        yield from excesses(value, *args, **kwargs)
+
+    monkeypatch.setattr(documents, "_map_problems", check)
+    monkeypatch.setattr(_limits, "_excesses", measure)
+    load_campaign(document)
+    assert checked == measured == ["ashvale"]
+
+
+def test_a_campaign_document_checks_the_trip_map_and_history_together():
+    campaign = on_the_road()
+    game = campaign.open("second", seed=8)
+    play(game, LeaveAdventure())
+    game.party_state.expedition = None
+    refused(campaign, game)
+    campaign.abandon()
+    campaign = restored(campaign)
+    good = json.dumps(save_campaign(campaign))
+    for damage in (
+        lambda p: p.pop("setting"),
+        lambda p: p["adventures"][1].pop("placement"),
+        lambda p: p["adventures"][1]["placement"].update(town="gone"),
+        lambda p: p["adventures"][1]["placement"].update(flags={"a": "same", "b": "same"}),
+        lambda p: p["adventures"][0]["adventure"].update(setting=p["setting"]),
+        lambda p: p["adventures"][0]["state"]["dungeon"]["location"].update(kind="town", town_id="alder"),
+        lambda p: p["party_state"].pop("journey"),
+        lambda p: p["party_state"].update(expedition=None),
+        lambda p: p["party_state"]["journey"].update(setting="elsewhere"),
+        lambda p: p["party_state"]["journey"].update(at="9999"),
+        lambda p: p["setting_state"]["towns"].pop("ashvale:alder"),
+        lambda p: p["setting_state"]["towns"].update(gone=p["setting_state"]["towns"]["ashvale:alder"]),
+        lambda p: p["setting_state"]["regions"].pop("ashvale"),
+        lambda p: p["setting_state"]["regions"]["ashvale"]["sites"].update(second=[]),
+        lambda p: p["setting_state"]["regions"]["ashvale"]["sites"]["first"][0].update(at="0101"),
+        lambda p: p["setting_state"]["regions"]["ashvale"].update(flags={"a": 1}, flag_rounds={"a": 99999}),
+    ):
+        document = json.loads(good)
+        damage(document["payload"])
+        with pytest.raises(ContentValidationError):
+            load_campaign(document)
+
+
+def test_one_trip_between_adventures_to_a_win_and_a_return_in_the_other_town():
+    campaign = restored(on_the_road())
+    before = save_campaign(campaign)
+    assert campaign.check_open("second") == () and save_campaign(campaign) == before
+    view = campaign.view("player")
+    assert view.at == "0302" and view.town_id is None
+    assert [(site.adventure, site.at) for site in view.chart.sites] == [("first", "0302")]
+    assert "The tomb" not in view.model_dump_json() and "0402" not in view.model_dump_json()
+    game = listening(campaign.open("second", seed=9))
+    assert game.mode == SessionMode.TRAVELING and game.party_state.expedition == campaign.party_state.expedition
+    travel = game.view("player").travel
+    assert travel.at == "0302" and not travel.entrances and not game.execute(CRYPT).accepted
+    assert [(site.adventure, site.at) for site in travel.chart.sites] == [("first", "0302"), ("second", "0402")]
+    play(game, Travel(direction="southeast"), CRYPT)
+    play(game, loot(game), LeaveDungeon(), Travel(direction="southeast"))
+    events = play(game, EnterTown())
+    assert next(event for event in events if event.code == "session.xp.adventure_award").treasure_xp == 600
+    assert game.mode == SessionMode.VICTORY
+    campaign.close(replay_session(save_game(game)))
+    campaign = restored(campaign)
+    assert campaign.party_state.expedition is None
+    assert [run.outcome for run in campaign.runs] == ["left", "won"]
+    assert campaign.view("player").town_id == "bell"
+    game = campaign.open("first", seed=5)
+    play(game, ResumeAdventure())
+    assert game.view("player").town_name == "Bell"
+
+
+def test_a_party_that_falls_on_the_same_trip_can_carry_on_from_the_first_town():
+    campaign = restored(on_the_road())
+    game = campaign.open("second", seed=9)
+    play(game, *(DamageMember(character_id=member, amount=99) for member in (LEAD, SECOND, THIRD)))
+    campaign, game = resume(campaign, game)
+    refused(campaign, game, "campaign.party.can_carry_on")
+    assert campaign.check_close(game)[0].params == {"town": "alder", "characters": (MAGE,)}
+    play(game, CarryOn(character_ids=(MAGE,)))
+    campaign.close(replay_session(save_game(game)))
+    campaign = restored(campaign)
+    assert not campaign.over and campaign.runs[-1].outcome == "fallen"
+    assert campaign.party_state.expedition is None
+    back = campaign.open("second", seed=8)
+    play(back, ResumeAdventure())
+    assert back.view("player").town_name == "Alder" and back.party.members[0].id == MAGE
+
+
+def test_the_campaign_and_the_next_game_keep_a_lost_partys_chart_and_another_adventures_site():
+    quiet = {"zones": (ZoneSpec(id="patrol", hexes=("0505", "0504", "0404"), chance_in_six=0),)}
+    first = wood(dungeons={"vault": SitePlacement(at="0404", charted=False)}, region=quiet)
+    campaign = Campaign.start("Wood", build_party(), id="wood", setting=first.setting)
+    campaign.add_adventure(first, key="first")
+    campaign.add_adventure(wood(region=quiet), key="second")
+    game = campaign.open("first", seed=LEFT)
+    play(game, SetOut(), NORTH, LeaveAdventure())
+    assert game.party_state.journey.at == "0404" and game.party_state.journey.reckoned == "0504"
+    campaign.close(game)
+    campaign = restored(campaign)
+    view = campaign.view("player")
+    assert view.at == "0504" and "0404" not in view.model_dump_json()
+    assert view.chart == game.view("player").travel.chart
+    assert [(site.adventure, site.at) for site in view.chart.sites] == [("first", "0504")]
+    second = campaign.open("second", seed=5)
+    travel = second.view("player").travel
+    assert travel.chart == view.chart and not travel.entrances
+
+
+def test_a_win_underground_settles_the_trip_and_only_the_next_game_reveals_the_exit():
+    campaign = Campaign.start("Road", build_party(), id="road", setting=ASHVALE)
+    caves = (cave("vault", "grotto"), cave("grotto", "vault"))
+    quest = build_fetch_quest(
+        concludes_adventure=True, activation=None, wins_on="completion", objectives=build_fetch_quest().objectives[:1]
+    )
+    first = build_adventure().model_copy(update={"dungeons": caves, "quests": (quest,), "town": TownSpec(name="Inn")})
+    sites = {"vault": SitePlacement(at="0103"), "grotto": SitePlacement(at="0402", charted=False)}
+    campaign.add_adventure(first, key="first", placement=AdventurePlacement(town="alder", dungeons=sites))
+    campaign.add_adventure(crypt(), key="next")
+    game = campaign.open("first", seed=3)
+    play(game, SetOut(), CRYPT, UseStairs(), CompleteQuest(quest_id=quest.id))
+    assert game.mode == SessionMode.VICTORY
+    campaign.close(game)
+    campaign = restored(campaign)
+    assert campaign.party_state.expedition is None and campaign.view("player").at == "0103"
+    assert "0402" not in campaign.view("player").model_dump_json()
+    second = campaign.open("next", seed=4)
+    assert second.view("player").travel.at == "0402" and second.party_state.expedition is not None
+
+
+def test_a_shared_mark_before_the_first_opening_fires_once_when_time_first_moves():
+    campaign = Campaign.start("Road", build_party(), id="road", setting=ASHVALE)
+    alarm = TriggerSpec(
+        id="alarm",
+        when=TimeElapsedPattern(turns=6, since_flag="omen"),
+        consequences=(IncrementFlag(key="rings", by=1),),
+        repeatable=True,
+    )
+    campaign.add_adventure(adventure(), key="first", placement=AdventurePlacement(town="alder", flags={"lit": "fire"}))
+    next_game = adventure().model_copy(update={"triggers": (alarm,)})
+    campaign.add_adventure(next_game, key="next", placement=AdventurePlacement(town="bell", flags={"omen": "fire"}))
+    first = campaign.open("first", seed=1)
+    play(first, SetFlag(key="lit", value=True), AdvanceTime(n=8, unit="turn"), LeaveAdventure())
+    campaign.close(first)
+    game = campaign.open("next", seed=2)
+    play(game, SetFlag(key="ready", value=True))
+    assert "rings" not in game.flags
+    campaign, game = resume(campaign, game)
+    events = play(listening(game), AdvanceTime(n=1, unit="round"))
+    assert [(e.rounds_total, e.missed_for) for e in events if e.code == "session.time.elapsed"] == [(360, "once")]
+    assert game.flags["rings"] == 1
+    play(game, AdvanceTime(n=1, unit="turn"), LeaveAdventure())
+    campaign.close(replay_session(save_game(game)))
+    again = listening(restored(campaign).open("next", seed=3))
+    play(again, ResumeAdventure(), AdvanceTime(n=1, unit="day"))
+    assert again.flags["rings"] == 1
+
+
+def test_a_shared_flag_changes_town_and_keeps_the_round_of_a_write_while_away():
+    changed = DescriptionVariant(condition=FlagEqualsCondition(key="saved", value=True), text="The bells ring.")
+    town = TownSpec(name="Alder", description_when=(changed,))
+    setting = ASHVALE.model_copy(update={"towns": (ALDER.model_copy(update={"town": town}), BELL)})
+    campaign = Campaign.start("Road", build_party(), id="road", setting=setting)
+    timer = TriggerSpec(
+        id="alarm", when=TimeElapsedPattern(turns=1, since_flag="idol"), consequences=(SetFlag(key="rang", value=True),)
+    )
+    first = adventure().model_copy(update={"triggers": (timer,)})
+    campaign.add_adventure(first, key="first", placement=AdventurePlacement(town="alder", flags={"idol": "saved"}))
+    campaign.add_adventure(adventure(), key="next", placement=AdventurePlacement(town="bell", flags={"key": "saved"}))
+    game = campaign.open("first", seed=7)
+    play(game, AdvanceTime(n=5, unit="round"), SetFlag(key="idol", value=True), LeaveAdventure())
+    campaign.close(game)
+    second = campaign.open("next", seed=9)
+    assert second.flags == {"key": True} and second.flag_rounds == {"key": 5}
+    assert second.view("player").town_description == "The bells ring."
+    play(second, AdvanceTime(n=8, unit="round"), SetFlag(key="key", value=False))
+    play(second, AdvanceTime(n=65, unit="round"), LeaveAdventure())
+    campaign.close(second)
+    campaign = restored(campaign)
+    game = campaign.open("first", seed=9)
+    assert game.flags == {"idol": False} and game.flag_rounds == {"idol": 13}
+    campaign, game = resume(campaign, game)
+    events = play(listening(game), ResumeAdventure())
+    assert game.flags["rang"] and not game.view("player").town_description
+    assert [event.rounds_total for event in events if event.code == "session.time.elapsed"] == [73]
+    assert replay_session(save_game(game)).flags == game.flags

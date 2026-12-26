@@ -410,6 +410,10 @@ Use [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] on the entrance hex. A 
 
 A tunnel into another placed dungeon changes the exit hex to that dungeon's site. An unplaced dungeon leaves the exit hex unchanged. The marker stays where the players think they went in until the party emerges. Coming out on a different hex restores bearings. Returning to the same hex can leave the party lost.
 
-Send [`EnterTown`][osrlib.crawl.commands.EnterTown] on the town's hex to settle the trip and award XP under the default rules. Pay unsettled retainers before setting out again. With [`winning_town="any"`](ruleset-options.md#documented-adaptations), the example ends in victory at Bell. Stop there instead of sending `SetOut`. To leave an adventure on the road and continue the trip in another, [hand off the party and map state](carrying-a-party.md).
+Send [`EnterTown`][osrlib.crawl.commands.EnterTown] on the town's hex to settle the trip and award XP under the default rules. Pay unsettled retainers before setting out again. With [`winning_town="any"`](ruleset-options.md#documented-adaptations), the example ends in victory at Bell. Stop there instead of sending `SetOut`.
+
+To [switch adventures on the road](campaigns.md#play-on-a-map), send [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] in `traveling`, close the run, and open the next adventure. The trip stays open, including the time marched and progress across the current hex. On a return visit, send [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] first. Read the new travel view before offering a move. A new guide can restore the party's bearings, and `travel.entrances` lists only sites in the active adventure even when the chart shows others. Without a campaign, [hand off the party and map state](carrying-a-party.md#continue-on-the-same-map).
+
+Winning on the road or underground settles the trip. The next game opens a fresh trip outdoors. If the party won after taking a tunnel to another site, the campaign chart still shows the entrance where the party went underground. The players learn where they emerged when the next game opens.
 
 In a game without a map, send `EnterDungeon` from town and `TravelToTown` at the dungeon entrance. Only that route uses `TownSpec.travel_turns`.

@@ -791,7 +791,8 @@ class RegionState(_WithDefinitions):
     """Changes to one map in [`SettingState.regions`][osrlib.crawl.states.SettingState.regions].
 
     Pass the latest setting state to [`GameSession.new`][osrlib.crawl.session.GameSession.new]
-    to preserve piles and their item and spell definitions across adventures.
+    to preserve discoveries, shared flags, piles, and their item and spell definitions across adventures.
+    [`Campaign.open`][osrlib.crawl.campaign.Campaign.open] does this for you.
 
     Every address here is true. What a lost party has charted is in
     [`Journey.notes`][osrlib.crawl.states.Journey.notes] until it gets its bearings.
@@ -799,6 +800,13 @@ class RegionState(_WithDefinitions):
 
     model_config = ConfigDict(validate_assignment=True)
 
+    flags: dict[str, str | int | bool] = Field(default={}, exclude_if=not_)
+    """Flag values by setting key. Use [`AdventurePlacement.flags`][osrlib.crawl.adventure.AdventurePlacement.flags]
+    to pair an adventure's local key with a setting key. Conditions in the setting's towns read these values."""
+    flag_rounds: dict[str, int] = Field(default={}, exclude_if=not_)
+    """The party clock round of each setting flag's last write, by setting key. Opening an adventure
+    copies paired rounds into [`GameSession.flag_rounds`][osrlib.crawl.session.GameSession.flag_rounds]
+    so a timer can count from a write in another adventure."""
     piles: dict[HexAddress, DropPile] = Field(default={}, exclude_if=not_)
     """One [`DropPile`][osrlib.crawl.dungeon.DropPile] per dry land hex with goods on it, keyed by address.
     Saves omit this field when empty. Use [`PlayerView.piles`][osrlib.crawl.views.PlayerView.piles]
@@ -962,8 +970,9 @@ class Handoff(_Model):
     """The party, with its clock, counters, and effects. Pass it to
     [`GameSession.new`][osrlib.crawl.session.GameSession.new] as the `party` to start another adventure."""
     setting_state: SettingState
-    """Town records indexed by adventure key. Pass as `setting_state` to
-    [`GameSession.new`][osrlib.crawl.session.GameSession.new] to preserve applicants and ill will."""
+    """Town and region records, including discoveries, piles, and shared flags. Pass this as `setting_state`
+    to [`GameSession.new`][osrlib.crawl.session.GameSession.new] to preserve the records. An open trip
+    requires this state and the same map."""
     adventure_state: AdventureState
     """The adventure at departure, including [`parked_effects`][osrlib.crawl.states.AdventureState.parked_effects].
     To return, pass this as `adventure_state` to [`GameSession.new`][osrlib.crawl.session.GameSession.new]

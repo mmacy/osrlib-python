@@ -1023,7 +1023,8 @@ class TimeElapsedPattern(_Model):
       [`AdventureState.opened_round`][osrlib.crawl.states.AdventureState.opened_round]. That's round 0 unless the
       party came from another adventure with its clock running.
     - With a `since_flag`, the anchor is the most recent write of that flag by
-      [`SetFlag`][osrlib.crawl.commands.SetFlag] or [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag], whatever
+      [`SetFlag`][osrlib.crawl.commands.SetFlag], [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag],
+      or [`RollFlag`][osrlib.crawl.commands.RollFlag], whatever
       value was written. A flag that has never been written has no anchor and no mark. Writing the flag again moves
       the anchor to the new write, so a count that hasn't ended starts over, a count that has ended runs again, and a
       repeating count starts its series again from the write.
@@ -1041,6 +1042,11 @@ class TimeElapsedPattern(_Model):
     and only the latest missed mark for repeating patterns. Even if both marks fall on the same round, each
     pattern matches only its event, according to
     [`TimeElapsedEvent.missed_for`][osrlib.crawl.events.TimeElapsedEvent.missed_for].
+
+    A [shared flag][osrlib.crawl.adventure.AdventurePlacement.flags] can start a count in another adventure.
+    If a mark is already due when this adventure first opens, the first advance of the clock reports it
+    under the same rules as a return. The event gives the original round of the mark. Later visits never
+    report that mark again.
 
     The interpreter reads a command's events only after the command is done, so the trigger fires after everything the
     command did, and its conditions are checked against the state at the end of the command, not at the mark. A

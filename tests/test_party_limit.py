@@ -467,7 +467,9 @@ def test_the_view_reads_each_act_once_for_the_whole_party(monkeypatch):
         with monkeypatch.context() as patch:
             for name in ("_resolve_current_feature", "_gate_refusal", "_can_pay"):
                 read = getattr(_feature_use, name)
-                patch.setattr(_feature_use, name, lambda *args, read=read: calls.append(1) or read(*args))
+                patch.setattr(
+                    _feature_use, name, lambda *args, read=read, **kwargs: calls.append(1) or read(*args, **kwargs)
+                )
             session.view(Visibility.PLAYER)
         return len(calls)
 

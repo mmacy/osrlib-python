@@ -18,6 +18,7 @@ class _AdventureIndex:
 
     def __init__(self, adventure) -> None:
         self.adventure = adventure
+        self.home_feature_ids = frozenset(feature.id for feature in adventure.town.features)
         self._levels: dict[str, dict[int, LevelSpec]] = {}
         self._areas: dict[str, tuple[str, int, AreaSpec] | None] = {}
         self._cells: dict[int, dict[Position, list[AreaSpec]]] = {}

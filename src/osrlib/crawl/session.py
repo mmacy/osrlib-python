@@ -191,6 +191,7 @@ from osrlib.crawl.adventure import (
     _effective_spells,
     _equipment_ids,
     _on_dry_land,
+    _Placed,
     _play_reference_problems,
     _validate_canonical_references,
     _with_equipment,
@@ -748,14 +749,16 @@ class GameSession:
     npcs: dict[str, Character]
     """NPC adventurers by ID. They fight under the same rules as the party."""
     flags: dict[str, str | int | bool]
-    """Flags that triggers, quests, doors, and level exits can test. Choose the keys and their meanings.
-    Use [`SetFlag`][osrlib.crawl.commands.SetFlag] to record changes in the command log. Assigning a dictionary
-    directly validates and copies it but skips the log and leaves `flag_rounds` unchanged."""
+    """Adventure flags that triggers, quests, doors, and level exits can test. Pair local keys with setting keys
+    in [`AdventurePlacement.flags`][osrlib.crawl.adventure.AdventurePlacement.flags] to share values.
+    Use [`SetFlag`][osrlib.crawl.commands.SetFlag] to log changes and update paired values.
+    Assigning a dictionary directly validates and copies it but skips the log, the setting, and `flag_rounds`."""
     flag_rounds: dict[str, int]
     """The round of each flag's most recent write, keyed by flag, as `clock.rounds` counted it.
 
-    [`SetFlag`][osrlib.crawl.commands.SetFlag] and [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] record
-    it for every flag they write, whatever the value, and whether or not a pattern reads it. A
+    [`SetFlag`][osrlib.crawl.commands.SetFlag], [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag],
+    and [`RollFlag`][osrlib.crawl.commands.RollFlag] record every write. When a game opens, shared flags
+    start with the rounds in [`RegionState.flag_rounds`][osrlib.crawl.states.RegionState.flag_rounds]. A
     [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] with a `since_flag` counts its turns from it,
     so writing a flag again starts that count over. For a trigger that fires 6 turns after the party first enters a
     dungeon, a trigger that fires once on a [`DungeonEnteredPattern`][osrlib.crawl.triggers.DungeonEnteredPattern]
@@ -812,6 +815,7 @@ class GameSession:
         master_seed: int,
         player_handle_key: bytes | None = None,
         _saved_states: tuple[PartyState, SettingState, AdventureState] | None = None,
+        _campaign_place: _Placed | None = None,
     ) -> None:
         """Build a session from parts you already have.
 
@@ -833,6 +837,7 @@ class GameSession:
                 deterministic key from `master_seed`. A seed-derived handle is a deterministic
                 pseudonym, not confidential from someone who knows or can guess the seed.
             _saved_states: Internal to `load_game`. Attach the validated blocks once, including the saved dungeon.
+            _campaign_place: Internal to `load_campaign`. Reuse the placement checked on the shared map.
 
         Raises:
             ValueError: If `player_handle_key` is shorter than 32 bytes, or if `ruleset` has `referee="absent"` with
@@ -865,7 +870,7 @@ class GameSession:
         if ruleset.referee == "absent" and ruleset.companion_control == "referee":
             raise ValueError('companion_control "referee" needs a referee, and the ruleset\'s referee is "absent"')
         _check_party(party)
-        placed = _bundled_place(adventure)
+        placed = _campaign_place or _bundled_place(adventure)
         _validate_canonical_references(adventure, placed=placed)
         self.adventure = adventure
         """The adventure being played: its town, dungeons, quests, and any content it bundles. It's
@@ -916,7 +921,16 @@ class GameSession:
         # The hours day begins and ends. A map's replace the adventure's.
         sky = adventure if placed is None else placed.setting
         self._day_hours = (sky.dawn_hour, sky.dusk_hour)
-        if lines := _play_reference_problems(adventure, catalog, equipment, load_magic_items(), spells, placed):
+        lines = _play_reference_problems(
+            adventure,
+            catalog,
+            equipment,
+            load_magic_items(),
+            spells,
+            placed,
+            setting_checked=_campaign_place is not None,
+        )
+        if lines:
             raise ContentValidationError("adventure refers to what play can't find:\n" + "\n".join(lines))
         # The player view's usages of each spell form, keyed by spell id and whether the form is the reverse, and the
         # keys and effects of each spell's usages that shoot missiles, by form. Both depend on the catalog alone,
@@ -1091,7 +1105,9 @@ class GameSession:
         To play on a map, pass a `setting` and a `placement`, or an adventure that bundles them. The first game on a
         map starts in the adventure's home town. A party that comes from another adventure on the same map starts where
         it stopped, in a town or on the road, with any open trip still open. On the road without an open trip, the
-        game opens one. Pass the `setting_state` from the hand-off along with the party.
+        game opens one. Pass the `setting_state` from the hand-off along with the party. Each flag paired in
+        [`AdventurePlacement.flags`][osrlib.crawl.adventure.AdventurePlacement.flags] starts with the setting's
+        current value and last write round, even on a return.
 
         For a fresh start at round zero, put characters from
         [`create_character`][osrlib.core.character.create_character] in a [`Party`][osrlib.crawl.party.Party].
@@ -2753,17 +2769,19 @@ class GameSession:
         """Return the hour of the day when the clock reads `rounds`, from 0 to 23."""
         return (self.party_state.start_hour + rounds // _ROUNDS_PER_HOUR) % 24
 
-    def _condition_holds(self, condition: ConditionSpec) -> bool:
-        """Evaluate an authored condition against this session, the hour included.
+    def _condition_holds(self, condition: ConditionSpec, *, setting: bool = False) -> bool:
+        """Evaluate a condition using the current hour and the flags of the document that defines it.
 
-        Every place the engine reads a condition, a gate, a trigger, a quest clause, a keyed encounter's
-        `requires`, a wandering row's `requires`, a `shown_when`, and a description variant's `condition`, goes through
-        here, so none can judge a time condition without the hour.
+        Pass `setting=True` for the setting's town descriptions and features. Features the adventure
+        adds to its home town still use the adventure's flags.
         """
+        flags = self.flags
+        if setting and self._placed is not None:
+            flags = self.setting_state.regions[self._placed.setting.id].flags
         return condition_holds(
             condition,
             members=self.party.members,
-            flags=self.flags,
+            flags=flags,
             ledger=self.ledger,
             daytime=self.daytime,
             valuable_ids=self._valuable_ids,
@@ -2934,6 +2952,12 @@ class GameSession:
         )
         out = _with_expiry_notices(self, events, running, member_ids)
         out.extend(_doors._expire_holds(self))
+        # Opening emits no events. Deliver earlier marks only when the clock first moves, never
+        # when the travel planner asks for the next mark ahead.
+        placement = self.adventure.placement
+        if n > 0 and start == self.adventure_state.opened_round and placement is not None and placement.flags:
+            for _, group in self._time_elapsed(0, start, missed=True):
+                out.extend(group)
         # Each dawn and dusk gets a referee event wherever the party is, for the adventure's triggers. On a level open
         # to the sky, the daylight changes the party's light, and the players hear of it first, as they hear of a torch
         # that goes out. Time passes only while the party stays where it is. Each mark a time-elapsed pattern names gets
@@ -2994,6 +3018,11 @@ class GameSession:
         repeat, at its first mark, and one for the patterns that do, at the latest mark of the span. Each says which
         of the two it's for.
         """
+        # A party can leave at the opening round and first advance the clock while away.
+        # Include any earlier shared marks on that return. A zero-round visit leaves them pending.
+        placement = self.adventure.placement
+        if missed and start == self.adventure_state.opened_round and end > start and placement and placement.flags:
+            start = 0
         marks: list[tuple[int, int, TimeElapsedEvent]] = []
         for order, (turns, since_flag, kinds) in enumerate(self._time_marks):
             origin = self.adventure_state.opened_round if since_flag is None else self.flag_rounds.get(since_flag)
@@ -5128,10 +5157,21 @@ def _handle_award_xp(session: GameSession, command: AwardXP) -> tuple[list[Rejec
     return [], _control._award_member_xp(session, member, command.amount)
 
 
+def _write_flag(session: GameSession, key: str, value: str | int | bool) -> FlagSetEvent:
+    """Update paired flags at the same round and emit one event under the adventure's local key."""
+    session.flags[key] = value
+    session.flag_rounds[key] = session.clock.rounds
+    placement = session.adventure.placement
+    if placement is not None and key in placement.flags:
+        region = session.setting_state.regions[_journey._journey(session).setting]
+        shared = placement.flags[key]
+        region.flags[shared] = value
+        region.flag_rounds[shared] = session.clock.rounds
+    return FlagSetEvent(key=key, value=value)
+
+
 def _handle_set_flag(session: GameSession, command: SetFlag) -> tuple[list[Rejection], list[Event]]:
-    session.flags[command.key] = command.value
-    session.flag_rounds[command.key] = session.clock.rounds
-    return [], [FlagSetEvent(key=command.key, value=command.value)]
+    return [], [_write_flag(session, command.key, command.value)]
 
 
 def _handle_increment_flag(session: GameSession, command: IncrementFlag) -> tuple[list[Rejection], list[Event]]:
@@ -5142,9 +5182,7 @@ def _handle_increment_flag(session: GameSession, command: IncrementFlag) -> tupl
         return [
             Rejection(code="session.command.flag_count_limit", params={"key": command.key, "limit": _FLAG_COUNT_LIMIT})
         ], []
-    session.flags[command.key] = stored + command.by
-    session.flag_rounds[command.key] = session.clock.rounds
-    return [], [FlagSetEvent(key=command.key, value=stored + command.by)]
+    return [], [_write_flag(session, command.key, stored + command.by)]
 
 
 def _handle_roll_flag(session: GameSession, command: RollFlag) -> tuple[list[Rejection], list[Event]]:
@@ -5153,11 +5191,9 @@ def _handle_roll_flag(session: GameSession, command: RollFlag) -> tuple[list[Rej
     # The command's validator already parsed the expression, so nothing can refuse the roll. The total goes in as
     # rolled, with no floor of 1, because an author tests the exact number the dice show.
     result = roll(command.expression, session.streams.get(ADJUDICATION_STREAM))
-    session.flags[command.key] = result.total
-    session.flag_rounds[command.key] = session.clock.rounds
     return [], [
         DiceRolledEvent(expression=command.expression, total=result.total, rolls=result.rolls),
-        FlagSetEvent(key=command.key, value=result.total),
+        _write_flag(session, command.key, result.total),
     ]
 
 
