@@ -504,6 +504,11 @@ class EncounterState(_Model):
     monsters_skip_rounds: int = 0
     """The rounds the monsters still have to sit out because they were surprised. Each round they sit
     out reduces it by one. A battle that starts while any remain gives the party a free round."""
+    party_skip_rounds: int = Field(default=0, ge=0, exclude_if=not_)
+    """The rounds that a party surprised in a forest or jungle still has to lose. While it's 1, the party can give
+    one order: [`Evade`][osrlib.crawl.commands.Evade] has its chance, and any other order gives the monsters their
+    free round. Elsewhere, the monsters take that round before the party's first order. Saves omit this field when
+    it's 0."""
     hostile_deadline: int | None = None
     """The encounter round at which hostile monsters attack. The session sets it each time the stance
     becomes hostile, and it's None until then. It applies only while the stance is hostile, so once a
@@ -1071,6 +1076,7 @@ def _open_encounter(
     `_group_labels` gives the groups it makes. The distance, rolled or supplied, is capped by
     `_space_capped_feet`.
     """
+    from osrlib.crawl import _flight
     from osrlib.crawl import battle as battle_module
     from osrlib.crawl.session import ENCOUNTER_STREAM
 
@@ -1181,26 +1187,27 @@ def _open_encounter(
     state.stance = stance.value
     events.append(StanceChangedEvent(stance=stance.value, cause="opened", **_encounter_facts(state)))
 
-    if stance is ReactionResult.ATTACKS and not (decides_first and (both or not party_surprised)):
+    attacks, hostile = stance is ReactionResult.ATTACKS, stance is ReactionResult.HOSTILE
+    ambushed = party_surprised and not both
+    if ambushed and (hostile or (attacks and decides_first)) and _flight._under_cover(session):
+        # Dense woodland "may give a surprised side a 10% chance of evasion", so the party can try before they act.
+        state.party_skip_rounds = 1
+    if attacks and not (decides_first and (not ambushed or state.party_skip_rounds)):
         # A surprise advantage becomes a free battle round for either side: the
         # round the surprised monsters would have sat out is the party's free
         # round, and a surprised party gives the monsters theirs.
         party_free = state.monsters_skip_rounds > 0
         state.monsters_skip_rounds = 0
-        events.extend(
-            battle_module.start_battle(
-                session, party_free_round=party_free, monsters_free_round=party_surprised and not both
-            )
-        )
+        events.extend(battle_module.start_battle(session, party_free_round=party_free, monsters_free_round=ambushed))
         return events
     if not _anyone_standing(session.party):
         # The surprise gaze turned the last members standing to stone, so no round runs against
         # statues, and the command that opened the encounter ends the session in `game_over`. An
         # attacking stance's battle, above, ends in defeat as it opens, before the monsters' free round.
         return events
-    if stance is ReactionResult.HOSTILE:
+    if hostile:
         state.hostile_deadline = 1 + state.monsters_skip_rounds
-    if party_surprised and not both:
+    if ambushed and not state.party_skip_rounds:
         # The surprised party can't act this round: the monsters act once
         # before the party's first command, and a battle that opens in that
         # round begins with the monsters' free round.
@@ -1417,9 +1424,12 @@ def _end_of_round(
     state = session.encounter
     if state is None or session.battle is not None:
         return []
+    from osrlib.crawl import _flight
     from osrlib.crawl import battle as battle_module
 
     state.round += 1
+    party_lost_beat = party_lost_beat or state.party_skip_rounds > 0
+    state.party_skip_rounds = 0
     if state.flight is not None:
         # The SRD: "If the fleeing group decides to stop fleeing, it is caught".
         state.flight.caught = True
@@ -1432,6 +1442,9 @@ def _end_of_round(
         events.append(EncounterRoundPassedEvent(round=state.round, stance=state.stance, **_encounter_facts(state)))
     if state.monsters_skip_rounds > 0:
         state.monsters_skip_rounds -= 1
+        if state.stance == ReactionResult.ATTACKS.value and session.dungeon_state.location.kind == "wilderness":
+            # The party had this round to run in. In a dungeon, attackers fight from the start.
+            events.extend(battle_module.start_battle(session))
         return events
     # A group that runs gets away as the round closes, and an encounter with nobody left ends before the monsters'
     # stance can act.
@@ -1452,7 +1465,9 @@ def _end_of_round(
             state.stance = reaction.result.value
             _forgive_if_calm(state)
             events.append(StanceChangedEvent(stance=state.stance, cause="reroll", **_encounter_facts(state)))
-            if reaction.result is ReactionResult.ATTACKS:
+            if reaction.result is ReactionResult.ATTACKS and party_lost_beat and _flight._under_cover(session):
+                state.party_skip_rounds = 1
+            elif reaction.result is ReactionResult.ATTACKS:
                 events.extend(battle_module.start_battle(session, monsters_free_round=party_lost_beat))
             elif reaction.result is ReactionResult.HOSTILE:
                 state.hostile_deadline = state.round + 1
@@ -1630,6 +1645,9 @@ def _handle_parley(session, command: Parley) -> tuple[list[Rejection], list[Even
     member, rejections = _party_members._member_able(session, command.character_id)
     if rejections:
         return rejections, []
+    if state.party_skip_rounds:
+        # Surprised, the party gets no word out before the monsters act.
+        return [], _end_of_round(session)
     events: list[Event] = []
     before = state.stance
     assert before is not None, "an open encounter has a stance once its opening is done"
@@ -1997,8 +2015,8 @@ def _handle_engage_battle(session, command: EngageBattle) -> tuple[list[Rejectio
         return rejections, []
     # The party gets a free round only if the monsters were surprised: the
     # round they would have sat out becomes the party's free round.
-    party_free = state.monsters_skip_rounds > 0
-    state.monsters_skip_rounds = 0
+    party_free, monsters_free = state.monsters_skip_rounds > 0, state.party_skip_rounds > 0
+    state.monsters_skip_rounds = state.party_skip_rounds = 0
     if state.pursuit is not None:
         # Turning to fight mid-chase: each group stands where the chase has left it, and no nearer than melee range.
         for group in state.groups:
@@ -2006,7 +2024,7 @@ def _handle_engage_battle(session, command: EngageBattle) -> tuple[list[Rejectio
         state.pursuit = None
         # The party fights where its flight began, so it no longer leaves by the door it named.
         state.fled_through = None
-    return [], battle_module.start_battle(session, party_free_round=party_free)
+    return [], battle_module.start_battle(session, party_free_round=party_free, monsters_free_round=monsters_free)
 
 
 def _turn_undead_rejections(session, character_id: str) -> tuple[Any, list[Rejection]]:
@@ -2041,6 +2059,9 @@ def _handle_turn_undead(session, command: TurnUndead) -> tuple[list[Rejection], 
     if rejections:
         return rejections, []
     state = session.encounter
+    if state.party_skip_rounds:
+        # Surprised, the cleric presents no symbol before the monsters act.
+        return [], _end_of_round(session)
     definition = member.definition
     from osrlib.crawl import battle as battle_module
 

@@ -922,7 +922,7 @@ def _flag_round_problems(flag_rounds: dict[str, int], flags: dict[str, str | int
 
 
 _OPTIONAL_STATE_FIELDS: dict[type[_Model], frozenset[str]] = {
-    EncounterState: frozenset({"campfire", "flight"}),
+    EncounterState: frozenset({"campfire", "flight", "party_skip_rounds"}),
     BattleState: frozenset({"range_scale"}),
     _Opening: frozenset({"campaign_id", "run_number"}),
     PartyState: frozenset({"items", "spells", "player_effect_ids", "away", "journey"}),

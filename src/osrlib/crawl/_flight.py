@@ -108,7 +108,7 @@ def _run_for_a_day(session, pursuers) -> list[Event]:
     events = _leave_the_rest(session, pursuers)
     flight = state.flight = encounter.FlightState(days=1 if state.flight is None else state.flight.days + 1)
     state.campfire = state.party_surprised = state.monsters_surprised = False
-    state.monsters_skip_rounds = 0
+    state.monsters_skip_rounds = state.party_skip_rounds = 0
     passed, ran = _pass_the_day(session)
     events.extend(passed)
     _lapse_check(session, since=began)

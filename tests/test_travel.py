@@ -587,6 +587,24 @@ class TestTheDaysCheck:
         assert check.due > check.next_dawn, "it's five in the morning"
         assert len(checks(play(game, Rest(kind="day")))) == 1
 
+    def test_attackers_that_are_surprised_lose_one_round(self):
+        game = start(crypt(chance=None, setting=one_zone(ASHVALE, 6, table("zombie"))), seed=ZOMBIES)
+        play(game, SetOut(), Rest(kind="night"))
+        assert (game.encounter.stance, game.encounter.monsters_surprised) == ("attacks", True)
+        assert not game.encounter.party_surprised and game.mode is SessionMode.ENCOUNTER
+        play(game, Wait())
+        assert (game.mode, game.battle.round, game.battle.monsters_hold_rounds) == (SessionMode.BATTLE, 0, 0)
+
+    def test_a_group_has_the_treasure_that_was_generated_with_it(self):
+        met, spawned = (
+            start(crypt(chance=None, setting=one_zone(ASHVALE, 6, table("goblin"))), seed=BOARS) for _ in range(2)
+        )
+        play(met, SetOut(), Rest(kind="night"))
+        play(spawned, SetOut(), SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=300))
+        treasure = [game.encounter.groups[0].member_treasure for game in (met, spawned)]
+        assert treasure[0] == treasure[1] != {}
+        assert met.streams.get("treasure").export_state() == spawned.streams.get("treasure").export_state()
+
     def test_a_rest_of_several_days_ends_with_the_day_that_something_comes(self):
         game = start(crypt(chance=6), seed=BOARS)
         play(game, SetOut())
@@ -655,6 +673,25 @@ class TestGettingAway:
             assert not offered
             rolls = [event for event in play(game, Evade()) if isinstance(event, EvasionRolledEvent)]
             assert [roll.chance for roll in rolls] == [chance]
+
+    @pytest.mark.parametrize("order", [Wait(), EngageBattle(), Parley(character_id=LEAD)])
+    def test_a_party_surprised_in_a_forest_can_run_before_the_monsters_act(self, order):
+        ambush = SpawnMonsters(template_id="orc", count_fixed=2, distance_feet=300, stance="hostile", aware=True)
+        there = [PlaceParty(location=PartyLocation(kind="wilderness"), hex=at) for at in ("0103", "0404")]
+        game = start(seed=AMBUSHED)
+        play(game, SetOut(), there[0], ambush)
+        assert (game.mode, game.battle.round) == (SessionMode.BATTLE, 1), "attacked at once in the open"
+        game = start(seed=AMBUSHED)
+        play(game, SetOut(), there[1], ambush)
+        assert (game.mode, game.clock.rounds) == (SessionMode.ENCOUNTER, 0)
+        runs = listening(load_game(survives_a_save(game)))
+        events = play(runs, Evade())
+        assert [event.chance for event in events if isinstance(event, EvasionRolledEvent)] == [10]
+        assert flights(events) == [("pursued", 1, "southwest")]
+        answered = play(game, order)
+        assert (game.mode, game.battle.round) == (SessionMode.BATTLE, 1), "the monsters had their free round"
+        assert "encounter.parley.answered" not in codes(answered)
+        survives_a_save_and_a_replay(game)
 
     def test_a_party_that_runs_for_a_day_and_then_escapes(self):
         game = start(crypt(chance=6), seed=CHASED)

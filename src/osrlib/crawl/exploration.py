@@ -1038,7 +1038,8 @@ def _meet(
     instances = []
     for template_id in template_ids:
         instances.extend(session.spawn(template_id, 1))
-    carried = [_generate_carried_treasure(session, instances)]
+    # On a hex, a group's treasure comes with the group as the encounter opens.
+    carried = [] if session.mode is SessionMode.TRAVELING else [_generate_carried_treasure(session, instances)]
     events = encounter_module._open_encounter(
         session,
         groups=[(*encounter_module._group_labels(session, instances, row_name=row.name), instances)],
@@ -1046,7 +1047,8 @@ def _meet(
         monsters_roll_surprise=monsters_roll_surprise,
         campfire=campfire,
     )
-    _assign_carried(session, carried)
+    if carried:
+        _assign_carried(session, carried)
     return events
 
 
