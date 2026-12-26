@@ -2,15 +2,15 @@
 
 Walking home, ending a trip in town, a return by placement, and winning on completion all use
 `_settle_expedition`. A temporary visit to town leaves the trip open. A fallen party needs a
-rescue before it can settle the trip or win.
+rescue before it can settle the trip or win. Leaving the adventure ends the session from town.
 """
 
 from osrlib.core.events import Event
 from osrlib.core.ruleset import XpAwardTiming
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _pay
-from osrlib.crawl.commands import CompleteQuest, EndExpedition, EnterDungeon, SessionMode
-from osrlib.crawl.events import AdventureCompletedEvent
+from osrlib.crawl.commands import CompleteQuest, EndExpedition, EnterDungeon, LeaveAdventure, SessionMode
+from osrlib.crawl.events import AdventureCompletedEvent, AdventureLeftEvent, GameOverEvent
 from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.party import _anyone_standing, _stands
 from osrlib.crawl.quests import QuestSpec
@@ -186,6 +186,30 @@ def _lift_fall(session) -> list[Event]:
     return _win_if_home(session)
 
 
+def _end_in_defeat(session) -> list[Event]:
+    """End the session in `game_over`. The caller has recorded the fall."""
+    session.mode = SessionMode.GAME_OVER
+    return [GameOverEvent(reason="the party has fallen", cause="party_fallen")]
+
+
+# ---------------------------------------------------------------------------- leaving
+
+
+def _handle_leave_adventure(session, command: LeaveAdventure) -> tuple[list[Rejection], list[Event]]:
+    from osrlib.crawl.session import _end_expedition
+
+    if not _can_carry_on(session):
+        # Nobody was brought back, so what the open trip would have earned is lost.
+        _record_fall(session)
+        _end_expedition(session)
+        return [], _end_in_defeat(session)
+    if session.party_state.expedition is not None:
+        return [Rejection(code="town.expedition.open")], []
+    session.mode = SessionMode.LEFT
+    return [], [AdventureLeftEvent()]
+
+
 _HANDLERS = {
     EndExpedition: _handle_end_expedition,
+    LeaveAdventure: _handle_leave_adventure,
 }

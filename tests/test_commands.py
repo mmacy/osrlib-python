@@ -115,9 +115,9 @@ ROSTER_CARVE_OUTS = {
 
 # The referee command that rolls a retainer's loyalty check in peril. A retainer who fails
 # deserts and leaves the party, and an ended session has no danger to check for and takes no
-# change to who is in the party, so the two terminal modes withhold it.
+# change to who is in the party, so the terminal modes withhold it.
 LOYALTY_CARVE_OUTS = {
-    "check_loyalty": frozenset({SessionMode.GAME_OVER, SessionMode.VICTORY}),
+    "check_loyalty": frozenset({SessionMode.GAME_OVER, SessionMode.VICTORY, SessionMode.LEFT}),
 }
 
 # Every referee command's withheld modes, keyed by command type. A referee command
@@ -168,6 +168,7 @@ def sample_command(command_class):
         "UseStairs": dict(),
         "EnterDungeon": dict(dungeon_id="delve"),
         "EndExpedition": dict(),
+        "LeaveAdventure": dict(),
         "TravelToTown": dict(),
         "PurchaseEquipment": dict(character_id="pc-1", item_ids=("torch",)),
         "Parley": dict(character_id="pc-1"),

@@ -3810,9 +3810,9 @@ class PlayerView(_Model):
     osrlib 2.18.0 built has no `daytime`, and it validates with `None`."""
     mode: str
     """The session mode as a [`SessionMode`][osrlib.crawl.commands.SessionMode] serialized
-    value: `"town"`, `"exploring"`, `"encounter"`, `"battle"`, `"game_over"`, or
-    `"victory"`. Read it to decide which commands to offer, because each mode
-    accepts different commands."""
+    value: `"town"`, `"exploring"`, `"encounter"`, `"battle"`, `"tactical"`,
+    `"game_over"`, `"victory"`, or `"left"`. Read it to decide which commands to offer, because each
+    mode accepts different commands."""
     explored: tuple[ExploredLevelView, ...]
     """The party's map, one entry per level it knows anything about."""
     dungeons: tuple[DungeonNameView, ...] = ()
@@ -3825,7 +3825,8 @@ class PlayerView(_Model):
     """Whether the party still needs to restore someone who fell. This can stay true after a move to town
     and even after a newcomer joins. While true, the party can't win. In town,
     [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon], [`EndExpedition`][osrlib.crawl.commands.EndExpedition],
-    and dungeon placements return `party.fallen`. Older views default to `False`."""
+    and dungeon placements return `party.fallen`, and [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] gives
+    up on the rescue. Older views default to `False`."""
     can_travel_to_town: bool = False
     """Whether the exploring party can use
     [`TravelToTown`][osrlib.crawl.commands.TravelToTown] from its current position. It's False away from the entrance

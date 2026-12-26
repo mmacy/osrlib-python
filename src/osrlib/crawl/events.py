@@ -120,6 +120,7 @@ from osrlib.crawl.party import LoyaltyCheckCause, MemberKind, MemberLeaveReason,
 __all__ = [
     "ALL_EVENT_CLASSES",
     "AdventureCompletedEvent",
+    "AdventureLeftEvent",
     "AdventureXpAwardEvent",
     "AnyEvent",
     "ApplicantFound",
@@ -3762,6 +3763,7 @@ class GameOverEvent(Event):
     lost battle, a trap, a fall down a chute, starvation, a poison that took effect
     while the referee moved the clock, or a basilisk's gaze. The last standing member can also be a retainer who
     quits at a [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers]. The mode changes to `game_over`.
+    [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] emits it too when a fallen party gives up on a rescue.
 
     A battle is lost too when a round ends with no living member able to act, because each is paralysed, asleep,
     turned to stone, or dead, while a monster that can act is still in the fight. The paralysed and sleeping members
@@ -4150,6 +4152,24 @@ class AdventureCompletedEvent(Event):
     fills it from the speaker of the quest's [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock], and it's `None`
     when that block has no speaker, where the view shows the empty string. It's also `None` on an event loaded from a
     save written before the field existed."""
+
+
+class AdventureLeftEvent(Event):
+    """The party left the adventure from town without winning it, and the session has ended.
+
+    [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] emits it, and the mode becomes `left`. The party is free
+    to start another adventure.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.adventure.left"})
+    """The only message code this event uses."""
+
+    event_type: Literal["adventure_left"] = "adventure_left"
+    """The event type, `adventure_left`, which identifies this class in serialized form."""
+    code: str = "session.adventure.left"
+    """The message code, always `session.adventure.left`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the players chose to go."""
 
 
 class ItemsRemovedEvent(Event):
@@ -5950,6 +5970,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     DeclarationDroppedEvent,
     EncounterRoundPassedEvent,
     RecruitRolledEvent,
+    AdventureLeftEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

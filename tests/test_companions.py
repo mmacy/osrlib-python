@@ -590,7 +590,7 @@ class TestCompanionControl:
 class TestTakeControl:
     def test_the_command_is_a_play_command_legal_while_the_game_is_on(self):
         assert not (TakeControl.__doc__ or "").startswith("Referee:")
-        assert TakeControl.allowed_modes == frozenset(SessionMode) - {SessionMode.GAME_OVER, SessionMode.VICTORY}
+        assert TakeControl.allowed_modes == {mode for mode in SessionMode if not mode.terminal}
         assert TakeControl not in CONSEQUENCE_COMMAND_CLASSES
         command = TakeControl(character_id=THIEF, member_id=FIRST_JOINED)
         assert parse_command(command.model_dump(mode="json")) == command

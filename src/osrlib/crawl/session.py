@@ -26,8 +26,8 @@ kinds the engine counts as light and darkness.
 
 The current [`SessionMode`][osrlib.crawl.commands.SessionMode] determines which commands you can send.
 The party starts in `town`, explores a dungeon in `exploring`, meets creatures in `encounter`, and fights in
-`battle` or `tactical`. The game can end in `game_over` or `victory`. A command outside its allowed modes
-returns `session.command.wrong_mode`.
+`battle` or `tactical`. The game can end in `game_over`, `victory`, or `left`. A command outside its
+allowed modes returns `session.command.wrong_mode`.
 
 To add behavior without changing osrlib, register a
 [`Listener`][osrlib.crawl.session.Listener]. A listener sees each accepted command's
@@ -249,7 +249,6 @@ from osrlib.crawl.events import (
     DiceRolledEvent,
     DoorEvent,
     FlagSetEvent,
-    GameOverEvent,
     GroupMoraleSetEvent,
     HazardAppliedEvent,
     ItemAcquiredEvent,
@@ -3446,8 +3445,8 @@ class GameSession:
         step of a revival, never re-enters game over. That holds for statues as it does for the dead,
         so a stone party placed in town stays in `town`, where *stone to flesh* from a magic-user who
         joins with [`AddMember`][osrlib.crawl.commands.AddMember] can bring it back. A session already
-        in a terminal mode stays in it, so a party that dies after winning stays in `victory`. A later death in
-        `game_over` only records the fall, when a member brought back there had lifted it.
+        in a terminal mode stays in it, so a party that dies after winning stays in `victory`. A death there still
+        records the fall, because a party with nobody left standing can't go on to another adventure.
 
         Returns:
             The ending events, or nothing when a member still stands. When a battle was open, as when a referee's
@@ -3455,10 +3454,10 @@ class GameSession:
                 [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent] with the code `battle.ended.defeat` comes
                 before the `GameOverEvent`, as it does when the party falls in a round.
         """
-        if self.mode is SessionMode.VICTORY or _anyone_standing(self.party):
+        if _anyone_standing(self.party):
             return []
         _expeditions._record_fall(self)
-        if self.mode is SessionMode.GAME_OVER:
+        if self.mode.terminal:
             return []
         from osrlib.crawl import encounter as encounter_module
 
@@ -3467,9 +3466,7 @@ class GameSession:
         # monsters' effects end.
         events: list[Event] = [BattleEndedEvent(code="battle.ended.defeat")] if self.battle is not None else []
         events.extend(encounter_module._abandon_encounter(self))
-        self.mode = SessionMode.GAME_OVER
-        events.append(GameOverEvent(reason="the party has fallen", cause="party_fallen"))
-        return events
+        return [*events, *_expeditions._end_in_defeat(self)]
 
     # ------------------------------------------------------------------ views
 
