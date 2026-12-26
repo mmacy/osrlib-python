@@ -19,6 +19,8 @@ This design answers #1001 and replaces the sketch in step 3 of the [phase 22 pla
 
 - **Players discover in play that the party is lost.** Only the referee learns when it goes off course.
 - **Use the SRD's wilderness encounter tables as written by default,** regardless of party level. An author can change the chance or the table for any part of the map.
+- **A setting of the game decides which town wins an adventure that's won on the return:** its home town or any town.
+- **Travel is on foot in 3.2.** Mounts, wagons, and hunting come later.
 - **The setting is optional.** Towns remain on its map between adventures, and the campaign records changes in each town. A game can still start with a party and an adventure alone.
 
 ## Words
@@ -227,9 +229,11 @@ A trip starts when the party leaves any town and settles when it enters any town
 
 Winning on the road settles the trip there. If the next session starts on the road without an open trip, open one immediately. The party can pay retainers their shares from the win on the road with `SettleRetainers`. As in town, the party can't set out again until it pays them.
 
-**An adventure that requires a return can be won only in its home town.** Entering another town settles the trip and awards experience, but bringing the idol there doesn't win the adventure. `TownEnteredPattern` gains an optional `town_id`. Omit it to match the home town. The new `HexEnteredPattern` lets a quest or trigger wait for the party to reach a particular hex, so an adventure can be won anywhere on the map.
+**A ruleset option says which town counts as the return.** When an adventure is won on the return, the new `Ruleset.winning_town` decides where. With `"home"`, the default, the party has to reach the adventure's home town. Another town settles the trip and awards experience, but doesn't win the adventure. With `"any"`, any town on the map wins it. Without a map the option changes nothing, because there's only one town.
 
-**The party can use `LeaveAdventure` on the road** when no encounter is open. The trip continues in the next adventure's session. When the party returns to an adventure, `ResumeAdventure` uses the party's current position on the map and then checks for a win. A party that already brought the idol home wins when it reopens that adventure there.
+`TownEnteredPattern` gains an optional `town_id`. Omit it to match the home town. The new `HexEnteredPattern` lets a quest or trigger wait for the party to reach a particular hex, so an adventure can be won anywhere on the map.
+
+**The party can use `LeaveAdventure` on the road** when no encounter is open. The trip continues in the next adventure's session. When the party returns to an adventure, `ResumeAdventure` uses the party's current position on the map and then checks for a win. A party that already brought the idol home wins when it reopens that adventure there, or in any town with `"any"`.
 
 A party with an open trip can start a session only on the same map and with the region's state. Starting a game without a map clears `journey` from `PartyState`.
 
