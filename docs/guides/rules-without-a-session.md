@@ -2,7 +2,7 @@
 
 Use `osrlib.core` directly when you want to roll dice, resolve combat, generate treasure, or query B/X tables from a script, combat simulator, or content validator without creating an adventure or a [`GameSession`][osrlib.crawl.session.GameSession]. `osrlib.core` never imports `osrlib.crawl`. Catalogs, templates (`MonsterTemplate`, `ClassDefinition`, `SpellTemplate`), and `Ruleset` are frozen models, whereas spawned combatants (`Character` and `MonsterInstance`) are mutable instances that combat and advancement functions update in place.
 
-Outside a session, create an [`RngStreams`][osrlib.core.rng.RngStreams] instance from a master seed and pass an explicit stream to each function that rolls dice. [The RNG streams reference](../reference/rng-streams.md) lists the stream names `GameSession` uses by convention, though standalone scripts can pass any stream name: a given master seed and stream name always produce the same sequence of draws.
+Create an [`RngStreams`][osrlib.core.rng.RngStreams] instance from a master seed and pass an explicit stream to each function that rolls dice. The [RNG streams reference](../reference/rng-streams.md) lists the standard stream names. You can also supply a name of your choice. The same master seed and stream name always produce the same sequence of draws.
 
 ## Parse and roll dice
 
@@ -140,6 +140,47 @@ reaction = reaction_result(load_combat_tables().reaction, total)
 assert 2 <= total <= 12
 assert reaction in ReactionResult
 ```
+
+## Plan a day in the wilderness
+
+Use [`osrlib.core.wilderness`][osrlib.core.wilderness] to work out how far a party can march and what it might meet. Pass the slowest member's base movement rate in feet. Allow 360 rounds per hour and six miles per hex.
+
+Four adventurers plan an eight-hour march through jungle at a base rate of 90 feet. With this seed they meet five wyverns. Assume neither side is surprised and the wyverns pursue at their flying rate of 240 feet.
+
+```python
+from osrlib.core import wilderness as wild
+from osrlib.core.dice import roll
+from osrlib.core.rng import RngStreams
+
+terrain = wild.Terrain.JUNGLE
+rules = wild.TERRAIN_RULES[terrain]
+rounds = wild.rounds_to_leave(terrain, rate=90)
+whole_hexes, remaining = divmod(8 * 360, rounds)
+parts = wild.crossed_after(terrain, rate=90, rounds=remaining)
+print(6 * (whole_hexes + parts / wild.HEX_PARTS), rules.lost_in_six)
+# 9.0 3
+
+streams = RngStreams(42)
+print(wild.roll_losing_direction(terrain, streams.get(wild.TRAVEL_STREAM)))
+# (1, -1)
+
+stream = streams.get(wild.WILDERNESS_STREAM)
+die, met = wild.roll_encounter_check(rules.encounter_in_six, stream)
+assert met
+row = wild.roll_wilderness_encounter(terrain, stream)
+assert row.name == "Wyvern" and row.count_dice == "1d6"
+count = roll(row.count_dice, stream).total
+chance = wild.evasion_chance(terrain, fleeing=4, pursuers=count, fleeing_rate=90, pursuit_rate=240)
+die, escaped = wild.roll_evasion(chance, stream)
+print(row.name, count, chance, die, escaped)
+# Wyvern 5 90 14 True
+```
+
+The party can cover 9 miles, or one and a half hexes. The chance of losing direction is 3 in 6. The referee rolled a 1, so the party veers one hex side to the left (`-1`). The party has a 90% chance to evade the wyverns and gets away on a roll of 14.
+
+[`crossed_after`][osrlib.core.wilderness.crossed_after] measures progress through the last hex in equal parts. Pass `crossed=parts` to [`rounds_to_leave`][osrlib.core.wilderness.rounds_to_leave] when the party resumes.
+
+If the encounter roll returns a [`HighLevelPartyRow`][osrlib.core.npc.HighLevelPartyRow], pass the whole row to [`generate_high_level_party`][osrlib.core.npc.generate_high_level_party] to create the leader and followers.
 
 ## Where next
 

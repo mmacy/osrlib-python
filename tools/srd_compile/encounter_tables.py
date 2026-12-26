@@ -1,26 +1,14 @@
-"""Parser for dungeon and wilderness encounter tables → `encounter_tables.json`.
+"""Compile dungeon and wilderness encounters into `encounter_tables.json`.
 
-The wilderness parser in `wilderness.py` shares the dungeon name map and NPC tables.
+The six dungeon level columns each have twenty d20 results. Use the count in
+`Dungeon_Encounters.md` even when it differs from the monster description.
+The wilderness parser shares the dungeon name map and NPC tables, but takes
+monster counts from the second Number Appearing value on each monster page.
 
-Dungeon source: `Dungeon_Encounters.md`, two pipe tables carrying six level columns
-(`Level 1`, `2`, `3`, `4–5`, `6-7`, `8+`; note the en-dash/hyphen inconsistency in
-the printed headers) of twenty d20 rows each. Every row's number-appearing dice are
-the table's own, pinned per the SRD's note and the spec: the table value overrides
-the monster description's.
-
-The cell-name → id mapping is hand-curated in `_TABLE_ENTRIES` (the
-`_SPELL_MECHANICS` precedent), because the printed links are unresolvable: they point
-at per-variant pages that don't exist (`Beetle, Oil` → the `Beetle, Giant` page's
-`oil_beetle`), use raw commas and single encoding against double-encoded filenames
-(`Doppelg%C3%A4nger`), and disagree with variant naming (`Cat, Mountain Lion` →
-`mountain_lion`, `Wolf` → `normal_wolf`, `Dwarf` → `dwarf_monster`, `Neanderthal` →
-`neanderthal_caveman`). Every reference is asserted to resolve against the compiled
-monster catalog, exactly like *conjure elemental*'s in Phase 3.
-
-Overrides apply *inside* this compiler, between parsing and entry resolution, because
-they normalize printed cell names the resolution step keys on: the "Basic Adventures"
-typo (row 2 of the Level 3 column, the spec's own overrides example) and the deeper
-tables' singular "Expert Adventurer" label.
+Resolve printed names through `_TABLE_ENTRIES` because a link can point to a
+missing variant page or use different punctuation or encoding. For example,
+"Beetle, Oil" refers to `oil_beetle` on the Giant Beetle page. Check every
+ID against the compiled monster catalog after applying the name overrides.
 """
 
 import re
@@ -181,10 +169,8 @@ _NPC_CLASS_IDS = {
 def _parse_npc_tables(page: str, caps: dict[str, int]) -> dict[str, object]:
     """Parse the NPC adventurer class/level, alignment, and composition tables.
 
-    The class/level table carries a two-row spanning header (`|  | | Level | |`
-    above the real one, the scroll spell-level treatment). Every printed Expert
-    level range is asserted against the class's own maximum at compile time (the
-    demi-human caps).
+    Skip the first of two header rows on the class table. Check each possible
+    expert level against the class maximum before compiling high-level parties.
     """
     tables = parse_tables(page)
     class_table = next(table for table in tables if len(table[0]) == 4 and "Level" in table[0])
@@ -232,7 +218,7 @@ def compile_encounter_tables(
             dice are asserted against.
 
     Returns:
-        The raw dict (sans `_meta`) ready for `EncounterTables` validation.
+        A dictionary ready for `EncounterTables` validation, without the `_meta` source list.
 
     Raises:
         ValueError: If a printed header, cell, or count doesn't parse, a cell name
@@ -262,8 +248,7 @@ def compile_encounter_tables(
             rows.append(row)
         tables.append({"id": table_id, "label": label, "min_level": min_level, "max_level": max_level, "rows": rows})
 
-    # Overrides run before entry resolution because they normalize the printed names
-    # resolution keys on ("Basic Adventures" → "Basic Adventurers").
+    # Correct printed names such as "Basic Adventures" before looking up monster and party IDs.
     terrain, columns = wilderness.land_tables((srd_dir / "Wilderness_Encounters.md").read_text(encoding="utf-8"))
     apply_overrides([*tables, *columns.values()], load_overrides("encounter_tables.json"))
 

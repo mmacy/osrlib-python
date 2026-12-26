@@ -1,4 +1,33 @@
-"""Marching and encounters on a six-mile hex map, using the SRD's wilderness rules."""
+"""Travel on foot, wandering encounters, and evasion on a six-mile hex map.
+
+Look up the terrain of the current hex in [`TERRAIN_RULES`][osrlib.core.wilderness.TERRAIN_RULES] for its
+travel cost and chances of losing direction and meeting a wandering group. Use
+[`rounds_to_leave`][osrlib.core.wilderness.rounds_to_leave] to plan a crossing and
+[`crossed_after`][osrlib.core.wilderness.crossed_after] to record a partial march.
+Your game tracks time and position. These functions need no map or game state.
+
+Use the stream keys [`TRAVEL_STREAM`][osrlib.core.wilderness.TRAVEL_STREAM] for direction and food and
+[`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM] for encounters and pursuit.
+Each roll validates its arguments before drawing from the stream.
+
+Typical usage:
+
+```python
+from osrlib.core import wilderness as wild
+from osrlib.core.rng import RngStreams
+
+terrain = wild.Terrain.JUNGLE
+streams = RngStreams(42)
+print(wild.rounds_to_leave(terrain, rate=120))
+# 1440
+stream = streams.get(wild.WILDERNESS_STREAM)
+chance = wild.TERRAIN_RULES[terrain].encounter_in_six
+die, met = wild.roll_encounter_check(chance, stream)
+if met:
+    row = wild.roll_wilderness_encounter(terrain, stream)
+    assert row.name == "Wyvern"
+```
+"""
 
 from dataclasses import dataclass
 
@@ -41,25 +70,61 @@ WILDERNESS_STREAM = StreamName.WILDERNESS
 
 
 class Terrain(_StrEnum):
-    """The terrain of one hex."""
+    """The terrain of one hex, used as a key in [`TERRAIN_RULES`][osrlib.core.wilderness.TERRAIN_RULES].
+
+    Use `WATER` to mark hexes a party on foot can't enter. All other values support land travel.
+    """
 
     CLEAR = "clear"
+    """Open ground with normal movement and a 1-in-6 chance of losing direction."""
+
     GRASSLAND = "grassland"
+    """Grasslands use the same rules and encounter table as clear ground."""
+
     SETTLED = "settled"
+    """Settled countryside where the party can always find its way."""
+
     CITY = "city"
+    """Urban terrain with a separate encounter table from settled countryside."""
+
     FOREST = "forest"
+    """Woods slow travel to two-thirds speed and help the party evade pursuit."""
+
     HILLS = "hills"
+    """Hills share a wandering monster table with barren lands and mountains."""
+
     BARREN = "barren"
+    """Broken land with the same travel and encounter rules as hills."""
+
     DESERT = "desert"
+    """Desert slows travel to two-thirds speed, with a 3-in-6 chance of losing direction."""
+
     JUNGLE = "jungle"
+    """Jungle halves travel speed and counts as dense woodland for evasion."""
+
     SWAMP = "swamp"
+    """Marshland halves travel speed. Encounters can include swimmers."""
+
     MOUNTAINS = "mountains"
+    """Mountains halve travel speed, with a 2-in-6 chance of losing direction."""
+
     WATER = "water"
+    """Impassable on foot. Land travel and encounter rolls reject this terrain."""
 
 
 @dataclass(frozen=True, slots=True)
 class TerrainRules:
-    """Cost and chances in six for the occupied hex, with its printed d8 column."""
+    """Travel and encounter rules for one terrain in [`TERRAIN_RULES`][osrlib.core.wilderness.TERRAIN_RULES].
+
+    Attributes:
+        cost: Movement rate needed to cross a hex in four hours off road. Zero for water.
+        lost_in_six: Chance in six of losing direction, or zero for no check.
+        encounter_in_six: Chance in six to pass to
+            [`roll_encounter_check`][osrlib.core.wilderness.roll_encounter_check].
+        column: Key in [`wilderness_by_terrain`][osrlib.core.tables.EncounterTables.wilderness_by_terrain],
+            or `None` for water.
+        dense_woodland: Whether the terrain helps the fleeing side evade pursuit.
+    """
 
     cost: int
     lost_in_six: int
@@ -69,7 +134,7 @@ class TerrainRules:
 
     @property
     def walkable(self) -> bool:
-        """Whether a party on foot may enter this terrain."""
+        """Return whether a party on foot can enter this terrain."""
         return self.column is not None
 
 
@@ -94,13 +159,19 @@ TERRAIN_RULES = FrozenMap(
         Terrain.WATER: TerrainRules(0, 0, 0, None),
     }
 )
-"""Rules for each terrain. Water has no land encounter column and cannot be walked."""
+"""Look up [`TerrainRules`][osrlib.core.wilderness.TerrainRules] by [`Terrain`][osrlib.core.wilderness.Terrain].
+
+Barren terrain includes broken lands. Forest includes woods. Cities and settled lands have
+normal speed and no chance of losing direction. Water has no land encounter column."""
 
 _ROAD_COST = 40
 _FOUR_HOURS = ROUNDS_PER_DAY // 6
 # Four hours (1,440 rounds) times lcm(40, 60, 90, 120). Keep this unit stable for saved progress.
 HEX_PARTS = 518_400
-"""Parts per hex. Every integer movement rate covers a whole number of parts per round on any terrain."""
+"""Number of equal parts in a six-mile hex.
+
+Divide [`crossed_after`][osrlib.core.wilderness.crossed_after]'s result by this value for
+the fraction crossed. Every integer movement rate covers a whole number of parts per round."""
 
 
 def _land(terrain: Terrain) -> TerrainRules:
@@ -115,26 +186,70 @@ def _march(terrain: Terrain, rate: int, road: bool, crossed: int) -> tuple[int, 
     _require_int("rate", rate, low=1)
     _require_bool("road", road)
     _require_int("crossed", crossed, 0, HEX_PARTS - 1)
-    # A road replaces the terrain. The party covers its rate in cost units every four hours.
+    # The road cost replaces the terrain cost. Divide first to get whole parts per round per foot of movement.
     cost = _ROAD_COST if road else rule.cost
     pace = rate * (HEX_PARTS // (_FOUR_HOURS * cost))
     return pace, (HEX_PARTS - crossed + pace - 1) // pace
 
 
 def rounds_to_leave(terrain: Terrain, rate: int, *, road: bool = False, crossed: int = 0) -> int:
-    """Return whole rounds needed to leave this hex, rounding up only the final round.
+    """Return the rounds needed to reach the next hex, rounding up the last round.
 
-    Pass the party's positive movement rate and the parts already crossed, even after changing route.
-    Water, zero speed and progress outside the current hex raise ValueError.
+    A round lasts ten seconds. For example, a party moving at 120 feet can cross a clear
+    hex in two hours, or four clear hexes in eight hours.
+
+    Args:
+        terrain: The land terrain of the current hex.
+        rate: The slowest member's base movement rate in feet, a positive integer.
+        road: Use the road cost of 40 in place of the terrain cost.
+        crossed: Parts already covered, from zero up to but excluding
+            [`HEX_PARTS`][osrlib.core.wilderness.HEX_PARTS]. Use the result of
+            [`crossed_after`][osrlib.core.wilderness.crossed_after] even if the party changes pace.
+
+    Raises:
+        ValueError: If the terrain is unknown or water, `rate` or `crossed` is outside its
+            integer range, or `road` isn't a boolean.
+
+    Examples:
+        ```python
+        from osrlib.core import wilderness as wild
+
+        print(wild.rounds_to_leave(wild.Terrain.CLEAR, rate=120))
+        # 720
+        ```
     """
     _, rounds = _march(terrain, rate, road, crossed)
     return rounds
 
 
 def crossed_after(terrain: Terrain, rate: int, rounds: int, *, road: bool = False, crossed: int = 0) -> int:
-    """Return progress after a march, reaching [`HEX_PARTS`][osrlib.core.wilderness.HEX_PARTS] on arrival.
+    """Return the total parts of this hex crossed after marching for the given rounds.
 
-    A march ends at the hex boundary. Passing more rounds than needed raises ValueError.
+    On arrival the result equals [`HEX_PARTS`][osrlib.core.wilderness.HEX_PARTS]. Start the next
+    hex at zero. If the party stops earlier, pass the result as `crossed` when it resumes.
+
+    Args:
+        terrain: The land terrain of the current hex.
+        rate: The slowest member's base movement rate in feet, a positive integer.
+        rounds: Whole rounds marched, from zero through the result of
+            [`rounds_to_leave`][osrlib.core.wilderness.rounds_to_leave] for the same inputs.
+        road: Use the road cost of 40 in place of the terrain cost.
+        crossed: Parts already covered, from zero up to but excluding `HEX_PARTS`.
+
+    Raises:
+        ValueError: If the terrain is unknown or water, `road` isn't a boolean, or any
+            numeric argument falls outside its integer range, including a march past the boundary.
+
+    Examples:
+        ```python
+        from osrlib.core import wilderness as wild
+
+        terrain = wild.Terrain.MOUNTAINS
+        halfway = wild.crossed_after(terrain, rate=30, rounds=8 * 360)
+        assert halfway == wild.HEX_PARTS // 2
+        print(wild.rounds_to_leave(terrain, rate=30, road=True, crossed=halfway))
+        # 960
+        ```
     """
     pace, remaining = _march(terrain, rate, road, crossed)
     _require_int("rounds", rounds, 0, remaining)
@@ -142,9 +257,30 @@ def crossed_after(terrain: Terrain, rate: int, rounds: int, *, road: bool = Fals
 
 
 def roll_losing_direction(terrain: Terrain, stream: RngStream) -> tuple[int | None, int]:
-    """Return the referee's d6 and the error in hex sides, −1 left, 0 on course, or +1 right.
+    """Check whether the party veers off course and choose a side if it does.
 
-    No die is rolled in cities or settled land.
+    Args:
+        terrain: The land terrain of the current hex.
+        stream: A stream from [`RngStreams.get`][osrlib.core.rng.RngStreams.get] with the key
+            [`TRAVEL_STREAM`][osrlib.core.wilderness.TRAVEL_STREAM].
+
+    Returns:
+        A pair of the referee's d6 roll and the turn in hex sides. A turn of `-1` means left,
+            `0` means straight ahead, and `1` means right. Cities and settled lands give
+            `(None, 0)` without a draw.
+
+    Raises:
+        ValueError: If the terrain isn't walkable or the stream lacks a callable `randbelow`.
+
+    Examples:
+        ```python
+        from osrlib.core import wilderness as wild
+        from osrlib.core.rng import RngStreams
+
+        stream = RngStreams(42).get(wild.TRAVEL_STREAM)
+        print(wild.roll_losing_direction(wild.Terrain.JUNGLE, stream))
+        # (1, -1)
+        ```
     """
     _require_collaborators(stream=stream)
     chance = _land(terrain).lost_in_six
@@ -154,20 +290,90 @@ def roll_losing_direction(terrain: Terrain, stream: RngStream) -> tuple[int | No
     return die, (-1, 1)[stream.randbelow(2)] if die <= chance else 0
 
 
-def roll_foraging(stream: RngStream) -> int:
-    """Return the number fed today, zero on a failed check."""
+def roll_foraging(stream: RngStream) -> tuple[int, int]:
+    """Return the d6 check and how many people the party can feed by foraging today.
+
+    The party has a 1-in-6 chance to feed 1d6 people. A failed check feeds zero.
+    Compare the number fed with the party size to work out how many rations to use.
+
+    Args:
+        stream: A stream from [`RngStreams.get`][osrlib.core.rng.RngStreams.get] with the key
+            [`TRAVEL_STREAM`][osrlib.core.wilderness.TRAVEL_STREAM].
+
+    Raises:
+        ValueError: If the stream lacks a callable `randbelow`.
+
+    Examples:
+        ```python
+        from osrlib.core import wilderness as wild
+        from osrlib.core.rng import RngStreams
+
+        stream = RngStreams(42).get(wild.TRAVEL_STREAM)
+        die, fed = wild.roll_foraging(stream)
+        print(max(0, 4 - fed))
+        # 1
+        ```
+    """
     _require_collaborators(stream=stream)
-    return stream.randbelow(6) + 1 if stream.randbelow(6) == 0 else 0
+    die = stream.randbelow(6) + 1
+    return die, stream.randbelow(6) + 1 if die == 1 else 0
 
 
 def roll_encounter_hour(stream: RngStream) -> int:
-    """Return the hours until the day's check, from 1 to 12."""
+    """Return a delay of 1 to 12 hours for a wilderness encounter check.
+
+    When that many hours have passed, use
+    [`roll_encounter_check`][osrlib.core.wilderness.roll_encounter_check] for the terrain the party occupies then.
+
+    Args:
+        stream: A stream from [`RngStreams.get`][osrlib.core.rng.RngStreams.get] with the key
+            [`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM].
+
+    Raises:
+        ValueError: If the stream lacks a callable `randbelow`.
+
+    Examples:
+        ```python
+        from osrlib.core import wilderness as wild
+        from osrlib.core.rng import RngStreams
+
+        stream = RngStreams(42).get(wild.WILDERNESS_STREAM)
+        print(wild.roll_encounter_hour(stream))
+        # 4
+        ```
+    """
     _require_collaborators(stream=stream)
     return stream.randbelow(12) + 1
 
 
 def roll_encounter_check(chance_in_six: int, stream: RngStream) -> tuple[int | None, bool]:
-    """Return the d6 and whether an encounter occurs. Zero chance skips the draw."""
+    """Check whether the party meets a wandering group.
+
+    Args:
+        chance_in_six: An integer from 0 to 6. Use `encounter_in_six` from
+            [`TERRAIN_RULES`][osrlib.core.wilderness.TERRAIN_RULES] for the terrain's usual chance.
+        stream: A stream from [`RngStreams.get`][osrlib.core.rng.RngStreams.get] with the key
+            [`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM].
+
+    Returns:
+        A pair of the d6 roll and whether it was at most `chance_in_six`. On success, call
+            [`roll_wilderness_encounter`][osrlib.core.wilderness.roll_wilderness_encounter].
+            Zero chance returns `(None, False)` without a draw. A chance of 6 still rolls.
+
+    Raises:
+        ValueError: If the chance isn't an integer from 0 to 6 or the stream lacks a callable `randbelow`.
+
+    Examples:
+        ```python
+        from osrlib.core import wilderness as wild
+        from osrlib.core.rng import RngStreams
+
+        stream = RngStreams(42).get(wild.WILDERNESS_STREAM)
+        rules = wild.TERRAIN_RULES[wild.Terrain.SWAMP]
+        print(wild.roll_encounter_check(rules.encounter_in_six, stream))
+        # (2, True)
+        ```
+    """
     _require_collaborators(stream=stream)
     _require_int("chance_in_six", chance_in_six, 0, 6)
     if not chance_in_six:
@@ -177,7 +383,27 @@ def roll_encounter_check(chance_in_six: int, stream: RngStream) -> tuple[int | N
 
 
 def roll_encounter_distance(*, surprised: bool, stream: RngStream) -> int:
-    """Return distance in feet. Pass True if either or both sides are surprised."""
+    """Return the starting distance between the two sides in feet.
+
+    Args:
+        surprised: Pass `True` if either or both sides are surprised (1d4 × 30 feet).
+            Otherwise the distance is 4d6 × 30 feet.
+        stream: A stream from [`RngStreams.get`][osrlib.core.rng.RngStreams.get] with the key
+            [`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM].
+
+    Raises:
+        ValueError: If `surprised` isn't a boolean or the stream lacks a callable `randbelow`.
+
+    Examples:
+        ```python
+        from osrlib.core import wilderness as wild
+        from osrlib.core.rng import RngStreams
+
+        stream = RngStreams(42).get(wild.WILDERNESS_STREAM)
+        print(wild.roll_encounter_distance(surprised=False, stream=stream))
+        # 450
+        ```
+    """
     _require_collaborators(stream=stream)
     _require_bool("surprised", surprised)
     return 30 * roll("1d4" if surprised else "4d6", stream).total
@@ -193,10 +419,37 @@ def evasion_chance(
     fleeing_surprised: bool = False,
     pursuers_surprised: bool = False,
 ) -> int:
-    """Return the percent chance of evasion for two groups of positive size and nonnegative speed.
+    """Return the percentage chance of escape for [`roll_evasion`][osrlib.core.wilderness.roll_evasion].
 
-    Surprise on just one side takes precedence. Otherwise, apply speed and woodland modifiers
-    to the table chance before enforcing the minimum.
+    If only the pursuers are surprised, escape is automatic. If only the fleeing side is
+    surprised, it has a 10% chance in forest or jungle and no chance elsewhere.
+
+    When both or neither are surprised, group sizes set the base chance. Add 25 percentage
+    points for forest or jungle. If the fleeing side moves at least twice as fast,
+    add 25 points. If the pursuers move at least twice as fast, subtract 25 points.
+    Equal rates have no effect. The adjusted chance ranges from 5% to 100%.
+
+    Args:
+        terrain: The land terrain of the current hex.
+        fleeing: Number trying to escape, at least one.
+        pursuers: Number giving chase, at least one.
+        fleeing_rate: Movement rate of the fleeing side, zero or more.
+        pursuit_rate: Movement rate of the pursuers in the same units, zero or more.
+        fleeing_surprised: Whether the pursuers surprised the fleeing side.
+        pursuers_surprised: Whether the fleeing side surprised the pursuers.
+
+    Raises:
+        ValueError: If the terrain is unknown or water, a size or rate falls outside its
+            integer range, or a surprise flag isn't a boolean.
+
+    Examples:
+        ```python
+        from osrlib.core import wilderness as wild
+
+        chance = wild.evasion_chance(wild.Terrain.CLEAR, fleeing=4, pursuers=3, fleeing_rate=60, pursuit_rate=60)
+        print(chance)
+        # 70
+        ```
     """
     woods = _land(terrain).dense_woodland
     _require_int("fleeing", fleeing, low=1)
@@ -220,37 +473,132 @@ def evasion_chance(
     return min(100, max(5, chance + (25 if woods else 0)))
 
 
-def roll_evasion(chance: int, stream: RngStream) -> bool:
-    """Roll the percent chance from [`evasion_chance`][osrlib.core.wilderness.evasion_chance].
+def roll_evasion(chance: int, stream: RngStream) -> tuple[int | None, bool]:
+    """Return the percentile roll and whether the fleeing group escapes.
 
-    Automatic escape and impossible escape take no draw.
+    Args:
+        chance: Percentage from [`evasion_chance`][osrlib.core.wilderness.evasion_chance].
+            Zero always fails and 100 always succeeds. Both return `None` for the die without a draw.
+        stream: A stream from [`RngStreams.get`][osrlib.core.rng.RngStreams.get] with the key
+            [`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM].
+
+    Raises:
+        ValueError: If the chance isn't an integer from 0 to 100 or the stream lacks a callable `randbelow`.
+
+    Examples:
+        ```python
+        from osrlib.core import wilderness as wild
+        from osrlib.core.rng import RngStreams
+
+        stream = RngStreams(42).get(wild.WILDERNESS_STREAM)
+        print(wild.roll_evasion(70, stream))
+        # (26, True)
+        ```
     """
     _require_collaborators(stream=stream)
     _require_int("chance", chance, 0, 100)
-    return chance == 100 or (chance > 0 and stream.randbelow(100) < chance)
+    if chance in (0, 100):
+        return None, chance == 100
+    die = stream.randbelow(100) + 1
+    return die, die <= chance
 
 
-def roll_catch_up(*, fleeing_rate: int, pursuit_rate: int, stream: RngStream) -> bool:
-    """Return whether the pursuers catch up today. Only faster pursuers roll."""
+def roll_catch_up(*, fleeing_rate: int, pursuit_rate: int, stream: RngStream) -> tuple[int | None, bool]:
+    """Return the d2 roll and whether the pursuers catch the fleeing group during a day of pursuit.
+
+    Faster pursuers have a 50% chance and catch up on a 1. If they are no faster,
+    the result is `(None, False)` without a draw.
+
+    Args:
+        fleeing_rate: Movement rate of the fleeing side, zero or more.
+        pursuit_rate: Movement rate of the pursuers in the same units, zero or more.
+        stream: A stream from [`RngStreams.get`][osrlib.core.rng.RngStreams.get] with the key
+            [`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM].
+
+    Raises:
+        ValueError: If a rate isn't a nonnegative integer or the stream lacks a callable `randbelow`.
+
+    Examples:
+        ```python
+        from osrlib.core import wilderness as wild
+        from osrlib.core.rng import RngStreams
+
+        stream = RngStreams(42).get(wild.WILDERNESS_STREAM)
+        print(wild.roll_catch_up(fleeing_rate=60, pursuit_rate=120, stream=stream))
+        # (1, True)
+        ```
+    """
     _require_collaborators(stream=stream)
     _require_int("fleeing_rate", fleeing_rate, low=0)
     _require_int("pursuit_rate", pursuit_rate, low=0)
-    return pursuit_rate > fleeing_rate and stream.randbelow(2) == 0
+    if pursuit_rate <= fleeing_rate:
+        return None, False
+    die = stream.randbelow(2) + 1
+    return die, die == 1
 
 
 def roll_flight_direction(stream: RngStream) -> int:
-    """Return a d6 roll for the direction of a day's flight, from 1 to 6."""
+    """Return a d6 roll for the direction of flight after a failed evasion.
+
+    Assign the six neighbouring hexes numbers from 1 to 6 in your map's direction order.
+
+    Args:
+        stream: A stream from [`RngStreams.get`][osrlib.core.rng.RngStreams.get] with the key
+            [`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM].
+
+    Raises:
+        ValueError: If the stream lacks a callable `randbelow`.
+
+    Examples:
+        ```python
+        from osrlib.core import wilderness as wild
+        from osrlib.core.rng import RngStreams
+
+        stream = RngStreams(42).get(wild.WILDERNESS_STREAM)
+        directions = ("N", "NE", "SE", "S", "SW", "NW")
+        print(directions[wild.roll_flight_direction(stream) - 1])
+        # NE
+        ```
+    """
     _require_collaborators(stream=stream)
     return stream.randbelow(6) + 1
 
 
 def roll_wilderness_encounter(terrain: Terrain, stream: RngStream) -> EncounterTableRow:
-    """Roll the terrain d8 and sub-table d12 and return the row for the encountered group.
+    """Roll a wandering group for the terrain, regardless of party level.
 
-    Each monster group picks one variant and uses its wilderness count. Use
-    [`generate_high_level_party`][osrlib.core.npc.generate_high_level_party] for a
-    [`HighLevelPartyRow`][osrlib.core.npc.HighLevelPartyRow]. Its role sizes are already rolled.
-    For all other rows, roll the count and select individuals as for a dungeon encounter.
+    Call this when you know an encounter occurs. To check first, use
+    [`roll_encounter_check`][osrlib.core.wilderness.roll_encounter_check].
+
+    Args:
+        terrain: The land terrain of the current hex.
+        stream: A stream from [`RngStreams.get`][osrlib.core.rng.RngStreams.get] with the key
+            [`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM].
+
+    Returns:
+        An [`EncounterTableRow`][osrlib.core.tables.EncounterTableRow] with the d12 result
+            from the column selected by the terrain d8. For a
+            [`HighLevelPartyRow`][osrlib.core.npc.HighLevelPartyRow], pass the entire row to
+            [`generate_high_level_party`][osrlib.core.npc.generate_high_level_party].
+            Otherwise take `count_fixed` or roll `count_dice`. For basic or expert adventurers,
+            pass `row.entry.party_kind` and the count to
+            [`generate_npc_party`][osrlib.core.npc.generate_npc_party]. For monsters, use
+            `row.entry.monster_ids[0]` for every individual. The roll selects one variant
+            with equal probability for the whole group and uses its wilderness count.
+
+    Raises:
+        ValueError: If the terrain isn't walkable or the stream lacks a callable `randbelow`.
+
+    Examples:
+        ```python
+        from osrlib.core import wilderness as wild
+        from osrlib.core.rng import RngStreams
+
+        stream = RngStreams(42).get(wild.WILDERNESS_STREAM)
+        row = wild.roll_wilderness_encounter(wild.Terrain.FOREST, stream)
+        print(row.name, row.count_dice)
+        # Lizard, Gecko 1d10
+        ```
     """
     _require_collaborators(stream=stream)
     label = _land(terrain).column
