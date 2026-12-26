@@ -144,6 +144,26 @@ class TestOnReturnAward:
                 assert member_level_events == []
 
 
+def test_an_unmarked_pile_in_a_3_1_save_still_counts_as_treasure():
+    from osrlib.crawl._party_location import _cell_ref
+    from osrlib.persistence import load_game, save_game
+
+    game = build_session(ruleset=Ruleset(xp_award_timing="immediate"))
+    game.execute(EnterDungeon(dungeon_id="delve"))
+    document = save_game(game)
+    document["engine_version"] = "3.1.0"
+    document["payload"]["adventure_state"]["dungeon"]["piles"][_cell_ref(game)] = {
+        "coins": Coins(gp=20).model_dump(),
+        "items": [],
+        "valuables": [],
+        "magic_items": [],
+    }
+    loaded = load_game(document)
+    assert save_game(loaded)["payload"] == document["payload"]
+    assert loaded.execute(TakeTreasure(feature_id="pile")).accepted
+    assert loaded.party.members[0].xp == 5
+
+
 class TestImmediateTiming:
     def test_treasure_awards_at_acquisition_and_town_awards_nothing(self):
         ruleset = Ruleset(xp_award_timing=XpAwardTiming.IMMEDIATE)

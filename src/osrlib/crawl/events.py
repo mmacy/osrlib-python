@@ -1144,16 +1144,14 @@ class ItemConsumedEvent(Event):
 
 
 class ItemsDroppedEvent(Event):
-    """Items or coins were dropped, onto the party's cell or behind it as bait.
+    """A party member left items or coins on the ground or scattered them as bait.
 
-    Emitted by [`DropItems`][osrlib.crawl.commands.DropItems], and by
-    [`Evade`][osrlib.crawl.commands.Evade] when the party drops its coins or its food to
-    slow the monsters chasing it.
+    [`DropItems`][osrlib.crawl.commands.DropItems] adds goods to the pile on the current cell or hex.
+    [`CarryOn`][osrlib.crawl.commands.CarryOn] does the same for items an unfinished adventure needs
+    when the party falls outside town. Use [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] with
+    `feature_id="pile"` to recover them.
 
-    What is dropped goes into the drop pile on the party's cell, which
-    [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] with `feature_id="pile"` picks
-    back up. The exception is a drop made while fleeing: the drop of an `Evade`, or a
-    `DropItems` during a chase. Those goods are left on the trail and are gone.
+    Goods scattered with [`Evade`][osrlib.crawl.commands.Evade] or dropped during a chase are lost.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"exploration.item.dropped"})
@@ -1207,9 +1205,8 @@ class ItemsLeftBehindEvent(Event):
     Emitted by [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] when the haul is
     heavier than the carriers' remaining capacity.
 
-    Nothing is destroyed. The remainder goes into the drop pile on the party's cell,
-    and a party that has made room can get the rest with a `TakeTreasure` whose
-    `feature_id` is `"pile"`.
+    The remainder stays in the pile on the current cell or hex. Once the party has room,
+    send `TakeTreasure(feature_id="pile")` to pick it up.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"exploration.item.left_behind"})
@@ -1241,12 +1238,10 @@ class ItemsLeftBehindEvent(Event):
     from [`PlayerView.item_names_plural`][osrlib.crawl.views.PlayerView.item_names_plural]. Use it with a count of
     your own."""
     valuable_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
-    """The own name of each gem and piece of jewellery in `item_ids` that has one, keyed by the same id, such as
-    `{"valuable-0007": "Prior's chain of office"}`. Each name is the name that
-    [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names] has for that id, so a piece that the
-    treasure tables rolled isn't a key, and `item_names` names it by its kind. The pieces lie in the pile on the party's
-    cell, so the view built after the command names them too. Show the name in place of the kind in a list. It's empty
-    on an event that lists no such piece, and on an event from a log that osrlib 2.16.0 or earlier wrote."""
+    """Names of gems and jewellery by instance ID, such as `{"valuable-0007": "Prior's chain of office"}`.
+    Use the name as in [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names].
+    For an unnamed piece, use its kind from `item_names`. This mapping is empty when the event lists
+    no named pieces and in logs from osrlib 2.16.0 or earlier."""
     valuable_phrases: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
     """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
     the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
@@ -2227,34 +2222,31 @@ class ExhaustionEvent(Event):
 
 
 class LootDroppedEvent(Event):
-    """What the slain left behind went into the drop pile on the party's cell as the encounter ended.
+    """Treasure joined the pile on the party's dungeon cell or hex.
 
-    Emitted by whatever ends the encounter, through
-    [`end_encounter`][osrlib.crawl.encounter.end_encounter]: a won battle, an
-    [`EndEncounter`][osrlib.crawl.commands.EndEncounter], an evasion, an escape from a chase, or a
-    turning. It comes after the
-    [`MonsterDefeatedEvent`][osrlib.crawl.events.MonsterDefeatedEvent]s and before the
-    [`EncounterEndedEvent`][osrlib.crawl.events.EncounterEndedEvent].
+    - `exploration.loot.placed` means [`GrantItem`][osrlib.crawl.commands.GrantItem],
+      [`GrantCoins`][osrlib.crawl.commands.GrantCoins], or
+      [`GrantValuable`][osrlib.crawl.commands.GrantValuable] placed goods without naming a recipient.
+    - `encounter.loot.dropped` reports what slain monsters carried, including a slain NPC adventurer's
+      gear. A group leaves its shared treasure if all its members died. Routed monsters take theirs
+      with them. When anything drops, [`end_encounter`][osrlib.crawl.encounter.end_encounter] reports
+      it after any [`MonsterDefeatedEvent`][osrlib.crawl.events.MonsterDefeatedEvent] and before
+      [`EncounterEndedEvent`][osrlib.crawl.events.EncounterEndedEvent].
 
-    The loot is the treasure each slain monster carried, the shared treasure of a group whose
-    members were all slain, and everything a slain NPC adventurer had: gear, coins, valuables, and
-    magic items. Routed monsters take their treasure with them. An encounter where nothing drops
-    emits no `LootDroppedEvent`.
-
-    The goods join any pile already on the cell. Show the pile on screen when this event arrives.
-    [`PlayerView.piles`][osrlib.crawl.views.PlayerView.piles] has everything in it, and
-    [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] with `feature_id="pile"` picks it up.
+    The event lists only the additions. Read [`PlayerView.piles`][osrlib.crawl.views.PlayerView.piles]
+    for the whole pile. Use [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] with `feature_id="pile"`
+    to pick it up.
     """
 
-    allowed_codes: ClassVar[frozenset[str]] = frozenset({"encounter.loot.dropped"})
-    """The only message code this event uses."""
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"encounter.loot.dropped", "exploration.loot.placed"})
+    """The two message codes for additions to a pile from monsters or grants."""
 
     event_type: Literal["loot_dropped"] = "loot_dropped"
     """The event type, `loot_dropped`, which identifies this class in serialized form."""
     code: str = "encounter.loot.dropped"
-    """The message code, always `encounter.loot.dropped`."""
+    """`encounter.loot.dropped` for slain monsters or `exploration.loot.placed` for a grant to the ground."""
     visibility: Visibility = Visibility.PLAYER
-    """Player visibility: the party sees what the fallen left on the floor."""
+    """Players see what went into the pile."""
     item_ids: tuple[str, ...] = ()
     """What went into the pile, as a catalog id for each unit of mundane gear and an instance id for
     each valuable and each magic item. An unidentified magic item has its instance id, so its true
@@ -2276,12 +2268,10 @@ class LootDroppedEvent(Event):
     from [`PlayerView.item_names_plural`][osrlib.crawl.views.PlayerView.item_names_plural]. Use it with a count of
     your own."""
     valuable_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
-    """The own name of each gem and piece of jewellery in `item_ids` that has one, keyed by the same id, such as
-    `{"valuable-0007": "Prior's chain of office"}`. Each name is the name that
-    [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names] has for that id, so a piece that the
-    treasure tables rolled isn't a key, and `item_names` names it by its kind. The pieces lie in the pile on the party's
-    cell, so the view built after the command names them too. Show the name in place of the kind in a list. It's empty
-    on an event that lists no such piece, and on an event from a log that osrlib 2.16.0 or earlier wrote."""
+    """Names of gems and jewellery by instance ID, such as `{"valuable-0007": "Prior's chain of office"}`.
+    Use the name as in [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names].
+    For an unnamed piece, use its kind from `item_names`. This mapping is empty when the event lists
+    no named pieces and in logs from osrlib 2.16.0 or earlier."""
     valuable_phrases: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
     """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
     the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
