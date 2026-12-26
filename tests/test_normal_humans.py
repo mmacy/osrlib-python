@@ -405,7 +405,7 @@ class TestCustomLevelZeroClasses:
     @pytest.mark.parametrize("document", LEVELLED_CLASSES.values(), ids=LEVELLED_CLASSES.keys())
     def test_a_save_with_one_is_refused(self, document):
         save = json.loads(json.dumps(save_game(nh_session())))
-        save["payload"]["party"]["members"][4] = {**custom_member(document), "id": PIP}
+        save["payload"]["party_state"]["party"]["members"][4] = {**custom_member(document), "id": PIP}
         with pytest.raises(ContentValidationError):
             load_game(save)
 

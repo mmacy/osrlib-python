@@ -320,10 +320,10 @@ class TestTheCrawlerDevoursAParalysedParty:
         session = _battle(PHASES)
         _round(session)
         _paralyse(session, *MEMBERS)
-        streams = session_state(session)["rng_streams"]
+        streams = session_state(session)["run"]["rng_streams"]
         events = battle_module._slay_helpless_party(session)
         assert sorted(set(_member_deaths(events))) == sorted(MEMBERS)
-        assert session_state(session)["rng_streams"] == streams
+        assert session_state(session)["run"]["rng_streams"] == streams
 
 
 # ---------------------------------------------------------------------- who is helpless

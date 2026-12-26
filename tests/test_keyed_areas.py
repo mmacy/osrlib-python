@@ -665,7 +665,7 @@ class TestGuardedTreasure:
             assert [rejection.code for rejection in result.rejections] == ["exploration.feature.guarded"]
             assert stream_states(game) == streams
             state = session_state(game)
-            state.pop("command_log"), before.pop("command_log")
+            state["run"].pop("command_log"), before["run"].pop("command_log")
             assert state == before
 
     def test_the_chest_opens_up_once_the_area_is_resolved(self):
@@ -793,7 +793,7 @@ class TestSaves:
         enter_den(game)
         assert game.execute(EndEncounter(outcome="departed")).accepted
         document = json.loads(json.dumps(save_game(game)))
-        edit(document["payload"]["dungeon_state"])
+        edit(document["payload"]["adventure_state"]["dungeon"])
         with pytest.raises(ContentValidationError, match=message):
             load_game(document)
 

@@ -418,14 +418,14 @@ class TestAGroupThatWillNotFight:
 
     def test_it_flees_as_it_joins_and_never_attacks(self):
         session = craven_session()
-        before = snapshot(session)["battle"]
+        before = snapshot(session)["run"]["battle"]
         result = session.execute(SpawnMonsters(template_id="craven_goblin", count_fixed=2, distance_feet=10))
         assert result.accepted
         group = session.encounter.groups[-1]
         fled = [event for event in result.events if event.code == "battle.side.fled"]
         assert [event.group_id for event in fled] == [group.id]
         assert group.fleeing or group.fled
-        assert snapshot(session)["battle"] == before, "the join runs no round"
+        assert snapshot(session)["run"]["battle"] == before, "the join runs no round"
         for _ in range(3):
             if session.mode is not SessionMode.BATTLE:
                 break

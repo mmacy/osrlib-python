@@ -254,7 +254,7 @@ class TestTheModeSwitch:
 
     def test_a_save_whose_ruleset_holds_the_retired_value_is_refused(self):
         document = save_game(GameSession_new(Ruleset(), 5))
-        document["payload"]["ruleset"]["combat_mode"] = "range_track"
+        document["payload"]["run"]["ruleset"]["combat_mode"] = "range_track"
         with pytest.raises(ContentValidationError, match="combat_mode"):
             load_game(document)
 
@@ -989,21 +989,21 @@ class TestSaves:
         session = tactical_session(PHASES, hold=True)
         declare(session)
         document = saved(session)
-        edit(document["payload"]["battle"]["grid"])
+        edit(document["payload"]["run"]["battle"]["grid"])
         with pytest.raises(ContentValidationError, match=message):
             load_game(document)
 
     def test_a_save_in_tactical_mode_without_a_grid_is_refused(self):
         session = tactical_session(PHASES)
         document = saved(session)
-        document["payload"]["battle"]["grid"] = None
+        document["payload"]["run"]["battle"]["grid"] = None
         with pytest.raises(ContentValidationError, match="no grid"):
             load_game(document)
 
     def test_a_save_in_battle_mode_with_a_grid_is_refused(self):
         session = tactical_session(PHASES)
         document = saved(session)
-        document["payload"]["mode"] = "battle"
+        document["payload"]["run"]["mode"] = "battle"
         with pytest.raises(ContentValidationError, match="has a grid"):
             load_game(document)
 
@@ -1571,7 +1571,7 @@ class TestLoadingARound:
         declare(session)
         session.execute(MoveCombatant(character_id=THIEF, path=((2, 1), (3, 1))))
         document = saved(session)
-        edit(document["payload"]["battle"]["grid"]["round"])
+        edit(document["payload"]["run"]["battle"]["grid"]["round"])
         with pytest.raises(ContentValidationError, match=message):
             load_game(document)
 

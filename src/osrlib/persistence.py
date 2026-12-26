@@ -1,63 +1,34 @@
-"""Save a game, load it back, or rebuild it by replaying what the player did.
+"""Save and resume a game or replay its accepted commands.
 
-A stored game becomes a running [`GameSession`][osrlib.crawl.session.GameSession] again in
-one of two ways: load or replay. Save with `save_game`, then restore with one of the other two:
+Call [`save_game`][osrlib.persistence.save_game] on a
+[`GameSession`][osrlib.crawl.session.GameSession] and store the result as JSON.
+Pass the decoded document to [`load_game`][osrlib.persistence.load_game] to resume play.
+It includes the adventure, so you don't need a separate adventure file. Keep the save on
+the server or with the referee. It includes hidden information and the seed for future rolls.
 
-- [`save_game`][osrlib.persistence.save_game]: a session in, a save document out.
-- [`load_game`][osrlib.persistence.load_game]: a save document in, a session ready to
-  continue out. Use this to resume play.
-- [`replay_game`][osrlib.persistence.replay_game]: the seed, the starting party, the
-  adventure, the ruleset, and the command log in, the same session rebuilt out. Use this
-  to check that the commands reproduce the game.
+To inspect the data without the document envelope, call
+[`session_state`][osrlib.persistence.session_state]. The schema 6 payload has five blocks.
 
-These members are for special cases:
+- `party_state` contains the party, clock, ID counters, effects, and current trip.
+- `setting_state` records what happened in each town.
+- `adventure_state` records changes to the dungeon, creatures, flags, and quest progress.
+- `adventure` contains the adventure as written.
+- `run` includes the ruleset, seed, random streams, mode, encounter, battle, and logs.
 
-- [`session_state`][osrlib.persistence.session_state]: a session in, the save's contents
-  without the version stamps out.
-- [`MIGRATIONS`][osrlib.persistence.MIGRATIONS]: the steps `load_game` runs to upgrade
-  an older save.
+Every save includes the accepted commands. Pass `include_event_log=False` to omit the event
+history. To display events to players, filter them through
+[`player_copy`][osrlib.crawl.events.player_copy] first.
 
-Most of the time you save and load. [`save_game`][osrlib.persistence.save_game] turns a
-session into a plain dictionary you can write as JSON.
-[`load_game`][osrlib.persistence.load_game] turns that dictionary back into a session that
-continues from where it was. A save includes the adventure content, so you don't need any
-other file to load it, and you can give a player a save without the adventure file it came from.
+To audit a game, call [`replay_game`][osrlib.persistence.replay_game] with the original seed,
+starting party, adventure, ruleset, and command log. Capture the starting party before
+[`GameSession.new`][osrlib.crawl.session.GameSession.new] assigns member IDs. A replay runs
+the commands again, so it omits private listener state and events listeners returned directly.
 
-The other way is replay. [`replay_game`][osrlib.persistence.replay_game] starts from the
-master seed, the party as it was before play began, the adventure, the ruleset, and the list
-of commands the session accepted. It runs the whole game again from the first command.
-Every random draw in osrlib comes from a seeded stream, so the second run makes the same
-rolls as the first. The replayed session matches a load of the same game, except for what
-listeners added: the events they wrote themselves and their saved state. The match also
-requires that you made the party document before any session used the party, because
-[`GameSession.new`][osrlib.crawl.session.GameSession.new] assigns the member ids itself. Use
-replay to audit a game, to reproduce a bug report, or to check that a rules change changed
-nothing it shouldn't have.
-
-A save contains the session's state: the party, the adventure content, the ruleset, the
-explored dungeon, the clock, the id allocator, the active effects, the spawned monsters and
-NPCs, flags and the round each was last written, fired triggers, the journal, quest progress,
-listener state, death records, defeated monsters, the session mode, the exploration counters, any encounter or battle in
-progress, every RNG stream's position, the master seed, and a supplied player-handle key. The
-save also contains two logs of what happened: the accepted commands and the events, unless
-you leave the events out. `load_game` rebuilds the session from the state and doesn't re-run
-logged commands.
-
-The two logs have different uses. [`replay_game`][osrlib.persistence.replay_game] runs the
-command log, which every save includes. The event log is the transcript you show the player.
-Leave it out with `include_event_log=False` when the save is only for resuming play.
-
-A save is a stamped document of kind `"save"`, the envelope that
-[`osrlib.versioning`][osrlib.versioning] describes. The envelope has two version stamps.
-`schema_version` is the save format. [`load_game`][osrlib.persistence.load_game] runs an
-older payload through [`MIGRATIONS`][osrlib.persistence.MIGRATIONS], one step at a time,
-until it reaches the format this osrlib reads. `engine_version` is the osrlib version that
-wrote the save, and `replay_game` checks it, because the same commands under different rules
-can produce a different game. [`replay_game`][osrlib.persistence.replay_game] raises
-[`ReplayVersionError`][osrlib.errors.ReplayVersionError] when you pass it the recorded
-version and it doesn't match. Loading works across engine versions, because `load_game` reads
-the saved state instead of re-running the commands. You can't load a save with a newer
-`schema_version` than this osrlib reads.
+The envelope described in [`osrlib.versioning`][osrlib.versioning] includes two version stamps. `load_game` uses
+`schema_version` to select [`MIGRATIONS`][osrlib.persistence.MIGRATIONS] for older saves.
+Pass the original `engine_version` to `replay_game` as `recorded_engine_version` to detect
+a change in engine version that could affect the outcome. A mismatch raises
+[`ReplayVersionError`][osrlib.errors.ReplayVersionError].
 
 Typical usage:
 
@@ -79,7 +50,7 @@ rules = Ruleset()
 roll = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
 pc = create_character(name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=rules, stream=roll)
 
-# Keep the party as it is before any session uses it. A replay starts from this document.
+# Capture the starting party before GameSession.new assigns member IDs.
 starting_party = party_to_document([pc.character])
 
 level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
@@ -96,7 +67,7 @@ restored = load_game(json.loads(json.dumps(document)))
 print(restored.mode.value)
 # exploring
 
-# Replay reaches the same session from the seed and the commands alone.
+# Replay the commands from the same starting party, adventure, ruleset, and seed.
 replayed = replay_game(7, starting_party, adventure, rules, session.command_log)
 print(session_state(replayed) == session_state(session))
 # True
@@ -111,13 +82,12 @@ from typing import Annotated, cast
 
 from pydantic import ConfigDict, Field, ValidationError
 
-from osrlib._parsing import _costly_keys_problem, _parse_problems, _quoted
-from osrlib.core.character import AbilityScoreRolls, Character
-from osrlib.core.clock import GameClock
-from osrlib.core.effects import Condition, EffectsLedger, has_condition
+from osrlib import _schema_6
+from osrlib._parsing import _MOST_IDS, _costly_keys_problem, _parse_problems, _quoted
+from osrlib.core.effects import Condition, has_condition
 from osrlib.core.frozen import _Model
 from osrlib.core.items import ItemInstance, MagicItemInstance
-from osrlib.core.monsters import IdAllocator, MonsterInstance
+from osrlib.core.monsters import IdAllocator
 from osrlib.core.rng import RngStreams, RngStreamState
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import ReactionResult
@@ -129,23 +99,14 @@ from osrlib.crawl._player_effect_ids import _map_live_effects_to_themselves
 from osrlib.crawl.adventure import Adventure, _disguise_problem, _validate_canonical_references
 from osrlib.crawl.battle import BattleState
 from osrlib.crawl.commands import Command, JoinParty, LeaveParty, SessionMode, parse_command
-from osrlib.crawl.dungeon import DroppedItem, DungeonState
+from osrlib.crawl.dungeon import DroppedItem
 from osrlib.crawl.encounter import EncounterState, _restore_chase_distances
 from osrlib.crawl.events import parse_any_event
-from osrlib.crawl.hiring import HiringState, _refuse_oversized_hiring
+from osrlib.crawl.hiring import _refuse_oversized_hiring
 from osrlib.crawl.party import CompanionRecord, Party, RetainerRecord
-from osrlib.crawl.session import GameSession, _take_catalog_item_names
-from osrlib.crawl.states import (
-    DeathRecord,
-    DefeatedMonsterRecord,
-    DeprivationState,
-    Expedition,
-    JournalEntry,
-    QuestState,
-    TownState,
-)
+from osrlib.crawl.session import GameSession, _check_party, _take_catalog_item_names
+from osrlib.crawl.states import AdventureState, Expedition, PartyState, SettingState
 from osrlib.crawl.tactical import TacticalBattle
-from osrlib.crawl.views import ExplorationCounters
 from osrlib.errors import ContentValidationError, ReplayVersionError
 from osrlib.versioning import SCHEMA_VERSION, check_document, engine_version, stamp_document
 
@@ -156,6 +117,7 @@ __all__ = [
     "migrate_2_to_3",
     "migrate_3_to_4",
     "migrate_4_to_5",
+    "migrate_5_to_6",
     "replay_game",
     "save_game",
     "session_state",
@@ -303,15 +265,66 @@ def migrate_4_to_5(payload: dict) -> dict:
     return payload
 
 
+_BAD_SAVE = (ArithmeticError, AttributeError, LookupError, RecursionError, TypeError, ValueError)
+
+
+def migrate_5_to_6(payload: dict) -> dict:
+    """Convert a flat schema 5 save payload to the five blocks of schema 6.
+
+    [`load_game`][osrlib.persistence.load_game] runs this step automatically through
+    [`MIGRATIONS`][osrlib.persistence.MIGRATIONS] and validates the result. Call this function
+    directly to inspect the conversion before validation.
+
+    The migration fills in missing treasure baselines. If a party in a dungeon or one with pending
+    monster defeats lacks a treasure snapshot, its current coins and valuables set the starting
+    value for the trip. Recorded defeats still count toward the next award.
+
+    When magic items or valuables share an instance ID, the first in lookup order retains it.
+    Later instances get new IDs. A sword light follows a sword that can produce it, preferring
+    the current bearer. In a pending tactical declaration, `item_id` follows the first matching
+    item the member carries and `weapon_id` follows the first matching weapon they wield.
+
+    The migration drops stale effect references on equipment and removes
+    conditions and modifiers the referenced effect doesn't grant to that creature. A petrified
+    creature with a stale reference gets a new petrification effect. Logged IDs stay unchanged.
+
+    Args:
+        payload: The `payload` dictionary from a schema 5 save. The migration leaves it unchanged.
+
+    Returns:
+        A new dictionary with `party_state`, `setting_state`, `adventure_state`, `adventure`, and `run`.
+
+    Raises:
+        ContentValidationError: If a required field is missing or malformed, or if the migration
+            finds duplicate effect IDs in the ledger or duplicate IDs in the monster or NPC list.
+
+    Examples:
+        ```python
+        def migrated_trip(document: dict) -> dict | None:
+            from osrlib.persistence import migrate_5_to_6
+            from osrlib.versioning import check_document
+
+            payload = check_document(document, "save")
+            if document["schema_version"] != 5:
+                raise ValueError("Expected a schema 5 save")
+            return migrate_5_to_6(payload)["party_state"]["expedition"]
+        ```
+    """
+    try:
+        return _schema_6._blocks(copy.deepcopy(payload))
+    except _BAD_SAVE as error:
+        raise ContentValidationError(f"save payload failed validation: {_parse_problems(error)}") from error
+
+
 MIGRATIONS: Mapping[int, Callable[[dict], dict]] = MappingProxyType(
-    {1: migrate_1_to_2, 2: migrate_2_to_3, 3: migrate_3_to_4, 4: migrate_4_to_5}
+    {1: migrate_1_to_2, 2: migrate_2_to_3, 3: migrate_3_to_4, 4: migrate_4_to_5, 5: migrate_5_to_6}
 )
 """The steps that upgrade an old save payload, one schema version at a time.
 
 Each key is a schema version `n`, and its value is a function that takes a payload written
 at version `n` and returns a new payload in the format of version `n + 1`. A step doesn't
-change the payload you pass it. Each step is a function of this module too, like
-[`migrate_4_to_5`][osrlib.persistence.migrate_4_to_5], and its entry says what the step changes.
+change the payload you pass it. Each step is a function of this module too, such as
+[`migrate_5_to_6`][osrlib.persistence.migrate_5_to_6], and its entry says what the step changes.
 [`load_game`][osrlib.persistence.load_game] runs the steps for you, from the version the
 document was stamped with up to [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION], so a
 save from an older release loads without any code from you.
@@ -323,29 +336,24 @@ or deleting an entry raises `TypeError`.
 
 
 def session_state(session: GameSession, *, include_event_log: bool = True) -> dict:
-    """Serialize a session's whole state, without the document envelope around it.
+    """Return the five blocks of a save payload without the document envelope.
 
-    This is the payload that [`save_game`][osrlib.persistence.save_game] wraps in its
-    envelope. Use it when you don't want the envelope: to embed a session in a larger document
-    of your own, to compare two sessions field by field, or to inspect what a session contains.
-    Call `save_game` instead whenever you store the result. A payload with no envelope has no
-    version stamps, so [`load_game`][osrlib.persistence.load_game] can't read it, and nobody
-    can tell later which osrlib wrote it.
+    Use this to inspect or compare games. To store a game, call [`save_game`][osrlib.persistence.save_game]
+    for the complete document, including the version stamps [`load_game`][osrlib.persistence.load_game]
+    needs. A [`RefereeView`][osrlib.crawl.views.RefereeView] has a separate, flat layout.
 
-    The call doesn't change the session, and the result shares nothing with it. You can keep
-    the result, edit it, and serialize it whenever you like, and the session stays as it was.
+    Editing the result leaves the [`GameSession`][osrlib.crawl.session.GameSession] unchanged.
 
     Args:
-        session: The session to serialize, in any mode, including during an encounter or a
-            battle.
+        session: The game to inspect, in any mode, including during a battle.
         include_event_log: Whether to include the event log. Pass False to leave it out, which
             makes a long game's payload much smaller. The command log is included either way,
             because a replay needs it.
 
     Returns:
-        A new dict of JSON-compatible values, ready for `json.dumps`. It contains the session's
-            state, the accepted commands under `command_log`, and, when `include_event_log` is
-            True, the events under `event_log`.
+        A JSON-compatible dictionary with `party_state`, `setting_state`, `adventure_state`,
+            `adventure`, and `run`. The `run` block always includes `command_log` and includes
+            `event_log` by default.
 
     Examples:
         ```python
@@ -371,106 +379,61 @@ def session_state(session: GameSession, *, include_event_log: bool = True) -> di
         session = GameSession.new(Party(members=[pc.character]), adventure, seed=7, ruleset=rules)
 
         state = session_state(session, include_event_log=False)
-        print(state["master_seed"], state["mode"], "event_log" in state)
+        print(state["run"]["master_seed"], state["run"]["mode"], "event_log" in state["run"])
         # 7 town False
         ```
     """
-    payload: dict = {
+    run: dict = {
         "master_seed": session.master_seed,
         "ruleset": session.ruleset.model_dump(mode="json"),
-        "party": session.party.model_dump(mode="json"),
-        "adventure": session.adventure.model_dump(mode="json"),
         "mode": session.mode.value,
-        "clock_rounds": session.clock.rounds,
-        "allocator": session.allocator.model_dump(mode="json"),
-        "ledger": session.ledger.model_dump(mode="json"),
-        "player_effect_ids": dict(session.player_effect_ids),
-        "dungeon_state": session.dungeon_state.model_dump(mode="json"),
-        "monsters": [instance.model_dump(mode="json") for instance in session.monsters.values()],
-        "npcs": [npc.model_dump(mode="json") for npc in session.npcs.values()],
-        "flags": dict(session.flags),
-        "flag_rounds": dict(session.flag_rounds),
-        "fired_triggers": list(session.fired_triggers),
-        "journal": [entry.model_dump(mode="json") for entry in session.journal],
-        "quests": {quest_id: state.model_dump(mode="json") for quest_id, state in session.quests.items()},
-        "listener_state": {key: copy.deepcopy(value) for key, value in session.listener_state.items()},
-        "death_records": {key: record.model_dump(mode="json") for key, record in session.death_records.items()},
-        "defeated_monsters": [record.model_dump(mode="json") for record in session.defeated_monsters],
-        "deprivation": {key: state.model_dump(mode="json") for key, state in session.deprivation.items()},
-        "treasure_snapshot_cp": session.treasure_snapshot_cp,
-        "exploration": {
-            "odometer_thirds": session.odometer_thirds,
-            "turns_since_rest": session.turns_since_rest,
-            "wandering_counter": session.wandering_counter,
-            "noise_since_check": session.noise_since_check,
-            "sleep_count": session.sleep_count,
-            "last_prepared_sleep": dict(session.last_prepared_sleep),
-            "alerted_areas": list(session.alerted_areas),
-            "heard_areas": list(session.heard_areas),
-            "provisions_day": session.party_state.provisions_day,
-        },
         "encounter": session.encounter.model_dump(mode="json") if session.encounter is not None else None,
         "battle": session.battle.model_dump(mode="json") if session.battle is not None else None,
         "rng_streams": {key: state.model_dump(mode="json") for key, state in session.streams.export_states().items()},
         "command_log": [command.model_dump(mode="json") for command in session.command_log],
     }
-    hiring = session.hiring
-    if not hiring.is_empty:
-        # A game that never looks for retainers saves as it did before osrlib had them.
-        payload["hiring"] = hiring.model_dump(mode="json")
-    if session.town_recruit is not None:
-        # And only a game with a recruit waiting writes the recruit's scores.
-        payload["town_recruit"] = session.town_recruit.model_dump(mode="json")
-    if session.adventure_wages_cp:
-        # So does a game that pays no wages during an adventure.
-        payload["adventure_wages_cp"] = session.adventure_wages_cp
-    baselines = _baselines_to_save(session)
-    if baselines:
-        # Only the baselines a load couldn't work out, so a save in town, and a save during a delve in which nobody's
-        # treasure has changed, have the shape they had before the block existed.
-        payload["treasure_baselines_cp"] = baselines
     if session._player_handle_key is not None:
-        payload["player_handle_key"] = session._player_handle_key.hex()
-    if session.joined_characters:
-        # A game no character has joined writes its state as it did before the block existed.
-        payload["joined_characters"] = dict(session.joined_characters)
+        run["player_handle_key"] = session._player_handle_key.hex()
     if session.held_commands:
         # Only while an encounter is open and a trigger has held a companion's joining or leaving.
-        payload["held_commands"] = [command.model_dump(mode="json") for command in session.held_commands]
+        run["held_commands"] = [command.model_dump(mode="json") for command in session.held_commands]
     if include_event_log:
-        payload["event_log"] = [
+        run["event_log"] = [
             copy.deepcopy(entry) if isinstance(entry, dict) else entry.model_dump(mode="json")
             for entry in session.event_log
         ]
-    return payload
+    # Listener data is opaque. JSON-mode serialization would turn non-finite floats into nulls.
+    adventure_state = session.adventure_state.model_dump(mode="json", exclude={"listener_state"})
+    adventure_state["listener_state"] = copy.deepcopy(session.listener_state)
+    return {
+        "party_state": session.party_state.model_dump(mode="json"),
+        "setting_state": session.setting_state.model_dump(mode="json"),
+        "adventure_state": adventure_state,
+        "adventure": session.adventure.model_dump(mode="json"),
+        "run": run,
+    }
 
 
 def save_game(session: GameSession, *, include_event_log: bool = True) -> dict:
-    """Serialize a session to a save document you can store.
+    """Serialize a [`GameSession`][osrlib.crawl.session.GameSession] to a complete save document.
 
-    To write a game to disk, pass the result to `json.dumps` and store the string wherever
-    you keep saves. Restore it later with [`load_game`][osrlib.persistence.load_game]. Call
-    this as often as you like. It reads the session and changes nothing, so you can save in
-    any mode, including during an encounter or a battle.
+    Call this between commands in any mode, including during a battle. Store the result with
+    `json.dumps` and pass the decoded document to [`load_game`][osrlib.persistence.load_game]
+    to resume play. Saving leaves the game unchanged.
 
-    The result is a stamped document of kind `"save"`, the envelope that
-    [`osrlib.versioning`][osrlib.versioning] describes. The session state is under `payload`,
-    beside the schema and engine versions. `load_game` checks the schema version before it
-    reads the payload. [`session_state`][osrlib.persistence.session_state] gives you the
-    payload without the envelope, for when you embed it in a document of your own instead
-    of storing it. When the session has an explicit player-handle key, the payload stores its hex
-    encoding. A full save therefore belongs on the server or with the referee, not in a player
-    export.
+    The `payload` contains the five blocks from [`session_state`][osrlib.persistence.session_state].
+    Keep it on the server or with the referee. The `run` block includes the master seed, RNG
+    stream positions, and any supplied player-handle key encoded as hex.
 
     Args:
-        session: The session to save.
+        session: The game to save.
         include_event_log: Whether to include the event log. Pass False to include only the
             state and the command log, which is all `load_game` needs. A save doesn't contain
             the starting party, and a replay needs it.
 
     Returns:
-        A new dict of JSON-compatible values with `kind`, `schema_version`, `engine_version`,
-            and `payload` keys.
+        A JSON-compatible dictionary with `kind` set to `"save"`, `schema_version`,
+            `engine_version`, and `payload`.
 
     Examples:
         ```python
@@ -810,17 +773,8 @@ _STANCES = frozenset(ReactionResult)
 """The stances an open encounter can have. The session gives it one as it opens, before any command ends."""
 
 
-class _SavePayload(_Model):
-    """The JSON type of every field of a save payload that `load_game` reads.
-
-    The blocks that the session stores as models are declared as those models. The blocks that it stores as plain
-    dicts and lists are declared with the types the session gives them, which are the types `RefereeView` checks when
-    it's built, and the exploration counters are the view's `ExplorationCounters`. A block that a release added after
-    schema version 1 has a default, so a save that an older release wrote loads without it. A key the model doesn't
-    declare is ignored.
-    """
-
-    model_config = ConfigDict(title="save payload")
+class _Run(_Model):
+    """What belongs to this playthrough alone."""
 
     master_seed: int
     """The seed every RNG stream of the session derives from."""
@@ -828,81 +782,14 @@ class _SavePayload(_Model):
     """The hex encoding of the session's player-handle key, when the session has one."""
     ruleset: Ruleset
     """The ruleset the session plays under."""
-    party: Party
-    """The party, with each member's state."""
-    adventure: Adventure
-    """The adventure content the session plays."""
     mode: SessionMode
     """The session's mode."""
-    clock_rounds: int
-    """The game clock, in rounds."""
-    allocator: IdAllocator
-    """The id allocator."""
-    ledger: EffectsLedger
-    """The active effects."""
-    player_effect_ids: dict[str, str] = {}
-    """The id the players know each effect by, keyed by effect id. A save written before player ids existed lacks it,
-    and the load then maps each live effect to its own id."""
-    dungeon_state: DungeonState
-    """The explored dungeon and the party's location."""
-    monsters: list[MonsterInstance]
-    """The spawned monsters."""
-    npcs: list[Character]
-    """The NPC adventurers."""
-    flags: dict[str, str | int | bool]
-    """The session's flags, by key."""
-    flag_rounds: dict[str, int] = {}
-    """The round of each flag's most recent write, by key. A save that osrlib 2.28.0 or earlier wrote lacks it."""
-    fired_triggers: list[str] = []
-    """The ids of the triggers that have fired. A save that osrlib 1.4.0 or earlier wrote lacks it."""
-    journal: list[JournalEntry] = []
-    """The journal entries. A save that osrlib 1.4.0 or earlier wrote lacks it."""
-    joined_characters: dict[str, str] = {}
-    """The member each of the adventure's characters became when they joined, by the character's id. A save of a
-    game no character has joined lacks it, and so does every save that osrlib 2.33.0 or earlier wrote."""
     held_commands: list[Annotated[JoinParty | LeaveParty, Field(discriminator="command_type")]] = []
     """The `JoinParty` and `LeaveParty` commands held until the open encounter closes, in order. A save lacks it
     while nothing is held, and so does every save that osrlib 2.33.0 or earlier wrote."""
-    quests: dict[str, QuestState] = {}
-    """Quest progress, by quest id. A save that osrlib 1.4.0 or earlier wrote lacks it."""
-    listener_state: dict[str, dict]
-    """Each listener's state, by listener key."""
-    death_records: dict[str, DeathRecord]
-    """How and when each dead creature died, by id."""
-    defeated_monsters: list[DefeatedMonsterRecord]
-    """Defeated creatures whose XP counts toward the next award."""
-    deprivation: dict[str, DeprivationState]
-    """Each member's food and water deprivation, by member id."""
-    hiring: HiringState = Field(default_factory=HiringState)
-    """The applicants for hire in town, each member's reputation as an employer, and the town's ill will. A save
-    leaves it out while it's empty, as every save that osrlib 2.33.0 or earlier wrote does."""
-    town_recruit: AbilityScoreRolls | None = None
-    """The ability scores of the recruit waiting in town. A save leaves it out while nobody waits, as every save that
-    osrlib 2.36.0 or earlier wrote does."""
-    treasure_snapshot_cp: int | None = None
-    """The starting treasure value in copper pieces, or `None` if the party has no treasure snapshot."""
-    adventure_wages_cp: int = Field(default=0, ge=0)
-    """The retainers' wages paid since the party left town, in copper pieces. A save leaves it out while it's 0, as
-    every save that osrlib 2.33.0 or earlier wrote does, and a save with it above 0 and no `treasure_snapshot_cp`
-    doesn't load."""
-    treasure_baselines_cp: dict[str, Annotated[int, Field(ge=0)]] = {}
-    """What members brought on the delve under way, in copper pieces, by member id, for each member whose baseline
-    the load couldn't work out otherwise. A save leaves it out while it would be empty. One with an entry and no
-    `treasure_snapshot_cp` doesn't load, nor does one with an entry for an id that is no member's.
-
-    While a snapshot stands, a member with no entry gets a baseline as the save loads: the `treasure_baseline_cp`
-    of their retainer record when it has one, and otherwise what they carry at the load, valued as the return
-    award values treasure. When the records come to more than the snapshot, each of those retainers gets the
-    snapshot's share of their record instead, rounded down. When the members without a record carry more than the
-    part of the snapshot the records don't account for, each of them gets that part's share of what they carry
-    instead, rounded down. A save leaves out each member whose baseline that rule gives back, so it has entries
-    only once a member carries something other than what they brought. Every save that osrlib 2.34.0 or earlier
-    wrote lacks it."""
-    exploration: ExplorationCounters
-    """The exploration counters, as the referee view reads them."""
-    encounter: EncounterState | None = None
+    encounter: EncounterState | None
     """The open encounter, or null."""
-    battle: BattleState | None = None
+    battle: BattleState | None
     """The open battle, or null."""
     rng_streams: dict[str, RngStreamState]
     """Each RNG stream's position, by stream name."""
@@ -912,9 +799,30 @@ class _SavePayload(_Model):
     """The events, when the save includes them. The load checks each entry."""
 
 
-_OPAQUE_BLOCKS = frozenset({"listener_state", "command_log", "event_log"})
-"""The blocks of a save that `_SavePayload` doesn't look into, so no parse error copies the keys inside them. A
-listener's state can have any keys. `parse_command` and `parse_any_event` check each entry of the logs."""
+class _SavePayload(_Model):
+    """The five blocks of a schema 6 save, each read directly into its model."""
+
+    model_config = ConfigDict(title="save payload")
+
+    party_state: PartyState
+    """The people, clock and current trip."""
+    setting_state: SettingState
+    """What the towns remember."""
+    adventure_state: AdventureState
+    """What has changed in the adventure."""
+    adventure: Adventure
+    """The adventure as written."""
+    run: _Run
+    """The seed, streams, rules, open play and logs."""
+
+
+def _parsed_blocks(payload: dict) -> dict:
+    """Leave out opaque listener data and logs checked entry by entry when estimating the cost of parse errors."""
+    blocks = payload.copy()
+    for key, opaque in (("adventure_state", ("listener_state",)), ("run", ("command_log", "event_log"))):
+        if isinstance(block := payload.get(key), dict):
+            blocks[key] = {k: v for k, v in block.items() if k not in opaque}
+    return blocks
 
 
 def _flag_round_problems(flag_rounds: dict[str, int], flags: dict[str, str | int | bool], clock: int) -> list[str]:
@@ -932,77 +840,90 @@ def _flag_round_problems(flag_rounds: dict[str, int], flags: dict[str, str | int
     return problems
 
 
-def _inferred_baselines(party: Party, snapshot_cp: int) -> dict[str, int]:
-    """The treasure baseline a load gives each member a save has no entry for, by member id, in marching order.
-
-    A retainer whose record has a `treasure_baseline_cp` gets it, because a save that osrlib 2.34.0 wrote meant the
-    same thing by it, unless the records together come to more than the snapshot (or the snapshot is below zero).
-    Then each such retainer gets the snapshot's share of their record, rounded down, and nothing is left for the
-    other members. Every other member gets what they carry, valued as the return award values treasure, unless
-    those members together carry more than the part of `snapshot_cp` the records don't account for. Then each gets
-    that part's share of what they carry, rounded down. So the inferred baselines never add up to more than the
-    snapshot, or to more than 0 when it's below zero, and a departure they govern never takes a snapshot of 0 or
-    more below zero. The result depends on the party and the snapshot alone, never on a save's entries, so a save
-    can leave out each entry that matches it.
-    """
-    from osrlib.crawl.session import _member_valuation_cp
-
-    members = {member.id: member for member in party.members if member.id is not None}
-    known: dict[str, int] = {}
-    if party.retainers:
-        for member_id in members:
-            record = party.retainer_record(member_id)
-            if record is not None and record.treasure_baseline_cp is not None:
-                known[member_id] = record.treasure_baseline_cp
-    carried = {
-        member_id: _member_valuation_cp(member) for member_id, member in members.items() if member_id not in known
-    }
-    available = max(0, snapshot_cp)
-    recorded = sum(known.values())
-    if recorded > available:
-        known = {member_id: value * available // recorded for member_id, value in known.items()}
-    room = available - sum(known.values())
-    total = sum(carried.values())
-    if total > room:
-        carried = {member_id: value * room // total for member_id, value in carried.items()}
-    return {member_id: known[member_id] if member_id in known else carried[member_id] for member_id in members}
+_LEGACY_DEFAULTS: dict[type[_Model], frozenset[str]] = {
+    PartyState: frozenset({"player_effect_ids"}),
+    AdventureState: frozenset({"flag_rounds", "fired_triggers", "journal", "quests", "joined_characters"}),
+}
+"""State fields that can be absent after migrating an older save."""
 
 
-def _baselines_to_save(session: GameSession) -> dict[str, int]:
-    """The members' treasure baselines a save writes: each one that `_inferred_baselines` wouldn't give back."""
-    snapshot_cp = session.treasure_snapshot_cp
-    if snapshot_cp is None:
-        return {}
-    inferred = _inferred_baselines(session.party, snapshot_cp)
-    return {
-        member_id: baseline_cp
-        for member_id, baseline_cp in session.treasure_baselines_cp.items()
-        if inferred.get(member_id) != baseline_cp
-    }
+def _require_saved_fields(block: _Model, path: str) -> None:
+    """Refuse missing state even when a new game would supply a default."""
+    model = type(block)
+    missing = model.model_fields.keys() - block.model_fields_set - _LEGACY_DEFAULTS.get(model, frozenset())
+    if missing:
+        raise ContentValidationError(f"save {path} is missing required fields: {', '.join(sorted(missing))}")
 
 
-def _treasure_baselines(saved: _SavePayload) -> dict[str, int]:
-    """Each member's treasure baseline from a save, in marching order, or an empty dict with no snapshot.
+def _check_party_state(state: PartyState) -> int:
+    """Validate a party block on its own or in a save. Return its contribution to the save's item count."""
+    _require_saved_fields(state, "party_state")
+    items = _check_numbers(party_state=state)
+    _check_party(state.party)
+    problems = [
+        f"the counter of {prefix!r} ids is out of range: it can be from 0 to {_MOST_IDS}"
+        for prefix, count in state.allocator.counters.items()
+        if not 0 <= count <= _MOST_IDS
+    ]
+    if problems:
+        raise ContentValidationError("save allocator failed validation:\n" + "\n".join(problems))
+    _check_issued_ids(
+        state.allocator,
+        {
+            "effect": (effect.effect_id for effect in state.ledger.effects),
+            "player-effect": state.player_effect_ids.values(),
+        },
+    )
+    if state.provisions_day != state.clock.days:
+        raise ContentValidationError(
+            f"save party_state failed validation: provisions_day is {state.provisions_day}, "
+            f"and the clock is on day {state.clock.days}"
+        )
+    if state.expedition is not None:
+        _check_expedition(state.expedition, state.party)
+    return items
 
-    A member the save gives no baseline gets the one `_inferred_baselines` works out, as every member of a save that
-    osrlib 2.34.0 or earlier wrote during a delve does.
 
-    Raises:
-        ContentValidationError: The save has baselines and no snapshot, or a baseline for an id that is no member's.
-    """
-    recorded = saved.treasure_baselines_cp
-    if saved.treasure_snapshot_cp is None:
-        if recorded:
-            # The session records baselines only while a snapshot stands, so the pair can't come from a game.
+def _check_expedition(trip: Expedition, party: Party) -> None:
+    """Check the trip's snapshot and the starting value recorded for each member."""
+    _require_saved_fields(trip, "party_state.expedition")
+    if trip.treasure_snapshot_cp is None:
+        if trip.wages_cp:
+            raise ContentValidationError("save wages_cp is above 0 with no treasure_snapshot_cp")
+        if trip.treasure_baselines_cp:
             raise ContentValidationError("save treasure_baselines_cp is set with no treasure_snapshot_cp")
-        return {}
-    party = saved.party
-    member_ids = [member.id for member in party.members if member.id is not None]
-    strangers = sorted(set(recorded) - set(member_ids))
+        return
+    ids = {member.id for member in party.members if member.id is not None}
+    strangers = sorted(trip.treasure_baselines_cp.keys() - ids)
     if strangers:
         raise ContentValidationError(f"save treasure_baselines_cp names {strangers!r}, who are no party members")
-    inferred = _inferred_baselines(party, saved.treasure_snapshot_cp)
-    return {member_id: recorded.get(member_id, inferred_cp) for member_id, inferred_cp in inferred.items()}
+    missing = sorted(ids - trip.treasure_baselines_cp.keys())
+    if missing:
+        raise ContentValidationError(f"save treasure_baselines_cp is missing party members {missing!r}")
+
+
+def _check_setting_state(state: SettingState) -> None:
+    """Check the applicants of each saved town."""
+    _require_saved_fields(state, "setting_state")
+    for key, town in state.towns.items():
+        _require_saved_fields(town, f"setting_state.towns.{key}")
+        _refuse_oversized_hiring(town.applicants)
+        if lines := _template_lines(applicants=town.applicants):
+            raise ContentValidationError("a template in the save is over a limit:\n" + "\n".join(lines))
+
+
+def _check_adventure_state(state: AdventureState) -> None:
+    """Check creature ids and the templates carried by monsters and adventurers."""
+    _require_saved_fields(state, "adventure_state")
+    monsters, npcs = list(state.monsters.values()), list(state.npcs.values())
+    if lines := _template_lines(monsters=monsters, npcs=npcs):
+        raise ContentValidationError("a template in the save is over a limit:\n" + "\n".join(lines))
+    for key, monster in state.monsters.items():
+        if not monster.id or key != monster.id:
+            raise ContentValidationError(f"a monster in the save carries no id or an id different from {key!r}")
+    for key, npc in state.npcs.items():
+        if not npc.id or key != npc.id:
+            raise ContentValidationError(f"an NPC in the save carries no id or an id different from {key!r}")
 
 
 _NUMBER_LIMIT = 10**1000
@@ -1013,12 +934,12 @@ _MOST_ITEMS = 1_000_000
 """The most items a save can hold, with each item of a stack counted. An event lists an id for each item that changes
 hands, so a stack of any size would let one command use all the memory there is. A grant gives at most 1,000 items."""
 
-_UNREAD_NUMBERS = frozenset({"master_seed", "adventure", "flags", "listener_state", "command_log", "event_log"})
+_UNREAD_NUMBERS = frozenset({"master_seed", "flags", "listener_state", "command_log", "event_log"})
 """The fields of a save whose numbers play never computes with. A flag and a listener's state can hold any number."""
 
 
-def _number_problem(saved: _SavePayload) -> str | None:
-    """Return what's wrong when a whole number in a save's state is past `_NUMBER_LIMIT`, or its stacks hold too much.
+def _check_numbers(*, items: int = 0, **blocks: _Model) -> int:
+    """Check number and stack limits, returning the cumulative item count across the blocks checked so far.
 
     A stack is an item in a pack, a pile, or a cache, and it counts for its `quantity`.
 
@@ -1026,34 +947,33 @@ def _number_problem(saved: _SavePayload) -> str | None:
     doesn't matter how deep the payload nests.
     """
     waiting: list[tuple[str, object]] = [
-        (name, getattr(saved, name)) for name in type(saved).model_fields if name not in _UNREAD_NUMBERS
+        (f"{key}.{name}", value)
+        for key, block in blocks.items()
+        for name, value in block.__dict__.items()
+        if name not in _UNREAD_NUMBERS
     ]
-    items = 0
     while waiting:
         path, value = waiting.pop()
         if isinstance(value, ItemInstance | MagicItemInstance | DroppedItem):
             items += value.quantity
             if items > _MOST_ITEMS:
-                return f"its stacks hold more than {_MOST_ITEMS:,} items, counting {path}"
+                raise ContentValidationError(
+                    f"save failed validation: its stacks hold more than {_MOST_ITEMS:,} items, counting {path}"
+                )
         if isinstance(value, int):
             if not -_NUMBER_LIMIT <= value <= _NUMBER_LIMIT:
-                return f"{path} is a number of more than 1,000 digits"
+                raise ContentValidationError(f"save failed validation: {path} is a number of more than 1,000 digits")
         elif isinstance(value, _Model):
             waiting.extend((f"{path}.{name}", field) for name, field in value.__dict__.items())
         elif isinstance(value, Mapping):
             waiting.extend((f"{path}.{key}", entry) for key, entry in value.items())
         elif isinstance(value, list | tuple):
             waiting.extend((f"{path}.{index}", entry) for index, entry in enumerate(value))
-    return None
+    return items
 
 
-_MOST_IDS = 10**12
-"""The highest id counter a save can have, far past what any game reaches. Each new id has the counter's digits in it,
-so a counter of any size would let a save make ids too long to use, or a number too long for Python to write as text."""
-
-
-def _id_counter_problems(saved: _SavePayload) -> list[str]:
-    """What's wrong with a save's id counters: one out of range, or one behind an id the session gave out.
+def _check_issued_ids(allocator: IdAllocator, given_out: Mapping[str, Iterable[str | None]]) -> None:
+    """Reject a counter behind an id the session gave out.
 
     The session counts up from each counter, so a counter lower than an id in use makes the session give that id again:
     a new monster group would share its id with one in the encounter, and a new monster would take the place of one that
@@ -1061,21 +981,8 @@ def _id_counter_problems(saved: _SavePayload) -> list[str]:
     `monster-0012`. Members, applicants, and generated caches need no check, because the session skips an id that one
     of them has. Magic items and valuables can't have one, because a party can bring its own into a new session.
     """
-    counters = saved.allocator.counters
-    problems = [
-        f"the counter of {prefix!r} ids is out of range: it can be from 0 to {_MOST_IDS}"
-        for prefix, count in counters.items()
-        if not 0 <= count <= _MOST_IDS
-    ]
-    if problems:
-        return problems
-    given_out: dict[str, Iterable[str | None]] = {
-        "monster": (monster.id for monster in saved.monsters),
-        "npc": (npc.id for npc in saved.npcs),
-        "group": () if saved.encounter is None else (group.id for group in saved.encounter.groups),
-        "effect": (effect.effect_id for effect in saved.ledger.effects),
-        "player-effect": saved.player_effect_ids.values(),
-    }
+    counters = allocator.counters
+    problems = []
     for prefix, ids in given_out.items():
         # A longer number is past any counter, so the session never gives that id out.
         numbers = [int(own[1]) for id_ in ids if (own := re.fullmatch(rf"{prefix}-([0-9]{{4,13}})", id_ or ""))]
@@ -1085,7 +992,8 @@ def _id_counter_problems(saved: _SavePayload) -> list[str]:
                 f"the counter of {prefix!r} ids is {counters.get(prefix, 0)}, and the save already has"
                 f" {f'{prefix}-{highest:04d}'!r}"
             )
-    return problems
+    if problems:
+        raise ContentValidationError("save allocator failed validation:\n" + "\n".join(problems))
 
 
 def _joined_character_problems(
@@ -1135,31 +1043,28 @@ def _restore_morale_checks_held(session: GameSession) -> None:
 
 
 def load_game(document: Mapping[str, object]) -> GameSession:
-    """Restore a session from a save document.
+    """Restore a [`GameSession`][osrlib.crawl.session.GameSession] from a saved game.
 
-    Pass it the save document, parsed back from JSON, and you get a
-    [`GameSession`][osrlib.crawl.session.GameSession] in the state it had when
-    [`save_game`][osrlib.persistence.save_game] wrote it. The party is in the same place, with
-    the same clock, hit points, and RNG streams, so the next roll is the roll the saved game
-    was about to make.
+    Pass the complete document from [`save_game`][osrlib.persistence.save_game] after decoding
+    it from JSON. Play resumes at the saved location and round with the random streams at
+    their saved positions. Loading runs no commands and leaves `document` unchanged.
 
-    Code you attached to the session doesn't come back, because a save can't contain code. The
-    restored session has no listeners and no
-    [`action_policies`][osrlib.crawl.session.GameSession.action_policies]. Before you execute
-    another command, call [`register_listener`][osrlib.crawl.session.GameSession.register_listener]
-    again for each listener, including the [`Interpreter`][osrlib.crawl.interpreter.Interpreter]
-    if you use it, and set your action policies again. Each listener's state is in the save,
-    under its key, and the restored session passes it to the listener on its next call.
+    Before the next command, call [`register_listener`][osrlib.crawl.session.GameSession.register_listener]
+    for each listener, including the [`Interpreter`][osrlib.crawl.interpreter.Interpreter] if you
+    use it. Restore your [`action_policies`][osrlib.crawl.session.GameSession.action_policies] too.
+    The save includes listener state under `adventure_state.listener_state`, but you supply the code.
 
-    You don't need to do anything for an older save. The call checks the document, then
-    upgrades a copy of the payload through [`MIGRATIONS`][osrlib.persistence.MIGRATIONS], one
-    schema version at a time, before it rebuilds anything. The call doesn't change `document`,
-    and the restored session shares nothing with it. Each item template that a party member's or
-    an NPC adventurer's stack embeds takes the display names of the session's catalog, as
-    [`ItemInstance.template`][osrlib.core.items.ItemInstance.template] describes, so the gear in a
-    save that osrlib 2.7.0 wrote is named as a new session names it, and the next save writes those
-    names. A save that this osrlib wrote loads to a session that saves the same document again, except in the case
-    the next paragraph describes.
+    For older saves, `load_game` runs [`MIGRATIONS`][osrlib.persistence.MIGRATIONS] on a copy of
+    the payload. [`migrate_5_to_6`][osrlib.persistence.migrate_5_to_6] repairs duplicate item IDs
+    and stale effect references and restores missing trips. The loader validates each block
+    against its model and checks references across blocks. For example, `adventure_state.key`
+    must identify a town in `setting_state.towns`. Call `save_game` on the result to write the
+    current format.
+
+    Items a party member, an NPC adventurer, or a town applicant carries take their display
+    names from the game's catalog when available, as
+    [`ItemInstance.template`][osrlib.core.items.ItemInstance.template] describes. This supplies
+    names missing from saves written by osrlib 2.7.0.
 
     Up to 2.16.0, an unidentified bag of holding took its carrier's treasure, so a save from 2.16.0 or before can
     hold an unidentified bag whose carrier's treasure weighs more than 600 coins outside the identified bags. The
@@ -1183,19 +1088,14 @@ def load_game(document: Mapping[str, object]) -> GameSession:
     [`EncounterGroup.morale_checks_held`][osrlib.crawl.encounter.EncounterGroup.morale_checks_held] as it loads, so a
     group that held two checks keeps fighting after the battle ends and in a later battle of the same encounter.
 
-    During a delve, the session keeps what each member brought on it in
-    [`treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp], and a save writes only the
-    entries the call can't work out as it loads. A member with no entry gets the
-    [`RetainerRecord.treasure_baseline_cp`][osrlib.crawl.party.RetainerRecord.treasure_baseline_cp] of their
-    retainer record when it has one, and otherwise what they carry at the load. When the records come to more than
-    the snapshot, each of those retainers gets the snapshot's share of their record instead, rounded down. When the
-    members without a record carry more than the part of the snapshot the records don't account for, which means
-    some of it is treasure found in the dungeon, each of them gets that part's share of what they carry, rounded
-    down. So the baselines never add up to more than the snapshot, or to more than 0 when a 2.34.0 removal took the
-    snapshot below zero. A save that osrlib 2.34.0 or earlier wrote during a delve has no entries, so every
-    member of it gets a baseline this way: coin a member carried at the load counts as brought as far as the snapshot
-    covers it, and treasure found after the load that leaves with a member earns nothing. A save written outside a
-    delve has no snapshot and loads as before.
+    Schema 6 records each member's [`treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp]
+    entry when the trip has a treasure snapshot. Schema 5 saves can omit entries, and saves from
+    osrlib 2.34.0 and earlier omit all of them. The migration first uses each retainer's
+    [`RetainerRecord.treasure_baseline_cp`][osrlib.crawl.party.RetainerRecord.treasure_baseline_cp]
+    when available, then the value of each other member's coins and valuables. If either group
+    exceeds the amount left in the snapshot, the migration scales that group's values down
+    proportionally and rounds each down to whole copper pieces. It treats a negative snapshot
+    as zero for this calculation. An explicit entry in the save overrides the inferred value.
 
     Some older saves don't load. Up to 2.36.0, an id in an adventure could have any length. The call refuses a
     save whose adventure has an id or a flag key longer than
@@ -1205,8 +1105,8 @@ def load_game(document: Mapping[str, object]) -> GameSession:
 
     A save with a very large party doesn't load either, though osrlib 2.37.0 and earlier could write one. The call
     refuses a party with more than [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, the dead
-    included, and a member whose id is longer than `MAX_ID_LENGTH`. It also refuses a save with more than 120 applicants
-    for hire, the most a town can have, or an applicant whose id is longer than `MAX_ID_LENGTH`. Play can't write either
+    included, and a member whose id is longer than `MAX_ID_LENGTH`. It also refuses a town with more than 120 applicants
+    for hire, or an applicant whose id is longer than `MAX_ID_LENGTH`. Play can't write either
     of those.
 
     Up to 2.37.0, a name, a text, or a template in an adventure could have any length too. The call refuses
@@ -1226,20 +1126,18 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             usually parsed back from JSON.
 
     Returns:
-        The restored session, with no listeners or action policies registered.
+        The restored `GameSession`, with no listeners or action policies registered.
 
     Raises:
         ContentValidationError: If the document isn't a save, if the envelope or the payload
             is malformed, if its schema version is below 1, if its adventure, or the template of a
             monster or an item in it, has something longer than the limits above, or if a logged command is
             of a type this osrlib doesn't define. It's raised for a party with more than
-            [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, for more than 120
-            applicants for hire, and for a member or an applicant whose id is longer than `MAX_ID_LENGTH`.
-            When a save breaks several limits, the error reports the first in this order: the lengths in
-            the adventure, the applicants, the templates of the monsters, the NPC adventurers, and the applicants'
-            items, the number of members, the length of their ids, a member with no id or a repeated one, the
-            party's `columns`, and the templates of the party's items. The checks of the id counters and the dungeon
-            state come after. It's also raised when the dungeon state names something the
+            [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members and
+            for a member or an applicant whose id is longer than `MAX_ID_LENGTH`.
+            Each town must have at most 120 applicants. Each key in `adventure_state.monsters`
+            and `adventure_state.npcs` must match the creature's ID. The setting must include
+            a town for `adventure_state.key`. It's also raised when the dungeon state names something the
             adventure doesn't have: a party location on a missing dungeon, level, or cell, a generated
             cache whose `cell_ref` names no cell, a generated cache whose `lair_area_ref` doesn't fit
             its `origin` and its cell, a drop pile keyed by a cell reference that names no cell, or a
@@ -1252,7 +1150,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             group lists a monster or NPC adventurer that the save doesn't have, an open battle lists a
             hiding member who isn't in the party, a party member, a monster, an NPC adventurer, or an
             encounter group has no id or an empty one, or
-            `exploration.provisions_day` isn't the clock's day, since the session settles food and water
+            `party_state.provisions_day` isn't the clock's day, since the session settles food and water
             for each day the clock enters and the next command would settle every day between them. A
             number that `int()` can't read, such as an infinity, is refused too.
 
@@ -1297,17 +1195,15 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             the session's catalog, and the call raises this error for one that names no template, the template's
             own id, or a disguised template. A saved adventure that breaks only an authoring rule that play
             tolerates, such as an area with no cell of its own, still loads. A retry with the same document fails
-            the same way. The call checks the JSON type of every field it reads, at every depth, before it restores any
-            of them. A value of the wrong type anywhere in the payload, such as a `quests` that is a list,
-            a `listener_state` entry that is a number, or an `exploration.heard_areas` that holds numbers,
-            raises this error, and the message states the path of each such field. The fields that the
-            session stores as plain dicts and lists are checked against the types that
-            [`RefereeView`][osrlib.crawl.views.RefereeView] reads, so a value that passes the load
-            doesn't make a view raise later. A field that an older release didn't write still loads with
-            its default. It's raised for a save with `treasure_baselines_cp` and no `treasure_snapshot_cp`, or with a
-            `treasure_baselines_cp` entry for an id that is no member's.
-        osrlib.errors.SaveVersionError: If the document's schema version is newer than this osrlib
-            reads. Tell the player to upgrade osrlib. The file itself is fine.
+            the same way. Model validation errors include the field path, for example
+            `adventure_state.heard_areas` for an invalid list of area references. An error during
+            migration can occur before model validation and omit the path. The state blocks require
+            every field except `player_effect_ids`, `flag_rounds`, `fired_triggers`, `journal`, `quests`,
+            and `joined_characters`, which older saves can lack. When `party_state.expedition` has a treasure snapshot,
+            `treasure_baselines_cp` must have exactly one entry per party member. Without a
+            snapshot, the baselines must be empty and `wages_cp` must be zero.
+        osrlib.errors.SaveVersionError: If the schema version exceeds
+            [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION]. Upgrade osrlib before retrying.
 
     Examples:
         ```python
@@ -1337,138 +1233,86 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         assert save_game(restored) == document
         ```
     """
-    payload = check_document(document, "save")
     try:
+        payload = check_document(document, "save")
         payload = _migrate(payload, int(cast(int, document["schema_version"])))
-        # Every field's JSON type is checked here, before any of it reaches a session, so a wrong type anywhere in
-        # the payload is refused with its path, and the views, which read the same types, can't fail on it later.
-        if problem := _costly_keys_problem({key: payload[key] for key in payload if key not in _OPAQUE_BLOCKS}):
+        # Limit the cost of reporting invalid keys before parsing the blocks. The log parsers check entries later.
+        if problem := _costly_keys_problem(_parsed_blocks(payload)):
             raise ContentValidationError(f"save payload failed validation: {problem}")
         saved = _SavePayload.model_validate(payload)
-        problem = _number_problem(saved)
-        if problem is not None:
-            raise ContentValidationError(f"save failed validation: {problem}")
-        player_handle_key = bytes.fromhex(saved.player_handle_key) if saved.player_handle_key is not None else None
+        party, setting, state, run = saved.party_state, saved.setting_state, saved.adventure_state, saved.run
+        player_handle_key = bytes.fromhex(run.player_handle_key) if run.player_handle_key is not None else None
         adventure = saved.adventure
         # Everything below, the views, and play copy the adventure's ids into keys and references, and repeat its names,
         # texts, and templates.
         _refuse_over_limits(adventure)
         _validate_canonical_references(adventure)
-        _refuse_oversized_hiring(saved.hiring)
-        carried = _template_lines(monsters=saved.monsters, npcs=saved.npcs, hiring=saved.hiring)
-        if carried:
-            raise ContentValidationError("a template in the save is over a limit:\n" + "\n".join(carried))
+        items = _check_party_state(party)
+        _check_numbers(items=items, setting_state=setting, adventure_state=state, run=run)
+        _check_setting_state(setting)
+        _check_adventure_state(state)
+        if state.key not in setting.towns:
+            raise ContentValidationError(f"save setting_state has no town for adventure_state.key {state.key!r}")
         session = GameSession(
-            party=saved.party,
+            party=party.party,
             adventure=adventure,
-            ruleset=saved.ruleset,
-            streams=RngStreams(master_seed=saved.master_seed),
-            master_seed=saved.master_seed,
+            ruleset=run.ruleset,
+            streams=RngStreams(master_seed=run.master_seed),
+            master_seed=run.master_seed,
             player_handle_key=player_handle_key,
         )
-        session.mode = saved.mode
-        session.clock = GameClock(rounds=saved.clock_rounds)
-        problems = _id_counter_problems(saved)
-        if problems:
-            raise ContentValidationError("save allocator failed validation:\n" + "\n".join(problems))
-        session.allocator = saved.allocator
-        session.ledger = saved.ledger
-        session.dungeon_state = saved.dungeon_state
+        if "quests" not in state.model_fields_set:
+            state.quests = session.quests
+        session.party_state = party
+        session.setting_state = setting
+        session.adventure_state = state
+        session.mode = run.mode
+        # The setter links doors in the loaded dungeon to this adventure and indexes held doors.
+        session.dungeon_state = state.dungeon
+        _check_issued_ids(
+            party.allocator,
+            {
+                "monster": state.monsters,
+                "npc": state.npcs,
+                "group": () if run.encounter is None else (group.id for group in run.encounter.groups),
+            },
+        )
         problems = _dungeon_state_reference_problems(session)
         if problems:
             raise ContentValidationError("save dungeon_state failed validation:\n" + "\n".join(problems))
-        if not all(instance.id for instance in saved.monsters):
-            raise ContentValidationError("a monster in the save carries no id")
-        session.monsters = {instance.id: instance for instance in saved.monsters}
         catalog = {template.id: template for template in session.effective_monsters.monsters}
         problems = sorted(
             {
                 f"{instance.id}: {problem}"
-                for instance in saved.monsters
+                for instance in state.monsters.values()
                 if (problem := _disguise_problem(instance.template, catalog)) is not None
             }
         )
         if problems:
             raise ContentValidationError("save monsters failed validation:\n" + "\n".join(problems))
-        session.npcs = {}
-        for npc in saved.npcs:
-            if not npc.id:
-                raise ContentValidationError("an NPC in the save carries no id")
-            session.npcs[npc.id] = npc
         for npc in session.npcs.values():
             _take_catalog_item_names(session.effective_equipment, npc)
-        session.flags = saved.flags
-        problems = _flag_round_problems(saved.flag_rounds, saved.flags, saved.clock_rounds)
+        for applicant in session._town_state.applicants:
+            _take_catalog_item_names(session.effective_equipment, applicant.character)
+        problems = _flag_round_problems(state.flag_rounds, state.flags, party.clock.rounds)
         if problems:
             raise ContentValidationError("save flag_rounds failed validation:\n" + "\n".join(problems))
-        session.flag_rounds = saved.flag_rounds
-        session.fired_triggers = saved.fired_triggers
-        member_ids = {member.id for member in saved.party.members if member.id is not None}
-        problems = _joined_character_problems(saved.joined_characters, adventure, member_ids, saved.allocator)
+        member_ids = {member.id for member in party.party.members if member.id is not None}
+        problems = _joined_character_problems(state.joined_characters, adventure, member_ids, party.allocator)
         if problems:
             raise ContentValidationError("save joined_characters failed validation:\n" + "\n".join(problems))
-        session.joined_characters = dict(saved.joined_characters)
-        if saved.held_commands and saved.mode not in _companions._HOLDING_MODES:
-            # The session runs or drops every held command as the encounter closes, so it never saves one outside it.
+        if run.held_commands and run.mode not in _companions._HOLDING_MODES:
             raise ContentValidationError(
-                f"save held_commands holds {len(saved.held_commands)} command(s) in the mode"
-                f" {saved.mode.value!r}, and only an open encounter holds any"
+                f"save held_commands holds {len(run.held_commands)} command(s) in the mode"
+                f" {run.mode.value!r}, and only an open encounter holds any"
             )
-        session.held_commands = list(saved.held_commands)
-        session.journal = saved.journal
-        if "quests" in saved.model_fields_set:
-            # For a payload without the block, the session keeps the block the constructor seeded from
-            # the save's adventure, which is right for a save from a release whose
-            # adventures had no quests: that seed is the empty block anyway.
-            session.quests = saved.quests
-        session.listener_state = saved.listener_state
-        session.death_records = saved.death_records
-        session.deprivation = saved.deprivation
-        session.party_state.reputation = saved.hiring.reputation
-        session.setting_state.towns[session.adventure_state.key] = TownState(
-            applicants=saved.hiring.applicants,
-            ill_will=saved.hiring.ill_will,
-            departed_candidates=saved.hiring.departed_candidates,
-            recruit=saved.town_recruit,
-        )
-        for applicant in saved.hiring.applicants:
-            _take_catalog_item_names(session.effective_equipment, applicant.character)
-        if saved.adventure_wages_cp and saved.treasure_snapshot_cp is None:
-            # The engine counts wages toward the award only while a treasure snapshot exists.
-            raise ContentValidationError("save adventure_wages_cp is above 0 with no treasure_snapshot_cp")
-        baselines = _treasure_baselines(saved)
-        if saved.treasure_snapshot_cp is not None or saved.defeated_monsters:
-            # After PlaceParty, a save can include pending defeats without a treasure snapshot.
-            session.party_state.expedition = Expedition(
-                treasure_snapshot_cp=saved.treasure_snapshot_cp,
-                treasure_baselines_cp=baselines,
-                wages_cp=saved.adventure_wages_cp,
-                defeated_monsters=saved.defeated_monsters,
-            )
-        # A retainer's record contains a copy of their baseline, so the two agree as the save loads.
+        session.held_commands = list(run.held_commands)
         _peril._sync_treasure_baselines(session)
-        exploration = saved.exploration
-        session.odometer_thirds = exploration.odometer_thirds
-        session.turns_since_rest = exploration.turns_since_rest
-        session.wandering_counter = exploration.wandering_counter
-        session.noise_since_check = exploration.noise_since_check
-        session.sleep_count = exploration.sleep_count
-        session.last_prepared_sleep = dict(exploration.last_prepared_sleep)
-        session.alerted_areas = list(exploration.alerted_areas)
-        session.heard_areas = list(exploration.heard_areas)
-        session.party_state.provisions_day = exploration.provisions_day
-        if exploration.provisions_day != session.clock.days:
-            # The session settles food and water for each day the clock enters, in the same call that moves the
-            # clock, so the two agree after every command. The next command would settle every day between them.
-            raise ContentValidationError(
-                f"save exploration failed validation: provisions_day is {exploration.provisions_day}, "
-                f"and the clock is on day {session.clock.days}"
-            )
-        session.encounter = saved.encounter
+        session.encounter = run.encounter
         if session.encounter is not None:
             # A chase saved before groups kept their distances in step with it resumes from the gap.
             _restore_chase_distances(session.encounter)
-        session.battle = saved.battle
+        session.battle = run.battle
         if session.encounter is not None and session.battle is not None:
             # A save from before `EncounterState.fought` existed says nothing of the fight its open battle shows.
             session.encounter.fought = True
@@ -1476,9 +1320,9 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         problems = _open_state_problems(session)
         if problems:
             raise ContentValidationError("save mode failed validation:\n" + "\n".join(problems))
-        session.streams.restore_states(saved.rng_streams)
+        session.streams.restore_states(run.rng_streams)
         session.command_log = []
-        for entry in saved.command_log:
+        for entry in run.command_log:
             if not isinstance(entry, Mapping):
                 raise ContentValidationError(f"save command log has an entry that isn't a mapping: {entry!r}")
             command = parse_command(entry)
@@ -1486,20 +1330,16 @@ def load_game(document: Mapping[str, object]) -> GameSession:
                 raise ContentValidationError(f"save command log carries unknown command type {entry!r}")
             session.command_log.append(command)
         session.event_log = []
-        for entry in saved.event_log:
+        for entry in run.event_log:
             if not isinstance(entry, Mapping):
                 raise ContentValidationError(f"save event log has an entry that isn't a mapping: {entry!r}")
             event = parse_any_event(entry)
             session.event_log.append(event if event is not None else dict(entry))
-        if "player_effect_ids" in saved.model_fields_set:
-            session.player_effect_ids = saved.player_effect_ids
-        else:
+        if "player_effect_ids" not in party.model_fields_set:
             _map_live_effects_to_themselves(session)
         session._identify_packed_bags()
         _mark_lights_without_lanterns(session)
-    except (ArithmeticError, KeyError, TypeError, ValueError) as error:
-        if isinstance(error, ContentValidationError):
-            raise
+    except _BAD_SAVE as error:
         raise ContentValidationError(f"save payload failed validation: {_parse_problems(error)}") from error
     return session
 

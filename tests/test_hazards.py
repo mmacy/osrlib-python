@@ -1490,7 +1490,9 @@ class TestAMovingHazardInFrontOfCalmCreatures:
         """The log alone rebuilds the state, all but the note of which listeners the session had."""
         starting = party_to_document(build_party().members)
         replayed = replay_game(SEED, starting, session.adventure, Ruleset(), list(session.command_log))
-        states = [{**session_state(each), "listener_state": None} for each in (replayed, session)]
+        states = [session_state(each) for each in (replayed, session)]
+        for state in states:
+            state["adventure_state"].pop("listener_state")
         assert states[0] == states[1]
 
     @pytest.mark.parametrize("landing", ["empty", "encounter"])

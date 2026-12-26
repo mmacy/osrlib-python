@@ -144,8 +144,8 @@ def assert_replays(session: GameSession, adventure_document: Adventure) -> None:
         [command.model_dump(mode="json") for command in session.command_log],
     )
     live, again = session_state(session), session_state(replayed)
-    live.pop("listener_state")
-    again.pop("listener_state")
+    live["adventure_state"].pop("listener_state")
+    again["adventure_state"].pop("listener_state")
     assert live == again
 
 

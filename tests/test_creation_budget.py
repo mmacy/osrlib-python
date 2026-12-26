@@ -103,7 +103,12 @@ def test_a_command_is_held_back_whole_before_it_draws_and_so_is_every_later_one_
     assert more.flags["after"] == 1, "a command that creates nothing still runs"
     states = [save_game(session, include_event_log=False)["payload"] for session in (full, more)]
     for state in states:
-        del state["adventure"], state["command_log"], state["flags"], state["flag_rounds"]
+        del (
+            state["adventure"],
+            state["run"]["command_log"],
+            state["adventure_state"]["flags"],
+            state["adventure_state"]["flag_rounds"],
+        )
     assert states[0] == states[1]
 
 

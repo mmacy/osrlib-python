@@ -85,6 +85,14 @@ class TestCharacterDocuments:
         document = json.loads(json.dumps(hero.to_document()))
         assert Character.from_document(document) == hero
 
+    def test_a_schema_five_character_and_party_still_load(self):
+        hero = make_character()
+        character = hero.to_document()
+        party = party_to_document([hero])
+        character["schema_version"] = party["schema_version"] = 5
+        assert Character.from_document(character) == hero
+        assert party_from_document(party) == [hero]
+
     def test_unknown_payload_fields_are_ignored(self):
         # The additive-schema contract: a newer minor writer may add fields.
         document = make_character().to_document()

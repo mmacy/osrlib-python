@@ -124,11 +124,11 @@ def assert_free(session: GameSession, direction: Direction = EAST) -> None:
     before = session_state(session)
     assert refusal(attempt(session, direction)) == "exploration.door.not_stuck"
     assert session_state(session) == before
-    streams, rounds, noise = before["rng_streams"], session.clock.rounds, session.noise_since_check
+    streams, rounds, noise = before["run"]["rng_streams"], session.clock.rounds, session.noise_since_check
     result = session.execute(OpenDoor(direction=direction))
     assert result.accepted, result.rejections
     assert "exploration.door.opened" in codes(result)
-    assert session_state(session)["rng_streams"] == streams
+    assert session_state(session)["run"]["rng_streams"] == streams
     assert (session.clock.rounds, session.noise_since_check) == (rounds, noise)
 
 
@@ -231,7 +231,7 @@ class TestThePartyFreesTheDoor:
 
     def test_the_flag_changes_no_draw_and_no_event_of_the_forcing(self):
         off, on = forced_and_shut(None), forced_and_shut(STAY)
-        assert session_state(off)["rng_streams"] == session_state(on)["rng_streams"]
+        assert session_state(off)["run"]["rng_streams"] == session_state(on)["run"]["rng_streams"]
         assert [event.model_dump() for event in off.event_log] == [event.model_dump() for event in on.event_log]
 
     def test_a_door_that_was_never_stuck_records_nothing(self):

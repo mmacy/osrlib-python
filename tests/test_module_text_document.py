@@ -98,8 +98,12 @@ class TestDefaults:
         entry = RosterEntry(id="anselm", name="Brother Anselm")
         assert (entry.kind, entry.referee_notes) == ("npc", "")
 
-    def test_schema_version_is_unchanged(self):
-        assert SCHEMA_VERSION == 5
+    def test_a_schema_five_adventure_still_loads(self):
+        adventure = build_module_text_adventure()
+        document = stamp_document("adventure", adventure.model_dump(mode="json"))
+        assert document["schema_version"] == SCHEMA_VERSION
+        document["schema_version"] = 5
+        assert Adventure.model_validate(check_document(document, "adventure")) == adventure
 
 
 class TestRefusals:

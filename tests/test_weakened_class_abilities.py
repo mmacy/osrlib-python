@@ -125,14 +125,14 @@ def test_a_weakened_dwarfs_construction_search_makes_no_roll_but_spends_the_atte
     game = pf.session(1, roster=(("Dain", "dwarf"),), light=True)
     dain = pf.named(game, "Dain")
     assert game.execute(SetMemberCondition(character_id=dain, condition=Condition.WEAKENED)).accepted
-    stream_before = json.dumps(save_game(game)["payload"]["rng_streams"], sort_keys=True, default=str)
+    stream_before = json.dumps(save_game(game)["payload"]["run"]["rng_streams"], sort_keys=True, default=str)
     clock = game.clock.rounds
     result = game.execute(Search(character_id=dain, kind="construction"))
     assert result.accepted, result.rejections
     assert game.clock.rounds > clock
     (rolled,) = [event for event in result.events if event.event_type == "detection_rolled"]
     assert rolled.chance == 0 and not rolled.passed
-    streams = save_game(game)["payload"]["rng_streams"]
+    streams = save_game(game)["payload"]["run"]["rng_streams"]
     assert json.dumps(streams.get("exploration"), sort_keys=True, default=str) == json.dumps(
         json.loads(stream_before).get("exploration"), sort_keys=True, default=str
     )

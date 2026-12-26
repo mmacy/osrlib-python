@@ -582,7 +582,7 @@ STATES = {
 def test_the_work_grows_with_the_state_of_a_save(build, state, step):
     def work(n: int) -> Callable[[], object]:
         save = save_game(GameSession.new(build_party(), build(n), seed=1))
-        save["payload"]["dungeon_state"].update(state(n))
+        save["payload"]["adventure_state"]["dungeon"].update(state(n))
         if step == "load":
             return lambda: load_game(save)
         session = load_game(save)
@@ -702,7 +702,7 @@ def test_the_work_grows_with_what_lies_on_the_partys_cell(features, state, comma
         )
         assert session.execute(EnterDungeon(dungeon_id="d")).accepted
         save = save_game(session)
-        save["payload"]["dungeon_state"].update(state(n))
+        save["payload"]["adventure_state"]["dungeon"].update(state(n))
         loaded = load_game(save)
         return (lambda: loaded.view("player")) if command is None else (lambda: loaded.execute(command))
 
@@ -726,7 +726,7 @@ def test_the_cells_of_a_lairs_area_are_not_searched_for_each_cache():
 
     build, state = STATES["lair caches in one area"]
     save = save_game(GameSession.new(build_party(), build(30), seed=1))
-    save["payload"]["dungeon_state"].update(state(30))
+    save["payload"]["adventure_state"]["dungeon"].update(state(30))
     session = load_game(save)
     area = session.adventure.dungeons[0].levels[0].areas[0]
     area.__dict__["cells"] = Cells(area.cells)
@@ -781,7 +781,7 @@ def test_the_views_do_not_search_a_list_for_each_reference():
     save = save_game(GameSession.new(build_party(), _adventure(_level(width=size, areas=areas)), seed=1))
     ends = ("a", "f", "trick")
     refs = [f"d:1:{end}{x}" for end in ends for x in range(size)] + [f"cell:d:1:{x},0" for x in range(size)]
-    save["payload"]["dungeon_state"].update(
+    save["payload"]["adventure_state"]["dungeon"].update(
         {**_cells_of(size), **_generated(size, "lair"), **dict.fromkeys(REFERENCE_LISTS, refs)}
     )
     session = load_game(save)
@@ -799,7 +799,7 @@ def test_the_items_a_session_depends_on_are_found_without_searching_the_fired_tr
     size = 60
     triggers = tuple(_trigger(i, when=ItemAcquiredPattern(item_id="torch")) for i in range(size))
     save = save_game(GameSession.new(build_party(), _adventure(triggers=triggers), seed=1))
-    save["payload"]["fired_triggers"] = [f"t{i}" for i in range(size)]
+    save["payload"]["adventure_state"]["fired_triggers"] = [f"t{i}" for i in range(size)]
     session = load_game(save)
     session.fired_triggers[:] = [_Counted(trigger_id) for trigger_id in session.fired_triggers]
     _Counted.compared = 0

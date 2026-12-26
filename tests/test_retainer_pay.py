@@ -210,7 +210,7 @@ class TestTheContract:
         run(session, AdvanceTime(n=2, unit=TimeUnit.DAY))
         assert not of_type(events, TreasureShareDueEvent)
         assert LOYALTY_STREAM not in session.streams.export_states()
-        assert "retainers" not in session_state(session)["party"]
+        assert "retainers" not in session_state(session)["party_state"]["party"]
 
     def test_each_new_event_is_the_players_and_has_a_message(self):
         session = unsettled_session(found_gp=30)
@@ -446,12 +446,12 @@ class TestWagesAndTheAward:
         run(session, AdvanceTime(n=2, unit=TimeUnit.DAY))
         assert session.treasure_snapshot_cp == snapshot
         assert session.adventure_wages_cp == 300
-        assert session_state(session)["adventure_wages_cp"] == 300
+        assert session_state(session)["party_state"]["expedition"]["wages_cp"] == 300
         assert load_game(json.loads(json.dumps(save_game(session)))).adventure_wages_cp == 300
         assert session.view(Visibility.REFEREE).adventure_wages_cp == 300
         run(session, TravelToTown())
         assert session.adventure_wages_cp == 0
-        assert "adventure_wages_cp" not in session_state(session)
+        assert session_state(session)["party_state"]["expedition"] is None
 
     def test_a_save_with_wages_and_no_snapshot_does_not_load(self):
         # The session counts wages only during an adventure, so the pair can't come from a game, and the award and
@@ -462,8 +462,8 @@ class TestWagesAndTheAward:
         run(session, EnterDungeon(dungeon_id="delve"))
         run(session, AdvanceTime(n=1, unit=TimeUnit.DAY))
         document = json.loads(json.dumps(save_game(session)))
-        document["payload"]["treasure_snapshot_cp"] = None
-        with pytest.raises(ContentValidationError, match="adventure_wages_cp"):
+        document["payload"]["party_state"]["expedition"]["treasure_snapshot_cp"] = None
+        with pytest.raises(ContentValidationError, match="wages_cp"):
             load_game(document)
 
     def test_wages_cannot_be_counted_with_no_trip_open(self):
@@ -478,7 +478,7 @@ class TestWagesAndTheAward:
         give(session, LEAD, gp=5)
         run(session, AdvanceTime(n=1, unit=TimeUnit.DAY))
         assert session.adventure_wages_cp == 0
-        assert "adventure_wages_cp" not in session_state(session)
+        assert session_state(session)["party_state"]["expedition"] is None
 
     def test_entering_a_dungeon_starts_the_count_again(self):
         session = session_of()

@@ -2175,7 +2175,7 @@ class TestSeenPersistence:
         session = quiet_session()
         entered(session)
         document = json.loads(json.dumps(save_game(session)))
-        del document["payload"]["dungeon_state"]["seen"]  # a pre-`seen` engine's save
+        del document["payload"]["adventure_state"]["dungeon"]["seen"]  # a pre-`seen` engine's save
         restored = load_game(document)
         assert restored.dungeon_state.seen == {}
         assert restored.dungeon_state.explored == session.dungeon_state.explored

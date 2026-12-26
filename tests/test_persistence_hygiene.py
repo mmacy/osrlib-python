@@ -7,13 +7,14 @@ release knows still loads.
 """
 
 import copy
+import math
 import pathlib
 from unittest import mock
 
 import pytest
 
 import osrlib.data
-from crawl_fixtures import build_adventure, build_party
+from crawl_fixtures import build_adventure, build_party, schema_five_delve
 from osrlib.crawl.commands import EnterDungeon, MoveParty
 from osrlib.crawl.content_pack import ContentPack
 from osrlib.crawl.dungeon import Direction
@@ -45,15 +46,15 @@ FUTURE_EVENT = {
 
 def test_session_state_shares_nothing_with_the_session():
     document = save_game(session())
-    document["payload"]["event_log"].append(copy.deepcopy(FUTURE_EVENT))
+    document["payload"]["run"]["event_log"].append(copy.deepcopy(FUTURE_EVENT))
     game = load_game(document)
     game.listener_state["counter"] = {"seen": [1, 2]}
 
     state = session_state(game)
-    state["event_log"][-1]["detail"]["n"] = 999
-    state["listener_state"]["counter"]["seen"].append(3)
-    state["flags"]["planted"] = 1
-    state["command_log"].clear()
+    state["run"]["event_log"][-1]["detail"]["n"] = 999
+    state["adventure_state"]["listener_state"]["counter"]["seen"].append(3)
+    state["adventure_state"]["flags"]["planted"] = 1
+    state["run"]["command_log"].clear()
 
     assert game.event_log[-1]["detail"] == {"n": 1}
     assert game.listener_state["counter"] == {"seen": [1, 2]}
@@ -61,12 +62,20 @@ def test_session_state_shares_nothing_with_the_session():
     assert len(game.command_log) == 1
 
 
+def test_listener_numbers_are_copied_without_json_coercion():
+    game = session()
+    game.listener_state["probe"] = {"limits": [math.inf, math.nan]}
+    restored = load_game(save_game(game))
+    limit, missing = restored.listener_state["probe"]["limits"]
+    assert limit == math.inf and math.isnan(missing)
+
+
 def test_two_states_of_one_session_are_equal_and_separate():
     game = session()
     first, second = session_state(game), session_state(game)
     assert first == second
-    first["party"].clear()
-    assert second["party"]
+    first["party_state"]["party"].clear()
+    assert second["party_state"]["party"]
 
 
 # ------------------------------------------------------------ a load leaves its argument alone (#162, item 12)
@@ -74,7 +83,7 @@ def test_two_states_of_one_session_are_equal_and_separate():
 
 def old_save() -> dict:
     """A schema 3 save whose last command is a declaration the 3-to-4 migration rewrites."""
-    document = copy.deepcopy(save_game(session()))
+    document = schema_five_delve()
     document["schema_version"] = 3
     document["payload"]["command_log"].append(
         {
@@ -129,7 +138,7 @@ def test_the_migration_table_cant_be_changed():
     with pytest.raises((TypeError, AttributeError)):
         MIGRATIONS.clear()  # type: ignore[attr-defined]
     assert MIGRATIONS[3] is original
-    assert sorted(MIGRATIONS) == [1, 2, 3, 4]
+    assert sorted(MIGRATIONS) == [1, 2, 3, 4, 5]
 
 
 # ---------------------------------------------------------------------- schema_version below 1 (#166, item 27)
@@ -167,7 +176,7 @@ def test_a_save_with_an_unknown_code_loads_and_keeps_the_record():
     moved = next(direction for direction in Direction if game.execute(MoveParty(direction=direction)).accepted)
     assert moved is not None
     document = save_game(game)
-    changed = [entry for entry in document["payload"]["event_log"] if entry["event_type"] == "party_moved"]
+    changed = [entry for entry in document["payload"]["run"]["event_log"] if entry["event_type"] == "party_moved"]
     assert changed
     for entry in changed:
         entry["code"] = NEW_CODE
@@ -176,7 +185,9 @@ def test_a_save_with_an_unknown_code_loads_and_keeps_the_record():
     kept = [entry for entry in loaded.event_log if isinstance(entry, dict)]
     assert kept == changed
     # The record survives the next save too.
-    assert [entry for entry in save_game(loaded)["payload"]["event_log"] if entry.get("code") == NEW_CODE] == changed
+    assert [
+        entry for entry in save_game(loaded)["payload"]["run"]["event_log"] if entry.get("code") == NEW_CODE
+    ] == changed
 
 
 # ---------------------------------------------------------------------- a data file osrlib can't read (#166, item 38)

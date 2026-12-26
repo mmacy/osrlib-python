@@ -82,7 +82,7 @@ def test_a_silenced_reader_of_an_unidentified_protection_scroll_misreads_it(temp
         game = pf.session(1, ROSTER, light=True)
     wren = silenced_reader(game, template_id, identified=False)
     effects = len(game.ledger.active_on(wren))
-    draws = save_game(game)["payload"]["rng_streams"]
+    draws = save_game(game)["payload"]["run"]["rng_streams"]
 
     result = game.execute(battle_read(game, wren) if in_battle else UseItem(character_id=wren, item_id=SCROLL))
 
@@ -92,7 +92,7 @@ def test_a_silenced_reader_of_an_unidentified_protection_scroll_misreads_it(temp
     assert kept is not None and kept.identified, "the scroll is identified and not spent"
     assert len(game.ledger.active_on(wren)) == effects, "no circle is conjured"
     if not in_battle:
-        assert save_game(game)["payload"]["rng_streams"] == draws, "the misread draws nothing"
+        assert save_game(game)["payload"]["run"]["rng_streams"] == draws, "the misread draws nothing"
 
 
 @pytest.mark.parametrize("identified", [False, True])

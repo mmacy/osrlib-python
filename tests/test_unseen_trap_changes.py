@@ -530,7 +530,7 @@ def test_a_save_with_no_beliefs_loads_with_none():
     session = yard(pit=room_trap("enter"))
     spring_pit(session)
     document = json.loads(json.dumps(save_game(session)))
-    document["payload"]["dungeon_state"].pop("trap_beliefs")
+    document["payload"]["adventure_state"]["dungeon"].pop("trap_beliefs")
     assert load_game(document).dungeon_state.trap_beliefs == {}
 
 
@@ -539,7 +539,7 @@ def test_a_save_whose_belief_names_no_trap_or_holds_another_value_is_refused():
     spring_pit(session)
     session.execute(unseen(area="pit"))
     document = json.loads(json.dumps(save_game(session)))
-    beliefs = document["payload"]["dungeon_state"]["trap_beliefs"]
+    beliefs = document["payload"]["adventure_state"]["dungeon"]["trap_beliefs"]
     beliefs["yard:1:store"] = "found"
     with pytest.raises(ContentValidationError, match="trap_beliefs key 'yard:1:store' names no trap"):
         load_game(document)
@@ -556,7 +556,7 @@ def test_a_save_that_holds_a_belief_about_a_trap_the_party_never_knew_of_is_refu
     assert session.dungeon_state.unnoticed_traps == [PIT] and session.dungeon_state.trap_beliefs == {}
     document = json.loads(json.dumps(save_game(session)))
     load_game(document)
-    document["payload"]["dungeon_state"]["trap_beliefs"] = {PIT: "found"}
+    document["payload"]["adventure_state"]["dungeon"]["trap_beliefs"] = {PIT: "found"}
     with pytest.raises(ContentValidationError, match="trap_beliefs key 'yard:1:pit' names a trap in unnoticed_traps"):
         load_game(document)
 

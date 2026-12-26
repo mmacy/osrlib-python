@@ -329,7 +329,7 @@ class TestTheRecord:
     def test_a_save_with_a_line_the_area_lacks_is_refused(self):
         session = _keyed_session(self._lines())
         document = save_game(session)
-        document["payload"]["dungeon_state"]["keyed_groups"][AREA][0]["line"] = 5
+        document["payload"]["adventure_state"]["dungeon"]["keyed_groups"][AREA][0]["line"] = 5
         with pytest.raises(Exception, match="line 5"):
             load_game(document)
 
@@ -569,7 +569,7 @@ class TestThePlayersSeeNothing:
         ruled = worlds[1].execute(SetGroupMorale(group_id=worlds[1].encounter.groups[0].id, score=11))
         assert [player_copy(event) for event in ruled.events] == [None]
         assert worlds[0].view(Visibility.PLAYER) == worlds[1].view(Visibility.PLAYER)
-        states = [save_game(world)["payload"]["rng_streams"] for world in worlds]
+        states = [save_game(world)["payload"]["run"]["rng_streams"] for world in worlds]
         assert states[0] == states[1]
 
 

@@ -108,6 +108,8 @@ references that play resolves later."""
 
 ID_KEYED = frozenset(
     {
+        "monsters",
+        "npcs",
         "explored",
         "seen",
         "doors",
@@ -232,7 +234,7 @@ def _with_containers(document: dict) -> dict:
     payload = document["payload"]
     carried = [
         item
-        for member in payload["party"]["members"]
+        for member in payload["party_state"]["party"]["members"]
         for slot in member["inventory"].values()
         for item in (slot if isinstance(slot, list) else [slot])
         if isinstance(item, dict) and item.get("template_id") in CONTAINED
@@ -242,16 +244,16 @@ def _with_containers(document: dict) -> dict:
     def copies() -> list[dict]:
         return [{**copy.deepcopy(item), "instance_id": f"magic-item-{next(counter)}"} for item in carried]
 
-    location = payload["dungeon_state"]["location"]
+    location = payload["adventure_state"]["dungeon"]["location"]
     ref = cell_ref(location["dungeon_id"], location["level_number"], tuple(location["position"]))
-    payload["dungeon_state"]["piles"][ref] = {"magic_items": copies()}
-    payload["dungeon_state"]["generated_caches"]["cache-9001"] = {
+    payload["adventure_state"]["dungeon"]["piles"][ref] = {"magic_items": copies()}
+    payload["adventure_state"]["dungeon"]["generated_caches"]["cache-9001"] = {
         "cell_ref": ref,
         "origin": "legacy",
         "magic_items": copies(),
     }
-    if payload.get("encounter"):
-        group = payload["encounter"]["groups"][0]
+    if payload["run"]["encounter"]:
+        group = payload["run"]["encounter"]["groups"][0]
         group["group_treasure"] = {"magic_items": copies()}
         group["member_treasure"] = {group["monster_ids"][0]: {"magic_items": copies()}}
     return document
@@ -333,18 +335,25 @@ SWEPT: dict[str, frozenset[str] | None] = {
             "master_seed",
             "ruleset",
             "mode",
-            "clock_rounds",
+            "clock",
             "allocator",
             "ledger",
-            "dungeon_state",
+            "dungeon",
             "flags",
-            "exploration",
-            "treasure_snapshot_cp",
+            "odometer_thirds",
+            "turns_since_rest",
+            "wandering_counter",
+            "noise_since_check",
+            "sleep_count",
+            "last_prepared_sleep",
+            "alerted_areas",
+            "heard_areas",
+            "provisions_day",
+            "expedition",
             "encounter",
             "battle",
             "deprivation",
             "death_records",
-            "defeated_monsters",
             "fired_triggers",
             "journal",
             "quests",
@@ -354,8 +363,8 @@ SWEPT: dict[str, frozenset[str] | None] = {
     "encounter": frozenset({"mode", "allocator", "monsters", "encounter"}),
     "battle": frozenset({"party", "mode", "allocator", "monsters", "encounter", "battle"}),
     "npc_battle": frozenset({"allocator", "npcs", "encounter", "battle"}),
-    "containers": frozenset({"dungeon_state"}),
-    "battle_containers": frozenset({"dungeon_state", "encounter"}),
+    "containers": frozenset({"dungeon"}),
+    "battle_containers": frozenset({"dungeon", "encounter"}),
 }
 """The blocks of each save the sweep corrupts, or None for every block. A save built from another sweeps only the
 blocks it adds or changes: the dungeon save's party is the magic save's party without the items, the encounter and
@@ -417,12 +426,12 @@ NPC_CLASSES = ("cleric", "magic_user", "fighter")
 policy casts, drinks, and fights by those three, and every NPC has the same fields."""
 
 
-def _swept_npcs(npcs: list[dict]) -> set[int]:
-    """The index of the first NPC adventurer of each class in `NPC_CLASSES`."""
-    first: dict[str, int] = {}
-    for index, npc in enumerate(npcs):
+def _swept_npcs(npcs: dict[str, dict]) -> set[str]:
+    """The id of the first NPC adventurer of each class in `NPC_CLASSES`."""
+    first: dict[str, str] = {}
+    for key, npc in npcs.items():
         if npc.get("class_id") in NPC_CLASSES:
-            first.setdefault(npc["class_id"], index)
+            first.setdefault(npc["class_id"], key)
     return set(first.values())
 
 
@@ -443,13 +452,19 @@ def _sweep(name: str) -> Iterator[tuple[tuple, str, object, dict]]:
     """
     document = _base(name)
     blocks = SWEPT[name]
-    npcs = _swept_npcs(document["payload"].get("npcs", []))
+    npcs = _swept_npcs(document["payload"]["adventure_state"]["npcs"])
     swept: set[tuple] = set()
-    for block, content in document["payload"].items():
+    fields = (
+        (section, field, value)
+        for section, state in document["payload"].items()
+        if section not in LEFT_OUT
+        for field, value in state.items()
+    )
+    for section, block, content in fields:
         if block in LEFT_OUT or (blocks is not None and block not in blocks):
             continue
-        for path, value, kind in _paths(content, (block,)):
-            if block == "npcs" and len(path) > 1 and path[1] not in npcs:
+        for path, value, kind in _paths(content, (section, block)):
+            if block == "npcs" and len(path) > 2 and path[2] not in npcs:
                 continue
             cases: list[tuple[str, object]] = []
             audited = _audited(path, kind)
@@ -458,7 +473,7 @@ def _sweep(name: str) -> Iterator[tuple[tuple, str, object, dict]]:
             if kind == "leaf" and _numeric(path, value):
                 # An id counter at its limit of 10**12 loads, and the next id takes the session past the limit, so its
                 # own save is refused. The sweep takes the first number that is refused.
-                huge = 10**12 + 1 if path[:2] == ("allocator", "counters") else 10**12
+                huge = 10**12 + 1 if path[1:3] == ("allocator", "counters") else 10**12
                 numbers = (huge if new == 10**12 else new for new in NUMERIC)
                 cases.extend(("set", new) for new in numbers if not (audited and new == -1))
             pattern = sweep_patterns.pattern(document["payload"], path, KIND, keyed=KEYED)
@@ -646,7 +661,7 @@ def test_a_corrupted_save_is_refused_when_it_loads_or_plays(name):
 def _with_item(document: dict, which: str, fields: dict) -> dict:
     """The document with the first magic item of template `which` that a party member carries changed by `fields`."""
     document = copy.deepcopy(document)
-    for member in document["payload"]["party"]["members"]:
+    for member in document["payload"]["party_state"]["party"]["members"]:
         for slot in member["inventory"].values():
             for item in slot if isinstance(slot, list) else [slot]:
                 if isinstance(item, dict) and item.get("template_id") == which:
@@ -719,7 +734,7 @@ def _scroll_in_a_pile(base: str) -> dict:
     """The save with a scroll of a spell the catalog lacks lying in a drop pile on the party's cell."""
     document = copy.deepcopy(_base(base))
     payload = document["payload"]
-    location = payload["dungeon_state"]["location"]
+    location = payload["adventure_state"]["dungeon"]["location"]
     ref = cell_ref(location["dungeon_id"], location["level_number"], tuple(location["position"]))
     scroll = {
         "instance_type": "magic_item",
@@ -728,7 +743,7 @@ def _scroll_in_a_pile(base: str) -> dict:
         "identified": True,
         "state": {"spell_list": "magic_user", "spells": ["no_such_spell"]},
     }
-    payload["dungeon_state"]["piles"][ref] = {"magic_items": [scroll]}
+    payload["adventure_state"]["dungeon"]["piles"][ref] = {"magic_items": [scroll]}
     return document
 
 
@@ -781,7 +796,7 @@ def test_an_npc_with_an_unknown_memorized_spell_passes_over_it():
     """An NPC adventurer's policy skips a memorized spell the catalog lacks, as a party member's spell book keeps it."""
     document = copy.deepcopy(_base("npc_battle"))
     swapped = 0
-    for npc in document["payload"]["npcs"]:
+    for npc in document["payload"]["adventure_state"]["npcs"].values():
         for memorized in npc["memorized_spells"]:
             memorized["spell_id"] = "no_such_spell"
             swapped += 1
@@ -799,13 +814,13 @@ def _payload_edit(name: str, edit) -> dict:
 @pytest.mark.parametrize(
     ("name", "edit", "message"),
     [
-        ("dungeon", lambda p: p["dungeon_state"].update(location={"kind": "town"}), "isn't in a dungeon"),
-        ("battle", lambda p: p["encounter"]["groups"][0]["monster_ids"].append("monster-9999"), "monster-9999"),
-        ("battle", lambda p: p.update(monsters=[]), "no monster or NPC"),
-        ("dungeon", lambda p: p["party"]["members"][0].pop("id"), "has no id"),
-        ("dungeon", lambda p: p["dungeon_state"]["explored"].update({"crypt": [[0, 0]]}), "crypt"),
-        ("dungeon", lambda p: p["dungeon_state"]["seen"].update({"crypt:one": [[0, 0]]}), "one"),
-        ("dungeon", lambda p: p["dungeon_state"]["doors"].update({"crypt:1:2,0": {}}), "door key"),
+        ("dungeon", lambda p: p["adventure_state"]["dungeon"].update(location={"kind": "town"}), "isn't in a dungeon"),
+        ("battle", lambda p: p["run"]["encounter"]["groups"][0]["monster_ids"].append("monster-9999"), "monster-9999"),
+        ("battle", lambda p: p["adventure_state"].update(monsters={}), "no monster or NPC"),
+        ("dungeon", lambda p: p["party_state"]["party"]["members"][0].pop("id"), "has no id"),
+        ("dungeon", lambda p: p["adventure_state"]["dungeon"]["explored"].update({"crypt": [[0, 0]]}), "crypt"),
+        ("dungeon", lambda p: p["adventure_state"]["dungeon"]["seen"].update({"crypt:one": [[0, 0]]}), "one"),
+        ("dungeon", lambda p: p["adventure_state"]["dungeon"]["doors"].update({"crypt:1:2,0": {}}), "door key"),
     ],
 )
 def test_a_save_whose_state_names_what_play_cant_find_is_refused(name, edit, message):
@@ -815,7 +830,9 @@ def test_a_save_whose_state_names_what_play_cant_find_is_refused(name, edit, mes
 
 def test_a_well_formed_level_key_for_a_dungeon_the_adventure_lacks_still_loads():
     """The views pass over a map of a dungeon that isn't in the adventure, so such a save keeps loading."""
-    document = _payload_edit("dungeon", lambda p: p["dungeon_state"]["explored"].update({"gone:1": [[0, 0]]}))
+    document = _payload_edit(
+        "dungeon", lambda p: p["adventure_state"]["dungeon"]["explored"].update({"gone:1": [[0, 0]]})
+    )
     _play(load_game(document))
 
 
@@ -846,24 +863,30 @@ def test_new_assigns_the_ids_in_order_and_takes_them_back_when_it_refuses():
 def test_a_save_whose_provisions_day_lags_the_clock_is_refused(gap):
     """The next command would settle food and water once for each missing day, so a huge gap would hang it (#427)."""
     document = copy.deepcopy(_base("dungeon"))
-    document["payload"]["exploration"]["provisions_day"] -= gap
+    document["payload"]["party_state"]["provisions_day"] -= gap
     with pytest.raises(ContentValidationError, match="provisions_day"):
         load_game(document)
 
 
 def test_a_save_whose_clock_runs_far_past_its_provisions_day_is_refused():
     document = copy.deepcopy(_base("dungeon"))
-    document["payload"]["clock_rounds"] = 10**12
+    document["payload"]["party_state"]["clock"]["rounds"] = 10**12
     with pytest.raises(ContentValidationError, match="provisions_day"):
         load_game(document)
 
 
 @pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan")])
-@pytest.mark.parametrize("field", ["clock_rounds", "master_seed", "treasure_snapshot_cp"])
-def test_a_save_with_a_number_int_cant_read_is_refused(field, value):
+@pytest.mark.parametrize(
+    "path",
+    [("party_state", "clock", "rounds"), ("run", "master_seed"), ("party_state", "expedition", "treasure_snapshot_cp")],
+)
+def test_a_save_with_a_number_int_cant_read_is_refused(path, value):
     """`int()` raises `OverflowError` for an infinity, which `load_game` reports as `ContentValidationError` (#427)."""
     document = copy.deepcopy(_base("dungeon"))
-    document["payload"][field] = value
+    block = document["payload"]
+    for field in path[:-1]:
+        block = block[field]
+    block[path[-1]] = value
     with pytest.raises(ContentValidationError):
         load_game(document)
 
@@ -883,6 +906,6 @@ def test_a_party_or_character_document_with_a_number_int_cant_read_is_refused(va
 def test_a_battle_whose_hiding_names_no_party_member_is_refused():
     """In 2.13.0 such a save loaded, and the next battle round raised `ValueError: no party member` (#451)."""
     document = copy.deepcopy(_base("battle"))
-    document["payload"]["battle"]["hiding"]["zz_unknown"] = True
+    document["payload"]["run"]["battle"]["hiding"]["zz_unknown"] = True
     with pytest.raises(ContentValidationError, match="battle hiding names 'zz_unknown', which is no party member"):
         load_game(document)

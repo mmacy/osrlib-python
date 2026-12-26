@@ -242,7 +242,7 @@ class TestRegenerationRing:
         hurt(session, wearer, 3)
         document = json.loads(json.dumps(save_game(session)))
         assert document["schema_version"] == SCHEMA_VERSION
-        for member in document["payload"]["party"]["members"]:
+        for member in document["payload"]["party_state"]["party"]["members"]:
             for key in [key for key in member if key not in PRE_FIX_CHARACTER_FIELDS]:
                 del member[key]
         loaded = load_game(document)
@@ -259,13 +259,13 @@ class TestRegenerationRing:
             hurt(session, wearer, 5)
             before = save_game(session)
             advance(session, 10)
-            return before, save_game(session), save_game(session)["payload"]["rng_streams"]
+            return before, save_game(session), save_game(session)["payload"]["run"]["rng_streams"]
 
         first_before, first, first_streams = play()
         second_before, second, _ = play()
         assert first == second
         assert first_before == second_before
-        assert first_streams == first_before["payload"]["rng_streams"]  # regeneration rolls no dice
+        assert first_streams == first_before["payload"]["run"]["rng_streams"]  # regeneration rolls no dice
 
 
 # ---------------------------------------------------------------------- sleep on a drained monster

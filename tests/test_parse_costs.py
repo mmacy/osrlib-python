@@ -101,7 +101,7 @@ LEVEL = ("dungeons", 0, "levels", 0)
 @pytest.mark.parametrize(
     ("path", "bad"),
     [
-        (("dungeon_state", "piles"), {"items": [{}] * 1000}),
+        (("adventure_state", "dungeon", "piles"), {"items": [{}] * 1000}),
         (("adventure", *LEVEL, "edges"), {f"{index}": None for index in range(1000)}),
         (("adventure", "monsters", 0, "abilities", 0, "params"), [None] * 1000),
     ],
@@ -207,13 +207,13 @@ def test_a_document_that_holds_itself_is_left_to_the_parse():
 
 def test_a_message_lists_twenty_problems_and_counts_the_rest():
     document = _saved()
-    document["payload"]["dungeon_state"]["piles"] = {"p" * 150: {"items": ["x"] * 500}}
+    document["payload"]["adventure_state"]["dungeon"]["piles"] = {"p" * 150: {"items": ["x"] * 500}}
     with pytest.raises(ContentValidationError) as caught:
         load_game(document)
     first, *problems, rest = str(caught.value).split("\n")
     assert first == "save payload failed validation: 500 validation errors for save payload"
     assert len(problems) == 20
-    assert problems[0].startswith(f"dungeon_state.piles.{'p' * 40}….items.0: ")
+    assert problems[0].startswith(f"adventure_state.dungeon.piles.{'p' * 40}….items.0: ")
     assert rest == "and 480 more"
     assert len(str(caught.value)) < SHORT
 

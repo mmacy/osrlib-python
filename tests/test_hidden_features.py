@@ -209,8 +209,8 @@ def round_trip(session: GameSession) -> GameSession:
 def state(session: GameSession) -> dict:
     """Every state block of the session but its two logs, for checking that a command changed nothing."""
     blocks = session_state(session)
-    blocks.pop("command_log")
-    blocks.pop("event_log")
+    blocks["run"].pop("command_log")
+    blocks["run"].pop("event_log")
     return blocks
 
 

@@ -212,7 +212,7 @@ class TestAPolicyOfYourOwn:
             for monster_id in sprites.monster_ids:
                 attach(session, confusion, monster_id)
             rounds = [_round(session) for _ in range(6)]
-            return rounds, save_game(session)["payload"]["rng_streams"]
+            return rounds, save_game(session)["payload"]["run"]["rng_streams"]
 
         attacking, attacking_streams = play("attack_caster_group")
         for events in attacking:

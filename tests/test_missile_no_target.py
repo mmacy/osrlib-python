@@ -90,7 +90,7 @@ def test_a_fizzled_throw_or_shot_spends_nothing_and_draws_nothing():
 
         assert _quantity(game, "Hild", "oil_flask") == _quantity(control, "Hild", "oil_flask") == 2
         assert _quantity(game, "Hild", "crossbow_bolts") == _quantity(control, "Hild", "crossbow_bolts")
-        assert state_without_logs(game)["rng_streams"] == state_without_logs(control)["rng_streams"]
+        assert state_without_logs(game)["run"]["rng_streams"] == state_without_logs(control)["run"]["rng_streams"]
 
 
 def test_a_throw_at_a_group_that_ran_past_the_weapons_long_range_fizzles():

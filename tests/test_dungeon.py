@@ -215,7 +215,7 @@ class TestValidateAdventure:
     def test_load_rejects_duplicate_same_id_definitions_before_state_validation(self, kind: str):
         document = save_game(GameSession.new(build_party(), build_adventure(), seed=7))
         document["payload"]["adventure"] = duplicate_definition_adventure(kind).model_dump(mode="json")
-        document["payload"]["dungeon_state"]["generated_caches"] = {
+        document["payload"]["adventure_state"]["dungeon"]["generated_caches"] = {
             "cache-defective": {
                 "cell_ref": "malformed-on-purpose",
                 "treasure_types": [],
@@ -270,8 +270,8 @@ class TestValidateAdventure:
         document = save_game(source)
         document["payload"]["adventure"] = canonical_ref_collision_adventure("area").model_dump(mode="json")
         ambiguous_ref = "vault:1:1:cache"
-        document["payload"]["dungeon_state"]["resolved_encounters"] = [ambiguous_ref]
-        document["payload"]["dungeon_state"]["generated_caches"] = {
+        document["payload"]["adventure_state"]["dungeon"]["resolved_encounters"] = [ambiguous_ref]
+        document["payload"]["adventure_state"]["dungeon"]["generated_caches"] = {
             "cache-legacy": {
                 "cell_ref": cell_ref("vault:1", 1, (0, 0)),
                 "treasure_types": [],

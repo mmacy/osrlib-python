@@ -413,7 +413,7 @@ class TestJoinParty:
         session.execute(EnterDungeon(dungeon_id="delve"))
         assert StreamName.NPC_PARTY not in stream_states(session)
         payload = save_game(GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=SEED))["payload"]
-        assert "joined_characters" not in payload
+        assert payload["adventure_state"]["joined_characters"] == {}
         assert "characters" not in payload["adventure"]
 
     @pytest.mark.parametrize("mode", ["encounter", "battle", "game_over", "victory"])
@@ -1168,14 +1168,15 @@ class TestTheAuthorsScenario:
         play_the_hold(session)
         replayed = replay_game(SEED, document, hold_adventure(), Ruleset(), session.command_log)
         # A replay runs no listener, so it has no listener state and none of the events a listener wrote.
-        expected = session_state(session, include_event_log=False) | {"listener_state": {}}
+        expected = session_state(session, include_event_log=False)
+        expected["adventure_state"]["listener_state"] = {}
         assert session_state(replayed, include_event_log=False) == expected
 
     def test_a_save_with_a_joined_character_the_adventure_lacks_does_not_load(self):
         session = hold_session()
         session.execute(EnterDungeon(dungeon_id="hold"))
         document = json.loads(json.dumps(save_game(session)))
-        document["payload"]["joined_characters"]["stowaway"] = "character-0009"
+        document["payload"]["adventure_state"]["joined_characters"]["stowaway"] = "character-0009"
         with pytest.raises(ContentValidationError, match="joined_characters names 'stowaway'"):
             load_game(document)
 
@@ -1183,8 +1184,11 @@ class TestTheAuthorsScenario:
         session = hold_session()
         session.execute(EnterDungeon(dungeon_id="hold"))
         document = json.loads(json.dumps(save_game(session)))
-        assert document["payload"]["joined_characters"] == {"guide": "character-0005", "ward": "character-0006"}
-        document["payload"]["joined_characters"]["prisoner"] = "character-0007"
+        assert document["payload"]["adventure_state"]["joined_characters"] == {
+            "guide": "character-0005",
+            "ward": "character-0006",
+        }
+        document["payload"]["adventure_state"]["joined_characters"]["prisoner"] = "character-0007"
         with pytest.raises(ContentValidationError, match="hasn't given out"):
             load_game(document)
 
@@ -1199,13 +1203,13 @@ class TestTheAuthorsScenario:
         session = hold_session()
         session.execute(EnterDungeon(dungeon_id="hold"))
         document = json.loads(json.dumps(save_game(session)))
-        document["payload"]["joined_characters"]["ward"] = "character-0005"
+        document["payload"]["adventure_state"]["joined_characters"]["ward"] = "character-0005"
         with pytest.raises(ContentValidationError, match="who is another's"):
             load_game(document)
 
     def test_a_save_from_before_the_block_existed_loads_with_nobody_joined(self):
         document = json.loads(json.dumps(save_game(hold_session())))
-        assert "joined_characters" not in document["payload"]
+        del document["payload"]["adventure_state"]["joined_characters"]
         assert load_game(document).joined_characters == {}
 
 
@@ -1222,7 +1226,11 @@ CORRUPTIONS: dict[str, object] = {
 }
 """One value of each JSON type, and the values a number or an id in these blocks could be wrongly given."""
 
-COMPANION_BLOCKS = (("joined_characters",), ("party", "companions"), ("adventure", "characters"))
+COMPANION_BLOCKS = (
+    ("adventure_state", "joined_characters"),
+    ("party_state", "party", "companions"),
+    ("adventure", "characters"),
+)
 """The parts of a save that exist for companions: who joined as whom, the records, and the people to join."""
 
 
@@ -1252,7 +1260,7 @@ def test_a_save_with_a_corrupted_companion_block_is_refused_or_plays():
     assert session.execute(EnterDungeon(dungeon_id="hold")).accepted
     assert session.execute(MoveParty(direction=Direction.EAST)).accepted
     document = json.loads(json.dumps(save_game(session)))
-    assert set(document["payload"]["joined_characters"]) == {"guide", "ward", "prisoner"}
+    assert set(document["payload"]["adventure_state"]["joined_characters"]) == {"guide", "ward", "prisoner"}
     outcomes = {"refused": 0, "played": 0}
     for path, _value in save_types._nodes(document["payload"]):
         if not any(path[: len(block)] == block for block in COMPANION_BLOCKS):

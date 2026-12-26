@@ -585,7 +585,7 @@ class TestSavesAndReplays:
         open_round(session)
         confuse(session, FIGHTER, OWN)
         document = json.loads(json.dumps(save_game(session)))
-        round_ = document["payload"]["battle"]["grid"]["round"]
+        round_ = document["payload"]["run"]["battle"]["grid"]["round"]
         del round_["confusion_checked"], round_["free_will"]
         loaded = load_game(document)
         assert FIGHTER in acting(loaded)
@@ -598,7 +598,7 @@ class TestSavesAndReplays:
         until_acting(session, MAGIC_USER)
         confuse(session, MAGIC_USER, OWN)
         document = json.loads(json.dumps(save_game(session)))
-        round_ = document["payload"]["battle"]["grid"]["round"]
+        round_ = document["payload"]["run"]["battle"]["grid"]["round"]
         del round_["confusion_checked"], round_["free_will"]
         loaded = load_game(document)
         assert MAGIC_USER in acting(loaded)
@@ -648,7 +648,7 @@ class TestSavesAndReplays:
         session = battle()
         open_round(session)
         document = json.loads(json.dumps(save_game(session)))
-        document["payload"]["battle"]["grid"]["round"].update(edit)
+        document["payload"]["run"]["battle"]["grid"]["round"].update(edit)
         with pytest.raises(ContentValidationError, match=message):
             load_game(document)
 

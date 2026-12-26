@@ -168,7 +168,7 @@ class TestALeaveOnEnteringAKeyedEncounter:
         session = session_with(GUIDE_JOINS, LEAVES_AT_THE_CELL, GONE)
         into_the_cell(session)
         saved = json.loads(json.dumps(save_game(session)))
-        assert saved["payload"]["held_commands"] == [
+        assert saved["payload"]["run"]["held_commands"] == [
             {"command_type": "leave_party", "source": "trigger:guide-turns-back", "character_ref": "guide"}
         ]
         restored = load_game(saved)
@@ -189,13 +189,14 @@ class TestALeaveOnEnteringAKeyedEncounter:
         session.execute(EndEncounter(outcome="departed"))
         replayed = replay_game(SEED, document, adventure_with(*triggers), Ruleset(), session.command_log)
         # A replay runs no listener, so it has no listener state and none of the events a listener wrote.
-        expected = session_state(session, include_event_log=False) | {"listener_state": {}}
+        expected = session_state(session, include_event_log=False)
+        expected["adventure_state"]["listener_state"] = {}
         assert session_state(replayed, include_event_log=False) == expected
 
     def test_a_save_holds_no_list_when_nothing_is_held(self):
         session = session_with(GUIDE_JOINS)
         assert session.execute(EnterDungeon(dungeon_id="hold")).accepted
-        assert "held_commands" not in save_game(session)["payload"]
+        assert "held_commands" not in save_game(session)["payload"]["run"]
 
 
 class TestALeaveWhenTimeRunsOutDuringAnEncounter:

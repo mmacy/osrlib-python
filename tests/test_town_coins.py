@@ -178,8 +178,8 @@ def test_an_exchange_takes_no_draw_and_no_time():
     _accept(session, ExchangeCoins(character_id=FIGHTER, coins=Coins(gp=5), into="pp"))
 
     after = session_state(session)
-    assert after["rng_streams"] == before["rng_streams"]
-    assert after["clock_rounds"] == before["clock_rounds"]
+    assert after["run"]["rng_streams"] == before["run"]["rng_streams"]
+    assert after["party_state"]["clock"]["rounds"] == before["party_state"]["clock"]["rounds"]
 
 
 # ---------------------------------------------------------------------- refusals

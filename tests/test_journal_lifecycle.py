@@ -70,8 +70,8 @@ def stream_states(session: GameSession) -> dict:
 def state_but_the_logs(session: GameSession) -> dict:
     """Every state block, with the two logs (which every command touches) removed."""
     state = session_state(session)
-    state.pop("command_log")
-    state.pop("event_log")
+    state["run"].pop("command_log")
+    state["run"].pop("event_log")
     return state
 
 
@@ -242,8 +242,8 @@ class TestPersistenceAndTheView:
 
     def test_a_save_written_without_the_blocks_loads_empty_and_starts_remembering(self):
         document = json.loads(json.dumps(save_game(run([EnterDungeon(dungeon_id="delve")]))))
-        del document["payload"]["fired_triggers"]
-        del document["payload"]["journal"]
+        del document["payload"]["adventure_state"]["fired_triggers"]
+        del document["payload"]["adventure_state"]["journal"]
         restored = load_game(document)
         assert restored.fired_triggers == []
         assert restored.journal == []
@@ -300,7 +300,7 @@ class TestTheSourceStamp:
         plain = run(SCRIPT)
         stamped_state = session_state(stamped)
         plain_state = session_state(plain)
-        logged = stamped_state.pop("command_log"), plain_state.pop("command_log")
+        logged = stamped_state["run"].pop("command_log"), plain_state["run"].pop("command_log")
         assert stamped_state == plain_state, "the stamp annotates the log and changes nothing else"
         assert [entry.pop("source") for entry in logged[0]] == [STAMP] * len(SCRIPT)
         assert [entry.pop("source") for entry in logged[1]] == [None] * len(SCRIPT)

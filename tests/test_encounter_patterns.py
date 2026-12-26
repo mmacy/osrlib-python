@@ -114,7 +114,7 @@ BRASS_KEY = GearTemplate(id="brass_key", name="Brass key", cost_gp=0)
 def saved(game: GameSession) -> dict:
     """The save without the listener entries, which a replay that registers no listener doesn't have."""
     payload = save_game(game, include_event_log=False)["payload"]
-    payload.pop("listener_state")
+    payload["adventure_state"].pop("listener_state")
     return payload
 
 

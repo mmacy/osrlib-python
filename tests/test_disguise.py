@@ -328,7 +328,7 @@ def test_a_save_from_2_18_0_loads_with_no_disguise_ended():
 def test_a_save_whose_monster_breaks_the_disguise_rules_is_refused(appears_as, message):
     """The template stored in a saved monster is checked as the adventure's templates are."""
     document = save_game(world("goblin_doppelganger", count=1))
-    document["payload"]["monsters"][0]["template"]["appears_as"] = appears_as
+    document["payload"]["adventure_state"]["monsters"]["monster-0001"]["template"]["appears_as"] = appears_as
 
     with pytest.raises(ContentValidationError, match=message):
         load_game(document)

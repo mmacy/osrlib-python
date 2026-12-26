@@ -847,8 +847,8 @@ class TestReplayEquivalence:
             session.execute(MoveParty(direction=Direction.EAST))
         fresh = replayed(session)
         live, again = session_state(session), session_state(fresh)
-        assert live.pop("listener_state") == {"osrlib.interpreter": {}}
-        assert again.pop("listener_state") == {}
+        assert live["adventure_state"].pop("listener_state") == {"osrlib.interpreter": {}}
+        assert again["adventure_state"].pop("listener_state") == {}
         assert live == again
 
     def test_a_teleporting_consequence_replays_the_same_map_memory(self):
@@ -881,9 +881,9 @@ class TestReplayEquivalence:
         assert restored.journal == session.journal == fresh.journal
         assert restored.fired_triggers == session.fired_triggers == fresh.fired_triggers
         state = session_state(restored)
-        assert state.pop("listener_state") == {"osrlib.interpreter": {}}
+        assert state["adventure_state"].pop("listener_state") == {"osrlib.interpreter": {}}
         again = session_state(fresh)
-        assert again.pop("listener_state") == {}
+        assert again["adventure_state"].pop("listener_state") == {}
         assert state == again
 
     def test_the_player_view_never_shows_the_wiring(self):

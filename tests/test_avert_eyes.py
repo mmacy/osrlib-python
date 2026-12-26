@@ -236,8 +236,8 @@ def _party_acted_first(game: GameSession, events) -> bool:
 def _state_without_logs(game: GameSession) -> dict:
     """Every state block, the clock and the random number streams among them, without the two logs."""
     state = session_state(game)
-    state.pop("command_log")
-    state.pop("event_log")
+    state["run"].pop("command_log")
+    state["run"].pop("event_log")
     return state
 
 

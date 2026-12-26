@@ -172,8 +172,10 @@ class TestPersistence:
         session = _session(gp=10)
         session.execute(RemoveCoins(character_id=FIGHTER, coins=Coins(gp=3)))
         document = json.loads(json.dumps(save_game(session)))
-        removals = [entry for entry in document["payload"]["command_log"] if entry["command_type"] == "remove_coins"]
-        events = [entry for entry in document["payload"]["event_log"] if entry["event_type"] == "items_removed"]
+        removals = [
+            entry for entry in document["payload"]["run"]["command_log"] if entry["command_type"] == "remove_coins"
+        ]
+        events = [entry for entry in document["payload"]["run"]["event_log"] if entry["event_type"] == "items_removed"]
         assert len(removals) == len(events) == 1
         del removals[0]["value_cp"]
         del events[0]["change"]

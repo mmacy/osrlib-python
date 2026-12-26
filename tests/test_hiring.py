@@ -12,7 +12,7 @@ The contract these tests state:
 - Each refusal costs nothing: no draw, no time, no change, and no `hiring` stream where there was none.
 - The players see the applicants, each offer's answer, and each hire. They never see a hiring roll, its
   modifiers, or a loyalty score.
-- A game that never looks for retainers saves as it did before, and one that has saves and replays the same.
+- A game with no hiring activity saves an empty town and has no hiring stream. Hiring survives loading and replay.
 """
 
 import json
@@ -126,6 +126,10 @@ def session_of(adventure: Adventure | None = None, *, seed: int = SEED, party: P
 def town_state(session: GameSession) -> TownState:
     """Return the town for test setup. The collections on `session.hiring` reject edits."""
     return session.setting_state.towns[session.adventure_state.key]
+
+
+def saved_town(payload: dict) -> dict:
+    return payload["setting_state"]["towns"][payload["adventure_state"]["key"]]
 
 
 def assert_refused(session: GameSession, command, code: str, /, **params) -> None:
@@ -452,7 +456,7 @@ class TestSeekingRetainers:
             session, SeekRetainers(), "session.command.wrong_mode", **{"command": "seek_retainers", "mode": mode}
         )
         assert HIRING_STREAM not in stream_states(session)
-        assert "hiring" not in session_state(session)
+        assert session.hiring.is_empty
 
     def test_a_search_spends_a_day_on_the_clock(self):
         session = session_of()
@@ -1389,7 +1393,7 @@ class TestAnAnswerOfIllWill:
         assert assert_free(session, SetHiringIllWill(ill_will=True)) == [IllWillChangedEvent(ill_will=True)]
         assert_refused(session, SetHiringIllWill(ill_will=True), "town.hiring.ill_will_unchanged")
         assert assert_free(session, SetHiringIllWill(ill_will=False)) == [IllWillChangedEvent(ill_will=False)]
-        assert not session.hiring.ill_will and "hiring" not in session_state(session)
+        assert not session.hiring.ill_will and session.hiring.is_empty
         stand(session)
         assert the_roll(offer(session, "applicant-0001")).ill_will_modifier == 0
 
@@ -1412,7 +1416,7 @@ class TestReputation:
         assert [member.reputation for member in build_player_view(session).party] == [0, -2, 0, 0]
         events = assert_free(session, SetReputation(character_id=THIEF, reputation=0))
         assert events == [ReputationChangedEvent(character_id=THIEF, reputation=0, previous_reputation=-2)]
-        assert session.hiring.reputation == {} and "hiring" not in session_state(session)
+        assert session.hiring.reputation == {} and session.hiring.is_empty
 
     def test_a_ruling_that_changes_nothing_or_names_nobody_is_refused(self):
         session = session_of()
@@ -1643,7 +1647,7 @@ class TestTheViews:
         assert view.hiring.applicants[0].candidate_id == "marsh-guide"
         assert view.hiring.applicants[0].character.scores == session.hiring.applicants[0].character.scores
         dumped = view.model_dump(mode="json")
-        assert dumped["hiring"] == session_state(session)["hiring"]
+        assert dumped["hiring"] == session.hiring.model_dump(mode="json")
         # The view is a snapshot.
         session.execute(SetHiringIllWill(ill_will=True))
         assert not view.hiring.ill_will
@@ -1699,7 +1703,7 @@ def played() -> GameSession:
 
 
 class TestSavesAndReplays:
-    def test_a_game_that_never_hires_has_no_hiring_block_and_no_hiring_stream(self):
+    def test_a_game_that_never_hires_has_an_empty_town_and_no_hiring_stream(self):
         session = session_of()
         session.execute(AdvanceTime(n=3, unit=TimeUnit.TURN))
         for refused in (
@@ -1709,8 +1713,9 @@ class TestSavesAndReplays:
         ):
             assert not session.execute(refused).accepted
         state = session_state(session)
-        assert "hiring" not in state and HIRING_STREAM not in state["rng_streams"]
-        assert "applicant" not in state["allocator"]["counters"]
+        assert state["setting_state"]["towns"][session.adventure_state.key] == TownState().model_dump(mode="json")
+        assert HIRING_STREAM not in state["run"]["rng_streams"]
+        assert "applicant" not in state["party_state"]["allocator"]["counters"]
         assert "retainers" not in state["adventure"]["town"]
         assert load_game(save_game(session)).hiring == HiringState()
 
@@ -1722,7 +1727,8 @@ class TestSavesAndReplays:
     def test_a_save_round_trips(self):
         session = played()
         document = json.loads(json.dumps(save_game(session)))
-        assert document["payload"]["hiring"] == session.hiring.model_dump(mode="json")
+        assert document["payload"]["setting_state"] == session.setting_state.model_dump(mode="json")
+        assert document["payload"]["party_state"]["reputation"] == session.hiring.reputation
         restored = load_game(document)
         assert restored.hiring == session.hiring
         assert save_game(restored) == document
@@ -1764,7 +1770,7 @@ class TestSavesAndReplays:
         stand(session)
         for spoil in ("id", "condition", "magic"):
             document = json.loads(json.dumps(save_game(session)))
-            character = document["payload"]["hiring"]["applicants"][0]["character"]
+            character = saved_town(document["payload"])["applicants"][0]["character"]
             if spoil == "id":
                 character["id"] = "character-0001"
             elif spoil == "condition":
@@ -1778,11 +1784,11 @@ class TestSavesAndReplays:
     @pytest.mark.parametrize(
         "spoil",
         [
-            lambda hiring: hiring["applicants"].append(hiring["applicants"][0]),
-            lambda hiring: hiring.update(reputation={LEAD: -3}),
-            lambda hiring: hiring.update(reputation={LEAD: 0}),
-            lambda hiring: hiring["applicants"][0].update(treasure_share_pct=101),
-            lambda hiring: hiring.update(ill_will="perhaps"),
+            lambda payload: saved_town(payload)["applicants"].append(saved_town(payload)["applicants"][0]),
+            lambda payload: payload["party_state"].update(reputation={LEAD: -3}),
+            lambda payload: payload["party_state"].update(reputation={LEAD: 0}),
+            lambda payload: saved_town(payload)["applicants"][0].update(treasure_share_pct=101),
+            lambda payload: saved_town(payload).update(ill_will="perhaps"),
         ],
         ids=["two applicants with one id", "reputation below -2", "reputation of 0", "share over 100", "ill will"],
     )
@@ -1790,7 +1796,7 @@ class TestSavesAndReplays:
         session = session_of()
         stand(session)
         document = json.loads(json.dumps(save_game(session)))
-        spoil(document["payload"]["hiring"])
+        spoil(document["payload"])
         with pytest.raises(ContentValidationError):
             load_game(document)
 
@@ -1798,10 +1804,10 @@ class TestSavesAndReplays:
         session = session_of(seed=seed_finding(3))
         seek(session)
         document = json.loads(json.dumps(save_game(session)))
-        del document["payload"]["allocator"]["counters"]["applicant"]
+        del document["payload"]["party_state"]["allocator"]["counters"]["applicant"]
         candidates = [dict(BRENNA.model_dump(mode="json"))]
         document["payload"]["adventure"]["town"]["retainers"] = {"candidates": candidates}
-        document["payload"]["hiring"]["applicants"][0]["candidate_id"] = "marsh-guide"
+        saved_town(document["payload"])["applicants"][0]["candidate_id"] = "marsh-guide"
         restored = load_game(document)
         seek(restored)
         ids = [applicant.id for applicant in restored.hiring.applicants]
@@ -1890,4 +1896,4 @@ def test_fuzzed_hiring_never_raises_keeps_its_invariants_and_round_trips(seed, c
     document = json.loads(json.dumps(save_game(session)))
     restored = load_game(document)
     assert save_game(restored) == document
-    assert ("hiring" in document["payload"]) == (not session.hiring.is_empty)
+    assert restored.hiring == session.hiring

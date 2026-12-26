@@ -51,7 +51,7 @@ def canonical(value) -> str:
 def without_listener_state(session) -> tuple[dict, dict]:
     """The session's state split into the listener store and everything else."""
     state = session_state(session)
-    return state.pop("listener_state"), state
+    return state["adventure_state"].pop("listener_state"), state
 
 
 @pytest.fixture(scope="module")

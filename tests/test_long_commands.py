@@ -92,8 +92,8 @@ def dumped(events) -> list[dict]:
 def without_log(session: GameSession) -> dict:
     """The session's state apart from the command log, which records how the game got where it is."""
     state = dict(session_state(session))
-    state.pop("command_log")
-    state.pop("event_log", None)
+    state["run"].pop("command_log")
+    state["run"].pop("event_log", None)
     return state
 
 
@@ -189,7 +189,7 @@ def assert_replays(session: GameSession, seed: int) -> None:
     assert dumped(replayed.event_log) == dumped(session.event_log)
     state, original = dict(session_state(replayed)), dict(session_state(session))
     # A replay runs no listeners, so it has none of their state.
-    state.pop("listener_state"), original.pop("listener_state")
+    state["adventure_state"].pop("listener_state"), original["adventure_state"].pop("listener_state")
     assert state == original
     assert replayed.streams.export_states() == session.streams.export_states()
 

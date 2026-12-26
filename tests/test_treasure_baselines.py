@@ -270,7 +270,10 @@ class TestTheBaselines:
         gold(session, THIEF, 40)
         enter(session)
         assert session.execute(GiveItems(character_id=LEAD, recipient_id=CLERIC, coins=Coins(gp=70))).accepted
-        assert "treasure_baselines_cp" not in save_game(session)["payload"], "nobody has found anything yet"
+        assert (
+            save_game(session)["payload"]["party_state"]["expedition"]["treasure_baselines_cp"]
+            == session.treasure_baselines_cp
+        )
         gold(session, MAGE, 25)
         assert session.execute(GiveItems(character_id=MAGE, recipient_id=LEAD, coins=Coins(gp=25))).accepted
         assert session.execute(GiveItems(character_id=THIEF, recipient_id=MAGE, coins=Coins(gp=40))).accepted
@@ -371,13 +374,16 @@ class TestEveryWayOfLeaving:
 class TestSaves:
     def test_a_save_in_town_has_no_baselines(self):
         session = new_session()
-        assert "treasure_baselines_cp" not in save_game(session)["payload"]
+        assert save_game(session)["payload"]["party_state"]["expedition"] is None
 
-    def test_a_save_mid_delve_with_nothing_changed_has_the_shape_it_had(self):
+    def test_a_save_mid_delve_records_every_baseline_even_before_any_find(self):
         session = new_session()
         gold(session, THIEF, 25)
         enter(session)
-        assert "treasure_baselines_cp" not in save_game(session)["payload"]
+        assert (
+            save_game(session)["payload"]["party_state"]["expedition"]["treasure_baselines_cp"]
+            == session.treasure_baselines_cp
+        )
         assert reloaded(session).treasure_baselines_cp == session.treasure_baselines_cp
 
     def test_a_save_mid_delve_keeps_the_baselines_a_load_can_t_work_out(self):
@@ -389,7 +395,9 @@ class TestSaves:
         saved = json.loads(json.dumps(save_game(session)))["payload"]
         loaded = reloaded(session)
 
-        assert saved["treasure_baselines_cp"] == {THIEF: 0, NEW: 4_000}
+        baselines = saved["party_state"]["expedition"]["treasure_baselines_cp"]
+        assert baselines == session.treasure_baselines_cp
+        assert baselines[THIEF] == 0 and baselines[NEW] == 4_000
         assert loaded.treasure_baselines_cp == session.treasure_baselines_cp
         assert session_state(loaded) == session_state(session)
         for copy in (session, loaded):
@@ -399,8 +407,11 @@ class TestSaves:
 
     def test_a_save_with_baselines_and_no_snapshot_doesn_t_load(self):
         session = new_session()
+        enter(session)
         document = json.loads(json.dumps(save_game(session)))
-        document["payload"]["treasure_baselines_cp"] = {LEAD: 100}
+        trip = document["payload"]["party_state"]["expedition"]
+        trip["treasure_snapshot_cp"] = None
+        trip["treasure_baselines_cp"][LEAD] = 100
         with pytest.raises(ContentValidationError, match="treasure_baselines_cp is set with no treasure_snapshot_cp"):
             load_game(document)
 
@@ -408,7 +419,7 @@ class TestSaves:
         session = new_session()
         enter(session)
         document = json.loads(json.dumps(save_game(session)))
-        document["payload"]["treasure_baselines_cp"] = {"character-0099": 100}
+        document["payload"]["party_state"]["expedition"]["treasure_baselines_cp"]["character-0099"] = 100
         with pytest.raises(ContentValidationError, match="character-0099"):
             load_game(document)
 
@@ -438,11 +449,14 @@ class TestASaveFrom2_34_0:
         }
         baselines_hold(session)
 
-    def test_it_saves_again_with_the_same_payload_shape(self):
+    def test_it_saves_again_with_all_baselines_and_the_same_party(self):
         document = self.document()
         again = json.loads(json.dumps(save_game(load_game(document))))
-        assert set(again["payload"]) == set(document["payload"])
-        assert again["payload"]["party"] == document["payload"]["party"]
+        assert (
+            again["payload"]["party_state"]["expedition"]["treasure_baselines_cp"]
+            == load_game(document).treasure_baselines_cp
+        )
+        assert again["payload"]["party_state"]["party"] == document["payload"]["party"]
 
     def test_the_award_with_nobody_leaving_is_unchanged(self):
         assert come_home(load_game(self.document())) == 440

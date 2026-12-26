@@ -21,8 +21,8 @@ Each subclass stands for one failure, with the response it needs:
   expression, or adventure is malformed, or the session rejects a command during a replay. For malformed input,
   show the message and stop, because the same input fails the same way. For a refused replay,
   check that you passed the starting party, adventure, ruleset, and seed the game began with.
-- [`SaveVersionError`][osrlib.errors.SaveVersionError]: a document is well formed but a newer
-  osrlib wrote it. Tell the player to upgrade.
+- [`SaveVersionError`][osrlib.errors.SaveVersionError]: the document uses a newer schema than
+  this library supports. Tell the player to upgrade.
 - [`ReplayVersionError`][osrlib.errors.ReplayVersionError]: you're replaying a command log
   under a different engine version than the one it was recorded under. Load the save instead.
 
@@ -42,7 +42,7 @@ Examples:
         print(f"too new: {error}")
     except OsrlibError:
         print("unreadable")
-    # too new: document schema_version 999 is newer than the supported 5
+    # too new: document schema_version 999 is newer than the supported 6
     ```
 """
 
@@ -134,19 +134,15 @@ class ContentValidationError(OsrlibError):
 
 
 class SaveVersionError(OsrlibError):
-    """Raised when a document was written by a newer version of osrlib than the one reading it.
+    """Raised when a document's schema version exceeds the version this library supports.
 
-    Every document osrlib writes includes a `schema_version`, the number of its format, and
-    [`check_document`][osrlib.versioning.check_document] compares it with
-    [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION] before it reads any field. A higher
-    number than the running library's means the document can contain structures this version
-    doesn't recognize, so `check_document` stops the read there instead of misreading them.
+    [`check_document`][osrlib.versioning.check_document] checks `schema_version` against
+    [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION] before reading the payload.
+    This applies to every document kind, including adventures. A newer `engine_version`
+    alone doesn't cause this error.
 
-    Catch this separately from
-    [`ContentValidationError`][osrlib.errors.ContentValidationError] where a player is
-    watching, because the player can fix it: the file is fine, and the library is behind. Tell
-    them to upgrade osrlib and try again. You don't need to handle an older document, because
-    osrlib's readers upgrade it to the current format.
+    Catch this separately from [`ContentValidationError`][osrlib.errors.ContentValidationError].
+    Ask the player to upgrade osrlib and retry. The payload still needs validation.
 
     You get it from [`load_game`][osrlib.persistence.load_game],
     [`Character.from_document`][osrlib.core.character.Character.from_document],

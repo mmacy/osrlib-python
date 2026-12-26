@@ -1042,7 +1042,7 @@ class TestTheRecruitView:
 class TestSaves:
     def test_a_waiting_recruit_loads_and_plays_the_same_game(self):
         session = town()
-        assert "town_recruit" not in session_state(session)
+        assert session_state(session)["setting_state"]["towns"][session.adventure_state.key]["recruit"] is None
         run(session, RollRecruit())
         document = json.loads(json.dumps(save_game(session)))
         loaded = load_game(document)
@@ -1052,7 +1052,7 @@ class TestSaves:
         choice = EnrolRecruit(**{**FIGHTER, "class_id": "thief"})
         assert loaded.execute(choice).events == session.execute(choice).events
         assert session_state(loaded) == session_state(session)
-        assert "town_recruit" not in session_state(session)
+        assert session_state(session)["setting_state"]["towns"][session.adventure_state.key]["recruit"] is None
 
     def test_a_save_from_2_36_0_loads_with_nobody_waiting_and_its_deserter_can_be_promoted(self):
         saved = json.loads((Path(__file__).parent / "saves" / "lone_deserter_2.36.0.json").read_text())

@@ -349,12 +349,12 @@ class TestHealMemberRecordsItsIssuer:
         game.execute(HealMember(character_id=member, amount=2, healing_source="natural"))
         document = save_game(game)
         old = copy.deepcopy(document)
-        (heal,) = [entry for entry in old["payload"]["command_log"] if entry["command_type"] == "heal_member"]
+        (heal,) = [entry for entry in old["payload"]["run"]["command_log"] if entry["command_type"] == "heal_member"]
         del heal["healing_source"]
         heal["source"] = "natural"
         loaded = load_game(old)
         assert loaded.command_log[-1].healing_source == "natural"
-        replayed = replay_game(4, starting, adventure, game.ruleset, old["payload"]["command_log"])
+        replayed = replay_game(4, starting, adventure, game.ruleset, old["payload"]["run"]["command_log"])
         assert save_game(replayed, include_event_log=False) == save_game(game, include_event_log=False)
 
     def test_the_interpreter_stamps_a_triggers_heal_and_keeps_its_kind(self):

@@ -292,7 +292,7 @@ class TestTheGroupRemembers:
         document = json.loads(json.dumps(save_game(game)))
         text = json.dumps(document)
         assert '"stance": "indifferent"' in text
-        for record in document["payload"]["dungeon_state"]["keyed_groups"][DEN_REF]:
+        for record in document["payload"]["adventure_state"]["dungeon"]["keyed_groups"][DEN_REF]:
             del record["stance"]
         restored = load_game(document)
         assert restored.dungeon_state.keyed_groups[DEN_REF][0].stance is None
@@ -390,7 +390,7 @@ class TestTheGroupRemembers:
         game = in_the_den(den(goblins(ReactionResult.FRIENDLY)))
         assert game.execute(EngageBattle()).accepted
         document = json.loads(json.dumps(save_game(game)))
-        del document["payload"]["encounter"]["fought"]
+        del document["payload"]["run"]["encounter"]["fought"]
         restored = load_game(document)
         assert restored.encounter.fought and restored.keyed_group_state(DEN_REF) == "present"
         restored.execute(EndEncounter(outcome="departed"))
@@ -398,7 +398,7 @@ class TestTheGroupRemembers:
 
     def test_a_save_outside_a_battle_from_before_the_field_loads_as_not_fought(self):
         document = json.loads(json.dumps(save_game(in_the_den())))
-        del document["payload"]["encounter"]["fought"]
+        del document["payload"]["run"]["encounter"]["fought"]
         assert not load_game(document).encounter.fought
 
     def test_calm_goblins_the_referee_has_killed_leave_the_room_empty(self):

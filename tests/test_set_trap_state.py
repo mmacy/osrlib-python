@@ -424,7 +424,7 @@ def test_a_save_and_load_in_the_middle_plays_on_the_same():
 def test_a_save_without_the_new_record_loads_with_no_unnoticed_traps():
     session = _session()
     document = json.loads(json.dumps(save_game(session)))
-    del document["payload"]["dungeon_state"]["unnoticed_traps"]
+    del document["payload"]["adventure_state"]["dungeon"]["unnoticed_traps"]
     assert load_game(document).view(Visibility.REFEREE).dungeon_state.unnoticed_traps == []
 
 
