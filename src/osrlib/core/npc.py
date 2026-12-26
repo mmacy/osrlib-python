@@ -81,14 +81,14 @@ for member in party.members:
 from collections.abc import Mapping
 from typing import Any, Literal
 
-from pydantic import ConfigDict
+from pydantic import ConfigDict, StrictInt, model_validator
 
 from osrlib.core._arguments import _require_collaborators, _require_int
 from osrlib.core.abilities import MAX_SCORE, MIN_SCORE, AbilityScore
 from osrlib.core.alignment import Alignment
 from osrlib.core.character import Character, _armour_as_tested, _item_as_tested, roll_ability_scores
 from osrlib.core.classes import ClassDefinition, level_up
-from osrlib.core.dice import roll
+from osrlib.core.dice import _highest_total, _lowest_total, parse, roll
 from osrlib.core.frozen import _Model
 from osrlib.core.items import (
     GeneratedTreasure,
@@ -112,14 +112,16 @@ from osrlib.core.items import (
 from osrlib.core.monsters import MonsterHitDice
 from osrlib.core.rng import RngStream, StreamName
 from osrlib.core.spells import MemorizedSpell, caster_profile
-from osrlib.core.tables import _SPAWN_LIMIT, xp_band_label
+from osrlib.core.tables import _SPAWN_LIMIT, EncounterTableRow, NpcClassLevelRow, NpcRole, xp_band_label
 from osrlib.core.treasure import MagicItemType, generate_magic_item, generate_treasure
 from osrlib.data import load_classes, load_combat_tables, load_encounter_tables, load_equipment, load_spells
 
 __all__ = [
     "NPC_PARTY_STREAM",
+    "HighLevelPartyRow",
     "NpcClassLevel",
     "NpcParty",
+    "generate_high_level_party",
     "generate_npc_adventurer",
     "generate_npc_party",
     "npc_defeat_xp",
@@ -576,10 +578,14 @@ def roll_npc_class_and_level(kind: Literal["basic", "expert"], *, stream: RngStr
     _require_collaborators(stream=stream)
     if kind not in ("basic", "expert"):
         raise ValueError(f"kind must be 'basic' or 'expert', got {kind!r}")
-    class_roll = stream.randbelow(8) + 1
-    row = next(entry for entry in load_encounter_tables().npc_class_levels if entry.roll == class_roll)
+    row = _roll_class(stream)
     level = roll(row.basic_dice if kind == "basic" else row.expert_dice, stream).total
-    return NpcClassLevel(roll=class_roll, class_id=row.class_id, level=level)
+    return NpcClassLevel(roll=row.roll, class_id=row.class_id, level=level)
+
+
+def _roll_class(stream: RngStream) -> NpcClassLevelRow:
+    class_roll = stream.randbelow(8) + 1
+    return next(entry for entry in load_encounter_tables().npc_class_levels if entry.roll == class_roll)
 
 
 def _roll_alignment(stream: RngStream) -> Alignment:
@@ -831,6 +837,52 @@ def generate_npc_adventurer(
     )
 
 
+class HighLevelPartyRow(EncounterTableRow):
+    """A wilderness NPC row with a fixed total and a head count for each role.
+
+    Pass this row to [`generate_high_level_party`][osrlib.core.npc.generate_high_level_party].
+    """
+
+    role_counts: tuple[StrictInt, ...]
+    """The leader first, then the followers in the order in Adventuring_Parties.md."""
+
+    @model_validator(mode="after")
+    def _valid_roles(self) -> HighLevelPartyRow:
+        roles = load_encounter_tables().high_level_parties.get(self.name)
+        if not roles or self.entry.kind != "npc_party" or self.entry.party_kind != "expert":
+            raise ValueError("expected a high-level NPC party")
+        if len(roles) != len(self.role_counts) or self.count_fixed != sum(self.role_counts):
+            raise ValueError("role counts must cover the party")
+        for role, count in zip(roles, self.role_counts, strict=True):
+            if role.count_dice is None:
+                if count != 1:
+                    raise ValueError("a high-level party needs one leader")
+            else:
+                dice = parse(role.count_dice)
+                if not _lowest_total(dice) <= count <= _highest_total(dice):
+                    raise ValueError(f"role count {count} outside {role.count_dice}")
+        return self
+
+
+def generate_high_level_party(
+    row: HighLevelPartyRow, *, npc_stream: RngStream, treasure_stream: RngStream, allocator: Any
+) -> NpcParty:
+    """Generate the leader and followers from a high-level wilderness encounter row.
+
+    The party travels on foot with expert gear, magic items and treasure. Everyone shares
+    the leader's alignment, including the magic-user's mercenaries, as the SRD permits.
+
+    Raises:
+        ValueError: If the row, either stream or the allocator is invalid, before any draw or allocation.
+    """
+    _require_collaborators(npc_stream=npc_stream, treasure_stream=treasure_stream, allocator=allocator)
+    if not isinstance(row, HighLevelPartyRow):
+        raise ValueError("row must be a HighLevelPartyRow")
+    roles = load_encounter_tables().high_level_parties[row.name]
+    members = tuple(role for role, count in zip(roles, row.role_counts, strict=True) for _ in range(count))
+    return _build_party("expert", members, npc_stream, treasure_stream, allocator)
+
+
 def generate_npc_party(
     kind: Literal["basic", "expert"],
     *,
@@ -936,16 +988,32 @@ def generate_npc_party(
         raise ValueError(f"count must be positive, got {count}")
     if count > _SPAWN_LIMIT:
         raise ValueError(f"an NPC party has at most {_SPAWN_LIMIT} members, got {count}")
+    return _build_party(kind, (None,) * count, npc_stream, treasure_stream, allocator)
+
+
+def _build_party(
+    kind: Literal["basic", "expert"],
+    roles: tuple[NpcRole | None, ...],
+    npc_stream: RngStream,
+    treasure_stream: RngStream,
+    allocator: Any,
+) -> NpcParty:
     classes = load_classes()
     alignment = _roll_alignment(npc_stream)
     members: list[Character] = []
-    for index in range(count):
-        rolled = roll_npc_class_and_level(kind, stream=npc_stream)
-        definition = classes.get(rolled.class_id)
+    for index, role in enumerate(roles):
+        if role is None:
+            rolled = roll_npc_class_and_level(kind, stream=npc_stream)
+            class_id, level = rolled.class_id, rolled.level
+        else:
+            # Fighter retainers use the class d8 but their own level dice.
+            class_id = role.class_id or _roll_class(npc_stream).class_id
+            level = roll(role.level_dice, npc_stream).total
+        definition = classes.get(class_id)
         members.append(
             _build_adventurer(
                 definition,
-                rolled.level,
+                level,
                 kind=kind,
                 id=allocator.allocate("npc"),
                 name=f"{definition.name} adventurer {index + 1}",

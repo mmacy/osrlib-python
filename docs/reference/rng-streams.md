@@ -20,6 +20,8 @@ The table below lists every key, the constant for it, and what it governs.
 | `"treasure"` | [`TREASURE_STREAM`][osrlib.core.treasure.TREASURE_STREAM] | Treasure generation: presence rolls, quantity dice, per-item resolution, magic item rolls. |
 | `"hiring"` | [`HIRING_STREAM`][osrlib.core.retainers.HIRING_STREAM] | Hiring retainers: an applicant's reaction to an offer, with every roll a "Roll again" result calls for. |
 | `"loyalty"` | [`LOYALTY_STREAM`][osrlib.core.retainers.LOYALTY_STREAM] | Retainers' loyalty checks. |
+| `"travel"` | [`TRAVEL_STREAM`][osrlib.core.wilderness.TRAVEL_STREAM] | Losing direction, the side of the error, and foraging. |
+| `"wilderness"` | [`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM] | The hour and result of the encounter check, the group met, distance, evasion, and pursuit. |
 | `"wandering"` | [`WANDERING_STREAM`][osrlib.crawl.session.WANDERING_STREAM] | Wandering monsters: the wandering check, group counts, variant picks. |
 | `"encounter"` | [`ENCOUNTER_STREAM`][osrlib.crawl.session.ENCOUNTER_STREAM] | Encounter setup: surprise, distance, reaction rolls, distraction, and group counts for monsters or NPC parties spawned by command. |
 | `"exploration"` | [`EXPLORATION_STREAM`][osrlib.crawl.session.EXPLORATION_STREAM] | Exploration: forcing doors, listening, searching, traps, tinder, and thief skill checks outside a battle. |

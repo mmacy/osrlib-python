@@ -166,6 +166,14 @@ class StreamName(_StrEnum):
     """A retainer's loyalty checks, in peril and after an adventure. Its constant is
     [`LOYALTY_STREAM`][osrlib.core.retainers.LOYALTY_STREAM]."""
 
+    TRAVEL = "travel"
+    """Losing direction and foraging. Its constant is
+    [`TRAVEL_STREAM`][osrlib.core.wilderness.TRAVEL_STREAM]."""
+
+    WILDERNESS = "wilderness"
+    """Wilderness encounter checks, groups, distance, evasion, and pursuit. Its constant is
+    [`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM]."""
+
     WANDERING = "wandering"
     """Wandering monsters: the check die, the table roll, group counts, variant picks. Its constant is
     [`WANDERING_STREAM`][osrlib.crawl.session.WANDERING_STREAM]."""

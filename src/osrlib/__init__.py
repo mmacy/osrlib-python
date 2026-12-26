@@ -32,6 +32,7 @@ Kernel modules never import from `osrlib.crawl`, so you can use them without it.
 | [`osrlib.core.monsters`][] | Read monster templates, and spawn a monster with rolled hit points. |
 | [`osrlib.core.items`][] | Buy and equip items, and work out how much a character carries. |
 | [`osrlib.core.spells`][] | Memorize and cast spells, and turn undead. |
+| [`osrlib.core.wilderness`][] | March across a hex, forage, and roll wilderness encounters and evasion. |
 | [`osrlib.core.tables`][] | Look up the printed tables, like the attack roll a THAC0 needs against an armour class. |
 | [`osrlib.core.character`][] | Roll a 1st-level character, in one call or one step at a time. |
 | [`osrlib.core.npc`][] | Generate a party of non-player characters (NPCs), or one adventurer. |
