@@ -3,8 +3,214 @@
     "generator": "tools/srd_compile",
     "license": "Open Game Content under OGL 1.0a; see LICENSE-OGL.md in this directory",
     "source_pages": [
+      "Acolyte.md",
       "Adventuring_Parties.md",
-      "Dungeon_Encounters.md"
+      "Ape%2C_White.md",
+      "Bandit.md",
+      "Basilisk.md",
+      "Bear.md",
+      "Beetle%2C_Giant.md",
+      "Berserker.md",
+      "Blink_Dog.md",
+      "Boar.md",
+      "Brigand.md",
+      "Bugbear.md",
+      "Camel.md",
+      "Cat%2C_Great.md",
+      "Centaur.md",
+      "Chimera.md",
+      "Cockatrice.md",
+      "Crab%2C_Giant.md",
+      "Crocodile.md",
+      "Cyclops.md",
+      "Dervish.md",
+      "Dragon.md",
+      "Driver_Ant.md",
+      "Dryad.md",
+      "Dungeon_Encounters.md",
+      "Dwarf_%28Monster%29.md",
+      "Elephant.md",
+      "Elf_%28Monster%29.md",
+      "Evasion_and_Pursuit.md",
+      "Ferret%2C_Giant.md",
+      "Fish%2C_Giant.md",
+      "Gargoyle.md",
+      "Ghoul.md",
+      "Giant.md",
+      "Gnoll.md",
+      "Gnome.md",
+      "Goblin.md",
+      "Gorgon.md",
+      "Griffon.md",
+      "Halfling_%28Monster%29.md",
+      "Harpy.md",
+      "Hawk.md",
+      "Herd_Animal.md",
+      "Hippogriff.md",
+      "Hobgoblin.md",
+      "Horse.md",
+      "Hydra.md",
+      "Insect_Swarm.md",
+      "Killer_Bee.md",
+      "Kobold.md",
+      "Leech%2C_Giant.md",
+      "Lizard%2C_Giant.md",
+      "Lizard_Man.md",
+      "Lycanthrope.md",
+      "Manticore.md",
+      "Medusa.md",
+      "Merchant.md",
+      "Mule.md",
+      "Mummy.md",
+      "Neanderthal_%28Caveman%29.md",
+      "Nixie.md",
+      "Noble.md",
+      "Nomad.md",
+      "Ogre.md",
+      "Orc.md",
+      "Pegasus.md",
+      "Pixie.md",
+      "Rat.md",
+      "Rhagodessa.md",
+      "Robber_Fly.md",
+      "Roc.md",
+      "Rock_Baboon.md",
+      "Salamander.md",
+      "Scorpion%2C_Giant.md",
+      "Shrew%2C_Giant.md",
+      "Skeleton.md",
+      "Snake.md",
+      "Spectre.md",
+      "Spider%2C_Giant.md",
+      "Sprite.md",
+      "Stirge.md",
+      "Thoul.md",
+      "Trader.md",
+      "Treant.md",
+      "Troglodyte.md",
+      "Troll.md",
+      "Unicorn.md",
+      "Vampire.md",
+      "Veteran.md",
+      "Warp_Beast.md",
+      "Water_Termite.md",
+      "Weasel%2C_Giant.md",
+      "Wight.md",
+      "Wilderness_Encounters.md",
+      "Wolf.md",
+      "Wraith.md",
+      "Wyvern.md",
+      "Zombie.md"
+    ]
+  },
+  "evasion": [
+    {
+      "chance": 50,
+      "fleeing": 1,
+      "pursuers": 1
+    },
+    {
+      "chance": 70,
+      "fleeing": 1,
+      "pursuers": 2
+    },
+    {
+      "chance": 90,
+      "fleeing": 1,
+      "pursuers": 4
+    },
+    {
+      "chance": 35,
+      "fleeing": 5,
+      "pursuers": 1
+    },
+    {
+      "chance": 50,
+      "fleeing": 5,
+      "pursuers": 4
+    },
+    {
+      "chance": 70,
+      "fleeing": 5,
+      "pursuers": 9
+    },
+    {
+      "chance": 25,
+      "fleeing": 13,
+      "pursuers": 1
+    },
+    {
+      "chance": 35,
+      "fleeing": 13,
+      "pursuers": 7
+    },
+    {
+      "chance": 50,
+      "fleeing": 13,
+      "pursuers": 17
+    },
+    {
+      "chance": 10,
+      "fleeing": 25,
+      "pursuers": 1
+    },
+    {
+      "chance": 25,
+      "fleeing": 25,
+      "pursuers": 11
+    },
+    {
+      "chance": 35,
+      "fleeing": 25,
+      "pursuers": 31
+    }
+  ],
+  "high_level_parties": {
+    "High-Level Cleric": [
+      {
+        "class_id": "cleric",
+        "count_dice": null,
+        "level_dice": "1d6+6"
+      },
+      {
+        "class_id": "cleric",
+        "count_dice": "1d4",
+        "level_dice": "1d4+1"
+      },
+      {
+        "class_id": "fighter",
+        "count_dice": "1d3",
+        "level_dice": "1d6"
+      }
+    ],
+    "High-Level Fighter": [
+      {
+        "class_id": "fighter",
+        "count_dice": null,
+        "level_dice": "1d4+6"
+      },
+      {
+        "class_id": null,
+        "count_dice": "2d4",
+        "level_dice": "1d4+2"
+      }
+    ],
+    "High-Level Magic-User": [
+      {
+        "class_id": "magic_user",
+        "count_dice": null,
+        "level_dice": "1d4+6"
+      },
+      {
+        "class_id": "magic_user",
+        "count_dice": "1d4",
+        "level_dice": "1d3"
+      },
+      {
+        "class_id": "fighter",
+        "count_dice": "1d4",
+        "level_dice": "1d4+1"
+      }
     ]
   },
   "npc_alignment": [
@@ -1839,5 +2045,2024 @@
         }
       ]
     }
-  ]
+  ],
+  "wilderness_by_terrain": {
+    "Barren, Hills, Mountains": [
+      "B - Animal",
+      "1 - Dragon",
+      "1 - Dragon",
+      "B - Flyer",
+      "B - Human",
+      "B - Humanoid",
+      "B - Humanoid",
+      "2 - Unusual"
+    ],
+    "City": [
+      "C - Human, City",
+      "C - Human, City",
+      "C - Human, City",
+      "C - Human, City",
+      "C - Human, City",
+      "C - Human, City",
+      "C - Humanoid",
+      "2 - Undead"
+    ],
+    "Clear, Grasslands": [
+      "G - Animal",
+      "G - Animal",
+      "1 - Dragon",
+      "1 - Flyer",
+      "G - Human",
+      "G - Humanoid",
+      "1 - Insect",
+      "2 - Unusual"
+    ],
+    "Desert": [
+      "D - Animal",
+      "D - Animal",
+      "1 - Dragon",
+      "D - Flyer",
+      "D - Human",
+      "D - Human",
+      "D - Humanoid",
+      "2 - Undead"
+    ],
+    "Forest": [
+      "F - Animal",
+      "F - Animal",
+      "1 - Dragon",
+      "1 - Flyer",
+      "F - Human",
+      "F - Humanoid",
+      "1 - Insect",
+      "2 - Unusual"
+    ],
+    "Jungle": [
+      "J - Animal",
+      "J - Animal",
+      "1 - Dragon",
+      "1 - Flyer",
+      "J - Human",
+      "J - Humanoid",
+      "1 - Insect",
+      "1 - Insect"
+    ],
+    "Settled": [
+      "C - Animal",
+      "1 - Dragon",
+      "1 - Flyer",
+      "C - Human, Settled",
+      "C - Human, Settled",
+      "C - Human, Settled",
+      "C - Humanoid",
+      "1 - Insect"
+    ],
+    "Swamp": [
+      "1 - Dragon",
+      "1 - Flyer",
+      "S - Human",
+      "S - Humanoid",
+      "1 - Insect",
+      "S - Swimmer",
+      "2 - Undead",
+      "2 - Undead"
+    ]
+  },
+  "wilderness_columns": {
+    "1 - Dragon": {
+      "id": "1 - Dragon",
+      "names": [
+        "Chimera",
+        "Dragon, Black",
+        "Dragon, Blue",
+        "Dragon, Gold",
+        "Dragon, Green",
+        "Dragon, Red",
+        "Dragon, White",
+        "Hydra",
+        "Hydra",
+        "Wyvern",
+        "Basilisk",
+        "Salamander"
+      ],
+      "overrides_applied": [
+        "names.10",
+        "names.11",
+        "names.7",
+        "names.8"
+      ]
+    },
+    "1 - Flyer": {
+      "id": "1 - Flyer",
+      "names": [
+        "Cockatrice",
+        "Gargoyle",
+        "Griffon",
+        "Hawk, Giant",
+        "Hippogriff",
+        "Killer Bee",
+        "Pegasus",
+        "Pixie",
+        "Robber Fly",
+        "Roc, Small",
+        "Sprite",
+        "Stirge"
+      ],
+      "overrides_applied": []
+    },
+    "1 - Insect": {
+      "id": "1 - Insect",
+      "names": [
+        "Beetle, Fire",
+        "Beetle, Oil",
+        "Beetle, Tiger",
+        "Driver Ant",
+        "Driver Ant",
+        "Killer Bee",
+        "Rhagodessa",
+        "Robber Fly",
+        "Scorpion, Giant",
+        "Spider, Black Widow",
+        "Spider, Crab",
+        "Spider, Tarantella"
+      ],
+      "overrides_applied": []
+    },
+    "2 - Undead": {
+      "id": "2 - Undead",
+      "names": [
+        "Ghoul",
+        "Ghoul",
+        "Ghoul",
+        "Mummy",
+        "Skeleton",
+        "Skeleton",
+        "Spectre",
+        "Wight",
+        "Wraith",
+        "Vampire",
+        "Zombie",
+        "Zombie"
+      ],
+      "overrides_applied": []
+    },
+    "2 - Unusual": {
+      "id": "2 - Unusual",
+      "names": [
+        "Basilisk",
+        "Blink Dog",
+        "Centaur",
+        "Gorgon",
+        "Lycanthrope, Werebear",
+        "Lycanthrope, Wereboar",
+        "Lycanthrope, Wererat",
+        "Lycanthrope, Weretiger",
+        "Lycanthrope, Werewolf",
+        "Medusa",
+        "Treant",
+        "Warp Beast"
+      ],
+      "overrides_applied": []
+    },
+    "B - Animal": {
+      "id": "B - Animal",
+      "names": [
+        "Ape, White",
+        "Ape, White",
+        "Bear, Cave",
+        "Cat, Mountain Lion",
+        "Hawk",
+        "Herd Animal",
+        "Mule",
+        "Rock Baboon",
+        "Snake, Pit Viper",
+        "Snake, Rattler",
+        "Wolf",
+        "Wolf, Dire"
+      ],
+      "overrides_applied": []
+    },
+    "B - Flyer": {
+      "id": "B - Flyer",
+      "names": [
+        "Gargoyle",
+        "Griffon",
+        "Harpy",
+        "Hawk",
+        "Hawk, Giant",
+        "Hippogriff",
+        "Manticore",
+        "Manticore",
+        "Pegasus",
+        "Roc, Small",
+        "Roc, Large",
+        "Roc, Giant"
+      ],
+      "overrides_applied": []
+    },
+    "B - Human": {
+      "id": "B - Human",
+      "names": [
+        "Bandit",
+        "Berserker",
+        "Berserker",
+        "Brigand",
+        "Brigand",
+        "Expert Adventurers",
+        "High-Level Cleric",
+        "High-Level Fighter",
+        "High-Level Magic-User",
+        "Merchant",
+        "Neanderthal",
+        "Neanderthal"
+      ],
+      "overrides_applied": []
+    },
+    "B - Humanoid": {
+      "id": "B - Humanoid",
+      "names": [
+        "Dwarf",
+        "Giant, Cloud",
+        "Giant, Frost",
+        "Giant, Hill",
+        "Giant, Stone",
+        "Giant, Storm",
+        "Gnome",
+        "Goblin",
+        "Kobold",
+        "Orc",
+        "Troglodyte",
+        "Troll"
+      ],
+      "overrides_applied": []
+    },
+    "C - Animal": {
+      "id": "C - Animal",
+      "names": [
+        "Boar",
+        "Cat, Tiger",
+        "Ferret, Giant",
+        "Hawk",
+        "Herd Animal",
+        "Herd Animal",
+        "Rat, Giant",
+        "Shrew, Giant",
+        "Snake, Pit Viper",
+        "Spider, Tarantella",
+        "Weasel, Giant",
+        "Wolf"
+      ],
+      "overrides_applied": []
+    },
+    "C - Human, City": {
+      "id": "C - Human, City",
+      "names": [
+        "Acolyte",
+        "Basic Adventurers",
+        "Bandit",
+        "Bandit",
+        "Expert Adventurers",
+        "High-Level Fighter",
+        "Merchant",
+        "Noble",
+        "Trader",
+        "Trader",
+        "Trader",
+        "Veteran"
+      ],
+      "overrides_applied": []
+    },
+    "C - Human, Settled": {
+      "id": "C - Human, Settled",
+      "names": [
+        "Acolyte",
+        "Basic Adventurers",
+        "Bandit",
+        "Bandit",
+        "Expert Adventurers",
+        "High-Level Cleric",
+        "High-Level Fighter",
+        "High-Level Magic-User",
+        "Merchant",
+        "Noble",
+        "Trader",
+        "Veteran"
+      ],
+      "overrides_applied": []
+    },
+    "C - Humanoid": {
+      "id": "C - Humanoid",
+      "names": [
+        "Dwarf",
+        "Elf",
+        "Giant, Hill",
+        "Gnome",
+        "Gnoll",
+        "Goblin",
+        "Halfling",
+        "Hobgoblin",
+        "Ogre",
+        "Orc",
+        "Pixie",
+        "Sprite"
+      ],
+      "overrides_applied": []
+    },
+    "D - Animal": {
+      "id": "D - Animal",
+      "names": [
+        "Camel",
+        "Camel",
+        "Cat, Lion",
+        "Cat, Lion",
+        "Hawk",
+        "Herd Animal",
+        "Herd Animal",
+        "Lizard, Gecko",
+        "Lizard, Tuatara",
+        "Snake, Pit Viper",
+        "Snake, Rattler",
+        "Spider, Tarantella"
+      ],
+      "overrides_applied": []
+    },
+    "D - Flyer": {
+      "id": "D - Flyer",
+      "names": [
+        "Gargoyle",
+        "Gargoyle",
+        "Griffon",
+        "Hawk",
+        "Hawk, Giant",
+        "Hawk, Giant",
+        "Manticore",
+        "Manticore",
+        "Manticore",
+        "Roc, Small",
+        "Roc, Large",
+        "Roc, Giant"
+      ],
+      "overrides_applied": []
+    },
+    "D - Human": {
+      "id": "D - Human",
+      "names": [
+        "Expert Adventurers",
+        "High-Level Cleric",
+        "Dervish",
+        "Dervish",
+        "High-Level Fighter",
+        "High-Level Magic-User",
+        "Merchant",
+        "Noble",
+        "Nomad",
+        "Nomad",
+        "Nomad",
+        "Nomad"
+      ],
+      "overrides_applied": []
+    },
+    "D - Humanoid": {
+      "id": "D - Humanoid",
+      "names": [
+        "Giant, Fire",
+        "Goblin",
+        "Hobgoblin",
+        "Hobgoblin",
+        "Ogre",
+        "Ogre",
+        "Ogre",
+        "Orc",
+        "Orc",
+        "Pixie",
+        "Sprite",
+        "Thoul"
+      ],
+      "overrides_applied": []
+    },
+    "F - Animal": {
+      "id": "F - Animal",
+      "names": [
+        "Boar",
+        "Cat, Panther",
+        "Cat, Tiger",
+        "Hawk",
+        "Herd Animal",
+        "Lizard, Gecko",
+        "Lizard, Tuatara",
+        "Snake, Pit Viper",
+        "Spider, Crab",
+        "Unicorn",
+        "Wolf",
+        "Wolf, Dire"
+      ],
+      "overrides_applied": []
+    },
+    "F - Human": {
+      "id": "F - Human",
+      "names": [
+        "Basic Adventurers",
+        "Bandit",
+        "Bandit",
+        "Berserker",
+        "Brigand",
+        "Brigand",
+        "Brigand",
+        "Expert Adventurers",
+        "High-Level Cleric",
+        "High-Level Fighter",
+        "High-Level Magic-User",
+        "Merchant"
+      ],
+      "overrides_applied": []
+    },
+    "F - Humanoid": {
+      "id": "F - Humanoid",
+      "names": [
+        "Bugbear",
+        "Cyclops",
+        "Dryad",
+        "Elf",
+        "Giant, Hill",
+        "Gnoll",
+        "Goblin",
+        "Hobgoblin",
+        "Ogre",
+        "Orc",
+        "Thoul",
+        "Troll"
+      ],
+      "overrides_applied": []
+    },
+    "G - Animal": {
+      "id": "G - Animal",
+      "names": [
+        "Boar",
+        "Cat, Lion",
+        "Elephant",
+        "Ferret, Giant",
+        "Hawk, Giant",
+        "Herd Animal",
+        "Horse, Wild",
+        "Mule",
+        "Rock Baboon",
+        "Snake, Pit Viper",
+        "Snake, Rattler",
+        "Weasel, Giant"
+      ],
+      "overrides_applied": []
+    },
+    "G - Human": {
+      "id": "G - Human",
+      "names": [
+        "Bandit",
+        "Bandit",
+        "Berserker",
+        "Brigand",
+        "Expert Adventurers",
+        "High-Level Cleric",
+        "High-Level Fighter",
+        "High-Level Magic-User",
+        "Merchant",
+        "Merchant",
+        "Noble",
+        "Nomad"
+      ],
+      "overrides_applied": []
+    },
+    "G - Humanoid": {
+      "id": "G - Humanoid",
+      "names": [
+        "Bugbear",
+        "Elf",
+        "Giant, Hill",
+        "Gnoll",
+        "Goblin",
+        "Halfling",
+        "Hobgoblin",
+        "Ogre",
+        "Orc",
+        "Pixie",
+        "Thoul",
+        "Troll"
+      ],
+      "overrides_applied": []
+    },
+    "J - Animal": {
+      "id": "J - Animal",
+      "names": [
+        "Boar",
+        "Cat, Panther",
+        "Herd Animal",
+        "Lizard, Draco",
+        "Lizard, Gecko",
+        "Lizard, Horned Chameleon",
+        "Rat, Giant",
+        "Shrew, Giant",
+        "Snake, Pit Viper",
+        "Snake, Rock Python",
+        "Snake, Spitting Cobra",
+        "Spider, Crab"
+      ],
+      "overrides_applied": []
+    },
+    "J - Human": {
+      "id": "J - Human",
+      "names": [
+        "Bandit",
+        "Berserker",
+        "Brigand",
+        "Brigand",
+        "Brigand",
+        "Expert Adventurers",
+        "Expert Adventurers",
+        "High-Level Cleric",
+        "High-Level Fighter",
+        "High-Level Magic-User",
+        "Merchant",
+        "Neanderthal"
+      ],
+      "overrides_applied": []
+    },
+    "J - Humanoid": {
+      "id": "J - Humanoid",
+      "names": [
+        "Bugbear",
+        "Cyclops",
+        "Elf",
+        "Giant, Fire",
+        "Giant, Hill",
+        "Gnoll",
+        "Goblin",
+        "Lizard Man",
+        "Ogre",
+        "Orc",
+        "Troglodyte",
+        "Troll"
+      ],
+      "overrides_applied": []
+    },
+    "S - Human": {
+      "id": "S - Human",
+      "names": [
+        "Basic Adventurers",
+        "Bandit",
+        "Bandit",
+        "Berserker",
+        "Brigand",
+        "Expert Adventurers",
+        "Expert Adventurers",
+        "High-Level Cleric",
+        "High-Level Fighter",
+        "High-Level Magic-User",
+        "Merchant",
+        "Trader"
+      ],
+      "overrides_applied": []
+    },
+    "S - Humanoid": {
+      "id": "S - Humanoid",
+      "names": [
+        "Gnoll",
+        "Goblin",
+        "Hobgoblin",
+        "Lizard Man",
+        "Lizard Man",
+        "Lizard Man",
+        "Nixie",
+        "Ogre",
+        "Orc",
+        "Troglodyte",
+        "Troll",
+        "Troll"
+      ],
+      "overrides_applied": []
+    },
+    "S - Swimmer": {
+      "id": "S - Swimmer",
+      "names": [
+        "Crab, Giant",
+        "Crocodile",
+        "Crocodile, Large",
+        "Crocodile, Giant",
+        "Fish, Catfish",
+        "Insect Swarm",
+        "Insect Swarm",
+        "Leech, Giant",
+        "Leech, Giant",
+        "Lizard Man",
+        "Lizard Man",
+        "Termite, Water"
+      ],
+      "overrides_applied": []
+    }
+  },
+  "wilderness_groups": {
+    "Acolyte": [
+      {
+        "count": {
+          "dice": "1d20",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "acolyte"
+      }
+    ],
+    "Ape, White": [
+      {
+        "count": {
+          "dice": "2d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "ape_white"
+      }
+    ],
+    "Bandit": [
+      {
+        "count": {
+          "dice": "3d10",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "bandit"
+      }
+    ],
+    "Basilisk": [
+      {
+        "count": {
+          "dice": "1d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "basilisk"
+      }
+    ],
+    "Bear, Cave": [
+      {
+        "count": {
+          "dice": "1d2",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "cave_bear"
+      }
+    ],
+    "Beetle, Fire": [
+      {
+        "count": {
+          "dice": "2d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "fire_beetle"
+      }
+    ],
+    "Beetle, Oil": [
+      {
+        "count": {
+          "dice": "2d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "oil_beetle"
+      }
+    ],
+    "Beetle, Tiger": [
+      {
+        "count": {
+          "dice": "2d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "tiger_beetle"
+      }
+    ],
+    "Berserker": [
+      {
+        "count": {
+          "dice": "3d10",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "berserker"
+      }
+    ],
+    "Blink Dog": [
+      {
+        "count": {
+          "dice": "1d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "blink_dog"
+      }
+    ],
+    "Boar": [
+      {
+        "count": {
+          "dice": "1d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "boar"
+      }
+    ],
+    "Brigand": [
+      {
+        "count": {
+          "dice": "1d4×10",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "brigand"
+      }
+    ],
+    "Bugbear": [
+      {
+        "count": {
+          "dice": "5d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "bugbear"
+      }
+    ],
+    "Camel": [
+      {
+        "count": {
+          "dice": "2d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "camel"
+      }
+    ],
+    "Cat, Lion": [
+      {
+        "count": {
+          "dice": "1d8",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "lion"
+      }
+    ],
+    "Cat, Mountain Lion": [
+      {
+        "count": {
+          "dice": "1d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "mountain_lion"
+      }
+    ],
+    "Cat, Panther": [
+      {
+        "count": {
+          "dice": "1d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "panther"
+      }
+    ],
+    "Cat, Tiger": [
+      {
+        "count": {
+          "dice": "1d3",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "tiger"
+      }
+    ],
+    "Centaur": [
+      {
+        "count": {
+          "dice": "2d10",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "centaur"
+      }
+    ],
+    "Chimera": [
+      {
+        "count": {
+          "dice": "1d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "chimera"
+      }
+    ],
+    "Cockatrice": [
+      {
+        "count": {
+          "dice": "1d8",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "cockatrice"
+      }
+    ],
+    "Crab, Giant": [
+      {
+        "count": {
+          "dice": "1d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "crab_giant"
+      }
+    ],
+    "Crocodile": [
+      {
+        "count": {
+          "dice": "1d8",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "normal_crocodile"
+      }
+    ],
+    "Crocodile, Giant": [
+      {
+        "count": {
+          "dice": "1d3",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "giant_crocodile"
+      }
+    ],
+    "Crocodile, Large": [
+      {
+        "count": {
+          "dice": "1d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "large_crocodile"
+      }
+    ],
+    "Cyclops": [
+      {
+        "count": {
+          "dice": "1d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "cyclops"
+      }
+    ],
+    "Dervish": [
+      {
+        "count": {
+          "dice": "1d6+1×10",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "dervish"
+      }
+    ],
+    "Dragon, Black": [
+      {
+        "count": {
+          "dice": "1d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "black_dragon"
+      }
+    ],
+    "Dragon, Blue": [
+      {
+        "count": {
+          "dice": "1d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "blue_dragon"
+      }
+    ],
+    "Dragon, Gold": [
+      {
+        "count": {
+          "dice": "1d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "gold_dragon"
+      }
+    ],
+    "Dragon, Green": [
+      {
+        "count": {
+          "dice": "1d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "green_dragon"
+      }
+    ],
+    "Dragon, Red": [
+      {
+        "count": {
+          "dice": "1d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "red_dragon"
+      }
+    ],
+    "Dragon, White": [
+      {
+        "count": {
+          "dice": "1d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "white_dragon"
+      }
+    ],
+    "Driver Ant": [
+      {
+        "count": {
+          "dice": "4d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "driver_ant"
+      }
+    ],
+    "Dryad": [
+      {
+        "count": {
+          "dice": "1d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "dryad"
+      }
+    ],
+    "Dwarf": [
+      {
+        "count": {
+          "dice": "5d8",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "dwarf_monster"
+      }
+    ],
+    "Elephant": [
+      {
+        "count": {
+          "dice": "1d20",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "elephant"
+      }
+    ],
+    "Elf": [
+      {
+        "count": {
+          "dice": "2d12",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "elf_monster"
+      }
+    ],
+    "Ferret, Giant": [
+      {
+        "count": {
+          "dice": "1d12",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "ferret_giant"
+      }
+    ],
+    "Fish, Catfish": [
+      {
+        "count": {
+          "dice": "1d2",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "giant_catfish"
+      }
+    ],
+    "Gargoyle": [
+      {
+        "count": {
+          "dice": "2d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "gargoyle"
+      }
+    ],
+    "Ghoul": [
+      {
+        "count": {
+          "dice": "2d8",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "ghoul"
+      }
+    ],
+    "Giant, Cloud": [
+      {
+        "count": {
+          "dice": "1d3",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "cloud_giant"
+      }
+    ],
+    "Giant, Fire": [
+      {
+        "count": {
+          "dice": "1d3",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "fire_giant"
+      }
+    ],
+    "Giant, Frost": [
+      {
+        "count": {
+          "dice": "1d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "frost_giant"
+      }
+    ],
+    "Giant, Hill": [
+      {
+        "count": {
+          "dice": "2d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "hill_giant"
+      }
+    ],
+    "Giant, Stone": [
+      {
+        "count": {
+          "dice": "1d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "stone_giant"
+      }
+    ],
+    "Giant, Storm": [
+      {
+        "count": {
+          "dice": "1d3",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "storm_giant"
+      }
+    ],
+    "Gnoll": [
+      {
+        "count": {
+          "dice": "3d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "gnoll"
+      }
+    ],
+    "Gnome": [
+      {
+        "count": {
+          "dice": "5d8",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "gnome"
+      }
+    ],
+    "Goblin": [
+      {
+        "count": {
+          "dice": "6d10",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "goblin"
+      }
+    ],
+    "Gorgon": [
+      {
+        "count": {
+          "dice": "1d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "gorgon"
+      }
+    ],
+    "Griffon": [
+      {
+        "count": {
+          "dice": "2d8",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "griffon"
+      }
+    ],
+    "Halfling": [
+      {
+        "count": {
+          "dice": "5d8",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "halfling_monster"
+      }
+    ],
+    "Harpy": [
+      {
+        "count": {
+          "dice": "2d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "harpy"
+      }
+    ],
+    "Hawk": [
+      {
+        "count": {
+          "dice": "1d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "normal_hawk"
+      }
+    ],
+    "Hawk, Giant": [
+      {
+        "count": {
+          "dice": "1d3",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "giant_hawk"
+      }
+    ],
+    "Herd Animal": [
+      {
+        "count": {
+          "dice": "3d10",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "large_herd_animal"
+      },
+      {
+        "count": {
+          "dice": "3d10",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "medium_herd_animal"
+      },
+      {
+        "count": {
+          "dice": "3d10",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "small_herd_animal_1"
+      },
+      {
+        "count": {
+          "dice": "3d10",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "small_herd_animal_2"
+      }
+    ],
+    "Hippogriff": [
+      {
+        "count": {
+          "dice": "2d8",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "hippogriff"
+      }
+    ],
+    "Hobgoblin": [
+      {
+        "count": {
+          "dice": "4d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "hobgoblin"
+      }
+    ],
+    "Horse, Wild": [
+      {
+        "count": {
+          "dice": "1d10×10",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "wild_horse"
+      }
+    ],
+    "Hydra": [
+      {
+        "count": {
+          "dice": null,
+          "fixed": 1,
+          "see_below": false
+        },
+        "monster_id": "hydra_5"
+      },
+      {
+        "count": {
+          "dice": null,
+          "fixed": 1,
+          "see_below": false
+        },
+        "monster_id": "hydra_6"
+      },
+      {
+        "count": {
+          "dice": null,
+          "fixed": 1,
+          "see_below": false
+        },
+        "monster_id": "hydra_7"
+      },
+      {
+        "count": {
+          "dice": null,
+          "fixed": 1,
+          "see_below": false
+        },
+        "monster_id": "hydra_8"
+      },
+      {
+        "count": {
+          "dice": null,
+          "fixed": 1,
+          "see_below": false
+        },
+        "monster_id": "hydra_9"
+      },
+      {
+        "count": {
+          "dice": null,
+          "fixed": 1,
+          "see_below": false
+        },
+        "monster_id": "hydra_10"
+      },
+      {
+        "count": {
+          "dice": null,
+          "fixed": 1,
+          "see_below": false
+        },
+        "monster_id": "hydra_11"
+      },
+      {
+        "count": {
+          "dice": null,
+          "fixed": 1,
+          "see_below": false
+        },
+        "monster_id": "hydra_12"
+      }
+    ],
+    "Insect Swarm": [
+      {
+        "count": {
+          "dice": "1d3",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "insect_swarm_2"
+      },
+      {
+        "count": {
+          "dice": "1d3",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "insect_swarm_3"
+      },
+      {
+        "count": {
+          "dice": "1d3",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "insect_swarm_4"
+      }
+    ],
+    "Killer Bee": [
+      {
+        "count": {
+          "dice": "5d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "killer_bee"
+      }
+    ],
+    "Kobold": [
+      {
+        "count": {
+          "dice": "6d10",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "kobold"
+      }
+    ],
+    "Leech, Giant": [
+      {
+        "count": {
+          "dice": "1d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "leech_giant"
+      }
+    ],
+    "Lizard Man": [
+      {
+        "count": {
+          "dice": "6d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "lizard_man"
+      }
+    ],
+    "Lizard, Draco": [
+      {
+        "count": {
+          "dice": "1d8",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "draco"
+      }
+    ],
+    "Lizard, Gecko": [
+      {
+        "count": {
+          "dice": "1d10",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "gecko"
+      }
+    ],
+    "Lizard, Horned Chameleon": [
+      {
+        "count": {
+          "dice": "1d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "horned_chameleon"
+      }
+    ],
+    "Lizard, Tuatara": [
+      {
+        "count": {
+          "dice": "1d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "tuatara"
+      }
+    ],
+    "Lycanthrope, Werebear": [
+      {
+        "count": {
+          "dice": "1d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "werebear"
+      }
+    ],
+    "Lycanthrope, Wereboar": [
+      {
+        "count": {
+          "dice": "2d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "wereboar"
+      }
+    ],
+    "Lycanthrope, Wererat": [
+      {
+        "count": {
+          "dice": "2d8",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "wererat"
+      }
+    ],
+    "Lycanthrope, Weretiger": [
+      {
+        "count": {
+          "dice": "1d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "weretiger"
+      }
+    ],
+    "Lycanthrope, Werewolf": [
+      {
+        "count": {
+          "dice": "2d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "werewolf"
+      }
+    ],
+    "Manticore": [
+      {
+        "count": {
+          "dice": "1d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "manticore"
+      }
+    ],
+    "Medusa": [
+      {
+        "count": {
+          "dice": "1d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "medusa"
+      }
+    ],
+    "Merchant": [
+      {
+        "count": {
+          "dice": "1d20",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "merchant"
+      }
+    ],
+    "Mule": [
+      {
+        "count": {
+          "dice": "2d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "mule"
+      }
+    ],
+    "Mummy": [
+      {
+        "count": {
+          "dice": "1d12",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "mummy"
+      }
+    ],
+    "Neanderthal": [
+      {
+        "count": {
+          "dice": "1d4×10",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "neanderthal_caveman"
+      }
+    ],
+    "Nixie": [
+      {
+        "count": {
+          "dice": "2d20",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "nixie"
+      }
+    ],
+    "Noble": [
+      {
+        "count": {
+          "dice": "2d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "noble"
+      }
+    ],
+    "Nomad": [
+      {
+        "count": {
+          "dice": "1d4×10",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "nomad"
+      }
+    ],
+    "Ogre": [
+      {
+        "count": {
+          "dice": "2d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "ogre"
+      }
+    ],
+    "Orc": [
+      {
+        "count": {
+          "dice": "1d6×10",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "orc"
+      }
+    ],
+    "Pegasus": [
+      {
+        "count": {
+          "dice": "1d12",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "pegasus"
+      }
+    ],
+    "Pixie": [
+      {
+        "count": {
+          "dice": "1d4×10",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "pixie"
+      }
+    ],
+    "Rat, Giant": [
+      {
+        "count": {
+          "dice": "3d10",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "giant_rat"
+      }
+    ],
+    "Rhagodessa": [
+      {
+        "count": {
+          "dice": "1d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "rhagodessa"
+      }
+    ],
+    "Robber Fly": [
+      {
+        "count": {
+          "dice": "2d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "robber_fly"
+      }
+    ],
+    "Roc, Giant": [
+      {
+        "count": {
+          "dice": null,
+          "fixed": 1,
+          "see_below": false
+        },
+        "monster_id": "giant_roc"
+      }
+    ],
+    "Roc, Large": [
+      {
+        "count": {
+          "dice": "1d8",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "large_roc"
+      }
+    ],
+    "Roc, Small": [
+      {
+        "count": {
+          "dice": "1d12",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "small_roc"
+      }
+    ],
+    "Rock Baboon": [
+      {
+        "count": {
+          "dice": "5d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "rock_baboon"
+      }
+    ],
+    "Salamander": [
+      {
+        "count": {
+          "dice": "2d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "flame_salamander"
+      },
+      {
+        "count": {
+          "dice": "1d3",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "frost_salamander"
+      }
+    ],
+    "Scorpion, Giant": [
+      {
+        "count": {
+          "dice": "1d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "scorpion_giant"
+      }
+    ],
+    "Shrew, Giant": [
+      {
+        "count": {
+          "dice": "1d8",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "shrew_giant"
+      }
+    ],
+    "Skeleton": [
+      {
+        "count": {
+          "dice": "3d10",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "skeleton"
+      }
+    ],
+    "Snake, Pit Viper": [
+      {
+        "count": {
+          "dice": "1d8",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "pit_viper"
+      }
+    ],
+    "Snake, Rattler": [
+      {
+        "count": {
+          "dice": "1d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "giant_rattler"
+      }
+    ],
+    "Snake, Rock Python": [
+      {
+        "count": {
+          "dice": "1d3",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "rock_python"
+      }
+    ],
+    "Snake, Spitting Cobra": [
+      {
+        "count": {
+          "dice": "1d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "spitting_cobra"
+      }
+    ],
+    "Spectre": [
+      {
+        "count": {
+          "dice": "1d8",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "spectre"
+      }
+    ],
+    "Spider, Black Widow": [
+      {
+        "count": {
+          "dice": "1d3",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "black_widow"
+      }
+    ],
+    "Spider, Crab": [
+      {
+        "count": {
+          "dice": "1d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "crab_spider"
+      }
+    ],
+    "Spider, Tarantella": [
+      {
+        "count": {
+          "dice": "1d3",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "tarantella"
+      }
+    ],
+    "Sprite": [
+      {
+        "count": {
+          "dice": "5d8",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "sprite"
+      }
+    ],
+    "Stirge": [
+      {
+        "count": {
+          "dice": "3d12",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "stirge"
+      }
+    ],
+    "Termite, Water": [
+      {
+        "count": {
+          "dice": "1d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "swamp_termite"
+      }
+    ],
+    "Thoul": [
+      {
+        "count": {
+          "dice": "1d10",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "thoul"
+      }
+    ],
+    "Trader": [
+      {
+        "count": {
+          "dice": "3d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "trader"
+      }
+    ],
+    "Treant": [
+      {
+        "count": {
+          "dice": "1d8",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "treant"
+      }
+    ],
+    "Troglodyte": [
+      {
+        "count": {
+          "dice": "5d8",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "troglodyte"
+      }
+    ],
+    "Troll": [
+      {
+        "count": {
+          "dice": "1d8",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "troll"
+      }
+    ],
+    "Unicorn": [
+      {
+        "count": {
+          "dice": "1d8",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "unicorn"
+      }
+    ],
+    "Vampire": [
+      {
+        "count": {
+          "dice": "1d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "vampire_7"
+      },
+      {
+        "count": {
+          "dice": "1d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "vampire_8"
+      },
+      {
+        "count": {
+          "dice": "1d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "vampire_9"
+      }
+    ],
+    "Veteran": [
+      {
+        "count": {
+          "dice": "2d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "veteran_1"
+      },
+      {
+        "count": {
+          "dice": "2d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "veteran_2"
+      },
+      {
+        "count": {
+          "dice": "2d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "veteran_3"
+      }
+    ],
+    "Warp Beast": [
+      {
+        "count": {
+          "dice": "1d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "warp_beast"
+      }
+    ],
+    "Weasel, Giant": [
+      {
+        "count": {
+          "dice": "1d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "weasel_giant"
+      }
+    ],
+    "Wight": [
+      {
+        "count": {
+          "dice": "1d8",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "wight"
+      }
+    ],
+    "Wolf": [
+      {
+        "count": {
+          "dice": "3d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "normal_wolf"
+      }
+    ],
+    "Wolf, Dire": [
+      {
+        "count": {
+          "dice": "2d4",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "dire_wolf"
+      }
+    ],
+    "Wraith": [
+      {
+        "count": {
+          "dice": "1d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "wraith"
+      }
+    ],
+    "Wyvern": [
+      {
+        "count": {
+          "dice": "1d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "wyvern"
+      }
+    ],
+    "Zombie": [
+      {
+        "count": {
+          "dice": "4d6",
+          "fixed": null,
+          "see_below": false
+        },
+        "monster_id": "zombie"
+      }
+    ]
+  }
 }

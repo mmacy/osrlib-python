@@ -20,6 +20,8 @@ The table below lists every key, the constant for it, and what it governs.
 | `"treasure"` | [`TREASURE_STREAM`][osrlib.core.treasure.TREASURE_STREAM] | Treasure generation: presence rolls, quantity dice, per-item resolution, magic item rolls. |
 | `"hiring"` | [`HIRING_STREAM`][osrlib.core.retainers.HIRING_STREAM] | Hiring retainers: an applicant's reaction to an offer, with every roll a "Roll again" result calls for. |
 | `"loyalty"` | [`LOYALTY_STREAM`][osrlib.core.retainers.LOYALTY_STREAM] | Retainers' loyalty checks. |
+| `"travel"` | [`TRAVEL_STREAM`][osrlib.core.wilderness.TRAVEL_STREAM] | Whether the party loses its way, which way it veers, and how many people it feeds by foraging. |
+| `"wilderness"` | [`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM] | The hour and result of a wilderness encounter check, the group and its distance, evasion, and pursuit. |
 | `"wandering"` | [`WANDERING_STREAM`][osrlib.crawl.session.WANDERING_STREAM] | Wandering monsters: the wandering check, group counts, variant picks. |
 | `"encounter"` | [`ENCOUNTER_STREAM`][osrlib.crawl.session.ENCOUNTER_STREAM] | Encounter setup: surprise, distance, reaction rolls, distraction, and group counts for monsters or NPC parties spawned by command. |
 | `"exploration"` | [`EXPLORATION_STREAM`][osrlib.crawl.session.EXPLORATION_STREAM] | Exploration: forcing doors, listening, searching, traps, tinder, and thief skill checks outside a battle. |
@@ -55,7 +57,7 @@ The [`EFFECTS_STREAM`][osrlib.core.effects.EFFECTS_STREAM] (key `"effects"`) is 
 
 The [`MONSTER_SPAWN_STREAM`][osrlib.core.monsters.MONSTER_SPAWN_STREAM] (key `"monster_spawn"`) covers hit point rolls at the moment a monster instance is spawned from its template.
 
-The [`NPC_PARTY_STREAM`][osrlib.core.npc.NPC_PARTY_STREAM] (key `"npc_party"`) covers generating an NPC adventuring party through the same character-creation kernel player characters use: party composition, each member's class and level, ability scores, hit points, and spell picks. An NPC party's treasure and any Expert-class magic items are generated on the treasure stream instead, since they are treasure procedures. A [`JoinParty`][osrlib.crawl.commands.JoinParty] draws from this stream too, for whatever the adventure's [`CharacterSpec`][osrlib.crawl.adventure.CharacterSpec] leaves unstated: a d6 for the alignment, 3d6 for each ability score, the hit dice, which are rolled even when the hit points are stated, and a spell caster's spell picks. A game in which no character joins and no NPC party appears never creates the stream.
+The [`NPC_PARTY_STREAM`][osrlib.core.npc.NPC_PARTY_STREAM] (key `"npc_party"`) covers generating an NPC adventuring party through the same character-creation kernel player characters use: the shared alignment, each member's class and level, ability scores, hit points, and spell picks. An NPC party's treasure and any Expert-class magic items are generated on the treasure stream instead, since they are treasure procedures. A [`JoinParty`][osrlib.crawl.commands.JoinParty] draws from this stream too, for whatever the adventure's [`CharacterSpec`][osrlib.crawl.adventure.CharacterSpec] leaves unstated: a d6 for the alignment, 3d6 for each ability score, the hit dice, which are rolled even when the hit points are stated, and a spell caster's spell picks. A game in which no character joins and no NPC party appears never creates the stream.
 
 ## Magic stream
 
@@ -72,6 +74,12 @@ The [`HIRING_STREAM`][osrlib.core.retainers.HIRING_STREAM] (key `"hiring"`) cove
 The [`LOYALTY_STREAM`][osrlib.core.retainers.LOYALTY_STREAM] (key `"loyalty"`) covers the 2d6 of each retainer's loyalty check, which [`check_loyalty`][osrlib.core.retainers.check_loyalty] rolls. A retainer checks loyalty in place of morale, and the check has a separate stream from combat, so a check made in the middle of a battle never changes the battle's attack, damage, or morale rolls.
 
 osrlib doesn't write a stream to a save until something first asks for it: [`RngStreams.get`][osrlib.core.rng.RngStreams.get] creates the stream, whether or not anything then draws from it, and a save lists every stream that exists. A caller should ask for these two streams only when it makes the roll, and never for a command it refuses or in a game with no retainers. A game that never hires a retainer then saves and replays exactly as it did before these two streams existed.
+
+## Wilderness streams
+
+Pass [`TRAVEL_STREAM`][osrlib.core.wilderness.TRAVEL_STREAM] to [`RngStreams.get`][osrlib.core.rng.RngStreams.get] for direction and foraging rolls. Use [`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM] for encounters so that a change in navigation leaves the next encounter roll alone.
+
+For a high-level NPC party, [`roll_wilderness_encounter`][osrlib.core.wilderness.roll_wilderness_encounter] rolls the number of followers in each role on the wilderness stream. [`generate_high_level_party`][osrlib.core.npc.generate_high_level_party] uses `npc_party` for the members and `treasure` for magic items and the party's treasure. See [Plan a day in the wilderness](../guides/rules-without-a-session.md#plan-a-day-in-the-wilderness) for a complete example of a march and an encounter.
 
 ## Crawl-session streams
 

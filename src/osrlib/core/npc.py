@@ -19,8 +19,11 @@ functions in [`osrlib.core.combat`][osrlib.core.combat] and cast with the functi
 [`osrlib.core.spells`][osrlib.core.spells]. When the players defeat one,
 [`npc_defeat_xp`][osrlib.core.npc.npc_defeat_xp] returns the experience points it's worth.
 
-You set how many adventurers appear. When a wandering monster table row is an NPC party, roll the
-row's `count_dice` and pass the total as `count`.
+For basic or expert adventurers, use the encounter row's `count_fixed` or roll its `count_dice`
+to get `count`. If [`roll_wilderness_encounter`][osrlib.core.wilderness.roll_wilderness_encounter]
+returns a [`HighLevelPartyRow`][osrlib.core.npc.HighLevelPartyRow], pass that row to
+[`generate_high_level_party`][osrlib.core.npc.generate_high_level_party] to preserve the leader
+and the number of followers in each role.
 
 For one adventurer instead of a party, such as a person for hire,
 [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer] builds an adventurer of the
@@ -81,14 +84,14 @@ for member in party.members:
 from collections.abc import Mapping
 from typing import Any, Literal
 
-from pydantic import ConfigDict
+from pydantic import ConfigDict, StrictInt, model_validator
 
 from osrlib.core._arguments import _require_collaborators, _require_int
 from osrlib.core.abilities import MAX_SCORE, MIN_SCORE, AbilityScore
 from osrlib.core.alignment import Alignment
 from osrlib.core.character import Character, _armour_as_tested, _item_as_tested, roll_ability_scores
 from osrlib.core.classes import ClassDefinition, level_up
-from osrlib.core.dice import roll
+from osrlib.core.dice import _highest_total, _lowest_total, parse, roll
 from osrlib.core.frozen import _Model
 from osrlib.core.items import (
     GeneratedTreasure,
@@ -112,14 +115,16 @@ from osrlib.core.items import (
 from osrlib.core.monsters import MonsterHitDice
 from osrlib.core.rng import RngStream, StreamName
 from osrlib.core.spells import MemorizedSpell, caster_profile
-from osrlib.core.tables import _SPAWN_LIMIT, xp_band_label
+from osrlib.core.tables import _SPAWN_LIMIT, EncounterTableRow, NpcClassLevelRow, NpcRole, xp_band_label
 from osrlib.core.treasure import MagicItemType, generate_magic_item, generate_treasure
 from osrlib.data import load_classes, load_combat_tables, load_encounter_tables, load_equipment, load_spells
 
 __all__ = [
     "NPC_PARTY_STREAM",
+    "HighLevelPartyRow",
     "NpcClassLevel",
     "NpcParty",
+    "generate_high_level_party",
     "generate_npc_adventurer",
     "generate_npc_party",
     "npc_defeat_xp",
@@ -188,7 +193,8 @@ _SUB_TABLE_ORDER = (
 class NpcParty(_Model):
     """A party of NPC adventurers, with the alignment they share and the treasure they carry.
 
-    [`generate_npc_party`][osrlib.core.npc.generate_npc_party] returns one. Run the members as an
+    Both [`generate_npc_party`][osrlib.core.npc.generate_npc_party] and
+    [`generate_high_level_party`][osrlib.core.npc.generate_high_level_party] return one. Run the members as an
     encounter: roll the monster reaction with [`roll_reaction`][osrlib.core.combat.roll_reaction],
     fight them with the functions in [`osrlib.core.combat`][osrlib.core.combat], and, if the
     players win, award [`npc_defeat_xp`][osrlib.core.npc.npc_defeat_xp] for each member defeated.
@@ -201,8 +207,7 @@ class NpcParty(_Model):
     kind: Literal["basic", "expert"]
     """`"basic"` for a party of low-level adventurers, or `"expert"` for a higher-level one.
 
-    The dice rolled for each member's level, the armour the members wear, and whether they roll for magic items all
-    depend on it.
+    A high-level party uses `"expert"` for armour and magic items. Each member's role sets the level dice.
     """
 
     alignment: Alignment
@@ -576,10 +581,14 @@ def roll_npc_class_and_level(kind: Literal["basic", "expert"], *, stream: RngStr
     _require_collaborators(stream=stream)
     if kind not in ("basic", "expert"):
         raise ValueError(f"kind must be 'basic' or 'expert', got {kind!r}")
-    class_roll = stream.randbelow(8) + 1
-    row = next(entry for entry in load_encounter_tables().npc_class_levels if entry.roll == class_roll)
+    row = _roll_class(stream)
     level = roll(row.basic_dice if kind == "basic" else row.expert_dice, stream).total
-    return NpcClassLevel(roll=class_roll, class_id=row.class_id, level=level)
+    return NpcClassLevel(roll=row.roll, class_id=row.class_id, level=level)
+
+
+def _roll_class(stream: RngStream) -> NpcClassLevelRow:
+    class_roll = stream.randbelow(8) + 1
+    return next(entry for entry in load_encounter_tables().npc_class_levels if entry.roll == class_roll)
 
 
 def _roll_alignment(stream: RngStream) -> Alignment:
@@ -831,6 +840,101 @@ def generate_npc_adventurer(
     )
 
 
+class HighLevelPartyRow(EncounterTableRow):
+    """A high-level leader and followers from a wilderness encounter.
+
+    Check the result of [`roll_wilderness_encounter`][osrlib.core.wilderness.roll_wilderness_encounter]
+    with `isinstance(row, HighLevelPartyRow)`. These rows have `entry.party_kind="expert"`, but each
+    role has its own class and level rules. Pass the row to
+    [`generate_high_level_party`][osrlib.core.npc.generate_high_level_party].
+
+    Raises:
+        ValueError: If the name doesn't identify a high-level party, the entry isn't for
+            expert NPCs, or the role counts disagree with the composition or `count_fixed`.
+    """
+
+    role_counts: tuple[StrictInt, ...]
+    """One leader, then the count for each follower role in
+    [`EncounterTables.high_level_parties`][osrlib.core.tables.EncounterTables.high_level_parties] order.
+    The sum is `count_fixed`."""
+
+    @model_validator(mode="after")
+    def _valid_roles(self) -> HighLevelPartyRow:
+        roles = load_encounter_tables().high_level_parties.get(self.name)
+        if not roles or self.entry.kind != "npc_party" or self.entry.party_kind != "expert":
+            raise ValueError("expected a high-level NPC party")
+        if len(roles) != len(self.role_counts) or self.count_fixed != sum(self.role_counts):
+            raise ValueError("role counts must cover the party")
+        for role, count in zip(roles, self.role_counts, strict=True):
+            if role.count_dice is None:
+                if count != 1:
+                    raise ValueError("a high-level party needs one leader")
+            else:
+                dice = parse(role.count_dice)
+                if not _lowest_total(dice) <= count <= _highest_total(dice):
+                    raise ValueError(f"role count {count} outside {role.count_dice}")
+        return self
+
+
+def generate_high_level_party(
+    row: HighLevelPartyRow, *, npc_stream: RngStream, treasure_stream: RngStream, allocator: Any
+) -> NpcParty:
+    """Generate a high-level cleric, fighter, or magic-user and their followers.
+
+    Use this for a [`HighLevelPartyRow`][osrlib.core.npc.HighLevelPartyRow] from
+    [`roll_wilderness_encounter`][osrlib.core.wilderness.roll_wilderness_encounter].
+    For ordinary basic and expert adventurers, use [`generate_npc_party`][osrlib.core.npc.generate_npc_party].
+
+    Args:
+        row: The encounter result with the number of followers already rolled.
+        npc_stream: Stream for alignment and members, keyed by [`NPC_PARTY_STREAM`][osrlib.core.npc.NPC_PARTY_STREAM].
+        treasure_stream: Stream for magic items and shared treasure, keyed by
+            [`TREASURE_STREAM`][osrlib.core.treasure.TREASURE_STREAM].
+        allocator: The [`IdAllocator`][osrlib.core.monsters.IdAllocator] for the members and their treasure.
+
+    Returns:
+        An expert [`NpcParty`][osrlib.core.npc.NpcParty] on foot, leader first, then followers in role order.
+            Everyone shares the leader's alignment, including a magic-user's mercenaries.
+            A fighter's retainers each get a random class (d8) and level (1d4+2).
+
+    Raises:
+        ValueError: Before any draw or allocation if `row` isn't a `HighLevelPartyRow`,
+            either stream lacks `randbelow`, or the allocator lacks `allocate`.
+
+    Examples:
+        ```python
+        from osrlib.core.monsters import IdAllocator
+        from osrlib.core.npc import NPC_PARTY_STREAM, HighLevelPartyRow, generate_high_level_party
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.tables import NpcPartyEncounterEntry
+        from osrlib.core.treasure import TREASURE_STREAM
+
+        row = HighLevelPartyRow(
+            roll=7,
+            name="High-Level Fighter",
+            entry=NpcPartyEncounterEntry(party_kind="expert"),
+            count_fixed=3,
+            role_counts=(1, 2),
+        )
+        streams = RngStreams(42)
+        party = generate_high_level_party(
+            row,
+            npc_stream=streams.get(NPC_PARTY_STREAM),
+            treasure_stream=streams.get(TREASURE_STREAM),
+            allocator=IdAllocator(),
+        )
+        print([(member.class_id, member.level) for member in party.members])
+        # [('fighter', 8), ('cleric', 3), ('fighter', 3)]
+        ```
+    """
+    _require_collaborators(npc_stream=npc_stream, treasure_stream=treasure_stream, allocator=allocator)
+    if not isinstance(row, HighLevelPartyRow):
+        raise ValueError("row must be a HighLevelPartyRow")
+    roles = load_encounter_tables().high_level_parties[row.name]
+    members = tuple(role for role, count in zip(roles, row.role_counts, strict=True) for _ in range(count))
+    return _build_party("expert", members, npc_stream, treasure_stream, allocator)
+
+
 def generate_npc_party(
     kind: Literal["basic", "expert"],
     *,
@@ -843,7 +947,9 @@ def generate_npc_party(
 
     Use it when you need other adventurers, like a wandering encounter or a rival party in a
     room of an adventure. You pass the number of members, because the encounter table or the adventure
-    sets it. Everything else is rolled here. In a session, execute a
+    sets it. For a [`HighLevelPartyRow`][osrlib.core.npc.HighLevelPartyRow], use
+    [`generate_high_level_party`][osrlib.core.npc.generate_high_level_party]. In a
+    [`GameSession`][osrlib.crawl.session.GameSession], execute a
     [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty] command instead. The engine calls this
     function and opens an encounter with the party.
 
@@ -936,16 +1042,32 @@ def generate_npc_party(
         raise ValueError(f"count must be positive, got {count}")
     if count > _SPAWN_LIMIT:
         raise ValueError(f"an NPC party has at most {_SPAWN_LIMIT} members, got {count}")
+    return _build_party(kind, (None,) * count, npc_stream, treasure_stream, allocator)
+
+
+def _build_party(
+    kind: Literal["basic", "expert"],
+    roles: tuple[NpcRole | None, ...],
+    npc_stream: RngStream,
+    treasure_stream: RngStream,
+    allocator: Any,
+) -> NpcParty:
     classes = load_classes()
     alignment = _roll_alignment(npc_stream)
     members: list[Character] = []
-    for index in range(count):
-        rolled = roll_npc_class_and_level(kind, stream=npc_stream)
-        definition = classes.get(rolled.class_id)
+    for index, role in enumerate(roles):
+        if role is None:
+            rolled = roll_npc_class_and_level(kind, stream=npc_stream)
+            class_id, level = rolled.class_id, rolled.level
+        else:
+            # A high-level fighter's retainers can be any class. Only their class comes from the d8 table.
+            class_id = role.class_id or _roll_class(npc_stream).class_id
+            level = roll(role.level_dice, npc_stream).total
+        definition = classes.get(class_id)
         members.append(
             _build_adventurer(
                 definition,
-                rolled.level,
+                level,
                 kind=kind,
                 id=allocator.allocate("npc"),
                 name=f"{definition.name} adventurer {index + 1}",

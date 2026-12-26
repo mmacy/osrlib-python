@@ -937,7 +937,7 @@ Spell resolution has no `Ruleset` flags: every choice is rules-as-written or an 
 
 ### Encounter tables: hand-mapped ids, table counts override, variant pools
 
-The compiler turns the SRD's encounter tables into data:
+The compiler uses these rules for the SRD's dungeon encounter tables.
 
 - Each table entry's monster name is mapped by hand to a compiled monster id, and the compiler checks the mapping, because the printed links don't resolve.
 - The count dice printed in the table override the monster description's number appearing, as the SRD's note says.
@@ -947,6 +947,66 @@ The compiler turns the SRD's encounter tables into data:
 - The "Basic Adventures" typo and the singular "Expert Adventurer" labels are normalized in `overrides/encounter_tables.json`, with a note of where each correction comes from.
 
 Locked by `test_encounter_data.py` and `test_exploration.py::TestWandering`.
+
+### Terrain on a six-mile hex map
+
+The SRD's Wilderness Adventuring page lists "Broken lands, desert, forest, hills" for speed, "Barren lands, hills, mountains, woods" for losing direction, and "Aerial, barren, desert, forest, hills" for encounters. [`TERRAIN_RULES`][osrlib.core.wilderness.TERRAIN_RULES] treats broken lands as barren and woods as forest. Cities and settled lands appear only in the encounter lists, so a party there moves at normal speed and can't lose direction. Forest and jungle count as "dense woodland" for evasion (Evasion and Pursuit).
+
+Both chances are in six. The last column identifies the d8 column in Wilderness Encounters. Water is impassable on foot, so the land rules don't apply there.
+
+| Terrain | Cost | Lose direction | Encounter | Encounter table |
+| --- | ---: | ---: | ---: | --- |
+| `clear`, `grassland` | 60 | 1 | 1 | Clear, Grasslands |
+| `settled` | 60 | 0 | 1 | Settled |
+| `city` | 60 | 0 | 1 | City |
+| `forest` | 90 | 2 | 2 | Forest |
+| `hills`, `barren` | 90 | 2 | 2 | Barren, Hills, Mountains |
+| `desert` | 90 | 3 | 2 | Desert |
+| `jungle` | 120 | 3 | 3 | Jungle |
+| `swamp` | 120 | 3 | 3 | Swamp |
+| `mountains` | 120 | 2 | 3 | Barren, Hills, Mountains |
+
+See `core/wilderness.py`, `test_wilderness.py::test_terrain_costs_and_chances`, and `test_wilderness.py::test_evasion_sizes_speed_woodland_and_minimum`.
+
+### Roads replace the terrain cost
+
+Wilderness Adventuring lists maintained roads alongside the other terrain modifiers and gives their speed as "50% faster". Following a road costs 40 per hex in any land terrain. A party on a mountain road moves at the same speed as one on a road across grassland. The terrain still determines which monsters the party might meet.
+
+See `core/wilderness.py` and `test_wilderness.py::test_six_miles_per_hex_and_exact_partial_distance`.
+
+### Marching pace in rounds
+
+Wilderness Adventuring gives miles per day by "dividing their base movement rate by five". To convert that distance to rounds, osrlib spreads it over eight hours. At 120 feet, a party can march 24 miles across clear land, or four six-mile hexes. Each hex takes two hours (720 rounds). osrlib reads "33% slower" as exactly two-thirds speed, so the same party takes three hours per forest hex.
+
+For a full hex, [`rounds_to_leave`][osrlib.core.wilderness.rounds_to_leave] multiplies the cost by 1,440 rounds (four hours), divides by the movement rate, and rounds up. [`crossed_after`][osrlib.core.wilderness.crossed_after] measures progress in 518,400 equal parts per hex. Every whole-number rate covers an exact number of parts each round, so stopping or changing pace costs no progress. Unused time in the last round doesn't carry over to the next hex.
+
+See `core/wilderness.py` and `test_wilderness.py::test_six_miles_per_hex_and_exact_partial_distance`.
+
+### Wilderness encounters on land
+
+Wilderness Encounters directs the referee to "Look up the d12 result in the sub-table indicated." [`roll_wilderness_encounter`][osrlib.core.wilderness.roll_wilderness_encounter] uses the eight land columns of the d8 table and all 29 d12 columns they lead to, regardless of party level. These include flyers and swamp swimmers. Rolls on land skip the lake, river, ocean, sea, and optional Lost World tables.
+
+- For "C - Human", use "Human, City" in cities and "Human, Settled" in settled land.
+- On the Dragon table, "Hydra (or Sea Hydra)" means a land hydra with "1d8+4 heads" (Hydra). Basilisks and salamanders stand because the note says "Re-roll at sea."
+- "Termite, Water" on the swamp's Swimmer table means the "Swamp Termite" from Water Termite.
+
+See `tools/srd_compile/wilderness.py`, `tools/srd_compile/overrides/encounter_tables.json`, and `test_encounter_data.py::test_wilderness_terrain_blocks_and_land_columns`.
+
+### One variant per wilderness group
+
+The SRD's Game Statistics (Monsters) page explains Number Appearing. "The second value indicates the number of monsters encountered roaming in the wilderness." When one name covers several variants, osrlib chooses one with equal probability for the whole group, then uses that variant's second value. For example, "Salamander" gives either 2d4 flame salamanders or 1d3 frost salamanders (Salamander). A group includes only the creatures counted there. Extra followers described in prose, such as "For every merchant, 4 guards are present" (Merchant), don't appear automatically.
+
+See `core/wilderness.py`, `test_encounter_data.py::test_wilderness_group_counts_and_variants`, and `test_wilderness.py::test_one_variant_per_group_and_its_own_count`.
+
+### High-level NPC parties on foot
+
+Adventuring Parties lists separate groups for a high-level cleric, fighter, or magic-user. [`generate_high_level_party`][osrlib.core.npc.generate_high_level_party] uses the classes and level dice for each role, with expert equipment, magic item rolls, and shared treasure.
+
+- The fighter has "2d4 retainers (level 1d4+2, any class)". Roll each class on the NPC adventurer d8 table, where fighter comes up twice. Roll each level on 1d4+2 regardless of class.
+- The magic-user's "mercenaries may be of different alignment". osrlib gives them the leader's alignment, as it does the apprentices, so the party has one alignment.
+- Expert adventurers have a "75% chance of being mounted, in the wilderness." osrlib generates expert and high-level parties on foot and skips the mount roll.
+
+See `core/npc.py`, `test_encounter_data.py::test_wilderness_evasion_and_party_tables`, and `test_npc.py::test_high_level_parties`.
 
 ### Encounter-table and reaction models live in core/tables.py
 
@@ -3240,7 +3300,7 @@ Locked by `test_adventure_metadata.py::TestMeasureAdventure`.
 
 ### NPC adventuring parties: generation
 
-The engine generates an NPC party with the SRD's procedure, on the `npc_party` stream:
+For basic and expert adventurers, osrlib makes these rolls on the `npc_party` stream.
 
 1. One d6 alignment roll for the whole party.
 2. For each member, the d8 row for class and level, then the level dice for the party's kind: 1d3 for a basic party, and the row's dice for an expert one. The compiler checks the demihuman level limits.

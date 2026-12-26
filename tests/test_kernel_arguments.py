@@ -944,6 +944,7 @@ def test_a_drawing_kernel_function_refuses_an_argument_of_the_wrong_type_before_
 
 def calls():
     """Each drawing kernel function with valid arguments: `name -> build(streams) -> (function, kwargs)`."""
+    from osrlib.core import wilderness
     from osrlib.core.character import choose_class, roll_ability_scores, roll_starting_gold
     from osrlib.core.classes import level_up
     from osrlib.core.combat import (
@@ -955,10 +956,15 @@ def calls():
     )
     from osrlib.core.dice import roll
     from osrlib.core.items import MagicItemInstance, SwordSentience, sword_control_check
-    from osrlib.core.npc import generate_npc_adventurer, roll_npc_class_and_level
+    from osrlib.core.npc import (
+        HighLevelPartyRow,
+        generate_high_level_party,
+        generate_npc_adventurer,
+        roll_npc_class_and_level,
+    )
     from osrlib.core.retainers import check_loyalty, roll_hiring_reaction
     from osrlib.core.spells import MemorizedSpell, cast_from_scroll, cast_spell, caster_profile, turn_undead
-    from osrlib.core.tables import roll_encounter_row
+    from osrlib.core.tables import NpcPartyEncounterEntry, roll_encounter_row
     from osrlib.core.treasure import generate_treasure
     from osrlib.data import load_spells, load_treasure_tables
 
@@ -1231,6 +1237,21 @@ def calls():
                 "allocator": IdAllocator(),
             },
         ),
+        "generate_high_level_party": lambda s: (
+            generate_high_level_party,
+            {
+                "row": HighLevelPartyRow(
+                    roll=7,
+                    name="High-Level Fighter",
+                    entry=NpcPartyEncounterEntry(party_kind="expert"),
+                    count_fixed=3,
+                    role_counts=(1, 2),
+                ),
+                "npc_stream": s.get("x"),
+                "treasure_stream": s.get("y"),
+                "allocator": IdAllocator(),
+            },
+        ),
         "roll_npc_class_and_level": lambda s: (roll_npc_class_and_level, {"kind": "basic", "stream": s.get("x")}),
         "check_loyalty": lambda s: (check_loyalty, {"retainer_id": "r", "loyalty": 7, "stream": s.get("x")}),
         "roll_hiring_reaction": lambda s: (
@@ -1282,6 +1303,27 @@ def calls():
             instantiate_magic_item,
             {"item_id": "sword_plus_1", "tier": "basic", "stream": s.get("x"), "allocator": IdAllocator()},
         ),
+        "roll_losing_direction": lambda s: (
+            wilderness.roll_losing_direction,
+            {"terrain": "swamp", "stream": s.get("x")},
+        ),
+        "roll_foraging": lambda s: (wilderness.roll_foraging, {"stream": s.get("x")}),
+        "roll_encounter_hour": lambda s: (wilderness.roll_encounter_hour, {"stream": s.get("x")}),
+        "roll_encounter_check": lambda s: (wilderness.roll_encounter_check, {"chance_in_six": 1, "stream": s.get("x")}),
+        "roll_encounter_distance": lambda s: (
+            wilderness.roll_encounter_distance,
+            {"surprised": False, "stream": s.get("x")},
+        ),
+        "roll_wilderness_encounter": lambda s: (
+            wilderness.roll_wilderness_encounter,
+            {"terrain": "clear", "stream": s.get("x")},
+        ),
+        "roll_evasion": lambda s: (wilderness.roll_evasion, {"chance": 50, "stream": s.get("x")}),
+        "roll_catch_up": lambda s: (
+            wilderness.roll_catch_up,
+            {"fleeing_rate": 30, "pursuit_rate": 60, "stream": s.get("x")},
+        ),
+        "roll_flight_direction": lambda s: (wilderness.roll_flight_direction, {"stream": s.get("x")}),
         "roll_room_contents": lambda s: (roll_room_contents, {"stream": s.get("x")}),
     }
 
@@ -1336,7 +1378,7 @@ def test_the_collaborator_cases_cover_every_drawing_kernel_function():
     drawing = set()
     for module in ("abilities", "character", "classes", "combat", "dice", "effects", "items", "monsters", "npc"):
         drawing |= _drawing_members(importlib.import_module(f"osrlib.core.{module}"), inspect)
-    for module in ("retainers", "spells", "tables", "treasure"):
+    for module in ("retainers", "spells", "tables", "treasure", "wilderness"):
         drawing |= _drawing_members(importlib.import_module(f"osrlib.core.{module}"), inspect)
     assert drawing == set(CALLS)
 

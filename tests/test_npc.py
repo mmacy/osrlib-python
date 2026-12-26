@@ -251,3 +251,33 @@ class TestNpcStatistics:
         counts = Counter(party_for(seed, count=1).alignment.value for seed in range(trials))
         expected = {"lawful": trials / 3, "neutral": trials / 3, "chaotic": trials / 3}
         assert chi_square(counts, expected) < CHI_SQUARE_CRITICAL[2]
+
+
+@pytest.mark.parametrize(
+    "d12, expected",
+    [
+        (6, [("cleric", 9), ("cleric", 2), ("cleric", 4), ("fighter", 1), ("fighter", 5), ("fighter", 5)]),
+        (7, [("fighter", 8), ("cleric", 3), ("fighter", 3), ("halfling", 4), ("cleric", 4), ("cleric", 6)]),
+        (8, [("magic_user", 8), ("magic_user", 3), ("magic_user", 3), ("fighter", 2), ("fighter", 2), ("fighter", 4)]),
+    ],
+)
+def test_high_level_parties(d12, expected):
+    from unittest.mock import Mock
+
+    from osrlib.core.npc import HighLevelPartyRow, generate_high_level_party
+    from osrlib.core.wilderness import Terrain, roll_wilderness_encounter
+
+    # Clear, G - Human. Two follower dice give 2 and 3, summed for the fighter's retainers.
+    row = roll_wilderness_encounter(Terrain.CLEAR, Mock(randbelow=Mock(side_effect=[4, d12 - 1, 1, 2])))
+    assert isinstance(row, HighLevelPartyRow)
+    assert row.role_counts == ((1, 5) if d12 == 7 else (1, 2, 3))
+    assert row.count_fixed == 6
+    party = generate_high_level_party(
+        row,
+        npc_stream=RngStream.from_seed_material(42, NPC_PARTY_STREAM),
+        treasure_stream=RngStream.from_seed_material(42, TREASURE_STREAM),
+        allocator=IdAllocator(),
+    )
+    assert party.kind == "expert"
+    assert [(m.class_id, m.level) for m in party.members] == expected
+    assert all(m.alignment == party.alignment for m in party.members)
