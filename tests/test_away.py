@@ -279,6 +279,15 @@ class TestTheTimeAway:
         assert len(healed) == 1, "the oil burned five rounds into the second day, so one full day of rest was left"
         assert game.member(MAGE).current_hp == 40 - burned + sum(healed)
 
+    def test_oil_that_burns_for_nothing_costs_no_rest(self):
+        game = town()
+        game.member(MAGE).max_hp, game.member(MAGE).current_hp = 12, 1
+        attach(game, MAGE, oil(rounds=30, dice="1d2-1"))
+        play(game, LeaveBehind(character_id=MAGE), days(1))
+        events = play(game, Rejoin(character_id=MAGE))
+        assert [event.amount for event in events if isinstance(event, DamageDealtEvent)] == [0], "the seed rolls 0"
+        assert game.member(MAGE).current_hp > 1
+
     def test_effects_that_end_together_end_in_the_order_they_began(self):
         fates = []
         for leaves in (False, True):

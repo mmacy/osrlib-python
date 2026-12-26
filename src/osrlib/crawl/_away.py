@@ -86,7 +86,7 @@ def _spend_time_away(session, record: MemberRecord, stream: RngStream, allocator
         if resting:
             stop = min(stop, rested_from + ROUNDS_PER_DAY)
         passed = pass_rounds(stop - clock.rounds)
-        if not resting or any(isinstance(event, DamageDealtEvent) for event in passed):
+        if not resting or any(isinstance(event, DamageDealtEvent) and event.amount for event in passed):
             rested_from = stop
         elif stop == rested_from + ROUNDS_PER_DAY:
             if _stands(character) and not _healing_blocked(character, "natural"):
