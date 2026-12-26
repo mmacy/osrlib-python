@@ -4120,8 +4120,7 @@ class PlayerView(_Model):
     piles: dict[str, PileView]
     """Piles on dungeon cells the party has walked, keyed by [`cell_ref`][osrlib.crawl.dungeon.cell_ref].
     On the road, `piles.get("pile")` also returns the pile on the current hex or `None` if there isn't one.
-    For the other hexes, [`ChartView.piles`][osrlib.crawl.views.ChartView.piles] says where the piles are and not what's
-    in them."""
+    For map markers, use the addresses in [`ChartView.piles`][osrlib.crawl.views.ChartView.piles]."""
     emptied_caches: tuple[str, ...]
     """The authored treasure caches the party has emptied with
     [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure], as `"{dungeon}:{level}:{id}"` feature
@@ -5498,14 +5497,16 @@ class ChartView(_Model):
     sites: tuple[SiteView, ...] = ()
     """The known dungeon entrances, in order of address, then adventure and dungeon id."""
     piles: tuple[HexAddress, ...] = ()
-    """Where the players know of goods on the ground, in order of address. A lost party can have them in the wrong
-    place. [`PlayerView.piles`][osrlib.crawl.views.PlayerView.piles] has what's in the pile on the party's own hex."""
+    """Addresses of known piles in sorted order. Draw each pile where the party believes it is.
+    Never substitute a referee address. For the contents of the pile here, look up `"pile"` in
+    [`PlayerView.piles`][osrlib.crawl.views.PlayerView.piles] while outdoors."""
 
 
 class LandmarkView(_Model):
     """A landmark in sight.
 
-    Walking toward it prevents a wrong turn. Seeing it restores bearings, unless another landmark has the same name.
+    Walking toward a visible landmark prevents a wrong turn. Seeing it also restores the party's bearings
+    if its name is unique among the region's landmarks.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -5533,8 +5534,8 @@ class MarchDayView(_Model):
     forced_rounds_left: int
     """The rounds left of the twelve hours of a forced march, whether or not the party can force one."""
     can_force: bool
-    """Whether the rest rules allow a forced march today and some of its twelve hours are left. Check
-    [`MoveView.forced_rejections`][osrlib.crawl.views.MoveView.forced_rejections] for the full decision."""
+    """True if the rest rules allow a forced march and the party has time left in its twelve hours.
+    Check [`MoveView.forced_rejections`][osrlib.crawl.views.MoveView.forced_rejections] for each direction."""
     days_since_rest: int
     """Marching days followed by a night's rest since the last full day off. At six, the party owes another."""
     rest_owed: bool
@@ -5561,16 +5562,15 @@ class MoveView(_Model):
     """The kind of route that the march follows, or `None` across open country. Where several lead the same way, a road
     comes before a trail, and a trail before a river."""
     rounds: int | None = None
-    """The rounds of marching to the next hex at the party's present pace, less what it has already crossed. It's
-    `None` when the way isn't open, or when something keeps the party from setting out in any direction.
+    """Estimated rounds to reach the next hex at the current pace, allowing for progress already made.
+    This is `None` for water, the map edge, or an obstacle such as an immobilized member that prevents all movement.
 
-    This is an estimate, not a promise. It doesn't look ahead to a meal, a missed one, or anything else that changes the
-    party's load or pace on the way. After the march,
-    [`MarchEndedEvent`][osrlib.crawl.events.MarchEndedEvent] reports the time it took and whether the party arrived."""
+    A change in load or a missed meal can change the pace. Use
+    [`MarchEndedEvent`][osrlib.crawl.events.MarchEndedEvent] for the actual duration and outcome."""
     arrives_today: bool = False
-    """True if the party can start and would reach another hex today on a normal march, going by `rounds`."""
+    """True if the party can start a normal march and `rounds` fits in the time left today."""
     arrives_today_forced: bool = False
-    """True if the party can start and would reach another hex today with a forced march, going by `rounds`."""
+    """True if the party can start a forced march and `rounds` fits in the extended time left today."""
     rejections: tuple[Rejection, ...] = ()
     """Reasons to disable a normal march. An empty tuple means the party can start even if it can't finish today."""
     forced_rejections: tuple[Rejection, ...] = ()
@@ -5579,26 +5579,29 @@ class MoveView(_Model):
 
 
 class EntranceView(_Model):
-    """A dungeon entrance on the hex of a party on the road."""
+    """A visible dungeon entrance on the party's current hex.
+
+    Build one menu option per entry in [`TravelView.entrances`][osrlib.crawl.views.TravelView.entrances].
+    Label it with `name` and enable it when `rejections` is empty.
+    """
 
     model_config = ConfigDict(frozen=True)
 
     dungeon_id: str
-    """The dungeon to send as [`EnterDungeon.dungeon_id`][osrlib.crawl.commands.EnterDungeon.dungeon_id]."""
+    """Pass this ID as [`EnterDungeon.dungeon_id`][osrlib.crawl.commands.EnterDungeon.dungeon_id]."""
     name: str
     """The dungeon's name."""
     rejections: tuple[Rejection, ...] = ()
-    """Reasons to disable the entrance. An empty tuple means the party can go in."""
+    """Reasons the party can't enter this dungeon now. Empty when it can go in."""
 
 
 class TravelView(_Model):
-    """The players' chart, party marker, and the orders that take the party on.
-
-    Each order has its rejections, the ones the session would give the command now. An empty tuple means the session
-    accepts it. An order for another time, such as [`SetOut`][osrlib.crawl.commands.SetOut] on the road, has
-    `session.command.wrong_mode`.
+    """The players' chart, party marker, and available travel commands.
 
     Read [`PlayerView.travel`][osrlib.crawl.views.PlayerView.travel] after each command or reconnect.
+    To rebuild the menu, check each command's rejection tuple. An empty tuple means the party can start that
+    action now. A command outside its allowed modes gets `session.command.wrong_mode`.
+
     A lost party charts real terrain at the address it believes it reached. After a
     [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent], redraw the whole chart from the new view.
     """
@@ -5617,22 +5620,20 @@ class TravelView(_Model):
     landmarks: tuple[LandmarkView, ...] = ()
     """The landmarks that a party on the road can see, in order of name."""
     town_id: str | None = None
-    """The town on the hex of a party on the road, which it can go into with
-    [`EnterTown`][osrlib.crawl.commands.EnterTown], or `None`."""
+    """ID of the town on this hex while outdoors. `None` in town, underground, or on a hex without a town.
+    Check `enter_town_rejections` before offering entry."""
     entrances: tuple[EntranceView, ...] = ()
-    """The entrances to this adventure's dungeons that a party on the road sees on its hex, each with the rejections of
-    an [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]."""
+    """Visible entrances to this adventure's dungeons on the current hex. Empty in town or underground.
+    Check [`EntranceView.rejections`][osrlib.crawl.views.EntranceView.rejections] for each entrance separately."""
     set_out_rejections: tuple[Rejection, ...] = ()
-    """Reasons to disable [`SetOut`][osrlib.crawl.commands.SetOut], which takes the party from town onto the road."""
+    """Reasons the party can't leave town with [`SetOut`][osrlib.crawl.commands.SetOut]."""
     enter_town_rejections: tuple[Rejection, ...] = ()
-    """Reasons to disable [`EnterTown`][osrlib.crawl.commands.EnterTown], which takes the party into the town in
-    `town_id`."""
+    """Reasons the party can't enter the town here with [`EnterTown`][osrlib.crawl.commands.EnterTown]."""
     leave_dungeon_rejections: tuple[Rejection, ...] = ()
-    """Reasons to disable [`LeaveDungeon`][osrlib.crawl.commands.LeaveDungeon], which takes the party from a dungeon's
-    entrance onto the road."""
+    """Reasons the party can't step outside with [`LeaveDungeon`][osrlib.crawl.commands.LeaveDungeon]."""
     rest_rejections: tuple[Rejection, ...] = ()
-    """Reasons to disable [`Rest`][osrlib.crawl.commands.Rest], of any length. On the road the party makes camp.
-    [`PlayerView.rests`][osrlib.crawl.views.PlayerView.rests] says what each length does."""
+    """Reasons the party can't [`Rest`][osrlib.crawl.commands.Rest] here. The same check covers a turn,
+    a night, or one or more days. For end times, see [`PlayerView.rests`][osrlib.crawl.views.PlayerView.rests]."""
     day: MarchDayView
     """The day's march and the rest that the party owes."""
     moves: tuple[MoveView, ...] = ()
@@ -5641,11 +5642,10 @@ class TravelView(_Model):
 
 
 def _travel_view(session) -> TravelView | None:
-    """The view's `travel`. It reads the party's hex only through `_sight`, and has the believed address on it.
+    """Build the travel menu and chart at the party's estimated position.
 
-    The view goes through JSON, so its text alone decides which objects are in it. Without that, a program in the same
-    process could tell from two hexes that share an object, or from one that's new in each view, which hex the party is
-    really on.
+    Round-trip the view through JSON so a client in the same process can't identify a hex by checking
+    which objects the view shares with earlier views or other hexes.
     """
     placed, journey = session._placed, session.party_state.journey
     if placed is None or journey is None:
@@ -5687,7 +5687,7 @@ def _travel_view(session) -> TravelView | None:
 
 
 def _order_rejections(session, command: Command, refusal: Rejection | None) -> tuple[Rejection, ...]:
-    """Return what `execute` would answer: the mode's refusal, or else the `refusal` from the command's handler."""
+    """Check the mode before any other reason to refuse the command, as `execute` does."""
     if (wrong := _wrong_mode(session, command)) is not None:
         return wrong.rejections
     return () if refusal is None else (refusal,)

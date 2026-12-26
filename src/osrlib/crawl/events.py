@@ -5982,11 +5982,12 @@ class CourseRolledEvent(Event):
 
 
 class BearingsFoundEvent(Event):
-    """The party regains its bearings and learns its correct position.
+    """The players learn where to correct their chart.
 
     Redraw the whole chart from [`PlayerView.travel`][osrlib.crawl.views.PlayerView.travel] because earlier
     discoveries can move. A correction on arrival precedes [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent].
     If a game opens with a correction, the first view already includes it and there's no event.
+    After [`CarryOn`][osrlib.crawl.commands.CarryOn], use the new view for the new party's position.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"travel.bearings.found"})
@@ -5997,24 +5998,23 @@ class BearingsFoundEvent(Event):
     code: str = "travel.bearings.found"
     """The message code, always `travel.bearings.found`."""
     visibility: Visibility = Visibility.PLAYER
-    """Players learn where they are."""
+    """Players see the corrected address and the earlier estimate."""
     at: str
-    """The true address of the hex the party is on, or where it fell. For a fall in a dungeon, it's the hex where the
-    party went in."""
+    """The corrected address. For `reason="fall"`, this is the hex where the party fell outdoors or the hex
+    where it went underground, even if it later crossed a tunnel."""
     reckoned: str
     """Where the party believed it was. It can equal `at` when only the chart was wrong."""
     reason: Literal["town", "landmark", "guide", "place", "chart", "arrival", "fall"]
-    """What helped the party get its bearings.
+    """Why the game corrected the chart.
 
     - `town` means the party reached a town hex.
-    - `landmark` means a landmark came into sight, and no other has its name.
+    - `landmark` means a landmark with a unique name came into sight.
     - `guide` means the conditions for a reliable guide hold.
     - `place` means the party recognizes a named place, an entrance, or a pile of goods charted elsewhere.
     - `chart` means the surroundings contradict the chart.
     - `arrival` covers a referee placement, emerging on another hex, or reaching a hex named in a
       [`HexEnteredPattern`][osrlib.crawl.triggers.HexEnteredPattern].
-    - `fall` means the party fell while it was lost, and the players learn where when others
-      [carry on][osrlib.crawl.commands.CarryOn]."""
+    - `fall` means [`CarryOn`][osrlib.crawl.commands.CarryOn] corrected the fallen party's chart."""
 
 
 class ForagingEvent(Event):

@@ -5092,8 +5092,9 @@ class CarryOn(Command):
 
     Events:
         In a dungeon or on the road, [`ItemsDroppedEvent`][osrlib.crawl.events.ItemsDroppedEvent] for each member who
-        drops required items. If the party was lost when it fell, a
-        [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] with reason `fall` tells the players where.
+        drops required items. If the fallen party's chart needs correction,
+        [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] follows with `reason="fall"`.
+        It reports the hex where the party fell outdoors or where it went underground.
         Then [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with
         reason `left_behind` for each departing member, followed by the events of `Rejoin` for each
         returning character. In town, [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] reports

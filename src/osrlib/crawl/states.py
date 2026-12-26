@@ -451,9 +451,9 @@ class ChartNote(_Model):
     """The dungeons that the party found on the hex, by the key of the adventure that has them. Each has its true
     address."""
     pile: bool = False
-    """Whether goods lay on the ground when the party was last here. The goods are in
-    [`RegionState.piles`][osrlib.crawl.states.RegionState.piles] at the true address, and the players' chart marks them
-    at `reckoned`."""
+    """True if there was a pile here at the last check. Dropping or taking goods updates this flag.
+    [`RegionState.piles`][osrlib.crawl.states.RegionState.piles] stores the goods at `at`.
+    [`ChartView.piles`][osrlib.crawl.views.ChartView.piles] shows the marker at `reckoned`."""
 
 
 class Journey(_Model):
@@ -480,8 +480,9 @@ class Journey(_Model):
     """The party's estimate, or `None` when it has its bearings. It can equal `at` if the party happens to return
     to its intended course."""
     entered: HexAddress | None = Field(default=None, exclude_if=not_)
-    """The true address of the hex where the party went underground, or `None` outside a dungeon. A tunnel can take the
-    party under another hex. The players' marker stays where it went in until the party emerges."""
+    """The true entry hex while underground, or `None` outside a dungeon. A tunnel can change `at` without
+    changing `entered`. Never use either field for the player marker. Read
+    [`TravelView.at`][osrlib.crawl.views.TravelView.at] instead."""
     notes: list[ChartNote] = Field(default=[], exclude_if=not_)
     """The hexes that the party has charted since it last had its bearings, each a
     [`ChartNote`][osrlib.crawl.states.ChartNote], in the order it came to them."""

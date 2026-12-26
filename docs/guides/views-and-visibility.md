@@ -45,13 +45,13 @@ assert [copy.code for copy in player_events] == [
 
 ## Show the party on a hex map
 
-Use [`PlayerView.travel`][osrlib.crawl.views.PlayerView.travel] to [draw the chart and offer the next move](overland-travel.md#draw-the-players-map). Without a map the field is `None`. With a map, a fresh view includes the whole chart the players know, so a reconnect needs no event history.
+After a reconnect, [`PlayerView.travel`][osrlib.crawl.views.PlayerView.travel] alone lets you [redraw the chart](overland-travel.md#draw-the-players-map) and [rebuild the travel menu](overland-travel.md#offer-the-next-move). You don't need the event history. Without a map, `travel` is `None`.
 
 | What happened | Player screen | Referee screen |
 | --- | --- | --- |
 | The party marched | [`MarchEndedEvent.direction`][osrlib.crawl.events.MarchEndedEvent.direction] gives the order the players chose. | [`CourseRolledEvent`][osrlib.crawl.events.CourseRolledEvent] gives the roll and the day's deviation when the game checks for a wrong turn. |
 | The party reached a hex | [`HexEnteredEvent.at`][osrlib.crawl.events.HexEnteredEvent.at] gives the address the party believes it reached. The terrain and name describe what it sees. | [`HexReachedEvent`][osrlib.crawl.events.HexReachedEvent] gives the actual address and, for a march, the direction taken. |
-| The party got its bearings | [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] gives the old estimate and the correct address. Replace the chart even if those addresses agree. | `journey.notes` clears as the discoveries move to their true addresses. |
+| The chart changed after a wrong turn | [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] gives the old estimate and the correct address. Replace the chart even if those addresses agree. | `journey.notes` clears as the discoveries move to their true addresses. |
 
 [Filter the events](#filter-events-quests-and-the-journal) before you render messages. A correction on arrival precedes `HexEnteredEvent`, so that event already uses the corrected address.
 
@@ -133,7 +133,7 @@ Check the party's mode before you show the town screen. In `returning`, [resume 
 
 On a [hex map](overland-travel.md), use `view.location.town_id` to identify the current town. Refresh prices, applicants, and feature handles each time the party enters town. In `traveling`, `view.location.kind` is `"wilderness"` and the town details describe the home town. Use `view.mode` to choose the commands to display. A party in a dungeon still has `location.kind == "dungeon"` during a fight.
 
-On a map, `town_enter_dungeon_rejections` gives `travel.map.use_road` in town. `can_travel_to_town` is always false on a map. Offer `SetOut`, `EnterTown`, and `LeaveDungeon` when `view.travel.set_out_rejections`, `enter_town_rejections`, and `leave_dungeon_rejections` are empty. Otherwise they give [the reasons](../reference/rejection-codes.md). Arriving on the hex leaves the party outside.
+On a map, `town_enter_dungeon_rejections` gives `travel.map.use_road` in town and `can_travel_to_town` is always false. Check `view.travel.set_out_rejections` to leave town, `enter_town_rejections` to go in, and `leave_dungeon_rejections` to step outside a dungeon. Enable each action when its own tuple is empty. Otherwise, use the [rejection codes](../reference/rejection-codes.md) to explain why the party can't act.
 
 Use these fields to show what's available in town.
 
@@ -243,7 +243,9 @@ Each level also reports the authored areas the party entered, with only walked a
 
 Generated area caches appear after their cells become known. The session removes a generated cache when the party takes it, so the cache leaves the list. A generated cache's `area_id` names the area that owns its cell once the party has entered that area. A generated lair cache stays out of the view and refuses feature commands until the party resolves the area's keyed encounter. Once the party has met the area's monsters, an authored cache or the area's rolled treasure in that area is guarded while they stand there: it's in `features_here` with [`MapFeatureView.guarded`][osrlib.crawl.views.MapFeatureView.guarded] true, its rejection maps give `exploration.feature.guarded`, and the feature commands refuse it with that code. Show it as out of reach because of the monsters. In a room whose monsters the party hasn't met, or whose monsters were away when the party came in, a cache is never guarded, so the view can't tell the players the room holds monsters. [`TransitionView`][osrlib.crawl.views.TransitionView] exposes the kind and safe position of each transition on a known cell, but not its destination or gate. A transition that the author hid with [`TransitionSpec.hidden`][osrlib.crawl.dungeon.TransitionSpec.hidden] is left out until the party finds it, and a hidden passage's side is a `"wall"` edge until then. `ExploredLevelView.entrance` appears only when the party knows the entrance cell, and `PlayerView.can_travel_to_town` is true only when the party can issue [`TravelToTown`][osrlib.crawl.commands.TravelToTown] from there.
 
-Read [`PlayerView.piles`][osrlib.crawl.views.PlayerView.piles] separately from the list of caches. Each dungeon pile appears under the [cell reference][osrlib.crawl.dungeon.cell_ref] of a cell the party has walked. On the road, `view.piles.get("pile")` also gives you the pile on the current hex, if any. That entry has no hex address and disappears when the party moves away or enters a town or dungeon. [`view.travel.chart.piles`][osrlib.crawl.views.ChartView.piles] still marks where the pile is.
+Read [`PlayerView.piles`][osrlib.crawl.views.PlayerView.piles] separately from the list of caches. Each dungeon pile appears under the [cell reference][osrlib.crawl.dungeon.cell_ref] of a cell the party has walked.
+
+On the road, `view.piles.get("pile")` gives the contents of the pile here, if any. That entry has no hex address and disappears when the party moves away or goes inside. Draw the markers from [`view.travel.chart.piles`][osrlib.crawl.views.ChartView.piles]. These addresses reflect where the party believes the goods are, even after it leaves.
 
 Show [`PileView.coins`][osrlib.crawl.views.PileView.coins] by denomination. For gear and valuables, use `items` for display strings such as `"holy_water×2"`, or `contents` for [IDs and counts][osrlib.crawl.views.PileItemView] in the same order. For named valuables, look up the ID in `PlayerView.valuable_names` first. Otherwise use `PlayerView.item_names`. To take a pile where the party stands, send `TakeTreasure(feature_id="pile")` in either `exploring` or `traveling`.
 
