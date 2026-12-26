@@ -1166,6 +1166,7 @@ PLAYER_VIEW_KEYS = {
     "class_choice_rejections",
     "party",
     "companions",
+    "away",
     "location",
     "clock_rounds",
     "mode",

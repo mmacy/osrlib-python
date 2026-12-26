@@ -4,10 +4,11 @@ import json
 
 import pytest
 
+from companion_fixtures import FIRST_JOINED, GUIDE, WARD, people_session
 from crawl_fixtures import build_party
 from osrlib.core.clock import ROUNDS_PER_DAY, TimeUnit
 from osrlib.core.effects import EFFECTS_STREAM, Condition, EffectDefinition, has_condition
-from osrlib.core.events import DeathEvent, EffectExpiredEvent, HealingAppliedEvent
+from osrlib.core.events import DeathEvent, EffectExpiredEvent, HealingAppliedEvent, Visibility
 from osrlib.core.items import MagicItemInstance, ValuableInstance
 from osrlib.core.treasure import TREASURE_STREAM, instantiate_magic_item
 from osrlib.crawl.adventure import PartySpec, RetainerCandidate, TownRetainers, TownSpec
@@ -20,6 +21,7 @@ from osrlib.crawl.commands import (
     EquipItem,
     GrantCoins,
     GrantItem,
+    JoinParty,
     LeaveAdventure,
     LeaveBehind,
     PlaceParty,
@@ -269,6 +271,24 @@ class TestWhoTheyComeBackAs:
         play(game, Rejoin(character_id=MAGE))
         assert game.treasure_snapshot_cp == found + game.treasure_baselines_cp[MAGE]
         assert game.treasure_baselines_cp[MAGE] >= 4_000
+
+
+class TestTheView:
+    def test_the_players_see_who_is_away_and_not_who_they_really_are(self):
+        game = people_session(GUIDE, WARD)
+        play(game, JoinParty(character_ref="guide"), *fell(FIRST_JOINED))
+        play(game, LeaveBehind(character_id=FIRST_JOINED), LeaveBehind(character_id=MAGE))
+        guide, mage = game.view(Visibility.PLAYER).away
+        assert (guide.id, guide.class_id, guide.kind, guide.dead) == (
+            FIRST_JOINED,
+            "fighter",
+            MemberKind.COMPANION,
+            True,
+        ), "the disguise holds: she is a thief"
+        assert (mage.id, mage.class_id, mage.dead) == (MAGE, "magic_user", False)
+        referee = game.view(Visibility.REFEREE)
+        assert list(referee.away) == game.party_state.away
+        assert referee.away[0].character is not game.party_state.away[0].character
 
 
 class TestCarryOn:
