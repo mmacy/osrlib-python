@@ -290,11 +290,11 @@ def roll_losing_direction(terrain: Terrain, stream: RngStream) -> tuple[int | No
     return die, (-1, 1)[stream.randbelow(2)] if die <= chance else 0
 
 
-def roll_foraging(stream: RngStream) -> int:
-    """Return how many people the party can feed by foraging today.
+def roll_foraging(stream: RngStream) -> tuple[int, int]:
+    """Return the d6 check and how many people the party can feed by foraging today.
 
-    The party has a 1-in-6 chance to feed 1d6 people. A failed check returns zero.
-    Compare the result with the party size to work out how many rations to use.
+    The party has a 1-in-6 chance to feed 1d6 people. A failed check feeds zero.
+    Compare the number fed with the party size to work out how many rations to use.
 
     Args:
         stream: A stream from [`RngStreams.get`][osrlib.core.rng.RngStreams.get] with the key
@@ -309,13 +309,14 @@ def roll_foraging(stream: RngStream) -> int:
         from osrlib.core.rng import RngStreams
 
         stream = RngStreams(42).get(wild.TRAVEL_STREAM)
-        fed = wild.roll_foraging(stream)
+        die, fed = wild.roll_foraging(stream)
         print(max(0, 4 - fed))
         # 1
         ```
     """
     _require_collaborators(stream=stream)
-    return stream.randbelow(6) + 1 if stream.randbelow(6) == 0 else 0
+    die = stream.randbelow(6) + 1
+    return die, stream.randbelow(6) + 1 if die == 1 else 0
 
 
 def roll_encounter_hour(stream: RngStream) -> int:
@@ -472,12 +473,12 @@ def evasion_chance(
     return min(100, max(5, chance + (25 if woods else 0)))
 
 
-def roll_evasion(chance: int, stream: RngStream) -> bool:
-    """Return whether the fleeing group escapes.
+def roll_evasion(chance: int, stream: RngStream) -> tuple[int | None, bool]:
+    """Return the percentile roll and whether the fleeing group escapes.
 
     Args:
         chance: Percentage from [`evasion_chance`][osrlib.core.wilderness.evasion_chance].
-            Zero always fails and 100 always succeeds. Neither consumes a draw.
+            Zero always fails and 100 always succeeds. Both return `None` for the die without a draw.
         stream: A stream from [`RngStreams.get`][osrlib.core.rng.RngStreams.get] with the key
             [`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM].
 
@@ -491,18 +492,22 @@ def roll_evasion(chance: int, stream: RngStream) -> bool:
 
         stream = RngStreams(42).get(wild.WILDERNESS_STREAM)
         print(wild.roll_evasion(70, stream))
-        # True
+        # (26, True)
         ```
     """
     _require_collaborators(stream=stream)
     _require_int("chance", chance, 0, 100)
-    return chance == 100 or (chance > 0 and stream.randbelow(100) < chance)
+    if chance in (0, 100):
+        return None, chance == 100
+    die = stream.randbelow(100) + 1
+    return die, die <= chance
 
 
-def roll_catch_up(*, fleeing_rate: int, pursuit_rate: int, stream: RngStream) -> bool:
-    """Return whether the pursuers catch the fleeing group during a day of pursuit.
+def roll_catch_up(*, fleeing_rate: int, pursuit_rate: int, stream: RngStream) -> tuple[int | None, bool]:
+    """Return the d2 roll and whether the pursuers catch the fleeing group during a day of pursuit.
 
-    Faster pursuers have a 50% chance. Otherwise the result is `False` without a draw.
+    Faster pursuers have a 50% chance and catch up on a 1. If they are no faster,
+    the result is `(None, False)` without a draw.
 
     Args:
         fleeing_rate: Movement rate of the fleeing side, zero or more.
@@ -520,13 +525,16 @@ def roll_catch_up(*, fleeing_rate: int, pursuit_rate: int, stream: RngStream) ->
 
         stream = RngStreams(42).get(wild.WILDERNESS_STREAM)
         print(wild.roll_catch_up(fleeing_rate=60, pursuit_rate=120, stream=stream))
-        # True
+        # (1, True)
         ```
     """
     _require_collaborators(stream=stream)
     _require_int("fleeing_rate", fleeing_rate, low=0)
     _require_int("pursuit_rate", pursuit_rate, low=0)
-    return pursuit_rate > fleeing_rate and stream.randbelow(2) == 0
+    if pursuit_rate <= fleeing_rate:
+        return None, False
+    die = stream.randbelow(2) + 1
+    return die, die == 1
 
 
 def roll_flight_direction(stream: RngStream) -> int:

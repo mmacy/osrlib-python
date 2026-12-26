@@ -171,11 +171,12 @@ row = wild.roll_wilderness_encounter(terrain, stream)
 assert row.name == "Wyvern" and row.count_dice == "1d6"
 count = roll(row.count_dice, stream).total
 chance = wild.evasion_chance(terrain, fleeing=4, pursuers=count, fleeing_rate=90, pursuit_rate=240)
-print(row.name, count, chance, wild.roll_evasion(chance, stream))
-# Wyvern 5 90 True
+die, escaped = wild.roll_evasion(chance, stream)
+print(row.name, count, chance, die, escaped)
+# Wyvern 5 90 14 True
 ```
 
-The party can cover 9 miles, or one and a half hexes. The chance of losing direction is 3 in 6. The referee rolled a 1, so the party veers one hex side to the left (`-1`). The party has a 90% chance to evade the wyverns and gets away.
+The party can cover 9 miles, or one and a half hexes. The chance of losing direction is 3 in 6. The referee rolled a 1, so the party veers one hex side to the left (`-1`). The party has a 90% chance to evade the wyverns and gets away on a roll of 14.
 
 [`crossed_after`][osrlib.core.wilderness.crossed_after] measures progress through the last hex in equal parts. Pass `crossed=parts` to [`rounds_to_leave`][osrlib.core.wilderness.rounds_to_leave] when the party resumes.
 

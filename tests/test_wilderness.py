@@ -91,9 +91,9 @@ def test_surprise_precedes_modifiers_except_when_mutual():
 def test_travel_stream():
     stream = RngStreams(42).get(TRAVEL_STREAM)
     assert roll_losing_direction(Terrain.JUNGLE, stream) == (1, -1)
-    assert roll_foraging(stream) == 0
+    assert roll_foraging(stream) == (5, 0)
     assert stream.next_uint64() == 15656936632516047079
-    assert roll_foraging(Mock(randbelow=Mock(side_effect=[0, 5]))) == 6
+    assert roll_foraging(Mock(randbelow=Mock(side_effect=[0, 5]))) == (1, 6)
 
 
 def test_wilderness_stream():
@@ -102,8 +102,8 @@ def test_wilderness_stream():
     assert roll_encounter_check(3, stream) == (3, True)
     assert roll_encounter_distance(surprised=False, stream=stream) == 450
     assert roll_encounter_distance(surprised=True, stream=stream) == 90
-    assert not roll_evasion(50, stream)
-    assert not roll_catch_up(fleeing_rate=30, pursuit_rate=60, stream=stream)
+    assert roll_evasion(50, stream) == (95, False)
+    assert roll_catch_up(fleeing_rate=30, pursuit_rate=60, stream=stream) == (2, False)
     assert roll_flight_direction(stream) == 5
     row = roll_wilderness_encounter(Terrain.FOREST, stream)
     assert isinstance(row, EncounterTableRow)
@@ -116,8 +116,9 @@ def test_no_draw_for_automatic_results_or_invalid_arguments():
     before = stream.export_state()
     assert roll_losing_direction(Terrain.SETTLED, stream) == (None, 0)
     assert roll_encounter_check(0, stream) == (None, False)
-    assert not roll_catch_up(fleeing_rate=60, pursuit_rate=60, stream=stream)
-    assert roll_evasion(100, stream) and not roll_evasion(0, stream)
+    assert roll_catch_up(fleeing_rate=60, pursuit_rate=60, stream=stream) == (None, False)
+    assert roll_evasion(100, stream) == (None, True)
+    assert roll_evasion(0, stream) == (None, False)
     with pytest.raises(ValueError):
         roll_wilderness_encounter(Terrain.WATER, stream)
     with pytest.raises(ValueError):
