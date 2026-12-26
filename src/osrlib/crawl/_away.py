@@ -294,7 +294,7 @@ def _handle_rejoin(session, command: Rejoin) -> tuple[list[Rejection], list[Even
 def _by_town(session, records: Sequence[MemberRecord]) -> dict[str | None, list[MemberRecord]]:
     """Group possible successors by town, retaining selection order within each group.
 
-    Characters from games without a map can join a group in any one town. On their own they start at home.
+    Characters waiting off this map can join a group in one town. On their own they start in the home town.
     """
     towns = [_town_on_map(session, record) for record in records]
     destinations = dict.fromkeys(town for town in towns if town is not None)
@@ -364,7 +364,7 @@ def _handle_carry_on(session, command: CarryOn) -> tuple[list[Rejection], list[E
         for member in fallen:
             events.extend(_drop_needed(session, member, needed))
         if session.dungeon_state.location.kind == "wilderness":
-            # Mark the fall and its pile while the old journey still gives the true hex.
+            # Record the hex where the party fell before starting the new journey in town.
             _journey._survey(session)
     session.party.members = [*fallen, *(record.character for record in records)]
     if in_town:

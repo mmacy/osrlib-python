@@ -260,7 +260,7 @@ If you call `open` directly, catch [`StartRefused`][osrlib.errors.StartRefused] 
 
 During a rescue in town, `campaign.check_close(game)` returns `session.hand_off.still_playing`. Send `LeaveAdventure()` to give up and return to `game_over`.
 
-If the party is still fallen at hand-off, `check_close` checks who can carry on. If anyone qualifies, it returns `campaign.party.can_carry_on` with their IDs in `params["characters"]`. You must send [`CarryOn`][osrlib.crawl.commands.CarryOn] to the game before closing it. The replay includes the choice and healing rolls.
+If the party is still fallen at hand-off, `check_close` returns one `campaign.party.can_carry_on` refusal for each town with eligible characters. Each refusal lists the IDs of characters who can return as standing player characters in `params["characters"]`. On a map, `params["town"]` identifies the town. Offer each group separately. Choose at least one character from one group and send [`CarryOn`][osrlib.crawl.commands.CarryOn] before closing the game. The replay includes the choice and healing rolls.
 
 Kell stays in Clayford. When Maren dies in the mines, Kell can go on alone.
 
@@ -305,9 +305,9 @@ print([member.name for member in campaign.party_state.party.members])
 # ['Kell']
 ```
 
-Pass 1 to 100 distinct IDs from `PlayerView.away` in marching order. At least one must return as a player character who's alive and free of petrification. `CarryOn` ignores the adventure's `max_size`. The selected characters form the party in town with their belongings and the same [rest and effects](retainers-and-companions.md#what-happens-while-theyre-away) as for `Rejoin`. Anyone you omit stays away and can rejoin later.
+Pass 1 to 100 distinct IDs from `PlayerView.away` in marching order. At least one must return as a player character who's alive and free of petrification. `CarryOn` ignores the adventure's `max_size`. Choose characters waiting in one town on the current map. Those waiting off the map can join them. If everyone you choose waited off the map, the party starts in the home town. The selected characters start a fresh journey with their belongings and the same [rest and effects](retainers-and-companions.md#what-happens-while-theyre-away) as for `Rejoin`. Anyone you omit stays away and can rejoin later.
 
-The party forfeits any open trip's award. Everyone in the fallen party leaves for good, including statues and anyone who joined the rescue. Their coin and gear are lost **except for items an unfinished adventure needs**. If the party lies in a dungeon, those items stay in a pile there. You can [return for them](#return-to-an-adventure). In town they pass to the first player character you named who can stand.
+The party forfeits any open trip's award. Everyone in the fallen party leaves for good, including statues and anyone who joined the rescue. Their coin and gear are lost **except for items an unfinished adventure needs**. Those items join any pile on the dungeon cell or [hex](overland-travel.md#leave-things-on-a-hex) where the party fell. The new party can [return for them](#return-to-an-adventure). In town they pass to the first player character you named who can stand.
 
 | If `CarryOn` returns | What to do |
 | --- | --- |
@@ -315,7 +315,8 @@ The party forfeits any open trip's award. Everyone in the fallen party leaves fo
 | `party.carry_on.not_fallen` | Check `PlayerView.party_fallen`. If it's false, skip `CarryOn` and check whether you can close. |
 | `party.rejoin.not_away` | Choose only IDs still in `PlayerView.away`. |
 | `party.rejoin.employer_away` | Include the retainer's employer from `params["employer"]`, or leave the retainer in town. A retainer whose employer is gone for good returns as a player character and can carry on alone if able. |
-| `party.carry_on.nobody_stands` | Include an ID from `campaign.party.can_carry_on`. A poison can kill someone who looked healthy at departure. If nobody qualifies and the game passes `check_close`, closing ends the fallen party's campaign. |
+| `party.carry_on.apart` | Choose characters from just one of the towns in `params["towns"]`. |
+| `party.carry_on.nobody_stands` | Include an ID from `campaign.party.can_carry_on`. On a map, `params["town"]` identifies the selected town. A poison can kill someone who looked healthy at departure. If nobody qualifies and the game passes `check_close`, closing ends the fallen party's campaign. |
 
 `CarryOn` clears `party_fallen` without changing the run's outcome. A `"fallen"` run can leave the campaign open, and a `"won"` run can end it if the party fell after victory. Check [`campaign.over`][osrlib.crawl.campaign.Campaign.over] after closing. If false, open another run. If true, you can still read the history, but play starts over with a new campaign ID and new 1st-level characters.
 

@@ -29,7 +29,7 @@ The player view has a fixed list of fields, each one safe to show a player. It i
 - the mapped cells and their edges: the cells the party walked, the cells its light has
   shown it, and what its light shows right now, with an undiscovered secret door shown
   as wall
-- the dropped piles on cells the party has walked, and the caches it has emptied
+- piles on dungeon cells the party has walked, emptied caches, and the pile on the current hex
 - entered dungeons and areas, with only the area cells the party has walked
 - known custom features, caches, transitions, and the entrance, plus the safe feature handles
   treasure commands accept
@@ -1600,11 +1600,11 @@ class PileItemView(_Model):
 
 
 class PileView(_Model):
-    """A known dropped pile in explored space.
+    """Goods the players can see in one pile.
 
-    You get these from [`PlayerView.piles`][osrlib.crawl.views.PlayerView.piles], keyed by
-    cell reference. A pile in a cell the party has not walked is left out, so the view never
-    shows the players loot they haven't found.
+    Look up the cell reference in [`PlayerView.piles`][osrlib.crawl.views.PlayerView.piles] for a
+    dungeon pile or use the key `"pile"` for the current hex. To take either pile where the party
+    stands, send [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] with `feature_id="pile"`.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -4081,10 +4081,9 @@ class PlayerView(_Model):
     every other mode, because the session refuses every `Search` there with `session.command.wrong_mode`. A
     `PlayerView` that osrlib 2.13.0 or earlier built validates with this map empty."""
     piles: dict[str, PileView]
-    """The dropped piles the party knows about, keyed by the cell reference
-    [`cell_ref`][osrlib.crawl.dungeon.cell_ref] returns. On the road, `"pile"` names the pile on the current hex.
-    A pile in a cell the party has
-    not walked is left out."""
+    """Piles on dungeon cells the party has walked, keyed by [`cell_ref`][osrlib.crawl.dungeon.cell_ref].
+    On the road, `piles.get("pile")` also returns the pile on the current hex or `None` if there isn't one.
+    Other hex piles and their addresses stay out of the view."""
     emptied_caches: tuple[str, ...]
     """The authored treasure caches the party has emptied with
     [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure], as `"{dungeon}:{level}:{id}"` feature
@@ -4557,8 +4556,9 @@ class RefereeView(_Model):
     [`PlayerView.town_recruit`][osrlib.crawl.views.PlayerView.town_recruit]. The view omits it from its dump
     while it's `None`."""
     treasure_snapshot_cp: int | None
-    """What the party's treasure was worth in copper pieces when it left town, or `None` when no trip is
-    open. The return award counts the gain since departure plus `adventure_wages_cp`."""
+    """The trip's adjusted starting treasure in copper pieces, or `None` between trips.
+    Recovering drops from earlier trips increases this value. See
+    [`GameSession.treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp]."""
     adventure_wages_cp: int = 0
     """The retainers' wages the party has paid since it left town, in copper pieces, which the return award and
     the retainers' shares add back to the treasure gain. The view's dump leaves it out while it's 0."""

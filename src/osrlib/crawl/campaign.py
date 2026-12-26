@@ -533,11 +533,11 @@ class Campaign(_Model):
           `returning`, execute [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] first.
         - `session.hand_off.reserved_id` identifies a local ID in the reserved form `@<key>/<id>`
           in `params["id"]`. That game can't be handed off.
-        - `campaign.party.can_carry_on` means the party fell, and the characters in `params["characters"]` are
-          away in a town and could go on without it. Closing now would end the campaign while they can still
-          play. On a map, each town with eligible characters gets its own refusal with its ID in
-          `params["town"]`. Send
-          [`CarryOn`][osrlib.crawl.commands.CarryOn] with one or more from one town and check again.
+        - `campaign.party.can_carry_on` means the party fell but someone in town can continue.
+          Each eligible town has one refusal. On a map, `params["town"]` gives its ID.
+          Its `params["characters"]` lists the IDs of those
+          who can return as standing player characters. Send [`CarryOn`][osrlib.crawl.commands.CarryOn]
+          with one or more IDs from a single group and check again.
 
         The game must match the opening digest, adventure and key, seed, and ruleset. Its town keys
         must match the campaign's keys plus the current adventure's key. The clock must be at or

@@ -1157,10 +1157,9 @@ def _check_issued_ids(allocator: IdAllocator, given_out: Mapping[str, Iterable[s
 
     The session counts up from each counter, so a counter lower than an id in use makes the session give that id again:
     a new monster group would share its id with one in the encounter, and a new monster would take the place of one that
-    is still alive. The check covers what only the session creates, by the ids of the session's own form, such as
-    `monster-0012`. Members, applicants, and generated caches need no check, because the session skips an id that one
-    of them has. A new game counts past the IDs of magic items and valuables in packs and on hexes. When
-    loading a save, check the counters against the IDs in hex piles.
+    is still alive. Check only IDs in the allocator's format, such as `monster-0012`. Include magic items and
+    valuables in hex piles because a party can pick them up in a different adventure. The game skips occupied IDs
+    for members, applicants, and generated caches.
     """
     counters = allocator.counters
     problems = []

@@ -1,9 +1,6 @@
-"""Taking treasure, and dividing a haul among the party.
+"""Divide a cache or pile among carriers and leave the excess on the current cell or hex.
 
-`TakeTreasure` empties a cache or a drop pile into the carriers' packs. Items go to a member whose class can use them,
-gems and jewellery are divided by value, and coins are divided evenly. What nobody can carry goes into the drop pile on
-the party's cell. Under the `immediate` XP timing, the session awards the treasure's experience as the party takes it.
-`DropItems` and the loot that slain monsters drop also use the drop pile functions.
+Track coins and valuables the party drops so only new treasure earns XP.
 """
 
 from collections import Counter
@@ -534,7 +531,7 @@ def _sum_coins(first: Coins, second: Coins) -> Coins:
 
 
 def _add_to_pile(session, goods: DropPile) -> tuple[str, ...]:
-    """Put goods in the drop pile on the party's cell, and return their ids the way events list them.
+    """Add goods to the pile on the current cell or hex and return their IDs in event order.
 
     A stack of an item the pile already has adds to that stack. The ids are an instance id for each
     magic item, then an instance id for each valuable, then a catalog id for each unit of mundane
@@ -612,7 +609,7 @@ def _unnamed_carriers(session) -> list:
 
 
 def _take_haul(session, carriers, haul: DropPile) -> list[Event]:
-    """Distribute one haul, park the remainder, and award the immediate-timing XP."""
+    """Divide the haul, leave the excess in a pile, and award any immediate XP for new treasure."""
     from osrlib.core.ruleset import XpAwardTiming
 
     events, leftovers, new_cp = _distribute_haul(session, carriers, haul)
