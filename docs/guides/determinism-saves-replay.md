@@ -52,10 +52,12 @@ If you read JSON fields directly, check the document's [schema version](#schema-
 | Block | What to read here |
 | --- | --- |
 | [`party_state`][osrlib.crawl.states.PartyState] | The current `party`, `clock.rounds`, starting hour, ID counters, active effects, employer reputations, rest and food counters, and `expedition` (`null` when no trip is open). |
-| [`setting_state`][osrlib.crawl.states.SettingState] | Look up the current town in `towns` by `adventure_state.key` for its applicants, departed candidates, ill will, and waiting recruit. |
+| [`setting_state`][osrlib.crawl.states.SettingState] | Look up applicants, departed candidates, ill will, and the waiting recruit in `towns`. Use `adventure_state.key` without a map or `"<setting ID>:<town ID>"` on one. The `regions` dictionary indexes map changes by setting ID. |
 | [`adventure_state`][osrlib.crawl.states.AdventureState] | The explored `dungeon` and the party's location. This block also includes `monsters` and `npcs` indexed by ID, `flags`, `flag_rounds`, `listener_state`, `fired_triggers`, `journal`, and [`quests`](gates-triggers-quests.md). |
-| [`adventure`][osrlib.crawl.adventure.Adventure] | The adventure as written, including its town, dungeon maps, and quest definitions. You don't need a separate adventure file to resume play. |
+| [`adventure`][osrlib.crawl.adventure.Adventure] | The adventure, including the setting and placement used for play. The save stores the pair once even when you supplied it separately. You don't need a separate adventure file to resume play. |
 | `run` | The ruleset, mode, open encounter or battle, held commands, master seed, RNG stream positions, supplied player-handle key in hex, `command_log`, and optional `event_log` and `opening`. |
+
+In [overland travel](overland-travel.md), `party_state.journey` records the current hex, progress across it, time marched, and rest owed. Keep that state on the server. [`replay_session`][osrlib.persistence.replay_session] starts from the opening position, including a start on the road. Use osrlib 3.2 or later to load games on a map. Games without a map still use schema 6 and can load 3.1 saves.
 
 For example, read the mode from `document["payload"]["run"]["mode"]` and the elapsed rounds from `document["payload"]["party_state"]["clock"]["rounds"]`. In Python you can still read `restored.mode` and `restored.clock.rounds` directly.
 
@@ -135,7 +137,7 @@ Pass the original document to `load_game`. It runs [`MIGRATIONS`][osrlib.persist
 - **Item IDs.** When magic items or valuables share an instance ID, the first in the engine's lookup order retains it. The others get fresh IDs. For example, if two members each have one flaming sword and both swords have the same ID, the light on the second member follows that sword's new ID. The command and event logs retain the original IDs.
 - **Effects.** The migration drops stale references on equipment and removes conditions and modifiers that the referenced effect doesn't grant to that creature. If two characters refer to one blindness effect, only its target stays blind. A petrified creature with a stale reference gets a new petrification effect and stays a statue.
 
-`load_game` validates each block against its model and checks references across blocks. For example, `setting_state.towns` must include the town named by `adventure_state.key`. If a block or reference fails validation, `load_game` raises [`ContentValidationError`][osrlib.errors.ContentValidationError].
+`load_game` validates each block against its model and checks references across blocks. Without a map, `setting_state.towns` must include the town named by `adventure_state.key`. With a map, it must include the home town and any town the party is visiting. A game in `traveling` needs a `wilderness` location and a journey on that map. If a block or reference fails validation, `load_game` raises [`ContentValidationError`][osrlib.errors.ContentValidationError].
 
 ### Limits on older saves
 

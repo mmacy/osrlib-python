@@ -79,6 +79,7 @@ print(crypt.level(1).edge((0, 0), Direction.NORTH).kind)
 """
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
+from operator import not_
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import ConfigDict, Field, PrivateAttr, StrictInt, field_validator, model_validator
@@ -3111,25 +3112,28 @@ class DungeonSpec(_Model):
 
 
 class PartyLocation(_Model):
-    """Where the party is: in the base town, or on a dungeon cell facing a direction.
+    """Where the party is: in a town, on a dungeon cell facing a direction, or on the road between them.
 
     The session keeps one in [`DungeonState.location`][osrlib.crawl.dungeon.DungeonState.location]
     and replaces it as the party moves. Read it to draw the map and to know whether the party is in
     town or in a dungeon. Don't change it yourself: to move the party by the referee's decision,
     execute [`PlaceParty`][osrlib.crawl.commands.PlaceParty], which takes one of these.
 
-    A town location has none of the dungeon fields, and a dungeon location has all four.
+    Only `"dungeon"` locations use the four dungeon fields. A `"wilderness"` location has only `kind`.
+    Keep [`Journey.at`][osrlib.crawl.states.Journey.at] private. To move the party to a particular hex,
+    pass the address in [`PlaceParty.hex`][osrlib.crawl.commands.PlaceParty.hex].
 
     Attributes:
-        kind: Whether the party is in town or in a dungeon.
+        kind: Whether the party is in town, in a dungeon, or in the wilderness.
         dungeon_id: The dungeon the party is in.
         level_number: The level the party is on.
         position: The cell the party stands on.
         facing: The direction the party faces.
+        town_id: The current town's ID on a map, otherwise `None`.
 
     Raises:
-        ValueError: If `kind` is `"dungeon"` and any dungeon field is missing, or if `kind` is
-            `"town"` and any is set.
+        ValueError: If `kind` is `"dungeon"` and any dungeon field is missing, or if it isn't and any is set. Also if
+            `town_id` is set and `kind` isn't `"town"`.
 
     Examples:
         ```python
@@ -3143,19 +3147,22 @@ class PartyLocation(_Model):
 
     model_config = ConfigDict(frozen=True)
 
-    kind: Literal["town", "dungeon"]
-    """`"town"` when the party is in the base town, or `"dungeon"` when it stands on a dungeon cell.
-    A new session starts in town."""
+    kind: Literal["town", "dungeon", "wilderness"]
+    """`"town"` when the party is in a town, `"dungeon"` when it stands on a dungeon cell, or `"wilderness"` when it's
+    outdoors on a setting's map."""
     dungeon_id: str | None = None
-    """The id of the dungeon the party is in, and `None` in town."""
+    """The id of the dungeon the party is in, and `None` outside one."""
     level_number: int | None = None
-    """The number of the level the party is on, and `None` in town."""
+    """The number of the level the party is on, and `None` outside a dungeon."""
     position: Position | None = None
-    """The cell the party stands on, and `None` in town."""
+    """The cell the party stands on, and `None` outside a dungeon."""
     facing: Direction | None = None
-    """The direction the party faces, and `None` in town. Draw the party's view facing this way.
+    """The direction the party faces, and `None` outside a dungeon. Draw the party's view facing this way.
     [`MoveParty`][osrlib.crawl.commands.MoveParty] includes a direction, so the party can
     step any way, whichever way it faces, and the step turns it to face the way it moved."""
+    town_id: str | None = Field(default=None, min_length=1, exclude_if=not_)
+    """The [`SettingTown.id`][osrlib.crawl.adventure.SettingTown.id] of the town the party is in on a setting's map, and
+    `None` anywhere else and in a game without a map. A serialized location omits it when it's `None`."""
 
     @model_validator(mode="after")
     def _dungeon_fields_travel_together(self) -> PartyLocation:
@@ -3164,7 +3171,9 @@ class PartyLocation(_Model):
         if in_dungeon and any(field is None for field in fields):
             raise ValueError("a dungeon location needs dungeon_id, level_number, position, and facing")
         if not in_dungeon and any(field is not None for field in fields):
-            raise ValueError("a town location carries no dungeon fields")
+            raise ValueError(f"a {self.kind} location carries no dungeon fields")
+        if self.town_id is not None and self.kind != "town":
+            raise ValueError(f"a {self.kind} location carries no town_id")
         return self
 
 

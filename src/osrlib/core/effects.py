@@ -1548,6 +1548,16 @@ class ActiveEffect(_Model):
     rest days counted so far for a slowed-healing effect. The ledger and
     [`natural_healing`][osrlib.core.combat.natural_healing] write it. Read it to show a countdown."""
 
+    rule: Literal["march"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    """`"march"` for the penalty a member takes when the party owes a day's rest, otherwise `None`.
+
+    Check this field to identify the penalty. An adventure can use the same effect kind for a spell. An effect
+    with a rule matches no kind, so an adventure's conditions and cures pass over it, and so do
+    [`stacking`][osrlib.core.effects.EffectDefinition.stacking] and
+    [`active_on`][osrlib.core.effects.EffectsLedger.active_on] with a `kind`. Saves omit this field when it's
+    `None`.
+    """
+
 
 # An invariant test asserts that ledger effects and the conditions and stat modifiers
 # they grant never fall out of step: every mutation must flow through this class's
@@ -1623,7 +1633,8 @@ class EffectsLedger(_Model):
         Args:
             target_ref: The entity id or location string the effects are attached to.
             kind: An [`EffectDefinition`][osrlib.core.effects.EffectDefinition] `kind` to narrow to. Leave it out
-                for everything on the target.
+                for everything on the target. An effect with a [`rule`][osrlib.core.effects.ActiveEffect.rule]
+                matches no kind.
 
         Returns:
             The matching effects, in the order they were attached. The list is new, but the effects in it are the
@@ -1657,7 +1668,8 @@ class EffectsLedger(_Model):
         return [
             effect
             for effect in self.effects
-            if effect.target_ref == target_ref and (kind is None or effect.definition.kind == kind)
+            if effect.target_ref == target_ref
+            and (kind is None or (effect.rule is None and effect.definition.kind == kind))
         ]
 
     def attach(
@@ -2087,23 +2099,28 @@ class EffectsLedger(_Model):
         effects stay suspended, and each round does nothing but move their expiries. A day is thousands of rounds, and
         few of them do more.
         """
+        busy = self._next_busy_round(current_round, end, registry)
+        if busy > current_round:
+            for effect in self.effects:
+                if effect.expires_round is not None and self._suspended(effect, registry):
+                    effect.expires_round += busy - current_round
+        return busy
+
+    def _next_busy_round(self, current_round: int, end: int, registry: Mapping[str, Any]) -> int:
+        """Return the first round from `current_round` through `end` in which something happens, or `end + 1` for none.
+
+        It changes nothing, so a caller can ask how far the clock can go without an effect ending or ticking.
+        """
         busy = end + 1
-        suspended = []
         for effect in self.effects:
             if self._suspended(effect, registry):
-                suspended.append(effect)
                 continue
             if effect.expires_round is not None:
                 busy = min(busy, effect.expires_round)
             tick = self._next_tick(effect, current_round, registry)
             if tick is not None:
                 busy = min(busy, tick)
-        if busy <= current_round:
-            return current_round
-        for effect in suspended:
-            if effect.expires_round is not None:
-                effect.expires_round += busy - current_round
-        return busy
+        return max(busy, current_round)
 
     def _next_tick(self, effect: ActiveEffect, current_round: int, registry: Mapping[str, Any]) -> int | None:
         """The first round from `current_round` on in which an effect's tick might do something, as things stand now.

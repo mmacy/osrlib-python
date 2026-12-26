@@ -548,3 +548,15 @@ class Ruleset(_Model):
     door as easily as a free one. See
     [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/).
     """
+
+    winning_town: Literal["home", "any"] = Field(default="home", exclude_if=lambda value: value == "home")
+    """Which town the party must reach to win on return.
+
+    With [`QuestSpec.wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] set to `"return"`, the party must complete
+    the concluding quest and finish the trip. By default (`"home"`), it must reach the town in
+    [`AdventurePlacement.town`][osrlib.crawl.adventure.AdventurePlacement.town]. Choose `"any"` to allow victory
+    in any town on the map. Either way, entering any town settles the trip and awards XP under the default rules.
+
+    Without a map there is only one town. Serialized rulesets omit the default. See
+    [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/#winning_town-default-home).
+    """

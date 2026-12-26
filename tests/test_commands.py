@@ -78,6 +78,8 @@ REFEREE_COMMANDS = {
     "conclude_rest",
 }
 
+_BETWEEN_ENCOUNTERS = frozenset({SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING})
+
 # The referee commands that move the party or put monsters in front of it, each legal only
 # where the session can accept it. A terminal session withholds all three, because each
 # would resume play, except that `PlaceParty` stays legal in `game_over`, where carrying
@@ -85,7 +87,7 @@ REFEREE_COMMANDS = {
 # party out of an open encounter. `SpawnMonsters` needs the party on a dungeon cell, and
 # `SpawnNpcParty` opens a new encounter, so it needs one with no encounter open.
 SPAWN_AND_PLACE_CARVE_OUTS = {
-    "place_party": frozenset(SessionMode) - frozenset({SessionMode.TOWN, SessionMode.EXPLORING, SessionMode.GAME_OVER}),
+    "place_party": frozenset(SessionMode) - _BETWEEN_ENCOUNTERS - {SessionMode.GAME_OVER},
     "spawn_monsters": frozenset(SessionMode)
     - frozenset({SessionMode.EXPLORING, SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL}),
     "spawn_npc_party": frozenset(SessionMode) - frozenset({SessionMode.EXPLORING}),
@@ -103,14 +105,14 @@ ENCOUNTER_BOUND_CARVE_OUTS = {
     "hold_until_encounter_ends": frozenset(SessionMode) - _OPEN_ENCOUNTER,
 }
 
-# The referee commands that change who is in the party, so only the two modes where the
+# The referee commands that change who is in the party, so only the three modes where the
 # party is between encounters accept them: an open encounter or battle has already
 # settled surprise, the chase pace, and who declares, and an ended session would restart.
 ROSTER_CARVE_OUTS = {
-    "add_member": frozenset(SessionMode) - frozenset({SessionMode.TOWN, SessionMode.EXPLORING}),
-    "remove_member": frozenset(SessionMode) - frozenset({SessionMode.TOWN, SessionMode.EXPLORING}),
-    "join_party": frozenset(SessionMode) - frozenset({SessionMode.TOWN, SessionMode.EXPLORING}),
-    "leave_party": frozenset(SessionMode) - frozenset({SessionMode.TOWN, SessionMode.EXPLORING}),
+    "add_member": frozenset(SessionMode) - _BETWEEN_ENCOUNTERS,
+    "remove_member": frozenset(SessionMode) - _BETWEEN_ENCOUNTERS,
+    "join_party": frozenset(SessionMode) - _BETWEEN_ENCOUNTERS,
+    "leave_party": frozenset(SessionMode) - _BETWEEN_ENCOUNTERS,
 }
 
 # The referee command that rolls a retainer's loyalty check in peril. A retainer who fails
@@ -178,6 +180,10 @@ def sample_command(command_class):
         "Wait": dict(),
         "PartWays": dict(),
         "Approach": dict(),
+        "SetOut": dict(),
+        "Travel": dict(direction="northeast", forced=True),
+        "EnterTown": dict(),
+        "LeaveDungeon": dict(),
         "TurnUndead": dict(character_id="pc-1"),
         "ResolveBattleRound": dict(
             declarations=(BattleDeclaration(character_id="pc-1", action="attack", target_group_id="group-1"),)
@@ -321,7 +327,7 @@ class TestModes:
 
     def test_learn_spell_is_a_field_command(self):
         learn_spell = next(cls for cls in ALL_COMMAND_CLASSES if cls.__name__ == "LearnSpell")
-        assert learn_spell.allowed_modes == frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+        assert learn_spell.allowed_modes == _BETWEEN_ENCOUNTERS
 
     def test_turn_undead_is_encounter_only(self):
         # The one aggressive act with a pre-battle procedure of its own (pinned):

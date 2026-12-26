@@ -4,13 +4,14 @@ Read these three blocks on [`GameSession`][osrlib.crawl.session.GameSession] to 
 
 - [`PartyState`][osrlib.crawl.states.PartyState] tracks the party, its clock, and its effects.
   An [`Expedition`][osrlib.crawl.states.Expedition] records treasure, wages, and defeated monsters for one trip.
+  [`Journey`][osrlib.crawl.states.Journey] records the party's progress on a map.
   A [`MemberRecord`][osrlib.crawl.states.MemberRecord] holds each character who stayed behind in a town.
-- [`SettingState`][osrlib.crawl.states.SettingState] maps each adventure's key to its
+- [`SettingState`][osrlib.crawl.states.SettingState] tracks changes to each region and each
   [`TownState`][osrlib.crawl.states.TownState], where you can find applicants and the recruit waiting in town.
 - [`AdventureState`][osrlib.crawl.states.AdventureState] tracks changes to the map, creatures, flags, and quests.
 
 [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] returns a [`Handoff`][osrlib.crawl.states.Handoff]
-when play ends. Pass its `party_state` and optionally `setting_state` to
+when play ends. To continue an open trip on the same map, pass both `party_state` and `setting_state` to
 [`GameSession.new`][osrlib.crawl.session.GameSession.new] for the next adventure. To return to an earlier
 adventure, also pass the `adventure_state` from its latest hand-off.
 When you use a [`Campaign`][osrlib.crawl.campaign.Campaign],
@@ -91,12 +92,14 @@ from osrlib.core.items import ItemTemplate
 from osrlib.core.monsters import IdAllocator, MonsterInstance
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import SpellTemplate
+from osrlib.core.wilderness import HEX_PARTS
 from osrlib.crawl._limits import _template_lines
-from osrlib.crawl._names import _Key, _qualified_id
+from osrlib.crawl._names import _Key, _qualified_id, _TownKey
 from osrlib.crawl._ref_lists import _RefList
 from osrlib.crawl.dungeon import DungeonState
 from osrlib.crawl.hiring import Applicant, _refuse_shared_applicant_ids
 from osrlib.crawl.party import CompanionRecord, Party, RetainerRecord, _drop_record, _member_valuation_cp
+from osrlib.crawl.region import HexAddress
 
 if TYPE_CHECKING:
     import osrlib.crawl.views
@@ -109,12 +112,16 @@ __all__ = [
     "Expedition",
     "Handoff",
     "JournalEntry",
+    "Journey",
+    "KnownSite",
     "MemberRecord",
     "ObjectiveState",
     "PartyState",
     "QuestState",
+    "RegionState",
     "SettingState",
     "TownState",
+    "TravelDay",
 ]
 
 
@@ -383,8 +390,54 @@ class MemberRecord(_Model):
     """The IDs of the applicants for hire who had turned the character down, in any town."""
     left_round: int = Field(ge=0)
     """The round on the party's clock when the character left."""
-    town: _Key
-    """The key of the town the character is in, which is the key of its adventure."""
+    town: _TownKey
+    """The key of the town the character is in, as in [`SettingState.towns`][osrlib.crawl.states.SettingState.towns].
+    A character who left the party on a map outside a town is in the home town of the adventure in play."""
+
+
+class TravelDay(_Model):
+    """The party's latest day of marching on a map.
+
+    Read [`Journey.day`][osrlib.crawl.states.Journey.day] for the time already spent marching.
+    A new day begins on the first march after both a dawn and a completed night's or day's rest since `began`.
+    Visiting a town or dungeon doesn't reset the count.
+    """
+
+    model_config = ConfigDict(validate_assignment=True)
+
+    began: int = Field(ge=0)
+    """The round on the party's clock when the party began to march."""
+    marched: int = Field(default=0, ge=0)
+    """The rounds the party has marched on this day."""
+    slept: bool = False
+    """Whether the party has completed a night's or a day's rest since the day began."""
+
+
+class Journey(_Model):
+    """Where the party is on a setting's map, how far it has come, and the rest it owes.
+
+    Read [`PartyState.journey`][osrlib.crawl.states.PartyState.journey] on the server. The true position in `at`
+    is private. Send players the [player view][osrlib.crawl.views.PlayerView] and player-visible events.
+    """
+
+    model_config = ConfigDict(validate_assignment=True)
+
+    setting: _Key
+    """The [`Setting.id`][osrlib.crawl.adventure.Setting.id] of the map."""
+    at: HexAddress
+    """The address of the party's hex, also while it's in a town or a dungeon there."""
+    town: str | None = Field(default=None, min_length=1)
+    """The [`SettingTown.id`][osrlib.crawl.adventure.SettingTown.id] of the town the party is in, or `None` when it's on
+    the road or in a dungeon."""
+    crossed: int = Field(default=0, ge=0, lt=HEX_PARTS)
+    """Divide by [`HEX_PARTS`][osrlib.core.wilderness.HEX_PARTS] for the fraction of this hex already crossed.
+    Progress counts in any direction and resets to zero on the next hex."""
+    day: TravelDay | None = None
+    """The latest [`TravelDay`][osrlib.crawl.states.TravelDay], or `None` before the party's first march."""
+    days_marched: int = Field(default=0, ge=0)
+    """Marching days followed by a night's rest since the last full day off. At six, the party owes a day of rest."""
+    overmarched: bool = False
+    """Whether the party has made a forced march since its last full day's rest, so that it owes one."""
 
 
 # ---------------------------------------------------------------------------- the blocks
@@ -394,14 +447,16 @@ class Expedition(_Model):
     """The participants, starting treasure, wages, and defeated monsters for one trip.
 
     Read [`PartyState.expedition`][osrlib.crawl.states.PartyState.expedition] for the open trip.
-    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] opens one, as does a dungeon placement with
-    [`PlaceParty`][osrlib.crawl.commands.PlaceParty] if there's no open trip.
+    On a map, [`SetOut`][osrlib.crawl.commands.SetOut] opens a trip and
+    [`EnterTown`][osrlib.crawl.commands.EnterTown] settles it in any town. Without a map,
+    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] opens a trip and
+    [`TravelToTown`][osrlib.crawl.commands.TravelToTown] settles it.
 
-    The trip ends when the party walks home with [`TravelToTown`][osrlib.crawl.commands.TravelToTown],
-    uses [`EndExpedition`][osrlib.crawl.commands.EndExpedition] in town, or returns with a town placement
-    that sets [`ends_expedition`][osrlib.crawl.commands.PlaceParty.ends_expedition]. Winning
+    [`PlaceParty`][osrlib.crawl.commands.PlaceParty] in a dungeon or on a hex opens a trip if needed.
+    A trip also ends when the party uses [`EndExpedition`][osrlib.crawl.commands.EndExpedition] in town, or returns
+    with a town placement that sets [`ends_expedition`][osrlib.crawl.commands.PlaceParty.ends_expedition]. Winning
     with [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] set to `"completion"` can end the trip
-    in the dungeon.
+    wherever the party completes the quest.
 
     Settlement makes retainers' shares due. It also awards XP under the default rules. With immediate
     awards, the engine pays XP during the trip. A fallen party must rescue a member before settlement.
@@ -411,8 +466,8 @@ class Expedition(_Model):
 
     members: list[str]
     """Member IDs in the order they joined the trip, starting with the party at departure.
-    Members who join in a dungeon count immediately. Those who join in town count only if they go back
-    into the dungeon with the party. Departing members stay on this list, but only living participants
+    Members who join in a dungeon or on the road count immediately. Those who join in town count only if they go back
+    out with the party. Departing members stay on this list, but only living participants
     still in the party share the return award."""
     treasure_snapshot_cp: int
     """What the party's treasure was worth when it left town, in copper pieces. See
@@ -518,7 +573,7 @@ class PartyState(_WithDefinitions):
     """Member IDs in marching order when the last member standing fell, or an empty list.
     Restore a listed member to life and flesh to resume the trip, or send
     [`CarryOn`][osrlib.crawl.commands.CarryOn] to continue with characters who stayed in town.
-    Either clears the list. Until then, the party can't win. In town the game refuses dungeon entry,
+    Either clears the list. Until then, the party can't win. In town the game refuses departure,
     trip settlement, and [`Rejoin`][osrlib.crawl.commands.Rejoin] with `party.fallen`. For player displays use
     [`PlayerView.party_fallen`][osrlib.crawl.views.PlayerView.party_fallen]."""
     needed: dict[_Key, list[str]] = {}
@@ -532,6 +587,10 @@ class PartyState(_WithDefinitions):
     order they left. [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] adds to it, and
     [`Rejoin`][osrlib.crawl.commands.Rejoin] and [`CarryOn`][osrlib.crawl.commands.CarryOn] take from it. The records
     go with the party to its next adventure. Defaults to an empty list. Saves omit this field when empty."""
+    journey: Journey | None = Field(default=None, exclude_if=not_)
+    """Where the party is on a setting's map, as a [`Journey`][osrlib.crawl.states.Journey], or `None`, the default, in
+    a game without a map. It goes with the party to its next adventure on the same map. Saves omit this field when it's
+    `None`."""
 
     def view(self, *, ruleset: Ruleset | None = None) -> osrlib.crawl.views.PartyView:
         """Return a player-safe summary of the party between games, even after it falls.
@@ -629,7 +688,7 @@ class PartyState(_WithDefinitions):
 class TownState(_WithDefinitions):
     """Applicants, departed candidates, hiring ill will, and the recruit waiting in one town.
 
-    Look up the town by adventure key in [`SettingState.towns`][osrlib.crawl.states.SettingState.towns].
+    Look up the town by its key in [`SettingState.towns`][osrlib.crawl.states.SettingState.towns].
     To see hiring information alongside each employer's reputation, read
     [`GameSession.hiring`][osrlib.crawl.session.GameSession.hiring]. Duplicate applicant IDs fail validation.
 
@@ -649,20 +708,56 @@ class TownState(_WithDefinitions):
     departed_candidates: list[str] = []
     """The id of each named candidate who is no longer for hire. See
     [`HiringState.departed_candidates`][osrlib.crawl.hiring.HiringState.departed_candidates]."""
+    met_candidates: list[Applicant] = Field(default=[], exclude_if=not_)
+    """Named applicants the party met in this town who are off the hiring list after a change of adventure.
+
+    They go back to `applicants`, unchanged, when the party returns to an adventure that names them.
+    Only towns on a map use this list. Saves omit it when empty.
+    """
     recruit: AbilityScoreRolls | None = None
     """The ability scores of the recruit waiting in town, or `None` when nobody is waiting. See
     [`GameSession.town_recruit`][osrlib.crawl.session.GameSession.town_recruit]."""
 
-    @field_validator("applicants")
+    @field_validator("applicants", "met_candidates")
     @classmethod
     def _applicant_ids_are_unique(cls, value: list[Applicant]) -> list[Applicant]:
         # A check on the model would run after an assignment had stored the list.
         _refuse_shared_applicant_ids(value)
         return value
 
+    def _people(self) -> list[Applicant]:
+        """Return everyone the town remembers whom the party could hire, in this adventure or in another."""
+        return [*self.applicants, *self.met_candidates]
+
+
+class KnownSite(_Model):
+    """A dungeon entrance known to the party, listed in [`RegionState.sites`][osrlib.crawl.states.RegionState.sites]."""
+
+    model_config = ConfigDict(frozen=True)
+
+    dungeon_id: str = Field(min_length=1)
+    """The [`DungeonSpec.id`][osrlib.crawl.dungeon.DungeonSpec.id] in the adventure that has it."""
+    name: str
+    """The dungeon's name when the party found it."""
+    at: HexAddress
+    """The hex its entrance is on."""
+
+
+class RegionState(_Model):
+    """Map records in [`SettingState.regions`][osrlib.crawl.states.SettingState.regions]."""
+
+    model_config = ConfigDict(validate_assignment=True)
+
+    charted: list[HexAddress] = []
+    """The hexes the party has reached, in the order it first reached them. The ones the players know from the start are
+    in [`RegionSpec.charted`][osrlib.crawl.region.RegionSpec.charted]."""
+    sites: dict[_Key, list[KnownSite]] = {}
+    """The dungeons that the party knows of, by the key of the adventure that has them, in the order it found them. Each
+    adventure played on the map has an entry, even an empty one, so the key stays its own."""
+
 
 class SettingState(_Model):
-    """The current town and any towns you included from previous adventures.
+    """Town and region records from this game and any you included from previous adventures.
 
     Pass [`Handoff.setting_state`][osrlib.crawl.states.Handoff.setting_state] to
     [`GameSession.new`][osrlib.crawl.session.GameSession.new] to preserve these records.
@@ -670,9 +765,13 @@ class SettingState(_Model):
 
     model_config = ConfigDict(validate_assignment=True)
 
-    towns: dict[_Key, TownState] = {}
-    """Each town, indexed by its adventure's [`AdventureState.key`][osrlib.crawl.states.AdventureState.key].
-    Use `session.setting_state.towns[session.adventure_state.key]` to look up the current town."""
+    towns: dict[_TownKey, TownState] = {}
+    """Each town, by its key. The town of an adventure without a map has the adventure's
+    [`AdventureState.key`][osrlib.crawl.states.AdventureState.key]. A town on a map has the key `<setting>:<town>`, such
+    as `ashvale:alder`, from the two ids, whichever adventures the party plays from there."""
+    regions: dict[_Key, RegionState] = Field(default={}, exclude_if=not_)
+    """What play has changed on each map, by [`Setting.id`][osrlib.crawl.adventure.Setting.id]. Defaults to an empty
+    dictionary. Saves omit this field when it's empty."""
 
 
 class AdventureState(_WithDefinitions):
@@ -692,10 +791,10 @@ class AdventureState(_WithDefinitions):
     model_config = ConfigDict(validate_assignment=True, validate_default=True)
 
     key: _Key
-    """The key for this adventure and its town. Use 1 to 40 lowercase ASCII letters, digits, hyphens, or
-    underscores, starting with a letter or digit. A return uses the same key. A fresh start derives the key from
-    [`Adventure.name`][osrlib.crawl.adventure.Adventure.name] unless you pass one. For example, `"The Mines of Ash"`
-    becomes `"the-mines-of-ash"`, or `"the-mines-of-ash-2"` if the first key is taken.
+    """The key for this adventure, and for its town in a game without a map. Use 1 to 40 lowercase ASCII letters,
+    digits, hyphens, or underscores, starting with a letter or digit. A return uses the same key. A fresh start derives
+    the key from [`Adventure.name`][osrlib.crawl.adventure.Adventure.name] unless you pass one. For example,
+    `"The Mines of Ash"` becomes `"the-mines-of-ash"`, or `"the-mines-of-ash-2"` if the first key is taken.
     If no usable characters remain, the key is `"adventure"`."""
     opened_round: int = Field(default=0, ge=0)
     """The round when the adventure began. This can be zero even after a hand-off. A

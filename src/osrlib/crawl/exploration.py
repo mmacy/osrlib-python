@@ -2,7 +2,7 @@
 
 A party gives these commands while it explores a dungeon, in `exploring` mode, or visits town, in
 `town` mode: moving, doors, searching, traps, treasure, items, light, rest, spells, shopping, and
-temple healing.
+temple healing. On the road (`traveling`), the party can rest, manage gear and light, and use spells and items.
 [`DropItems`][osrlib.crawl.commands.DropItems] and [`UseItem`][osrlib.crawl.commands.UseItem] also
 work in `encounter` mode, so the party can drop or use gear while monsters stand in front of it, and
 [`ReadyItem`][osrlib.crawl.commands.ReadyItem] works only there, to ready a weapon or a shield from a member's pack.
@@ -190,6 +190,7 @@ from osrlib.crawl.commands import (
     Rest,
     Search,
     SellTreasure,
+    SessionMode,
     SetPartyColumns,
     TakeItems,
     TakeTreasure,
@@ -1025,20 +1026,26 @@ last until characters have rested for three full turns."
 
 
 def _handle_rest(session, command: Rest) -> tuple[list[Rejection], list[Event]]:
+    from osrlib.crawl._travel import _camp_rounds, _count_rest, _pass_outdoors
+
     turns = _REST_TURNS[command.kind]
     start = session.clock.rounds
-    resting_events, interrupted = (
-        _spend_turn(session, resting=True, hidden=command.hidden)
-        if turns == 1
-        else session.advance_turns(turns, resting=True, hidden=command.hidden)
-    )
+    if session.mode is SessionMode.TRAVELING:
+        rounds = _camp_rounds(session, command.kind)
+        turns = rounds // ROUNDS_PER_TURN
+        resting_events, _ = _pass_outdoors(session, rounds, until_death=True)
+        interrupted = session.clock.rounds < start + rounds
+    elif turns == 1:
+        resting_events, interrupted = _spend_turn(session, resting=True, hidden=command.hidden)
+    else:
+        resting_events, interrupted = session.advance_turns(turns, resting=True, hidden=command.hidden)
     events = list(resting_events)
     if turns > 1:
         session.odometer_thirds = 0
     if interrupted:
-        # The wandering check is the first step of a turn, so every whole turn that passed
-        # before it is a full turn rested. Those turns still clear fatigue and count toward
-        # recovery from exhaustion, but an interrupted rest isn't sleep and heals nobody.
+        # The wandering check is the first step of a turn, so every whole turn that passed before it is a full turn
+        # rested. On the road a death ends the rest, and every whole turn before it counts. Those turns still clear
+        # fatigue and count toward recovery from exhaustion, but an interrupted rest isn't sleep and heals nobody.
         rested_turns = (session.clock.rounds - start) // ROUNDS_PER_TURN
         if rested_turns:
             events.extend(_clear_fatigue(session))
@@ -1047,8 +1054,9 @@ def _handle_rest(session, command: Rest) -> tuple[list[Rejection], list[Event]]:
         return [], events
     events.extend(_clear_fatigue(session))
     events.extend(_credit_exhaustion_rest(session, turns))
-    if command.kind in ("night", "day"):
+    if command.kind != "turn":
         session.sleep_count += 1
+        events.extend(_count_rest(session, command.kind))
     if command.kind == "day":
         for member in session.party.living_members():
             hurt = member.current_hp < member.max_hp

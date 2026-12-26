@@ -15,9 +15,10 @@ from osrlib.core.events import DamageDealtEvent, DeathEvent, EffectExpiredEvent,
 from osrlib.core.monsters import IdAllocator
 from osrlib.core.rng import RngStream
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _arrival, _control, _items
+from osrlib.crawl import _control, _items, _journey
 from osrlib.crawl._companions import _member_added
 from osrlib.crawl._expeditions import _fallen_refusal
+from osrlib.crawl._journey import _town_key
 from osrlib.crawl._lifecycle import _player_characters_full
 from osrlib.crawl._magic_items import _release_instance_effects
 from osrlib.crawl._party_members import _party_full
@@ -96,6 +97,7 @@ def _spend_time_away(session, record: MemberRecord, stream: RngStream, allocator
             kind = effect.definition.kind
             if (
                 (kind == FATIGUE_KIND and turns >= 1)
+                or (effect.rule == "march" and away_rounds >= ROUNDS_PER_DAY)
                 or (kind == EXHAUSTED_KIND and turns + effect.state.get("rest_turns", 0) >= _EXHAUSTION_REST_TURNS)
                 or (kind == DEPRIVATION_KIND and fed)
             ):
@@ -251,6 +253,17 @@ def _restore(session, records: Sequence[MemberRecord]) -> None:
     state.ledger._take_back(effect for record in records for effect in record.effects)
 
 
+def _town_on_map(session, record: MemberRecord) -> str | None:
+    """Return the id of the town where a character is waiting on the map in play, or `None` for one waiting elsewhere.
+
+    A character who was left in the town of an adventure without a map can come back anywhere.
+    """
+    if session._placed is None:
+        return None
+    prefix = _town_key(session._placed.setting.id, "")
+    return record.town.removeprefix(prefix) if record.town.startswith(prefix) else None
+
+
 def _handle_rejoin(session, command: Rejoin) -> tuple[list[Rejection], list[Event]]:
     if (fallen := _fallen_refusal(session)) is not None:
         return [fallen], []
@@ -258,6 +271,11 @@ def _handle_rejoin(session, command: Rejoin) -> tuple[list[Rejection], list[Even
     if rejections:
         return rejections, []
     record = next(found for found in session.party_state.away if found.character.id == command.character_id)
+    elsewhere = _town_on_map(session, record)
+    if elsewhere is not None and elsewhere != session._town_id:
+        return [
+            Rejection(code="party.rejoin.other_town", params={"character": command.character_id, "town": elsewhere})
+        ], []
     kind = _kind_on_return(record, _player_character_ids(session.party))
     counts = kind is MemberKind.PLAYER_CHARACTER and not has_condition(record.character, Condition.DEAD)
     full = (_player_characters_full(session) if counts else None) or _party_full(session)
@@ -276,8 +294,8 @@ def _handle_rejoin(session, command: Rejoin) -> tuple[list[Rejection], list[Even
 def _handle_carry_on(session, command: CarryOn) -> tuple[list[Rejection], list[Event]]:
     """Replace the fallen party with the selected characters.
 
-    Temporarily include both groups so the party is never empty and required items can change hands in
-    town. Report any dungeon drops first, then departures, returns, and finally any transfers in town.
+    Temporarily include both groups so the party is never empty and required items can change hands outside a
+    dungeon. Report any dungeon drops first, then departures, returns, and finally any transfers in town.
     """
     from osrlib.crawl.session import _depart, _end_expedition, _pass_on_needed, _still_needed_ids
 
@@ -291,6 +309,17 @@ def _handle_carry_on(session, command: CarryOn) -> tuple[list[Rejection], list[E
     able = _who_can_carry_on(session, [away[character_id] for character_id in command.character_ids])
     if not able:
         return [Rejection(code="party.carry_on.nobody_stands", params={"characters": command.character_ids})], []
+
+    towns = sorted(
+        {
+            town_id
+            for character_id in command.character_ids
+            if (town_id := _town_on_map(session, away[character_id])) is not None
+        }
+    )
+    if len(towns) > 1:
+        return [Rejection(code="party.carry_on.apart", params={"towns": tuple(towns)})], []
+    start = towns[0] if towns else session._home_id
 
     records = _take_records(state, command.character_ids)
     stream = session.streams.get(EFFECTS_STREAM)
@@ -306,8 +335,6 @@ def _handle_carry_on(session, command: CarryOn) -> tuple[list[Rejection], list[E
     if session.dungeon_state.location.kind == "dungeon":
         for member in fallen:
             events.extend(_drop_needed(session, member, needed))
-        # Nobody is there to see the doors swing shut.
-        _arrival._leave_for_town(session.dungeon_state)
     else:
         recipient = session.party.member(able[0])
         for member in fallen:
@@ -317,6 +344,10 @@ def _handle_carry_on(session, command: CarryOn) -> tuple[list[Rejection], list[E
         _drop_record(session.party, _control._member_id(member))
     for member in fallen:
         events.extend(_depart(session, member, reason=MemberLeaveReason.LEFT_BEHIND))
+    # The mode stays terminal, and nobody is there to see the doors of a dungeon swing shut.
+    ending = session.mode
+    _journey._enter_town(session, start)
+    session.mode = ending
     _restore(session, records)
     for record, during in zip(records, passed, strict=True):
         events.extend((_member_added(session, record.character, returned=True), *during))

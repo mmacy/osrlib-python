@@ -179,13 +179,16 @@ def unsettled_session(*, ruleset: Ruleset | None = None, seed: int = SEED, found
 
 
 class TestTheContract:
-    @pytest.mark.parametrize("command_class", [SettleRetainers, DismissRetainer])
-    def test_the_settlement_and_the_dismissal_are_play_commands_legal_in_town_alone(self, command_class):
-        assert command_class.allowed_modes == frozenset({SessionMode.TOWN})
-        assert not (command_class.__doc__ or "").startswith("Referee:")
+    def test_the_settlement_and_the_dismissal_are_play_commands_for_a_party_in_no_dungeon(self):
+        assert SettleRetainers.allowed_modes == frozenset({SessionMode.TOWN, SessionMode.TRAVELING})
+        assert DismissRetainer.allowed_modes == frozenset({SessionMode.TOWN})
+        for command_class in (SettleRetainers, DismissRetainer):
+            assert not (command_class.__doc__ or "").startswith("Referee:")
 
-    def test_a_promotion_is_a_play_command_legal_in_town_and_while_exploring(self):
-        assert PromoteRetainer.allowed_modes == frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    def test_a_promotion_is_a_play_command_legal_between_encounters(self):
+        assert PromoteRetainer.allowed_modes == frozenset(
+            {SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING}
+        )
         assert not (PromoteRetainer.__doc__ or "").startswith("Referee:")
 
     def test_the_commands_round_trip_through_the_union(self):

@@ -24,5 +24,6 @@
   "companion_control": "referee",
   "referee": "present",
   "retainer_adventure_checks": true,
-  "forced_doors_stay_unstuck": false
+  "forced_doors_stay_unstuck": false,
+  "winning_town": "home"
 }

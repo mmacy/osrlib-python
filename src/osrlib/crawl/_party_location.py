@@ -16,8 +16,10 @@ def _level(session):
 
 
 def _open_sky(session) -> bool:
-    """Whether the party stands on a dungeon level whose `light` is `"open_sky"`."""
+    """Whether the party is on the road, or stands on a dungeon level whose `light` is `"open_sky"`."""
     location = _location(session)
+    if location.kind == "wilderness":
+        return True
     if location.kind != "dungeon":
         return False
     try:
@@ -27,12 +29,14 @@ def _open_sky(session) -> bool:
 
 
 def _daylight(session) -> bool:
-    """Whether the party stands on a dungeon level lit by daylight right now. In town, it's False.
+    """Whether the party is on the road by day, or stands on a dungeon level that daylight lights now. False in town.
 
     A level whose `light` is `"daylight"` is lit at every hour, and one whose `light` is `"open_sky"` is lit while
     `session.daytime` is True. Every rule of a level lit by daylight reads this one function.
     """
     location = _location(session)
+    if location.kind == "wilderness":
+        return session.daytime
     if location.kind != "dungeon":
         return False
     try:

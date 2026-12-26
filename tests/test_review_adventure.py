@@ -1177,6 +1177,14 @@ class TestOnAMap:
         waits = crypt(quests=(quest(FlagSetPattern(key="lever")),), **on_a_map)
         assert [code for _, code, _ in summary(waits)] == [OBJECTIVE[1], "review.flag.never_set"]
 
+    def test_a_feature_of_each_town_can_win_the_adventure(self):
+        towns = tuple(
+            SettingTown(id=town_id, at=at, town=TownSpec(name="Town", features=(self.PATRON,)))
+            for town_id, at in (("alder", "0101"), ("bell", "0201"))
+        )
+        asked = [FeatureUsedPattern(feature_id="patron", town_id=town_id) for town_id in (None, "alder", "bell")]
+        assert summary(crypt(quests=(quest(*asked),), **self.on_a_map(towns=towns))) == []
+
     def test_the_settings_own_flags_texts_and_monsters(self):
         haunt = GOBLIN.model_copy(update={"id": "haunt", "player_intro": ""})
         entry = MonsterEncounterEntry(monster_ids=("haunt",))

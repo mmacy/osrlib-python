@@ -676,7 +676,7 @@ class TestTheCommand:
         assert names[names.index("PromoteRetainer") + 1] == "ChooseClass", "later commands go after it"
         command = ChooseClass(character_id=PIP, class_id="magic_user", spell_ids=("sleep",))
         assert parse_command(json.loads(json.dumps(command.model_dump(mode="json")))) == command
-        assert {mode.value for mode in ChooseClass.allowed_modes} == {"town", "exploring"}
+        assert {mode.value for mode in ChooseClass.allowed_modes} == {"town", "traveling", "exploring"}
 
     @pytest.mark.parametrize("class_id", OPEN_CLASSES)
     def test_a_normal_human_with_experience_takes_each_open_class(self, class_id):

@@ -451,10 +451,12 @@ class TownRetainers(_Model):
     is 0. The session takes it from the party's purses in marching order, as it takes a temple fee, and refuses the
     search when the purses can't pay it."""
     candidates: tuple[RetainerCandidate, ...] = Field(default=(), max_length=100)
-    """The named people for hire, in the order they're listed among the applicants. Each one answers the party's
-    first search and stays until hired. Two candidates can't share an id. A town names at most 100, the limit a
-    keyed encounter has on its monsters, because every candidate answers the first search and each one is a whole
-    character in every save and in every view from then on."""
+    """Up to 100 named candidates with distinct IDs, in the order the party sees them.
+
+    They answer the first search and stay until hired or until they leave with ill will. On a map, the
+    setting and the current adventure supply the named candidates. A candidate unique to another adventure
+    is off the list until the party returns to it.
+    """
 
     @field_validator("applicants_dice")
     @classmethod
@@ -628,8 +630,10 @@ class TownSpec(_Model):
     kind and for one with a `cell`, a `trap`, or treasure. Give things to the party with a trigger's consequences
     instead. Ids are unique within the town, and a feature in a dungeon can have the same one."""
     travel_turns: Annotated[Mapping[str, Annotated[int, Field(ge=0, le=_ADVANCE_TURNS_LIMIT)]], FrozenMap] = FrozenMap()
-    """How long the trip from town to each dungeon's entrance takes, in exploration turns, keyed by
-    dungeon id. [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] and
+    """Travel time without a map, in exploration turns per dungeon ID. On a map the party
+    [marches hex by hex][osrlib.crawl.commands.Travel] and these times don't apply.
+
+    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] and
     [`TravelToTown`][osrlib.crawl.commands.TravelToTown] each advance the clock by this many turns,
     so on the way to a distant dungeon and back, light sources burn down and the session uses up the
     party's rations at each day boundary. A trip to a dungeon with no entry here, or with 0, takes no
@@ -1044,8 +1048,9 @@ class SettingTown(_Model):
 
     model_config = ConfigDict(frozen=True)
 
-    id: str = Field(min_length=1)
-    """Stable ID unique among towns in this setting. Use 1 to 200 characters. The form `@<key>/<id>` is reserved.
+    id: str = Field(min_length=1, pattern=r"^[^:]+$")
+    """Stable ID unique among towns in this setting. Use 1 to 200 characters. Colons separate IDs in town
+    keys such as `"ashvale:alder"`, so the ID can't contain one. The form `@<key>/<id>` is reserved.
     Pass this ID to [`Setting.town`][osrlib.crawl.adventure.Setting.town] to look up the town."""
     at: HexAddress
     """A [`HexAddress`][osrlib.crawl.region.HexAddress] such as `"0201"`, on dry land with a dry neighbour on the map.
@@ -1117,10 +1122,10 @@ class Setting(_Model):
     refer to an undisguised built-in or setting monster."""
     dawn_hour: StrictInt = Field(default=6, ge=0, le=23)
     """First hour of daylight, an integer from 0 to 23 (default 6), earlier than `dusk_hour`. Placement validation
-    uses this hour in place of [`Adventure.dawn_hour`][osrlib.crawl.adventure.Adventure.dawn_hour]."""
+    and play use this hour in place of [`Adventure.dawn_hour`][osrlib.crawl.adventure.Adventure.dawn_hour]."""
     dusk_hour: StrictInt = Field(default=18, ge=1, le=24)
-    """End of daylight, an integer from 1 to 24 (default 18), later than `dawn_hour`. Placement validation uses
-    this hour in place of [`Adventure.dusk_hour`][osrlib.crawl.adventure.Adventure.dusk_hour]. With dawn at 0 and
+    """End of daylight, an integer from 1 to 24 (default 18), later than `dawn_hour`. Placement validation and
+    play use it in place of [`Adventure.dusk_hour`][osrlib.crawl.adventure.Adventure.dusk_hour]. With dawn at 0 and
     dusk at 24, daylight never ends and triggers or quests that wait for either change fail validation."""
 
     @model_validator(mode="before")
@@ -1519,19 +1524,19 @@ class Adventure(_Model):
     dawn_hour: StrictInt = Field(default=6, ge=0, le=23)
     """First hour of daylight, an integer from 0 to 23 (default 6), earlier than `dusk_hour`. Daylight lasts from
     this hour up to `dusk_hour`. See [`PlayerView.daytime`][osrlib.crawl.views.PlayerView.daytime] for the current
-    light. Placement validation uses [`Setting.dawn_hour`][osrlib.crawl.adventure.Setting.dawn_hour] instead."""
+    light. On a map, validation and play use [`Setting.dawn_hour`][osrlib.crawl.adventure.Setting.dawn_hour] instead."""
     dusk_hour: StrictInt = Field(default=18, ge=1, le=24)
     """First hour of night, an integer from 1 to 24 (default 18), later than `dawn_hour`. Use 24 for daylight
     until midnight. With dawn at 0 and dusk at 24, a [`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern]
-    can never match and fails validation. Placement validation uses
+    can never match and fails validation. On a map, validation and play use
     [`Setting.dusk_hour`][osrlib.crawl.adventure.Setting.dusk_hour] instead."""
     setting: Setting | None = None
     """Optional [`Setting`][osrlib.crawl.adventure.Setting] to distribute with this adventure. Supply
     [`placement`][osrlib.crawl.adventure.Adventure.placement] with it. Both fields default to `None` and disappear
     from serialized adventures when unset.
 
-    [`GameSession`][osrlib.crawl.session.GameSession] currently adds a bundled setting's monsters to its catalog
-    and ignores the rest of the setting and its placement."""
+    [`GameSession.new`][osrlib.crawl.session.GameSession.new] plays the adventure on this map unless it's given another
+    one. Versions before 3.2 ignore the map and require at least one dungeon."""
     placement: AdventurePlacement | None = None
     """The [`AdventurePlacement`][osrlib.crawl.adventure.AdventurePlacement] for the bundled
     [`setting`][osrlib.crawl.adventure.Adventure.setting]. Supply both fields or omit both. To place an unchanged
@@ -1941,6 +1946,19 @@ class _LevelReferences:
         return hidden
 
 
+class _Placed(NamedTuple):
+    """A map that an adventure is on, with its home town there as it is in play."""
+
+    setting: Setting
+    home_id: str
+    home: TownSpec
+
+    @property
+    def towns(self) -> dict[str, TownSpec]:
+        """The towns of the map as they are in play, by id."""
+        return {**{town.id: town.town for town in self.setting.towns}, self.home_id: self.home}
+
+
 class _References:
     """Everything that a reference in an adventure can name, for the checks of one validation.
 
@@ -1957,14 +1975,12 @@ class _References:
         equipment: EquipmentCatalog,
         magic: MagicItemCatalog,
         spells: SpellCatalog,
-        town: TownSpec | None = None,
+        placed: _Placed | None = None,
     ) -> None:
-        """Take the adventure and the effective catalogs, the built-in entries plus the bundled ones.
-
-        `town` is the town the party plays in, when that isn't the adventure's own.
-        """
+        """Take the adventure, the effective catalogs, the built-in entries plus the bundled ones, and any map."""
         self.adventure = adventure
-        self.town = adventure.town if town is None else town
+        self.placed = placed
+        self.home = adventure.town if placed is None else placed.home
         self.monsters = _ById((template.id, template) for template in monsters.monsters)
         self.equipment = _ById(
             (template.id, template)
@@ -1991,12 +2007,25 @@ class _References:
         return frozenset(character.id for character in self.adventure.characters)
 
     @cached_property
-    def town_features(self) -> dict[str, FeatureSpec]:
-        return _first_by_id((feature.id, feature) for feature in self.town.features)
+    def towns(self) -> dict[str | None, dict[str, FeatureSpec]]:
+        """The features of each town by id, by the town's id. The home town is also under `None`."""
+        towns: dict[str | None, TownSpec] = {None: self.home}
+        if self.placed is not None:
+            towns.update(self.placed.towns)
+        return {town_id: _first_by_id((one.id, one) for one in town.features) for town_id, town in towns.items()}
+
+    def is_unknown_home(self, town_id: str | None) -> bool:
+        """Whether a reference is to the home town, and the placement names one that isn't on the map.
+
+        The placement's own error says so, and which features the town has is anyone's guess.
+        """
+        if self.placed is None or town_id not in (None, self.placed.home_id):
+            return False
+        return all(town.id != self.placed.home_id for town in self.placed.setting.towns)
 
     @cached_property
-    def town_buys_treasure(self) -> bool:
-        return TownServiceKind.TREASURE_BUYER in self.town.service_kinds
+    def home_buys_treasure(self) -> bool:
+        return TownServiceKind.TREASURE_BUYER in self.home.service_kinds
 
     @cached_property
     def dungeons(self) -> dict[str, dict[int, _LevelReferences]]:
@@ -2574,12 +2603,17 @@ def _validate_clause(
                 f"{owner}: pattern references unknown area {pattern.area_id!r} "
                 f"on {pattern.dungeon_id!r} level {pattern.level_number}"
             )
+    elif isinstance(pattern, TownEnteredPattern | FeatureUsedPattern) and pattern.town_id not in refs.towns:
+        errors.append(f"{owner}: pattern references unknown town {pattern.town_id!r}")
     elif isinstance(pattern, FeatureUsedPattern) and pattern.dungeon_id is None:
-        feature = refs.town_features.get(pattern.feature_id)
-        if feature is None:
-            errors.append(f"{owner}: pattern references unknown feature {pattern.feature_id!r} in the town")
+        where = "in the town" if pattern.town_id is None else f"in town {pattern.town_id!r}"
+        feature = refs.towns[pattern.town_id].get(pattern.feature_id)
+        if refs.is_unknown_home(pattern.town_id):
+            pass
+        elif feature is None:
+            errors.append(f"{owner}: pattern references unknown feature {pattern.feature_id!r} {where}")
         else:
-            errors.extend(_use_pattern_problems(pattern, feature, owner, "in the town"))
+            errors.extend(_use_pattern_problems(pattern, feature, owner, where))
     elif (
         isinstance(pattern, FeatureUsedPattern) and pattern.dungeon_id is not None and pattern.level_number is not None
     ):
@@ -2601,7 +2635,7 @@ def _validate_clause(
                 f"{owner}: pattern references {pattern.item_id!r}, which is no placed or granted valuable's id, "
                 "and a town buys only valuables"
             )
-        if not refs.town_buys_treasure:
+        if not refs.home_buys_treasure:
             errors.append(
                 f"{owner}: pattern waits for the sale of {pattern.item_id!r}, "
                 "and the town's offered_services list no treasure_buyer"
@@ -2740,8 +2774,15 @@ def _validate_consequence(
             elif area.encounter is None:
                 errors.append(f"{site} names area {consequence.area_id!r}, which has no keyed encounter")
     elif isinstance(consequence, PlaceParty):
-        # A town destination has no dungeon coordinates. Dungeon destinations specify a dungeon ID and level.
+        # A town or a hex has no dungeon coordinates. Dungeon destinations specify a dungeon ID and level.
         location = consequence.location
+        if location.town_id not in refs.towns:
+            errors.append(f"{site} places the party in unknown town {location.town_id!r}")
+        if consequence.hex is not None:
+            if refs.placed is None:
+                errors.append(f"{site} places the party on hex {consequence.hex}, and the adventure has no map")
+            else:
+                _validate_hexes((consequence.hex,), refs.placed.setting.region, site, errors, dry=True)
         if location.dungeon_id is None or location.level_number is None:
             return
         level = refs.level(location.dungeon_id, location.level_number)
@@ -2798,20 +2839,30 @@ def _starting_mode(when: TriggerPattern) -> SessionMode | None:
     return None
 
 
+_PLACED_MODES = {
+    "town": SessionMode.TOWN,
+    "dungeon": SessionMode.EXPLORING,
+    "wilderness": SessionMode.TRAVELING,
+}
+"""The mode that a party is in at each kind of place."""
+
+
 def _validate_hazard_modes(
     consequences: Sequence[ConsequenceCommand], mode: SessionMode | None, site: str, errors: list[str]
 ) -> None:
     """Refuse a hazard that moves the party at a place in a list of consequences where the session can't rely on it.
 
-    The session drops such a hazard in town, and in an encounter unless the monsters are calm, which an author can't
-    count on. So this walks a trigger's consequences or a quest's rewards in order and tracks the mode the party is
-    in, from `mode`, the one the list starts in. `None` is a mode nothing settles, which accepts the hazard. The walk
-    follows what the session does with each consequence: a `PlaceParty` is refused in an encounter, or held until the
-    encounter ends when it ends the expedition, a spawn is refused in town, and an `EndEncounter` does nothing with no
-    encounter open. `site` is what an error calls a consequence, before its position.
+    The session drops such a hazard in town and on the road, and in an encounter unless the monsters are calm, which an
+    author can't count on. So this walks a trigger's consequences or a quest's rewards in order and tracks the mode the
+    party is in, from `mode`, the one the list starts in. `None` is a mode nothing settles, which accepts the hazard.
+    The walk follows what the session does with each consequence: a `PlaceParty` is refused in an encounter, or held
+    until the encounter ends when it ends the expedition, a spawn is refused in town and on the road, and an
+    `EndEncounter` does nothing with no encounter open. `site` is what an error calls a consequence, before its
+    position.
     """
     reasons = {
         SessionMode.TOWN: "in town, where no hazard moves it; put a place_party into a dungeon before it",
+        SessionMode.TRAVELING: "on the road, where no hazard moves it; put a place_party into a dungeon before it",
         SessionMode.ENCOUNTER: "while an encounter is open, where it runs only when the monsters happen to be calm; "
         "put an end_encounter before it",
     }
@@ -2821,8 +2872,11 @@ def _validate_hazard_modes(
             if consequence.ends_expedition:
                 after_encounter = SessionMode.TOWN
         elif isinstance(consequence, PlaceParty):
-            mode = SessionMode.TOWN if consequence.location.kind == "town" else SessionMode.EXPLORING
-        elif isinstance(consequence, SpawnMonsters | SpawnNpcParty) and mode is not SessionMode.TOWN:
+            mode = _PLACED_MODES[consequence.location.kind]
+        elif isinstance(consequence, SpawnMonsters | SpawnNpcParty) and mode not in (
+            SessionMode.TOWN,
+            SessionMode.TRAVELING,
+        ):
             mode = SessionMode.ENCOUNTER
         elif isinstance(consequence, EndEncounter) and mode is SessionMode.ENCOUNTER:
             mode, after_encounter = after_encounter, SessionMode.EXPLORING
@@ -3058,6 +3112,7 @@ def _play_reference_problems(
     equipment: EquipmentCatalog,
     magic: MagicItemCatalog,
     spells: SpellCatalog,
+    placed: _Placed | None = None,
 ) -> list[str]:
     """Return a line for each reference in the adventure that play or a view looks up with a lookup that raises.
 
@@ -3073,16 +3128,21 @@ def _play_reference_problems(
     when it's built, so
     [`load_game`][osrlib.persistence.load_game] refuses a save whose adventure fails one. The other checks of
     `validate_adventure` are authoring rules that play tolerates, such as an area with no cell of its own. `monsters`,
-    `equipment`, and `spells` are the session's effective catalogs.
+    `equipment`, and `spells` are the session's effective catalogs, and `placed` is what `_bundled_place` returned.
     """
     errors: list[str] = []
     _validate_bundled_treasure(_bundled_monsters(adventure), errors)
     _validate_disguises(monsters, errors)
-    refs = _References(adventure, monsters, equipment, magic, spells)
-    _validate_town_retainers(adventure.town, _TOWN_REF, refs, errors)
+    refs = _References(adventure, monsters, equipment, magic, spells, placed)
+    towns = {_TOWN_REF: adventure.town}
+    if placed is not None:
+        towns = {f"town {town_id!r}": town for town_id, town in placed.towns.items()}
+    for owner, town in towns.items():
+        _validate_town_retainers(town, owner, refs, errors)
     _validate_characters(refs, errors)
-    for feature in adventure.town.features:
-        _validate_feature_prices(feature, _TOWN_REF, refs, errors)
+    for owner, town in towns.items():
+        for feature in town.features:
+            _validate_feature_prices(feature, owner, refs, errors)
     for dungeon in adventure.dungeons:
         for level in dungeon.levels:
             owner = f"{dungeon.id} level {level.number}"
@@ -3127,8 +3187,13 @@ def _validate_hidden_transitions(level: LevelSpec, owner: str, errors: list[str]
             )
 
 
+def _town_feature_ref(town_id: str | None, feature_id: str) -> str:
+    """Return the reference of a town's feature: `town:{id}`, or `town:{town id}:{id}` for a town on a map."""
+    return f"{_TOWN_REF}:{feature_id}" if town_id is None else f"{_TOWN_REF}:{town_id}:{feature_id}"
+
+
 def _validate_canonical_references(
-    adventure: Adventure, errors: list[str] | None = None, town: TownSpec | None = None
+    adventure: Adventure, errors: list[str] | None = None, placed: _Placed | None = None
 ) -> None:
     """Reject ambiguous canonical area and feature references.
 
@@ -3140,17 +3205,25 @@ def _validate_canonical_references(
         adventure: The authored adventure to inspect.
         errors: A list to append validation problems to. When omitted, the helper raises a
             [`ContentValidationError`][osrlib.errors.ContentValidationError] itself.
-        town: The town the party plays in, when that isn't the adventure's own.
+        placed: The map that the adventure is on, if any.
 
     Raises:
         ContentValidationError: If a canonical reference names more than one authored occurrence
             and `errors` is omitted.
     """
     problems = []
-    # A feature of the town has the reference `"town:{id}"`, which an id with colons in it could make a dungeon's too.
+    # An id with colons in it could make the reference of a town's feature the reference of a dungeon's too.
+    towns: dict[str | None, TownSpec] = {None: adventure.town} if placed is None else {**placed.towns}
     seen: dict[str, tuple[str, str, int, str, str]] = {
-        f"{_TOWN_REF}:{feature.id}": ("feature", _TOWN_REF, 0, feature.id, f"town feature occurrence {index}")
-        for index, feature in enumerate((town or adventure.town).features, 1)
+        _town_feature_ref(town_id, feature.id): (
+            "feature",
+            _TOWN_REF,
+            0,
+            feature.id,
+            f"town feature occurrence {index}",
+        )
+        for town_id, town in towns.items()
+        for index, feature in enumerate(town.features, 1)
     }
     for dungeon in adventure.dungeons:
         for level in dungeon.levels:
@@ -3448,8 +3521,7 @@ def _adventure_problems(
     adventure: Adventure,
     monsters: MonsterCatalog,
     equipment: EquipmentCatalog,
-    home: TownSpec | None = None,
-    setting_monsters: tuple[MonsterTemplate, ...] = (),
+    placed: _Placed | None = None,
 ) -> list[str]:
     """Check the adventure against its base town or the merged home town for a placement."""
     errors: list[str] = []
@@ -3457,6 +3529,7 @@ def _adventure_problems(
         errors.append(f"id {reserved!r} is reserved for content from another adventure")
     magic = load_magic_items()
     own = {template.id for template in adventure.monsters}
+    setting_monsters = () if placed is None else placed.setting.monsters
     around, _ = _effective_monsters(tuple(one for one in setting_monsters if one.id not in own), monsters)
     effective, conflicts = _effective_monsters(adventure.monsters, around)
     errors.extend(conflicts.lines("monster"))
@@ -3464,8 +3537,8 @@ def _adventure_problems(
     errors.extend(item_conflicts.lines("item"))
     effective_spells, spell_conflicts = _effective_spells(adventure, load_spells())
     errors.extend(spell_conflicts.lines("spell"))
-    refs = _References(adventure, effective, effective_items, magic, effective_spells, home)
-    _validate_canonical_references(adventure, errors, home)
+    refs = _References(adventure, effective, effective_items, magic, effective_spells, placed)
+    _validate_canonical_references(adventure, errors, placed)
     _validate_bundled_treasure(adventure.monsters, errors)
     _validate_character_ids(adventure, errors)
     _validate_bundled_ids(adventure.monsters, errors)
@@ -3477,7 +3550,7 @@ def _adventure_problems(
             errors.append(f"character {character.id!r}: id is not unique")
         seen_characters.add(character.id)
     _validate_characters(refs, errors)
-    if home is None:
+    if placed is None:
         for dungeon_id in adventure.town.travel_turns:
             if dungeon_id not in refs.dungeons:
                 errors.append(f"town travel names unknown dungeon {dungeon_id!r}")
@@ -3887,18 +3960,13 @@ def _placed_problems(
     equipment: EquipmentCatalog,
 ) -> list[str]:
     """Return what's wrong with an adventure where it's placed, and nothing that's wrong with the setting alone."""
-    errors: list[str] = []
     items, _ = _effective_equipment(adventure, equipment)
     refs = _References(adventure, monsters, items, load_magic_items(), load_spells())
-    home = _placed_home(adventure, setting, placement, errors)
+    placed, errors = _place(adventure, setting, placement)
     for dungeon_id, site in placement.dungeons.items():
-        owner = f"site of dungeon {dungeon_id!r}"
-        if dungeon_id not in refs.dungeons:
-            errors.append(f"placement names unknown dungeon {dungeon_id!r}")
-        _validate_hexes((site.at,), setting.region, owner, errors, dry=True)
         if site.shown_when is not None:
             for problem in _condition_problems((site.shown_when,), refs):
-                errors.append(f"{owner}: shown_when references {problem}")
+                errors.append(f"site of dungeon {dungeon_id!r}: shown_when references {problem}")
     for problem in _condition_problems(placement.guided_when, refs):
         errors.append(f"placement guided_when references {problem}")
     shared: dict[str, str] = {}
@@ -3910,8 +3978,35 @@ def _placed_problems(
     for template_id in dict.fromkeys(template.id for template in adventure.monsters if template.id in of_setting):
         errors.append(f"monster id {template_id!r} is bundled by both the adventure and the setting")
     errors.extend(adventure._waits_for_no_dawn(setting.dawn_hour, setting.dusk_hour))
-    errors.extend(_adventure_problems(adventure, monsters, equipment, home, setting.monsters))
+    errors.extend(_adventure_problems(adventure, monsters, equipment, placed))
     return errors
+
+
+def _place(adventure: Adventure, setting: Setting, placement: AdventurePlacement) -> tuple[_Placed, list[str]]:
+    """Put an adventure on a map, and return what's wrong with its home town and its sites there."""
+    errors: list[str] = []
+    placed = _Placed(setting, placement.town, _placed_home(adventure, setting, placement, errors))
+    dungeons = {dungeon.id for dungeon in adventure.dungeons}
+    for dungeon_id, site in placement.dungeons.items():
+        if dungeon_id not in dungeons:
+            errors.append(f"placement names unknown dungeon {dungeon_id!r}")
+        _validate_hexes((site.at,), setting.region, f"site of dungeon {dungeon_id!r}", errors, dry=True)
+    return placed, errors
+
+
+def _bundled_place(adventure: Adventure) -> _Placed | None:
+    """Return the map that an adventure bundles, with its home town there as it is in play, or `None` without a map.
+
+    Raises:
+        ContentValidationError: If a town, a route, or a site is off the map or in the water, or the home town isn't on
+            the map. Play looks each of them up with a lookup that raises.
+    """
+    if adventure.setting is None or adventure.placement is None:
+        return None
+    placed, errors = _place(adventure, adventure.setting, adventure.placement)
+    if problems := [*_map_problems(adventure.setting), *errors]:
+        raise ContentValidationError("the adventure can't be played on its map:\n" + "\n".join(problems))
+    return placed
 
 
 def _placed_home(adventure: Adventure, setting: Setting, placement: AdventurePlacement, errors: list[str]) -> TownSpec:
@@ -3924,9 +4019,7 @@ def _placed_home(adventure: Adventure, setting: Setting, placement: AdventurePla
     town = next((town.town for town in setting.towns if town.id == placement.town), None)
     if town is None:
         errors.append(f"placement names unknown town {placement.town!r}")
-        # The author might mean any of the towns.
-        features = tuple(feature for town in setting.towns for feature in town.town.features)
-        return TownSpec(name="", features=_with_added(features, own))
+        return TownSpec(name="", features=own)
     added = _named_candidates(adventure.town)
     if added and TownServiceKind.HIRING_HALL not in town.service_kinds:
         errors.append(

@@ -65,6 +65,7 @@ from osrlib.crawl.commands import (
 from osrlib.crawl.dungeon import Direction, LastingModifier, PartyLocation, TransitionSpec, TrapEffect, edge_key
 from osrlib.crawl.narrative import NarrativeBlock
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
+from osrlib.crawl.region import HexDirection
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.triggers import TownEnteredPattern
 from osrlib.crawl.views import EdgeView, EncounterGroupView, MapFeatureView, PlayerView
@@ -401,6 +402,9 @@ def command_strategy(*, include_pending: bool = False):
                     st.builds(command_class, kind=st.just("day"), hidden=hidden, days=st.sampled_from([1, 2, 5, 28])),
                 )
             )
+            continue
+        if name == "Travel":
+            samples.append(st.builds(command_class, direction=st.sampled_from(HexDirection), forced=st.booleans()))
             continue
         if name == "Wait":
             samples.append(st.builds(command_class, until_pursuit_ends=st.booleans()))

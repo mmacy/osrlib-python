@@ -164,6 +164,7 @@ __all__ = [
     "GroupMovedEvent",
     "HazardAppliedEvent",
     "HealingPurchasedEvent",
+    "HexEnteredEvent",
     "HiddenStateSetEvent",
     "HideAttemptedEvent",
     "HitEffectDueEvent",
@@ -187,6 +188,7 @@ __all__ = [
     "LocationEnteredEvent",
     "LootDroppedEvent",
     "LoyaltyChangedEvent",
+    "MarchEndedEvent",
     "MemberAddedEvent",
     "MemberMovedEvent",
     "MemberKindChangedEvent",
@@ -217,6 +219,7 @@ __all__ = [
     "RecruitRolledEvent",
     "ReputationChangedEvent",
     "RestEndedEvent",
+    "RestOwedEvent",
     "RestedEvent",
     "RetainerHiredEvent",
     "RetainerPaidEvent",
@@ -356,11 +359,11 @@ class PartyColumnsSetEvent(Event):
 
 
 class LocationEnteredEvent(Event):
-    """The party crossed into a new area, level, dungeon, or town.
+    """The party crossed into a new area, level, dungeon, or town, or came out on the road.
 
     An area is a room or other region of a level that the adventure's author keyed with
     content. The session emits the event whenever the party's location changes at one of
-    those four scales:
+    those scales, or it leaves a town or a dungeon for the road on a setting's map:
 
     - [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] reports a dungeon entry.
     - [`UseStairs`][osrlib.crawl.commands.UseStairs], a passage crossed with
@@ -370,16 +373,16 @@ class LocationEnteredEvent(Event):
     - Each of those also reports an area entry when the cell the party arrives on is in
       an area, and so does a `MoveParty` step into a different area.
     - [`TravelToTown`][osrlib.crawl.commands.TravelToTown] reports a town entry.
-    - [`PlaceParty`][osrlib.crawl.commands.PlaceParty], when a referee puts the party
-      somewhere, reports a dungeon entry when the party comes from town or another dungeon, a
-      level entry when it comes from another level of the same dungeon, and a town entry when it
-      comes from a dungeon. It also reports an area entry when it puts the party in an area the
-      party wasn't in.
+    - [`PlaceParty`][osrlib.crawl.commands.PlaceParty] reports entry into a different town, dungeon, level,
+      or area. It reports a wilderness entry when moving the party from town or a dungeon to a hex.
+    - On a setting's map, [`EnterTown`][osrlib.crawl.commands.EnterTown] reports a town entry, and
+      [`SetOut`][osrlib.crawl.commands.SetOut] and [`LeaveDungeon`][osrlib.crawl.commands.LeaveDungeon] report that the
+      party is in the wilderness.
 
     Which fields are filled depends on the scale, because an area id is unique only
     within its level. An area entry has the area, its level number, and its dungeon. A
     level or dungeon entry has the dungeon in `location_id` and the level number beside
-    it. A town entry has neither. A level or dungeon entry also records how the party got
+    it. Town and wilderness entries have no dungeon coordinates. A level or dungeon entry also records how the party got
     there, in `via` and, for a transition it took, `transition_ref`, so you can tell from
     the event alone whether the party climbed or descended. Use the event to
     change the screen's header, and read the text the party can see from
@@ -396,15 +399,20 @@ class LocationEnteredEvent(Event):
     visibility: Visibility = Visibility.PLAYER
     """Player visibility: arriving somewhere is the first thing the players are told."""
     location_kind: str
-    """Which scale was crossed: `"area"`, `"level"`, `"dungeon"`, or `"town"`."""
+    """The kind of place the party entered. One of `"area"`, `"level"`, `"dungeon"`, `"town"`, or `"wilderness"`."""
     location_id: str
-    """What was entered: the area id for an area entry, the dungeon id for a level or dungeon
-    entry, and `"town"` for the town."""
+    """The area ID for an area or the dungeon ID for a level or dungeon.
+
+    On a map, expect [`SettingTown.id`][osrlib.crawl.adventure.SettingTown.id] for a town and
+    [`Setting.id`][osrlib.crawl.adventure.Setting.id] for the wilderness. Without a map the town ID is `"town"`.
+    """
     display_name: str = ""
-    """The authored name of the town or the dungeon, to show the player: the town's
-    [`TownSpec.name`][osrlib.crawl.adventure.TownSpec.name] on a town entry, like `"Startingdale"`, and
-    the dungeon's [`DungeonSpec.name`][osrlib.crawl.dungeon.DungeonSpec.name] on a level or dungeon
-    entry, like `"The Old Crypt"`, without the spaces at either end. The player view shows the same names, in
+    """The place name to show players, with spaces trimmed from both ends.
+
+    A wilderness entry gives the setting name. A town entry gives
+    [`TownSpec.name`][osrlib.crawl.adventure.TownSpec.name], such as `"Startingdale"`. A level or dungeon entry
+    gives [`DungeonSpec.name`][osrlib.crawl.dungeon.DungeonSpec.name], such as `"The Old Crypt"`.
+    The player view shows the town and dungeon names in
     [`PlayerView.town_name`][osrlib.crawl.views.PlayerView.town_name] and
     [`PlayerView.dungeons`][osrlib.crawl.views.PlayerView.dungeons]. It's empty on an area entry, for
     a dungeon whose author gave it no name, and on an event loaded from a save written before the field
@@ -874,6 +882,9 @@ class FeatureUsedEvent(Event):
     handle before and after the event."""
     dungeon_id: str | None = None
     """The id of the dungeon the feature is in, or `None` for a feature of the town."""
+    town_id: str | None = Field(default=None, exclude_if=not_)
+    """The [`SettingTown.id`][osrlib.crawl.adventure.SettingTown.id] of the town the feature is in on a setting's map,
+    or `None` for a feature of a dungeon and in a game without a map. A serialized event omits it when it's `None`."""
     level_number: int | None = None
     """The number of the level the feature is on, or `None` for a feature of the town."""
     area_id: str | None = None
@@ -1513,18 +1524,18 @@ class RestedEvent(Event):
 
     Emitted by [`Rest`][osrlib.crawl.commands.Rest]. The `code` says how the rest went:
     `exploration.rest.rested` for a rest that ran to its end, and
-    `exploration.rest.interrupted` for one a wandering monster cut short.
+    `exploration.rest.interrupted` when wandering monsters or a death on the road cut it short.
 
-    A completed rest clears the penalty for going without rest, and counts toward recovering
-    from exhaustion after a chase. A rest of a full day, 144 turns, also heals the party. An interrupted
+    A completed rest clears dungeon fatigue and counts toward recovering
+    from exhaustion after a chase. A full day clears the marching penalty and allows natural healing. An interrupted
     rest heals nobody. If the party rested at least one full turn (10 minutes of game
-    time, or 60 rounds) before the monsters came, the rest still clears that penalty, and
+    time, or 60 rounds) before the interruption, the rest still clears dungeon fatigue, and
     each full turn counts toward recovery.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"exploration.rest.rested", "exploration.rest.interrupted"})
     """`exploration.rest.rested` when the rest ran to its end, `exploration.rest.interrupted` when
-    a wandering encounter cut it short."""
+    monsters or a death on the road cut it short."""
 
     event_type: Literal["rested"] = "rested"
     """The event type, `rested`, which identifies this class in serialized form."""
@@ -1571,7 +1582,7 @@ class RestEndedEvent(Event):
 
     When several apply, the reason is the first of them in this order."""
     days: int
-    """How many full days the party rested. A day that a wandering encounter interrupted isn't counted."""
+    """How many full days the party rested. An interrupted day doesn't count."""
     days_asked: int
     """How many days the command asked for."""
     rounds_total: int
@@ -1580,32 +1591,26 @@ class RestEndedEvent(Event):
 
 
 class FatigueEvent(Event):
-    """The party gained the penalty for going without rest, or recovered from it.
+    """The party gained or cleared dungeon fatigue.
 
-    The B/X rules require a party to rest one turn in every six while it's in a dungeon. A
-    turn is 10 minutes of game time, or 60 rounds. A party that goes six turns without a rest
-    takes −1 to attack and damage rolls until it rests. These two codes mark when the penalty
-    starts and when it lifts.
-
-    `exploration.fatigue.gained` comes from any command that passes a turn while the session
-    is in `exploring` mode, once the party has gone six turns without a rest. Under the
-    `deprivation_penalties` ruleset flag, three turns are enough when a living member has gone
-    a full day without food or water. See
+    `exploration.fatigue.gained` marks a −1 penalty to attack and damage rolls after six turns of exploration
+    without rest. A turn lasts 10 minutes (60 rounds). With `deprivation_penalties` enabled, three turns suffice
+    if a living member has gone a full day without food or water. See
     [`check_fatigue`][osrlib.crawl.exploration.check_fatigue].
 
-    `exploration.fatigue.recovered` comes from a [`Rest`][osrlib.crawl.commands.Rest] once the
-    party has rested one full turn. One full turn of rest is enough, even if a wandering
-    monster interrupts the rest after that.
+    `exploration.fatigue.recovered` marks the end of the penalty. Going outdoors on a map clears it, as does
+    one full turn of [`Rest`][osrlib.crawl.commands.Rest], even if a wandering monster interrupts a later turn.
+    For the separate marching penalty, see [`RestOwedEvent`][osrlib.crawl.events.RestOwedEvent].
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"exploration.fatigue.gained", "exploration.fatigue.recovered"})
     """`exploration.fatigue.gained` when the party misses its rest,
-    `exploration.fatigue.recovered` when a rest clears the penalty."""
+    `exploration.fatigue.recovered` when a rest or going outdoors clears the penalty."""
 
     event_type: Literal["fatigue"] = "fatigue"
     """The event type, `fatigue`, which identifies this class in serialized form."""
     visibility: Visibility = Visibility.PLAYER
-    """Player visibility: the party feels it, and the penalty is on their sheets."""
+    """Players see when dungeon fatigue starts and ends."""
 
 
 class ProvisionsEvent(Event):
@@ -4124,7 +4129,8 @@ class AdventureCompletedEvent(Event):
 
     The command that wins emits this event once, after any trip award, and the mode becomes `victory`.
     With [`QuestSpec.wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] set to `"return"`, the party must be in
-    town with no trip open. A [`QuestCompletedEvent`][osrlib.crawl.events.QuestCompletedEvent] in the dungeon
+    a town that counts under [`Ruleset.winning_town`][osrlib.core.ruleset.Ruleset.winning_town] with no trip open.
+    A [`QuestCompletedEvent`][osrlib.crawl.events.QuestCompletedEvent] in the dungeon
     can precede this event by many commands. Both events include the same completion text.
 
     With `"completion"` the party normally wins where it completes the quest. If the party has fallen,
@@ -4157,7 +4163,7 @@ class AdventureCompletedEvent(Event):
 
 
 class AdventureLeftEvent(Event):
-    """The party chose to end this visit in town.
+    """The party chose to end this visit in town or on the road.
 
     [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] emits this event on entering `left`.
     If the party gives up on a rescue, expect [`GameOverEvent`][osrlib.crawl.events.GameOverEvent] instead.
@@ -5881,6 +5887,71 @@ class TacticalInitiativeRolledEvent(InitiativeRolledEvent):
     """Invisible monster IDs present in `order` at roll time (`()` in `player_copy`)."""
 
 
+class HexEnteredEvent(Event):
+    """The party reached a hex of the setting's map.
+
+    Use this event to update the party marker after [`Travel`][osrlib.crawl.commands.Travel] reaches a new
+    hex, [`PlaceParty`][osrlib.crawl.commands.PlaceParty] moves the party onto a different wilderness hex, or
+    [`LeaveDungeon`][osrlib.crawl.commands.LeaveDungeon] brings it outside. Setting out from town on the
+    same hex produces only a [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent].
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"travel.hex.entered"})
+    """The only message code this event uses."""
+
+    event_type: Literal["hex_entered"] = "hex_entered"
+    """The event type, `hex_entered`, which identifies this class in serialized form."""
+    code: str = "travel.hex.entered"
+    """The message code, always `travel.hex.entered`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Players see the hex they reached."""
+    at: str
+    """The hex's address on the map, such as `"0204"`."""
+    terrain: str
+    """The hex's [`Terrain`][osrlib.core.wilderness.Terrain], such as `"forest"`."""
+    name: str = ""
+    """The name of the place on the hex, from its [`HexSpec`][osrlib.crawl.region.HexSpec], or an empty string."""
+
+
+class MarchEndedEvent(Event):
+    """The party finished one march order, possibly short of the next hex.
+
+    Every accepted [`Travel`][osrlib.crawl.commands.Travel] emits one. The `code` says why the party stopped.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset(
+        {"travel.march.arrived", "travel.march.spent", "travel.march.stopped"}
+    )
+    """`travel.march.arrived` when the party reached the next hex, `travel.march.spent` when it used up its day's march
+    on the way, and `travel.march.stopped` when a member died, or the party could walk no farther."""
+
+    event_type: Literal["march_ended"] = "march_ended"
+    """The event type, `march_ended`, which identifies this class in serialized form."""
+    visibility: Visibility = Visibility.PLAYER
+    """Players see the direction, duration, and outcome of their march."""
+    direction: str
+    """The [`HexDirection`][osrlib.crawl.region.HexDirection] of the march, such as `"northeast"`."""
+    rounds: int
+    """How long the party marched for this command, in rounds of ten seconds."""
+
+
+class RestOwedEvent(Event):
+    """The party now owes a full day's rest or has just completed one.
+
+    Show the −1 penalty to attack and damage rolls when the party marches past eight hours or sleeps after
+    six marching days. The penalty applies once until the party completes
+    [`Rest(kind="day")`][osrlib.crawl.commands.Rest].
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"travel.rest.owed", "travel.rest.taken"})
+    """`travel.rest.owed` when the penalty starts, and `travel.rest.taken` when a full day's rest lifts it."""
+
+    event_type: Literal["rest_owed"] = "rest_owed"
+    """The event type, `rest_owed`, which identifies this class in serialized form."""
+    visibility: Visibility = Visibility.PLAYER
+    """Players see when the marching penalty starts and ends."""
+
+
 CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     PartyMovedEvent,
     PartyReorderedEvent,
@@ -6002,6 +6073,9 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     RecruitRolledEvent,
     AdventureLeftEvent,
     AdventureResumedEvent,
+    HexEnteredEvent,
+    MarchEndedEvent,
+    RestOwedEvent,
 )
 """The event classes defined in this module, in registration order.
 

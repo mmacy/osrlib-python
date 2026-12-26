@@ -223,8 +223,11 @@ def _shares_come_due(session, gain_cp: int, along: Collection[str]) -> list[Even
     events: list[Event] = []
     for _, record in holders:
         share = gain_cp * record.treasure_share_pct // total if total > 0 else 0
+        # Carry unsettled shares across trips after a win on the road. Games without a map keep only the
+        # latest share so 3.1 logs replay unchanged.
+        waiting = record.adventure_share_cp if record.unsettled and session._placed is not None else 0
         updated = record.model_copy(
-            update={"owed_cp": record.owed_cp + share, "adventure_share_cp": share, "unsettled": True}
+            update={"owed_cp": record.owed_cp + share, "adventure_share_cp": waiting + share, "unsettled": True}
         )
         _put_retainer(party, updated)
         if share > 0:
@@ -246,7 +249,7 @@ def _shares_come_due(session, gain_cp: int, along: Collection[str]) -> list[Even
 
 
 def _unsettled_refusal(session) -> Rejection | None:
-    """The refusal of an `EnterDungeon` while a retainer in service is unsettled after an adventure, or `None`.
+    """Return a refusal if any retainer in service still needs settlement, otherwise `None`.
 
     The rejection names every such retainer, in marching order, as `retainers`. The check reads state and takes no
     draw.

@@ -16,15 +16,25 @@ from osrlib.core.monsters import IdAllocator
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _control, _peril, _returning
+from osrlib.crawl import _control, _hiring, _journey, _peril, _returning, exploration
 from osrlib.crawl._hand_off import _keys_named
 from osrlib.crawl._magic_items import _attach_worn_item_effects, _forget_last_game
 from osrlib.crawl._names import _check_key
-from osrlib.crawl.adventure import Adventure, TownSpec, validate_adventure
+from osrlib.crawl.adventure import (
+    Adventure,
+    AdventurePlacement,
+    Setting,
+    TownSpec,
+    _bundled_place,
+    _Placed,
+    validate_adventure,
+    validate_placement,
+    validate_setting,
+)
 from osrlib.crawl.commands import SessionMode
 from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
 from osrlib.crawl.party import Party, _anyone_standing
-from osrlib.crawl.states import AdventureState, PartyState, SettingState, TownState, _adventure_key
+from osrlib.crawl.states import AdventureState, PartyState, SettingState, _adventure_key
 from osrlib.data import load_equipment, load_monsters
 from osrlib.errors import ContentValidationError, StartRefused
 
@@ -46,32 +56,45 @@ def _start(
     key: str | None,
     setting_state: SettingState | None,
     adventure_state: AdventureState | None,
+    setting: Setting | None,
+    placement: AdventurePlacement | None,
 ):
     """Build a GameSession and leave member IDs unchanged if the start fails.
 
     Use a plain `Party` directly and copy any supplied `PartyState`, `SettingState`, or `AdventureState`.
     """
+    if (setting is None) != (placement is None):
+        raise ValueError("a game on a map needs both a setting and a placement")
     if key is not None:
         _check_key(key)
         if adventure_state is not None and key != adventure_state.key:
             raise ValueError(f"key is {key!r}, and adventure_state has the key {adventure_state.key!r}")
+    if setting is None or placement is None:
+        with _refusing(Rejection(code="session.start.adventure_invalid")):
+            validate_adventure(adventure, load_monsters(), load_equipment())
+    else:
+        with _refusing(Rejection(code="session.start.setting_invalid")):
+            validate_setting(setting)
+        with _refusing(Rejection(code="session.start.placement_invalid")):
+            validate_placement(adventure, setting, placement)
+        adventure = adventure.model_copy(update={"setting": setting, "placement": placement})
+    placed = _bundled_place(adventure)
     try:
-        validate_adventure(adventure, load_monsters(), load_equipment())
-    except ContentValidationError as error:
-        raise StartRefused(str(error), (Rejection(code="session.start.adventure_invalid"),)) from error
-    try:
-        state, setting, items = _starting_states(party, adventure, setting_state)
+        state, regional, items = _starting_states(party, adventure, setting_state)
         progress, needed = None, ()
         if adventure_state is not None:
             progress = _returning._returning_state(party, adventure_state, items=items)
-        _refuse_unready(state, setting, key if progress is None else None, continued=isinstance(party, PartyState))
+        continued = isinstance(party, PartyState)
+        _refuse_unready(state, regional, key if progress is None else None, placed, continued=continued)
+        if placed is not None and (problems := _journey._map_state_problems(state, regional, placed)):
+            raise StartRefused("\n".join(problems), (Rejection(code="session.start.wrong_setting"),))
         if progress is None:
-            key = key or _free_key(state, setting, adventure)
-            setting.towns = {**setting.towns, key: TownState()}
+            key = key or _free_key(state, regional, adventure)
             progress = AdventureState(key=key, opened_round=state.clock.rounds)
         else:
             needed = state.needed.get(progress.key, ())
-            state, setting, progress = _returning._restore(state, setting, progress, adventure)
+            state, regional, progress = _returning._restore(state, regional, progress, adventure, placed)
+        _journey._open_place(state, regional, progress, placed)
         with _member_ids(state):
             session = cls(
                 party=state.party,
@@ -80,7 +103,7 @@ def _start(
                 streams=RngStreams(master_seed=seed),
                 master_seed=seed,
                 player_handle_key=player_handle_key,
-                _saved_states=(state, setting, progress),
+                _saved_states=(state, regional, progress),
             )
     except StartRefused:
         raise
@@ -94,7 +117,23 @@ def _start(
     session._identify_packed_bags()
     _control._settle_control(session)
     _peril._sync_treasure_baselines(session)
+    _hiring._offer_only_the_named(session)
+    if session.dungeon_state.location.kind == "wilderness":
+        # The party can have won its last adventure in a dungeon, where it hadn't rested.
+        exploration._clear_fatigue(session)
+        if state.expedition is None:
+            session.snapshot_treasure()
+    _journey._survey(session)
     return session
+
+
+@contextmanager
+def _refusing(rejection: Rejection) -> Iterator[None]:
+    """Turn a document that fails its checks inside the block into a `StartRefused`."""
+    try:
+        yield
+    except ContentValidationError as error:
+        raise StartRefused(str(error), (rejection,)) from error
 
 
 def _starting_states(
@@ -131,7 +170,7 @@ def _starting_states(
             _check_setting_state(setting)
     except _BAD_SAVE as error:
         raise ContentValidationError(_parse_problems(error)) from error
-    applicants = [applicant for town in setting.towns.values() for applicant in town.applicants]
+    applicants = [applicant for town in setting.towns.values() for applicant in town._people()]
     for applicant in applicants:
         state.allocator._count_past("applicant", applicant.id)
     _count_past(state.allocator, [*state._characters(), *(applicant.character for applicant in applicants)])
@@ -146,12 +185,14 @@ def _starting_states(
 # ---------------------------------------------------------------------------- refusals and keys
 
 
-def _refuse_unready(state: PartyState, setting: SettingState, key: str | None, *, continued: bool) -> None:
+def _refuse_unready(
+    state: PartyState, setting: SettingState, key: str | None, placed: _Placed | None, *, continued: bool
+) -> None:
     """Raise `StartRefused` for a party that can't set out yet, or a `key` that belongs to another adventure."""
     problems: list[tuple[Rejection, str]] = []
     if continued and (state.fallen or not _anyone_standing(state.party)):
         problems.append((Rejection(code="session.start.party_fallen"), "the party fell, and nobody was brought back"))
-    if state.expedition is not None:
+    if state.expedition is not None and not _trip_goes_on(state, setting, placed):
         problems.append((Rejection(code="session.start.expedition_open"), "the party is in the middle of a trip"))
     if key is not None and key in _keys_used(state, setting):
         problems.append(
@@ -164,9 +205,26 @@ def _refuse_unready(state: PartyState, setting: SettingState, key: str | None, *
         raise StartRefused("\n".join(text for _, text in problems), [rejection for rejection, _ in problems])
 
 
+def _trip_goes_on(state: PartyState, setting: SettingState, placed: _Placed | None) -> bool:
+    """Return whether the party's open trip can go on here: it's on the road of this map, with the map's state."""
+    journey = state.journey
+    if placed is None or journey is None:
+        return False
+    return journey.setting == placed.setting.id and journey.town is None and journey.setting in setting.regions
+
+
 def _keys_used(state: PartyState, setting: SettingState) -> set[str]:
-    """Return town keys, keys in qualified IDs in the party or towns, and keys in `PartyState.needed` and `away`."""
-    return _keys_named(state, *setting.towns.values()) | state.needed.keys() | setting.towns.keys()
+    """Return every adventure key that the party, the towns, or the maps mention.
+
+    They're the towns' own, those of adventures played on a map, those in qualified IDs, and those in
+    `PartyState.needed` and `away`.
+    """
+    return (
+        _keys_named(state, *setting.towns.values())
+        | state.needed.keys()
+        | setting.towns.keys()
+        | _journey._keys_on_maps(setting)
+    )
 
 
 def _free_key(state: PartyState, setting: SettingState, adventure: Adventure) -> str:

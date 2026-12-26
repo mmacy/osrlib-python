@@ -1,0 +1,263 @@
+"""Travel on a setting's map: setting out, marching, making camp, and the rest that a marching party owes."""
+
+from typing import Literal
+
+from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN
+from osrlib.core.effects import ActiveEffect, EffectDefinition, ModifierSpec
+from osrlib.core.events import Event
+from osrlib.core.validation import Rejection
+from osrlib.core.wilderness import HEX_PARTS, TERRAIN_RULES, crossed_after, rounds_to_leave
+from osrlib.crawl import _expeditions, _pay
+from osrlib.crawl._arrival import _cannot_move_rejection
+from osrlib.crawl._journey import _enter_town, _journey, _take_road, _town_at
+from osrlib.crawl._party_location import _can_travel_to_town
+from osrlib.crawl.commands import EnterTown, LeaveDungeon, SetOut, Travel
+from osrlib.crawl.events import MarchEndedEvent, RestOwedEvent
+from osrlib.crawl.states import Journey, TravelDay
+
+_ROUNDS_PER_HOUR = 6 * ROUNDS_PER_TURN
+_MARCH_ROUNDS = 8 * _ROUNDS_PER_HOUR
+"""A day's march. The SRD's movement rates are miles per day, and osrlib's day of travel is 8 hours."""
+_FORCED_MARCH_ROUNDS = 12 * _ROUNDS_PER_HOUR
+"""osrlib allows four more hours for the SRD's 50% increase in daily distance."""
+_NIGHT_ROUNDS = 8 * _ROUNDS_PER_HOUR
+"""The shortest night in camp, as long as a night's rest anywhere else."""
+_MARCHES_PER_REST = 6
+"""The days of travel for which the party owes a day of rest. The SRD's rule is "one day per six days of travel"."""
+
+_MARCH_DEFINITION = EffectDefinition(
+    kind="march_fatigue",
+    modifiers=(ModifierSpec(kind="attack_bonus", value=-1), ModifierSpec(kind="damage_bonus", value=-1)),
+)
+"""The penalty for owing a day's rest. [`ActiveEffect.rule`][osrlib.core.effects.ActiveEffect.rule] tells it from an
+authored effect of the same kind."""
+
+# ---------------------------------------------------------------------------- time outdoors
+
+
+def _pass_outdoors(session, rounds: int, *, until_death: bool = False) -> tuple[list[Event], bool]:
+    """Advance time outdoors and return the events and whether a death cut the time short.
+
+    All time on the road passes through this function. Stop at each hour, each mark of an elapsed-time
+    trigger, and each round when an effect needs attention so events record the right round. Marches and
+    rests set `until_death` to stop as soon as a party member dies.
+    """
+    from osrlib.crawl.session import _causes_of_death
+
+    events: list[Event] = []
+    end = session.clock.rounds + rounds
+    while session.clock.rounds < end:
+        passed = session._pass_rounds(_next_due(session, end) - session.clock.rounds)
+        events.extend(passed)
+        died = _causes_of_death(passed, {member.id for member in session.party.members})
+        session._death_rounds.update(dict.fromkeys(died, session.clock.rounds))
+        if died and until_death:
+            return events, True
+    return events, False
+
+
+def _next_due(session, end: int) -> int:
+    """Return the earliest of the next hour, trigger mark, round due for an effect, and `end`."""
+    now = session.clock.rounds
+    # Dawn, dusk, and the day's meal all come on the hour.
+    end = min(end, (now // _ROUNDS_PER_HOUR + 1) * _ROUNDS_PER_HOUR)
+    if marks := session._time_elapsed(now, end):
+        end = marks[0][0]
+    return min(end, session.ledger._next_busy_round(now + 1, end, session.registry()))
+
+
+def _dawn_after(session, moment: int) -> int:
+    """Return the round of the first dawn after a round."""
+    dawn, _ = session._day_hours
+    since_midnight = (session.party_state.start_hour * _ROUNDS_PER_HOUR + moment) % ROUNDS_PER_DAY
+    return moment + ((dawn * _ROUNDS_PER_HOUR - since_midnight) % ROUNDS_PER_DAY or ROUNDS_PER_DAY)
+
+
+def _camp_rounds(session, kind: Literal["turn", "night", "day"]) -> int:
+    """Return how long a rest on the road takes. A night lasts until dawn, and at least 8 hours."""
+    if kind == "night":
+        now = session.clock.rounds
+        return max(_NIGHT_ROUNDS, _dawn_after(session, now) - now)
+    return ROUNDS_PER_TURN if kind == "turn" else ROUNDS_PER_DAY
+
+
+# ---------------------------------------------------------------------------- the rest that a march calls for
+
+
+def _owes_rest(journey: Journey) -> bool:
+    return journey.overmarched or journey.days_marched >= _MARCHES_PER_REST
+
+
+def _count_rest(session, kind: Literal["night", "day"]) -> list[Event]:
+    """Count a completed night's or day's rest, wherever the party took it, toward its marches."""
+    journey: Journey | None = session.party_state.journey
+    if kind == "day":
+        if journey is not None:
+            journey.days_marched, journey.overmarched = 0, False
+            if journey.day is not None:
+                journey.day.slept = True
+        return _recover(session)
+    if journey is None or journey.day is None or journey.day.slept:
+        return []
+    owed = _owes_rest(journey)
+    journey.day.slept = True
+    journey.days_marched += 1
+    return _begin_to_owe(session) if _owes_rest(journey) and not owed else []
+
+
+def _penalties(session, member) -> list[ActiveEffect]:
+    return [effect for effect in session.ledger.active_on(member.id) if effect.rule == "march"]
+
+
+def _tire(session) -> list[Event]:
+    """Apply the marching penalty to each living member who doesn't have it, even if the party owes more rest."""
+    events: list[Event] = []
+    for member in session.party.living_members():
+        if _penalties(session, member):
+            continue
+        effect, attached = session.ledger.attach(
+            _MARCH_DEFINITION,
+            member.id,
+            clock=session.clock,
+            allocator=session.allocator,
+            registry=session.registry(),
+        )
+        assert effect is not None, "nobody is immune to a penalty with no condition"
+        effect.rule = "march"
+        events.extend(attached)
+    return events
+
+
+def _begin_to_owe(session) -> list[Event]:
+    """Apply the marching penalty and tell the players the party owes a full day's rest."""
+    return [*_tire(session), RestOwedEvent(code="travel.rest.owed")]
+
+
+def _lift_penalties(session) -> list[Event]:
+    tired = [effect for member in session.party.members for effect in _penalties(session, member)]
+    return [event for one in tired for event in session.ledger.release(one.effect_id, session.registry())]
+
+
+def _recover(session) -> list[Event]:
+    """Lift the penalty from every member who has it, and tell the players."""
+    events = _lift_penalties(session)
+    return [*events, RestOwedEvent(code="travel.rest.taken")] if events else []
+
+
+# ---------------------------------------------------------------------------- marching
+
+
+def _marching_day(session, journey: Journey) -> TravelDay:
+    """Return the day of marching under way, or a new one after a rest and a dawn since it began."""
+    day, now = journey.day, session.clock.rounds
+    if day is None or (day.slept and _dawn_after(session, day.began) <= now):
+        return TravelDay(began=now)
+    return day
+
+
+def _travel_refusal(session, journey: Journey, day: TravelDay, command: Travel) -> Rejection | None:
+    if (refusal := _expeditions._setting_out_refusal(session)) is not None:
+        return refusal
+    region = session.adventure.setting.region
+    to = region.neighbour(journey.at, command.direction)
+    if to is None:
+        return Rejection(code="travel.direction.off_map")
+    if not TERRAIN_RULES[region.terrain(to)].walkable:
+        return Rejection(code="travel.direction.water")
+    # A party past hour eight can finish today's forced march despite the rest it now owes.
+    if command.forced and _owes_rest(journey) and day.marched <= _MARCH_ROUNDS:
+        return Rejection(code="travel.day.rest_owed")
+    if day.marched >= _day_limit(command):
+        return Rejection(code="travel.day.spent")
+    return None
+
+
+def _day_limit(command: Travel) -> int:
+    return _FORCED_MARCH_ROUNDS if command.forced else _MARCH_ROUNDS
+
+
+def _handle_travel(session, command: Travel) -> tuple[list[Rejection], list[Event]]:
+    from osrlib.crawl.exploration import exploration_rate
+
+    journey = _journey(session)
+    day = _marching_day(session, journey)
+    if (refusal := _travel_refusal(session, journey, day, command)) is not None:
+        return [refusal], []
+    region = session.adventure.setting.region
+    terrain = region.terrain(journey.at)
+    road = any(route.kind == "road" and way is command.direction for route, way in region.routes_from(journey.at))
+    journey.day = day
+    begun, limit = session.clock.rounds, _day_limit(command)
+    # New members share the penalty from their first march. A member raised after the party rested loses it.
+    events: list[Event] = _tire(session) if _owes_rest(journey) else _lift_penalties(session)
+    ending = "spent"
+    crossed = journey.crossed
+    while day.marched < limit:
+        # Recheck the pace after each step. Meals change the load, and hunger or an effect can change speed.
+        rate = exploration_rate(session)
+        started = session.clock.rounds
+        step = min(limit - day.marched, rounds_to_leave(terrain, rate, road=road, crossed=crossed))
+        passed, stopped = _pass_outdoors(session, _next_due(session, started + step) - started, until_death=True)
+        marched = session.clock.rounds - started
+        events.extend(passed)
+        day.marched += marched
+        crossed = crossed_after(terrain, rate, marched, road=road, crossed=crossed)
+        if crossed == HEX_PARTS:
+            ending = "arrived"
+            break
+        journey.crossed = crossed
+        if stopped or _cannot_move_rejection(session) is not None:
+            ending = "stopped"
+            break
+    if day.marched > _MARCH_ROUNDS and not journey.overmarched:
+        journey.overmarched = True
+        events.extend(_begin_to_owe(session))
+    events.append(
+        MarchEndedEvent(
+            code=f"travel.march.{ending}",
+            direction=command.direction.value,
+            rounds=session.clock.rounds - begun,
+        )
+    )
+    if ending == "arrived":
+        events.extend(_take_road(session, region.neighbour(journey.at, command.direction)))
+    return [], events
+
+
+# ---------------------------------------------------------------------------- between the road and a town or a dungeon
+
+
+def _handle_set_out(session, command: SetOut) -> tuple[list[Rejection], list[Event]]:
+    if session._placed is None:
+        return [Rejection(code="travel.map.none")], []
+    if (refusal := _expeditions._setting_out_refusal(session)) is not None:
+        return [refusal], []
+    session.snapshot_treasure()
+    return [], _take_road(session)
+
+
+def _handle_enter_town(session, command: EnterTown) -> tuple[list[Rejection], list[Event]]:
+    if (refusal := _cannot_move_rejection(session) or _pay._unsettled_refusal(session)) is not None:
+        return [refusal], []
+    town = _town_at(session._placed, _journey(session).at)
+    if town is None:
+        return [Rejection(code="travel.town.none_here")], []
+    return [], [*_enter_town(session, town.id), *_expeditions._come_home(session, settle=True)]
+
+
+def _handle_leave_dungeon(session, command: LeaveDungeon) -> tuple[list[Rejection], list[Event]]:
+    if session._placed is None:
+        return [Rejection(code="travel.map.none")], []
+    if (stuck := _cannot_move_rejection(session)) is not None:
+        return [stuck], []
+    if not _can_travel_to_town(session):
+        return [Rejection(code="exploration.travel.not_at_entrance")], []
+    return [], _take_road(session)
+
+
+_HANDLERS = {
+    SetOut: _handle_set_out,
+    Travel: _handle_travel,
+    EnterTown: _handle_enter_town,
+    LeaveDungeon: _handle_leave_dungeon,
+}

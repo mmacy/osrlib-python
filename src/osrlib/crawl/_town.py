@@ -115,7 +115,7 @@ def _service_refusal(session, kind: TownServiceKind | None) -> Rejection | None:
 
     The session and the player view both ask this, so a page the view leaves out is one whose commands are refused.
     """
-    if kind is None or kind in session.adventure.town.service_kinds:
+    if kind is None or kind in session._town.service_kinds:
         return None
     return Rejection(code="town.service.not_offered", params={"kind": kind.value})
 
@@ -511,7 +511,7 @@ def _healing_price(session, service: HealingService) -> int:
     """What the session's town charges for a service, in gold pieces: the town's own price, or the standard one."""
     from osrlib.crawl.exploration import HEALING_SERVICES
 
-    return session.adventure.town.healing_prices.get(service, HEALING_SERVICES[service][1])
+    return session._town.healing_prices.get(service, HEALING_SERVICES[service][1])
 
 
 def _healing_rejections(

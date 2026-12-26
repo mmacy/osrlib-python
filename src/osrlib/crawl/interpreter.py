@@ -181,20 +181,26 @@ def _matches_dungeon_entered(pattern: DungeonEnteredPattern, event: Event) -> bo
     )
 
 
-def _matches_town_entered(event: Event) -> bool:
-    """The party arrived in town, whether it walked back or a referee put it there."""
-    return isinstance(event, LocationEnteredEvent) and event.location_kind == "town"
+def _matches_town_entered(pattern: TownEnteredPattern, event: Event, session: GameSession) -> bool:
+    """The party arrived in that town, whether it walked there or a referee put it there.
+
+    Without a map there's one town, and every arrival names it `town`.
+    """
+    town_id = pattern.town_id or session._home_id or "town"
+    return isinstance(event, LocationEnteredEvent) and event.location_kind == "town" and event.location_id == town_id
 
 
-def _matches_feature_used(pattern: FeatureUsedPattern, event: Event) -> bool:
+def _matches_feature_used(pattern: FeatureUsedPattern, event: Event, session: GameSession) -> bool:
     """The party worked that feature, on that level, of that dungeon, by that use when the pattern names one.
 
-    A pattern and an event for a feature of the town both have `None` for the dungeon and the level.
+    A pattern and an event for a feature of a town both have `None` for the dungeon and the level.
     """
+    town_id = (pattern.town_id or session._home_id) if pattern.dungeon_id is None else None
     return (
         isinstance(event, FeatureUsedEvent)
         and event.dungeon_id == pattern.dungeon_id
         and event.level_number == pattern.level_number
+        and event.town_id == town_id
         and event.feature_id == pattern.feature_id
         and (pattern.use_id is None or event.use_id == pattern.use_id)
     )
@@ -392,9 +398,9 @@ def _matches(pattern: TriggerPattern, event: Event, session: GameSession) -> boo
     if isinstance(pattern, DungeonEnteredPattern):
         return _matches_dungeon_entered(pattern, event)
     if isinstance(pattern, TownEnteredPattern):
-        return _matches_town_entered(event)
+        return _matches_town_entered(pattern, event, session)
     if isinstance(pattern, FeatureUsedPattern):
-        return _matches_feature_used(pattern, event)
+        return _matches_feature_used(pattern, event, session)
     if isinstance(pattern, ItemAcquiredPattern):
         return _matches_item_acquired(pattern, event, session)
     if isinstance(pattern, TreasureSoldPattern):

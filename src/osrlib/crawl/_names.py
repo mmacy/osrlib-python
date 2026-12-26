@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from osrlib.core.character import Character
 from osrlib.core.classes import WeaponPolicy
-from osrlib.core.effects import Condition, EffectDefinition
+from osrlib.core.effects import ActiveEffect, Condition, EffectDefinition
 from osrlib.core.items import (
     AmmunitionTemplate,
     ItemTemplate,
@@ -36,6 +36,8 @@ if TYPE_CHECKING:
 _KEY_PATTERN = r"[a-z0-9][a-z0-9_-]{0,39}"
 _Key = Annotated[str, Field(pattern=rf"^{_KEY_PATTERN}$")]
 """Format shared by adventure keys and setting IDs."""
+_TownKey = Annotated[str, Field(pattern=rf"^{_KEY_PATTERN}(:[^:]+)?$", max_length=241)]
+"""The key of a town: its adventure's key, or `<setting>:<town>` for a town on a map, which no adventure key can be."""
 
 _QUALIFIED = re.compile(rf"@({_KEY_PATTERN})/(.+)", re.DOTALL)
 
@@ -101,6 +103,9 @@ def _walk_fields(model: type[BaseModel]) -> tuple[str, ...]:
 
 def _walk(value: Any, change: _Change, kind: _Kind | dict[str, _Kind] | None = None) -> Any:
     """Visit each name once, copying only the paths to changed names, including through frozen models."""
+    if isinstance(value, ActiveEffect) and value.rule is not None:
+        # The effect is osrlib's own, whatever an adventure calls its kinds.
+        return value
     if isinstance(value, BaseModel):
         places = _places(type(value))
         updates = {}

@@ -9,10 +9,10 @@ and the seed for future rolls.
 To inspect the data without the document envelope, call
 [`session_state`][osrlib.persistence.session_state]. The schema 6 payload has five blocks.
 
-- `party_state` contains the party, clock, ID counters, effects, and current trip.
-- `setting_state` records what happened in each town.
+- `party_state` contains the party, clock, ID counters, effects, current trip, and any journey on a map.
+- `setting_state` records changes to towns and regions.
 - `adventure_state` records changes to the dungeon, creatures, flags, and quest progress.
-- `adventure` contains the adventure as written.
+- `adventure` includes the setting and placement used for play, if any.
 - `run` includes the ruleset, seed, random streams, mode, encounter, battle, logs, and any opening.
 
 Every game save includes the accepted commands. Pass `include_event_log=False` to omit the event
@@ -89,6 +89,7 @@ print(session_state(replayed) == session_state(restored))
 
 import copy
 import re
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Annotated, cast
@@ -105,13 +106,22 @@ from osrlib.core.monsters import IdAllocator
 from osrlib.core.rng import RngStreams, RngStreamState
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import ReactionResult
-from osrlib.crawl import _companions, _peril
+from osrlib.crawl import _companions, _journey, _peril
 from osrlib.crawl._feature_handles import _dungeon_state_reference_problems
 from osrlib.crawl._light import _mark_lights_without_lanterns
 from osrlib.crawl._limits import _refuse_over_limits, _refuse_overlong_names, _template_lines
+from osrlib.crawl._names import _qualified_id
 from osrlib.crawl._player_effect_ids import _map_live_effects_to_themselves
 from osrlib.crawl._start import _instances
-from osrlib.crawl.adventure import MAX_ID_LENGTH, Adventure, Setting, _disguise_problem, _validate_canonical_references
+from osrlib.crawl.adventure import (
+    _CANDIDATES_LIMIT,
+    MAX_ID_LENGTH,
+    Adventure,
+    Setting,
+    _bundled_place,
+    _disguise_problem,
+    _validate_canonical_references,
+)
 from osrlib.crawl.battle import BattleState
 from osrlib.crawl.campaign import Campaign
 from osrlib.crawl.commands import Command, JoinParty, LeaveParty, PlaceParty, SessionMode, parse_command
@@ -553,12 +563,17 @@ def _open_state_problems(session: GameSession) -> list[str]:
             problems.extend(_grid_problems(session, session.encounter, session.battle.grid))
     if session.mode in _DUNGEON_MODES and session.dungeon_state.location.kind != "dungeon":
         problems.append(f"mode is {session.mode.value!r}, and the party location isn't in a dungeon")
+    problems.extend(_journey._session_place_problems(session))
+    if session.mode is SessionMode.TRAVELING and session.dungeon_state.location.kind != "wilderness":
+        problems.append("mode is 'traveling', and the party location isn't on the road")
+    if session.mode is SessionMode.TOWN and session.dungeon_state.location.kind == "wilderness":
+        problems.append("mode is 'town', and the party location is on the road")
     away = session.adventure_state
     if session.mode is SessionMode.RETURNING:
         if away.left_round is None:
             problems.append("mode is 'returning', and adventure_state has no left_round")
-        if away.dungeon.location.kind != "town":
-            problems.append("mode is 'returning', and the party location isn't in town")
+        if away.dungeon.location.kind == "dungeon":
+            problems.append("mode is 'returning', and the party location is in a dungeon")
     elif away.left_round is not None or away.parked_effects or away.parked_player_effect_ids:
         problems.append(
             f"mode is {session.mode.value!r}, and only a party in 'returning' has a left_round or parked effects"
@@ -890,14 +905,15 @@ def _flag_round_problems(flag_rounds: dict[str, int], flags: dict[str, str | int
 
 _OPTIONAL_STATE_FIELDS: dict[type[_Model], frozenset[str]] = {
     _Opening: frozenset({"campaign_id", "run_number"}),
-    PartyState: frozenset({"items", "spells", "player_effect_ids", "away"}),
-    TownState: frozenset({"items", "spells"}),
+    PartyState: frozenset({"items", "spells", "player_effect_ids", "away", "journey"}),
+    SettingState: frozenset({"regions"}),
+    TownState: frozenset({"items", "spells", "met_candidates"}),
     AdventureState: frozenset(
         {"items", "spells", "flag_rounds", "fired_triggers", "journal", "quests", "joined_characters"}
     ),
 }
-"""Saves omit empty definitions and an empty list of characters who are away, and standalone games omit campaign fields.
-Older saves can lack other fields."""
+"""Saves omit empty definitions and an empty list of characters who are away, games without a map omit a journey and
+regions, and standalone games omit campaign fields. Older saves can lack other fields."""
 
 
 def _require_saved_fields(block: _Model, path: str) -> None:
@@ -1005,14 +1021,35 @@ def _check_expedition(trip: Expedition, party: Party) -> None:
         raise ContentValidationError(f"save treasure_baselines_cp is missing party members {missing!r}")
 
 
+def _check_remembered_candidates(town: TownState) -> None:
+    """Check for duplicate applicant and candidate IDs and enforce the candidate limit per adventure."""
+    people = town._people()
+    named = [applicant.candidate_id for applicant in people if applicant.candidate_id is not None]
+    if len({applicant.id for applicant in people}) != len(people) or len(set(named)) != len(named):
+        raise ContentValidationError("save setting_state has a candidate for hire twice in one town")
+    met = [applicant.candidate_id for applicant in town.met_candidates]
+    if None in met:
+        raise ContentValidationError("save setting_state has a met candidate with no candidate_id")
+    if any(len(applicant.id) > MAX_ID_LENGTH for applicant in town.met_candidates):
+        raise ContentValidationError("save setting_state has a met candidate with an id that's too long")
+    for remembered in (named, town.departed_candidates):
+        by_adventure = Counter(parts[0] if (parts := _qualified_id(name)) else None for name in remembered)
+        if any(count > _CANDIDATES_LIMIT for count in by_adventure.values()):
+            raise ContentValidationError(
+                f"save setting_state remembers more than {_CANDIDATES_LIMIT} candidates of one adventure in a town"
+            )
+
+
 def _check_setting_state(state: SettingState) -> None:
     """Check the applicants of each saved town."""
     _require_saved_fields(state, "setting_state")
     for key, town in state.towns.items():
         _require_saved_fields(town, f"setting_state.towns.{key}")
         _refuse_oversized_hiring(town.applicants)
+        if ":" in key:
+            _check_remembered_candidates(town)
         _refuse_overlong_names(town)
-        if lines := _template_lines(applicants=town.applicants):
+        if lines := _template_lines(applicants=town._people()):
             raise ContentValidationError("a template in the save is over a limit:\n" + "\n".join(lines))
 
 
@@ -1254,8 +1291,9 @@ def load_game(document: Mapping[str, object]) -> GameSession:
     For older saves, `load_game` runs [`MIGRATIONS`][osrlib.persistence.MIGRATIONS] on a copy of
     the payload. [`migrate_5_to_6`][osrlib.persistence.migrate_5_to_6] repairs duplicate item IDs
     and stale effect references and restores missing trips. The loader validates each block
-    against its model and checks references across blocks. For example, `adventure_state.key`
-    must identify a town in `setting_state.towns`. Call `save_game` on the result to write the
+    against its model and checks references across blocks. Without a map, `adventure_state.key`
+    must identify a town in `setting_state.towns`. On a map the loader checks the party's journey
+    against the region, town, and location. Call `save_game` on the result to write the
     current format.
 
     Items carried by party members, NPC adventurers, and applicants in the current town
@@ -1333,8 +1371,9 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members and
             for a member or an applicant whose id is longer than `MAX_ID_LENGTH`.
             Each town must have at most 120 applicants. Each key in `adventure_state.monsters`
-            and `adventure_state.npcs` must match the creature's ID. The setting must include
-            a town for `adventure_state.key`. It's also raised when the dungeon state names something the
+            and `adventure_state.npcs` must match the creature's ID. A game without a map needs a town
+            for `adventure_state.key`. On a map, both the home town and the current town need records.
+            A game in `traveling` requires a `wilderness` location. The loader also rejects references to things the
             adventure doesn't have: a party location on a missing dungeon, level, or cell, a generated
             cache whose `cell_ref` names no cell, a generated cache whose `lair_area_ref` doesn't fit
             its `origin` and its cell, a drop pile keyed by a cell reference that names no cell, or a
@@ -1455,13 +1494,13 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         # Everything below, the views, and play copy the adventure's ids into keys and references, and repeat its names,
         # texts, and templates.
         _refuse_over_limits(adventure)
-        _validate_canonical_references(adventure)
+        _validate_canonical_references(adventure, placed=_bundled_place(adventure))
         items = _check_party_state(party)
         _check_numbers(items=items, setting_state=setting, adventure_state=state, run=run)
         _check_setting_state(setting)
         _check_adventure_state(state)
         _check_ending(state, adventure, party.clock.rounds)
-        if state.key not in setting.towns:
+        if adventure.setting is None and state.key not in setting.towns:
             raise ContentValidationError(f"save setting_state has no town for adventure_state.key {state.key!r}")
         session = GameSession(
             party=party.party,
@@ -1815,11 +1854,17 @@ def replay_session(document: Mapping[str, object]) -> GameSession:
             raise ContentValidationError("the save's opening was taken with a different adventure")
         # Load the starting state as a save so it passes the same checks as the current state. A game that began with a
         # return began with the round the party had left in.
-        returning = opening.adventure_state.get("left_round") is not None
+        started = AdventureState.model_validate(opening.adventure_state)
+        if started.left_round is not None:
+            mode = SessionMode.RETURNING
+        elif started.dungeon.location.kind == "wilderness":
+            mode = SessionMode.TRAVELING
+        else:
+            mode = SessionMode.TOWN
         run = {
             "master_seed": opening.seed,
             "ruleset": opening.ruleset,
-            "mode": (SessionMode.RETURNING if returning else SessionMode.TOWN).value,
+            "mode": mode.value,
             "encounter": None,
             "battle": None,
             "opening": saved.opening,

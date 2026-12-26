@@ -226,6 +226,7 @@ from osrlib.crawl._town import (
     _temple_offer,
     _temple_spell,
 )
+from osrlib.crawl._travel import _camp_rounds
 from osrlib.crawl._waking import _sleeper_rejection
 from osrlib.crawl.adventure import Adventure
 from osrlib.crawl.battle import BattleState, _rank_width
@@ -603,15 +604,22 @@ class RetainerView(_Model):
     stone, or whose party has no player character standing. A referee clears it
     with [`SetRetainer`][osrlib.crawl.commands.SetRetainer]."""
     unsettled: bool = False
-    """Whether the party still needs to settle with this retainer after a trip. While a retainer
-    who is neither dead, turned to stone, nor deserting is unsettled, the session refuses
-    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]: send a
-    [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers], which pays what is owed and rolls the retainer's
-    loyalty check for the adventure. A view that osrlib 2.33.0 or before built validates with `False`."""
+    """Whether the party still needs to settle with this retainer after a trip.
+
+    If any retainer in service is unsettled, the game refuses
+    [`SetOut`][osrlib.crawl.commands.SetOut], [`Travel`][osrlib.crawl.commands.Travel],
+    [`EnterTown`][osrlib.crawl.commands.EnterTown], and [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon].
+    Send [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] to pay the debt and check loyalty.
+    Dead, petrified, and deserting retainers are out of service. Views from osrlib 2.33.0 or earlier
+    default to `False`.
+    """
     adventure_share_cp: int = 0
-    """The retainer's share from their last trip, in copper pieces, added to `owed_cp` at settlement.
-    To offer a bonus that makes the retainer more loyal, read `loyalty_bonus_cp`, which counts this
-    share and the daily wage. A view that osrlib 2.33.0 or before built validates with 0."""
+    """The retainer's treasure share in copper pieces at the end of the last trip they took.
+
+    On a map, this includes earlier shares still unsettled when that trip ended. To offer a bonus that
+    raises loyalty, read `loyalty_bonus_cp`, which accounts for this share and the daily wage.
+    Views from osrlib 2.33.0 or earlier default to 0.
+    """
     loyalty_bonus_cp: int | None = None
     """The smallest bonus that makes the retainer more loyal if the party settles now, in copper pieces, or `None`
     when no bonus does. Pass it as the `bonus_cp` of a
@@ -1137,7 +1145,7 @@ class MemberView(_Model):
 
     During play, any of these refusals makes it false:
 
-    - `session.command.wrong_mode`: the session isn't in town or exploring.
+    - `session.command.wrong_mode`: the party must be in town, on the road, or exploring.
     - `session.command.member_incapacitated`: the member is a caster who can't act.
     - `session.command.member_confused`: the member is a caster who is confused.
     - `magic.memorize.needs_sleep`: the party hasn't slept since the member last prepared, which
@@ -3205,7 +3213,7 @@ class SuppliesView(_Model):
     burning and an oil
     flask, and either carries a tinder box or stands in a party where a living member already has a flame burning.
     `LightSource` uses the same carrying check. So while the session is in a mode that accepts `LightSource`,
-    `"town"` or `"exploring"`, some `LightSource` that names a torch or a lantern is accepted when
+    `"town"`, `"traveling"`, or `"exploring"`, some `LightSource` that names a torch or a lantern is accepted when
     this is true, and every one is refused when it's false. The flag doesn't depend on the mode. In an encounter or
     a battle, the session refuses `LightSource` with `session.command.wrong_mode` whatever this flag says, so read
     [`PlayerView.mode`][osrlib.crawl.views.PlayerView.mode] to learn whether the party can light anything this
@@ -3291,9 +3299,9 @@ class RestView(_Model):
     kind: Literal["turn", "night", "day"]
     """The kind of rest, to send as [`Rest.kind`][osrlib.crawl.commands.Rest.kind]."""
     rounds: int
-    """How long the rest lasts from now, in rounds. A turn is 60 rounds, a night 48 turns, and a day 144 turns, whatever
-    the hour, so a night that starts in the morning ends in the afternoon. A rest ends on a whole turn, so when the
-    clock is partway through a turn, the time already spent in it counts and the rest is that much shorter."""
+    """Rounds until the rest ends. A turn takes 60 rounds, a night 48 turns, and a day 144 turns. In town or a
+    dungeon the current turn counts in full even if it has already started. On the road the party rests for the
+    full duration. If dawn is more than eight hours away, a night in camp lasts until dawn."""
     ends_clock_rounds: int
     """Where the clock will stand when the rest ends, on the count that
     [`PlayerView.clock_rounds`][osrlib.crawl.views.PlayerView.clock_rounds] shows. With
@@ -3505,9 +3513,9 @@ class PlayerView(_Model):
     adventure_description: str
     """The adventure's description, for a title screen."""
     town_name: str
-    """The base town's name."""
+    """The current town's name. Outside town, the town fields describe the adventure's home town."""
     town_description: str
-    """What the players read about the base town right now. It's the town's authored
+    """What the players read about this town right now. It's the town's authored
     [`TownSpec.description`][osrlib.crawl.adventure.TownSpec.description], unless the adventure's state calls for
     another text: the `text` of the first of
     [`TownSpec.description_when`][osrlib.crawl.adventure.TownSpec.description_when] whose condition holds when the
@@ -3769,7 +3777,7 @@ class PlayerView(_Model):
     under each an entry for every built-in class whose lowest level is 1, in the order of
     [`load_classes`][osrlib.data.load_classes]. A member with an adventuring class has no entry, so the map is
     empty in a game with no normal human. A companion the referee controls has no entry either, because the players
-    don't see their sheet, and the referee chooses their class. It's empty too outside the `"town"` and
+    don't see their sheet, and the referee chooses their class. It's empty too outside the `"town"`, `"traveling"`, and
     `"exploring"` modes, because the session refuses every `ChooseClass` there with `session.command.wrong_mode`.
     A `PlayerView` that osrlib 2.33.0 or before built validates with it empty."""
     town_hiring_ill_will: bool = False
@@ -3779,7 +3787,7 @@ class PlayerView(_Model):
     town_settle_rejections: tuple[Rejection, ...] = ()
     """Why the session would refuse a [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] with no bonuses
     now, as the [`Rejection`][osrlib.core.validation.Rejection] models the command gets. An empty tuple in the
-    `"town"` mode means the session accepts it. The one code you'll meet is `town.retainers.nothing_to_settle`, for a
+    `"town"` or `"traveling"` mode means the command is legal. Expect `town.retainers.nothing_to_settle` for a
     party with no unsettled retainer and no retainer in service owed anything. A retainer in service is one who is
     neither dead, turned to stone, nor deserting.
 
@@ -3789,7 +3797,7 @@ class PlayerView(_Model):
     [`MemberView.retainer`][osrlib.crawl.views.MemberView.retainer] has what they're owed, whether they're
     unsettled, and the smallest bonus that makes them more loyal.
 
-    Outside the `"town"` mode the tuple is empty, because the session refuses every `SettleRetainers` there with
+    In other modes the tuple is empty because `SettleRetainers` always returns
     `session.command.wrong_mode`. A `PlayerView` that osrlib 2.33.0 or before built validates with it empty."""
     town_settle_funds_cp: int = 0
     """The coin in the party's purses, the dead and the retainers included, in copper pieces: what a
@@ -3827,8 +3835,8 @@ class PlayerView(_Model):
 
     The map has an entry for every member in
     [`marching_order`][osrlib.crawl.views.PlayerView.marching_order], the dead included, while the session is in the
-    `"town"` or the `"exploring"` mode. A companion the referee controls has one too. The referee gives that
-    companion's orders, so a player's `PromoteRetainer` for them is refused by
+    `"town"`, the `"traveling"`, or the `"exploring"` mode. A companion the referee controls has one too. The referee
+    gives that companion's orders, so a player's `PromoteRetainer` for them is refused by
     [`GameSession.command_permission`][osrlib.crawl.session.GameSession.command_permission], and the referee sends
     it. In any other mode it's empty, because the session refuses every `PromoteRetainer` there with
     `session.command.wrong_mode`. A `PlayerView` that osrlib 2.33.0 or before built validates with it empty."""
@@ -3890,14 +3898,16 @@ class PlayerView(_Model):
 
     - `party.fallen` means a member who fell must be restored first.
     - `exploration.move.cannot_move`: the party can't walk.
+    - `travel.map.use_road`: the adventure is on a setting's map. Send a
+      [`SetOut`][osrlib.crawl.commands.SetOut] and enter the dungeon from the road.
     - `town.expedition.open`: the party's last trip is still open. Send an
       [`EndExpedition`][osrlib.crawl.commands.EndExpedition] first.
     - `town.retainers.unsettled`: a retainer who is neither dead, turned to stone, nor deserting came back from the
       last adventure and the party hasn't settled with them. The rejection names each one as `retainers`. Send a
       [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] first.
 
-    Outside the `"town"` mode the tuple is empty, because the session refuses every `EnterDungeon` there with
-    `session.command.wrong_mode`. A `PlayerView` that osrlib 2.33.0 or before built validates with it empty."""
+    Outside the `"town"` mode the tuple is empty. A `PlayerView` that osrlib 2.33.0 or before built validates with it
+    empty."""
     party: tuple[MemberView, ...]
     """The character sheets of the members whose sheets the players see, in marching order, the dead included:
     every player character, every retainer, and each companion a player controls. Each sheet says which kind of
@@ -3943,12 +3953,12 @@ class PlayerView(_Model):
 
     Read it to offer a choice of formation with the choices the session would refuse disabled. Each value is a tuple
     of [`Rejection`][osrlib.core.validation.Rejection] models with the `code` and `params` that a `SetPartyColumns`
-    with that value gets, from the check the command runs. An empty tuple means that the session accepts it. In town
-    and while exploring, every entry is empty. In any other mode, every entry holds `session.command.wrong_mode`,
-    because the session refuses the command once an encounter has begun: a battle's ranks come from the setting when
-    the battle starts, and a member changes places in a battle only by the moves a round declares. A number that
-    isn't a key gets `exploration.party.bad_columns`. A `PlayerView` that osrlib 2.16.0 built has no
-    `party_columns_rejections`, and it validates with the map empty."""
+    with that value gets, from the check the command runs. An empty tuple means that the session accepts it. In town,
+    on the road, and while exploring, every entry is empty. In any other mode, every entry holds
+    `session.command.wrong_mode`, because the session refuses the command once an encounter has begun: a battle's ranks
+    come from the setting when the battle starts, and a member changes places in a battle only by the moves a round
+    declares. A number that isn't a key gets `exploration.party.bad_columns`. A `PlayerView` that osrlib 2.16.0 built
+    has no `party_columns_rejections`, and it validates with the map empty."""
     rank_width: int | None = None
     """How many members stand side by side in each rank of the party, or `None` when nothing the players know
     limits a rank.
@@ -3959,13 +3969,13 @@ class PlayerView(_Model):
     it's `party_columns`. The ranks toward each group
     ([`EncounterView.ranks`][osrlib.crawl.views.EncounterView.ranks]) are rows at most this wide.
 
-    Outside an encounter, in town and while exploring, it's `party_columns`, so `None` when that's unset. The
+    In town, on the road, or while exploring, it's `party_columns`, so `None` when that's unset. The
     session measures the space from cells the party may not have seen yet, so the view shows the space's width only
     where `EncounterView.formation_width` already shows it. Call [`Party.ranks`][osrlib.crawl.party.Party.ranks] with
     it to draw the marching order: with `None`, every living member stands in one rank, capped by `party_columns`.
     A `PlayerView` that osrlib 2.16.0 built has no `rank_width`, and it validates with `None`."""
     location: PartyLocation
-    """Where the party is: the town, or a dungeon cell with its facing."""
+    """Where the party is: a town, the road, or a dungeon cell with its facing."""
     clock_rounds: int
     """Elapsed rounds on the party's clock, including earlier adventures."""
     hour: int | None = None
@@ -3990,7 +4000,7 @@ class PlayerView(_Model):
     osrlib 2.18.0 built has no `daytime`, and it validates with `None`."""
     mode: str
     """The session mode as a [`SessionMode`][osrlib.crawl.commands.SessionMode] serialized
-    value: `"town"`, `"exploring"`, `"encounter"`, `"battle"`, `"tactical"`,
+    value: `"town"`, `"traveling"`, `"exploring"`, `"encounter"`, `"battle"`, `"tactical"`,
     `"game_over"`, `"victory"`, `"left"`, or `"returning"`. Read it to decide which commands to offer, because each
     mode accepts different commands."""
     explored: tuple[ExploredLevelView, ...]
@@ -4004,15 +4014,15 @@ class PlayerView(_Model):
     party_fallen: bool = False
     """Whether the party fell and has yet to rescue a member or use [`CarryOn`][osrlib.crawl.commands.CarryOn].
     Bringing the party to town or recruiting someone leaves this true. The party can't win while it's true.
-    In town, [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon],
-    [`EndExpedition`][osrlib.crawl.commands.EndExpedition], [`Rejoin`][osrlib.crawl.commands.Rejoin], and dungeon
-    placements return `party.fallen`.
+    In town the party can't [set out][osrlib.crawl.commands.SetOut], enter a dungeon, settle a trip, or
+    [rejoin][osrlib.crawl.commands.Rejoin] a member. Dungeon and wilderness placements return `party.fallen`.
     [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] gives up on the rescue. Older views default to `False`."""
     can_travel_to_town: bool = False
     """Whether the exploring party can use
     [`TravelToTown`][osrlib.crawl.commands.TravelToTown] from its current position. It's False away from the entrance
     cell, and False on it while the party can't walk, when the session refuses the command with
-    `exploration.move.cannot_move`."""
+    `exploration.move.cannot_move`. It's always False on a setting's map, where the party takes the road with
+    [`LeaveDungeon`][osrlib.crawl.commands.LeaveDungeon]."""
     door_targets: tuple[DoorTargetView, ...] = ()
     """The doors that a spell can name from where the party stands, one for each door on a side of the party's cell
     that the party knows of, in the order north, east, south, west. Offer them for a usage whose
@@ -4337,8 +4347,8 @@ class PlayerView(_Model):
     - `session.command.member_confused`, for a taker who is confused, under every member.
 
     Each member has an entry, the dead included, and each entry lists every other member. A member never takes from
-    themself, so a member isn't a key of their own entry. The map is filled in the `town`, `exploring`, and
-    `encounter` modes, and it's empty in every other mode, because the session refuses every `TakeItems` there with
+    themself, so a member isn't a key of their own entry. The map is filled in the `town`, `traveling`, `exploring`, and
+    `encounter` modes. It's empty otherwise because the game refuses every `TakeItems` there with
     `session.command.wrong_mode`. A `PlayerView` that osrlib 2.16.0 or earlier built validates with this map
     empty."""
     wake_member_rejections: dict[str, dict[str, tuple[Rejection, ...]]] = {}
@@ -4354,7 +4364,7 @@ class PlayerView(_Model):
     `exploration.wake.not_asleep`.
 
     Each member has an entry, the dead included, and each entry lists every other member. The map is filled in the
-    `town`, `exploring`, and `encounter` modes, and it's empty in every other mode, because the session refuses every
+    `town`, `traveling`, `exploring`, and `encounter` modes. It's empty otherwise because the game refuses every
     `WakeMember` there with `session.command.wrong_mode`. In a battle, a `wake` declaration's rejections come from
     [`preview_battle_round`][osrlib.crawl.battle.preview_battle_round]. A `PlayerView` that osrlib 2.18.0 or earlier
     built validates with this map empty."""
@@ -4584,7 +4594,7 @@ class RefereeView(_Model):
     [`DungeonState.emptied_caches`][osrlib.crawl.dungeon.DungeonState.emptied_caches] and
     [`DungeonState.found_traps`][osrlib.crawl.dungeon.DungeonState.found_traps], and every feature the
     adventure authors has one, on a level or in an area, found or not. The key of a feature of the town is
-    `"town:{feature id}"`. A generated cache's key is its
+    `"town:{feature id}"` without a map and `"town:{town id}:{feature id}"` on a map. A generated cache's key is its
     id in [`DungeonState.generated_caches`][osrlib.crawl.dungeon.DungeonState.generated_caches], like
     `"cache-0001"`. Every cache that the session rolled or that [`load_game`][osrlib.persistence.load_game]
     restored has one, including a lair cache the players can't see yet. A cache you write into
@@ -4923,6 +4933,7 @@ def build_player_view(session) -> PlayerView:
 
 def _player_view(session) -> PlayerView:
     """Build the view for `build_player_view`, which has set the session's `_MemberFacts`."""
+    town = session._town
     members, effects, recruit = _spell_sources(session)
     hidden = _referee_companion_ids(session)
     # The companions the referee controls, whose sheets the players don't see, in the reduced form.
@@ -4941,20 +4952,20 @@ def _player_view(session) -> PlayerView:
     return PlayerView(
         adventure_name=session.adventure.name,
         adventure_description=session.adventure.description,
-        town_name=session.adventure.town.name,
-        town_description=_current_description(session, session.adventure.town),
-        town_services=session.adventure.town.services,
+        town_name=town.name,
+        town_description=_current_description(session, town),
+        town_services=town.services,
         town_offered_services=tuple(
             TownServiceView(kind=service.kind, name=service.name, description=service.description)
-            for service in session.adventure.town.offered_services
+            for service in town.offered_services
         ),
-        town_service_kinds=session.adventure.town.service_kinds,
+        town_service_kinds=town.service_kinds,
         town_features=_town_feature_views(session),
         town_sell_rejections=_sell_rejections(session, _sheet_members(session))
         if session.mode in SellTreasure.allowed_modes
         else {},
         town_healing_prices={
-            service: session.adventure.town.healing_prices.get(service, standard_gp)
+            service: town.healing_prices.get(service, standard_gp)
             for service, (_, standard_gp) in HEALING_SERVICES.items()
         },
         town_healing_rejections=healing_rejections,
@@ -4996,7 +5007,9 @@ def _player_view(session) -> PlayerView:
         dungeons=tuple(_entered_dungeons(session)),
         expedition_open=session.party_state.expedition is not None,
         party_fallen=bool(session.party_state.fallen),
-        can_travel_to_town=_can_travel_to_town(session) and _cannot_move_rejection(session) is None,
+        can_travel_to_town=session._placed is None
+        and _can_travel_to_town(session)
+        and _cannot_move_rejection(session) is None,
         features_here=features_here,
         door_targets=_door_targets(session),
         search_rejections=attempts.searches,
@@ -5317,6 +5330,7 @@ def _rest_views(session) -> tuple[RestView, ...]:
         return ()
     now = session.clock.rounds
     members = session.party.members
+    outdoors = session.mode is SessionMode.TRAVELING
     fatigued = any(session.ledger.active_on(member.id, FATIGUE_KIND) for member in members)
     exhaustion = [
         effect.state.get("rest_turns", 0)
@@ -5330,8 +5344,12 @@ def _rest_views(session) -> tuple[RestView, ...]:
     )
     views = []
     for kind, turns in _REST_TURNS.items():
-        # The first turn of a rest is what's left of the turn in progress, as `advance_turns` counts it.
-        ends = (now // ROUNDS_PER_TURN + turns) * ROUNDS_PER_TURN
+        if outdoors:
+            ends = now + _camp_rounds(session, kind)
+            turns = (ends - now) // ROUNDS_PER_TURN
+        else:
+            # The first turn of a rest is what's left of the turn in progress, as `advance_turns` counts it.
+            ends = (now // ROUNDS_PER_TURN + turns) * ROUNDS_PER_TURN
         heals = healing if kind == "day" else ()
         views.append(
             RestView(
@@ -5354,7 +5372,7 @@ def _rest_views(session) -> tuple[RestView, ...]:
 def _supplies_view(session) -> SuppliesView:
     """The view's `supplies`, from one pass over the living members' packs and one over the effects ledger.
 
-    `light_reserve_usable` asks `_member_unable` for the moment of town and exploring, where `LightSource` is legal,
+    `light_reserve_usable` asks `_member_unable` for the modes that allow a light source, where `LightSource` is legal,
     and `_light_carry_rejection`, the carrying check `LightSource` applies, so the two can't disagree. The flag
     leaves the mode out, and a client reads `PlayerView.mode` for that.
 

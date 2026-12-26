@@ -6,13 +6,12 @@ They're `MoveParty`, `TurnParty`, `ReorderParty`, `SetPartyColumns`, `UseStairs`
 
 from osrlib.core.events import Event
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _expeditions
+from osrlib.crawl import _expeditions, _journey
 from osrlib.crawl._arrival import (
     _boundary_events,
     _cannot_move_rejection,
     _enter_hooks,
     _keyed_encounter_check,
-    _leave_for_town,
     _leave_trap_check,
     _relocate,
     _room_trap_check,
@@ -42,7 +41,7 @@ from osrlib.crawl.commands import (
     UseStairs,
 )
 from osrlib.crawl.dungeon import Direction, EdgeKind, PartyLocation, TransitionSpec, step
-from osrlib.crawl.events import LocationEnteredEvent, PartyColumnsSetEvent, PartyMovedEvent, PartyReorderedEvent
+from osrlib.crawl.events import PartyColumnsSetEvent, PartyMovedEvent, PartyReorderedEvent
 
 
 def _handle_move_party(session, command: MoveParty) -> tuple[list[Rejection], list[Event]]:
@@ -259,8 +258,14 @@ def _handle_use_stairs(session, command: UseStairs) -> tuple[list[Rejection], li
 
 
 def _handle_enter_dungeon(session, command: EnterDungeon) -> tuple[list[Rejection], list[Event]]:
+    on_road = session.mode is SessionMode.TRAVELING
+    if session._placed is not None and not on_road:
+        return [Rejection(code="travel.map.use_road")], []
     if (refusal := _expeditions._setting_out_refusal(session)) is not None:
         return [refusal], []
+    if on_road and not _journey._site_here(session, command.dungeon_id):
+        # The players hear the same of a dungeon that's elsewhere, one that's hidden, and one that doesn't exist.
+        return [Rejection(code="travel.site.none_here", params={"dungeon": command.dungeon_id})], []
     try:
         dungeon = session.adventure.dungeon(command.dungeon_id)
     except ValueError:
@@ -268,10 +273,14 @@ def _handle_enter_dungeon(session, command: EnterDungeon) -> tuple[list[Rejectio
     entrance_level = next((level for level in dungeon.levels if level.entrance is not None), None)
     if entrance_level is None:
         return [Rejection(code="session.command.unknown_location", params={"dungeon": command.dungeon_id})], []
-    # Record the starting value before travel so the award counts only the gain on this trip.
-    session.snapshot_treasure()
-    travel = session.adventure.town.travel_turns.get(command.dungeon_id, 0)
-    events, _ = session.advance_turns(travel, field=False)
+    events: list[Event] = []
+    if on_road:
+        _expeditions._join_expedition(session)
+    else:
+        # Record the starting value before travel so the award counts only the gain on this trip.
+        session.snapshot_treasure()
+        travel = session.adventure.town.travel_turns.get(command.dungeon_id, 0)
+        events, _ = session.advance_turns(travel, field=False)
     session.mode = SessionMode.EXPLORING
     events.extend(
         _relocate(session, dungeon.id, entrance_level.number, entrance_level.entrance, Direction.NORTH, via="entrance")
@@ -280,18 +289,17 @@ def _handle_enter_dungeon(session, command: EnterDungeon) -> tuple[list[Rejectio
 
 
 def _handle_travel_to_town(session, command: TravelToTown) -> tuple[list[Rejection], list[Event]]:
+    if session._placed is not None:
+        return [Rejection(code="travel.map.use_road")], []
     if (stuck := _cannot_move_rejection(session)) is not None:
         return [stuck], []
     if not _can_travel_to_town(session):
         return [Rejection(code="exploration.travel.not_at_entrance")], []
-    location = _location(session)
-    events = _leave_for_town(session.dungeon_state)
-    session.mode = SessionMode.TOWN
-    travel = session.adventure.town.travel_turns.get(location.dungeon_id, 0)
+    travel = session.adventure.town.travel_turns.get(_location(session).dungeon_id, 0)
+    # The party is off the dungeon's level while it travels, and the arrival comes at the end.
+    *events, arrival = _journey._enter_town(session, None)
     travel_events, _ = session.advance_turns(travel, field=False)
     events.extend(travel_events)
-    events.append(
-        LocationEnteredEvent(location_kind="town", location_id="town", display_name=session.adventure.town.name.strip())
-    )
+    events.append(arrival)
     events.extend(_expeditions._come_home(session, settle=True))
     return [], events

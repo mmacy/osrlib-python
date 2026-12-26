@@ -386,9 +386,11 @@ class RetainerRecord(_Model):
     checks loyalty, and clears the flag. For a retainer who has since died, turned to stone, or begun
     deserting, it clears the flag without payment or a check. Older saves default to `False`."""
     adventure_share_cp: int = Field(default=0, ge=0)
-    """The retainer's share of treasure in copper pieces from the last trip they took.
-    The engine adds it to `owed_cp` when the trip ends. The share is zero before the first trip
-    and after a trip that earned nothing.
+    """The retainer's treasure share in copper pieces at the end of the last trip they took.
+
+    Before the first trip this is zero. Each trip adds the new share to `owed_cp`. On a map,
+    `adventure_share_cp` also includes earlier shares still unsettled when the trip ended,
+    even if the latest trip earned nothing.
 
     A bonus in [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] of more than nothing and at least the
     larger of this and `wage_cp_per_day` raises the retainer's loyalty by 1 before the check, as the OSE SRD's

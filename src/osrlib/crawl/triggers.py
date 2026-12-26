@@ -80,6 +80,7 @@ adventure document that uses all three, see
 [Gates, triggers, and quests](https://mmacy.github.io/osrlib-python/guides/gates-triggers-quests/).
 """
 
+from operator import not_
 from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, StrictInt, model_validator
@@ -334,11 +335,11 @@ class DungeonEnteredPattern(_Model):
 
 
 class TownEnteredPattern(_Model):
-    """A pattern that matches the party arriving in the adventure's town, however it got there.
+    """Match arrival in the home town or a specific town on the map.
 
-    An adventure has one town, so the pattern has no fields. It matches when the party
-    travels back to town and when a referee command places the party there from a dungeon. A
-    placement in town while the party is already there doesn't match. Pair it with a
+    Match entry on foot or by referee placement, including a move from another town. Omit `town_id` for the
+    home town or use `TownEnteredPattern(town_id="bell")` for Bell. Placing the party in its current town
+    doesn't match. Pair it with a
     [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] for an errand that is done only
     when the party comes home carrying an item.
 
@@ -357,6 +358,9 @@ class TownEnteredPattern(_Model):
     pattern_type: Literal["town_entered"] = "town_entered"
     """The discriminator value, `town_entered`. It appears in the document, and you
     never set it yourself."""
+    town_id: str | None = Field(default=None, min_length=1, exclude_if=not_)
+    """The [`SettingTown.id`][osrlib.crawl.adventure.SettingTown.id] of a town on the setting's map, or `None`, the
+    default, for the adventure's home town. A document omits it when it's `None`."""
 
 
 class FeatureUsedPattern(_Model):
@@ -365,9 +369,9 @@ class FeatureUsedPattern(_Model):
     It matches a [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent], which
     [`UseFeature`][osrlib.crawl.commands.UseFeature] emits when the session accepts the act. A feature id is unique
     only within its level, so the pattern includes the dungeon, the level, and the feature. For a feature of the town,
-    one of [`TownSpec.features`][osrlib.crawl.adventure.TownSpec.features], leave out the dungeon and the level. The
-    feature has to be a
-    `custom` feature with a [`use`][osrlib.crawl.dungeon.FeatureSpec.use] or
+    one of [`TownSpec.features`][osrlib.crawl.adventure.TownSpec.features], leave out the dungeon and the level.
+    Set `town_id` for a town other than home. The feature must be a `custom` feature
+    with a [`use`][osrlib.crawl.dungeon.FeatureSpec.use] or
     [`uses`][osrlib.crawl.dungeon.FeatureSpec.uses], and
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports a pattern that names a feature without
     one. When the feature has several uses, set `use_id` to match only one of them.
@@ -383,7 +387,7 @@ class FeatureUsedPattern(_Model):
     encounter open, and a consequence that the session refuses in the `encounter` mode is dropped with a note.
 
     Raises:
-        ValueError: If only one of `dungeon_id` and `level_number` is set.
+        ValueError: If only one of `dungeon_id` and `level_number` is set, or if `town_id` is set with them.
 
     Examples:
         ```python
@@ -415,11 +419,16 @@ class FeatureUsedPattern(_Model):
     use_id: str | None = Field(default=None, min_length=1)
     """The [`id`][osrlib.crawl.dungeon.FeatureUseSpec.id] of the use to match, or `None`, the default, to match every
     use of the feature. `validate_adventure` reports an id that no use of the feature has."""
+    town_id: str | None = Field(default=None, min_length=1, exclude_if=not_)
+    """For a feature of a town on a setting's map, the town's [`SettingTown.id`][osrlib.crawl.adventure.SettingTown.id].
+    `None`, the default, is the adventure's home town. A document omits it when it's `None`."""
 
     @model_validator(mode="after")
     def _names_a_whole_place(self) -> FeatureUsedPattern:
         if (self.dungeon_id is None) != (self.level_number is None):
             raise ValueError("a feature_used pattern sets both dungeon_id and level_number, or neither for the town")
+        if self.town_id is not None and self.dungeon_id is not None:
+            raise ValueError("a feature_used pattern sets town_id only for a feature of a town")
         return self
 
 

@@ -1075,6 +1075,20 @@ _allow(
     "FeatureUsedEvent.area_id",
 )
 _allow(
+    "the town of the map that the party works a feature in, as LocationEnteredEvent.location_id names it on arrival",
+    "FeatureUsedEvent.town_id",
+)
+_allow(
+    "the hex the party has come to and sees, with the name that the setting's author wrote for the players",
+    "HexEnteredEvent.at",
+    "HexEnteredEvent.terrain",
+    "HexEnteredEvent.name",
+)
+_allow(
+    "the direction the party chose for its march",
+    "MarchEndedEvent.direction",
+)
+_allow(
     "the label of the act and the gate's success text, which the adventure's author wrote for the players to read,"
     " the label as the player view's MapFeatureView.use_label shows it (issue #793)",
     "FeatureUsedEvent.label",

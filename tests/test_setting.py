@@ -180,6 +180,8 @@ def test_the_shape_of_a_setting():
         ASHVALE.model_copy(update={"id": "The Ashvale"})
     with pytest.raises(ValidationError, match="dawn_hour 18 must be earlier than dusk_hour 6"):
         ASHVALE.model_copy(update={"dawn_hour": 18, "dusk_hour": 6})
+    with pytest.raises(ValidationError, match="should match pattern"):
+        SettingTown(id="alder:other", at="0103", town=TownSpec(name="Alder"))
     with pytest.raises(ValueError, match="unknown town id 'elder'"):
         ASHVALE.town("elder")
     toll = HasItemCondition(item_id="torch", consumes=True)
@@ -311,7 +313,7 @@ CROWD = TownSpec(name="T", retainers=TownRetainers(candidates=tuple(candidate(f"
     [
         (
             delve(triggers=(ASKED,)),
-            towns(features=(patron(use=FeatureUseSpec(label="Ask")),)),
+            towns(features=(patron(),)),
             {"town": "elder"},
             ["placement names unknown town 'elder'"],
         ),
@@ -500,8 +502,7 @@ class TestBundling:
             "setting: monster 'crow_ogre' appears as unknown monster 'grue'",
         ]
 
-    def test_a_game_starts_saves_and_loads_in_the_adventures_own_town(self):
-        """Until a game can be played on a map, `GameSession` ignores it, apart from the monsters it bundles."""
+    def test_a_game_starts_saves_and_loads_in_its_home_town(self):
         ogres = KeyedEncounter(monsters=(KeyedMonster(template_id="crow_ogre", count_fixed=1),))
         crawl = delve(
             dungeons=(dungeon("mine", encounter=ogres),),
@@ -512,4 +513,4 @@ class TestBundling:
             session = GameSession.new(build_party(), adventure, seed=3, ruleset=Ruleset())
             assert session.execute(AdvanceTime(n=1, unit="day")).accepted
             restored = load_game(json.loads(json.dumps(save_game(session))))
-            assert restored.view("player").town_name == "Startingdale"
+            assert restored.view("player").town_name == "Alder"

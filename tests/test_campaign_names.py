@@ -296,7 +296,8 @@ def test_the_engines_literal_and_constant_effect_kinds_are_shared():
             elif isinstance(kind, ast.Name) and kind.id.isupper():
                 module = import_module(".".join(path.relative_to(src).with_suffix("").parts))
                 kinds.add(getattr(module, kind.id))
-    assert {"deprivation", "splash_douse"} <= kinds <= _shared_kinds()
+    # Names leave the penalty of a tired march alone, because `ActiveEffect.rule` marks it as osrlib's own.
+    assert {"deprivation", "splash_douse", "march_fatigue"} <= kinds <= _shared_kinds() | {"march_fatigue"}
 
 
 def test_a_foreign_bow_keeps_its_ammunition_through_a_pile_and_takes_no_place_in_the_shop():
@@ -497,13 +498,13 @@ _OTHER = {
     "CompanionRecord": "member_id controller_id appears_as",
     "IdAllocator": "counters",
     "EffectDefinition": "duration_unit duration_dice tick stacking expiry condition params",
-    "ActiveEffect": "effect_id target_ref state",
+    "ActiveEffect": "effect_id target_ref state rule",
     "DeathRecord": "cause",
     "DefeatedMonsterRecord": "monster_id template_id outcome",
     "Expedition": "members treasure_baselines_cp",
     "MemberRecord": "player_effect_ids refused_by town",
     "PartyState": "player_effect_ids death_records deprivation reputation last_prepared_sleep fallen needed",
-    "PartyLocation": "kind dungeon_id facing",
+    "PartyLocation": "kind dungeon_id facing town_id",
     "DoorState": "wizard_lock_caster_id wizard_lock_pick_failures",
     "GeneratedCache": "cell_ref treasure_types origin lair_area_ref",
     "KeyedGroupState": "monster_ids member_treasure stance",
@@ -524,7 +525,10 @@ _OTHER = {
     "Applicant": "id candidate_id refused",
     "AbilityScoreRolls": "scores rolls dropped",
     "TownState": "departed_candidates",
-    "SettingState": "towns",
+    "SettingState": "towns regions",
+    "Journey": "setting at town",
+    "RegionState": "charted sites",
+    "KnownSite": "dungeon_id name at",
 }
 
 

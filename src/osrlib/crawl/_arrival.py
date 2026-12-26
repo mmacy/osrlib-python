@@ -1,6 +1,6 @@
 """What happens when the party arrives on a cell, and how a trap springs and what it does.
 
-After a step, a stair, a passage, the way in from town, or a trap's slide puts the party on a cell, the engine checks
+After a step, a stair, a passage, a dungeon entry, or a trap's slide puts the party on a cell, the engine checks
 the cell for a new area, the effects on it, the area's treasure, the area's trap, and its keyed encounter, in that
 order. A slide can drop the party into another trapped area, so the trap functions and `_relocate` call each other.
 Opening a door, opening a treasure cache, and working a feature spring their traps through the same `_spring_check`.
@@ -280,9 +280,8 @@ def _walkers(session) -> list:
 def _cannot_move_rejection(session) -> Rejection | None:
     """Why the party can't walk now, or `None` when it can: no one is living, or it's overloaded, or a member is stuck.
 
-    `MoveParty`, `UseStairs`, `TravelToTown`, and `EnterDungeon` refuse with it, and a leave trap whose spring leaves
-    the party unable to walk cancels the step it interrupted, so the commands and the trap agree on when a party can
-    move. A member who is paralysed, asleep, or held can't move, as `cannot_move` reads the conditions. The OSE SRD's
+    Movement and travel commands use this check. If a trap prevents the party from walking as it leaves an area,
+    the step stops there. A member who is paralysed, asleep, or held can't move. The OSE SRD's
     Confusion page says its subjects "become unable to control their actions", so a party whose walking members are
     all confused goes nowhere, with the `reason` param `confused`. A party with one member who isn't confused leads the
     others along. A party with no living member goes nowhere, with the `reason` param `no_living_member`, which the
@@ -584,6 +583,8 @@ def _relocate(
     A relocation to another level shuts them on the way out whether or not the party
     walked.
     """
+    from osrlib.crawl._journey import _go_underground
+
     state = session.dungeon_state
     old_location = state.location
     old_area = None
@@ -600,6 +601,7 @@ def _relocate(
     state.location = PartyLocation(
         kind="dungeon", dungeon_id=dungeon_id, level_number=level_number, position=position, facing=facing
     )
+    _go_underground(session, dungeon_id)
     # A relocation is an entry into the area the party lands in, even the area it left. A placement runs no
     # arrival checks, so it keeps the record of the area whose keyed encounter the party has met only when it puts
     # the party back in that area, and the next step into an area from outside opens it.
@@ -1044,9 +1046,11 @@ def _swing_shut(state: DungeonState, *, leaving_level: bool = False) -> list[Eve
     return events
 
 
-def _leave_for_town(state: DungeonState) -> list[Event]:
-    """Put a party that stands in a dungeon in town, and close the unwedged doors it opened on the level it leaves."""
+def _leave_level(state: DungeonState) -> list[Event]:
+    """Close the unwedged doors that the party opened on the level it's leaving, for a town or for the road.
+
+    The caller sets the party's new location.
+    """
     events = _swing_shut(state, leaving_level=True)
-    state.location = PartyLocation(kind="town")
     state.entry_checked_area = state.entry_found_away = None
     return events

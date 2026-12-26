@@ -252,7 +252,7 @@ class Campaign(_Model):
         starting = party.model_copy(deep=True) if isinstance(party, Party) else party
         game = GameSession.new(starting, _stand_in(), seed=0, ruleset=ruleset)
         if isinstance(party, Party):
-            _refuse_unready(game.party_state, game.setting_state, None, continued=True)
+            _refuse_unready(game.party_state, game.setting_state, None, None, continued=True)
         return cls(
             id=id,
             name=name,
