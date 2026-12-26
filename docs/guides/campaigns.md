@@ -125,7 +125,7 @@ Call [`check_open`][osrlib.crawl.campaign.Campaign.check_open] with the key, see
 | `campaign.run.open` | Find the saved game for `params["run"]`. Resume it, close it if play has ended, or [abandon a lost game](#recover-when-the-game-save-is-lost). |
 | `campaign.run.limit` | The history is full at `params["limit"]` runs (10,000 including abandoned runs). You can still save and read the campaign. |
 | `campaign.over` | [Start a new campaign](#when-the-campaign-ends) with new characters. |
-| `session.start.*` | Look up [the code and how to respond](carrying-a-party.md#handle-a-refusal). For `session.start.key_in_use`, add the adventure under a key the party and towns don't use. |
+| `session.start.*` | Look up [the code and how to respond](carrying-a-party.md#handle-a-refusal). For `session.start.key_in_use`, choose another key. `add_adventure` raises `ValueError` if the party, a town, or an adventure state already uses the key in a qualified ID or if the key appears in `party_state.needed`. |
 | `campaign.run.mismatch` | Check `campaign.open_run`. Load the game whose [opening](determinism-saves-replay.md#replay-a-save) matches the campaign ID and run number. A game from a closed or abandoned run can't close another run. |
 | `session.hand_off.still_playing` | Continue play to a terminal mode. To leave voluntarily, [finish the trip and leave in town](carrying-a-party.md#decide-when-to-hand-off). |
 | `session.hand_off.reserved_id` | The game uses a reserved ID. Preserve the game save. You can't transfer that progress. |

@@ -7,16 +7,21 @@ import pytest
 from crawl_fixtures import build_adventure, build_fetch_quest, build_party
 from osrlib import persistence
 from osrlib.core.effects import ActiveCondition, Condition
+from osrlib.core.items import GearTemplate
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.campaign import Campaign
 from osrlib.crawl.commands import (
     AdvanceTime,
     CompleteQuest,
     DamageMember,
+    DropItems,
+    EnterDungeon,
+    GrantItem,
     LeaveAdventure,
     SessionMode,
     SetFlag,
     SetHiringIllWill,
+    TravelToTown,
 )
 from osrlib.crawl.session import GameSession
 from osrlib.errors import ContentValidationError, StartRefused
@@ -259,6 +264,56 @@ def test_a_malformed_key_is_an_unknown_adventure():
     with pytest.raises(StartRefused) as error:
         campaign.open("Not a key", seed=7)
     assert error.value.rejections == reasons and not campaign.runs
+
+
+def test_a_foreign_key_stays_taken_when_the_party_leaves_the_relic_in_another_adventure():
+    relic = GearTemplate(id="relic", name="Relic", cost_gp=0)
+    tomb = build_adventure().model_copy(update={"items": (relic,)})
+    game = GameSession.new(build_party(), tomb, key="tomb", seed=7)
+    assert game.execute(GrantItem(character_id="character-0001", item_id="relic")).accepted
+    assert game.execute(LeaveAdventure()).accepted
+    campaign = Campaign.start("Road", game.hand_off().party_state, id="road")
+    assert "tomb" not in campaign.party_state.needed
+    with pytest.raises(ValueError, match="tomb"):
+        campaign.add_adventure(tomb, key="tomb")
+
+    campaign.add_adventure(build_adventure(wandering_chance=0), key="mines")
+    mines = campaign.open("mines", seed=8)
+    assert mines.execute(EnterDungeon(dungeon_id="delve")).accepted
+    assert mines.execute(DropItems(character_id="character-0001", item_ids=("@tomb/relic",))).accepted
+    assert mines.execute(TravelToTown()).accepted
+    assert mines.execute(LeaveAdventure()).accepted
+    campaign.close(mines)
+    campaign = restored(campaign)
+    assert not campaign.party_state.items
+    assert campaign.adventures[0].state.items[0].id == "@tomb/relic"
+    with pytest.raises(ValueError, match="tomb"):
+        campaign.add_adventure(tomb, key="tomb")
+
+
+def test_the_campaign_clock_tracks_uninterrupted_runs_from_the_first_opening():
+    campaign = prepared()
+    document = save_campaign(campaign)
+    document["payload"]["party_state"]["clock"]["rounds"] = 1
+    with pytest.raises(ContentValidationError, match="clock"):
+        load_campaign(document)
+
+    campaign.open("mines", seed=7)
+    campaign.abandon()
+    campaign.open("tomb", seed=8)
+    document = save_campaign(campaign)
+    payload = document["payload"]
+    payload["party_state"]["clock"]["rounds"] = 1
+    with pytest.raises(ContentValidationError, match="clock"):
+        load_campaign(document)
+    payload["runs"][1]["opened_round"] = 1
+    with pytest.raises(ContentValidationError, match="opening round"):
+        load_campaign(document)
+    payload["runs"][0].update(opened_round=1, closed_round=1)
+    with pytest.raises(ContentValidationError, match="opening round"):
+        load_campaign(document)
+    payload["from_party_state"] = True
+    assert load_campaign(document).open_run.opened_round == 1
 
 
 def test_a_plain_party_of_statues_cannot_start_a_campaign():

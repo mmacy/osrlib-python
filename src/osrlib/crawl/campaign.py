@@ -21,6 +21,7 @@ from pydantic import ConfigDict, Field
 from osrlib.core.frozen import _Model
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.validation import Rejection
+from osrlib.crawl._hand_off import _keys_named
 from osrlib.crawl._names import _check_key
 from osrlib.crawl._start import _refuse_unready
 from osrlib.crawl.adventure import MAX_ID_LENGTH, MAX_NAME_LENGTH, Adventure, TownSpec, validate_adventure
@@ -260,10 +261,9 @@ class Campaign(_Model):
         """Validate an adventure and add it to the campaign under a unique key.
 
         Pass the key to [`open`][osrlib.crawl.campaign.Campaign.open]. Adding the same adventure under
-        another key gives it a separate town and independent progress. Choose a key that the party
-        doesn't already use in qualified item or spell IDs or in
-        [`PartyState.needed`][osrlib.crawl.states.PartyState.needed]. The game checks those conflicts
-        when you open it.
+        another key gives it a separate town and independent progress. A qualified ID such as
+        `@tomb/relic` reserves the key `tomb` while the party, a town, or an adventure state holds it.
+        Keys in [`PartyState.needed`][osrlib.crawl.states.PartyState.needed] are also taken.
 
         Args:
             adventure: The [`Adventure`][osrlib.crawl.adventure.Adventure] to store in full.
@@ -271,7 +271,8 @@ class Campaign(_Model):
                 Start with a letter or digit.
 
         Raises:
-            ValueError: The key is malformed or already registered, or the campaign has reached
+            ValueError: The key is malformed, already registered, or reserved by a qualified ID or
+                `PartyState.needed`. Also raised if the campaign has reached
                 [`MAX_CAMPAIGN_ADVENTURES`][osrlib.persistence.MAX_CAMPAIGN_ADVENTURES] (100).
             osrlib.errors.ContentValidationError: [`validate_adventure`][osrlib.crawl.adventure.validate_adventure]
                 found errors. Correct them before adding the adventure again.
@@ -283,6 +284,11 @@ class Campaign(_Model):
             raise ValueError(f"a campaign can have at most {MAX_CAMPAIGN_ADVENTURES} adventures")
         if any(entry.key == key for entry in self.adventures):
             raise ValueError(f"duplicate adventure key {key!r}")
+        states = (entry.state for entry in self.adventures if entry.state is not None)
+        if key in self.party_state.needed or key in _keys_named(
+            self.party_state, *self.setting_state.towns.values(), *states
+        ):
+            raise ValueError(f"adventure key {key!r} is already in use")
         validate_adventure(adventure, load_monsters(), load_equipment())
         self.adventures.append(CampaignAdventure(key=key, adventure=adventure, state=None))
 
@@ -531,12 +537,14 @@ class Campaign(_Model):
             raise ValueError("a fallen party needs a final hand-off")
 
         clock = self.party_state.clock.rounds
-        previous = 0
+        expected_round = 0
+        if self.from_party_state:
+            expected_round = self.runs[0].opened_round if self.runs else clock
         first: dict[str, int] = {}
         last: dict[str, int] = {}
         won: set[str] = set()
         for number, run in enumerate(self.runs, 1):
-            if run.number != number or run.key not in states or not previous <= run.opened_round <= clock:
+            if run.number != number or run.key not in states or run.opened_round != expected_round:
                 raise ValueError(f"run {number} has the wrong number, key or opening round")
             if run.outcome is None:
                 if run.closed_round is not None or number != len(self.runs):
@@ -544,7 +552,7 @@ class Campaign(_Model):
                 continue
             if run.closed_round is None or not run.opened_round <= run.closed_round <= clock:
                 raise ValueError(f"run {number} has an invalid closing round")
-            previous = run.closed_round
+            expected_round = run.closed_round
             if run.outcome == "abandoned":
                 if run.closed_round != run.opened_round:
                     raise ValueError("an abandoned run can't advance the clock")
@@ -569,6 +577,8 @@ class Campaign(_Model):
                     raise ValueError(f"run {number} doesn't match the adventure's victory")
                 won.add(run.key)
 
+        if clock != expected_round:
+            raise ValueError("the party's clock disagrees with the run history")
         if self.setting_state.towns.keys() != last.keys():
             raise ValueError("the towns don't match the adventures played")
         # A party from another game can still need items for adventures outside this campaign.
