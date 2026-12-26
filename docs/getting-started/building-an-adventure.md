@@ -211,7 +211,7 @@ Use the finding's [`severity`][osrlib.crawl.review.ReviewSeverity] to decide wha
 
 With a referee at the table (`Ruleset(referee="present")`, the default), the tomb example gets no findings because a referee can open the door, set the flag, and read the notes. The review still reports a pattern that matches no event of the game.
 
-With a bundled map, [check the dungeon entrances](../guides/settings-and-hex-maps.md#check-a-draft-before-publishing) in either referee mode. Besides missing sites and sites cut off by water, the review flags a dungeon a lost party could miss (`review.dungeon.hard_to_find`). This finding has severity `needs_referee` even with a referee present. A nearby landmark or trail can help the party find its way.
+With a bundled map, [check the dungeon entrances](../guides/settings-and-hex-maps.md#check-a-draft-before-publishing) in either referee mode. The review flags missing sites and sites cut off by water. If the placement has no guide and the party can walk from home to terrain where it could get lost, the review also checks for reachable dungeons the party might miss. This advice (`review.dungeon.hard_to_find`) has severity `needs_referee` even with a referee present. A nearby landmark, a trail, or a guide can help the party find its way.
 
 Choose how much to show each audience.
 

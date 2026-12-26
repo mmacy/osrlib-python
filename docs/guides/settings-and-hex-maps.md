@@ -242,8 +242,10 @@ For a bundled map, [`validate_adventure`][osrlib.crawl.adventure.validate_advent
 | --- | --- |
 | `review.dungeon.not_placed` | The placement omits the dungeon. Can the party enter through another dungeon? |
 | `review.dungeon.cut_off` | Water blocks every path on foot from home. Is there another way in? |
-| `review.dungeon.hard_to_find` | Neither the site nor any neighbouring hex has a town, a route, or a landmark visible from there. Could a lost party find the entrance? |
+| `review.dungeon.hard_to_find` | The party can walk to the site, but neither its hex nor any neighbour has a town, a route, or a visible landmark. Could a lost party find the entrance? |
 
 The first two findings have severity `never_happens`. Test any alternative entrance yourself because the quest review assumes every dungeon entrance is reachable.
 
-The third is advice (`needs_referee`) and can appear alongside `review.dungeon.cut_off`. Try extending a trail to the mine or making Crow Tor visible from the approach. The check looks only at the map, so you can still get the finding if you've given the party a guide or charted the whole region.
+The third is advice (`needs_referee`). It applies only if the party can walk from home to terrain where it risks losing direction. For example, if the party can reach only settled land and the forest lies across water, the review skips this check. Charting the whole region can help players spot a mistake, but it doesn't prevent a wrong turn.
+
+Try extending a trail to the mine, making Crow Tor visible from the approach, or [giving the party a guide](#choose-how-the-party-finds-its-way). The review skips this advice whenever `guided_when` has any conditions. Check that the party can meet them before it sets out.

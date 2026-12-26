@@ -309,9 +309,9 @@ class ReviewFinding(_Model):
       can enter from another dungeon.
     - `review.dungeon.cut_off` means water blocks every overland path from home to `dungeon_id`.
       Check for another way in, such as a tunnel or a [`PlaceParty`][osrlib.crawl.commands.PlaceParty] reward.
-    - `review.dungeon.hard_to_find` means the site of `dungeon_id` and its neighbours lack a town, a route,
-      or a visible landmark. Consider adding one or providing a
-      [guide][osrlib.crawl.adventure.AdventurePlacement.guided_when]. The check ignores guides and charted terrain.
+    - `review.dungeon.hard_to_find` means an unguided party can lose its way and miss the reachable site
+      of `dungeon_id`. Neither the site nor any neighbour has a town, a route, or a visible landmark.
+      Consider adding one or providing a [guide][osrlib.crawl.adventure.AdventurePlacement.guided_when].
     - `review.flag.never_set`: a condition or a pattern reads the flag `key`, and nothing in the adventure sets it.
     - `review.flag.value_never_set`: something sets the flag `key`, but never to `value`, which a condition or a
       pattern reads.
@@ -376,8 +376,11 @@ def review_adventure(
 
     - `review.dungeon.not_placed` and `review.dungeon.cut_off` have severity `never_happens`. The dungeon
       lacks a site or the party can't reach it on foot from home.
-    - `review.dungeon.hard_to_find` has severity `needs_referee`. Neither the site nor any neighbour has a
-      town, road, trail, river, or landmark visible from that hex. A site can be both cut off and hard to find.
+    - `review.dungeon.hard_to_find` has severity `needs_referee`. The review checks only sites reachable on
+      foot from home, and only when [`guided_when`][osrlib.crawl.adventure.AdventurePlacement.guided_when]
+      is empty and some terrain reachable on foot from home carries a risk of losing direction. It flags
+      a site if neither its hex nor any neighbour has a town, road, trail, river, or visible landmark.
+      Charted terrain doesn't affect the check.
 
     The review uses the setting's hours and town descriptions. It checks features in the combined
     [`home_town`][osrlib.crawl.adventure.home_town], skipping setting features that the adventure replaces.
@@ -561,6 +564,9 @@ class _Review:
         setting, placement = self.adventure.setting, self.adventure.placement
         if setting is not None and placement is not None:
             ashore = _walkable_from(setting.town(placement.town).at, setting.region) if placement.dungeons else set()
+            can_get_lost = not placement.guided_when and any(
+                TERRAIN_RULES[setting.region.terrain(at)].lost_in_six > 0 for at in ashore
+            )
             for index, dungeon in enumerate(self.adventure.dungeons):
                 site = placement.dungeons.get(dungeon.id)
                 if site is None:
@@ -569,7 +575,7 @@ class _Review:
                 path = ("placement", "dungeons", dungeon.id)
                 if site.at not in ashore:
                     self.report("review.dungeon.cut_off", _NEVER, path, dungeon_id=dungeon.id)
-                if _hard_to_find(setting, site.at):
+                elif can_get_lost and _hard_to_find(setting, site.at):
                     self.report("review.dungeon.hard_to_find", _REFEREE, path, dungeon_id=dungeon.id)
         for path, model in self.models:
             if isinstance(model, StanceChangedPattern | MemberJoinedPattern):
