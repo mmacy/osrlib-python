@@ -108,7 +108,7 @@ applicant a name nobody in the party or among the applicants has, so two people 
 
 
 def _named_candidates(session, town_id: str | None) -> dict[str, RetainerCandidate]:
-    """Index the named candidates of a town in the adventure in play by the ID in the town's hiring records.
+    """Index the current town roster by the candidate IDs in its hiring records.
 
     Prefix candidates from the adventure with its key so hiring Hild in one adventure doesn't rule out
     a different Hild in another adventure based in the same town.
@@ -124,11 +124,10 @@ def _named_candidates(session, town_id: str | None) -> dict[str, RetainerCandida
 
 
 def _offer_only_the_named(session) -> None:
-    """Set the candidates of other adventures aside in the map's towns as a game starts, and bring back its own.
+    """Offer the current adventure's named candidates and the applicants from the town's last roll.
 
-    Each town then offers the people of the adventure in play, whose number validation limits, and the ones its last
-    search rolled. It forgets a candidate whom neither the setting nor their own adventure names any more, so it never
-    remembers more of them than those documents can name.
+    When adventures share a town, set other adventures' candidates aside, unchanged, for a return visit.
+    Drop stale records if the setting or current adventure no longer lists a candidate it supplied.
     """
     if session._placed is None:
         return

@@ -1028,7 +1028,7 @@ def _check_expedition(trip: Expedition, party: Party) -> None:
 
 
 def _check_remembered_candidates(town: TownState) -> None:
-    """Check that a town on a map remembers each candidate once, and no more for an adventure than one can name."""
+    """Check for duplicate applicant and candidate IDs and enforce the candidate limit per adventure."""
     people = town._people()
     named = [applicant.candidate_id for applicant in people if applicant.candidate_id is not None]
     if len({applicant.id for applicant in people}) != len(people) or len(set(named)) != len(named):

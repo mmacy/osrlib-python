@@ -223,8 +223,8 @@ def _shares_come_due(session, gain_cp: int, along: Collection[str]) -> list[Even
     events: list[Event] = []
     for _, record in holders:
         share = gain_cp * record.treasure_share_pct // total if total > 0 else 0
-        # A party that wins on the road can end its next trip before it has paid for that one. In a game without a map
-        # only a referee can, and there a log from 3.1 has to play out as it did, with the last trip's share alone.
+        # Carry unsettled shares across trips after a win on the road. Games without a map keep only the
+        # latest share so 3.1 logs replay unchanged.
         waiting = record.adventure_share_cp if record.unsettled and session._placed is not None else 0
         updated = record.model_copy(
             update={"owed_cp": record.owed_cp + share, "adventure_share_cp": waiting + share, "unsettled": True}
@@ -249,7 +249,7 @@ def _shares_come_due(session, gain_cp: int, along: Collection[str]) -> list[Even
 
 
 def _unsettled_refusal(session) -> Rejection | None:
-    """The refusal to set out or go on while a retainer in service is unsettled after an adventure, or `None`.
+    """Return a refusal if any retainer in service still needs settlement, otherwise `None`.
 
     The rejection names every such retainer, in marching order, as `retainers`. The check reads state and takes no
     draw.

@@ -3732,11 +3732,11 @@ class LeaveDungeon(Command):
         The session checks in this order and reports the first that fails.
 
     Events:
-        [`DoorEvent`][osrlib.crawl.events.DoorEvent]s for the doors swinging shut, a
-        [`FatigueEvent`][osrlib.crawl.events.FatigueEvent] at `exploration.fatigue.recovered` if the party was tired
-        from exploring without a rest, and then a
-        [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` `"wilderness"`
-        and a [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent] for the exit hex.
+        Each door that swings shut produces a [`DoorEvent`][osrlib.crawl.events.DoorEvent].
+        If the party had dungeon fatigue, a [`FatigueEvent`][osrlib.crawl.events.FatigueEvent] with code
+        `exploration.fatigue.recovered` follows. The party then receives a
+        [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` set to
+        `"wilderness"` and a [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent] for the exit hex.
 
     Examples:
         ```python
@@ -4628,9 +4628,8 @@ class SettleRetainers(Command):
     [`EnterTown`][osrlib.crawl.commands.EnterTown], and
     [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] while a retainer in service is unsettled.
     Settle before moving on, even if the party has changed adventures.
-    Sell gems and jewellery with
-    [`SellTreasure`][osrlib.crawl.commands.SellTreasure] first, because the settlement pays in coin. The command
-    takes no game time.
+    Settlement takes no game time. If you need coin, sell gems and jewellery in town first with
+    [`SellTreasure`][osrlib.crawl.commands.SellTreasure].
 
     The command does three things, in this order:
 

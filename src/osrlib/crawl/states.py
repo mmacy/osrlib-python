@@ -711,9 +711,11 @@ class TownState(_WithDefinitions):
     """The id of each named candidate who is no longer for hire. See
     [`HiringState.departed_candidates`][osrlib.crawl.hiring.HiringState.departed_candidates]."""
     met_candidates: list[Applicant] = Field(default=[], exclude_if=not_)
-    """The named candidates whom the party has met in this town but the adventure in play doesn't name. When the party
-    starts or returns to an adventure that names them, they go back to `applicants` as they were. Only a town on a map
-    has any. Saves omit an empty list."""
+    """Named applicants the party met in this town who are off the hiring list after a change of adventure.
+
+    They go back to `applicants`, unchanged, when the party returns to an adventure that names them.
+    Only towns on a map use this list. Saves omit it when empty.
+    """
     recruit: AbilityScoreRolls | None = None
     """The ability scores of the recruit waiting in town, or `None` when nobody is waiting. See
     [`GameSession.town_recruit`][osrlib.crawl.session.GameSession.town_recruit]."""
