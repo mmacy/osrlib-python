@@ -18,6 +18,7 @@ Each random roll draws from a named stream derived from a master seed. With the 
 You can write an adventure yourself or generate one for each new game.
 
 - **Write adventures.** Bundle custom monsters, items, and spells with an adventure. Use gates to set conditions for opening doors or using stairs. Define quests and use triggers to script responses to game events. Register the built-in [`Interpreter`][osrlib.crawl.interpreter.Interpreter] listener to evaluate triggers and advance quests to a `victory` ending.
+- **[Draw a hex map](guides/settings-and-hex-maps.md).** Define terrain, routes, towns, encounter zones, and monsters in a setting. Choose a home town and dungeon entrances for each adventure you place there.
 - **Check an adventure before play.** Call [`review_adventure`][osrlib.crawl.review.review_adventure] to spot problems such as a final quest the party can't complete, a trigger that depends on a flag the adventure never sets, or referee notes in a game without a referee.
 - **Generate dungeons and parties.** Pass a seed to [`generate_adventure`][osrlib.crawl.generation.generate_adventure] to create a stocked dungeon. Roll a party with [`generate_party`][osrlib.crawl.party_generation.generate_party].
 - **Play with or without a referee.** A person or a language model can referee the game. For solo play or a group that shares control of the party, set [`Ruleset(referee="absent")`][osrlib.core.ruleset.Ruleset.referee]. The players then control every party member, including retainers and companions.

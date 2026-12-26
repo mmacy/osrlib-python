@@ -231,11 +231,12 @@ purchases, `origin` `"purchase"`, with who paid in `payers` and `payments_gp`.""
 # What the description of `TownSpec` becomes: the text before `Attributes:`, `Raises:`, and `Examples:`, which are all
 # left out. Each property describes its field, and each constraint that `Raises:` lists is in its field's description.
 _TOWN_SPEC = """\
-The party's home base and the usual place to settle a trip.
+A town's descriptions, services, prices, features, and hiring rules.
 
-Each adventure has one town. The party starts there and can return to rest,
-buy equipment, sell treasure, and pay a temple for healing. Walking home settles the
-`Expedition`. A temporary visit can leave it open."""
+Use one for `Adventure.town` and one for each
+`SettingTown` on a hex map. When you place an adventure on a map,
+`home_town` combines the chosen town with the adventure's features and
+named candidates for hire."""
 
 # What the description of `Event`, the base class of every event, becomes: the text before `Examples:`.
 _EVENT = """\

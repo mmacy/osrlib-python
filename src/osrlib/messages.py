@@ -1502,12 +1502,10 @@ _FINDINGS: dict[FindingCode, Callable[[Mapping[str, str | int | bool]], str]] = 
         "after meeting its objectives."
     ),
     "review.dungeon.not_placed": lambda params: (
-        f"The dungeon {params['dungeon_id']} has no place on the map, so the party can reach it only from inside "
-        "another dungeon."
+        f"Dungeon {params['dungeon_id']} has no entrance on the map. Check for a way in from another dungeon."
     ),
     "review.dungeon.cut_off": lambda params: (
-        f"The party can't walk from its home town to the dungeon {params['dungeon_id']}, because water lies between "
-        "them."
+        f"Water blocks every path on foot from the home town to dungeon {params['dungeon_id']}."
     ),
     "review.flag.never_set": lambda params: (
         f"This reads the flag {params['key']}, and nothing in the adventure sets it."

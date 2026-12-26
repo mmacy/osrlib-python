@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
 _KEY_PATTERN = r"[a-z0-9][a-z0-9_-]{0,39}"
 _Key = Annotated[str, Field(pattern=rf"^{_KEY_PATTERN}$")]
-"""The key of an adventure and its town, and the form of a setting's id."""
+"""Format shared by adventure keys and setting IDs."""
 _TownKey = Annotated[str, Field(pattern=rf"^{_KEY_PATTERN}(:[\s\S]+)?$", max_length=241)]
 """The key of a town: its adventure's key, or `<setting>:<town>` for a town on a map, which no adventure key can be."""
 

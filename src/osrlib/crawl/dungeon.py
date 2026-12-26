@@ -2463,16 +2463,16 @@ class AreaSpec(_Model):
 
 
 class WanderingRow(EncounterTableRow):
-    """A row of a level's own wandering table: what appears, how many, and when the adventure lets it.
+    """One result on a wandering monster table for a dungeon level or encounter zone.
 
     It is an [`EncounterTableRow`][osrlib.core.tables.EncounterTableRow] with one more field,
-    [`requires`][osrlib.crawl.dungeon.WanderingRow.requires], a condition on the adventure's state. Use it
-    for a creature or a group that the table should stop offering once the adventure says it is gone: the
-    ogre from room 12 after the party kills it, or a patrol after its faction has left. A row with no
-    `requires` is a plain row, and a table of such rows rolls as it always has.
+    [`requires`][osrlib.crawl.dungeon.WanderingRow.requires], a condition on when this result applies.
+    For example, use a condition to stop encounters with the ogre from room 12 after the party kills it.
+    Omit `requires` for a result that always applies.
 
     Build the rows in a [`WanderingTable`][osrlib.crawl.dungeon.WanderingTable], and put the table in
-    [`WanderingSpec.table`][osrlib.crawl.dungeon.WanderingSpec.table]. The built-in tables from
+    [`WanderingSpec.table`][osrlib.crawl.dungeon.WanderingSpec.table] or
+    [`ZoneSpec.table`][osrlib.crawl.region.ZoneSpec.table]. The built-in tables from
     [`load_encounter_tables`][osrlib.data.load_encounter_tables] have no conditions.
 
     Raises:
@@ -2500,7 +2500,8 @@ class WanderingRow(EncounterTableRow):
 
     requires: ConditionSpec | None = None
     """A condition that has to hold for the row to offer its monsters, or `None`, the default, for a row that is
-    always on offer. The session reads it with [`condition_holds`][osrlib.crawl.gates.condition_holds] each time the
+    always on offer. In a [`ZoneSpec`][osrlib.crawl.region.ZoneSpec], use the setting's flags and built-in items.
+    In a dungeon, [`condition_holds`][osrlib.crawl.gates.condition_holds] evaluates the condition each time the
     row comes up in a wandering check, against the adventure's flags, the party, and the hour at that moment.
 
     When it doesn't hold, the row is absent: the check finds nothing that time. It rolls no count dice, spawns
@@ -2523,11 +2524,14 @@ class WanderingRow(EncounterTableRow):
 
 
 class WanderingTable(EncounterTable):
-    """A level's own wandering monster table, whose rows can depend on the adventure's state.
+    """A wandering monster table for a dungeon level or a group of hexes.
+
+    Use [`ZoneSpec.table`][osrlib.crawl.region.ZoneSpec.table] to replace a terrain's encounters. The zone can
+    reference built-in monsters and [`Setting.monsters`][osrlib.crawl.adventure.Setting.monsters].
 
     It is an [`EncounterTable`][osrlib.core.tables.EncounterTable] whose rows are
     [`WanderingRow`][osrlib.crawl.dungeon.WanderingRow]s, so every rule of the core table holds: its dice, the
-    rows covering every total in order with no gap and no overlap, and each row's count. Use it for
+    rows covering every total in order with no gap and no overlap, and each row's count. For a dungeon, use
     [`WanderingSpec.table`][osrlib.crawl.dungeon.WanderingSpec.table], which also accepts a plain
     [`EncounterTable`][osrlib.core.tables.EncounterTable] at runtime and converts it, though a type checker
     asks for a `WanderingTable`. Write a `WanderingTable` yourself when a row needs a

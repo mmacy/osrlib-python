@@ -30,9 +30,9 @@ To store a [`Campaign`][osrlib.crawl.campaign.Campaign], use
 [`save_campaign`][osrlib.persistence.save_campaign] and [`load_campaign`][osrlib.persistence.load_campaign].
 The campaign records which run is open. Store the matching game save separately to resume play.
 
-To store a [`Setting`][osrlib.crawl.adventure.Setting] that you wrote, use
-[`save_setting`][osrlib.persistence.save_setting] and [`load_setting`][osrlib.persistence.load_setting]. It's content,
-as an adventure is, and nothing that happens in play changes it.
+Use [`save_setting`][osrlib.persistence.save_setting] and [`load_setting`][osrlib.persistence.load_setting] for a
+reusable [`Setting`][osrlib.crawl.adventure.Setting]. This document contains the map and towns as you wrote them.
+Changes during play belong in the game save.
 
 To reproduce a bug, pass the save to [`replay_session`][osrlib.persistence.replay_session].
 It runs the commands from the [`opening`][osrlib.crawl.session.GameSession.opening], a snapshot
@@ -1649,11 +1649,12 @@ def load_party_state(document: Mapping[str, object]) -> PartyState:
 def save_setting(setting: Setting) -> dict:
     """Save a setting as a JSON-compatible document.
 
-    Read it back with [`load_setting`][osrlib.persistence.load_setting]. It doesn't check what the setting refers to, so
-    you can save a draft. Keep the document with the referee, because it has the referee's notes and every hidden thing.
+    Store the whole dictionary as JSON and read it back with [`load_setting`][osrlib.persistence.load_setting].
+    You can save a draft with unresolved references. Call [`validate_setting`][osrlib.crawl.adventure.validate_setting]
+    before publishing. The document includes referee notes and uncharted hexes, so give players a separate map.
 
     Args:
-        setting: The setting.
+        setting: The [`Setting`][osrlib.crawl.adventure.Setting] to serialize independently of any adventure.
 
     Returns:
         A JSON-compatible dictionary with `kind` set to `"setting"`, `schema_version`, `engine_version`, and `payload`.
@@ -1684,22 +1685,48 @@ def save_setting(setting: Setting) -> dict:
 
 
 def load_setting(document: Mapping[str, object]) -> Setting:
-    """Read a setting back from a document that [`save_setting`][osrlib.persistence.save_setting] wrote.
+    """Load a setting or draft from a decoded JSON document.
 
-    It checks the form of the document and the lengths of its strings, and not what the setting refers to. Call
-    [`validate_setting`][osrlib.crawl.adventure.validate_setting] on the result before play.
+    The loader checks the envelope, field formats, and length limits. A draft can still contain a town off the map
+    or a reference to a missing monster. Call [`validate_setting`][osrlib.crawl.adventure.validate_setting] to check
+    these before placing an adventure.
 
     Args:
-        document: The complete document from `save_setting`.
+        document: The complete dictionary from [`save_setting`][osrlib.persistence.save_setting], including
+            `kind="setting"`, the version stamps, and `payload`.
 
     Returns:
-        The [`Setting`][osrlib.crawl.adventure.Setting].
+        A frozen [`Setting`][osrlib.crawl.adventure.Setting] with the authored map, towns, and monsters.
 
     Raises:
-        ContentValidationError: The envelope is invalid, the document is nested too deeply, a field has the wrong form,
-            or a string or a template is over a limit of `validate_setting`.
+        ContentValidationError: If the kind or envelope is invalid, nesting exceeds 128 levels, a field has an
+            invalid format, or a string or template exceeds its length limit.
         osrlib.errors.SaveVersionError: If the schema version exceeds
             [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION]. Upgrade osrlib before retrying.
+
+    Examples:
+        ```python
+        import json
+
+        from osrlib.crawl.adventure import validate_setting
+        from osrlib.persistence import load_setting
+
+        draft = '''{
+            "kind": "setting",
+            "schema_version": 6,
+            "engine_version": "3.2.0",
+            "payload": {
+                "id": "vale",
+                "name": "The Vale",
+                "region": {"rows": ["FP"], "legend": {"F": "forest", "P": "clear"}},
+                "towns": [{"id": "ford", "at": "0201", "town": {"name": "Ash Ford"}}]
+            }
+        }'''
+        setting = load_setting(json.loads(draft))
+        validate_setting(setting)
+        print(setting.town("ford").at, setting.region.terrain("0101").value)
+        # 0201 forest
+        ```
     """
     try:
         setting = Setting.model_validate(check_document(document, "setting"))

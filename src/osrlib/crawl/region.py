@@ -1,12 +1,11 @@
-r"""The hex map of a setting, and the geometry of its hexes.
+r"""Draw a map of six-mile hexes and find distances, neighbours, and routes.
 
-A [`RegionSpec`][osrlib.crawl.region.RegionSpec] is a map of hexes that are 6 miles across. You draw its terrain as rows
-of letters with a legend, and everything else on it names a hex by its address: four digits, the column and then the
-row, such as `"0304"` for column 3 and row 4. Put the region in a [`Setting`][osrlib.crawl.adventure.Setting], which
-adds the towns.
+Build a [`RegionSpec`][osrlib.crawl.region.RegionSpec] from rows of letters and a terrain legend. Add towns and monsters
+by putting the map in a [`Setting`][osrlib.crawl.adventure.Setting].
 
-Columns run north to south, and an even column sits half a hex lower than the odd ones beside it. So each hex has six
-neighbours, in the six [`HexDirection`][osrlib.crawl.region.HexDirection]s:
+Each [`HexAddress`][osrlib.crawl.region.HexAddress] has four digits. Read the column first, then the row, starting at
+`"0101"` in the northwest. Even columns sit half a hex lower than odd columns. From `"0201"`, the hex to the northeast
+is `"0301"` and the one to the southeast is `"0302"`.
 
 ```text
  ____      ____
@@ -17,17 +16,18 @@ neighbours, in the six [`HexDirection`][osrlib.crawl.region.HexDirection]s:
      \____/
 ```
 
-The members:
+Use [`RouteSpec`][osrlib.crawl.region.RouteSpec] for a road, trail, or river, [`HexSpec`][osrlib.crawl.region.HexSpec]
+for a named place, and [`ZoneSpec`][osrlib.crawl.region.ZoneSpec] to change encounters in part of the region.
 
-- [`RegionSpec`][osrlib.crawl.region.RegionSpec]: the map, and what there is to ask about one of its hexes.
-- [`RouteSpec`][osrlib.crawl.region.RouteSpec]: a road, a trail, or a river.
-- [`HexSpec`][osrlib.crawl.region.HexSpec]: a named place on the map.
-- [`ZoneSpec`][osrlib.crawl.region.ZoneSpec]: a group of hexes with encounters of its own.
-- [`HexDirection`][osrlib.crawl.region.HexDirection]: the way from one hex to the next.
-- [`HexAddress`][osrlib.crawl.region.HexAddress]: the type of a field with an address.
-- [`hex_address`][osrlib.crawl.region.hex_address] and [`parse_address`][osrlib.crawl.region.parse_address]: write an
-  address from a column and a row, and read one.
-- [`hex_distance`][osrlib.crawl.region.hex_distance]: the distance between two hexes.
+```python
+from osrlib.crawl.region import HexDirection, RegionSpec, hex_distance
+
+region = RegionSpec(rows=("FFF", "HPP"), legend={"F": "forest", "H": "hills", "P": "clear"})
+next_hex = region.neighbour("0201", HexDirection.SOUTHEAST)
+assert next_hex is not None
+print(next_hex, region.terrain(next_hex).value, hex_distance("0101", next_hex))
+# 0302 clear 2
+```
 """
 
 import re
@@ -60,21 +60,21 @@ __all__ = [
 ]
 
 MAX_ROUTES = 1_000
-"""The most routes a map may have: 1,000."""
+"""A region can contain up to 1,000 roads, trails, and rivers combined."""
 
 MAX_ROUTE_HEXES = 29_403
-"""The most hexes that all the routes of a map may have together: 29,403.
+"""A region can contain up to 29,403 addresses across all route paths.
 
-That's a road, a trail, and a river through every hex of the largest map. A hex counts once for each time a route names
-it."""
+Count each occurrence, including repeated visits to a hex and intersections shared by several routes."""
 
 MAX_ZONES = 9_801
-"""The most zones a map may have: 9,801, one for each hex of the largest map."""
+"""A region can have up to 9,801 encounter zones, one per hex on a 99 by 99 map."""
 
 HexAddress = Annotated[str, Field(pattern=r"^(0[1-9]|[1-9][0-9]){2}$")]
-"""The address of a hex: four digits, the column and then the row, each from `01` to `99`, such as `"0304"`.
+"""A four-digit string with the column first and the row second, each from `01` to `99`.
 
-Annotate a field with it, and pydantic refuses any other string."""
+Use this annotation on a Pydantic field to check the format. For example, `"0304"` means column 3, row 4.
+Use [`RegionSpec.in_bounds`][osrlib.crawl.region.RegionSpec.in_bounds] to check a particular map."""
 
 _ADDRESS = re.compile(r"(0[1-9]|[1-9][0-9])(0[1-9]|[1-9][0-9])")
 
@@ -85,27 +85,27 @@ class HexDirection(_StrEnum):
     NORTH = "north"
     """To the next row up in the same column."""
     NORTHEAST = "northeast"
-    """To the higher of the two neighbours in the next column."""
+    """To the upper neighbour in the column to the east."""
     SOUTHEAST = "southeast"
-    """To the lower of the two neighbours in the next column."""
+    """To the lower neighbour in the column to the east."""
     SOUTH = "south"
     """To the next row down in the same column."""
     SOUTHWEST = "southwest"
-    """To the lower of the two neighbours in the column before."""
+    """To the lower neighbour in the column to the west."""
     NORTHWEST = "northwest"
-    """To the higher of the two neighbours in the column before."""
+    """To the upper neighbour in the column to the west."""
 
     def turned(self, steps: int) -> HexDirection:
-        """Return the direction after a turn of 60° for each step, clockwise, or counterclockwise for a negative number.
+        """Turn clockwise in steps of 60° and return the new direction.
 
         Args:
-            steps: How many times to turn by 60°.
+            steps: Number of steps. Use a negative integer to turn counterclockwise.
 
         Returns:
             The new direction.
 
         Raises:
-            ValueError: If `steps` isn't a whole number.
+            ValueError: If `steps` isn't an integer or is a boolean.
 
         Examples:
             ```python
@@ -121,7 +121,7 @@ class HexDirection(_StrEnum):
 
 _CLOCKWISE = tuple(HexDirection)
 
-# On these axes a step in one direction adds the same two numbers from every hex. `_axes` reads an address onto them.
+# In axial coordinates, each direction has the same offset in odd and even columns.
 _STEPS: Mapping[HexDirection, tuple[int, int]] = {
     HexDirection.NORTH: (0, -1),
     HexDirection.NORTHEAST: (1, -1),
@@ -141,10 +141,18 @@ def hex_address(column: int, row: int) -> str:
         row: The row, from 1 at the north edge of the map to 99.
 
     Returns:
-        The address.
+        A four-digit string. Use [`parse_address`][osrlib.crawl.region.parse_address] for the inverse.
 
     Raises:
-        ValueError: If `column` or `row` isn't a whole number from 1 to 99.
+        ValueError: If either coordinate is a boolean or isn't an integer from 1 to 99.
+
+    Examples:
+        ```python
+        from osrlib.crawl.region import hex_address
+
+        print([hex_address(column, 2) for column in range(1, 4)])
+        # ['0102', '0202', '0302']
+        ```
     """
     _require_int("column", column, 1, 99)
     _require_int("row", row, 1, 99)
@@ -155,13 +163,22 @@ def parse_address(address: str) -> tuple[int, int]:
     """Return the column and the row of an address, such as `(3, 4)` for `"0304"`.
 
     Args:
-        address: The address.
+        address: Four digits as returned by [`hex_address`][osrlib.crawl.region.hex_address].
 
     Returns:
-        The column and the row, each from 1 to 99. They can be off a map.
+        The column and row, each from 1 to 99, regardless of the size of any particular map.
 
     Raises:
-        ValueError: If `address` isn't the address of a hex.
+        ValueError: If the string lacks four ASCII digits or either coordinate is `00`.
+
+    Examples:
+        ```python
+        from osrlib.crawl.region import parse_address
+
+        column, row = parse_address("0304")
+        print(row - 1, column - 1)  # Index the row first in a grid of strings.
+        # 3 2
+        ```
     """
     match = _ADDRESS.fullmatch(address) if isinstance(address, str) else None
     if match is None:
@@ -170,14 +187,14 @@ def parse_address(address: str) -> tuple[int, int]:
 
 
 def hex_distance(start: str, end: str) -> int:
-    """Return the distance between two hexes: the fewest steps from one to the other, whatever the terrain.
+    """Return the fewest steps between two hexes, ignoring terrain and map boundaries.
 
     Args:
-        start: The address of one hex.
+        start: A [`HexAddress`][osrlib.crawl.region.HexAddress] such as `"0101"`.
         end: The address of the other.
 
     Returns:
-        The number of steps, which is 1 for neighbours and 0 for one hex.
+        The distance in hexes. Neighbours are one step apart. Identical addresses give zero.
 
     Raises:
         ValueError: If `start` or `end` isn't the address of a hex.
@@ -195,7 +212,7 @@ def hex_distance(start: str, end: str) -> int:
 
 
 def _axes(address: str) -> tuple[int, int]:
-    """Return the column, and the row less the half steps that the columns before this one add."""
+    """Convert staggered columns to axial coordinates for distance and direction calculations."""
     column, row = parse_address(address)
     return column, row - (column - 1) // 2
 
@@ -206,9 +223,13 @@ def _offset(start: str, end: str) -> tuple[int, int]:
 
 
 class RouteSpec(_Model):
-    """A road, a trail, or a river, which runs from hex to neighbouring hex.
+    """A road, trail, or river that the party can follow in either direction.
 
-    A party that follows a route of any kind can't lose its way. Only a road is faster to travel.
+    Add the route to [`RegionSpec.routes`][osrlib.crawl.region.RegionSpec.routes].
+    [`validate_setting`][osrlib.crawl.adventure.validate_setting] checks each step for adjacency, bounds, and dry land.
+
+    Raises:
+        ValueError: If the kind is unknown, an address is malformed, or the path has fewer than two addresses.
 
     Examples:
         ```python
@@ -223,51 +244,82 @@ class RouteSpec(_Model):
     model_config = ConfigDict(frozen=True)
 
     kind: Literal["road", "trail", "river"]
-    """What the route is."""
+    """Use `"road"`, `"trail"`, or `"river"`. All three mark a way to follow without getting lost. Only roads increase
+    travel speed."""
     name: str = ""
-    """What the players call it, such as `"The King's Road"`, or an empty string, the default, for no name."""
+    """Name to show players, up to 200 characters. Leave it empty for an unnamed route."""
     path: tuple[HexAddress, ...] = Field(min_length=2)
-    """The hexes it runs through, in order. Each one is a neighbour of the one before it, on dry land. The party can
-    follow the route in either direction."""
+    """List at least two [`HexAddress`][osrlib.crawl.region.HexAddress] strings in travel order. Each successive pair
+    must be neighbours on dry land. For a river, trace the hexes along its banks. Routes can cross or share hexes."""
 
 
 class HexSpec(_Model):
-    """A named place on the map, with what the players and the referee read about it."""
+    """A named place to add to [`RegionSpec.places`][osrlib.crawl.region.RegionSpec.places].
+
+    Set `landmark_range` for a place that helps travellers get their bearings.
+
+    Raises:
+        ValueError: If the name is empty, the address is malformed, or a range is outside 0 to 99 or isn't an integer.
+
+    Examples:
+        ```python
+        from osrlib.crawl.region import HexSpec, hex_distance
+
+        tor = HexSpec(at="0401", name="Crow Tor", landmark_range=2)
+        assert tor.landmark_range is not None
+        print(hex_distance("0303", tor.at) <= tor.landmark_range)
+        # True
+        ```
+    """
 
     model_config = ConfigDict(frozen=True)
 
     at: HexAddress
-    """The hex the place is in. A hex has at most one place."""
+    """The place's [`HexAddress`][osrlib.crawl.region.HexAddress] on the map. Only one place can occupy a hex, but it
+    can share the hex with a town or a dungeon entrance."""
     name: str = Field(min_length=1)
-    """What the players call the place."""
+    """Name for players, from 1 to 200 characters, such as `"Crow Tor"`."""
     description: str = ""
-    """What the players read about the place, or an empty string, the default, for nothing."""
+    """Text for players who reach this hex. Leave it empty to supply only a name."""
     referee_notes: str = ""
-    """What the referee reads about the place, and the players never do."""
+    """Optional text for the referee alone. Put secrets here and leave this field off player maps."""
     landmark_range: StrictInt | None = Field(default=None, ge=0, le=99)
-    """The greatest distance in hexes from which everyone recognizes the place, such as 2 for a lone mountain, or 0 for
-    a place that everyone recognizes on its own hex. `None`, the default, is a place that isn't a landmark."""
+    """Maximum distance in hexes at which travellers recognize the landmark, from 0 to 99 inclusive. Use 0 for a
+    landmark recognizable only in its own hex. The default, `None`, marks an ordinary place."""
 
 
 class ZoneSpec(_Model):
-    """A group of hexes that replaces the chance of an encounter, the table of what the party meets, or both.
+    """Override the terrain's encounter chance, encounter table, or both for a group of hexes.
+
+    Add the zone to [`RegionSpec.zones`][osrlib.crawl.region.RegionSpec.zones]. A zone can span several terrains.
 
     Raises:
-        ValueError: If the zone has neither a `chance_in_six` nor a `table`.
+        ValueError: If `id` or `hexes` is empty, an address or chance is invalid, or both overrides are `None`.
+
+    Examples:
+        ```python
+        from osrlib.crawl.region import ZoneSpec
+
+        sanctuary = ZoneSpec(id="sanctuary", hexes=("0101", "0201"), chance_in_six=0)
+        print(sanctuary.hexes)
+        # ('0101', '0201')
+        ```
     """
 
     model_config = ConfigDict(frozen=True)
 
     id: str = Field(min_length=1)
-    """The zone's id, unique in the region."""
+    """Unique ID among the region's zones. Use 1 to 200 characters and avoid the reserved form `@<key>/<id>`."""
     hexes: tuple[HexAddress, ...] = Field(min_length=1)
-    """The hexes of the zone. They don't have to touch. A hex is in at most one zone."""
+    """One or more [`HexAddress`][osrlib.crawl.region.HexAddress] strings on the map. The hexes can be far apart,
+    but two zones can't include the same hex."""
     chance_in_six: StrictInt | None = Field(default=None, ge=0, le=6)
-    """The chance of an encounter in six, or `None`, the default, for the chance of each hex's terrain. With 0, the
-    party meets nobody."""
+    """Number of chances in six of a wandering encounter, from 0 (never) to 6 (certain). Omit it or use `None`
+    to retain each hex's terrain chance. In that case, supply `table`."""
     table: WanderingTable | None = None
-    """The table of what the party meets, as for [`WanderingSpec.table`][osrlib.crawl.dungeon.WanderingSpec.table] on a
-    dungeon level, or `None`, the default, for the table of each hex's terrain."""
+    """A [`WanderingTable`][osrlib.crawl.dungeon.WanderingTable] to use throughout the zone. Rows can reference
+    built-in monsters and [`Setting.monsters`][osrlib.crawl.adventure.Setting.monsters]. Conditions use the setting's
+    flags. Omit the table or use `None` to retain each terrain's table and supply `chance_in_six` instead."""
 
     @model_validator(mode="after")
     def _replaces_something(self) -> ZoneSpec:
@@ -277,14 +329,14 @@ class ZoneSpec(_Model):
 
 
 class RegionSpec(_Model):
-    """A map of hexes, 6 miles across each: the terrain, and the routes, the places, and the zones on it.
+    """A rectangular grid of six-mile hexes with routes, named places, and encounter zones.
 
-    Its methods answer questions about one hex. Each takes an address and raises `ValueError` for a string that isn't
-    one, and for a hex off the map where the answer would mean nothing.
+    Put the map in [`Setting.region`][osrlib.crawl.adventure.Setting.region] and call
+    [`validate_setting`][osrlib.crawl.adventure.validate_setting] to check positions, paths, and references.
 
     Raises:
-        ValueError: If the rows don't all have the same width, one has a letter that isn't in the `legend`, or there are
-            too many routes, zones, or hexes in the routes.
+        ValueError: If the grid is empty, uneven, or larger than 99 by 99, a symbol lacks a terrain, a field has
+            the wrong format, or a route or zone limit is exceeded.
 
     Examples:
         ```python
@@ -307,26 +359,33 @@ class RegionSpec(_Model):
     model_config = ConfigDict(frozen=True)
 
     rows: tuple[Annotated[str, Field(min_length=1, max_length=99)], ...] = Field(min_length=1, max_length=99)
-    """The terrain, one string for each row from north to south, and one letter in it for each column from west to east.
-    A map has at most 99 rows and 99 columns, and every row has the same width."""
+    """One string per row, north to south. Write one character per hex, west to east, without indentation for
+    the stagger. All rows must have the same width. Both dimensions range from 1 to 99. The first character of the
+    first row sets the terrain at `"0101"`."""
     legend: Annotated[Mapping[Annotated[str, Field(min_length=1, max_length=1)], Terrain], FrozenMap]
-    """The [`Terrain`][osrlib.core.wilderness.Terrain] of each letter in the `rows`, such as `{"F": "forest"}`. A letter
-    can be any one character. Two letters can have the same terrain, to tell one forest from another, and a letter that
-    no row has does no harm, so several maps can share a legend."""
+    """Give every symbol in `rows` a [`Terrain`][osrlib.core.wilderness.Terrain] value. Each key must be one
+    character. Two letters can share a terrain. For example, use `{"P": "forest", "O": "forest"}` to distinguish
+    pine from oak while applying the same terrain rules. Unused letters are valid, so you can reuse a legend
+    across maps."""
     routes: tuple[RouteSpec, ...] = Field(default=(), max_length=MAX_ROUTES)
-    """The roads, the trails, and the rivers, at most [`MAX_ROUTES`][osrlib.crawl.region.MAX_ROUTES] of them, with at
-    most [`MAX_ROUTE_HEXES`][osrlib.crawl.region.MAX_ROUTE_HEXES] hexes in all their paths together."""
+    """Roads, trails, and rivers as [`RouteSpec`][osrlib.crawl.region.RouteSpec] entries. Omit for no routes.
+    The limits are 1,000 routes ([`MAX_ROUTES`][osrlib.crawl.region.MAX_ROUTES]) and 29,403 addresses
+    ([`MAX_ROUTE_HEXES`][osrlib.crawl.region.MAX_ROUTE_HEXES]) across their paths, counting repeats."""
     places: tuple[HexSpec, ...] = ()
-    """The named places."""
+    """Optional [`HexSpec`][osrlib.crawl.region.HexSpec] entries for named places and landmarks. Give each a
+    different address on the map. Other hexes need no entry."""
     zones: tuple[ZoneSpec, ...] = Field(default=(), max_length=MAX_ZONES)
-    """The groups of hexes with encounters of their own, at most [`MAX_ZONES`][osrlib.crawl.region.MAX_ZONES]."""
+    """Up to 9,801 [`ZoneSpec`][osrlib.crawl.region.ZoneSpec] entries with distinct IDs and no overlapping hexes.
+    Use [`MAX_ZONES`][osrlib.crawl.region.MAX_ZONES] for the limit. By default every hex uses its terrain's rules."""
     charted: tuple[HexAddress, ...] | Literal["all"] = ()
-    """The hexes on the players' map when play starts, or `"all"` for every hex. The default is none."""
+    """Addresses to show on the players' starting map. Supply a sequence such as `("0101", "0201")`, or `"all"`
+    for the whole region. The default empty tuple reveals no terrain. Mark each dungeon entrance separately with
+    [`SitePlacement.charted`][osrlib.crawl.adventure.SitePlacement.charted]."""
 
     @model_validator(mode="before")
     @classmethod
     def _few_enough_routes_and_zones(cls, data: object) -> object:
-        """Count what a document has before anything builds a model for each of them."""
+        """Reject oversized collections before parsing individual routes and zones."""
         if not isinstance(data, Mapping):
             return data
         counts = {name: len(data[name]) for name in ("routes", "zones") if isinstance(data.get(name), list | tuple)}
@@ -353,22 +412,31 @@ class RegionSpec(_Model):
 
     @property
     def width(self) -> int:
-        """The number of columns."""
+        """Number of columns, also the easternmost column number."""
         return len(self.rows[0])
 
     @property
     def height(self) -> int:
-        """The number of rows."""
+        """Number of rows, also the southernmost row number."""
         return len(self.rows)
 
     def in_bounds(self, address: str) -> bool:
-        """Return whether a hex is on the map.
+        """Return whether a well-formed address falls within this map.
 
         Args:
-            address: The hex's address.
+            address: A [`HexAddress`][osrlib.crawl.region.HexAddress] such as `"0304"`.
 
         Raises:
-            ValueError: If `address` isn't the address of a hex.
+            ValueError: If the address is malformed. A valid address outside the map returns `False`.
+
+        Examples:
+            ```python
+            from osrlib.crawl.region import RegionSpec
+
+            region = RegionSpec(rows=("PP",), legend={"P": "clear"})
+            print(region.in_bounds("0201"), region.in_bounds("0202"))
+            # True False
+            ```
         """
         column, row = parse_address(address)
         return column <= self.width and row <= self.height
@@ -377,10 +445,19 @@ class RegionSpec(_Model):
         """Return the terrain of a hex.
 
         Args:
-            address: The hex's address.
+            address: A [`HexAddress`][osrlib.crawl.region.HexAddress] on this map.
 
         Raises:
-            ValueError: If the hex isn't on the map.
+            ValueError: If the address is malformed or outside the map.
+
+        Examples:
+            ```python
+            from osrlib.crawl.region import RegionSpec
+
+            coast = RegionSpec(rows=("PW",), legend={"P": "clear", "W": "water"})
+            print(coast.terrain("0201").value)
+            # water
+            ```
         """
         self._require_hex(address)
         column, row = parse_address(address)
@@ -390,11 +467,23 @@ class RegionSpec(_Model):
         """Return the address of the next hex in a direction, or `None` at the edge of the map.
 
         Args:
-            address: The hex to start from.
-            direction: The way to the neighbour.
+            address: Starting [`HexAddress`][osrlib.crawl.region.HexAddress] on this map.
+            direction: One of the six [`HexDirection`][osrlib.crawl.region.HexDirection] values.
+
+        Returns:
+            The adjacent address, including water, or `None` if the step would leave the map.
 
         Raises:
-            ValueError: If the hex isn't on the map, or `direction` isn't a direction.
+            ValueError: If the starting address is malformed or off the map, or the direction is invalid.
+
+        Examples:
+            ```python
+            from osrlib.crawl.region import HexDirection, RegionSpec
+
+            region = RegionSpec(rows=("PPP", "PPP"), legend={"P": "clear"})
+            print(region.neighbour("0201", HexDirection.NORTHEAST))
+            # 0301
+            ```
         """
         self._require_hex(address)
         across, down = _axes(address)
@@ -404,25 +493,34 @@ class RegionSpec(_Model):
         return hex_address(column, row) if 1 <= column <= self.width and 1 <= row <= self.height else None
 
     def routes_from(self, address: str) -> tuple[tuple[RouteSpec, HexDirection], ...]:
-        """Return each route that leads out of a hex, with the way it leads.
-
-        A route that runs through the hex is there twice, once for each way.
+        """Return the directions in which each route leaves a hex.
 
         Args:
-            address: The hex's address.
+            address: A [`HexAddress`][osrlib.crawl.region.HexAddress] on this map.
 
         Returns:
-            The routes in the order of `routes`, and each one's ways in the order of its `path`.
+            One pair per route and distinct direction, or an empty tuple if no route leaves the hex. Pairs follow
+            route order, then the order in which each direction first occurs along the path. Both directions count.
 
         Raises:
-            ValueError: If the hex isn't on the map.
+            ValueError: If the address is malformed or outside the map.
+
+        Examples:
+            ```python
+            from osrlib.crawl.region import RegionSpec, RouteSpec
+
+            road = RouteSpec(kind="road", path=("0101", "0201", "0301"))
+            region = RegionSpec(rows=("PPP",), legend={"P": "clear"}, routes=(road,))
+            print([way.value for route, way in region.routes_from("0201")])
+            # ['northwest', 'northeast']
+            ```
         """
         self._require_hex(address)
         return self._ways.get(address, ())
 
     @cached_property
     def _ways(self) -> dict[str, tuple[tuple[RouteSpec, HexDirection], ...]]:
-        """The answers of `routes_from`, collected once, because a view asks for every hex the players know."""
+        """Index exits once so a map display can look up each charted hex without scanning every route."""
         ways: dict[str, dict[tuple[int, HexDirection], RouteSpec]] = {}
         for index, route in enumerate(self.routes):
             for one, other in pairwise(route.path):
@@ -435,31 +533,32 @@ class RegionSpec(_Model):
     def open_way(
         self, address: str, direction: HexDirection, intended: HexDirection | None = None
     ) -> HexDirection | None:
-        """Return the open direction nearest to the one given, for a party on foot that can't choose its way.
+        """Find the smallest turn that leads to dry land on this map.
 
-        A direction is open if it leads to a hex of the map that isn't water. If the direction given isn't open, the
-        party turns aside as little as it can. When it could turn as little to either side, it takes the side nearer to
-        the direction it `intended`, or turns clockwise if that doesn't settle it.
+        If two turns are equally small, prefer the one closer to `intended`. If the tie remains or you omit
+        `intended`, turn clockwise. Use [`neighbour`][osrlib.crawl.region.RegionSpec.neighbour] for the destination.
 
         Args:
-            address: The hex the party is in.
-            direction: The way it's going.
-            intended: The way it means to go, when that's another.
+            address: Starting [`HexAddress`][osrlib.crawl.region.HexAddress] on this map.
+            direction: The party's actual heading, which can differ from its intended course.
+            intended: The direction the party meant to take before it went off course, if known.
 
         Returns:
-            The direction to take, or `None` when no direction is open.
+            The original heading if open, the nearest open direction otherwise, or `None` if every exit is blocked.
 
         Raises:
-            ValueError: If the hex isn't on the map, or `direction` or `intended` isn't a direction.
+            ValueError: If the address is malformed or outside the map, or either direction is invalid.
 
         Examples:
             ```python
             from osrlib.crawl.region import HexDirection, RegionSpec
 
-            region = RegionSpec(rows=("PPP", "PPP"), legend={"P": "clear"})
-            # The party means to go south from the bottom row, and it's straying to the southeast.
-            print(region.open_way("0202", HexDirection.SOUTHEAST, HexDirection.SOUTH).value)
+            region = RegionSpec(rows=("PWP", "PPP"), legend={"P": "clear", "W": "water"})
+            # North is water. Both diagonals are open.
+            print(region.open_way("0202", HexDirection.NORTH).value)
             # northeast
+            print(region.open_way("0202", HexDirection.NORTH, HexDirection.NORTHWEST).value)
+            # northwest
             ```
         """
         heading = HexDirection(direction)

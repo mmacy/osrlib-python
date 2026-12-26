@@ -222,8 +222,8 @@ def _lines(excesses: Iterable[_Excess]) -> list[str]:
 def _refuse_over_limits(content: BaseModel, document: str = "adventure") -> None:
     """Raise `ContentValidationError` for an adventure, a setting, or a placement with anything over a limit.
 
-    It comes before anything that copies ids into keys and labels, so these problems are reported alone. `document` is
-    what the message says failed validation.
+    Check lengths before copying IDs into keys and labels. Report these errors separately and identify the type of
+    document in the first line.
     """
     if lines := _lines(_excesses(content)):
         raise ContentValidationError(f"{document} validation failed:\n" + "\n".join(lines))
