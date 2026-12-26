@@ -68,7 +68,7 @@ print([(member.name, session.party.kind_of(member.id).value) for member in sessi
 ```
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Annotated
 
 from pydantic import ConfigDict, Field, model_validator
@@ -276,15 +276,30 @@ def _refuse_oversized_hiring(applicants: Sequence[Applicant]) -> None:
         raise ContentValidationError("the save has applicant ids that are too long:\n" + "\n".join(problems))
 
 
-def _forget_member(session, member_id: str) -> None:
-    """Clear a former member's reputation and remove their refusals from all towns."""
-    session.party_state.reputation.pop(member_id, None)
+def _forget_refusals(session, member_id: str) -> list[str]:
+    """Make every applicant in every town forget that they turned a former member down, and return their ids."""
+    forgot: list[str] = []
     for town in session.setting_state.towns.values():
-        if any(member_id in applicant.refused for applicant in town.applicants):
+        turned_down = [applicant.id for applicant in town.applicants if member_id in applicant.refused]
+        if turned_down:
+            forgot.extend(turned_down)
             town.applicants = [
                 applicant.model_copy(
                     update={"refused": tuple(other for other in applicant.refused if other != member_id)}
                 )
+                for applicant in town.applicants
+            ]
+    return forgot
+
+
+def _remember_refusals(session, member_id: str, applicant_ids: Collection[str]) -> None:
+    """Undo `_forget_refusals` for a member who comes back, for the applicants who are still for hire."""
+    for town in session.setting_state.towns.values():
+        if any(applicant.id in applicant_ids for applicant in town.applicants):
+            town.applicants = [
+                applicant.model_copy(update={"refused": (*applicant.refused, member_id)})
+                if applicant.id in applicant_ids
+                else applicant
                 for applicant in town.applicants
             ]
 

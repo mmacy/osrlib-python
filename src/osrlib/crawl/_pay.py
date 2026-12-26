@@ -499,13 +499,11 @@ def _let_go(session, member: Character, record: RetainerRecord, reason: MemberLe
     doesn't change, because a statue spreads no word. `_dismiss_rejections` has refused the dismissal of a statue
     that carries an item the adventure depends on.
     """
-    from osrlib.crawl import _control
     from osrlib.crawl.session import _remove_one_member
 
     party: Party = session.party
     statue = _petrified(member)
     recipient = None if statue else _recipient(party, member, record.employer_id)
-    _control._drop_record(party, record.member_id)
     events = _remove_one_member(session, member, recipient, removed_with=None, reason=reason)
     # As for a deserter, the reputation's event follows the departure's.
     if record.owed_cp and not statue:

@@ -238,7 +238,6 @@ def _handle_leave_party(session, command: LeaveParty) -> tuple[list[Rejection], 
     if not any(_stands(other) for other in staying):
         return [Rejection(code="party.remove.last_standing", params={"character": member_id})], []
     recipient = _goods_recipient(staying)
-    _control._drop_record(party, member_id)
     return [], session_module._remove_one_member(
         session, member, recipient, removed_with=None, reason=MemberLeaveReason.LEFT
     )

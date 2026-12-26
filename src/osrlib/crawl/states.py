@@ -4,6 +4,7 @@ Read these three blocks on [`GameSession`][osrlib.crawl.session.GameSession] to 
 
 - [`PartyState`][osrlib.crawl.states.PartyState] tracks the party, its clock, and its effects.
   An [`Expedition`][osrlib.crawl.states.Expedition] records treasure, wages, and defeated monsters for one trip.
+  A [`MemberRecord`][osrlib.crawl.states.MemberRecord] holds each character who stayed behind in a town.
 - [`SettingState`][osrlib.crawl.states.SettingState] maps each adventure's key to its
   [`TownState`][osrlib.crawl.states.TownState], where you can find applicants and the recruit waiting in town.
 - [`AdventureState`][osrlib.crawl.states.AdventureState] tracks changes to the map, creatures, flags, and quests.
@@ -89,7 +90,7 @@ from osrlib.crawl._names import _KEY_PATTERN, _qualified_id
 from osrlib.crawl._ref_lists import _RefList
 from osrlib.crawl.dungeon import DungeonState
 from osrlib.crawl.hiring import Applicant, _refuse_shared_applicant_ids
-from osrlib.crawl.party import Party
+from osrlib.crawl.party import CompanionRecord, Party, RetainerRecord, _drop_record, _member_valuation_cp
 
 __all__ = [
     "AdventureState",
@@ -99,6 +100,7 @@ __all__ = [
     "Expedition",
     "Handoff",
     "JournalEntry",
+    "MemberRecord",
     "ObjectiveState",
     "PartyState",
     "QuestState",
@@ -319,6 +321,47 @@ class DeprivationState(_Model):
         return max(self.food_days, self.water_days)
 
 
+class MemberRecord(_Model):
+    """A character who left the party in a town and can come back, with all that the party's state had on them.
+
+    [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] adds one to
+    [`PartyState.away`][osrlib.crawl.states.PartyState.away]. [`Rejoin`][osrlib.crawl.commands.Rejoin] and
+    [`CarryOn`][osrlib.crawl.commands.CarryOn] bring the character back under the same ID. Nothing here changes while
+    the character is away. When they come back, the engine works out from `left_round` what the time did to them.
+
+    A character who leaves in another way, such as with [`RemoveMember`][osrlib.crawl.commands.RemoveMember], or while
+    the party is [`fallen`][osrlib.crawl.states.PartyState.fallen], has no record and is gone for good.
+    """
+
+    model_config = ConfigDict(validate_assignment=True)
+
+    character: Character
+    """The character as they left, with everything they carry."""
+    effects: list[ActiveEffect] = []
+    """The effects on the character, taken out of [`PartyState.ledger`][osrlib.crawl.states.PartyState.ledger]. Their
+    rounds are rounds of the party's clock, so an effect can come due while the character is away."""
+    player_effect_ids: dict[str, str] = {}
+    """The ID the players know each of the character's effects by, keyed by effect ID."""
+    death_record: DeathRecord | None = None
+    """When and how the character died, or `None` if the party has no record of a death."""
+    deprivation: DeprivationState | None = None
+    """The character's days without food and water, or `None` if the party hadn't counted any."""
+    reputation: int = Field(default=0, ge=-2, le=0)
+    """The penalty to the character's hiring rolls, from -2 to 0."""
+    last_prepared_sleep: int | None = None
+    """The party's `sleep_count` when the character last prepared spells, or `None`."""
+    retainer: RetainerRecord | None = None
+    """The terms a retainer worked on, with what they're owed, or `None` for anyone else."""
+    companion: CompanionRecord | None = None
+    """Who controlled a companion and what they appeared to be, or `None` for anyone else."""
+    refused_by: list[str] = []
+    """The IDs of the applicants for hire who had turned the character down, in any town."""
+    left_round: int = Field(ge=0)
+    """The round on the party's clock when the character left."""
+    town: _AdventureKey
+    """The key of the town the character is in, which is the key of its adventure."""
+
+
 # ---------------------------------------------------------------------------- the blocks
 
 
@@ -458,6 +501,63 @@ class PartyState(_WithDefinitions):
     [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] records these IDs when the party leaves
     without winning. The engine checks them when the party sells treasure or loses a member. For example,
     a member can't sell `@mines/idol` in another town while a quest in the mines still requires it."""
+    away: list[MemberRecord] = Field(default=[], exclude_if=not_)
+    """A [`MemberRecord`][osrlib.crawl.states.MemberRecord] for each character who stayed behind in a town, in the
+    order they left. [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] adds to it, and
+    [`Rejoin`][osrlib.crawl.commands.Rejoin] and [`CarryOn`][osrlib.crawl.commands.CarryOn] take from it. The records
+    go with the party to its next adventure. Defaults to an empty list. Saves omit this field when empty."""
+
+    def _characters(self) -> list[Character]:
+        """Return the party's members in marching order, and then everyone who is away."""
+        return [*self.party.members, *(record.character for record in self.away)]
+
+    def _take_member(self, member_id: str, *, town: str) -> MemberRecord:
+        """Take a member out of the party with everything this state has on them, and return it as one record.
+
+        Nobody leaves the party in another way, so a field that this state keeps for each member is taken out here and
+        nowhere else. What the member brought on an open trip and still carries comes off the trip's treasure
+        snapshot, because it was never treasure the party found. Whatever has to stay with the party is handed over
+        before the call.
+
+        `player_effect_ids` keeps its entries, because events of the same command can still name the effects. The
+        session drops them when the command ends, as it does for every effect that's gone.
+
+        Args:
+            member_id: The member to take out. The party can't be left empty, and no retainer in it can name them as
+                their employer or companion as their controller.
+            town: The key of the town for the record.
+
+        Raises:
+            ValueError: If nobody in the party has the ID.
+        """
+        party = self.party
+        character = party.member(member_id)
+        retainer, companion = party.retainer_record(member_id), party.companion_record(member_id)
+        if retainer is not None and retainer.treasure_baseline_cp is not None:
+            retainer = retainer.model_copy(update={"treasure_baseline_cp": None})
+        _drop_record(party, member_id)
+        party.members = [member for member in party.members if member is not character]
+        if self.expedition is not None:
+            # The baseline went into the snapshot when it was recorded, so no more than that comes off.
+            brought_cp = self.expedition.treasure_baselines_cp.pop(member_id, 0)
+            self.expedition.treasure_snapshot_cp -= min(_member_valuation_cp(character), brought_cp)
+        effects = [effect for effect in self.ledger.effects if effect.target_ref == member_id]
+        self.ledger.effects = [effect for effect in self.ledger.effects if effect.target_ref != member_id]
+        # A condition can outlast its effect, and the players still know the condition by the effect's id.
+        theirs = {effect.effect_id for effect in effects} | {condition.effect_id for condition in character.conditions}
+        return MemberRecord(
+            character=character,
+            effects=effects,
+            player_effect_ids={key: value for key, value in self.player_effect_ids.items() if key in theirs},
+            death_record=self.death_records.pop(member_id, None),
+            deprivation=self.deprivation.pop(member_id, None),
+            reputation=self.reputation.pop(member_id, 0),
+            last_prepared_sleep=self.last_prepared_sleep.pop(member_id, None),
+            retainer=retainer,
+            companion=companion,
+            left_round=self.clock.rounds,
+            town=town,
+        )
 
 
 class TownState(_WithDefinitions):

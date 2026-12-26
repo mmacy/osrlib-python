@@ -116,6 +116,7 @@ NO_FORWARD = {
     ("_town_state", "spells"),
     ("adventure_state", "items"),
     ("adventure_state", "spells"),
+    ("party_state", "away"),
     ("party_state", "expedition"),
     ("party_state", "fallen"),
     ("party_state", "needed"),

@@ -81,7 +81,6 @@ def _handle_leave_behind(session, command: LeaveBehind) -> tuple[list[Rejection]
     member = party.member(command.character_id)
     reason = MemberLeaveReason.RETIRED if _stands(member) else MemberLeaveReason.LEFT_BEHIND
     passed_on = _control._pass_on_companions(session, command.character_id)
-    _control._drop_record(party, command.character_id)
     events = _remove_one_member(session, member, None, removed_with=None, reason=reason)
     return [], [*events, *passed_on]
 

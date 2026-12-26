@@ -1036,6 +1036,15 @@ def _stands(member: Character) -> bool:
     return not has_condition(member, Condition.DEAD) and not has_condition(member, Condition.PETRIFIED)
 
 
+def _member_valuation_cp(member: Character) -> int:
+    """What one member's treasure is worth, in copper pieces, as the return award values it.
+
+    It's the member's coins and the valuables they carry at their exact value, with magic and mundane gear at zero.
+    `GameSession.party_valuation_cp` is the sum of it over the party.
+    """
+    return member.inventory.purse.value_cp + sum(valuable.value_gp * 100 for valuable in member.inventory.valuables)
+
+
 def _anyone_standing(party: Party) -> bool:
     """Whether any member stands, which means they are neither dead nor petrified.
 

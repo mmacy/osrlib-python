@@ -289,7 +289,7 @@ from osrlib.crawl.gates import (
     _leaf_conditions,
     condition_holds,
 )
-from osrlib.crawl.hiring import HiringState, _forget_member
+from osrlib.crawl.hiring import HiringState, _forget_refusals
 from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.party import (
     MAX_PARTY_MEMBERS,
@@ -297,6 +297,7 @@ from osrlib.crawl.party import (
     MemberLeaveReason,
     Party,
     _anyone_standing,
+    _member_valuation_cp,
     _put_retainer,
     _stands,
 )
@@ -1378,8 +1379,8 @@ class GameSession:
     def _use_definitions(self) -> None:
         """Resolve content already in play from the three attached blocks as well as the public catalogs.
 
-        Refresh the item names of the characters in those blocks. Another town's applicants are left alone, because
-        their items can share an id with this adventure's and differ.
+        Refresh the item names of the characters in those blocks, those who are away included. Another town's
+        applicants are left alone, because their items can share an id with this adventure's and differ.
         """
         states = (self.party_state, self._town_state, self.adventure_state)
         items = {item.id: item for state in states for item in state.items}
@@ -1393,7 +1394,7 @@ class GameSession:
         if conflicts.built_in or spells.keys() & {spell.id for spell in self.effective_spells.spells}:
             raise ContentValidationError("carried definition collides with the adventure")
         applicants = [applicant.character for applicant in self._town_state.applicants]
-        for character in (*self.party.members, *self.npcs.values(), *applicants):
+        for character in (*self.party_state._characters(), *self.npcs.values(), *applicants):
             _take_catalog_item_names(self._all_equipment, character)
         self._carried_spells = {key: _carried_spell(spell) for key, spell in spells.items()}
         self._all_spells = self.effective_spells
@@ -4230,7 +4231,7 @@ def _join_party(session: GameSession, member: Character) -> Character:
     character that something else still refers to.
     """
     _take_catalog_item_names(session._all_equipment, member)
-    taken = {existing.id for existing in session.party.members}
+    taken = {existing.id for existing in session.party_state._characters()}
     member.id = session.allocator.allocate("character")
     while member.id in taken:
         member.id = session.allocator.allocate("character")
@@ -4358,15 +4359,6 @@ def _quest_item_carried(session: GameSession, member: Character, needed: set[str
     return None
 
 
-def _member_valuation_cp(member: Character) -> int:
-    """What one member's treasure is worth, in copper pieces, as the return award values it.
-
-    It's the member's coins and the valuables they carry at their exact value, with magic and mundane gear at zero.
-    `GameSession.party_valuation_cp` is the sum of it over the party.
-    """
-    return member.inventory.purse.value_cp + sum(valuable.value_gp * 100 for valuable in member.inventory.valuables)
-
-
 def _treasure_baseline_cp(session: GameSession, member_id: str) -> int:
     """What a member brought on the delve under way, in copper pieces: their `treasure_baselines_cp` entry, or 0."""
     return session.treasure_baselines_cp.get(member_id, 0)
@@ -4446,6 +4438,9 @@ def _take_defeats(session: GameSession) -> list[DefeatedMonsterRecord]:
 _KEEPS_OWN_GEAR = frozenset({MemberLeaveReason.QUIT, MemberLeaveReason.DISMISSED, MemberLeaveReason.LEFT})
 """The reasons for leaving after which a member keeps their mundane gear and hands over the rest."""
 
+_STAYS_IN_TOWN = frozenset({MemberLeaveReason.LEFT_BEHIND, MemberLeaveReason.RETIRED})
+"""The reasons for leaving after which a member can come back, unless the party has fallen."""
+
 
 def _remove_one_member(
     session: GameSession,
@@ -4458,8 +4453,13 @@ def _remove_one_member(
     """Take one member out of the party, hand over or drop what they carry, and return the events.
 
     Every departure goes through this function, whatever caused it, and `reason` says which cause it was. The
-    caller has validated the removal and deleted the member's record. `removed_with` is the employer whose removal
-    takes this retainer out, or `None` for the member the command names.
+    caller has validated the removal, and when an employer leaves with their retainers, it has deleted the records of
+    them all. `removed_with` is the employer whose removal takes this retainer out, or `None` for the member the
+    command names.
+
+    A member who leaves for one of the reasons in `_STAYS_IN_TOWN` is kept in `PartyState.away`. While the party is
+    fallen, nobody is, because someone who left a fallen party could otherwise carry on without a rescue. Everyone
+    else is gone for good.
 
     With a `recipient`, what the member hands over depends on `reason`. A member who leaves in good order, one of
     `_KEEPS_OWN_GEAR`, keeps their mundane gear, and their coins, valuables, magic items, and any item the adventure
@@ -4491,13 +4491,6 @@ def _remove_one_member(
         events.extend(_carry_sword_flames(session))
     elif reason is not MemberLeaveReason.REMOVED:
         events.extend(_hand_over_needed(session, member))
-    trip = session.party_state.expedition
-    if trip is not None:
-        # What the member brought and still carries was never treasure the party found, so it comes off the
-        # snapshot and changes no award. Whatever else they carry off is treasure the party lost, like treasure it
-        # dropped. A member's baseline went into the snapshot when it was recorded, so no more than that comes off.
-        brought_cp = trip.treasure_baselines_cp.pop(member_id, 0)
-        trip.treasure_snapshot_cp -= min(_member_valuation_cp(member), brought_cp)
     # Whatever the member still carries leaves with them, and so does every effect on them. An
     # effect the member cast on another member targets that other member, so it stays. Each light still burning on
     # the member when the effects go is one the party loses, so each gets an event after the removal's.
@@ -4506,12 +4499,11 @@ def _remove_one_member(
         for effect in session.ledger.effects
         if effect.target_ref == member_id and effect.definition.kind in LIGHT_EFFECT_KINDS
     ]
-    session.ledger.effects = [effect for effect in session.ledger.effects if effect.target_ref != member_id]
-    session.death_records.pop(member_id, None)
-    session.deprivation.pop(member_id, None)
-    session.last_prepared_sleep.pop(member_id, None)
-    _forget_member(session, member_id)
-    session.party.members = [other for other in session.party.members if other is not member]
+    state = session.party_state
+    record = state._take_member(member_id, town=session.adventure_state.key)
+    record.refused_by = _forget_refusals(session, member_id)
+    if reason in _STAYS_IN_TOWN and not state.fallen:
+        state.away = [*state.away, record]
     _retire_member_id(session, member_id)
     events.append(
         MemberRemovedEvent(

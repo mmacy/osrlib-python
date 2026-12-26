@@ -32,7 +32,6 @@ from osrlib.crawl.party import (
     LoyaltyCheckCause,
     MemberLeaveReason,
     RetainerRecord,
-    _drop_record,
     _put_retainer,
     _stands,
 )
@@ -307,8 +306,8 @@ def _leave(session, deserter) -> list[Event]:
     """Take one deserter out of the party through the session's one removal path, and return the events.
 
     The removal path gives what the adventure depends on to the first member still standing, and everything else
-    the deserter carries leaves with them. Their record is deleted first, as the path expects. The path takes off
-    the treasure snapshot only what the deserter brought on the adventure, from `GameSession.treasure_baselines_cp`.
+    the deserter carries leaves with them. The path takes off the treasure snapshot only what the deserter brought on
+    the adventure, from `GameSession.treasure_baselines_cp`.
 
     A deserter who is still owed pay has left their employer unpaid, which costs the employer 1 reputation, to -2
     at worst, while the employer is a member of the party. That event follows the removal's.
@@ -318,7 +317,6 @@ def _leave(session, deserter) -> list[Event]:
 
     party = session.party
     record = party.retainer_record(deserter.id)
-    _drop_record(party, deserter.id)
     reported = session_module._remove_one_member(
         session,
         deserter,
