@@ -5,6 +5,8 @@ to [`GameSession.new`][osrlib.crawl.session.GameSession.new] to start a game.
 To continue with the same party in another adventure, pass the
 [`PartyState`][osrlib.crawl.states.PartyState] from
 [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] to `GameSession.new`.
+To track the towns, adventures, and run history together, use
+[`Campaign`][osrlib.crawl.campaign.Campaign] to open and close each game.
 To resume a saved game, call [`load_game`][osrlib.persistence.load_game].
 
 Pass each command from [`osrlib.crawl.commands`][osrlib.crawl.commands] to
@@ -955,7 +957,9 @@ class GameSession:
 
         [`GameSession.new`][osrlib.crawl.session.GameSession.new] records the initial party, setting,
         and adventure states, the adventure key and digest, the seed, the ruleset, and the engine version.
-        Play changes the live state without changing this dictionary. Treat it as read-only.
+        [`Campaign.open`][osrlib.crawl.campaign.Campaign.open] adds `campaign_id` and `run_number` together.
+        [`Campaign.check_close`][osrlib.crawl.campaign.Campaign.check_close] checks both and compares a digest
+        of the whole opening. Treat this dictionary as read-only. Play changes only the live state.
 
         [`save_game`][osrlib.persistence.save_game] includes the snapshot in `payload["run"]["opening"]`.
         [`replay_session`][osrlib.persistence.replay_session] checks the adventure digest only under

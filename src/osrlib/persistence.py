@@ -1,4 +1,4 @@
-"""Save and resume a game or replay its accepted commands.
+"""Save and restore a game, party, or campaign, or replay a game from its accepted commands.
 
 Call [`save_game`][osrlib.persistence.save_game] on a
 [`GameSession`][osrlib.crawl.session.GameSession] and store the result as JSON.
@@ -15,7 +15,7 @@ To inspect the data without the document envelope, call
 - `adventure` contains the adventure as written.
 - `run` includes the ruleset, seed, random streams, mode, encounter, battle, logs, and any opening.
 
-Every save includes the accepted commands. Pass `include_event_log=False` to omit the event
+Every game save includes the accepted commands. Pass `include_event_log=False` to omit the event
 history. To display events to players, filter them through
 [`player_copy`][osrlib.crawl.events.player_copy] first.
 
@@ -25,6 +25,10 @@ To store a party between adventures, call [`save_party_state`][osrlib.persistenc
 [`load_party_state`][osrlib.persistence.load_party_state] and pass the result to
 [`GameSession.new`][osrlib.crawl.session.GameSession.new]. Keep this document with the referee too.
 It omits the seed and player-handle key but can reveal hidden items and companions.
+
+To store a [`Campaign`][osrlib.crawl.campaign.Campaign], use
+[`save_campaign`][osrlib.persistence.save_campaign] and [`load_campaign`][osrlib.persistence.load_campaign].
+The campaign records which run is open. Store the matching game save separately to resume play.
 
 To reproduce a bug, pass the save to [`replay_session`][osrlib.persistence.replay_session].
 It runs the commands from the [`opening`][osrlib.crawl.session.GameSession.opening], a snapshot
@@ -1246,6 +1250,8 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             number that `int()` can't read, such as an infinity, is refused too.
 
             A missing or null `run.opening` is valid. A malformed opening raises this error.
+            For a game from [`Campaign.open`][osrlib.crawl.campaign.Campaign.open], the opening includes
+            both `campaign_id` and `run_number`. If one has a value, the other must have one too.
             For example, its `party_state` must be a dictionary. Only
             [`replay_session`][osrlib.persistence.replay_session] validates the starting state
             inside that dictionary.
@@ -1796,14 +1802,67 @@ def replay_game(
 
 
 MAX_CAMPAIGN_ADVENTURES = 100
-"""Maximum number of whole adventures in a campaign."""
+"""Maximum number of adventure entries in one campaign (100).
+
+[`Campaign.add_adventure`][osrlib.crawl.campaign.Campaign.add_adventure] and
+[`load_campaign`][osrlib.persistence.load_campaign] count each key separately, even when several keys
+refer to the same adventure.
+"""
 
 MAX_CAMPAIGN_RUNS = 10_000
-"""Maximum number of runs in a campaign, including abandoned runs."""
+"""Maximum number of runs in one campaign (10,000), including open and abandoned runs.
+
+[`Campaign.check_open`][osrlib.crawl.campaign.Campaign.check_open] returns `campaign.run.limit` at this
+count. [`load_campaign`][osrlib.persistence.load_campaign] accepts a full history but refuses a longer one.
+"""
 
 
 def save_campaign(campaign: Campaign) -> dict:
-    """Save the campaign. Save the open game separately with [`save_game`][osrlib.persistence.save_game]."""
+    """Return a snapshot of a campaign, including all its adventures and run history.
+
+    Store the whole dictionary after you add adventures, change rules, or open, close, or abandon a run.
+    Pass it to [`load_campaign`][osrlib.persistence.load_campaign] to restore the campaign.
+    Keep it with the referee or on the server because it includes hidden content.
+
+    While a run is open, the campaign records its number and opening digest. The party, towns, and
+    adventure progress still reflect the start of the campaign or the last hand-off.
+    Use [`save_game`][osrlib.persistence.save_game] separately for the current game and its logs.
+    If you store either document as JSON, supply JSON-compatible listener data.
+
+    Args:
+        campaign: The [`Campaign`][osrlib.crawl.campaign.Campaign] to copy.
+
+    Returns:
+        A dictionary with `kind` set to `"campaign"`, `schema_version`, `engine_version`, and `payload`.
+        Your application writes it to storage.
+
+    Examples:
+        ```python
+        import json
+
+        from osrlib.core.character import CHARACTER_CREATION_STREAM
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.crawl.adventure import TownSpec
+        from osrlib.crawl.campaign import Campaign
+        from osrlib.crawl.generation import generate_adventure
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.party_generation import generate_party
+        from osrlib.persistence import save_campaign, save_game
+
+        stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        rolled = generate_party(count=4, ruleset=Ruleset(), stream=stream)
+        party = Party(members=list(rolled.characters))
+        campaign = Campaign.start("The Salt Road", party, id="road-31")
+        mines = generate_adventure(name="Salt Mines", town=TownSpec(name="Clayford"), seed=11).adventure
+        campaign.add_adventure(mines, key="mines")
+        game = campaign.open("mines", seed=17)
+        campaign_json = json.dumps(save_campaign(campaign))
+        game_json = json.dumps(save_game(game))
+        print(json.loads(campaign_json)["kind"], json.loads(game_json)["kind"])
+        # campaign save
+        ```
+    """
     payload = campaign.model_dump(mode="json", exclude={"adventures": {"__all__": {"state": {"listener_state"}}}})
     for entry, saved in zip(campaign.adventures, payload["adventures"], strict=True):
         if entry.state is not None:
@@ -1881,14 +1940,61 @@ def _check_campaign_states(campaign: Campaign) -> None:
 
 
 def load_campaign(document: Mapping[str, object]) -> Campaign:
-    """Validate a [`Campaign`][osrlib.crawl.campaign.Campaign] document and restore its history.
+    """Validate a campaign document and restore the party, towns, adventures, and run history.
 
-    A campaign holds at most 100 adventures and 10,000 runs. Each adventure and its states
-    receive the same checks as a saved game. Opening an adventure runs full authoring validation.
+    If [`Campaign.open_run`][osrlib.crawl.campaign.Campaign.open_run] is set, use
+    [`load_game`][osrlib.persistence.load_game] on the separate game save for that campaign ID and run number.
+    If you lost that save, [`Campaign.abandon`][osrlib.crawl.campaign.Campaign.abandon] discards the run's
+    progress. Between runs, call [`Campaign.open`][osrlib.crawl.campaign.Campaign.open] to play.
+
+    Loading checks the run history against the clock, towns, and adventure states. It checks references
+    needed for play even in adventures the party hasn't visited. Opening an adventure also runs full
+    authoring validation, so a new authoring rule can prevent one adventure from starting while the rest
+    of the campaign remains available.
+
+    Args:
+        document: The entire dictionary from [`save_campaign`][osrlib.persistence.save_campaign],
+            decoded first if you stored it as JSON.
+
+    Returns:
+        An independent [`Campaign`][osrlib.crawl.campaign.Campaign], including any open run record.
 
     Raises:
-        ContentValidationError: The document is malformed or exceeds a limit.
-        osrlib.errors.SaveVersionError: The document uses a newer schema.
+        ContentValidationError: The document has the wrong kind, is malformed or inconsistent, exceeds
+            [`MAX_CAMPAIGN_ADVENTURES`][osrlib.persistence.MAX_CAMPAIGN_ADVENTURES] (100) or
+            [`MAX_CAMPAIGN_RUNS`][osrlib.persistence.MAX_CAMPAIGN_RUNS] (10,000), or violates a save limit
+            on names, numbers, templates, or stack quantities. Check the message for the failing field or limit.
+        osrlib.errors.SaveVersionError: The schema is newer than this engine supports. Upgrade osrlib to read it.
+
+    Examples:
+        ```python
+        import json
+
+        from osrlib.core.character import CHARACTER_CREATION_STREAM
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.crawl.adventure import TownSpec
+        from osrlib.crawl.campaign import Campaign
+        from osrlib.crawl.generation import generate_adventure
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.party_generation import generate_party
+        from osrlib.persistence import load_campaign, load_game, save_campaign, save_game
+
+        stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        rolled = generate_party(count=4, ruleset=Ruleset(), stream=stream)
+        party = Party(members=list(rolled.characters))
+        campaign = Campaign.start("The Salt Road", party, id="road-31")
+        mines = generate_adventure(name="Salt Mines", town=TownSpec(name="Clayford"), seed=11).adventure
+        campaign.add_adventure(mines, key="mines")
+        game = campaign.open("mines", seed=17)
+        campaign_json = json.dumps(save_campaign(campaign))
+        game_json = json.dumps(save_game(game))
+
+        restored = load_campaign(json.loads(campaign_json))
+        resumed = load_game(json.loads(game_json))
+        print(restored.id, restored.open_run.number, resumed.mode.value)
+        # road-31 1 town
+        ```
     """
     try:
         if isinstance(document, Mapping) and isinstance(raw := document.get("payload"), Mapping):

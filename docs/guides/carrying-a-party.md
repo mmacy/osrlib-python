@@ -2,6 +2,8 @@
 
 After victory or a voluntary departure from town, call [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off]. Pass the resulting `party_state` to [`GameSession.new`][osrlib.crawl.session.GameSession.new] with the next adventure and a seed. The party starts in the new town at the same hour, with the same members, belongings, debts, and active effects.
 
+Use this hand-off for a single transfer. To track the party, its towns, adventures, and run history together, use a [campaign](campaigns.md). You can [start one from a hand-off](campaigns.md#start-from-a-hand-off) you already have.
+
 If the players are stopping for the evening and want to pick up where they left off, [save the game](determinism-saves-replay.md#saves) instead.
 
 ## Decide when to hand off

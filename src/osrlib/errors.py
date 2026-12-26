@@ -22,8 +22,8 @@ Each subclass stands for one failure, with the response it needs:
   show the message and stop, because the same input fails the same way. For a refused replay,
   check the opening and engine version. If you supplied the starting party, adventure, ruleset,
   and seed separately, check them against the original game.
-- [`StartRefused`][osrlib.errors.StartRefused]: [`GameSession.new`][osrlib.crawl.session.GameSession.new] refused
-  the start. Use the codes in `rejections` to decide what to offer the player.
+- [`StartRefused`][osrlib.errors.StartRefused]: a game or campaign couldn't start.
+  Use the codes in `rejections` to decide what to offer the player.
 - [`SaveVersionError`][osrlib.errors.SaveVersionError]: the document uses a newer schema than
   this library supports. Tell the player to upgrade.
 - [`ReplayVersionError`][osrlib.errors.ReplayVersionError]: the version you passed to
@@ -107,6 +107,7 @@ class ContentValidationError(OsrlibError):
     - [`parse`][osrlib.core.dice.parse], on a dice expression that doesn't match the grammar.
     - [`load_game`][osrlib.persistence.load_game],
       [`load_party_state`][osrlib.persistence.load_party_state],
+      [`load_campaign`][osrlib.persistence.load_campaign],
       [`check_document`][osrlib.versioning.check_document],
       [`Character.from_document`][osrlib.core.character.Character.from_document],
       [`party_from_document`][osrlib.core.character.party_from_document], and
@@ -120,6 +121,9 @@ class ContentValidationError(OsrlibError):
     - [`GameSession.new`][osrlib.crawl.session.GameSession.new], which raises the subclass
       [`StartRefused`][osrlib.errors.StartRefused] for an invalid adventure, party, or setting, a fallen party,
       an open trip, or a key conflict.
+    - [`Campaign.start`][osrlib.crawl.campaign.Campaign.start] and
+      [`Campaign.open`][osrlib.crawl.campaign.Campaign.open], which raise `StartRefused` when the
+      party can't start a campaign or the campaign can't open a run.
     - The loaders in [`osrlib.data`][osrlib.data], when the data included in the package fails
       model validation.
     - [`replay_session`][osrlib.persistence.replay_session], when the save is invalid or its
@@ -147,12 +151,15 @@ class ContentValidationError(OsrlibError):
 
 
 class StartRefused(ContentValidationError):
-    """Raised when [`GameSession.new`][osrlib.crawl.session.GameSession.new] can't start a party on an adventure.
+    """Raised when a game or campaign can't start.
 
     Catch this before [`ContentValidationError`][osrlib.errors.ContentValidationError] to handle a refused start
     separately. Log the message for the developer. To decide what to offer players, check each rejection's `code`.
-    [`GameSession.check_new`][osrlib.crawl.session.GameSession.check_new] lists the codes and returns the same
-    rejections without starting a game.
+    To preview a refusal from [`GameSession.new`][osrlib.crawl.session.GameSession.new] or
+    [`Campaign.open`][osrlib.crawl.campaign.Campaign.open], call
+    [`GameSession.check_new`][osrlib.crawl.session.GameSession.check_new] or
+    [`Campaign.check_open`][osrlib.crawl.campaign.Campaign.check_open], respectively.
+    [`Campaign.start`][osrlib.crawl.campaign.Campaign.start] lists its party refusals separately.
 
     Attributes:
         rejections: Reasons for refusal, each a [`Rejection`][osrlib.core.validation.Rejection].
@@ -189,7 +196,7 @@ class StartRefused(ContentValidationError):
         """Record the diagnostic message and the reasons for refusal."""
         super().__init__(message)
         self.rejections: tuple[Rejection, ...] = tuple(rejections)
-        """The same refusals as [`GameSession.check_new`][osrlib.crawl.session.GameSession.check_new]."""
+        """The reasons the game or campaign refused to start. Check each `code` and its `params`."""
 
 
 class SaveVersionError(OsrlibError):
@@ -204,6 +211,7 @@ class SaveVersionError(OsrlibError):
     Ask the player to upgrade osrlib and retry. The payload still needs validation.
 
     You get it from [`load_game`][osrlib.persistence.load_game],
+    [`load_campaign`][osrlib.persistence.load_campaign],
     [`replay_session`][osrlib.persistence.replay_session],
     [`Character.from_document`][osrlib.core.character.Character.from_document],
     [`party_from_document`][osrlib.core.character.party_from_document],
