@@ -59,6 +59,10 @@ After a reconnect, [`PlayerView.travel`][osrlib.crawl.views.PlayerView.travel] a
 
 For a [campaign screen](campaigns.md#show-the-campaign-to-players), call [`campaign.view(Visibility.PLAYER)`][osrlib.crawl.campaign.Campaign.view]. The [`CampaignView`][osrlib.crawl.views.CampaignView] includes the run history, adventures the party has opened, and a [`PartyView`][osrlib.crawl.views.PartyView] in `party`. Passing `Visibility.REFEREE` adds unopened adventures and each run's opening digest. Both audiences get the same party summary. Referees can read [`Campaign.party_state`][osrlib.crawl.campaign.Campaign.party_state] for full character records, true classes, and item identities.
 
+On a [campaign map](campaigns.md#play-on-a-map), both audiences see the players' [`chart`][osrlib.crawl.views.CampaignView.chart] and the address where the party believes it is (`at`). Draw misplaced discoveries as shown until the party gets its bearings. Use `town_id` only when the party is inside a town. Before the first hand-off, the chart shows the hexes listed in [`RegionSpec.charted`][osrlib.crawl.region.RegionSpec.charted] and both position fields are `None`. Without a map, all three fields are `None`.
+
+While a run is open, the campaign chart still reflects the last hand-off. Use [`PlayerView.travel`][osrlib.crawl.views.PlayerView.travel] for live play. Identify each charted entrance by both `site.adventure` and `site.dungeon_id`. Two adventures can each have a dungeon called `mine`.
+
 Without a campaign, call [`party_state.view(ruleset=game.ruleset)`][osrlib.crawl.states.PartyState.view] on the [hand-off](carrying-a-party.md) to get a `PartyView`. A campaign supplies its rules automatically. Omitting `ruleset` on a standalone party uses the defaults, which can change encumbrance, movement, and which companions' sheets players see.
 
 Combine `members` and `companions` by ID in `marching_order`. Show `away` separately. As in play, players see only what they've learned about magic items. For a magic item or valuable, use its `instance_id`, such as `party:item:1`, to look up its label in `item_names` or its individual name in `valuable_names`.

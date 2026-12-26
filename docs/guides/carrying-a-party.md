@@ -2,7 +2,7 @@
 
 After victory or a voluntary departure from town or the road, call [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off]. Pass the resulting `party_state` to [`GameSession.new`][osrlib.crawl.session.GameSession.new] with the next adventure and a seed. For [an open trip](#continue-on-the-same-map), include the map and `setting_state` too. The party continues at the same hour, with the same members, belongings, debts, and active effects.
 
-Use a hand-off for adventures on a map. For adventures without a map, a [campaign](campaigns.md) tracks the party, towns, adventures, and run history together. You can [start one from a hand-off](campaigns.md#start-from-a-hand-off) you already have.
+A [campaign](campaigns.md) manages these hand-offs for you, with or without a map. On a [campaign map](campaigns.md#play-on-a-map), you can switch adventures on the road without ending the trip. To [start a new campaign from a hand-off](campaigns.md#start-from-a-hand-off), settle the trip first.
 
 If the players are stopping for the evening and want to pick up where they left off, [save the game](determinism-saves-replay.md#saves) instead.
 
@@ -120,7 +120,7 @@ After a victory on the road or in a dungeon on that map, the next game opens a f
 [`Handoff`][osrlib.crawl.states.Handoff] contains three independent copies. Calling `hand_off()` leaves the original game unchanged, takes no time, and rolls no dice.
 
 - **`party_state`** includes the formation, retainers, companions, employer reputations, inventory, clock, ID counters, and effects on members. Pass it directly to `GameSession.new` if you're starting the next adventure now.
-- **`setting_state`** includes each town's applicants, ill will, and waiting recruit, plus [`regions`][osrlib.crawl.states.SettingState.regions] indexed by setting ID. Each region includes the [piles on its hexes][osrlib.crawl.states.RegionState.piles] and the item and spell definitions they need. Pass it as the `setting_state` argument to preserve those records. The example keeps it in memory.
+- **`setting_state`** includes each town's applicants, ill will, and waiting recruit, plus [`regions`][osrlib.crawl.states.SettingState.regions] indexed by setting ID. Each region includes the party's confirmed discoveries, [shared flags](gates-triggers-quests.md#share-a-flag-between-adventures), the [piles on its hexes][osrlib.crawl.states.RegionState.piles], and the item and spell definitions they need. Pass it as the `setting_state` argument to preserve those records. The example keeps it in memory.
 - **`adventure_state`** records the dungeon and its piles, quests, and effects on monsters, doors, and cells. Pass it to `GameSession.new` to return to that adventure. Omit it to start a fresh adventure. To preserve all three blocks and the logs, save the original game. You can load it later and call `hand_off()` again.
 
 [`PartyState.away`][osrlib.crawl.states.PartyState.away] goes with the party even if you omit `setting_state`. Each [`MemberRecord`][osrlib.crawl.states.MemberRecord] includes the character, equipment, effects, town key, and round they left. You can [bring them back](retainers-and-companions.md#leave-a-character-in-town) in the town where they stayed if it's on the current map, or in any town otherwise. A plain `Party` omits everyone who's away.

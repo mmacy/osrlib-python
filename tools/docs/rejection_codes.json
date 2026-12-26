@@ -34,6 +34,7 @@
   "battle.declaration.weapon_not_wielded": "An attack declaration names a weapon the character isn't currently wielding.",
   "battle.none_active": "The command plays a round of a battle, but no battle is in progress in the session.",
   "campaign.adventure.unknown": "The key is malformed or unregistered. Check `key` against `Campaign.adventures` or add the missing adventure.",
+  "campaign.adventure.unplaced": "The adventure has no placement on the campaign's map. Call `Campaign.place_adventure` for `key` before opening it.",
   "campaign.over": "The party was still fallen when the game closed. Start a new campaign with new characters.",
   "campaign.party.can_carry_on": "Closing now would end the campaign while someone in town can continue. Each refusal lists eligible IDs in `characters` for one town. On a map, `town` gives its ID. Send `CarryOn` with one or more IDs from the same group and check again.",
   "campaign.run.limit": "The campaign history is full. The `limit` parameter counts all runs, including abandoned ones. You can still read the campaign.",

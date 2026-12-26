@@ -6,6 +6,7 @@ that shows one of these texts to the players goes through `_current_description`
 text for the same thing at the same moment.
 """
 
+from osrlib.crawl._feature_handles import _setting_feature
 from osrlib.crawl.adventure import TownSpec
 from osrlib.crawl.dungeon import AreaSpec, FeatureSpec, KeyedEncounter
 
@@ -36,7 +37,8 @@ def _current_description(
         and feature_ref in session.dungeon_state.emptied_caches
     ):
         return spec.description_emptied
+    setting = isinstance(spec, TownSpec) or (isinstance(spec, FeatureSpec) and _setting_feature(session, spec))
     for variant in spec.description_when:
-        if session._condition_holds(variant.condition):
+        if session._condition_holds(variant.condition, setting=setting):
             return variant.text
     return spec.description

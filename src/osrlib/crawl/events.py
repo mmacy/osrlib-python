@@ -5445,7 +5445,8 @@ class TimeElapsedEvent(Event):
 
     [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] reports a missed first mark for one-time patterns
     and the latest missed mark for repeating patterns. When both apply, each gets a separate event even if the
-    rounds coincide. Check `missed_for` to tell them apart.
+    rounds coincide. The first advance of the clock also reports marks already due at the first opening
+    from a shared flag. Check `missed_for` to tell the two kinds of mark apart.
 
     Events arrive in round order, after any [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] on the same
     round. Ties follow the order in which the adventure first uses each pair, with triggers before quests.
@@ -5486,7 +5487,7 @@ class TimeElapsedEvent(Event):
     twice `turns` after it, and so on. Only a pair that a repeating pattern names has marks after the first, and
     writing `since_flag` again starts them from 1."""
     rounds_total: int = Field(ge=0)
-    """The round of the mark on the party's clock. It can precede the current run on a return visit."""
+    """The round of the mark on the party's clock. A missed mark can precede even the first visit."""
     missed_for: Literal["once", "repeating"] | None = None
     """Which patterns can match this missed mark. `"once"` selects patterns with `repeats=False` and
     `"repeating"` selects those with `repeats=True`, even on the first occurrence. During ordinary play this

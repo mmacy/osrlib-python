@@ -67,6 +67,21 @@ def test_a_clean_document_has_no_warnings() -> None:
     assert find_unknown_fields(_barrow()) == ()
 
 
+def test_standalone_setting_and_placement_use_the_same_paths_as_a_bundled_pair() -> None:
+    setting = {"region": {"routes": [{"paht": []}]}, "towns": [{"town": {"servces": []}}]}
+    placement = {"dungeons": {"the vault": {"chated": False}}, "flags": {"gate": "bridge"}}
+    warnings = find_unknown_fields({"kind": "setting", "payload": setting})
+    assert [one.location for one in warnings] == ["payload.region.routes[0].paht", "payload.towns[0].town.servces"]
+    assert [one.model for one in warnings] == ["RouteSpec", "TownSpec"]
+    assert find_unknown_fields(placement, kind="placement") == (
+        UnknownField(path=("dungeons", "the vault", "chated"), model="SitePlacement"),
+    )
+    for kind, data in (("setting", setting), ("placement", placement)):
+        assert find_unknown_fields({kind: data}) == tuple(
+            UnknownField(path=(kind, *one.path), model=one.model) for one in find_unknown_fields(data, kind=kind)
+        )
+
+
 _LEVEL = ("dungeons", 0, "levels", 0)
 
 

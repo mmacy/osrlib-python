@@ -48,6 +48,7 @@ from osrlib.crawl.commands import (
     GrantCoins,
     GrantItem,
     GrantValuable,
+    IncrementFlag,
     LeaveAdventure,
     LeaveBehind,
     LeaveDungeon,
@@ -61,6 +62,7 @@ from osrlib.crawl.commands import (
     ResolveBattleRound,
     Rest,
     ResumeAdventure,
+    RollFlag,
     SeekRetainers,
     SessionMode,
     SetBattlefield,
@@ -81,6 +83,7 @@ from osrlib.crawl.commands import (
     Wait,
 )
 from osrlib.crawl.dungeon import (
+    DescriptionVariant,
     Direction,
     DungeonSpec,
     FeatureSpec,
@@ -92,7 +95,7 @@ from osrlib.crawl.dungeon import (
 )
 from osrlib.crawl.encounter import EncounterGroup, EncounterState, _drop_loot, start_encounter
 from osrlib.crawl.events import EncounterCheckEvent, EvasionRolledEvent, FlightEvent, TimeElapsedEvent
-from osrlib.crawl.gates import EffectActiveCondition, HasItemCondition, MemberCondition
+from osrlib.crawl.gates import EffectActiveCondition, FlagEqualsCondition, GateSpec, HasItemCondition, MemberCondition
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.region import RegionSpec, RouteSpec
 from osrlib.crawl.session import GameSession
@@ -997,7 +1000,7 @@ class TestEncountersOnTheRoad:
         strike = BattleDeclaration(character_id=THIRD, action="attack", target_group_id=group.id)
         assert not any(preview_battle_round(game, (shot, flask, strike)).rejections.values())
 
-    def test_sleepers_leave_places_for_the_next_group_to_strike(self):
+    def test_sleepers_leave_places_to_strike_and_the_party_can_strike_back(self):
         game = start()
         game.member(LEAD).max_hp = game.member(LEAD).current_hp = 400
         play(
@@ -1011,6 +1014,34 @@ class TestEncountersOnTheRoad:
             grant_condition(game.combatant(monster), Condition.ASLEEP, None)
         events = play(game, ResolveBattleRound(declarations=hold_all(game)))
         assert [event.attacker_id for event in events if event.event_type == "attack_rolled"] == ogres.monster_ids
+
+        game = listening(GameSession.new(build_party(), crypt(), seed=5))
+        for member in game.party.members:
+            member.max_hp = member.current_hp = 400
+        play(game, SetOut(), attackers("orc", 12, 5))
+        group = game.encounter.groups[0]
+        sleep = BattleDeclaration(
+            character_id=prepare_spell(game, "sleep"),
+            action="cast",
+            spell_id="sleep",
+            spell_mode="hd_budget",
+            target_group_id=group.id,
+        )
+        events = play(game, ResolveBattleRound(declarations=hold_all(game, extra=(sleep,))))
+        orcs = game.view("player").encounter.groups[0].members
+        assert [orc.id for orc in orcs if orc.helpless] == group.monster_ids[:5]
+        assert [event.attacker_id for event in events if event.event_type == "attack_rolled"] == group.monster_ids[5:]
+        strike = BattleDeclaration(
+            character_id=LEAD, action="attack", target_group_id=group.id, targets=(group.monster_ids[-1],)
+        )
+        assert not preview_battle_round(game, (strike,)).rejections[LEAD]
+        events = play(game, ResolveBattleRound(declarations=hold_all(game, extra=(strike,))))
+        assert any(
+            event.event_type == "attack_rolled"
+            and event.attacker_id == LEAD
+            and event.defender_id == group.monster_ids[-1]
+            for event in events
+        )
 
     def test_only_the_living_fill_the_front_row(self):
         game = start()
@@ -1525,6 +1556,37 @@ def two_towns() -> Adventure:
 def drink(game: GameSession) -> UseFeature:
     (feature,) = game.view("player").town_features
     return UseFeature(character_id=LEAD, feature_id=feature.id, use_id=feature.uses[0].id)
+
+
+def test_only_features_from_the_setting_read_its_flags_even_in_the_home_town():
+    open_gate = FlagEqualsCondition(key="bells", value=2)
+    variant = DescriptionVariant(condition=open_gate, text="Open.")
+    use = FeatureUseSpec(id="drink", label="Drink", shown_when=(open_gate,), requires=GateSpec(conditions=(open_gate,)))
+    fountain = well("Water").model_copy(
+        update={"uses": (use,), "shown_when": (open_gate,), "description_when": (variant,)}
+    )
+    alder = TownSpec(name="Alder", features=(fountain,), description_when=(variant,))
+    towns = (SettingTown(id="alder", at="0103", town=alder),)
+    local = fountain.model_copy(update={"id": "gate"})
+    game = start(
+        crypt(
+            setting=ASHVALE.model_copy(update={"towns": towns}),
+            placement=AdventurePlacement(town="alder", flags={"rings": "bells"}),
+            town=TownSpec(name="Home", features=(local,)),
+        )
+    )
+    play(game, SetFlag(key="bells", value=2))
+    assert not game.view("player").town_description
+    assert len(game.view("player").town_features) == 1
+    play(game, SetFlag(key="bells", value=0), SetFlag(key="rings", value=1), AdvanceTime(n=7, unit="round"))
+    play(game, IncrementFlag(key="rings", by=1))
+    region = game.setting_state.regions["ashvale"]
+    assert region.flags == {"bells": 2} and region.flag_rounds == {"bells": 7}
+    view = game.view("player")
+    assert view.town_description == view.town_features[0].description == "Open."
+    play(game, drink(game), AdvanceTime(n=5, unit="round"), RollFlag(key="rings", expression="1d6"))
+    assert region.flags == {"bells": game.flags["rings"]} and region.flag_rounds == {"bells": game.clock.rounds}
+    survives_a_save_and_a_replay(game)
 
 
 def test_each_town_has_its_own_features_people_and_triggers():

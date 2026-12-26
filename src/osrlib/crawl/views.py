@@ -255,7 +255,7 @@ from osrlib.crawl._travel import (
     _travel_refusal,
 )
 from osrlib.crawl._waking import _sleeper_rejection
-from osrlib.crawl.adventure import Adventure, _Placed
+from osrlib.crawl.adventure import Adventure, Setting
 from osrlib.crawl.battle import BattleState, _rank_width
 from osrlib.crawl.commands import (
     REFEREE_CONDITIONS,
@@ -1462,6 +1462,16 @@ class CampaignView(_Model):
     adventures: tuple[CampaignAdventureView, ...]
     """Adventures in the order you added them. Players see only those opened at least once,
     even if you later abandoned the run."""
+    chart: ChartView | None = Field(default=None, exclude_if=lambda value: value is None)
+    """The players' [`ChartView`][osrlib.crawl.views.ChartView] at the last hand-off, including known sites
+    from earlier adventures. Before the first hand-off both audiences see the starting chart.
+    `None` without a map. During play use [`PlayerView.travel`][osrlib.crawl.views.PlayerView.travel]."""
+    at: HexAddress | None = Field(default=None, exclude_if=lambda value: value is None)
+    """The party's believed address at hand-off, even for the referee. After a win underground, draw the
+    marker at the entrance until the next game reveals the exit. `None` before the first hand-off or without a map."""
+    town_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    """The [`SettingTown.id`][osrlib.crawl.adventure.SettingTown.id] if the party stopped inside a town
+    on the map. Otherwise `None`, even on a town's hex before entry."""
 
 
 class EdgeView(_Model):
@@ -2372,8 +2382,8 @@ class EncounterGroupView(_Model):
     party's ranks toward their group.
 
     On a hex, enemies able to attack share places to strike these members in encounter order.
-    A row of one faces five enemies at most, and a row of three faces seven. The party can still
-    strike each group's first living monsters, up to
+    A row of one faces five enemies at most, and a row of three faces seven. The party can strike
+    every enemy with a place and each group's first living monsters, up to
     [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width].
     In a dungeon each group's front rank gets the full width, so six
     skeletons in a 10' corridor strike with two at most, the smaller of `count` and the width. A
@@ -2668,7 +2678,8 @@ class EncounterView(_Model):
     [`formation_width_limit`][osrlib.core.ruleset.Ruleset.formation_width_limit] is off.
 
     On a wilderness hex, this is four more than [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width].
-    Each group presents this many living targets at most in its front rank. Enemies able to attack
+    The party can strike each group's first living monsters up to this width and any other enemy
+    with a place to strike the party. Enemies able to attack
     share places to strike in encounter order. A shorter row offers fewer places, four more than the
     number of members in [`EncounterGroupView.front_rank`][osrlib.crawl.views.EncounterGroupView.front_rank].
 
@@ -4240,7 +4251,7 @@ class PlayerView(_Model):
       that could cast it instead, whatever the reader's level.
     - `touch`: 5', the reach of a melee attack. In a battle, the session also refuses a touch spell on a monster with
       `battle.declaration.not_in_front_rank` when the caster isn't in the party's front rank toward the monster's
-      group, and with `combat.attack.out_of_reach` when the monster isn't in its group's front rank.
+      group, and with `combat.attack.out_of_reach` when the monster is beyond melee reach.
     - `caster` and `special`: no distance that the session checks.
 
     It's read from the same catalog as `spell_names`, and every spell there has an entry. A `PlayerView` that
@@ -5761,7 +5772,7 @@ def _travel_view(session) -> TravelView | None:
     if placed is None or journey is None:
         return None
     region = session.setting_state.regions[placed.setting.id]
-    chart = _chart_view(placed, region, journey, session._hex_views)
+    chart = _chart_view(placed.setting, region, journey, session._hex_views)
     day = _march_day_view(session, journey)
     fields: dict[str, Any] = {}
     if session.dungeon_state.location.kind == "wilderness":
@@ -5804,17 +5815,16 @@ def _order_rejections(session, command: Command, refusal: Rejection | None) -> t
 
 
 def _chart_view(
-    placed: _Placed, region: RegionState, journey: Journey | None, drawn: dict[HexAddress, HexView]
+    setting: Setting, region: RegionState, journey: Journey | None, drawn: dict[HexAddress, HexView]
 ) -> ChartView:
     """The players' chart of a map. `drawn` keeps the hexes at their true addresses from one view to the next."""
-    setting = placed.setting
     chart = _Chart(setting, region, journey)
     hexes = []
     for address in chart.addresses():
         true = chart.drawn_at(address)
         assert true is not None, "every address of the chart has a hex"
         if true not in drawn:
-            drawn[true] = _hex_view(placed, true)
+            drawn[true] = _hex_view(setting, true)
         view = drawn[true]
         hexes.append(view if true == address else view.model_copy(update={"at": address}))
     sites = [
@@ -5832,8 +5842,8 @@ def _chart_view(
     )
 
 
-def _hex_view(placed: _Placed, address: HexAddress) -> HexView:
-    look = _look(placed.setting, address)
+def _hex_view(setting: Setting, address: HexAddress) -> HexView:
+    look = _look(setting, address)
     name, description = look.place or ("", "")
     return HexView(
         at=address,
@@ -5843,7 +5853,7 @@ def _hex_view(placed: _Placed, address: HexAddress) -> HexView:
         name=name,
         description=description,
         town_id=look.town,
-        town_name="" if look.town is None else placed.towns[look.town].name.strip(),
+        town_name="" if look.town is None else setting._towns_by_hex[address].town.name.strip(),
     )
 
 

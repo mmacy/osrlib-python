@@ -95,6 +95,16 @@ def _start(
             needed = state.needed.get(progress.key, ())
             state, regional, progress = _returning._restore(state, regional, progress, adventure, placed)
         _journey._open_place(state, regional, progress, placed)
+        if placed is not None and adventure.placement is not None:
+            region = regional.regions[placed.setting.id]
+            for own, shared in adventure.placement.flags.items():
+                # An unset setting flag also replaces an older local value on a return.
+                progress.flags.pop(own, None)
+                progress.flag_rounds.pop(own, None)
+                if shared in region.flags:
+                    progress.flags[own] = region.flags[shared]
+                if shared in region.flag_rounds:
+                    progress.flag_rounds[own] = region.flag_rounds[shared]
         with _member_ids(state):
             session = cls(
                 party=state.party,
@@ -169,7 +179,7 @@ def _starting_states(
         if setting_state is not None:
             setting = SettingState.model_validate(setting_state.model_dump(mode="json"))
             items = _check_numbers(items=items, setting_state=setting)
-            _check_setting_state(setting)
+            _check_setting_state(setting, state.clock.rounds)
     except _BAD_SAVE as error:
         raise ContentValidationError(_parse_problems(error)) from error
     applicants = [applicant for town in setting.towns.values() for applicant in town._people()]

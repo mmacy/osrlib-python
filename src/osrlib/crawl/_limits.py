@@ -175,15 +175,20 @@ def _derived_plural(model: BaseModel, name: str) -> bool:
     return getattr(model, name) == plural(getattr(model, "display_name", ""))
 
 
-def _excesses(value: object, name: str = "", limit: _Limit | None = None) -> Iterator[_Excess]:
+def _excesses(
+    value: object, name: str = "", limit: _Limit | None = None, *, checked_setting: BaseModel | None = None
+) -> Iterator[_Excess]:
     """Yield what is over a limit in a model or in the value of its field `name`, in the order of the document."""
     if isinstance(value, BaseModel):
         for kind, size in _SIZED.items():
             if isinstance(value, kind) and len(text := value.model_dump_json()) > size.most:
                 yield _Excess((), text, size, "json")
         for field, own in _plan(type(value)):
+            child = getattr(value, field)
+            if checked_setting is not None and child is checked_setting:
+                continue
             if not _derived_plural(value, field):
-                for excess in _excesses(getattr(value, field), field, own):
+                for excess in _excesses(child, field, own):
                     yield excess.under(field)
     elif isinstance(value, str):
         if limit is not None and len(text := _measured(name, value)) > limit.most:
@@ -219,13 +224,15 @@ def _lines(excesses: Iterable[_Excess]) -> list[str]:
     return lines
 
 
-def _refuse_over_limits(content: BaseModel, document: str = "adventure") -> None:
+def _refuse_over_limits(
+    content: BaseModel, document: str = "adventure", *, checked_setting: BaseModel | None = None
+) -> None:
     """Raise `ContentValidationError` for an adventure, a setting, or a placement with anything over a limit.
 
     Check lengths before copying IDs into keys and labels. Report these errors separately and identify the type of
-    document in the first line.
+    document in the first line. A campaign checks its shared setting before attaching it to the adventures.
     """
-    if lines := _lines(_excesses(content)):
+    if lines := _lines(_excesses(content, checked_setting=checked_setting)):
         raise ContentValidationError(f"{document} validation failed:\n" + "\n".join(lines))
 
 

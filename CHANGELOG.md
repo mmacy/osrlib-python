@@ -9,7 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Wandering monsters can interrupt a march or a night in camp. Set the chance and table for each zone, and offer `Evade` before battle to give the party a chance to escape or flee for a day ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
-- Start a fight on the road with `SpawnMonsters` or `SpawnNpcParty` and resume travel on the same hex. Both views show outdoor movement rates and ranges in feet, with the outdoor multiplier already applied ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
+- Play a whole campaign on one map with `Campaign.start(setting=...)`. The party can switch adventures mid-trip, see earlier discoveries in `Campaign.view`, and change a town for later adventures through shared flags ([#1054](https://github.com/mmacy/osrlib-python/pull/1054)).
+- Check standalone settings and placements for misspelled fields by passing `kind="setting"` or `kind="placement"` to `find_unknown_fields` ([#1054](https://github.com/mmacy/osrlib-python/pull/1054)).
+- Start a fight on the road with `SpawnMonsters` or `SpawnNpcParty` and resume travel on the same hex. Both views show outdoor movement rates and ranges in feet, with the outdoor multiplier already applied ([#1053](https://github.com/mmacy/osrlib-python/pull/1053)).
 - Draw the players' map and offer the next march from `PlayerView.travel`. The party forages as it travels and can lose its way without knowing it, so only the referee sees the true position until the party gets its bearings ([#1052](https://github.com/mmacy/osrlib-python/pull/1052)).
 - Leave gear or treasure on a hex and come back for it. If the party falls on the road, `CarryOn` leaves items an unfinished adventure needs on that hex for the next party ([#1050](https://github.com/mmacy/osrlib-python/pull/1050)).
 - Omit `character_id` from `GrantItem`, `GrantCoins`, or `GrantValuable` to place a reward on the current hex or dungeon cell for the party to pick up ([#1050](https://github.com/mmacy/osrlib-python/pull/1050)).

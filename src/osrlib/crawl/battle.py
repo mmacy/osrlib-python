@@ -66,7 +66,8 @@ The battle reference uses these terms:
   determines which enemies can strike back. A sleeping monster there keeps its place.
 - On a hex, enemies able to attack share places to strike the party in encounter order. Count the
   members in the row facing the group and add four. Five enemies can reach a member who closes
-  alone. With `formation_width_limit` off, every living monster is in its group's front rank and
+  alone. The party can strike every enemy with a place as well as each group's front rank.
+  With `formation_width_limit` off, every living monster is in its group's front rank and
   there's no limit on how many enemies can strike.
 - The **formation** is the party moving as one body. A `fighting_withdrawal` or a `retreat` that
   every declarer makes is a formation move. Every other move is the declaring member's alone. A confused
@@ -199,7 +200,8 @@ from each member, who can reach each group in melee, and which groups each membe
 members reach each other when their advances differ by 5' or less. A member has to reach another to
 hand them an item, to give them a potion to drink, or to touch them with a staff of healing or a
 touch spell. A touch on a monster follows the rule for melee: the member has to stand in the party's
-front rank toward the monster's group, and the monster in its group's front rank.
+front rank toward the monster's group. The monster must be in its group's front rank or have
+a place to strike the party on a hex.
 
 During a round, the session also applies these rules without a command for them:
 
@@ -2583,12 +2585,8 @@ class _Placement(NamedTuple):
         return member_id in _reachable_front_rank(group, self)
 
     def reaches(self, session, member_id: str, creature, group) -> bool:
-        """Whether a melee blow reaches the creature: in an abstract battle, when it stands in its group's front rank.
-
-        A member's blow on the group reaches only that rank (see `_in_front_rank`), wherever the member stands in the
-        party's own front row.
-        """
-        return _in_front_rank(session, creature, group)
+        """Whether the member can reach this creature after the declared moves."""
+        return _in_melee_reach(session, creature, group, self)
 
     def front_rows(self, session) -> frozenset[str]:
         """The members in the first row of the party's ranks toward any group still in the fight (see `_front_rows`)."""
@@ -5036,17 +5034,12 @@ def _living_target_rejection(
 ) -> Rejection | None:
     """Why a member can't strike the living creature their declaration names, or None when they can.
 
-    The member has to see the creature, and a melee blow has to reach it: the creature must stand in its group's front
-    rank (see `_in_front_rank`), the first living members as many as the formation width allows, which are the ones
-    the party's melee reaches. A missile reaches any member of the group, at the group's range, which
-    `validate_attack` checks. An invisible creature gets `battle.declaration.invisible_target`, with its id as
-    `target`, the code a spell aimed at it gets, unless the members can't see its group (see `_invisible_to_party`). A
-    melee blow at a creature behind its group's front rank gets `battle.declaration.unknown_target`, with the member's
-    id as `character`, the creature's id as `target`, and the reason `"out_of_reach"`. The player view shows that a
-    group a member can see has an invisible member, in `visible_conditions` and `condition_counts`, and the refusal
-    names which one, as a spell's refusal of an invisible target does. The front rank follows the order of the view's
-    `members`. With `geometry`, the melee blow's reach is its `reaches`, which in an abstract battle is the same front
-    rank. The call reads state and takes no draw.
+    The member has to see the creature. An invisible creature gets `battle.declaration.invisible_target`,
+    with its id as `target`, unless the members can't see its group (see `_invisible_to_party`).
+    A missile reaches any member of the group at the group's range, which `validate_attack` checks.
+    A melee blow must reach the creature where `geometry` puts it (see `_in_melee_reach` for abstract
+    battles). Otherwise the refusal is `battle.declaration.unknown_target`, with the member's id as
+    `character`, the creature's id as `target`, and the reason `"out_of_reach"`.
     """
     params = {"character": member.id, "target": creature.id}
     if _invisible_to_party(session, creature, group):
@@ -5054,7 +5047,7 @@ def _living_target_rejection(
     reached = (
         geometry.reaches(session, member.id, creature, group)
         if geometry is not None
-        else _in_front_rank(session, creature, group)
+        else _in_melee_reach(session, creature, group)
     )
     if not missile and not reached:
         return Rejection(code="battle.declaration.unknown_target", params={**params, "reason": "out_of_reach"})
@@ -5075,14 +5068,13 @@ def _declared_target(session, declaration: BattleDeclaration):
 def _named_still_there(session, named, group, *, missile: bool) -> bool:
     """Whether the living creature a declaration named can still take the blow: alive, in its group, and visible.
 
-    A melee blow also needs the creature in its group's front rank (see `_in_front_rank`). The call reads state and
-    takes no draw.
+    A melee blow must still reach the creature (see `_in_melee_reach`). The call reads state and takes no draw.
     """
     return (
         not has_condition(named, Condition.DEAD)
         and named.id in group.monster_ids
         and not _invisible_to_party(session, named, group)
-        and (missile or _in_front_rank(session, named, group))
+        and (missile or _in_melee_reach(session, named, group))
     )
 
 
@@ -5092,8 +5084,8 @@ def _named_fizzle_reason(session, member_id: str, group, named, *, missile: bool
     The SRD's Combat page says "Players must inform the referee if they intend to cast a spell or move when in melee.
     Other actions need not be declared.", so a blow isn't bound to the monster its declaration named the way a cast
     is bound to its target. The pre-phase recorded in `session._struck_alive` the members whose declaration named a
-    living creature. When that creature has died, left its group, turned invisible, or, for a melee blow, left the
-    front rank (see `_named_still_there`), the blow goes to the group's first living, visible monster of the reachable
+    living creature. When that creature has died, left its group, turned invisible, or, for a melee blow, moved
+    out of reach (see `_named_still_there`), the blow goes to the group's first living, visible monster of the reachable
     rank, as an unnamed blow does, and fizzles with `battle.declaration.no_target` only when there's none. A blow at a
     fallen creature fizzles with `battle.declaration.unknown_target` when the body has got up. Every blow fizzles with
     `battle.declaration.unknown_group` when the group has run out of the battle. The member's own place is checked
@@ -6010,8 +6002,8 @@ def _touch_rejection(session, member_id: str, monster, group, geometry: _Geometr
     attack roll is required". A touch spell and a staff of healing on a monster take this check. The member takes
     the checks of `_melee_rejection` first: `combat.attack.out_of_reach` for a member farther than 5' from the group,
     and `battle.declaration.not_in_front_rank` for a member within 5' who isn't in the party's front rank toward it.
-    Then a monster the member's blow doesn't reach (see `_Geometry.reaches`, which in an abstract battle is the
-    monster's place in its group's front rank, `_in_front_rank`) gets `combat.attack.out_of_reach`,
+    Then a monster the member's blow doesn't reach (see `_Geometry.reaches` and, in an abstract battle,
+    `_in_melee_reach`) gets `combat.attack.out_of_reach`,
     with the member's distance to the group as `distance_feet` and the monster's id as `target`. The monster can be
     an NPC adventurer. The call reads state and takes no draw.
     """
@@ -8938,11 +8930,27 @@ def _policy_for(session, group) -> ActionPolicy:
 
 
 def _in_front_rank(session, combatant, group) -> bool:
-    """Whether the party can reach this creature in its group's front rank."""
+    """Whether this creature stands among its group's first living members."""
     return any(member.id == combatant.id for member in _group_front_rank(session, group))
 
 
-def _has_melee_place(session, combatant, group, retreat_reach: Mapping[str, Collection[str]] | None = None) -> bool:
+def _in_melee_reach(session, combatant, group, placement: _Placement | None = None) -> bool:
+    """The party can strike each group's front rank and every enemy with a place to strike back on a hex."""
+    if _in_front_rank(session, combatant, group):
+        return True
+    return _party_location._location(session).kind == "wilderness" and _has_melee_place(
+        session, combatant, group, placement=placement
+    )
+
+
+def _has_melee_place(
+    session,
+    combatant,
+    group,
+    retreat_reach: Mapping[str, Collection[str]] | None = None,
+    *,
+    placement: _Placement | None = None,
+) -> bool:
     """Whether this enemy has room to strike the party in melee.
 
     In a dungeon each group fights with its own front rank. On a hex the groups in reach share
@@ -8953,7 +8961,7 @@ def _has_melee_place(session, combatant, group, retreat_reach: Mapping[str, Coll
         return _in_front_rank(session, combatant, group)
     if not session.ruleset.formation_width_limit:
         return True
-    placement = _placement(session)
+    placement = placement or _placement(session)
     occupied = 0
     for band in session.encounter.groups:
         if band.fled or band.fleeing:
