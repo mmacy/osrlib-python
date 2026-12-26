@@ -29,6 +29,7 @@ from osrlib.crawl.commands import (
     AddJournalEntry,
     AdvanceTime,
     AwardXP,
+    CarryOn,
     EndExpedition,
     EnterDungeon,
     Evade,
@@ -59,8 +60,9 @@ TERMINAL_MODES = frozenset({SessionMode.GAME_OVER, SessionMode.VICTORY, SessionM
 PLAY_COMMAND_CLASSES = tuple(
     command_class
     for command_class in ALL_COMMAND_CLASSES
-    if command_class.model_fields["command_type"].default not in REFEREE_COMMANDS
+    if command_class.model_fields["command_type"].default not in REFEREE_COMMANDS and command_class is not CarryOn
 )
+"""Every play command but `CarryOn`, which is only for the end. `test_away.py` covers it."""
 
 # The seed whose 2-in-6 spring die fires when the party steps into the gas room,
 # so the trap wipe is scripted rather than lucky (the phase golden's seed).
@@ -127,6 +129,8 @@ def assert_session_ended(session: GameSession, events) -> None:
 class TestTheLegalityCensus:
     """Terminal-mode membership follows referee-ness, with exceptions.
 
+    One play command is for an ended session only: `CarryOn`, which makes the characters who stayed in town the party.
+
     Three referee commands are withheld because they would resume play, `EndEncounter`
     because an ended session has no encounter to close, `AddMember` because a new
     member would restart play, and `RemoveMember` because the party changes only
@@ -139,6 +143,9 @@ class TestTheLegalityCensus:
     @pytest.mark.parametrize("command_class", PLAY_COMMAND_CLASSES, ids=lambda cls: cls.__name__)
     def test_play_commands_are_illegal_in_every_terminal_mode(self, command_class):
         assert not command_class.allowed_modes & TERMINAL_MODES
+
+    def test_carry_on_is_legal_only_when_play_has_ended(self):
+        assert CarryOn.allowed_modes == TERMINAL_MODES
 
     def test_referee_commands_are_legal_in_every_terminal_mode_but_the_carve_outs(self):
         for command_class in ALL_COMMAND_CLASSES:

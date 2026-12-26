@@ -693,8 +693,9 @@ class PartySpec(_Model):
     a converter, or a playtest.
 
     A session reads one field. In town, it refuses [`RollRecruit`][osrlib.crawl.commands.RollRecruit] and
-    [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit], which add a new player character, while the party has
-    `max_size` living player characters or more. Nothing else in a session checks a party against this:
+    [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit], which add a new player character, and
+    [`Rejoin`][osrlib.crawl.commands.Rejoin] for a living player character, while the party has `max_size` living
+    player characters or more. Nothing else in a session checks a party against this:
     [`GameSession.new`][osrlib.crawl.session.GameSession.new], [`AddMember`][osrlib.crawl.commands.AddMember],
     [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer], and [`JoinParty`][osrlib.crawl.commands.JoinParty]
     accept a party of any size and level.

@@ -543,7 +543,7 @@ _LEAVE_VERBS = {
     "quit": "quits the party",
     "dismissed": "is dismissed from the party",
     "left": "parts from the party",
-    "left_behind": "is left behind in town",
+    "left_behind": "is left behind",
     "retired": "retires from the party",
 }
 """How the line for a member who left words each reason but `removed`, which reads "leaves the party"."""

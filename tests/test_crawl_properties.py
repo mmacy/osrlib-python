@@ -339,8 +339,12 @@ def command_strategy(*, include_pending: bool = False):
                 )
             )
             continue
-        if name == "LeaveBehind":
+        if name in ("LeaveBehind", "Rejoin"):
             samples.append(st.builds(command_class, character_id=st.sampled_from(CHARACTER_IDS)))
+            continue
+        if name == "CarryOn":
+            named = st.lists(st.sampled_from(CHARACTER_IDS), min_size=1, max_size=2, unique=True).map(tuple)
+            samples.append(st.builds(command_class, character_ids=named))
             continue
         if name == "EnrolRecruit":
             # Classes with and without a spell book and with requirements, one that names none, and legal and illegal

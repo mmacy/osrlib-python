@@ -147,8 +147,8 @@ class MemberLeaveReason(_StrEnum):
 
     Read it from [`MemberRemovedEvent.reason`][osrlib.crawl.events.MemberRemovedEvent.reason] to tell the players
     why someone is gone. Every departure reports the same event, whatever caused it, and this value says which
-    cause it was. Whatever the reason, the member is gone from the party and the views, and the session
-    never gives their id to another member.
+    cause it was. Whatever the reason, the member is gone from the party, and the session never gives their id to
+    another member. One who stayed in town can come back with a [`Rejoin`][osrlib.crawl.commands.Rejoin].
 
     The values are lowercase strings, and saves and events contain them, so a value never changes within one
     `schema_version`.
@@ -169,7 +169,8 @@ class MemberLeaveReason(_StrEnum):
     [`LeaveParty`][osrlib.crawl.commands.LeaveParty], such as a guide who goes no further than the bridge."""
     LEFT_BEHIND = "left_behind"
     """The players left a dead or petrified member behind in town, with
-    [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind]."""
+    [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind], or went on without a member of a fallen party, with
+    [`CarryOn`][osrlib.crawl.commands.CarryOn]."""
     RETIRED = "retired"
     """The players retired a player character who was still standing, with
     [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind]."""

@@ -94,7 +94,7 @@ print(restored.view(Visibility.PLAYER) == view)
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from operator import attrgetter
 from typing import Any, Literal, Protocol, overload
 
@@ -1589,6 +1589,7 @@ class GameSession:
         """
         if self._handlers is None:
             from osrlib.crawl import (
+                _away,
                 _class_choice,
                 _hiring,
                 _lifecycle,
@@ -1607,6 +1608,7 @@ class GameSession:
                 **_pay._HANDLERS,
                 **_class_choice._HANDLERS,
                 **_lifecycle._HANDLERS,
+                **_away._HANDLERS,
                 **exploration._HANDLERS,
                 **encounter._HANDLERS,
                 **battle._HANDLERS,
@@ -2737,16 +2739,7 @@ class GameSession:
         member_ids = {member.id for member in self.party.members}
         sky = _party_location._open_sky(self)
         start = self.clock.rounds
-        light_sources = {
-            effect.effect_id: (str(effect.definition.params.get("source", effect.definition.kind)), effect.target_ref)
-            for effect in self.ledger.effects
-            if effect.definition.kind in LIGHT_EFFECT_KINDS
-        }
-        modifiers = {
-            effect.effect_id: effect
-            for effect in self.ledger.effects
-            if _lasting_modifiers._is_lasting_modifier(effect)
-        }
+        running = list(self.ledger.effects)
         events = self.ledger.advance(
             self.clock,
             n,
@@ -2755,20 +2748,7 @@ class GameSession:
             stream=self.streams.get(EFFECTS_STREAM),
             allocator=self.allocator,
         )
-        out: list[Event] = []
-        for event in events:
-            out.append(event)
-            if isinstance(event, EffectExpiredEvent) and event.effect_id in light_sources:
-                source, bearer = light_sources[event.effect_id]
-                out.append(
-                    LightEvent(
-                        code="exploration.light.expired",
-                        character_id=bearer if bearer in member_ids else None,
-                        source=source,
-                    )
-                )
-            elif isinstance(event, EffectExpiredEvent) and event.effect_id in modifiers:
-                out.append(_lasting_modifiers._modifier_event(self, modifiers[event.effect_id], "expired"))
+        out = _with_expiry_notices(self, events, running, member_ids)
         out.extend(_doors._expire_holds(self))
         # Each dawn and dusk gets a referee event wherever the party is, for the adventure's triggers. On a level open
         # to the sky, the daylight changes the party's light, and the players hear of it first, as they hear of a torch
@@ -3454,25 +3434,17 @@ class GameSession:
         ring of regeneration, leaves the record as it was, so the revival windows still count from
         the death.
 
+        A member who died while they were away comes back with the record of it, which has the round they died, so
+        this leaves it as it is.
+
         Args:
             events: The just-executed command's events, in order. Monsters and NPC adventurers have
                 ids that aren't members', so their deaths are never recorded.
         """
-        member_ids = {member.id for member in self.party.members}
-        causes: dict[str, str] = {}
-        newly_dead: set[str] = set()
-        for event in events:
-            if isinstance(event, SavingThrowRolledEvent) and event.code == "combat.save.failed":
-                # A failed save can kill without damage, so damage taken before it isn't the cause.
-                causes[event.target_id] = "unknown"
-            elif isinstance(event, DamageDealtEvent):
-                causes[event.target_id] = "damage"
-            elif isinstance(event, ConditionGainedEvent) and event.condition == Condition.DEAD.value:
-                newly_dead.add(event.target_id)
-            elif isinstance(event, DeathEvent) and event.target_id in member_ids and event.target_id in newly_dead:
-                newly_dead.discard(event.target_id)
-                cause = "poison" if event.poison else causes.get(event.target_id, "unknown")
-                self.death_records[event.target_id] = DeathRecord(round=self.clock.rounds, cause=cause)
+        arrived = {event.character_id for event in events if isinstance(event, MemberAddedEvent)}
+        for member_id, cause in _causes_of_death(events, {member.id for member in self.party.members}).items():
+            if member_id not in arrived or member_id not in self.death_records:
+                self.death_records[member_id] = DeathRecord(round=self.clock.rounds, cause=cause)
 
     def _party_lost_a_member(self, events: Sequence[Event]) -> bool:
         """Whether these events can have left nobody standing, which is when the session checks for a wipe.
@@ -4179,6 +4151,53 @@ def _handle_set_carrying_treasure(
     return [], [CarryingTreasureSetEvent(character_id=_member_id(member), carrying=command.carrying)]
 
 
+def _with_expiry_notices(
+    session: GameSession, events: Iterable[Event], running: Iterable[ActiveEffect], member_ids: Collection[str | None]
+) -> list[Event]:
+    """Put what the players are told after the ledger's event for each light and lasting modifier that ran out.
+
+    Only the referee sees the ledger's own event. `running` is the effects as they were before the time passed, and
+    `member_ids` the people a light can be on.
+    """
+    by_id = {effect.effect_id: effect for effect in running}
+    told: list[Event] = []
+    for event in events:
+        told.append(event)
+        effect = by_id.get(event.effect_id) if isinstance(event, EffectExpiredEvent) else None
+        if effect is None:
+            continue
+        if effect.definition.kind in LIGHT_EFFECT_KINDS:
+            told.append(
+                LightEvent(
+                    code="exploration.light.expired",
+                    character_id=effect.target_ref if effect.target_ref in member_ids else None,
+                    source=str(effect.definition.params.get("source", effect.definition.kind)),
+                )
+            )
+        elif _lasting_modifiers._is_lasting_modifier(effect):
+            told.append(_lasting_modifiers._modifier_event(session, effect, "expired"))
+    return told
+
+
+def _causes_of_death(events: Iterable[Event], member_ids: Collection[str | None]) -> dict[str, str]:
+    """Return the cause of each member's death in these events, keyed by member id. See `GameSession._record_deaths`."""
+    causes: dict[str, str] = {}
+    newly_dead: set[str] = set()
+    deaths: dict[str, str] = {}
+    for event in events:
+        if isinstance(event, SavingThrowRolledEvent) and event.code == "combat.save.failed":
+            # A failed save can kill without damage, so damage taken before it isn't the cause.
+            causes[event.target_id] = "unknown"
+        elif isinstance(event, DamageDealtEvent):
+            causes[event.target_id] = "damage"
+        elif isinstance(event, ConditionGainedEvent) and event.condition == Condition.DEAD.value:
+            newly_dead.add(event.target_id)
+        elif isinstance(event, DeathEvent) and event.target_id in member_ids and event.target_id in newly_dead:
+            newly_dead.discard(event.target_id)
+            deaths[event.target_id] = "poison" if event.poison else causes.get(event.target_id, "unknown")
+    return deaths
+
+
 def _check_party(party: Party) -> None:
     """Check a party before building a game or restoring one from a document."""
     # First among the checks of the party, because the others and everything after them look members up by id.
@@ -4238,13 +4257,21 @@ def _join_party(session: GameSession, member: Character) -> Character:
     session.party.members.append(member)
     if session.dungeon_state.location.kind == "dungeon":
         _expeditions._join_expedition(session)
-    if session.treasure_snapshot_cp is not None:
-        # What a member carries in from outside the dungeon isn't treasure the party found: the snapshot counts it
-        # as brought, and so does the member's baseline, which is the most of it they can take off when they leave.
-        brought_cp = _member_valuation_cp(member)
-        session.treasure_snapshot_cp += brought_cp
-        _set_treasure_baseline(session, member.id, brought_cp)
+    _count_as_brought(session, member)
     return member
+
+
+def _count_as_brought(session: GameSession, member: Character) -> None:
+    """Count the treasure of a member who joins an open trip as brought, because the party didn't find it.
+
+    It goes into the snapshot, and into the member's baseline, which is the most of it they can take off when they
+    leave.
+    """
+    if session.treasure_snapshot_cp is None:
+        return
+    brought_cp = _member_valuation_cp(member)
+    session.treasure_snapshot_cp += brought_cp
+    _set_treasure_baseline(session, _member_id(member), brought_cp)
 
 
 def _handle_add_member(session: GameSession, command: AddMember) -> tuple[list[Rejection], list[Event]]:
@@ -4535,18 +4562,22 @@ def _hand_over_needed(session: GameSession, member: Character) -> list[Event]:
     lantern arrives burning. A cursed item moves too, with its curse hidden again, because the curse held only its
     wearer, who is leaving.
     """
-    from osrlib.crawl import _items
-    from osrlib.crawl._magic_items import _carry_sword_flames
-
-    needed = _still_needed_ids(session)
-    if not needed:
-        return []
     staying = [other for other in session.party.members if other is not member and _stands(other)]
     if not staying:
         return []
     hidden = _referee_companion_ids(session)
     staying = [other for other in staying if other.id not in hidden] or staying
     recipient = next((other for other in staying if not incapacitated(other)), staying[0])
+    return _pass_on_needed(session, member, recipient)
+
+
+def _take_out_needed(session: GameSession, member: Character) -> tuple[str, ...]:
+    """Return the ids of what `member` carries that an adventure depends on, ready for a hand-over or a drop.
+
+    An id is there once for each item of a stack. The curse of a cursed item is hidden again, because it held only the
+    member who leaves.
+    """
+    needed = _still_needed_ids(session)
     item_ids: list[str] = []
     for instance in member.inventory.all_instances():
         if instance.quantity < 1:
@@ -4562,10 +4593,19 @@ def _hand_over_needed(session: GameSession, member: Character) -> list[Event]:
         for valuable in member.inventory.valuables
         if valuable.authored_id and valuable.authored_id in needed
     )
+    return tuple(item_ids)
+
+
+def _pass_on_needed(session: GameSession, member: Character, recipient: Character) -> list[Event]:
+    """Hand what `member` carries that an adventure depends on to `recipient`, as a member who leaves does."""
+    from osrlib.crawl import _items
+    from osrlib.crawl._magic_items import _carry_sword_flames
+
+    item_ids = _take_out_needed(session, member)
     if not item_ids:
         return []
     # The member leaves with everything else, so what they keep counts as what they brought before the hand-over.
-    reported = _items._apply_give(session, member, recipient, tuple(item_ids), Coins(), keeps_rest=True)
+    reported = _items._apply_give(session, member, recipient, item_ids, Coins(), keeps_rest=True)
     # A burning sword's light goes to the recipient with the sword, before the leaving member's effects go.
     reported.extend(_carry_sword_flames(session))
     return reported

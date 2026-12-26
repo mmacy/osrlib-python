@@ -253,6 +253,8 @@ def sample_command(command_class):
         "DismissRetainer": dict(member_id="character-0004"),
         "PromoteRetainer": dict(member_id="character-0004"),
         "LeaveBehind": dict(character_id="character-0004"),
+        "Rejoin": dict(character_id="character-0004"),
+        "CarryOn": dict(character_ids=("character-0004",)),
         "RollRecruit": dict(),
         "EnrolRecruit": dict(
             name="Ysolde",

@@ -147,10 +147,13 @@ The commands, grouped by what the party is doing:
   [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers],
   [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer],
   [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind],
+  [`Rejoin`][osrlib.crawl.commands.Rejoin],
   [`RollRecruit`][osrlib.crawl.commands.RollRecruit],
   [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit],
   [`EndExpedition`][osrlib.crawl.commands.EndExpedition], to finish an open trip in town, and
   [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure], to leave an unfinished adventure from town.
+- After the whole party has fallen and play has ended (`game_over`, `victory`, and `left`):
+  [`CarryOn`][osrlib.crawl.commands.CarryOn], to go on with the characters who stayed in town.
 - Meeting monsters again (`exploring`): [`Approach`][osrlib.crawl.commands.Approach], for a group the
   party left calm.
 - Meeting monsters (`encounter`): [`Parley`][osrlib.crawl.commands.Parley],
@@ -306,6 +309,7 @@ from osrlib.core.tables import _SPAWN_LIMIT, ReactionResult
 from osrlib.core.tactical import Battlefield
 from osrlib.core.validation import Rejection
 from osrlib.crawl.dungeon import _MAX_STATED_HIT_POINTS, Direction, PartyLocation, TrapEffect
+from osrlib.crawl.party import MAX_PARTY_MEMBERS
 from osrlib.errors import ContentValidationError
 
 __all__ = [
@@ -321,6 +325,7 @@ __all__ = [
     "Approach",
     "AwardXP",
     "BattleDeclaration",
+    "CarryOn",
     "CastSpell",
     "CheckLoyalty",
     "ChooseClass",
@@ -388,6 +393,7 @@ __all__ = [
     "PurchaseHealing",
     "ReadyItem",
     "RecordNote",
+    "Rejoin",
     "RemoveCoins",
     "RemoveItem",
     "RemoveMember",
@@ -486,7 +492,9 @@ class SessionMode(_StrEnum):
     takes, like [`GrantItem`][osrlib.crawl.commands.GrantItem], and its summary starts with
     "Referee:".
 
-    `game_over`, `victory`, and `left` are terminal modes. All three refuse play commands.
+    `game_over`, `victory`, and `left` are terminal modes. All three refuse every play command except
+    [`CarryOn`][osrlib.crawl.commands.CarryOn], which makes the characters who stayed in town the party after the last
+    member fell. It doesn't change the mode.
     Check [`Command.allowed_modes`][osrlib.crawl.commands.Command.allowed_modes] for referee commands.
     Only [`PlaceParty`][osrlib.crawl.commands.PlaceParty] can resume play from `game_over`.
     No command resumes play from `victory` or `left`.
@@ -517,8 +525,9 @@ class SessionMode(_StrEnum):
     [`TakeControl`][osrlib.crawl.commands.TakeControl], which only changes who gives a companion's orders, is
     accepted too."""
     GAME_OVER = "game_over"
-    """The last member standing fell or left. Play commands stop until a referee or an authored command uses
-    [`PlaceParty`][osrlib.crawl.commands.PlaceParty] to resume play.
+    """The last member standing fell or left. Play stops until a referee or an authored command uses
+    [`PlaceParty`][osrlib.crawl.commands.PlaceParty] to resume it. If anybody stayed in town, the players can go on
+    with them instead, by sending a [`CarryOn`][osrlib.crawl.commands.CarryOn] and starting the next adventure.
 
     Place the party in town to buy *raise dead* with [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing]
     or recruit a magic-user with [`AddMember`][osrlib.crawl.commands.AddMember] to cast *stone to flesh*.
@@ -527,11 +536,13 @@ class SessionMode(_StrEnum):
     [`EndExpedition`][osrlib.crawl.commands.EndExpedition], and dungeon placements return `party.fallen`.
     [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] gives up on the rescue and returns to this mode."""
     VICTORY = "victory"
-    """The party won the adventure. Show the final screen. The engine refuses play commands and never leaves
-    this mode. [`QuestSpec.wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] determines whether the party
-    must return to town or can win where it completes the quest."""
+    """The party won the adventure. Show the final screen. The engine refuses play commands, except a
+    [`CarryOn`][osrlib.crawl.commands.CarryOn] for a party that fell after it won, and never leaves this mode.
+    [`QuestSpec.wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] determines whether the party must return to town or
+    can win where it completes the quest."""
     LEFT = "left"
-    """The party used [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] in town to end play without winning."""
+    """The party used [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] in town to end play without winning.
+    The engine refuses the commands that it refuses in `victory`."""
 
     TACTICAL = "tactical"
     """A fight is underway on a grid of 5-foot squares, because the ruleset's
@@ -4528,18 +4539,24 @@ class PromoteRetainer(Command):
 class LeaveBehind(Command):
     """Leave a dead or petrified member behind in town, or retire a player character who still stands.
 
-    Use it when the party won't bring a fallen member back, or when a player wants to stop playing a character. It takes
+    Use it when the party won't bring a fallen member back now, or when a player wants to stop playing a character for a
+    while or for good. It takes
     out a player character, a retainer, or a companion who is dead or turned to stone, or a living player character.
     [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer] lets a living retainer go, and the adventure decides when
     a living companion parts from the party.
 
-    The member leaves the game with everything they carry, except that items any adventure still needs pass
+    The member stays in the town, in [`PartyState.away`][osrlib.crawl.states.PartyState.away], and can come back with
+    [`Rejoin`][osrlib.crawl.commands.Rejoin]. While the party is [`fallen`][osrlib.crawl.states.PartyState.fallen], a
+    member who leaves is gone for good.
+
+    They keep everything they carry, except that items any adventure still needs pass
     first to a member who stands, and to a companion the referee controls only when nobody else does. So take what the
     party wants before you send this: a [`TakeItems`][osrlib.crawl.commands.TakeItems] takes gear and coins from a dead
     member. It refuses to take anything from a member turned to stone, and a player character who is retiring hands
     things over with [`GiveItems`][osrlib.crawl.commands.GiveItems].
 
-    A dead retainer's record goes with them. The session pays nothing they were owed, and nobody's reputation changes.
+    A dead retainer's record goes with them, and comes back with them. The session pays nothing they are owed, and
+    nobody's reputation changes.
     A companion the member controlled passes to another player character. The command takes no game time and draws
     nothing. To learn before you send it whether it would be refused, read
     [`PlayerView.town_leave_behind_rejections`][osrlib.crawl.views.PlayerView.town_leave_behind_rejections].
@@ -4610,6 +4627,177 @@ class LeaveBehind(Command):
     command_type: Literal["leave_behind"] = "leave_behind"
     character_id: str
     """The member to leave behind or retire, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
+
+
+class Rejoin(Command):
+    """Bring a character who stayed behind in town back into the party, with everything they had.
+
+    Send it for somebody a [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] left in a town, whom
+    [`PlayerView.away`][osrlib.crawl.views.PlayerView.away] lists. They come back under the same ID, at the back of the
+    marching order. Any town will do, because osrlib has no map that says how far apart towns are. The command takes no
+    game time.
+
+    The character rested in town while they were away, so they get back 1d3 hit points for each full day, up to their
+    maximum, unless an effect on them slows or stops the healing. Their effects ran on too. One whose time was up has
+    ended on the round it was due, and a poison that was due has killed them. A caster who was away for a full day has
+    slept since they last prepared spells, so they can prepare them again unless the party itself has never slept. If a
+    day began, they went neither hungry nor thirsty, and they ate none of their own rations. A statue stays as it was,
+    and so do the effects on it. The dead stay dead, and their days count from the death.
+
+    A retainer comes back to the same employer with the debt they left with. If the employer has left the party
+    for good, or is no player character now, the retainer comes back as a player character and nobody owes them
+    anything. A companion comes back to the player who controlled them, or to the next one if that character is gone.
+
+    If the party's last trip is still open, what they carry counts as brought and not as treasure found, so take from
+    them what the party found on the trip before you leave them behind.
+
+    Modes:
+        `town`
+
+    Rejections:
+        - `session.command.wrong_mode` - the party isn't in town mode.
+        - `party.fallen` - restore a member of the fallen party first.
+        - `party.rejoin.not_away` - `character_id` names nobody who stayed behind.
+        - `party.rejoin.employer_away` - the character is a retainer whose employer is away too. Bring the `employer`
+          back first.
+        - `town.recruit.party_full` - the character is a living player character, and the party has as many as the
+          adventure's [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec] already.
+        - `party.full` - the party has [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, the
+          dead included.
+
+        The engine reports the first failed check in this order.
+
+    Events:
+        A [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent], and then what happened while they were away, in
+        order: the events of each effect that ended and of each day's healing, as for a
+        [`Rest`][osrlib.crawl.commands.Rest], and a [`DeathEvent`][osrlib.core.events.DeathEvent] if a poison ran its
+        course.
+
+    Examples:
+        ```python
+        from osrlib.core.abilities import AbilityScore
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import Character
+        from osrlib.core.clock import TimeUnit
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import AdvanceTime, LeaveBehind, Rejoin
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+
+        sheet = {"race": "human", "scores": {ability: 12 for ability in AbilityScore}, "alignment": Alignment.LAWFUL}
+        hild = Character(name="Hild", class_id="fighter", level=1, xp=0, max_hp=6, current_hp=6, **sheet)
+        wren = Character(name="Wren", class_id="thief", level=1, xp=0, max_hp=4, current_hp=1, **sheet)
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
+        session = GameSession.new(Party(members=[hild, wren]), adventure, seed=7)
+
+        session.execute(LeaveBehind(character_id="character-0002"))
+        session.execute(AdvanceTime(n=7, unit=TimeUnit.DAY))
+        back = session.execute(Rejoin(character_id="character-0002"))
+        print(back.events[0].name, session.member("character-0002").current_hp)
+        # Wren 4
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
+
+    command_type: Literal["rejoin"] = "rejoin"
+    character_id: str
+    """The character to bring back, by [`AwayView.id`][osrlib.crawl.views.AwayView.id]."""
+
+
+class CarryOn(Command):
+    """Make the characters who stayed in town the party, after everybody else fell.
+
+    Send it when play has ended because the last member standing fell, and the players go on with characters whom a
+    [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] had left in a town. The party can then go to its next adventure
+    with [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off]. If a rescue has begun in town, give it up
+    with a [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] first. Offer this command while
+    [`PlayerView.party_fallen`][osrlib.crawl.views.PlayerView.party_fallen] is true and
+    [`PlayerView.away`][osrlib.crawl.views.PlayerView.away] has somebody who isn't dead or turned to stone.
+
+    It takes no game time, and it does this in order:
+
+    1. Every member of the fallen party leaves for good, with all they carried. That includes the statues, and anyone
+       who had joined for the rescue. Only the things that an unfinished adventure needs stay. If the party lies
+       in a dungeon, they stay in a pile where it fell. If it's in town, they pass to the first of the characters named
+       who stands.
+    2. The characters named come back as a [`Rejoin`][osrlib.crawl.commands.Rejoin] brings them, in the order named.
+       Anyone else who is away stays away, and can rejoin later.
+    3. The party is no longer [`fallen`][osrlib.crawl.states.PartyState.fallen], it's in town, and its open trip is
+       dropped without an award.
+
+    The mode doesn't change, so the adventure still ends the way it ended.
+
+    Modes:
+        `game_over`, `victory`, `left`
+
+    Rejections:
+        - `session.command.wrong_mode` - play hasn't ended.
+        - `party.carry_on.not_fallen` - the party hasn't fallen.
+        - `party.rejoin.not_away` - a `character` named isn't away.
+        - `party.rejoin.employer_away` - a `character` named is a retainer whose `employer` is away too and isn't named.
+        - `party.carry_on.nobody_stands` - none of the `characters` named would stand: they're dead or turned to stone,
+          or a poison has killed them since they left.
+
+        The engine reports the first failed check in this order.
+
+    Events:
+        For each thing left in a dungeon, an [`ItemsDroppedEvent`][osrlib.crawl.events.ItemsDroppedEvent]. A
+        [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with the reason `left_behind` for each member of
+        the fallen party. The events of a [`Rejoin`][osrlib.crawl.commands.Rejoin] for each character who comes back.
+        Last, in town, an [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] for each of the fallen who carried
+        something an adventure needs.
+
+    Examples:
+        ```python
+        from osrlib.core.abilities import AbilityScore
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import Character
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import CarryOn, DamageMember, EnterDungeon, LeaveBehind
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+
+        sheet = {"race": "human", "scores": {ability: 12 for ability in AbilityScore}, "alignment": Alignment.LAWFUL}
+        hild = Character(name="Hild", class_id="fighter", level=1, xp=0, max_hp=6, current_hp=6, **sheet)
+        wren = Character(name="Wren", class_id="thief", level=1, xp=0, max_hp=4, current_hp=4, **sheet)
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
+        session = GameSession.new(Party(members=[hild, wren]), adventure, seed=7)
+
+        session.execute(LeaveBehind(character_id="character-0002"))
+        session.execute(EnterDungeon(dungeon_id="crypt"))
+        session.execute(DamageMember(character_id="character-0001", amount=20))
+        print(session.mode.value)
+        # game_over
+        session.execute(CarryOn(character_ids=("character-0002",)))
+        print([member.name for member in session.party.members], session.check_hand_off())
+        # ['Wren'] ()
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(mode for mode in SessionMode if mode.terminal)
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
+
+    command_type: Literal["carry_on"] = "carry_on"
+    character_ids: tuple[str, ...] = Field(min_length=1, max_length=MAX_PARTY_MEMBERS)
+    """The characters to go on with, by [`AwayView.id`][osrlib.crawl.views.AwayView.id], in their marching order. Name
+    each one once, and at most 100, the most members a party can have."""
+
+    @field_validator("character_ids")
+    @classmethod
+    def _names_each_once(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if len(set(value)) != len(value):
+            raise ValueError("character_ids names a character more than once")
+        return value
 
 
 class RollRecruit(Command):
@@ -11346,6 +11534,8 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     EnrolRecruit,
     EndExpedition,
     LeaveAdventure,
+    Rejoin,
+    CarryOn,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.

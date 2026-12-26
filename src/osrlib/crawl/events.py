@@ -4238,12 +4238,14 @@ class ItemsRemovedEvent(Event):
 
 
 class MemberAddedEvent(Event):
-    """A new member joined the party during play.
+    """A member joined the party during play, for the first time or again.
 
     Emitted by [`AddMember`][osrlib.crawl.commands.AddMember], by an
     [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer] that an applicant accepts, by
     [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit], and by
-    [`JoinParty`][osrlib.crawl.commands.JoinParty]. The member is already in the party, at the back
+    [`JoinParty`][osrlib.crawl.commands.JoinParty]. [`Rejoin`][osrlib.crawl.commands.Rejoin] and
+    [`CarryOn`][osrlib.crawl.commands.CarryOn] emit it for a character who stayed in town and comes back, under the ID
+    they had before, dead or turned to stone if they still are. The member is already in the party, at the back
     of the marching order, so add them to the party on screen. Their full sheet is in the views,
     under `character_id`. The event doesn't say why they joined. The command does: read the `source`
     of the `AddMember` or the `JoinParty`, either the one you executed or its entry in
@@ -4274,8 +4276,8 @@ class MemberAddedEvent(Event):
     visibility: Visibility = Visibility.PLAYER
     """Player visibility: the players see who joins them."""
     character_id: str
-    """The id the session gave the new member, like `"character-0005"`. Later commands and
-    events refer to the member by this id."""
+    """The id the session gave the new member, like `"character-0005"`, or the id that a member who comes back had
+    before. Later commands and events refer to the member by this id."""
     name: str
     """The new member's name, so you can show the event without looking up the party."""
     class_id: str
@@ -4318,7 +4320,8 @@ class MemberRemovedEvent(Event):
     Emitted by [`RemoveMember`][osrlib.crawl.commands.RemoveMember], by
     [`LeaveParty`][osrlib.crawl.commands.LeaveParty], by [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind], by
     [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer], by
-    [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] for a retainer who quits, and by the session when a
+    [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] for a retainer who quits, by
+    [`CarryOn`][osrlib.crawl.commands.CarryOn] for each member of the fallen party, and by the session when a
     retainer who is deserting leaves. The member is already gone from the party and from the views, so take them
     off the party on screen. `reason` says why the member left. When `given_to` is set, the
     [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] just before this event lists what that member took.
@@ -4372,8 +4375,9 @@ class MemberRemovedEvent(Event):
     `RemoveMember`, the retainers it takes out included, `deserted` for a retainer who fled after a failed loyalty
     check, `quit` for a retainer who failed the loyalty check after an adventure, `dismissed` for a retainer their
     employer let go, `left` for a companion a `LeaveParty` took out, `left_behind` for a dead or petrified member a
-    `LeaveBehind` took out, and `retired` for a player character who was standing when it did. An event from a log
-    written before the field existed has `removed`."""
+    `LeaveBehind` took out and for each member of the fallen party that a `CarryOn` goes on without, and `retired` for
+    a player character who was standing when a `LeaveBehind` took them out. An event from a log written before the field
+    existed has `removed`."""
 
 
 class ControlChangedEvent(Event):
