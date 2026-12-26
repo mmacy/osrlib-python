@@ -134,7 +134,8 @@ def _with_brought_items(session, *states: PartyState | TownState) -> Adventure:
     """Return the adventure with the items a plain party brought into it, so they're qualified with its own.
 
     Such an item can have the id of another adventure's key, and nothing says which adventure wrote it. The adventure's
-    state defines the ones the party dropped, and after a return the ones it had when it left.
+    state defines the ones the party dropped, which the party's arrows can still name, and after a return the ones it
+    had when it left.
     """
     adventure: Adventure = session.adventure
     known = _equipment_ids(session.effective_equipment)

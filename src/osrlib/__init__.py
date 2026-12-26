@@ -67,6 +67,7 @@ first, then the session and the modules it runs.
 | [`osrlib.crawl.generation`][] | Lay out fresh dungeon levels from a seed: rooms, corridors, doors, and stairs. |
 | [`osrlib.crawl.content_pack`][] | Move room contents from one adventure to another, without the map. |
 | [`osrlib.crawl.session`][] | Start a game from a party, an adventure, and a seed, and run it one command at a time. |
+| [`osrlib.crawl.campaign`][] | Track a party, its towns, adventures, and run history in one campaign. |
 | [`osrlib.crawl.states`][] | Inspect the party, setting, and adventure as they change during play. |
 | [`osrlib.crawl.commands`][] | Every command you can execute, and the session modes each one is legal in. |
 | [`osrlib.crawl.events`][] | Every event a command can return, and the parser that reads a stored one. |
@@ -88,7 +89,7 @@ the exceptions, the message formatter, and the save and version documents.
 | [`osrlib.data`][] | Load the compiled rules content and look up an entry by id, like `"fighter"` or `"goblin"`. |
 | [`osrlib.errors`][] | The exceptions osrlib raises, and the failure each one means. |
 | [`osrlib.messages`][] | Turn an event into a line of default English text. |
-| [`osrlib.persistence`][] | Save a session to a document, and restore it by loading or replaying. |
+| [`osrlib.persistence`][] | Save and load games, parties, and campaigns. Replay a game from its save or command log. |
 | [`osrlib.versioning`][] | The two version numbers in every saved document, and the wrapper that contains them. |
 
 ## Quickstart

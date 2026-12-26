@@ -25,8 +25,8 @@ from osrlib.crawl.events import parse_any_event
 from osrlib.crawl.session import GameSession
 from osrlib.data import load_monsters
 from osrlib.errors import ContentValidationError
-from osrlib.persistence import load_game, replay_game, save_game
-from osrlib.versioning import stamp_document
+from osrlib.persistence import load_game, replay_game, replay_session, save_game
+from osrlib.versioning import check_document, stamp_document
 
 KEY = "k" * 20_000
 SHORT = 8_000
@@ -84,6 +84,42 @@ def test_a_long_key_with_many_bad_values_costs_little_real_memory():
 
 
 # ------------------------------------------------------------------ what is refused
+
+
+def test_deep_payloads_are_refused_by_every_document_loader():
+    def nested(levels):
+        value = None
+        for _ in range(levels):
+            value = [value]
+        return value
+
+    adventure = _adventure()
+    document = stamp_document("adventure", adventure.model_dump(mode="json"))
+    document["payload"]["extra"] = nested(127)
+    assert Adventure.model_validate(check_document(document, "adventure")) == adventure
+    document["payload"]["extra"] = nested(128)
+    with pytest.raises(ContentValidationError, match="depth"):
+        check_document(document, "adventure")
+
+    member = build_party().members[0]
+    party = party_to_document([member])
+    extra = nested(600)
+    for load, stamped in (
+        (lambda doc: check_document(doc, "adventure"), document),
+        (Character.from_document, member.to_document()),
+        (ContentPack.from_document, ContentPack().to_document()),
+        (party_from_document, party),
+        (lambda doc: replay_game(1, doc, adventure, Ruleset(), []), party),
+    ):
+        stamped["payload"]["extra"] = extra
+        with pytest.raises(ContentValidationError, match="depth"):
+            load(stamped)
+
+    save = _saved()
+    save["payload"]["extra"] = extra
+    for load in (load_game, replay_session):
+        with pytest.raises(ContentValidationError, match="^save payload failed validation: maximum recursion depth"):
+            load(save)
 
 
 def _with(document: dict, path: tuple, entry: object) -> dict:

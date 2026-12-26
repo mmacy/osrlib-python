@@ -546,6 +546,18 @@ class TestAPlainPartyStartsClean:
         assert [item.template for item in game.member(LEAD).inventory.items] == [charm]
         assert hand_over(game).party_state.items[0].id == "@the-mines/copper-charm"
 
+    def test_a_party_that_dropped_the_bow_its_own_arrows_fit_can_be_handed_off(self):
+        party = build_party()
+        catalog = load_equipment()
+        bow = catalog.get("short_bow").model_copy(update={"id": "reed-bow", "name": "Reed bow"})
+        arrow = catalog.get("arrows").model_copy(update={"id": "reed-arrow", "name": "Reed", "fired_by": ("reed-bow",)})
+        party.members[0].inventory.items = [ItemInstance(template=bow), ItemInstance(template=arrow, quantity=20)]
+        game = GameSession.new(party, adventure(), seed=3)
+        play(game, IN_THE_VAULT, DropItems(character_id=LEAD, item_ids=("reed-bow",)), TravelToTown(), LeaveAdventure())
+        handed = game.hand_off(key="mines")
+        (reed,) = [item for item in handed.party_state.items if item.id == "@mines/reed-arrow"]
+        assert reed.fired_by == ("@mines/reed-bow",)
+
     def test_a_retainer_brings_no_baseline_from_the_trip_an_earlier_game_was_on(self):
         first = GameSession.new(build_party(), adventure(), seed=3)
         play(first, SetRetainer(member_id=SECOND, employer_id=LEAD), IN_THE_VAULT)
