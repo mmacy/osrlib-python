@@ -1159,7 +1159,8 @@ def _check_issued_ids(allocator: IdAllocator, given_out: Mapping[str, Iterable[s
     a new monster group would share its id with one in the encounter, and a new monster would take the place of one that
     is still alive. The check covers what only the session creates, by the ids of the session's own form, such as
     `monster-0012`. Members, applicants, and generated caches need no check, because the session skips an id that one
-    of them has. Magic items and valuables have none, because a game that starts with a party counts past theirs.
+    of them has. A new game counts past the IDs of magic items and valuables in packs and on hexes. When
+    loading a save, check the counters against the IDs in hex piles.
     """
     counters = allocator.counters
     problems = []
@@ -1522,6 +1523,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             player_handle_key=player_handle_key,
             _saved_states=(party, setting, state),
         )
+        session._check_packs_against_piles()
         session.mode = run.mode
         session.opening = _loaded_opening(payload["run"].get("opening"))
         if run.encounter is not None:

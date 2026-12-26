@@ -1327,11 +1327,7 @@ class GameSession:
         """Check gear definitions and instance IDs. As in a dungeon, scrolls check their spells on use."""
         if not self.setting_state.regions:
             return
-        seen = {
-            (prefix, item.instance_id)
-            for member in self.party_state._characters()
-            for prefix, item in _start._instances(member)
-        }
+        seen: set[tuple[str, str]] = set()
         for pile in self.dungeon_state.piles.values():
             seen.update(("magic-item", item.instance_id) for item in pile.magic_items)
             seen.update(("valuable", piece.instance_id) for piece in pile.valuables)
@@ -1345,6 +1341,16 @@ class GameSession:
                 for stack in pile.items:
                     if stack.item_id not in definitions:
                         raise ContentValidationError(f"pile on hex {address} has undefined item {stack.item_id!r}")
+
+    def _check_packs_against_piles(self) -> None:
+        """Check pack IDs after a plain party has received replacements, or as saved for a continuing party."""
+        taken = set(_start._region_instances(self.setting_state))
+        if not taken:
+            return
+        for member in self.party_state._characters():
+            for prefix, item in _start._instances(member):
+                if (prefix, item.instance_id) in taken:
+                    raise ContentValidationError(f"a hex pile repeats a {prefix} id {item.instance_id!r}")
 
     @property
     def dungeon_state(self) -> DungeonState:
@@ -3451,14 +3457,14 @@ class GameSession:
     # ------------------------------------------------------------------ death records
 
     def _pile_saved_items(self, events: Sequence[Event]) -> None:
-        """Move a dead member's magic items that made their save to a drop pile on the party's cell.
+        """Move a dead member's magic items that made their save to the pile on the party's cell or hex.
 
         [`destroy_equipment`][osrlib.core.combat.destroy_equipment] leaves those items in the dead member's
         inventory. The session moves them to the pile in the same command that killed the member, so the party picks
         them up with [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] and the feature id `"pile"`. The rest of
         the dead member's goods stay in their inventory, and a living member takes them with
-        [`TakeItems`][osrlib.crawl.commands.TakeItems]. This happens
-        only in a dungeon. A monster's saved items stay where they are, because a slain NPC adventurer's whole
+        [`TakeItems`][osrlib.crawl.commands.TakeItems]. In town the saved items stay in the pack.
+        A monster's saved items stay where they are, because a slain NPC adventurer's whole
         inventory goes to the pile when the encounter ends.
 
         Args:

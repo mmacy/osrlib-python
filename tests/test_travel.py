@@ -548,6 +548,25 @@ def test_a_scroll_from_a_plain_party_can_still_be_saved_on_a_hex_when_its_spell_
     survives_a_save_and_a_replay(game)
 
 
+def test_a_plain_party_gets_new_ids_for_gear_that_matches_a_hex_pile():
+    first = start()
+    play(first, SetOut(), GrantItem(item_id="spell_scroll_1", spell_ids=("glow",)))
+    play(first, GrantValuable(kind="gem", value_gp=10), LeaveAdventure())
+    setting = first.hand_off().setting_state
+    pile = setting.regions["ashvale"].piles["0103"]
+    party = build_party()
+    pack = party.members[0].inventory
+    pack.items.append(pile.magic_items[0].model_copy(deep=True))
+    pack.valuables.append(pile.valuables[0].model_copy(deep=True))
+    assert not GameSession.check_new(party, crypt(), seed=3, setting_state=setting)
+    assert pack.magic_item("magic-item-0001") and pack.valuables[0].instance_id == "valuable-0001"
+    game = GameSession.new(party, crypt(), seed=3, setting_state=setting)
+    assert pack.magic_item("magic-item-0002") and pack.valuables[0].instance_id == "valuable-0002"
+    play(game, SetOut(), TakeTreasure(feature_id="pile", recipient_id=LEAD))
+    assert pack.magic_item("magic-item-0001") and pack.valuables[1].instance_id == "valuable-0001"
+    survives_a_save_and_a_replay(game)
+
+
 def test_two_adventures_put_keys_in_one_pile_and_only_the_returning_adventures_key_becomes_local():
     first = start()
     play(first, SetOut(), GrantItem(item_id="silver-key"), LeaveAdventure())
