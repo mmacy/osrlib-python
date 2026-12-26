@@ -5948,7 +5948,7 @@ class HexReachedEvent(Event):
     """The event type, `hex_reached`, which identifies this class in serialized form."""
     code: str = "travel.hex.reached"
     """The message code, always `travel.hex.reached`."""
-    visibility: Visibility = Visibility.REFEREE
+    visibility: Literal[Visibility.REFEREE] = Visibility.REFEREE
     """Only the referee sees the actual course and position."""
     at: str
     """The true address on the map, such as `"0204"`. Never send this field to players."""
@@ -5971,7 +5971,7 @@ class CourseRolledEvent(Event):
 
     event_type: Literal["course_rolled"] = "course_rolled"
     """The event type, `course_rolled`, which identifies this class in serialized form."""
-    visibility: Visibility = Visibility.REFEREE
+    visibility: Literal[Visibility.REFEREE] = Visibility.REFEREE
     """Referee visibility. The players find out in play that they're lost."""
     roll: int
     """The d6."""

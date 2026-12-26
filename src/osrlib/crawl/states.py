@@ -478,7 +478,10 @@ class Journey(_Model):
     Progress counts in any direction and resets to zero on the next hex."""
     reckoned: HexAddress | None = Field(default=None, exclude_if=not_)
     """The party's estimate, or `None` when it has its bearings. It can equal `at` if the party happens to return
-    to its intended course. After a tunnel crossing, the estimate stays at the entry hex until the party emerges."""
+    to its intended course."""
+    entered: HexAddress | None = Field(default=None, exclude_if=not_)
+    """The true address of the hex where the party went underground, or `None` outside a dungeon. A tunnel can take the
+    party under another hex. The players' marker stays where it went in until the party emerges."""
     notes: list[ChartNote] = Field(default=[], exclude_if=not_)
     """The hexes that the party has charted since it last had its bearings, each a
     [`ChartNote`][osrlib.crawl.states.ChartNote], in the order it came to them."""

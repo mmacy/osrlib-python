@@ -10,6 +10,7 @@ from crawl_fixtures import build_party
 from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition, ModifierSpec
 from osrlib.core.events import DeathEvent
 from osrlib.core.items import Coins, MagicItemInstance, ValuableInstance
+from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import MemorizedSpell
 from osrlib.crawl._away import _carry_on_options
@@ -867,19 +868,21 @@ def test_the_party_cant_march_off_the_map_or_into_water_or_enter_what_it_cant_se
     play(game, LeaveDungeon(), EnterTown())
 
 
-def test_a_tunnel_leads_to_the_other_dungeons_hex():
-    def cave(dungeon_id: str, other: str) -> DungeonSpec:
-        tunnel = TransitionSpec(
-            kind="stairs_down",
-            position=(0, 0),
-            to_dungeon_id=other,
-            to_level_number=1,
-            to_position=(0, 0),
-            to_facing="north",
-        )
-        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), transitions=(tunnel,), light="daylight")
-        return DungeonSpec(id=dungeon_id, levels=(level,))
+def cave(dungeon_id: str, other: str) -> DungeonSpec:
+    """A dungeon of one cell, which has the entrance and the stairs to another dungeon."""
+    tunnel = TransitionSpec(
+        kind="stairs_down",
+        position=(0, 0),
+        to_dungeon_id=other,
+        to_level_number=1,
+        to_position=(0, 0),
+        to_facing="north",
+    )
+    level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), transitions=(tunnel,), light="daylight")
+    return DungeonSpec(id=dungeon_id, levels=(level,))
 
+
+def test_a_tunnel_leads_to_the_other_dungeons_hex():
     caves = (cave("vault", "grotto"), cave("grotto", "cellar"), cave("cellar", "vault"))
     sites = {"vault": SitePlacement(at="0202"), "grotto": SitePlacement(at="0402", charted=False)}
     placement = AdventurePlacement(town="alder", dungeons=sites)
@@ -894,6 +897,14 @@ def test_a_tunnel_leads_to_the_other_dungeons_hex():
     assert place(game)[0] == "0402" == game.view("player").travel.at
     bearings = next(event for event in events if event.code == "travel.bearings.found")
     assert (bearings.at, bearings.reckoned, bearings.reason) == ("0402", "0202", "arrival")
+
+
+def test_a_game_from_the_constructor_starts_with_the_same_chart_as_a_new_one():
+    new = start(crypt())
+    party = new.party.model_copy(deep=True)
+    direct = GameSession(party=party, adventure=crypt(), ruleset=Ruleset(), streams=RngStreams(3), master_seed=3)
+    region = direct.setting_state.regions["ashvale"]
+    assert region == new.setting_state.regions["ashvale"] and region.charted == ["0103"]
 
 
 def test_the_players_learn_of_a_site_that_shows_itself_where_they_are():

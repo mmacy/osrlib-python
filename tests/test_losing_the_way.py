@@ -18,15 +18,20 @@ from osrlib.crawl.adventure import (
     validate_adventure,
 )
 from osrlib.crawl.commands import (
+    AdvanceTime,
     CarryOn,
     DamageMember,
     DropItems,
+    EndExpedition,
+    EnterDungeon,
     EnterTown,
     GrantCoins,
     GrantItem,
     LeaveAdventure,
     LeaveBehind,
     LeaveDungeon,
+    MoveParty,
+    OpenDoor,
     PlaceParty,
     Rest,
     SessionMode,
@@ -34,12 +39,15 @@ from osrlib.crawl.commands import (
     SetOut,
     TakeTreasure,
     Travel,
+    UseStairs,
 )
 from osrlib.crawl.dungeon import Direction, PartyLocation
 from osrlib.crawl.events import BearingsFoundEvent, CourseRolledEvent, HexEnteredEvent, HexReachedEvent
+from osrlib.crawl.gates import TimeOfDayCondition
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.region import HexSpec, RegionSpec, RouteSpec
 from osrlib.crawl.session import GameSession
+from osrlib.crawl.states import ChartNote
 from osrlib.crawl.triggers import HexEnteredPattern, TriggerSpec
 from osrlib.data import load_equipment, load_monsters
 from osrlib.errors import ContentValidationError
@@ -48,7 +56,7 @@ from osrlib.persistence import load_game, save_game
 from test_hand_off import LEAD, MAGE, SECOND, THIRD, adventure, codes, play
 from test_returning import attach
 from test_setting import MAP_FOUND
-from test_travel import CRYPT, GUIDED, HOUR, follow, survives_a_save_and_a_replay
+from test_travel import CRYPT, GUIDED, HOUR, cave, follow, survives_a_save_and_a_replay
 from world_pairs import player_events, player_view, run_pair, streams
 
 LEFT = 13
@@ -118,6 +126,10 @@ def astray(played: Adventure, at: str, believed: str, veer: int = 0, *, first=()
 
 def found(events) -> BearingsFoundEvent | None:
     return next((event for event in events if isinstance(event, BearingsFoundEvent)), None)
+
+
+def entrances(game: GameSession) -> list[str]:
+    return [one.dungeon_id for one in game.view("player").travel.entrances]
 
 
 def charted(game: GameSession) -> list[str]:
@@ -211,6 +223,7 @@ CHAPEL = HexSpec(at="0306", name="The Chapel")
         ({"dungeons": {"vault": SitePlacement(at="0906", shown_when=MAP_FOUND)}}, None),
         ({"dungeons": {"vault": SitePlacement(at="0306")}}, "place"),
         ({"dungeons": {"vault": SitePlacement(at="0306", charted=False)}}, None),
+        ({"hexes": {"0307": "W"}, "dungeons": {"vault": SitePlacement(at="0907")}}, "chart"),
         ({"triggers": (TriggerSpec(id="ambush", when=HexEnteredPattern(at="0306")),)}, "arrival"),
         ({"triggers": (TriggerSpec(id="ambush", when=HexEnteredPattern(at="0906")),)}, None),
     ],
@@ -261,7 +274,7 @@ def test_a_party_that_gains_a_guide_puts_the_dungeon_it_found_in_its_true_place(
     game = astray(wood(dungeons={"vault": vault}, guided_when=(MAP_FOUND,)), "0305", "0905")
     play(game, SOUTH)
     travel = game.view("player").travel
-    assert [site.at for site in travel.chart.sites] == ["0906"] and travel.dungeon_ids == ("vault",)
+    assert [site.at for site in travel.chart.sites] == ["0906"] and entrances(game) == ["vault"]
     play(game, CRYPT, LeaveDungeon())
     assert game.view("player").travel == travel.model_copy(update={"day": game.view("player").travel.day})
     bearings = found(play(game, SetFlag(key="map_found", value=True)))
@@ -269,6 +282,29 @@ def test_a_party_that_gains_a_guide_puts_the_dungeon_it_found_in_its_true_place(
     travel = game.view("player").travel
     assert [site.at for site in travel.chart.sites] == ["0306"] and travel.at == "0306"
     survives_a_save(game)
+
+
+def test_a_guide_who_waits_for_night_finds_the_party_in_the_middle_of_a_long_command():
+    """The party loses its way at 11 in the morning, and the command ends at dawn, when the guide is gone again."""
+    game = start(wood(guided_when=(TimeOfDayCondition(period="night"),)))
+    play(game, NORTH)
+    assert game.party_state.journey.reckoned == "0504"
+    bearings = found(play(game, AdvanceTime(n=19 * HOUR, unit="round")))
+    assert (bearings.at, bearings.reckoned, bearings.reason) == ("0404", "0504", "guide")
+    survives_a_save_and_a_replay(game)
+
+
+def test_a_tunnel_tells_a_party_that_has_marched_to_both_its_ends():
+    """The party has taken both hexes for 0905, so a note of the far end is no sign that it went in there."""
+    caves = (cave("vault", "grotto"), cave("grotto", "vault"))
+    sites = {"vault": SitePlacement(at="0305", charted=False), "grotto": SitePlacement(at="0404", charted=False)}
+    game = astray(wood(dungeons=sites, quests=(), items=()).model_copy(update={"dungeons": caves}), "0305", "0905")
+    game.party_state.journey.notes.append(ChartNote(reckoned="0905", at="0404"))
+    play(game, CRYPT, UseStairs())
+    survives_a_save(game)
+    assert game.view("player").travel.at == "0905" and game.party_state.journey.at == "0404"
+    bearings = found(play(game, LeaveDungeon()))
+    assert (bearings.at, bearings.reckoned, bearings.reason) == ("0404", "0905", "arrival")
 
 
 def test_a_party_that_a_referee_moves_knows_where_it_is():
@@ -295,13 +331,24 @@ def test_a_lost_party_stays_lost_in_its_next_adventure_and_puts_its_chart_right_
     after = follow(left, wood())
     travel = after.view("player").travel
     assert travel.at == "0906" and [(site.adventure, site.at) for site in travel.chart.sites] == [("first", "0906")]
-    assert travel.dungeon_ids == ()
+    assert travel.entrances == ()
     elsewhere = wood()
     elsewhere = elsewhere.model_copy(update={"setting": elsewhere.setting.model_copy(update={"id": "copse"})})
     party = left.party_state.model_copy(update={"expedition": None})
     gone = follow(left.model_copy(update={"party_state": party}), elsewhere)
     region = gone.setting_state.regions["wood"]
     assert region.charted == ["0505", "0305", "0306"] and [site.at for site in region.sites["first"]] == ["0306"]
+
+
+@pytest.mark.parametrize("kind", ["hex_reached", "course_rolled"])
+def test_a_save_cant_show_the_players_an_event_with_the_true_hex(kind):
+    game = start(wood())
+    play(game, NORTH)
+    document = json.loads(json.dumps(save_game(game)))
+    event = next(event for event in document["payload"]["run"]["event_log"] if event["event_type"] == kind)
+    event["visibility"] = "player"
+    with pytest.raises(ContentValidationError, match="visibility"):
+        load_game(document)
 
 
 def test_a_save_with_a_reckoning_that_play_cant_reach_is_refused():
@@ -344,7 +391,8 @@ def test_the_chart_of_a_lost_party_that_fell_underground_is_put_right():
     game = astray(wood(dungeons={"vault": vault}), "0305", "0905", first=MAGE_WAITS)
     play(game, SOUTH, CRYPT, *FALL)
     assert [site.at for site in game.view("player").travel.chart.sites] == ["0906"]
-    assert found(play(game, CarryOn(character_ids=(MAGE,)))) is None
+    bearings = found(play(game, CarryOn(character_ids=(MAGE,))))
+    assert (bearings.at, bearings.reckoned, bearings.reason) == ("0306", "0906", "fall")
     travel = game.view("player").travel
     assert (travel.at, charted(game)) == ("0505", ["0305", "0306", "0505"])
     assert [site.at for site in travel.chart.sites] == ["0306"]
@@ -432,10 +480,43 @@ def test_the_view_offers_the_marches_that_the_game_accepts():
         assert codes(move.rejections) == ["exploration.move.cannot_move"] and move.rounds is None
 
 
+def test_the_view_answers_for_each_order_as_the_game_does():
+    game = start(wood(dungeons={"vault": SitePlacement(at="0505")}))
+
+    def accepted() -> list[str]:
+        """Check each answer in the view against the game's own, and return the orders that the game accepts."""
+        travel = load_game(save_game(game)).view("player").travel
+        answers = {
+            SetOut(): travel.set_out_rejections,
+            EnterTown(): travel.enter_town_rejections,
+            LeaveDungeon(): travel.leave_dungeon_rejections,
+            NIGHT: travel.rest_rejections,
+            **{EnterDungeon(dungeon_id=one.dungeon_id): one.rejections for one in travel.entrances},
+        }
+        assert {order: game.preview(order) for order in answers} == answers
+        return [order.command_type for order in answers if not answers[order]]
+
+    assert accepted() == ["enter_town", "rest", "enter_dungeon"]
+    play(game, CRYPT)
+    assert accepted() == ["leave_dungeon", "rest"]
+    play(game, OpenDoor(direction="east"), MoveParty(direction="east"))
+    assert accepted() == ["rest"]
+    play(game, PlaceParty(location=PartyLocation(kind="town")))
+    assert accepted() == ["rest"], "the trip is still open"
+    play(game, EndExpedition())
+    assert accepted() == ["set_out", "rest"]
+    play(game, SetOut())
+    attach(game, EffectDefinition(kind="held", condition="paralysed", duration_unit="turn", duration_amount=1), LEAD)
+    assert accepted() == ["rest"]
+    play(game, Rest(kind="turn"), *(Travel(direction=way, forced=True) for way in ("north", "south") * 2))
+    assert game.view("player").travel.day.forced_rounds_left == 0
+    assert not game.view("player").travel.day.can_force
+
+
 def test_the_view_has_the_map_in_town_and_underground_and_none_without_a_map():
     game = start(wood(dungeons={"vault": SitePlacement(at="0505")}))
     on_the_road = game.view("player").travel
-    assert (on_the_road.town_id, on_the_road.dungeon_ids, len(on_the_road.moves)) == ("inn", ("vault",), 6)
+    assert (on_the_road.town_id, entrances(game), len(on_the_road.moves)) == ("inn", ["vault"], 6)
     for command in (CRYPT, LeaveDungeon(), EnterTown()):
         play(game, command)
         travel = game.view("player").travel
@@ -494,6 +575,29 @@ def test_two_shores_that_look_the_same():
         assert ways[:2] == ["northwest", "north"], "the water keeps a party that veers right on its course"
 
 
+def test_no_two_hexes_on_the_chart_share_an_object():
+    """A program in the game's own process could tell by a shared object which charted hex a lost party is on."""
+    tracks = tuple(RouteSpec(kind="road", name="Cart Track", path=(f"{at}05", f"{at}04")) for at in ("03", "09"))
+    played = wood(region={"routes": tracks, "charted": ("0305",)})
+    for game in (astray(played, "0905", "0905"), astray(played, "0305", "0905")):
+        first, second = (
+            {one.at: one for one in game.view("player").travel.chart.hexes if one.routes} for _ in range(2)
+        )
+        assert first == second and first.keys() == {"0305", "0905"}
+        assert first["0305"].routes[0] == first["0905"].routes[0]
+        assert first["0305"].routes[0] is not first["0905"].routes[0]
+        assert not any(first[at] is second[at] for at in first), "each view has its own, wherever the hex really is"
+
+
+@pytest.mark.parametrize("landmark_range", [None, 2])
+def test_two_places_with_the_same_name(landmark_range):
+    """The players see the Stone from the lost party's hex, and can't tell that it's the one on their chart."""
+    stones = tuple(HexSpec(at=at, name="Stone", landmark_range=landmark_range) for at in ("0306", "0906"))
+    played = wood(region={"places": stones, "charted": ("0306",)})
+    run = same_steps(astray(played, "0905", "0905"), astray(played, "0305", "0905"), SOUTH, NIGHT)
+    assert run.stopped_at is None
+
+
 def test_two_roads_that_look_the_same():
     paths = (("0706", "0805", "0905"), ("0306", "0405", "0505"))
     routes = tuple(RouteSpec(kind="road", path=path) for path in paths)
@@ -537,7 +641,7 @@ def test_a_dungeon_that_is_here():
         known, lost, SOUTH, CRYPT, NIGHT, reveal, meets=lambda one, other: "session.flag.set" in codes(one.events)
     )
     assert run.stopped_at == "SetFlag: meet"
-    assert known.view("player").travel.dungeon_ids == () and lost.view("player").travel.dungeon_ids == ("vault",)
+    assert (entrances(known), entrances(lost)) == ([], ["vault"])
 
 
 def test_a_dungeon_entered_and_left_while_lost():

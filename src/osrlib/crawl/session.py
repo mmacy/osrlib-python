@@ -1055,6 +1055,8 @@ class GameSession:
         [`EncounterGroup`][osrlib.crawl.encounter.EncounterGroup] from `session.encounter.groups`.
         Without an entry, a group uses the built-in policy for its kind. Policies are code, so they
         aren't saved: register them again after a load."""
+        if _saved_states is None:
+            _journey._survey(self)
 
     @classmethod
     def new(

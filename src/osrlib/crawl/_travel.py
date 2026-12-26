@@ -17,7 +17,7 @@ from osrlib.core.wilderness import (
 from osrlib.crawl import _expeditions, _pay
 from osrlib.crawl._arrival import _cannot_move_rejection
 from osrlib.crawl._chart import _Look
-from osrlib.crawl._journey import _believed_at, _enter_town, _guided, _journey, _Sight, _sight, _take_road
+from osrlib.crawl._journey import _believed_at, _enter_town, _guided, _journey, _Sight, _sight, _survey, _take_road
 from osrlib.crawl._party_location import _can_travel_to_town
 from osrlib.crawl.commands import EnterTown, LeaveDungeon, SetOut, Travel
 from osrlib.crawl.events import CourseRolledEvent, MarchEndedEvent, RestOwedEvent
@@ -58,6 +58,8 @@ def _pass_outdoors(session, rounds: int, *, until_death: bool = False) -> tuple[
     while session.clock.rounds < end:
         passed = session._pass_rounds(_next_due(session, end) - session.clock.rounds)
         events.extend(passed)
+        # A guide who waits for nightfall finds a lost party then, however long the command goes on.
+        events.extend(_survey(session))
         died = _causes_of_death(passed, {member.id for member in session.party.members})
         session._death_rounds.update(dict.fromkeys(died, session.clock.rounds))
         if died and until_death:
@@ -285,22 +287,32 @@ def _handle_set_out(session, command: SetOut) -> tuple[list[Rejection], list[Eve
     return [], _take_road(session)
 
 
-def _handle_enter_town(session, command: EnterTown) -> tuple[list[Rejection], list[Event]]:
+def _enter_town_refusal(session) -> Rejection | None:
+    """Return why a party on the road can't go into a town here."""
     if (refusal := _cannot_move_rejection(session) or _pay._unsettled_refusal(session)) is not None:
+        return refusal
+    return Rejection(code="travel.town.none_here") if _sight(session).look.town is None else None
+
+
+def _handle_enter_town(session, command: EnterTown) -> tuple[list[Rejection], list[Event]]:
+    if (refusal := _enter_town_refusal(session)) is not None:
         return [refusal], []
     town = _sight(session).look.town
-    if town is None:
-        return [Rejection(code="travel.town.none_here")], []
     return [], [*_enter_town(session, town), *_expeditions._come_home(session, settle=True)]
+
+
+def _leave_dungeon_refusal(session) -> Rejection | None:
+    """Return why a party in a dungeon can't step outside onto the map."""
+    if (stuck := _cannot_move_rejection(session)) is not None:
+        return stuck
+    return None if _can_travel_to_town(session) else Rejection(code="exploration.travel.not_at_entrance")
 
 
 def _handle_leave_dungeon(session, command: LeaveDungeon) -> tuple[list[Rejection], list[Event]]:
     if session._placed is None:
         return [Rejection(code="travel.map.none")], []
-    if (stuck := _cannot_move_rejection(session)) is not None:
-        return [stuck], []
-    if not _can_travel_to_town(session):
-        return [Rejection(code="exploration.travel.not_at_entrance")], []
+    if (refusal := _leave_dungeon_refusal(session)) is not None:
+        return [refusal], []
     return [], _take_road(session)
 
 

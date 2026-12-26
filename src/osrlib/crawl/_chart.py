@@ -5,11 +5,12 @@ addresses until it regains its bearings. The caller handles landmarks and dungeo
 """
 
 from functools import cached_property
+from sys import intern
 from typing import Literal, NamedTuple
 
 from osrlib.core.wilderness import TERRAIN_RULES, Terrain
 from osrlib.crawl.adventure import Setting
-from osrlib.crawl.region import HexAddress, HexDirection, RegionSpec, hex_address, hex_distance
+from osrlib.crawl.region import HexAddress, HexDirection, HexSpec, RegionSpec, hex_address, hex_distance
 from osrlib.crawl.states import Journey, KnownSite, RegionState
 
 _RouteKind = Literal["road", "trail", "river"]
@@ -49,6 +50,16 @@ class _Look(NamedTuple):
         return frozenset((route.kind, route.name) for route in self.routes if way in route.ways)
 
 
+def _is_only_place(region: RegionSpec, place: tuple[str, str]) -> bool:
+    """Return whether no other place has this name and description. Players can't tell two that share them apart."""
+    return sum((one.name.strip(), one.description.strip()) == place for one in region.places) == 1
+
+
+def _is_only_landmark(region: RegionSpec, name: str) -> bool:
+    """Return whether no other landmark has this name, which is all that a party sees of one from afar."""
+    return sum(one.landmark_range is not None and one.name.strip() == name for one in region.places) == 1
+
+
 def _look(setting: Setting, address: HexAddress) -> _Look:
     """Return what a hex of the map looks like."""
     region = setting.region
@@ -64,7 +75,8 @@ def _look(setting: Setting, address: HexAddress) -> _Look:
         ),
         shore=_shore(region, address),
         edge=_edge(region, address),
-        place=None if place is None else (place.name.strip(), place.description.strip()),
+        # An event has the name, and two places with one name mustn't differ as objects either.
+        place=None if place is None else (intern(place.name.strip()), place.description.strip()),
         town=None if town is None else town.id,
     )
 
@@ -93,15 +105,20 @@ class _Landmark(NamedTuple):
 
 def _landmarks(region: RegionSpec, address: HexAddress) -> tuple[_Landmark, ...]:
     """Return the landmarks in sight of a hex, in order of name and direction."""
-    found = []
-    for place in region.places:
-        if place.landmark_range is None or (distance := hex_distance(address, place.at)) > place.landmark_range:
-            continue
-        onward = ((way, region.neighbour(address, way)) for way in HexDirection)
-        ways = tuple(way for way, to in onward if to is not None and hex_distance(to, place.at) < distance)
-        found.append(_Landmark(place.name.strip(), ways))
+    found = (_landmark(region, place, place.at, address) for place in region.places)
     order = tuple(HexDirection)
-    return tuple(sorted(found, key=lambda one: (one.name, [order.index(way) for way in one.ways])))
+    return tuple(sorted(filter(None, found), key=lambda one: (one.name, [order.index(way) for way in one.ways])))
+
+
+def _landmark(region: RegionSpec, place: HexSpec, at: HexAddress, seen_from: HexAddress) -> _Landmark | None:
+    """Return the landmark that a place on `at` is to a party on `seen_from`, or `None` when it isn't in sight."""
+    distance = hex_distance(seen_from, at)
+    if place.landmark_range is None or distance > place.landmark_range:
+        return None
+    onward = ((way, region.neighbour(seen_from, way)) for way in HexDirection)
+    return _Landmark(
+        place.name.strip(), tuple(way for way, to in onward if to is not None and hex_distance(to, at) < distance)
+    )
 
 
 class _Chart:
@@ -161,10 +178,15 @@ class _Chart:
         noted = {note.at: note.reckoned for note in self._notes if note.pile}
         return {address: noted.get(address, address) for address in self._state.piles}
 
-    def disagrees(self, look: _Look, address: HexAddress) -> bool:
+    @cached_property
+    def _dry(self) -> set[HexAddress]:
+        """The addresses that the players know to be dry land from what stands there, even where the chart is blank."""
+        return {*(address for address, _ in self.sites().values()), *self.piles().values()}
+
+    def disagrees(self, look: _Look, landmarks: tuple[_Landmark, ...], address: HexAddress) -> bool:
         """Return whether a party that sees this could tell from the chart that it isn't at `address`.
 
-        No landmark is in sight, because a party that sees one isn't lost. The caller compares the sites and piles.
+        The caller compares the sites and piles.
         """
         # The players know how large the map is, even where the chart is blank.
         if look.edge != _edge(self.region, address) or self._water(address):
@@ -181,15 +203,18 @@ class _Chart:
             if beyond is not None and _look(self.setting, beyond).follows(way.turned(3)) != look.follows(way):
                 return True
         return any(
-            place.landmark_range is not None and hex_distance(address, shown) <= place.landmark_range
+            expected is not None and expected not in landmarks
             for place in self.region.places
             for shown in self.shows(place.at)
+            for expected in (_landmark(self.region, place, shown, address),)
         )
 
     def _water(self, address: HexAddress) -> bool | None:
         """Return whether the chart has water at an address, or `None` when it doesn't say."""
         if (drawn := self.drawn_at(address)) is not None:
             return _is_water(self.region, drawn)
+        if address in self._dry:
+            return False
         for way in HexDirection:
             beside = self.region.neighbour(address, way)
             drawn = None if beside is None else self.drawn_at(beside)

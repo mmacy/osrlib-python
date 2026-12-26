@@ -36,7 +36,7 @@ from functools import cached_property
 from itertools import pairwise
 from typing import Annotated, Literal
 
-from pydantic import ConfigDict, Field, StrictInt, model_validator
+from pydantic import ConfigDict, Field, StrictInt, field_validator, model_validator
 
 from osrlib.core._arguments import _require_int
 from osrlib.core._descriptions import _StrEnum
@@ -259,7 +259,7 @@ class HexSpec(_Model):
     Set `landmark_range` for a place that helps travellers get their bearings.
 
     Raises:
-        ValueError: If the name is empty, the address is malformed, or a range is outside 0 to 99 or isn't an integer.
+        ValueError: If the name is blank, the address is malformed, or a range is outside 0 to 99 or isn't an integer.
 
     Examples:
         ```python
@@ -278,7 +278,9 @@ class HexSpec(_Model):
     """The place's [`HexAddress`][osrlib.crawl.region.HexAddress] on the map. Only one place can occupy a hex, but it
     can share the hex with a town or a dungeon entrance."""
     name: str = Field(min_length=1)
-    """Name for players, from 1 to 200 characters, such as `"Crow Tor"`."""
+    """Name for players, from 1 to 200 characters, such as `"Crow Tor"`. It can't be blank. Seeing one of two places
+    with the same name and description doesn't tell a lost party where it is, and neither does seeing one of two
+    landmarks with the same name from afar."""
     description: str = ""
     """Text for players who have the hex on their chart, whether they've been there or the map charts it from the
     start. Leave it empty to supply only a name."""
@@ -288,6 +290,13 @@ class HexSpec(_Model):
     """Maximum distance in hexes at which travellers recognize the landmark, from 0 to 99 inclusive. Use 0 for a
     landmark recognizable only in its own hex. Seeing a landmark restores bearings. Moving closer to one in sight
     prevents a wrong turn. The default, `None`, marks an ordinary place."""
+
+    @field_validator("name")
+    @classmethod
+    def _name_is_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("a place's name can't be blank")
+        return value
 
 
 class ZoneSpec(_Model):

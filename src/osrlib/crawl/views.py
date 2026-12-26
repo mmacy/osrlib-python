@@ -203,7 +203,7 @@ from osrlib.crawl._journey import _believed_at, _sight
 from osrlib.crawl._lasting_modifiers import _is_lasting_modifier, _modifier_view_fields
 from osrlib.crawl._light import _burn_rounds, _lantern_free, _light_carry_rejection, _light_reveal, _party_open_flame
 from osrlib.crawl._member_facts import _MemberFacts
-from osrlib.crawl._movement import _most_columns, _party_columns_rejections
+from osrlib.crawl._movement import _enter_dungeon_refusal, _most_columns, _party_columns_rejections
 from osrlib.crawl._party_location import _can_travel_to_town, _level, _pile_site
 from osrlib.crawl._party_members import (
     _load_limit_coins,
@@ -235,6 +235,8 @@ from osrlib.crawl._travel import (
     _MARCH_ROUNDS,
     _camp_rounds,
     _can_force,
+    _enter_town_refusal,
+    _leave_dungeon_refusal,
     _marching_day,
     _owes_rest,
     _travel_refusal,
@@ -247,8 +249,11 @@ from osrlib.crawl.commands import (
     BattleDeclaration,
     Command,
     EngageBattle,
+    EnterDungeon,
+    EnterTown,
     Evade,
     JoinParty,
+    LeaveDungeon,
     LeaveParty,
     OfferRetainer,
     PlaceParty,
@@ -259,6 +264,7 @@ from osrlib.crawl.commands import (
     SeekRetainers,
     SellTreasure,
     SessionMode,
+    SetOut,
     TacticalDeclaration,
     TakeItems,
     TownServiceKind,
@@ -313,7 +319,7 @@ from osrlib.crawl.hiring import Applicant, HiringState
 from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.party import CompanionRecord, MemberKind, Party, RetainerRecord, _own_controller
 from osrlib.crawl.region import HexAddress, HexDirection
-from osrlib.crawl.session import LIGHT_EFFECT_KINDS, GameSession, _clear_member_condition_check
+from osrlib.crawl.session import LIGHT_EFFECT_KINDS, GameSession, _clear_member_condition_check, _wrong_mode
 from osrlib.crawl.states import (
     AdventureState,
     DeathRecord,
@@ -5523,7 +5529,7 @@ class MarchDayView(_Model):
     forced_rounds_left: int
     """The rounds left of the twelve hours of a forced march, whether or not the party can force one."""
     can_force: bool
-    """Whether the rest rules allow a forced march today. Check
+    """Whether the rest rules allow a forced march today and some of its twelve hours are left. Check
     [`MoveView.forced_rejections`][osrlib.crawl.views.MoveView.forced_rejections] for the full decision."""
     days_since_rest: int
     """Marching days followed by a night's rest since the last full day off. At six, the party owes another."""
@@ -5552,12 +5558,15 @@ class MoveView(_Model):
     comes before a trail, and a trail before a river."""
     rounds: int | None = None
     """The rounds of marching to the next hex at the party's present pace, less what it has already crossed. It's
-    `None` when the way isn't open, or when something keeps the party from setting out in any direction. A meal, a
-    missed one, or a change of load on the way can change the pace."""
+    `None` when the way isn't open, or when something keeps the party from setting out in any direction.
+
+    This is an estimate, not a promise. It doesn't look ahead to a meal, a missed one, or anything else that changes the
+    party's load or pace on the way. After the march,
+    [`MarchEndedEvent`][osrlib.crawl.events.MarchEndedEvent] reports the time it took and whether the party arrived."""
     arrives_today: bool = False
-    """True if the party can start and reach another hex today at its current pace on a normal march."""
+    """True if the party can start and would reach another hex today on a normal march, going by `rounds`."""
     arrives_today_forced: bool = False
-    """True if the party can start and reach another hex today at its current pace with a forced march."""
+    """True if the party can start and would reach another hex today with a forced march, going by `rounds`."""
     rejections: tuple[Rejection, ...] = ()
     """Reasons to disable a normal march. An empty tuple means the party can start even if it can't finish today."""
     forced_rejections: tuple[Rejection, ...] = ()
@@ -5565,8 +5574,25 @@ class MoveView(_Model):
     An empty tuple means the party can start."""
 
 
+class EntranceView(_Model):
+    """A dungeon entrance on the hex of a party on the road."""
+
+    model_config = ConfigDict(frozen=True)
+
+    dungeon_id: str
+    """The dungeon to send as [`EnterDungeon.dungeon_id`][osrlib.crawl.commands.EnterDungeon.dungeon_id]."""
+    name: str
+    """The dungeon's name."""
+    rejections: tuple[Rejection, ...] = ()
+    """Reasons to disable the entrance. An empty tuple means the party can go in."""
+
+
 class TravelView(_Model):
-    """The players' chart, party marker, and options for the next march.
+    """The players' chart, party marker, and the orders that take the party on.
+
+    Each order has its rejections, the ones the session would give the command now. An empty tuple means the session
+    accepts it. An order for another time, such as [`SetOut`][osrlib.crawl.commands.SetOut] on the road, has
+    `session.command.wrong_mode`.
 
     Read [`PlayerView.travel`][osrlib.crawl.views.PlayerView.travel] after each command or reconnect.
     A lost party charts real terrain at the address it believes it reached. After a
@@ -5589,9 +5615,20 @@ class TravelView(_Model):
     town_id: str | None = None
     """The town on the hex of a party on the road, which it can go into with
     [`EnterTown`][osrlib.crawl.commands.EnterTown], or `None`."""
-    dungeon_ids: tuple[str, ...] = ()
-    """The dungeons of this adventure whose entrances a party on the road sees on its hex. Send one as
-    [`EnterDungeon.dungeon_id`][osrlib.crawl.commands.EnterDungeon.dungeon_id]."""
+    entrances: tuple[EntranceView, ...] = ()
+    """The entrances to this adventure's dungeons that a party on the road sees on its hex, each with the rejections of
+    an [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]."""
+    set_out_rejections: tuple[Rejection, ...] = ()
+    """Reasons to disable [`SetOut`][osrlib.crawl.commands.SetOut], which takes the party from town onto the road."""
+    enter_town_rejections: tuple[Rejection, ...] = ()
+    """Reasons to disable [`EnterTown`][osrlib.crawl.commands.EnterTown], which takes the party into the town in
+    `town_id`."""
+    leave_dungeon_rejections: tuple[Rejection, ...] = ()
+    """Reasons to disable [`LeaveDungeon`][osrlib.crawl.commands.LeaveDungeon], which takes the party from a dungeon's
+    entrance onto the road."""
+    rest_rejections: tuple[Rejection, ...] = ()
+    """Reasons to disable [`Rest`][osrlib.crawl.commands.Rest], of any length. On the road the party makes camp.
+    [`PlayerView.rests`][osrlib.crawl.views.PlayerView.rests] says what each length does."""
     day: MarchDayView
     """The day's march and the rest that the party owes."""
     moves: tuple[MoveView, ...] = ()
@@ -5600,27 +5637,56 @@ class TravelView(_Model):
 
 
 def _travel_view(session) -> TravelView | None:
-    """The view's `travel`. It reads the party's hex only through `_sight`, and has the believed address on it."""
+    """The view's `travel`. It reads the party's hex only through `_sight`, and has the believed address on it.
+
+    The view goes through JSON, so its text alone decides which objects are in it. Without that, a program in the same
+    process could tell from two hexes that share an object, or from one that's new in each view, which hex the party is
+    really on.
+    """
     placed, journey = session._placed, session.party_state.journey
     if placed is None or journey is None:
         return None
     region = session.setting_state.regions[placed.setting.id]
     chart = _chart_view(placed, region, journey, session._hex_views)
     day = _march_day_view(session, journey)
-    at = _believed_at(journey)
-    if session.dungeon_state.location.kind != "wilderness":
-        return TravelView(chart=chart, at=at, day=day)
-    sight = _sight(session)
-    return TravelView(
+    fields: dict[str, Any] = {}
+    if session.dungeon_state.location.kind == "wilderness":
+        sight = _sight(session)
+        fields = {
+            "crossed_percent": journey.crossed * 100 // HEX_PARTS,
+            "landmarks": tuple(LandmarkView(name=one.name, directions=one.ways) for one in sight.landmarks),
+            "town_id": sight.look.town,
+            "entrances": tuple(
+                EntranceView(
+                    dungeon_id=dungeon_id,
+                    name=session.adventure.dungeon(dungeon_id).name.strip(),
+                    rejections=_order_rejections(
+                        session, EnterDungeon(dungeon_id=dungeon_id), _enter_dungeon_refusal(session, dungeon_id)
+                    ),
+                )
+                for key, dungeon_id in sight.sites
+                if key == session.adventure_state.key
+            ),
+            "moves": _move_views(session, journey, sight.look) if session.mode in Travel.allowed_modes else (),
+        }
+    view = TravelView(
         chart=chart,
-        at=at,
-        crossed_percent=journey.crossed * 100 // HEX_PARTS,
-        landmarks=tuple(LandmarkView(name=one.name, directions=one.ways) for one in sight.landmarks),
-        town_id=sight.look.town,
-        dungeon_ids=tuple(dungeon_id for key, dungeon_id in sight.sites if key == session.adventure_state.key),
+        at=_believed_at(journey),
+        set_out_rejections=_order_rejections(session, SetOut(), _expeditions._setting_out_refusal(session)),
+        enter_town_rejections=_order_rejections(session, EnterTown(), _enter_town_refusal(session)),
+        leave_dungeon_rejections=_order_rejections(session, LeaveDungeon(), _leave_dungeon_refusal(session)),
+        rest_rejections=_order_rejections(session, Rest(kind="night"), None),
         day=day,
-        moves=_move_views(session, journey, sight.look) if session.mode in Travel.allowed_modes else (),
+        **fields,
     )
+    return TravelView.model_validate_json(view.model_dump_json())
+
+
+def _order_rejections(session, command: Command, refusal: Rejection | None) -> tuple[Rejection, ...]:
+    """Return what `execute` would answer: the mode's refusal, or else the `refusal` from the command's handler."""
+    if (wrong := _wrong_mode(session, command)) is not None:
+        return wrong.rejections
+    return () if refusal is None else (refusal,)
 
 
 def _chart_view(
@@ -5673,7 +5739,7 @@ def _march_day_view(session, journey: Journey) -> MarchDayView:
         marched_rounds=day.marched,
         rounds_left=max(0, _MARCH_ROUNDS - day.marched),
         forced_rounds_left=max(0, _FORCED_MARCH_ROUNDS - day.marched),
-        can_force=_can_force(journey, day),
+        can_force=_can_force(journey, day) and day.marched < _FORCED_MARCH_ROUNDS,
         days_since_rest=journey.days_marched,
         rest_owed=_owes_rest(journey),
     )
