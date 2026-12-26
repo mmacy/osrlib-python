@@ -104,6 +104,7 @@ from osrlib.crawl.triggers import (
 )
 from osrlib.data import load_equipment, load_monsters
 from osrlib.errors import ContentValidationError, StartRefused
+from osrlib.messages import format_message
 from osrlib.persistence import load_game, replay_session, save_game, session_state
 from test_battle import hold_all, prepare_spell, spell_declaration
 from test_campaign_names import _spell
@@ -564,6 +565,8 @@ class TestTheDaysCheck:
         events = play(game, order)
         assert len(checks(events)) == 1 and events[-1].code in ("travel.march.stopped", "exploration.rest.interrupted")
         assert (game.mode, game.clock.rounds, game.party_state.journey.day) == (SessionMode.ENCOUNTER, now, None)
+        if order == NORTHEAST:
+            assert format_message(events[-1]) == "The party's march northeast stops before it begins."
         survives_a_save_and_a_replay(game)
 
     @pytest.mark.parametrize(

@@ -1119,7 +1119,8 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"After marching {event.direction} for {_march_time(event.rounds)}, the party stops short of the next hex."
     ),
     "travel.march.stopped": lambda event: (
-        f"The party's march {event.direction} stops after {_march_time(event.rounds)}."
+        f"The party's march {event.direction} stops "
+        + (f"after {_march_time(event.rounds)}." if event.rounds else "before it begins.")
     ),
     "travel.rest.owed": lambda event: "The party takes -1 on attack and damage rolls until it rests for a full day.",
     "travel.rest.taken": lambda event: "The party has rested for a full day. The marching penalty ends.",
