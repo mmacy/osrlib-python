@@ -253,8 +253,8 @@ def test_a_message_about_each_monster_of_a_group_cuts_the_groups_long_id():
     assert len(str(caught.value)) < 400 * 900
 
 
-def test_an_item_that_only_another_adventure_defines_stays_in_the_pile():
-    """A character can bring such an item, and `TakeTreasure` raised `ValueError` once they had dropped it."""
+def test_an_item_that_nothing_defines_stays_in_the_pile():
+    """A save from before 3.0 can have such a pile, because a pile kept no definition of what a character brought."""
     party = build_party()
     letter = load_equipment().get("torch").model_copy(update={"id": "reeves_letter", "name": "Letter"})
     leader = party.members[0]
@@ -266,7 +266,9 @@ def test_an_item_that_only_another_adventure_defines_stays_in_the_pile():
     assert session.execute(EnterDungeon(dungeon_id="d")).accepted
     assert leader.id is not None
     assert session.execute(DropItems(character_id=leader.id, item_ids=("reeves_letter", "rope"))).accepted
-    session = load_game(save_game(session))
+    document = save_game(session)
+    assert [item["id"] for item in document["payload"]["adventure_state"].pop("items")] == ["reeves_letter"]
+    session = load_game(document)
     events = session.execute(TakeTreasure(feature_id="pile")).events
     (left,) = [event for event in events if isinstance(event, ItemsLeftBehindEvent)]
     assert left.item_ids == ("reeves_letter",)

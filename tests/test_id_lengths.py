@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
-import osrlib.crawl.session as session_module
+import osrlib.crawl._start as start_module
 from crawl_fixtures import build_party, schema_five_delve
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import MonsterEncounterEntry
@@ -445,7 +445,7 @@ def test_a_refusal_takes_little_memory():
 def _save_from_before(monkeypatch, adventure: Adventure, *played) -> dict:
     """Return a save as a release without the limit wrote it, after some commands."""
     with monkeypatch.context() as patch:
-        patch.setattr(session_module, "validate_adventure", lambda *_: None)
+        patch.setattr(start_module, "validate_adventure", lambda *_: None)
         session = GameSession.new(build_party(), adventure, seed=1)
     for command in played:
         assert session.execute(command).accepted

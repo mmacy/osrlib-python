@@ -90,7 +90,6 @@ print(restored.view(Visibility.PLAYER) == view)
 
 import hashlib
 import json
-import re
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from operator import attrgetter
@@ -125,6 +124,7 @@ from osrlib.core.items import (
     EquipmentCatalog,
     Inventory,
     ItemInstance,
+    ItemTemplate,
     MagicItemInstance,
     ValuableInstance,
     _goods_name_fields,
@@ -150,6 +150,7 @@ from osrlib.crawl import (
     _pay,
     _peril,
     _search,
+    _start,
     _treasure,
 )
 from osrlib.crawl._authored_scrolls import _authored_scroll_state
@@ -173,10 +174,10 @@ from osrlib.crawl.adventure import (
     _effective_equipment,
     _effective_monsters,
     _effective_spells,
+    _equipment_ids,
     _play_reference_problems,
     _validate_canonical_references,
     _with_equipment,
-    validate_adventure,
 )
 from osrlib.crawl.battle import BattleState
 from osrlib.crawl.commands import (
@@ -325,7 +326,7 @@ from osrlib.crawl.triggers import (
     TriggerPattern,
 )
 from osrlib.data import load_equipment, load_magic_items, load_monsters, load_spells
-from osrlib.errors import ContentValidationError
+from osrlib.errors import ContentValidationError, StartRefused
 from osrlib.versioning import SCHEMA_VERSION, engine_version
 
 __all__ = [
@@ -1013,14 +1014,16 @@ class GameSession:
     @classmethod
     def new(
         cls,
-        party: Party,
+        party: Party | PartyState,
         adventure: Adventure,
         *,
         seed: int,
         ruleset: Ruleset | None = None,
         player_handle_key: bytes | None = None,
+        key: str | None = None,
+        setting_state: SettingState | None = None,
     ) -> GameSession:
-        """Start a new game: validate the adventure, assign character ids, and open in town.
+        """Start an adventure in town with a new party, or with one that has come from another adventure.
 
         Start every new game here. Build characters with
         [`create_character`][osrlib.core.character.create_character], put them in a
@@ -1030,8 +1033,23 @@ class GameSession:
         [`execute`][osrlib.crawl.session.GameSession.execute]. To continue an existing game, use
         [`load_game`][osrlib.persistence.load_game] instead.
 
-        The session keeps the party you pass, not a copy, so from then on your character objects
-        are the session's live party members. A member's unidentified bag of holding that already takes their
+        To take a party from one adventure to the next, pass the
+        [`PartyState`][osrlib.crawl.states.PartyState] and the
+        [`SettingState`][osrlib.crawl.states.SettingState] from
+        [`hand_off`][osrlib.crawl.session.GameSession.hand_off]. The session copies both. The clock, the hour, the ids,
+        and the effects go on from where they were, so a curse with 20 days left still has 20.
+
+        A plain `Party` starts clean, at round 0. The session keeps the party you pass, not a copy, so from then on
+        your character objects are the session's live party members. They can bring leftovers from an earlier game,
+        and this changes them in your objects:
+
+        - The session's ids start past every id the party already uses. When two magic items or two valuables have one
+          id, the later one in marching order gets a new one.
+        - A condition or a modifier that an effect gave a member ends, because the effect isn't in this game. A member
+          who is stone stays stone, and one who is dead stays dead. A ring that gives its wearer an effect gives it
+          again. To keep every effect, pass a `PartyState`.
+
+        A member's unidentified bag of holding that already takes their
         treasure, because the treasure outside their identified bags weighs more than 600 coins, is identified
         here, with no event, so the first view shows the member's true load. That changes the item in your party
         object too. With [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee] set to `"absent"`, a retainer or a
@@ -1055,7 +1073,7 @@ class GameSession:
             party: The party, in marching order, with at most
                 [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members. Members that have no id
                 get one here, as `character-NNNN`. Members that already have one, like a party loaded from an
-                earlier session, keep it.
+                earlier session, keep it. Or a `PartyState` that another session handed off.
             adventure: The adventure content to play.
             seed: The master seed every random draw in the session comes from.
             ruleset: The ruleset options in play. Defaults to a stock
@@ -1063,24 +1081,37 @@ class GameSession:
             player_handle_key: A server-side key of at least 32 bytes for opaque feature handles.
                 Leave it out for deterministic seed-derived pseudonyms when you run the library
                 directly.
+            key: The adventure's [`key`][osrlib.crawl.states.AdventureState.key], which tells what it wrote from what
+                other adventures wrote. By default it's made from the adventure's name, with a number such as `-2`
+                after it when the party has already been to an adventure with that key.
+            setting_state: The towns the party has been to, from the last hand-off. By default there are none.
 
         Returns:
-            The session, in town, at round 0, with an empty command log.
+            The session, in town, with an empty command log.
 
         Raises:
-            ContentValidationError: If the adventure refers to something that doesn't exist, like
-                an unknown monster or item id or a transition with no destination, or if it
-                bundles a monster, item, or spell whose id is already a built-in id or another
-                bundled entry's id. The message lists every problem found, and no member has been
-                given an id. Fix the adventure and call again. The same adventure fails the same way
-                every time. Also if two members of the party arrive with the same id, or if
-                [`Party.columns`][osrlib.crawl.party.Party.columns] is above 100. No member has been given an id then
-                either. The same goes for a party with more than
-                [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, and for a member who
-                arrives with an id longer than [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH] or carries
-                an item over a limit that an adventure's own items have, such as
-                [`MAX_TEMPLATE_LENGTH`][osrlib.crawl.adventure.MAX_TEMPLATE_LENGTH].
-            ValueError: If `player_handle_key` is shorter than 32 bytes, or if `ruleset` has
+            StartRefused: If the adventure or the party can't be played, or the party can't set out. It's a
+                `ContentValidationError` whose `rejections` have the codes that
+                [`check_new`][osrlib.crawl.session.GameSession.check_new] lists, and whose message has the details:
+
+                - The adventure refers to something that doesn't exist, like an unknown monster or item id or a
+                  transition with no destination, or it bundles a monster, item, or spell whose id is already a
+                  built-in id or another bundled entry's id. The message lists every problem found. Fix the adventure
+                  and call again, because the same adventure fails the same way every time.
+                - Two members of the party have the same id, [`Party.columns`][osrlib.crawl.party.Party.columns] is
+                  above 100, or the party has more than
+                  [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100. Also if a member arrives
+                  with an id longer than [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH] or carries an item
+                  over a limit that an adventure's own items have, such as
+                  [`MAX_TEMPLATE_LENGTH`][osrlib.crawl.adventure.MAX_TEMPLATE_LENGTH].
+                - A `PartyState` or a `SettingState` fails the checks that
+                  [`load_game`][osrlib.persistence.load_game] makes of the same block in a save, or the party's ledger
+                  has an effect on somebody who isn't a member.
+                - The party of a `PartyState` fell or is in the middle of a trip, or `key` is taken.
+
+                No member has been given an id.
+            ValueError: If `player_handle_key` is shorter than 32 bytes, if `key` isn't 1 to 40 lowercase ASCII letters,
+                digits, hyphens, or underscores that start with a letter or a digit, or if `ruleset` has
                 `referee="absent"` with `companion_control="referee"`. [`Ruleset`][osrlib.core.ruleset.Ruleset]
                 refuses that pair itself, so it gets here only from pydantic's `model_construct` or its deprecated
                 `copy`, which don't validate. No member has been given an id.
@@ -1114,37 +1145,75 @@ class GameSession:
             # town 0 character-0001
             ```
         """
-        validate_adventure(adventure, load_monsters(), load_equipment())
-        # The constructor takes a party whose ids are assigned, so the ids come from the allocator the session then
-        # takes, in the order a new session would hand them out. A refused construction takes them back.
-        allocator = IdAllocator()
-        unassigned = [member for member in party.members if member.id is None]
-        taken = {member.id for member in party.members if member.id is not None}
-        for member in unassigned:
-            # A member can arrive with an id the allocator would hand out, so a taken id is skipped, as `AddMember`
-            # skips one. A party with no ids gets the same ids as before.
-            member.id = allocator.allocate("character")
-            while member.id in taken:
-                member.id = allocator.allocate("character")
-            taken.add(member.id)
-        try:
-            session = cls(
-                party=party,
-                adventure=adventure,
-                ruleset=ruleset if ruleset is not None else Ruleset(),
-                streams=RngStreams(master_seed=seed),
-                master_seed=seed,
-                player_handle_key=player_handle_key,
-            )
-        except BaseException:
-            for member in unassigned:
-                member.id = None
-            raise
-        session.allocator = allocator
-        session._identify_packed_bags()
-        _control._settle_control(session)
+        session = _start._start(
+            cls,
+            party,
+            adventure,
+            seed=seed,
+            ruleset=ruleset,
+            player_handle_key=player_handle_key,
+            key=key,
+            setting_state=setting_state,
+        )
         session.opening = _take_opening(session)
         return session
+
+    @classmethod
+    def check_new(
+        cls,
+        party: Party | PartyState,
+        adventure: Adventure,
+        *,
+        seed: int,
+        ruleset: Ruleset | None = None,
+        player_handle_key: bytes | None = None,
+        key: str | None = None,
+        setting_state: SettingState | None = None,
+    ) -> tuple[Rejection, ...]:
+        """Return the reasons [`new`][osrlib.crawl.session.GameSession.new] would refuse this start, if there are any.
+
+        It changes nothing, the party included. `new` raises [`StartRefused`][osrlib.errors.StartRefused] with the
+        same rejections, and its message has the details of each. An adventure or a party that's invalid is reported
+        alone.
+
+        Args:
+            party: As for `new`.
+            adventure: As for `new`.
+            seed: As for `new`.
+            ruleset: As for `new`.
+            player_handle_key: As for `new`.
+            key: As for `new`.
+            setting_state: As for `new`.
+
+        Returns:
+            The rejections, each with one of these codes:
+
+                - `session.start.adventure_invalid`: [`validate_adventure`][osrlib.crawl.adventure.validate_adventure]
+                  refuses the adventure. Call it for the details.
+                - `session.start.party_invalid`: The party has too many members, two members with one id, or an item
+                  over a limit, or a state you passed isn't one that a save could contain.
+                - `session.start.party_fallen`: A `PartyState` is of a party that fell, and nobody was brought back.
+                - `session.start.expedition_open`: A `PartyState` is of a party in the middle of a trip.
+                - `session.start.key_in_use`: You passed a `key`, and the party has been to another adventure with that
+                  key or carries something from one. The `key` param is the key.
+
+        Raises:
+            ValueError: For an argument that's malformed in the ways `new` describes.
+        """
+        try:
+            _start._start(
+                cls,
+                party.model_copy(deep=True) if isinstance(party, Party) else party,
+                adventure,
+                seed=seed,
+                ruleset=ruleset,
+                player_handle_key=player_handle_key,
+                key=key,
+                setting_state=setting_state,
+            )
+        except StartRefused as refused:
+            return refused.rejections
+        return ()
 
     def _attach_states(
         self, party_state: PartyState, setting_state: SettingState, adventure_state: AdventureState
@@ -1333,6 +1402,16 @@ class GameSession:
         self._spells_by_id = self._missile_effects = None
         self._spell_lists.clear()
         self._spell_mode_views.clear()
+
+    def _define_dropped(self, template: ItemTemplate) -> None:
+        """Keep the definition of dropped gear that no catalog here has, because a pile records only its id.
+
+        A plain party can bring gear from anywhere. Without the definition nobody could pick it up again.
+        """
+        defined = _equipment_ids(self._all_equipment) | {item.id for item in load_magic_items().items}
+        if template.id not in defined:
+            self.adventure_state.items = (*self.adventure_state.items, template)
+            self._use_definitions()
 
     def _member_spells(self, member: Character) -> SpellCatalog:
         """Return the public catalog plus the spells already written in this member's visible book."""
@@ -4687,17 +4766,7 @@ def _retire_member_id(session: GameSession, member_id: str) -> None:
     that isn't in the allocator's `character-NNNN` form is one the allocator can't produce, so
     it needs nothing.
     """
-    match = _ALLOCATED_CHARACTER_ID.fullmatch(member_id)
-    if match is None:
-        return
-    number = int(match.group(1))
-    if member_id != f"character-{number:04d}":
-        return
-    if number > session.allocator.counters.get("character", 0):
-        session.allocator.counters["character"] = number
-
-
-_ALLOCATED_CHARACTER_ID = re.compile(r"character-([0-9]+)")
+    session.allocator._count_past("character", member_id)
 
 
 def _handle_award_xp(session: GameSession, command: AwardXP) -> tuple[list[Rejection], list[Event]]:

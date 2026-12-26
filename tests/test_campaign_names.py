@@ -108,15 +108,13 @@ def _play(game, *commands):
 
 
 def _attach(state, adventure=None, *, tactical=False, home=False):
-    """Play with a copy of a block until GameSession.new takes the block itself."""
+    """Start another adventure with the party, or the same one again with `home`."""
     rules = Ruleset(combat_mode="tactical") if tactical else Ruleset()
     destination = adventure or _adventure("other-")
     if not home:
         destination = destination.model_copy(update={"name": "Tomb"})
-    game = GameSession.new(build_party(), destination, seed=2, ruleset=rules)
-    game.party_state = state.model_copy(deep=True)
-    game._use_definitions()
-    return game
+    # These tests qualify a party in the middle of a trip, and a hand-off closes the trip as well.
+    return GameSession.new(state.model_copy(update={"expedition": None}), destination, seed=2, ruleset=rules)
 
 
 def _cast(spell=GLOW):

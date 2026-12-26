@@ -22,6 +22,9 @@ Each subclass stands for one failure, with the response it needs:
   show the message and stop, because the same input fails the same way. For a refused replay,
   check the opening and engine version. If you supplied the starting party, adventure, ruleset,
   and seed separately, check them against the original game.
+- [`StartRefused`][osrlib.errors.StartRefused]: a `ContentValidationError` from
+  [`GameSession.new`][osrlib.crawl.session.GameSession.new], which can't start this party on this adventure. Its
+  `rejections` say why, as codes.
 - [`SaveVersionError`][osrlib.errors.SaveVersionError]: the document uses a newer schema than
   this library supports. Tell the player to upgrade.
 - [`ReplayVersionError`][osrlib.errors.ReplayVersionError]: the version you passed to
@@ -48,11 +51,18 @@ Examples:
     ```
 """
 
+from collections.abc import Iterable
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from osrlib.core.validation import Rejection
+
 __all__ = [
     "ContentValidationError",
     "OsrlibError",
     "ReplayVersionError",
     "SaveVersionError",
+    "StartRefused",
 ]
 
 
@@ -134,6 +144,35 @@ class ContentValidationError(OsrlibError):
         # invalid dice expression: '2d'
         ```
     """
+
+
+class StartRefused(ContentValidationError):
+    """Raised when [`GameSession.new`][osrlib.crawl.session.GameSession.new] can't start a party on an adventure.
+
+    The message describes the problems in English for a log or a developer. Match on the codes in `rejections` to
+    decide what to tell a player. [`GameSession.check_new`][osrlib.crawl.session.GameSession.check_new] returns the
+    same rejections without raising, and lists the codes.
+
+    Examples:
+        ```python
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+        from osrlib.errors import StartRefused
+
+        try:
+            GameSession.new(Party(), Adventure(name="No dungeon yet", town=TownSpec(name="Startingdale")), seed=7)
+        except StartRefused as refused:
+            print([rejection.code for rejection in refused.rejections])
+        # ['session.start.adventure_invalid']
+        ```
+    """
+
+    def __init__(self, message: str, rejections: Iterable[Rejection] = ()) -> None:
+        """Build the exception from its message and the rejections it stands for."""
+        super().__init__(message)
+        self.rejections: tuple[Rejection, ...] = tuple(rejections)
+        """The reasons the start was refused, which `GameSession.check_new` returns too."""
 
 
 class SaveVersionError(OsrlibError):

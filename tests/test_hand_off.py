@@ -1,20 +1,46 @@
 """A party leaves one adventure and starts another: the hand-off, the start, and the party's own document."""
 
+import json
+
 import pytest
 
-from crawl_fixtures import build_party
-from osrlib.core.effects import EffectDefinition
-from osrlib.core.items import AmmunitionTemplate, GearTemplate
-from osrlib.core.spells import SpellTemplate
+from crawl_fixtures import build_party, schema_five_delve
+from osrlib.core.character import party_from_document, party_to_document
+from osrlib.core.effects import Condition, EffectDefinition, has_condition
+from osrlib.core.items import (
+    AmmunitionTemplate,
+    GearTemplate,
+    ItemInstance,
+    MagicItemInstance,
+)
+from osrlib.core.monsters import IdAllocator
+from osrlib.core.rng import RngStreams
+from osrlib.core.spells import MemorizedSpell, SpellTemplate
+from osrlib.core.treasure import TREASURE_STREAM, instantiate_magic_item
 from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.commands import (
+    AdvanceTime,
+    CastSpell,
     CompleteQuest,
+    DamageMember,
+    DismissRetainer,
+    DropItems,
     EnterDungeon,
+    EquipItem,
     GrantItem,
     LeaveAdventure,
+    MoveParty,
     OpenDoor,
+    PlaceParty,
+    RemoveMember,
+    SellTreasure,
+    SessionMode,
+    SetFlag,
     SetMemberCondition,
+    SetRetainer,
     TakeTreasure,
+    TravelToTown,
+    UnequipItem,
 )
 from osrlib.crawl.dungeon import (
     Direction,
@@ -23,15 +49,25 @@ from osrlib.crawl.dungeon import (
     Edge,
     FeatureSpec,
     LevelSpec,
+    PartyLocation,
     ValuableSpec,
     WanderingSpec,
 )
 from osrlib.crawl.gates import GateSpec, HasItemCondition
+from osrlib.crawl.interpreter import Interpreter
+from osrlib.crawl.party import Party
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
 from osrlib.crawl.session import GameSession
-from osrlib.crawl.triggers import ItemAcquiredPattern
+from osrlib.crawl.states import Handoff
+from osrlib.crawl.triggers import ItemAcquiredPattern, TimeElapsedPattern, TriggerSpec
 from osrlib.data import load_equipment
-from osrlib.persistence import session_state
+from osrlib.errors import StartRefused
+from osrlib.persistence import (
+    load_game,
+    replay_session,
+    save_game,
+    session_state,
+)
 
 LEAD, SECOND, THIRD, MAGE = (f"character-000{number}" for number in range(1, 5))
 IN_THE_VAULT = EnterDungeon(dungeon_id="vault")
@@ -107,6 +143,18 @@ def codes(rejections) -> list[str]:
     return [rejection.code for rejection in rejections]
 
 
+def hand_over(game: GameSession) -> Handoff:
+    """Leave the adventure from town and hand it off."""
+    play(game, LeaveAdventure())
+    return game.hand_off()
+
+
+def carried_over(party: Party) -> Party:
+    """The party as an earlier release carried one to its next game, by way of the party document."""
+    members = party_from_document(party_to_document(party.members))
+    return Party(members=members)
+
+
 class TestHandingOff:
     def test_the_party_leaves_the_place_and_the_session_stays_as_it_was(self):
         game = GameSession.new(build_party(), adventure(), seed=3)
@@ -168,3 +216,245 @@ class TestHandingOff:
         assert handed.party_state.needed == {"lost-mines": ["@lost-mines/idol", "@lost-mines/silver-key"]}
         assert handed.adventure_state.key == "lost-mines"
         assert list(handed.setting_state.towns) == ["lost-mines"]
+
+
+class TestStartingFromAHandOff:
+    def test_a_party_plays_one_adventure_and_goes_on_to_the_next_as_itself(self):
+        party = build_party()
+        party.members[3].memorized_spells = (MemorizedSpell(spell_id="glow"),)
+        mines = GameSession.new(party, adventure(), seed=3)
+        play(
+            mines,
+            CastSpell(character_id=MAGE, spell_id="glow", mode="cast", targets=(LEAD,)),
+            GrantItem(character_id=LEAD, item_id="yew-bow"),
+            GrantItem(character_id=LEAD, item_id="silver-key"),
+            GrantItem(character_id=SECOND, item_id="potion_of_healing"),
+            IN_THE_VAULT,
+            TakeTreasure(feature_id="shrine", recipient_id=LEAD),
+            TravelToTown(),
+            AdvanceTime(n=5, unit="turn"),
+        )
+        handed = hand_over(mines)
+
+        # The tomb has the mines' ids for things of its own, so nothing from the mines may pass for one of them.
+        tomb = GameSession.new(handed.party_state, adventure("The tomb"), seed=9, setting_state=handed.setting_state)
+        assert tomb.clock.rounds == mines.clock.rounds and tomb.hour == mines.hour
+        assert tomb.allocator == mines.allocator
+        assert [effect.effect_id for effect in tomb.ledger.effects] == [e.effect_id for e in mines.ledger.effects]
+        assert tomb.party.members[0].inventory.purse == mines.party.members[0].inventory.purse
+        assert tomb.adventure_state.opened_round == tomb.clock.rounds and tomb.mode is SessionMode.TOWN
+        assert list(tomb.setting_state.towns) == ["the-mines", "the-tomb"]
+
+        glow = tomb.ledger.effects[0]
+        play(tomb, GrantItem(character_id=SECOND, item_id="potion_of_healing"))
+        assert [item.instance_id for item in tomb.member(SECOND).inventory.items[-2:]] == [
+            "magic-item-0001",
+            "magic-item-0002",
+        ]
+        play(
+            tomb,
+            IN_THE_VAULT,
+            DropItems(character_id=LEAD, item_ids=("@the-mines/yew-bow",)),
+            TakeTreasure(feature_id="pile", recipient_id=LEAD),
+            OpenDoor(direction=Direction.EAST),
+            MoveParty(direction=Direction.EAST),
+        )
+        assert codes(tomb.execute(OpenDoor(direction=Direction.EAST)).rejections) == ["exploration.door.gate_refused"]
+        play(tomb, GrantItem(character_id=LEAD, item_id="silver-key"), OpenDoor(direction=Direction.EAST))
+
+        # What the mines still need stays with the party while it plays the tomb.
+        assert codes(tomb.execute(RemoveMember(character_id=LEAD)).rejections) == ["party.remove.carries_quest_item"]
+        play(tomb, PlaceParty(location=PartyLocation(kind="town"), ends_expedition=True))
+        (idol,) = tomb.member(LEAD).inventory.valuables
+        assert codes(tomb.execute(SellTreasure(item_ids=(idol.instance_id,))).rejections) == ["town.sell.still_needed"]
+
+        play(tomb, AdvanceTime(n=glow.expires_round - tomb.clock.rounds - 1, unit="round"))
+        assert tomb.ledger.active_on(LEAD, "@the-mines/glow")
+        play(tomb, AdvanceTime(n=1, unit="round"))
+        assert not tomb.ledger.active_on(LEAD, "@the-mines/glow") and not tomb.member(LEAD).stat_modifiers
+
+        saved = json.loads(json.dumps(save_game(tomb)))
+        assert session_state(load_game(saved)) == session_state(tomb)
+        assert session_state(replay_session(saved)) == session_state(tomb)
+
+    def test_a_statue_who_carries_what_an_earlier_adventure_needs_cannot_be_dismissed(self):
+        mines = GameSession.new(build_party(), adventure(), seed=3)
+        play(
+            mines,
+            SetRetainer(member_id=SECOND, employer_id=LEAD),
+            GrantItem(character_id=SECOND, item_id="silver-key"),
+            SetMemberCondition(character_id=SECOND, condition="petrified"),
+        )
+        tomb = GameSession.new(hand_over(mines).party_state, adventure("The tomb"), seed=9)
+        (refusal,) = tomb.execute(DismissRetainer(member_id=SECOND)).rejections
+        assert (refusal.code, refusal.params["item"]) == ("party.remove.carries_quest_item", "@the-mines/silver-key")
+
+    def test_an_effect_that_two_members_shared_ends_for_both_after_a_hand_off(self):
+        document = schema_five_delve()
+        old = document["payload"]
+        for member in old["party"]["members"][:2]:
+            member["conditions"] = [{"condition": "blind", "effect_id": "effect-0001"}]
+        old["ledger"]["effects"] = [
+            {
+                "effect_id": "effect-0001",
+                "target_ref": old["party"]["members"][1]["id"],
+                "definition": {"kind": "blindness", "condition": "blind"},
+                "attached_round": old["clock_rounds"],
+                "expires_round": old["clock_rounds"] + 600,
+            }
+        ]
+        game = load_game(document)
+        play(game, PlaceParty(location=PartyLocation(kind="town"), ends_expedition=True))
+        tomb = GameSession.new(hand_over(game).party_state, adventure("The tomb"), seed=9)
+        assert [has_condition(member, Condition.BLIND) for member in tomb.party.members[:2]] == [False, True]
+        play(tomb, AdvanceTime(n=600, unit="round"))
+        assert not any(has_condition(member, Condition.BLIND) for member in tomb.party.members)
+
+    def test_time_counts_from_the_start_of_this_adventure(self):
+        bell = TriggerSpec(id="bell", when=TimeElapsedPattern(turns=6), consequences=(SetFlag(key="rung", value=True),))
+        mines = GameSession.new(build_party(), adventure(), seed=3)
+        play(mines, AdvanceTime(n=10, unit="turn"))
+        tomb = GameSession.new(
+            hand_over(mines).party_state,
+            adventure("The tomb").model_copy(update={"triggers": (bell,)}),
+            seed=9,
+        )
+        tomb.register_listener(Interpreter(tomb))
+        play(tomb, AdvanceTime(n=5, unit="turn"))
+        assert tomb.flags == {}
+        play(tomb, AdvanceTime(n=1, unit="turn"))
+        assert tomb.flags == {"rung": True}
+
+    def test_an_adventure_played_again_gets_the_next_free_key(self):
+        first = hand_over(GameSession.new(build_party(), adventure(), seed=3))
+        again = GameSession.new(first.party_state, adventure(), seed=9, setting_state=first.setting_state)
+        assert again.adventure_state.key == "the-mines-2"
+        assert again.party_state.needed == first.party_state.needed
+        second = hand_over(again)
+        assert list(second.party_state.needed) == ["the-mines", "the-mines-2"]
+        assert codes(again.check_hand_off("the-mines")) == ["session.hand_off.key_in_use"]
+
+
+class TestRefusals:
+    """`check_new` is empty exactly when `new` accepts, and `new` raises the rejections it returns."""
+
+    @staticmethod
+    def refused(party, played: Adventure, **fields) -> list[str]:
+        rejections = GameSession.check_new(party, played, seed=9, **fields)
+        with pytest.raises(StartRefused) as raised:
+            GameSession.new(party, played, seed=9, **fields)
+        assert raised.value.rejections == rejections and str(raised.value)
+        return codes(rejections)
+
+    def test_an_adventure_or_a_plain_party_that_is_invalid(self):
+        broken = adventure().model_copy(update={"items": ()})
+        party = build_party()
+        assert self.refused(party, broken) == ["session.start.adventure_invalid"]
+        party.members[0].id = party.members[1].id = "character-0002"
+        assert self.refused(party, adventure()) == ["session.start.party_invalid"]
+        assert [member.id for member in party.members[2:]] == [None, None]
+
+    def test_a_check_leaves_a_plain_party_as_it_was(self):
+        party = build_party()
+        before = party.model_copy(deep=True)
+        assert GameSession.check_new(party, adventure(), seed=9) == ()
+        assert party == before
+
+    def test_a_party_that_fell_a_trip_that_is_open_and_a_key_that_is_taken(self):
+        game = GameSession.new(build_party(), adventure(), seed=3)
+        play(game, IN_THE_VAULT)
+        assert self.refused(game.party_state, adventure("The tomb")) == ["session.start.expedition_open"]
+        play(game, *(DamageMember(character_id=member.id, amount=member.max_hp) for member in game.party.members))
+        state = game.hand_off().party_state
+        assert self.refused(state, adventure("The tomb"), key="the-mines") == [
+            "session.start.party_fallen",
+            "session.start.key_in_use",
+        ]
+
+    def test_a_state_that_no_save_could_contain(self):
+        state = hand_over(GameSession.new(build_party(), adventure(), seed=3)).party_state
+        state.allocator.counters["valuable"] = -1
+        assert self.refused(state, adventure("The tomb")) == ["session.start.party_invalid"]
+        state.allocator.counters["valuable"] = 0
+        state.ledger.attach(
+            EffectDefinition(kind="light"),
+            "cell:vault:1:0,0",
+            clock=state.clock,
+            allocator=state.allocator,
+            registry={},
+        )
+        assert self.refused(state, adventure("The tomb")) == ["session.start.party_invalid"]
+
+    def test_a_malformed_argument_is_a_value_error_from_both(self):
+        for fields in ({"key": "The tomb"}, {"player_handle_key": b"short"}):
+            for start in (GameSession.new, GameSession.check_new):
+                with pytest.raises(ValueError):
+                    start(build_party(), adventure(), seed=9, **fields)
+
+
+class TestAPlainPartyStartsClean:
+    def test_new_things_never_get_an_id_the_party_brought(self):
+        # Issue 969. Both potions the party brings have the same id, as two parties of an earlier release could.
+        party = build_party()
+        stream = RngStreams(master_seed=1).get(TREASURE_STREAM)
+        for member in party.members[:2]:
+            member.inventory.items.append(
+                instantiate_magic_item("potion_of_healing", tier="basic", stream=stream, allocator=IdAllocator())
+            )
+        game = GameSession.new(party, adventure(), seed=3)
+        play(game, GrantItem(character_id=LEAD, item_id="potion_of_healing"))
+        potions = [
+            item.instance_id
+            for member in game.party.members
+            for item in member.inventory.items
+            if isinstance(item, MagicItemInstance)
+        ]
+        assert potions == ["magic-item-0001", "magic-item-0003", "magic-item-0002"]
+
+    def test_no_condition_modifier_or_worn_ring_points_at_an_effect_the_game_lacks(self):
+        # Issue 1005.
+        first = GameSession.new(build_party(), adventure(), seed=3)
+        play(
+            first,
+            SetMemberCondition(character_id=LEAD, condition="blind"),
+            SetMemberCondition(character_id=THIRD, condition="petrified"),
+            DamageMember(character_id=MAGE, amount=first.member(MAGE).max_hp),
+            GrantItem(character_id=LEAD, item_id="ring_of_regeneration"),
+            EquipItem(character_id=LEAD, item_id="magic-item-0001"),
+        )
+        game = GameSession.new(carried_over(first.party), adventure(), seed=4)
+        lead, second, third, mage = game.party.members
+        assert not has_condition(lead, Condition.BLIND)
+        assert has_condition(third, Condition.PETRIFIED) and has_condition(mage, Condition.DEAD)
+        assert [effect.definition.kind for effect in game.ledger.effects] == ["regeneration", "petrification"]
+
+        play(
+            game,
+            SetMemberCondition(character_id=SECOND, condition="blind"),
+            UnequipItem(character_id=LEAD, item_id="magic-item-0001"),
+        )
+        assert has_condition(second, Condition.BLIND), "the ring ended its own effect and nobody else's"
+        stone, blindness = game.ledger.effects
+        assert (stone.target_ref, blindness.target_ref) == (THIRD, SECOND)
+        game.ledger.release(stone.effect_id, game.registry())
+        assert not has_condition(third, Condition.PETRIFIED)
+
+    def test_an_item_that_only_another_adventure_defines_can_be_dropped_and_picked_up(self):
+        # Issue 978. The hand-off then names it as it names what the adventure wrote itself.
+        party = build_party()
+        charm = GearTemplate(id="copper-charm", name="Copper charm", cost_gp=0)
+        party.members[0].inventory.items = [ItemInstance(template=charm)]
+        game = GameSession.new(party, adventure(), seed=3)
+        drop = DropItems(character_id=LEAD, item_ids=("copper-charm",))
+        play(game, IN_THE_VAULT, drop)
+        game = load_game(save_game(game))
+        play(game, TakeTreasure(feature_id="pile", recipient_id=LEAD), TravelToTown())
+        assert [item.template for item in game.member(LEAD).inventory.items] == [charm]
+        assert hand_over(game).party_state.items[0].id == "@the-mines/copper-charm"
+
+    def test_a_retainer_brings_no_baseline_from_the_trip_an_earlier_game_was_on(self):
+        first = GameSession.new(build_party(), adventure(), seed=3)
+        play(first, SetRetainer(member_id=SECOND, employer_id=LEAD), IN_THE_VAULT)
+        assert first.party.retainers[0].treasure_baseline_cp is not None
+        game = GameSession.new(first.party.model_copy(deep=True), adventure(), seed=4)
+        assert game.party.retainers[0].treasure_baseline_cp is None

@@ -90,6 +90,7 @@ print(template.xp, template.ability("regeneration").params["per_round"])
 ```
 """
 
+import re
 from collections.abc import Callable, Mapping
 from typing import Annotated, Any, Literal
 
@@ -104,6 +105,7 @@ from pydantic import (
     model_validator,
 )
 
+from osrlib._parsing import _MOST_IDS
 from osrlib.core._arguments import _require_collaborators, _require_optional_int, _require_str
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core._params import _flag_param, _optional_whole_number_param, _whole_number_param
@@ -2214,3 +2216,15 @@ class IdAllocator(_Model):
         n = self.counters.get(prefix, 0) + 1
         self.counters[prefix] = n
         return f"{prefix}-{n:04d}"
+
+    def _count_past(self, prefix: str, used: str) -> None:
+        """Move a counter past an id that something already has, so `allocate` never returns it.
+
+        An id that `allocate` can't return needs nothing: one of another form, or with a number past `_MOST_IDS`,
+        the highest count that a save can have.
+        """
+        digits = used.removeprefix(f"{prefix}-")
+        if not re.fullmatch(r"[0-9]{4,13}", digits) or used != f"{prefix}-{int(digits):04d}":
+            return
+        if self.counters.get(prefix, 0) < int(digits) <= _MOST_IDS:
+            self.counters[prefix] = int(digits)
