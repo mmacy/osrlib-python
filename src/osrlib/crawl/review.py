@@ -79,7 +79,7 @@ from osrlib.core._descriptions import _StrEnum
 from osrlib.core.dice import _highest_total, _lowest_total, parse
 from osrlib.core.frozen import FrozenMap, _Model
 from osrlib.core.items import EquipmentCatalog
-from osrlib.core.monsters import MonsterCatalog
+from osrlib.core.monsters import MonsterCatalog, MonsterTemplate
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import SpellTemplate
 from osrlib.crawl._spells import _REMOVE_CURSE_SPELL_IDS
@@ -90,6 +90,7 @@ from osrlib.crawl.adventure import (
     TownSpec,
     _effective_spells,
     _valuable_ids,
+    home_town,
     validate_adventure,
 )
 from osrlib.crawl.commands import (
@@ -133,6 +134,7 @@ from osrlib.crawl.dungeon import (
     Position,
     TransitionSpec,
     TrapSpec,
+    WanderingTable,
     edge_key,
     step,
 )
@@ -154,6 +156,7 @@ from osrlib.crawl.gates import (
 )
 from osrlib.crawl.party import MemberKind
 from osrlib.crawl.quests import QuestSpec, TriggerClause
+from osrlib.crawl.region import HexSpec, ZoneSpec
 from osrlib.crawl.triggers import (
     AreaEnteredPattern,
     DawnDuskPattern,
@@ -210,6 +213,7 @@ FindingCode = Literal[
     "review.quest.never_starts",
     "review.quest.objective_never_completes",
     "review.quest.no_way_home",
+    "review.dungeon.not_placed",
     "review.flag.never_set",
     "review.flag.value_never_set",
     "review.flag.never_reached",
@@ -295,6 +299,9 @@ class ReviewFinding(_Model):
       objectives takes the party somewhere it can't get back from. Add a route home, give a
       [`PlaceParty`][osrlib.crawl.commands.PlaceParty] reward with `ends_expedition=True`, or set
       [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] to `"completion"` if the party reaches safety there.
+    - `review.dungeon.not_placed`: the adventure bundles a setting, and its
+      [`placement`][osrlib.crawl.adventure.Adventure.placement] gives the dungeon `dungeon_id` no place on the map, so
+      the party can reach it only from inside another dungeon.
     - `review.flag.never_set`: a condition or a pattern reads the flag `key`, and nothing in the adventure sets it.
     - `review.flag.value_never_set`: something sets the flag `key`, but never to `value`, which a condition or a
       pattern reads.
@@ -355,7 +362,9 @@ def review_adventure(
 
     **With a referee** (`Ruleset.referee` is `"present"`, the default), it reports only what no referee can make happen:
     a pattern that matches no event of the game, and a condition that asks for night where there is none. A referee can
-    set a flag, open a gate, complete a quest, or read a note aloud, so none of those is a problem.
+    set a flag, open a gate, complete a quest, or read a note aloud, so none of those is a problem. It also reports each
+    dungeon that has no place on the map of the [`setting`][osrlib.crawl.adventure.Adventure.setting] the adventure
+    bundles.
 
     **With no referee** (`"absent"`), it reports these too:
 
@@ -363,7 +372,8 @@ def review_adventure(
       raises that high. There's one finding for each flag and value, at the first place that waits for it. A negated
       condition isn't a problem, because it holds as long as the flag doesn't have the value. The review counts every
       consequence and reward that writes the flag, even one whose trigger never fires. It doesn't know about a flag that
-      your own code sets.
+      your own code sets. It leaves out the flags of a bundled setting, and the conditions on a flag that the adventure
+      shares with it, because another adventure can set those.
     - A quest with [`concludes_adventure`][osrlib.crawl.quests.QuestSpec.concludes_adventure] that nothing can start, or
       with an objective that nothing can complete.
     - A concluding quest that requires a return to town but strands the party, for example at the bottom
@@ -373,8 +383,9 @@ def review_adventure(
     - An adventure too large to work the last three out for, in one finding with the severity `not_checked`.
     - A character's [`appears_as`][osrlib.crawl.adventure.CharacterSpec.appears_as], which has no effect.
     - A text for the referee where the players have nothing to read: the `referee_notes` of the town, a dungeon, a
-      level, an area, or a feature, the adventure's `referee_sections`, or a trigger's `fired` line. It doesn't report
-      the notes on a [`RosterEntry`][osrlib.crawl.adventure.RosterEntry], which has no text for the players at all.
+      level, an area, a feature, or a place on a setting's map, the adventure's `referee_sections`, or a trigger's
+      `fired` line. It doesn't report the notes on a [`RosterEntry`][osrlib.crawl.adventure.RosterEntry], which has no
+      text for the players at all.
     - A trap or an [`ApplyHazard`][osrlib.crawl.commands.ApplyHazard] whose effect is a referee's ruling, with no
       `sprung_text` or `text` for the players. A trap that osrlib resolves needs no text, because its events tell the
       players what it did.
@@ -396,6 +407,8 @@ def review_adventure(
       [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit]. The review doesn't read
       [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec.max_size], which can refuse the second.
     - The party doesn't bring one of the adventure's own items or valuables with it.
+    - On a setting's map, the party can reach the entrance of every dungeon, one with no place on the map included, and
+      can meet any monster on the road but the adventure's own.
     - A placement or hazard that offers a way home can help from anywhere unless it requires the party
       to be in town already. The review can miss a dead end if the party can't trigger the escape there.
     - Conditions don't get in each other's way. It misses a quest that needs a flag to have two values at once, an item
@@ -527,6 +540,10 @@ class _Review:
     def check_impossible(self) -> None:
         """Report what no event of the game and no referee can make happen."""
         always_day = _always_day(self.adventure)
+        if self.adventure.placement is not None:
+            for index, dungeon in enumerate(self.adventure.dungeons):
+                if dungeon.id not in self.adventure.placement.dungeons:
+                    self.report("review.dungeon.not_placed", _NEVER, ("dungeons", index), dungeon_id=dungeon.id)
         for path, model in self.models:
             if isinstance(model, StanceChangedPattern | MemberJoinedPattern):
                 if _never_matches(model):
@@ -551,13 +568,19 @@ class _Review:
                 params: dict[str, str | int | bool] = {"key": key} if value is None else {"key": key, "value": value}
                 self.report(code, _NEVER, path, **params)
 
+        shared = _shared_flags(self.adventure)
         for path, model in self.models:
+            if path[:1] == ("setting",):
+                # Its flags are the setting's, which any adventure placed there can set.
+                continue
             if isinstance(model, TimeElapsedPattern) and model.since_flag is not None:
                 if writes.any(model.since_flag) is None:
                     report("review.flag.never_set", path, model.since_flag)
             elif isinstance(model, FlagEqualsCondition | FlagAtLeastCondition | FlagSetPattern):
                 if not isinstance(model, FlagSetPattern) and self.negated(path, model):
                     # It holds as long as the flag doesn't have the value, so nothing has to set it.
+                    continue
+                if not isinstance(model, FlagSetPattern) and model.key in shared:
                     continue
                 if writes.any(model.key) is None:
                     report("review.flag.never_set", path, model.key)
@@ -621,7 +644,10 @@ class _Review:
         if adventure.referee_sections and not adventure.description.strip() and not any(adventure.hooks):
             self._referee_text(("referee_sections",))
         for path, model in self.models:
-            if isinstance(model, TownSpec | DungeonSpec | LevelSpec | AreaSpec | FeatureSpec):
+            if path == ("town",) and adventure.placement is not None:
+                # On a map the party plays in the setting's town, and nobody reads this one's texts.
+                continue
+            if isinstance(model, TownSpec | DungeonSpec | LevelSpec | AreaSpec | FeatureSpec | HexSpec):
                 if model.referee_notes.strip() and not _readable(model):
                     self._referee_text((*path, "referee_notes"))
             elif isinstance(model, TriggerSpec):
@@ -667,7 +693,7 @@ class _Review:
         """
         told: set[tuple[object, ...]] = set()
         places: list[tuple[str | None, int | None, Iterable[FeatureSpec]]] = [
-            (None, None, self.adventure.town.features)
+            (None, None, _home(self.adventure).features)
         ]
         for dungeon in self.adventure.dungeons:
             for level in dungeon.levels:
@@ -682,7 +708,13 @@ class _Review:
 
     def _check_monster_text(self, told_uses: set[tuple[object, ...]]) -> None:
         """Report each bundled monster that the adventure places with no text of its own for the players."""
-        bundled = {template.id: template for template in self.adventure.monsters}
+        templates: list[tuple[_Path, MonsterTemplate]] = [
+            (("monsters", index), template) for index, template in enumerate(self.adventure.monsters)
+        ]
+        if self.adventure.setting is not None:
+            of_setting = self.adventure.setting.monsters
+            templates.extend((("setting", "monsters", index), template) for index, template in enumerate(of_setting))
+        bundled = {template.id: template for _, template in templates}
         met: list[str] = []
         introduced: set[str | None] = set()
         for trigger in self.adventure.triggers:
@@ -704,9 +736,9 @@ class _Review:
                 if not model.description.strip() and not model.description_when:
                     met.extend(keyed.template_id for keyed in model.monsters)
             elif isinstance(model, LevelSpec) and model.wandering.enabled and model.wandering.table is not None:
-                for row in model.wandering.table.rows:
-                    if row.entry.kind == "monster":
-                        met.extend(row.entry.monster_ids)
+                met.extend(_table_monsters(model.wandering.table))
+            elif isinstance(model, ZoneSpec) and model.chance_in_six != 0 and model.table is not None:
+                met.extend(_table_monsters(model.table))
         if None in introduced:
             return
         # A disguised monster shows the text of the template it appears as.
@@ -715,13 +747,30 @@ class _Review:
             for monster_id in met
             if monster_id in bundled and monster_id not in introduced
         }
-        for index, template in enumerate(self.adventure.monsters):
+        for path, template in templates:
             if template.id in shown and not template.player_intro.strip():
-                self.report("review.monster.no_player_text", _REFEREE, ("monsters", index), monster_id=template.id)
+                self.report("review.monster.no_player_text", _REFEREE, path, monster_id=template.id)
+
+
+def _table_monsters(table: WanderingTable) -> list[str]:
+    return [monster_id for row in table.rows if row.entry.kind == "monster" for monster_id in row.entry.monster_ids]
+
+
+def _home(adventure: Adventure) -> TownSpec:
+    """Return the town the party plays in: the adventure's own, or its home town in the setting it bundles."""
+    if adventure.setting is None or adventure.placement is None:
+        return adventure.town
+    return home_town(adventure, adventure.setting, adventure.placement)
+
+
+def _shared_flags(adventure: Adventure) -> Collection[str]:
+    """Return the adventure's flags that take their values from a setting, where another adventure can set them."""
+    return adventure.placement.flags if adventure.placement is not None else ()
 
 
 def _always_day(adventure: Adventure) -> bool:
-    return adventure.dawn_hour == 0 and adventure.dusk_hour == 24
+    hours = adventure.setting or adventure
+    return hours.dawn_hour == 0 and hours.dusk_hour == 24
 
 
 def _wants_night(condition: TimeOfDayCondition, negated: bool) -> bool:
@@ -765,11 +814,11 @@ def _use_key(pattern: FeatureUsedPattern) -> tuple[object, ...]:
     return pattern.dungeon_id, pattern.level_number, pattern.feature_id, pattern.use_id
 
 
-def _readable(place: TownSpec | DungeonSpec | LevelSpec | AreaSpec | FeatureSpec) -> bool:
+def _readable(place: TownSpec | DungeonSpec | LevelSpec | AreaSpec | FeatureSpec | HexSpec) -> bool:
     """Whether the players can read anything about a place in the place itself, or in what's inside it."""
     if place.description.strip():
         return True
-    if isinstance(place, DungeonSpec | LevelSpec):
+    if isinstance(place, DungeonSpec | LevelSpec | HexSpec):
         return False
     if place.description_when:
         return True
@@ -998,6 +1047,7 @@ class _Play:
         self.facts: dict[_Fact, _Label] = {}
         self.flags = _FlagWrites(self._step)
         self.gates: list[_Path] = []
+        self.shared_flags = _shared_flags(adventure)
         self.own_monsters = {template.id for template in adventure.monsters}
         self.own_items = {template.id for template in adventure.items} | _valuable_ids(adventure)
         self._cells: deque[tuple[str, int, Position, _Label]] = deque()
@@ -1026,10 +1076,15 @@ class _Play:
             entry = next(level for level in dungeon.levels if level.entrance is not None)
             assert entry.entrance is not None, "the search above picks a level with an entrance"
             self._arrive(dungeon.id, entry.number, entry.entrance, _FREE, None)
-        for feature in adventure.town.features:
+        if adventure.setting is not None:
+            # An encounter on the road can bring any monster but the adventure's own.
+            for fact in (("built_in_monsters",), ("npcs",), ("encounter",)):
+                self._add(fact, _FREE)
+        town = _home(adventure)
+        for feature in town.features:
             self._place_feature(feature, None, None, _FREE, None)
-        if adventure.town.retainers is not None:
-            for candidate in adventure.town.retainers.candidates:
+        if town.retainers is not None:
+            for candidate in town.retainers.candidates:
                 self._get_items(candidate.item_ids or (), _FREE)
         for trigger in adventure.triggers:
             self._wait(
@@ -1506,11 +1561,15 @@ class _Level:
 
 
 def _hold_flag_equals(play: _Play, condition: FlagEqualsCondition, negated: bool) -> _Label | None:
-    return _FREE if negated else play._flag(condition.key, play.flags.equal(condition.key, condition.value))
+    if negated or condition.key in play.shared_flags:
+        return _FREE
+    return play._flag(condition.key, play.flags.equal(condition.key, condition.value))
 
 
 def _hold_flag_at_least(play: _Play, condition: FlagAtLeastCondition, negated: bool) -> _Label | None:
-    return _FREE if negated else play._flag(condition.key, play.flags.at_least(condition.key, condition.value))
+    if negated or condition.key in play.shared_flags:
+        return _FREE
+    return play._flag(condition.key, play.flags.at_least(condition.key, condition.value))
 
 
 def _hold_has_item(play: _Play, condition: HasItemCondition, negated: bool) -> _Label | None:

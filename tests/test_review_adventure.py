@@ -26,10 +26,14 @@ from osrlib.core.tables import MonsterEncounterEntry
 from osrlib.crawl import review as review_module
 from osrlib.crawl.adventure import (
     Adventure,
+    AdventurePlacement,
     CharacterSpec,
     RefereeSection,
     RetainerCandidate,
     RosterEntry,
+    Setting,
+    SettingTown,
+    SitePlacement,
     TownRetainers,
     TownServiceSpec,
     TownSpec,
@@ -96,6 +100,7 @@ from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.narrative import NarrativeBlock
 from osrlib.crawl.party import MemberKind
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
+from osrlib.crawl.region import HexSpec, RegionSpec, ZoneSpec
 from osrlib.crawl.review import ROUTE_SEARCH_LIMIT, FindingCode, ReviewFinding, ReviewSeverity, review_adventure
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.triggers import (
@@ -1109,6 +1114,58 @@ def broken_everywhere() -> Adventure:
     )
 
 
+class TestOnAMap:
+    """An adventure that bundles its setting: what the setting has counts, and its texts are read."""
+
+    REGION = RegionSpec(rows=("PP",), legend={"P": "clear"})
+    PATRON = FeatureSpec(id="patron", kind="custom", name="Patron", use=FeatureUseSpec(label="Ask"))
+    PLACED = AdventurePlacement(town="alder", dungeons={"crypt": SitePlacement(at="0201")})
+
+    def on_a_map(self, placement: AdventurePlacement = PLACED, town: dict | None = None, **fields) -> dict:
+        alder = SettingTown(id="alder", at="0101", town=TownSpec(name="Alder", **(town or {})))
+        setting = Setting(**{"id": "vale", "name": "Vale", "region": self.REGION, "towns": (alder,), **fields})
+        return {"setting": setting, "placement": placement}
+
+    def test_a_dungeon_with_no_place(self):
+        omitted = crypt(**self.on_a_map(AdventurePlacement(town="alder")))
+        finding = (NEVER, "review.dungeon.not_placed", "dungeons[0]")
+        assert summary(omitted, "present") == summary(omitted) == [finding]
+        assert review(omitted)[0].params == {"dungeon_id": "crypt"}
+        assert summary(crypt(**self.on_a_map())) == []
+
+    def test_what_the_setting_has_can_win_the_adventure(self):
+        lever = AdventurePlacement(town="alder", dungeons=self.PLACED.dungeons, flags={"lever": "bridge_down"})
+        on_a_map = self.on_a_map(lever, town={"features": (self.PATRON,)})
+        wins = quest(FeatureUsedPattern(feature_id="patron"), VAULT, MonsterDefeatedPattern(template_id="orc"))
+        assert summary(crypt(gate=flag(), quests=(wins,), **on_a_map)) == []
+        # A pattern still waits for the adventure to set the flag, because taking the setting's value is no event.
+        waits = crypt(quests=(quest(FlagSetPattern(key="lever")),), **on_a_map)
+        assert [code for _, code, _ in summary(waits)] == [OBJECTIVE[1], "review.flag.never_set"]
+
+    def test_the_settings_own_flags_texts_and_monsters(self):
+        haunt = GOBLIN.model_copy(update={"id": "haunt", "player_intro": ""})
+        entry = MonsterEncounterEntry(monster_ids=("haunt",))
+        row = WanderingRow(roll=1, roll_max=20, name="Haunts", count_fixed=1, entry=entry)
+        table = WanderingTable(id="moor", label="The moor", die="1d20", min_level=1, rows=(row,))
+        region = self.REGION.model_copy(
+            update={
+                "places": (HexSpec(at="0201", name="Tor", referee_notes="Hollow."),),
+                "zones": (ZoneSpec(id="moor", hexes=("0201",), table=table),),
+            }
+        )
+        grateful = DescriptionVariant(condition=flag("grateful", True), text="Bells ring.")
+        night = DescriptionVariant(condition=TimeOfDayCondition(period="night"), text="Dark.")
+        on_a_map = self.on_a_map(
+            town={"description_when": (grateful, night)}, region=region, monsters=(haunt,), dawn_hour=0, dusk_hour=24
+        )
+        own_town = TownSpec(name="Ford", referee_notes="Nobody reads this on a map.")
+        assert summary(crypt(town=own_town, **on_a_map)) == [
+            (NEVER, "review.condition.never_holds", "setting.towns[0].town.description_when[1].condition"),
+            (REFEREE, "review.text.referee_only", "setting.region.places[0].referee_notes"),
+            (REFEREE, "review.monster.no_player_text", "setting.monsters[0]"),
+        ]
+
+
 class TestTheResult:
     def test_the_order_is_severity_and_then_the_document(self):
         assert summary(broken_everywhere()) == [
@@ -1381,6 +1438,7 @@ class TestTheFormatter:
         "item_id": "spell_scroll_1",
         "spell_id": "esp",
         "monster_id": "haunt",
+        "dungeon_id": "crypt",
     }
 
     def test_every_code_has_a_text(self):
