@@ -2247,7 +2247,7 @@ class LootDroppedEvent(Event):
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"encounter.loot.dropped", "exploration.loot.placed"})
-    """The only message code this event uses."""
+    """Message codes for treasure left by the slain or placed on the ground by a grant."""
 
     event_type: Literal["loot_dropped"] = "loot_dropped"
     """The event type, `loot_dropped`, which identifies this class in serialized form."""

@@ -789,15 +789,22 @@ def test_a_town_offers_the_people_of_the_adventure_in_play_and_remembers_the_oth
 
 def test_a_party_that_falls_on_the_road_carries_on_in_the_town_where_the_others_stayed():
     game = start(two_towns())
+    play(game, DamageMember(character_id=MAGE, amount=99), LeaveBehind(character_id=MAGE))
     play(game, LeaveBehind(character_id=SECOND), SetOut(), Travel(direction="southeast"), EnterTown())
     play(game, LeaveBehind(character_id=THIRD), SetOut())
-    play(game, *(DamageMember(character_id=who, amount=99) for who in (LEAD, MAGE)))
+    play(game, DamageMember(character_id=LEAD, amount=99))
     assert game.mode is SessionMode.GAME_OVER
     game.view("player")
     assert refused(game, CarryOn(character_ids=(SECOND, THIRD))) == "party.carry_on.apart"
     options = _carry_on_options(game)
     assert codes(options) == ["campaign.party.can_carry_on"] * 2
-    assert [option.params["characters"] for option in options] == [(SECOND,), (THIRD,)]
+    assert [option.params for option in options] == [
+        {"characters": (SECOND,), "town": "alder"},
+        {"characters": (THIRD,), "town": "bell"},
+    ]
+    (rejection,) = game.execute(CarryOn(character_ids=(MAGE,))).rejections
+    assert rejection.code == "party.carry_on.nobody_stands"
+    assert rejection.params == {"characters": (MAGE,), "town": "alder"}
     play(game, CarryOn(character_ids=(THIRD,)))
     assert place(game)[:2] == ("0203", "bell") and game.mode is SessionMode.GAME_OVER
     survives_a_save_and_a_replay(game)

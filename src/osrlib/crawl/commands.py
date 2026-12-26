@@ -1817,10 +1817,8 @@ class RemoveTreasureTrap(Command):
 class TakeTreasure(Command):
     """Empty a treasure cache or a pile of dropped goods into the party's packs (one turn).
 
-    The party must be exploring a dungeon (see
-    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]). `feature_id` is the id
-    of an authored cache or a cache the engine generated, or the literal `"pile"` for goods
-    dropped on the party's cell.
+    In a dungeon, give the `feature_id` of an authored or generated cache. In a dungeon or on the
+    road, use `"pile"` for goods on the party's cell or hex.
 
     By default the goods spread across the members who stand, which leaves out a dead member and a
     petrified one, because the party carries a statue as it carries a body. It also leaves out a companion the
@@ -1854,7 +1852,7 @@ class TakeTreasure(Command):
         `traveling`, `exploring`
 
     Rejections:
-        - `session.command.wrong_mode` - the session is not exploring a dungeon.
+        - `session.command.wrong_mode` - the party must be traveling or exploring a dungeon.
         - `session.command.no_living_members` - nobody is left alive to carry anything, or every
           living member is petrified.
         - `session.command.unknown_member` - `recipient_id` matches no party member.
@@ -5077,6 +5075,7 @@ class CarryOn(Command):
         - `party.carry_on.apart` - on a setting's map, the characters stayed in the different towns of
           `params["towns"]`. Name characters from one town.
         - `party.carry_on.nobody_stands` - include a player character who can stand after the time away.
+          On a map, `params["town"]` names the town where the selected characters would start.
 
         The engine reports the first failed check in this order.
 

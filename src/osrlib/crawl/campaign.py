@@ -535,7 +535,8 @@ class Campaign(_Model):
           in `params["id"]`. That game can't be handed off.
         - `campaign.party.can_carry_on` means the party fell, and the characters in `params["characters"]` are
           away in a town and could go on without it. Closing now would end the campaign while they can still
-          play. Each town with eligible characters gets its own refusal. Send
+          play. On a map, each town with eligible characters gets its own refusal with its ID in
+          `params["town"]`. Send
           [`CarryOn`][osrlib.crawl.commands.CarryOn] with one or more from one town and check again.
 
         The game must match the opening digest, adventure and key, seed, and ruleset. Its town keys
