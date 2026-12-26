@@ -77,16 +77,19 @@ import copy
 import re
 import unicodedata
 from operator import not_
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
+import osrlib.crawl
 from osrlib.core.character import AbilityScoreRolls, Character
 from osrlib.core.clock import GameClock
 from osrlib.core.effects import ActiveEffect, EffectsLedger
+from osrlib.core.events import Visibility
 from osrlib.core.frozen import _Model
 from osrlib.core.items import ItemTemplate
 from osrlib.core.monsters import IdAllocator, MonsterInstance
+from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import SpellTemplate
 from osrlib.crawl._limits import _template_lines
 from osrlib.crawl._names import _KEY_PATTERN, _qualified_id
@@ -94,6 +97,9 @@ from osrlib.crawl._ref_lists import _RefList
 from osrlib.crawl.dungeon import DungeonState
 from osrlib.crawl.hiring import Applicant, _refuse_shared_applicant_ids
 from osrlib.crawl.party import CompanionRecord, Party, RetainerRecord, _drop_record, _member_valuation_cp
+
+if TYPE_CHECKING:
+    import osrlib.crawl.views
 
 __all__ = [
     "AdventureState",
@@ -530,6 +536,26 @@ class PartyState(_WithDefinitions):
     order they left. [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] adds to it, and
     [`Rejoin`][osrlib.crawl.commands.Rejoin] and [`CarryOn`][osrlib.crawl.commands.CarryOn] take from it. The records
     go with the party to its next adventure. Defaults to an empty list. Saves omit this field when empty."""
+
+    def view(self, visibility: Visibility) -> osrlib.crawl.views.PartyView:
+        """Show the party between games, even if everyone has fallen.
+
+        This uses the default [`Ruleset`][osrlib.core.ruleset.Ruleset]. For campaign rules, read
+        [`Campaign.view`][osrlib.crawl.campaign.Campaign.view] and take its `party` field.
+        During play, use [`GameSession.view`][osrlib.crawl.session.GameSession.view] for current
+        equipment IDs and available actions.
+
+        Args:
+            visibility: `Visibility.PLAYER` to respect disguises and hide the sheets of companions
+                the referee controls, or `Visibility.REFEREE` to see all members' sheets.
+
+        Returns:
+            A [`PartyView`][osrlib.crawl.views.PartyView] built from a copy of this state.
+
+        Raises:
+            ValueError: The visibility is unknown.
+        """
+        return osrlib.crawl.views._party_view(self, Visibility(visibility), Ruleset())
 
     def _characters(self) -> list[Character]:
         """Return the party's members in marching order, and then everyone who is away."""

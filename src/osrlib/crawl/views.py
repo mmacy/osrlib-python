@@ -112,6 +112,7 @@ print([monster.current_hp for monster in referee.monsters])
 ```
 """
 
+import itertools
 from collections.abc import Callable, Iterable
 from copy import deepcopy
 from typing import Annotated, Any, Literal, NamedTuple, get_args
@@ -133,11 +134,12 @@ from osrlib.core.classes import ClassDefinition, level_title
 from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN
 from osrlib.core.combat import _HELPLESS, TargetingMode, _next_rest_day_heals
 from osrlib.core.effects import Condition, EffectsLedger, ModifierSpec, has_condition
-from osrlib.core.events import Event
+from osrlib.core.events import Event, Visibility
 from osrlib.core.frozen import _Model
 from osrlib.core.items import (
     _MASKED_CATEGORY_NAMES,
     Coins,
+    ItemInstance,
     MagicItemCategory,
     MagicItemInstance,
     ValuableInstance,
@@ -154,6 +156,7 @@ from osrlib.core.items import (
     tracked_weight_coins,
 )
 from osrlib.core.monsters import IdAllocator, MonsterInstance, _regular_plural
+from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import (
     ManualTarget,
@@ -210,6 +213,7 @@ from osrlib.crawl._readings import _Readings
 from osrlib.crawl._readying import _ready_item_rejections, _ready_rejections, _readyable_ids
 from osrlib.crawl._search import _inspect_rejections, _remove_trap_rejections, _search_rejections
 from osrlib.crawl._spells import _cast_context
+from osrlib.crawl._start import _stand_in
 from osrlib.crawl._stated_hit_points import (
     _creatures_with_stated_hit_points,
     _reduced_companions,
@@ -294,14 +298,18 @@ from osrlib.crawl.exploration import (
 from osrlib.crawl.hiring import Applicant, HiringState
 from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.party import CompanionRecord, MemberKind, Party, RetainerRecord, _own_controller
-from osrlib.crawl.session import LIGHT_EFFECT_KINDS, _clear_member_condition_check
+from osrlib.crawl.session import LIGHT_EFFECT_KINDS, GameSession, _clear_member_condition_check
 from osrlib.crawl.states import (
+    AdventureState,
     DeathRecord,
     DefeatedMonsterRecord,
     DeprivationState,
     JournalEntry,
     MemberRecord,
+    PartyState,
     QuestState,
+    SettingState,
+    TownState,
 )
 from osrlib.data import load_ability_tables, load_classes, load_languages, load_magic_items
 
@@ -314,6 +322,9 @@ __all__ = [
     "TacticalView",
     "ApplicantView",
     "AwayView",
+    "CampaignAdventureView",
+    "CampaignRunView",
+    "CampaignView",
     "CompanionView",
     "DoorTargetView",
     "DungeonNameView",
@@ -332,6 +343,7 @@ __all__ = [
     "MemberEffectView",
     "MemberView",
     "ObjectiveView",
+    "PartyView",
     "PileItemView",
     "PileView",
     "PlayerView",
@@ -1268,7 +1280,8 @@ class MemberEffectView(_Model):
     modifier_handle: str = ""
     """The opaque `modifier:` handle of a lasting modifier, the same as the `modifier_handle` of the
     [`LastingModifierEvent`][osrlib.crawl.events.LastingModifierEvent] that laid it, or an empty string for any other
-    effect. The id the adventure's author gave it never appears."""
+    effect. A [`PartyView`][osrlib.crawl.views.PartyView] uses a separate `party:modifier:` handle between games.
+    The id the adventure's author gave it never appears."""
     label: str = ""
     """What the author calls a lasting modifier, such as `"The idol's curse"`, to show beside the member. Empty for any
     other effect."""
@@ -1277,6 +1290,104 @@ class MemberEffectView(_Model):
     effect. Show it beside the member's numbers: [`MemberView`][osrlib.crawl.views.MemberView]'s attack,
     saves, and armour class don't count it, as they don't count a spell's bonus. Its
     [`effective_strength`][osrlib.crawl.views.MemberView.effective_strength] does count a `strength_set`."""
+
+
+class PartyView(_Model):
+    """A party between games, from [`PartyState.view`][osrlib.crawl.states.PartyState.view].
+
+    Use the name maps with the IDs on these sheets. Magic items and valuables have display
+    handles such as `party:item:1`, and lasting modifiers have handles such as `party:modifier:1`.
+    A member without an assigned ID gets a `party:member:` handle. These handles repeat for the
+    same snapshot and can change when the party changes. Always take IDs
+    for commands from [`GameSession.view`][osrlib.crawl.session.GameSession.view].
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    members: tuple[MemberView, ...]
+    """Sheets in marching order, with unidentified items masked and no orders or spell choices.
+    The referee sees a sheet for every member."""
+    companions: tuple[CompanionView, ...]
+    """Companions whose sheets the referee keeps hidden, in marching order."""
+    away: tuple[AwayView, ...]
+    """Characters who stayed in town, in the order they left."""
+    effects: tuple[MemberEffectView, ...]
+    """Visible effects on the members, with durations at the time of the hand-off."""
+    day: int
+    """Whole days elapsed, starting at zero, as in [`GameClock.days`][osrlib.core.clock.GameClock.days]."""
+    hour: int
+    """Hour of the day from 0 to 23, including the party's starting hour."""
+    fallen: bool
+    """Whether the party fell and nobody who fell has been restored."""
+    spell_names: dict[str, str]
+    """Names of spells shown on the sheets and effects, keyed by spell ID."""
+    reversed_spell_names: dict[str, str]
+    """Names of the reverse forms of those spells, keyed by the same IDs."""
+    item_names: dict[str, str]
+    """Singular names of visible items by template ID or display handle."""
+    item_names_plural: dict[str, str]
+    """Plural names keyed like `item_names`."""
+    valuable_names: dict[str, str]
+    """Individual names of named valuables by display handle."""
+    valuable_phrases: dict[str, str]
+    """How to name each of those valuables in a sentence, including its article."""
+
+
+class CampaignAdventureView(_Model):
+    """One adventure in [`CampaignView.adventures`][osrlib.crawl.views.CampaignView.adventures]."""
+
+    model_config = ConfigDict(frozen=True)
+
+    key: str
+    """The key to pass to [`Campaign.open`][osrlib.crawl.campaign.Campaign.open]."""
+    name: str
+    """The adventure's display name."""
+    status: Literal["new", "unfinished", "won"]
+    """The [`status`][osrlib.crawl.campaign.CampaignAdventure.status] at the last hand-off.
+    An adventure stays `new` until you close a run there."""
+
+
+class CampaignRunView(_Model):
+    """One game in [`CampaignView.runs`][osrlib.crawl.views.CampaignView.runs]."""
+
+    model_config = ConfigDict(frozen=True)
+
+    number: int
+    """Run number starting at 1, including abandoned runs."""
+    key: str
+    """The adventure's campaign key."""
+    adventure_name: str
+    """The adventure's display name."""
+    opened_round: int
+    """Round on the party clock when the run opened."""
+    closed_round: int | None
+    """Round at hand-off, the opening round if abandoned, or `None` while open."""
+    outcome: Literal["won", "left", "fallen", "abandoned"] | None
+    """How the game ended, or `None` while the run is open."""
+    opening_digest: str | None = Field(default=None, exclude_if=lambda digest: digest is None)
+    """The referee's [`opening digest`][osrlib.crawl.campaign.CampaignRun.opening_digest].
+    Always `None` for players and omitted from their serialized view."""
+
+
+class CampaignView(_Model):
+    """A snapshot from [`Campaign.view`][osrlib.crawl.campaign.Campaign.view], including any open run."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    """The campaign's permanent ID."""
+    name: str
+    """The campaign's display name."""
+    party: PartyView
+    """The party at the last hand-off, or the starting party before the first hand-off."""
+    runs: tuple[CampaignRunView, ...]
+    """Every run, oldest first."""
+    run_open: bool
+    """Whether the last run is still open. Read the separate game for its current state."""
+    over: bool
+    """Whether the campaign ended with a fallen party."""
+    adventures: tuple[CampaignAdventureView, ...]
+    """Adventures in registration order. Players see only those opened at least once."""
 
 
 class EdgeView(_Model):
@@ -4666,6 +4777,61 @@ def _effect_remaining_rounds(session, effect) -> int | None:
     return max(0, effect.expires_round - session.clock.rounds)
 
 
+def _party_view(state: PartyState, visibility: Visibility, ruleset: Ruleset) -> PartyView:
+    """Attach the party as on load, without starting play or requiring a member who can stand."""
+    state = state.model_copy(deep=True)
+    # A freshly assembled party can still lack IDs. Leave the allocator for the first game.
+    taken = {member.id for member in state._characters()}
+    ids = (f"party:member:{n}" for n in itertools.count(1))
+    for member in state.party.members:
+        if member.id is None:
+            member.id = next(candidate for candidate in ids if candidate not in taken)
+    game = GameSession(
+        party=state.party,
+        adventure=_stand_in(),
+        ruleset=ruleset,
+        master_seed=0,
+        streams=RngStreams(master_seed=0),
+        _saved_states=(state, SettingState(towns={"start": TownState()}), AdventureState(key="start")),
+    )
+    referee = visibility is Visibility.REFEREE
+    hidden = frozenset() if referee else _referee_companion_ids(game)
+    # Number only visible instances. The copy gives the sheets and all four name maps the same handles.
+    instances = (
+        item for item in _visible_inventory(game, hidden) if isinstance(item, MagicItemInstance | ValuableInstance)
+    )
+    for number, instance in enumerate(instances, 1):
+        instance.instance_id = f"party:item:{number}"
+    shown = game.party.members if referee else _creatures_with_stated_hit_points(game)
+    members = tuple(_member_view(game, member, between_games=True) for member in shown)
+    companions = () if referee else tuple(_companion_view(game, member) for member in _reduced_companions(game))
+    # Keep equal modifiers together without publishing a handle derived from the stand-in's predictable seed.
+    handles: dict[str, str] = {}
+    effects = []
+    for effect in _member_effects(game, hidden):
+        if effect.modifier_handle:
+            handle = handles.setdefault(effect.modifier_handle, f"party:modifier:{len(handles) + 1}")
+            effect = effect.model_copy(update={"modifier_handle": handle})
+        effects.append(effect)
+    spells = _spell_names(game, _shown_spell_ids(members, effects, None))
+    names, plurals, valuables, phrases = _item_names(game, (), hidden)
+    return PartyView(
+        members=members,
+        companions=companions,
+        away=tuple(_away_view(game, record, referee=referee) for record in state.away),
+        effects=tuple(effects),
+        day=game.clock.days,
+        hour=game.hour,
+        fallen=bool(state.fallen),
+        spell_names=spells.names,
+        reversed_spell_names=spells.reversed_names,
+        item_names=names,
+        item_names_plural=plurals,
+        valuable_names=valuables,
+        valuable_phrases=phrases,
+    )
+
+
 def build_player_view(session) -> PlayerView:
     """Build the player view of a session from its current state, never from the event log.
 
@@ -4746,7 +4912,7 @@ def _player_view(session) -> PlayerView:
         if state.worst > 0 and member_id not in hidden
     }
     spells = _spell_names(session, _shown_spell_ids(members, effects, recruit))
-    item_names, item_names_plural, valuable_names, valuable_phrases = _item_names(session, known_piles.values())
+    item_names, item_names_plural, valuable_names, valuable_phrases = _item_names(session, known_piles.values(), hidden)
     healing_rejections, healing_levels, mode_rejections = _town_healing_offers(session)
     return PlayerView(
         adventure_name=session.adventure.name,
@@ -5256,10 +5422,13 @@ def _spell_sources(session) -> tuple[tuple[MemberView, ...], tuple[MemberEffectV
     """Build the parts of the player view that can show a spell id."""
     # Use the same set of members for visible spell books and hit point events.
     members = tuple(_member_view(session, member) for member in _creatures_with_stated_hit_points(session))
+    return members, _member_effects(session, _referee_companion_ids(session)), _recruit_view(session)
+
+
+def _member_effects(session, hidden: frozenset[str]) -> tuple[MemberEffectView, ...]:
+    """Show only the light of a companion whose sheet is hidden."""
     member_ids = {member.id for member in session.party.members}
-    # Players see a referee-controlled companion's light but no other effects on that companion.
-    hidden = _referee_companion_ids(session)
-    effects = tuple(
+    return tuple(
         MemberEffectView(
             character_id=effect.target_ref,
             kind=_LASTING_MODIFIER_VIEW_KIND if _is_lasting_modifier(effect) else effect.definition.kind,
@@ -5270,7 +5439,6 @@ def _spell_sources(session) -> tuple[tuple[MemberView, ...], tuple[MemberEffectV
         for effect in session.ledger.effects
         if effect.target_ref in member_ids and (effect.target_ref not in hidden or effect.definition.kind == "light")
     )
-    return members, effects, _recruit_view(session)
 
 
 def _shown_spell_ids(members, effects, recruit: RecruitView | None) -> list[str]:
@@ -5477,8 +5645,23 @@ def _pile_view(pile: DropPile) -> PileView:
     )
 
 
+def _visible_inventory(
+    session, hidden: frozenset[str]
+) -> Iterable[ItemInstance | MagicItemInstance | ValuableInstance]:
+    """Yield exactly the items the sheets and companion summaries show, in display order."""
+    for member in session.party.members:
+        inventory = member.inventory
+        if member.id in hidden:
+            for item in (*inventory.wielded, inventory.worn_armour, inventory.shield):
+                if item is not None:
+                    yield item
+        else:
+            yield from inventory.all_instances()
+            yield from inventory.valuables
+
+
 def _item_names(
-    session, piles: Iterable[DropPile]
+    session, piles: Iterable[DropPile], hidden: frozenset[str]
 ) -> tuple[dict[str, str], dict[str, str], dict[str, str], dict[str, str]]:
     # The view's `item_names`, `item_names_plural`, `valuable_names`, and `valuable_phrases`, in one walk over what
     # the view shows.
@@ -5509,25 +5692,13 @@ def _item_names(
         if instance.identified and carried:
             add(instance.template_id, *names_of_item)
 
-    hidden = _referee_companion_ids(session)
-    for member in session.party.members:
-        inventory = member.inventory
-        if member.id in hidden:
-            # The view shows only what a companion the referee controls holds and wears, so it names only that.
-            shown = [*inventory.wielded, inventory.worn_armour, inventory.shield]
-            for instance in shown:
-                if isinstance(instance, MagicItemInstance):
-                    add_magic_item(instance, carried=True)
-                elif instance is not None:
-                    add(instance.template.id, *_player_item_names(instance))
-            continue
-        for instance in inventory.all_instances():
-            if isinstance(instance, MagicItemInstance):
-                add_magic_item(instance, carried=True)
-            else:
-                add(instance.template.id, *_player_item_names(instance))
-        for valuable in inventory.valuables:
-            add_valuable(valuable)
+    for instance in _visible_inventory(session, hidden):
+        if isinstance(instance, MagicItemInstance):
+            add_magic_item(instance, carried=True)
+        elif isinstance(instance, ValuableInstance):
+            add_valuable(instance)
+        else:
+            add(instance.template.id, *_player_item_names(instance))
     for pile in piles:
         for item in _pile_goods(session._all_equipment, pile):
             if isinstance(item, MagicItemInstance):
@@ -6104,14 +6275,19 @@ def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
         )
 
 
-def _member_view(session, member) -> MemberView:
+def _member_view(session, member, *, between_games: bool = False) -> MemberView:
     """One member's sheet, read from the live character."""
-    from osrlib.crawl._spells import _prepare_now, _spell_lists
+    from osrlib.crawl._spells import _needs_sleep, _prepare_now, _spell_lists
 
     definition = member.definition
     profile = caster_profile(definition)
-    can_prepare_now, needs_sleep_to_prepare = _prepare_now(session, member, profile)
-    preparable_spells, learnable_spells = _spell_lists(session, member)
+    if between_games:
+        can_prepare_now = False
+        needs_sleep_to_prepare = profile is not None and _needs_sleep(session, member)
+        preparable_spells = learnable_spells = ()
+    else:
+        can_prepare_now, needs_sleep_to_prepare = _prepare_now(session, member, profile)
+        preparable_spells, learnable_spells = _spell_lists(session, member)
     missile_counts, reversed_missile_counts, mode_missile_counts, reversed_mode_missile_counts = _missile_counts(
         session,
         member,
@@ -6174,7 +6350,7 @@ def _member_view(session, member) -> MemberView:
         thief_skills=thief_skills,
         kind=session.party.kind_of(member.id),
         controller_id=session.party.controller_of(member.id),
-        ordered_by=_control._ordered_by(session, member.id),
+        ordered_by=None if between_games else _control._ordered_by(session, member.id),
         retainer=_retainer_view(member, session.party.retainer_record(member.id)),
         retainer_limit=session.party.retainer_limit(member.id),
         reputation=session.party_state.reputation.get(member.id, 0),
@@ -6208,11 +6384,16 @@ def _apparent_class(member: Character, record: CompanionRecord | None) -> ClassD
     return disguise or member.definition
 
 
-def _away_view(session, record: MemberRecord) -> AwayView:
+def _away_view(session, record: MemberRecord, *, referee: bool = False) -> AwayView:
     """A character who is away, with a companion the referee controlled shown as `_companion_view` shows them."""
     character = record.character
     companion = record.companion
-    hidden = companion is not None and companion.controller_id is None and not _control._referee_absent(session)
+    hidden = (
+        not referee
+        and companion is not None
+        and companion.controller_id is None
+        and not _control._referee_absent(session)
+    )
     shown = _apparent_class(character, companion) if hidden else character.definition
     if companion is not None:
         kind = MemberKind.COMPANION

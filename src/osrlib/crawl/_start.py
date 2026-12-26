@@ -20,12 +20,19 @@ from osrlib.crawl import _control, _peril, _returning
 from osrlib.crawl._hand_off import _keys_named
 from osrlib.crawl._magic_items import _attach_worn_item_effects, _forget_last_game
 from osrlib.crawl._names import _check_key
-from osrlib.crawl.adventure import Adventure, validate_adventure
+from osrlib.crawl.adventure import Adventure, TownSpec, validate_adventure
 from osrlib.crawl.commands import SessionMode
+from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
 from osrlib.crawl.party import Party, _anyone_standing
 from osrlib.crawl.states import AdventureState, PartyState, SettingState, TownState, _adventure_key
 from osrlib.data import load_equipment, load_monsters
 from osrlib.errors import ContentValidationError, StartRefused
+
+
+def _stand_in() -> Adventure:
+    """Give a party between games an empty adventure for the GameSession constructor."""
+    level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+    return Adventure(name="Start", town=TownSpec(name="Start"), dungeons=(DungeonSpec(id="start", levels=(level,)),))
 
 
 def _start(
