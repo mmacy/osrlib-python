@@ -36,6 +36,7 @@
   "campaign.adventure.played": "The adventure named by `key` has a saved state. Returning to it isn't supported yet.",
   "campaign.adventure.unknown": "No adventure in the campaign has the supplied `key`.",
   "campaign.over": "The party fell and nobody returned to carry on. Start a new campaign.",
+  "campaign.run.limit": "The campaign has reached its run limit, given in `limit`. Abandoned runs count toward it.",
   "campaign.run.mismatch": "There is no open run or this game doesn't belong to it.",
   "campaign.run.open": "Run `run` is still open. Close it or abandon it before opening another.",
   "combat.attack.ammunition_spent": "The attack names a stack of ammunition that has no units left. The `item` param is an enchanted stack's instance id or a plain stack's catalog id.",

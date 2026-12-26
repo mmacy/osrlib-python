@@ -14,6 +14,7 @@ from osrlib.core.frozen import _Model
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.validation import Rejection
 from osrlib.crawl._names import _check_key
+from osrlib.crawl._start import _refuse_unready
 from osrlib.crawl.adventure import MAX_ID_LENGTH, MAX_NAME_LENGTH, Adventure, TownSpec, validate_adventure
 from osrlib.crawl.commands import SessionMode
 from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
@@ -91,6 +92,8 @@ class Campaign(_Model):
     """Rules for every run. Replace only between runs."""
     party_state: PartyState
     """The party at rest, including its clock and ID counters."""
+    from_party_state: bool = Field(default=False, frozen=True)
+    """Whether the party brought its own starting hour and prior commitments, even at round zero."""
     setting_state: SettingState
     """The towns, keyed by adventure."""
     adventures: list[CampaignAdventure]
@@ -105,20 +108,31 @@ class Campaign(_Model):
         super().__setattr__(name, value)
 
     @classmethod
-    def start(cls, name: str, party: Party, *, id: str, ruleset: Ruleset | None = None) -> Self:
-        """Start with a private copy of a plain party. The first adventure sets the starting hour."""
+    def start(cls, name: str, party: Party | PartyState, *, id: str, ruleset: Ruleset | None = None) -> Self:
+        """Copy a plain party or continue from a [`PartyState`][osrlib.crawl.states.PartyState].
+
+        The first adventure sets the starting hour only for a plain party. A party with nobody standing
+        raises [`StartRefused`][osrlib.errors.StartRefused].
+        """
+        if not isinstance(party, Party | PartyState):
+            raise TypeError("a campaign needs a Party or PartyState")
         # Reuse the plain-party start for IDs, worn items and conditions. The stand-in has no
         # content and contributes neither a town nor a run to the campaign.
         level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
         empty = Adventure(
             name="Start", town=TownSpec(name="Start"), dungeons=(DungeonSpec(id="start", levels=(level,)),)
         )
-        game = GameSession.new(party.model_copy(deep=True), empty, seed=0, ruleset=ruleset)
+        # GameSession.new copies a PartyState and checks readiness itself for that case.
+        starting = party.model_copy(deep=True) if isinstance(party, Party) else party
+        game = GameSession.new(starting, empty, seed=0, ruleset=ruleset)
+        if isinstance(party, Party):
+            _refuse_unready(game.party_state, game.setting_state, None, continued=True)
         return cls(
             id=id,
             name=name,
             ruleset=game.ruleset,
             party_state=game.party_state,
+            from_party_state=isinstance(party, PartyState),
             setting_state=SettingState(),
             adventures=[],
             runs=[],
@@ -126,7 +140,11 @@ class Campaign(_Model):
 
     def add_adventure(self, adventure: Adventure, *, key: str) -> None:
         """Validate and append an adventure under a unique key. The same adventure can have several keys."""
+        from osrlib.persistence import MAX_CAMPAIGN_ADVENTURES
+
         _check_key(key)
+        if len(self.adventures) >= MAX_CAMPAIGN_ADVENTURES:
+            raise ValueError(f"a campaign can have at most {MAX_CAMPAIGN_ADVENTURES} adventures")
         if any(entry.key == key for entry in self.adventures):
             raise ValueError(f"duplicate adventure key {key!r}")
         validate_adventure(adventure, load_monsters(), load_equipment())
@@ -144,20 +162,25 @@ class Campaign(_Model):
 
     def _prepare(self, key: str, seed: int, player_handle_key: bytes | None) -> GameSession:
         """Check and build on copies. Only open records a run."""
-        _check_key(key)
+        from osrlib.persistence import MAX_CAMPAIGN_RUNS
+
         entry = next((entry for entry in self.adventures if entry.key == key), None)
         problems = []
         if self.over:
             problems.append(Rejection(code="campaign.over"))
         if run := self.open_run:
             problems.append(Rejection(code="campaign.run.open", params={"run": run.number}))
+        if len(self.runs) >= MAX_CAMPAIGN_RUNS:
+            problems.append(Rejection(code="campaign.run.limit", params={"limit": MAX_CAMPAIGN_RUNS}))
         if entry is None:
-            problems.append(Rejection(code="campaign.adventure.unknown", params={"key": key}))
+            problems.append(
+                Rejection(code="campaign.adventure.unknown", params={"key": key} if isinstance(key, str) else {})
+            )
         if problems:
             raise StartRefused(", ".join(problem.code for problem in problems), problems)
         assert entry is not None
         party = self.party_state
-        if not self.setting_state.towns:
+        if not self.from_party_state and not self.setting_state.towns:
             party = party.model_copy(update={"start_hour": entry.adventure.start_hour})
         # Returning to an adventure will pass its state to GameSession.new here.
         if entry.state is not None:
@@ -248,45 +271,50 @@ class Campaign(_Model):
         if self.over and (not self.runs or self.runs[-1].outcome in (None, "abandoned")):
             raise ValueError("a fallen party needs a final hand-off")
 
-        clock = 0
+        clock = self.party_state.clock.rounds
+        previous = 0
         first: dict[str, int] = {}
         last: dict[str, int] = {}
         won: set[str] = set()
         for number, run in enumerate(self.runs, 1):
-            if run.number != number or run.key not in states or run.opened_round != clock:
+            if run.number != number or run.key not in states or not previous <= run.opened_round <= clock:
                 raise ValueError(f"run {number} has the wrong number, key or opening round")
             if run.outcome is None:
                 if run.closed_round is not None or number != len(self.runs):
                     raise ValueError("only the last run can be open, with no closing round")
                 continue
-            if run.closed_round is None or not clock <= run.closed_round <= self.party_state.clock.rounds:
+            if run.closed_round is None or not run.opened_round <= run.closed_round <= clock:
                 raise ValueError(f"run {number} has an invalid closing round")
+            previous = run.closed_round
             if run.outcome == "abandoned":
-                if run.closed_round != clock:
+                if run.closed_round != run.opened_round:
                     raise ValueError("an abandoned run can't advance the clock")
                 continue
-            if not first and self.party_state.start_hour != next(
-                entry.adventure.start_hour for entry in self.adventures if entry.key == run.key
+            if (
+                not first
+                and not self.from_party_state
+                and self.party_state.start_hour
+                != next(entry.adventure.start_hour for entry in self.adventures if entry.key == run.key)
             ):
                 raise ValueError("the party must keep the starting hour of its first adventure")
-            first.setdefault(run.key, clock)
-            clock = last[run.key] = run.closed_round
+            first.setdefault(run.key, run.opened_round)
+            last[run.key] = run.closed_round
             if run.outcome == "won":
                 state = states[run.key]
                 if (
                     run.key in won
                     or state is None
                     or state.won_round is None
-                    or not run.opened_round <= state.won_round <= clock
+                    or not run.opened_round <= state.won_round <= run.closed_round
                 ):
                     raise ValueError(f"run {number} doesn't match the adventure's victory")
                 won.add(run.key)
 
-        if clock != self.party_state.clock.rounds:
-            raise ValueError("the campaign's clock disagrees with its runs")
         if self.setting_state.towns.keys() != last.keys():
             raise ValueError("the towns don't match the adventures played")
-        if self.party_state.needed.keys() - (last.keys() - won):
+        # A party from another game can still need items for adventures outside this campaign.
+        needed = self.party_state.needed.keys()
+        if needed & won or (not self.from_party_state and needed - last.keys()):
             raise ValueError("only unfinished adventures can still need items")
         for key, state in states.items():
             if state is None:

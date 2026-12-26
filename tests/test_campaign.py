@@ -5,6 +5,8 @@ import json
 import pytest
 
 from crawl_fixtures import build_adventure, build_fetch_quest, build_party
+from osrlib import persistence
+from osrlib.core.effects import ActiveCondition, Condition
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.campaign import Campaign
 from osrlib.crawl.commands import (
@@ -16,6 +18,7 @@ from osrlib.crawl.commands import (
     SetFlag,
     SetHiringIllWill,
 )
+from osrlib.crawl.session import GameSession
 from osrlib.errors import ContentValidationError, StartRefused
 from osrlib.persistence import (
     MAX_CAMPAIGN_ADVENTURES,
@@ -193,3 +196,75 @@ def test_bad_campaign_documents_are_refused(damage):
     damage(document["payload"])
     with pytest.raises(ContentValidationError):
         load_campaign(document)
+
+
+def test_campaign_limits_refuse_growth_before_it_would_prevent_loading(monkeypatch):
+    monkeypatch.setattr(persistence, "MAX_CAMPAIGN_ADVENTURES", 2)
+    monkeypatch.setattr(persistence, "MAX_CAMPAIGN_RUNS", 1)
+    campaign = prepared()
+    campaign.open("mines", seed=7)
+    campaign.abandon()
+    with pytest.raises(ValueError, match="at most 2"):
+        campaign.add_adventure(build_adventure(), key="third")
+    assert campaign.check_open("mines")[0].code == "campaign.run.limit"
+    with pytest.raises(StartRefused, match="campaign.run.limit"):
+        campaign.open("mines", seed=8)
+    assert len(restored(campaign).runs) == 1
+
+
+def test_a_new_authoring_rule_can_refuse_an_opening_without_blocking_the_campaign():
+    document = save_campaign(prepared())
+    document["payload"]["adventures"][0]["adventure"]["town"]["travel_turns"]["nowhere"] = 1
+    campaign = load_campaign(document)
+    with pytest.raises(StartRefused) as error:
+        campaign.open("mines", seed=7)
+    assert error.value.rejections[0].code == "session.start.adventure_invalid"
+    assert campaign.check_open("tomb") == ()
+
+
+def test_listener_data_is_opaque_to_serialization_and_the_costly_keys_check():
+    campaign = prepared()
+    game = campaign.open("mines", seed=7)
+    assert game.execute(LeaveAdventure()).accepted
+    game.listener_state["probe"] = {"bytes": b"\xff", "k" * 2_000: [0] * 1_000}
+    expected = save_game(game)["payload"]["adventure_state"]["listener_state"]
+    campaign.close(game)
+    document = save_campaign(campaign)
+    assert document["payload"]["adventures"][0]["state"]["listener_state"] == expected
+    assert load_campaign(document).adventures[0].state.listener_state == expected
+
+
+def test_a_handed_off_party_keeps_its_clock_and_prior_commitments():
+    original = build_adventure().model_copy(update={"start_hour": 16, "quests": (build_fetch_quest(),)})
+    game = GameSession.new(build_party(), original, seed=7, key="first")
+    assert game.execute(AdvanceTime(n=15, unit="round")).accepted
+    assert game.execute(LeaveAdventure()).accepted
+    state = game.hand_off().party_state
+    assert "holy_water" in state.needed["first"]
+    campaign = Campaign.start("Road", state, id="road")
+    assert campaign.party_state == state and campaign.party_state.party is not state.party
+    campaign.add_adventure(build_adventure(), key="second")
+    campaign = restored(campaign)
+    second = campaign.open("second", seed=8)
+    assert second.clock.rounds == 15 and second.hour == 16
+    assert second.execute(LeaveAdventure()).accepted
+    campaign.close(second)
+    assert restored(campaign).party_state.needed["first"] == state.needed["first"]
+
+
+def test_a_malformed_key_is_an_unknown_adventure():
+    campaign = prepared()
+    reasons = campaign.check_open("Not a key")
+    assert [reason.code for reason in reasons] == ["campaign.adventure.unknown"]
+    with pytest.raises(StartRefused) as error:
+        campaign.open("Not a key", seed=7)
+    assert error.value.rejections == reasons and not campaign.runs
+
+
+def test_a_plain_party_of_statues_cannot_start_a_campaign():
+    party = build_party([("Ada", "fighter")])
+    party.members[0].conditions = (ActiveCondition(condition=Condition.PETRIFIED),)
+    with pytest.raises(StartRefused) as error:
+        Campaign.start("Road", party, id="road")
+    assert [reason.code for reason in error.value.rejections] == ["session.start.party_fallen"]
+    assert party.members[0].id is None
