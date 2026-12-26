@@ -315,6 +315,7 @@ from osrlib.crawl.encounter import (
     _group_intro,
     _group_kind,
     _group_labels,
+    _monsters_still_surprised,
     _turn_undead_rejections,
     _way_back,
 )
@@ -2523,6 +2524,14 @@ class EncounterView(_Model):
     nothing. It's the text of the [`EncounterStartedEvent.description`][osrlib.crawl.events.EncounterStartedEvent]
     that opened the encounter, and it stays the same until the encounter ends. Each group's own description is its
     [`intro`][osrlib.crawl.views.EncounterGroupView.intro]."""
+    party_surprised: bool = False
+    """Whether the party's surprise from [`EncounterStartedEvent`][osrlib.crawl.events.EncounterStartedEvent]
+    still counts. On a hex it can limit [`Evade`][osrlib.crawl.commands.Evade] even after the party loses a round.
+    Both surprise flags are false in battle or pursuit."""
+    monsters_surprised: bool = False
+    """Whether surprise still counts for the monsters. If only they were surprised, the party can escape
+    automatically on a hex until their missed round passes. If both sides were surprised, neither benefits.
+    In battle, read [`party_free_round`][osrlib.crawl.views.EncounterView.party_free_round] instead."""
     in_battle: bool
     """Whether the encounter has become a battle with rounds and declarations."""
     battle_round: int | None = None
@@ -7239,10 +7248,18 @@ def _encounter_view(session) -> EncounterView | None:
         can_back_stab = tuple(member_id for member_id in can_back_stab if member_id not in hidden)
         turnings = {member_id: answer for member_id, answer in turnings.items() if member_id not in hidden}
         readyings = {member_id: options for member_id, options in readyings.items() if member_id not in hidden}
+    surprise_matters = (
+        battle is None
+        and state.pursuit is None
+        and state.flight is None
+        and (state.round == 0 or session.dungeon_state.location.kind == "wilderness")
+    )
     return EncounterView(
         groups=tuple(groups),
         stance=state.stance,
         description=state.description,
+        party_surprised=surprise_matters and state.party_surprised,
+        monsters_surprised=surprise_matters and _monsters_still_surprised(state),
         in_battle=battle is not None,
         battle_round=battle.round if battle is not None else None,
         pursuit_gap_feet=state.pursuit.gap_feet if state.pursuit is not None else None,

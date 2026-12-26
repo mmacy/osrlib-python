@@ -689,6 +689,17 @@ def flights(events) -> list[tuple[str, int, str | None]]:
 
 
 class TestGettingAway:
+    def test_the_view_shows_surprise_until_the_monsters_have_had_their_round(self):
+        game = start(crypt(chance=6), seed=BANDITS)
+        events = play(game, SetOut(), Rest(kind="night"))
+        started = next(event for event in events if event.code == "encounter.started")
+        assert (started.party_surprised, started.monsters_surprised) == (False, True)
+        game = listening(load_game(survives_a_save(game)))
+        met = game.view("player").encounter
+        assert (met.party_surprised, met.monsters_surprised) == (started.party_surprised, started.monsters_surprised)
+        play(game, Wait())
+        assert game.mode is SessionMode.ENCOUNTER and not game.view("player").encounter.monsters_surprised
+
     def test_monsters_that_are_surprised_never_see_the_party_go(self):
         game = start(crypt(chance=6), seed=BANDITS)
         play(game, SetOut(), Rest(kind="night"))
