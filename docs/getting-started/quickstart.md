@@ -163,5 +163,6 @@ assert save_game(replay_session(document)) == document
 - [Building an adventure](building-an-adventure.md) - laying out dungeon grids, edges, doors, keyed areas, traps, and treasure.
 - [Gates, triggers, and quests](../guides/gates-triggers-quests.md) - gating doors and stairs, reacting to events with triggers, and defining quests.
 - [Sessions, commands, and events](../guides/sessions-commands-events.md) - handling session modes, command rejections, JSON parsing, and the event log.
+- [Carrying a party between adventures](../guides/carrying-a-party.md) - starting another adventure with the party you rolled.
 - [Determinism, saves, and replay](../guides/determinism-saves-replay.md) - saving sessions, migrating older saves, and replaying a save or a separate command log.
 - [The TUI crawler](../front-ends/tui-crawler.md) - walking through a complete terminal dungeon crawler built on osrlib.

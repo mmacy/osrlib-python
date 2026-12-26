@@ -22,8 +22,9 @@ history. To display events to players, filter them through
 To store a party between adventures, call [`save_party_state`][osrlib.persistence.save_party_state] with the
 [`PartyState`][osrlib.crawl.states.PartyState] from
 [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off]. Read it back with
-[`load_party_state`][osrlib.persistence.load_party_state] and start the next adventure with it. The document has no
-seed and no handle key, so a player can take it from one game to another.
+[`load_party_state`][osrlib.persistence.load_party_state] and pass the result to
+[`GameSession.new`][osrlib.crawl.session.GameSession.new]. Keep this document with the referee too.
+It omits the seed and player-handle key but can reveal hidden items and companions.
 
 To reproduce a bug, pass the save to [`replay_session`][osrlib.persistence.replay_session].
 It runs the commands from the [`opening`][osrlib.crawl.session.GameSession.opening], a snapshot
@@ -1381,8 +1382,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
 
 
 MAX_PARTY_STATE_ITEMS = 5_000
-"""The most separate items and valuables that a document read by
-[`load_party_state`][osrlib.persistence.load_party_state] can have.
+"""Maximum number of inventory entries and valuables [`load_party_state`][osrlib.persistence.load_party_state] accepts.
 
 A stack is one item, whatever its quantity. A party in a running game has no such limit, and neither does one you pass
 straight from [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] to
@@ -1390,16 +1390,18 @@ straight from [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off
 
 
 def save_party_state(state: PartyState) -> dict:
-    """Serialize a party to a document of its own.
+    """Save the party between adventures as a JSON-compatible document.
 
-    Pass the party from [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off]. The document has the
-    members with everything they carry, the clock, the id counters, the effects on the members, and the definitions of
-    what other adventures wrote. Like a save, it has secrets, such as the true nature of an unidentified ring, but no
-    seed, random stream, or handle key. To store only the characters, use
-    [`party_to_document`][osrlib.core.character.party_to_document].
+    Read it back with [`load_party_state`][osrlib.persistence.load_party_state]. Only the loader enforces
+    [`MAX_PARTY_STATE_ITEMS`][osrlib.persistence.MAX_PARTY_STATE_ITEMS]. The document includes the party's
+    belongings, clock, ID counters, effects, and definitions from other adventures. It omits the seed,
+    random streams, and player-handle key but can reveal secrets such as an unidentified ring's powers.
+
+    To store only the characters, call [`party_to_document`][osrlib.core.character.party_to_document].
+    To resume the same adventure, use [`save_game`][osrlib.persistence.save_game].
 
     Args:
-        state: The party to store.
+        state: The `party_state` from [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off].
 
     Returns:
         A JSON-compatible dictionary with `kind` set to `"party_state"`, `schema_version`, `engine_version`, and
@@ -1446,14 +1448,14 @@ def load_party_state(document: Mapping[str, object]) -> PartyState:
     """Read a party back from a document that [`save_party_state`][osrlib.persistence.save_party_state] wrote.
 
     Pass the result to [`GameSession.new`][osrlib.crawl.session.GameSession.new] to start an adventure with the party.
-    Ask [`GameSession.check_new`][osrlib.crawl.session.GameSession.check_new] first whether it can start, because a
-    party that fell, or one in the middle of a trip, loads but can't.
+    Use [`GameSession.check_new`][osrlib.crawl.session.GameSession.check_new] to check eligibility first.
+    A party that fell or has an open trip can load but can't start another adventure.
 
     Args:
         document: The complete document from `save_party_state`.
 
     Returns:
-        The party.
+        A [`PartyState`][osrlib.crawl.states.PartyState] with the saved clock, effects, and member records.
 
     Raises:
         ContentValidationError: If the envelope is wrong, if the party fails the checks that

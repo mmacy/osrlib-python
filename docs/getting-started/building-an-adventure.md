@@ -381,4 +381,5 @@ print(length.level_count, length.area_count, length.keyed_encounter_count)  # wh
 - [Generating dungeons](../guides/dungeon-generation.md) - generating a stocked adventure from a seed instead of drawing it by hand, or stocking the rooms of a level you drew.
 - [The TUI crawler](../front-ends/tui-crawler.md) - inspecting a two-level barrow with a fetch quest, custom wandering table, and bundled quest item, plus [The FastAPI pattern](../front-ends/fastapi-pattern.md), which serves the same adventure over HTTP.
 - [Sessions, commands, and events](../guides/sessions-commands-events.md) - executing commands, handling rejections, and reading the event log.
+- [Carrying a party between adventures](../guides/carrying-a-party.md) - starting your adventure with an existing party.
 - [Authoring custom classes, spells, monsters, and items](../guides/authoring-custom-content.md) - bundling custom monsters, items, and spells or extending class catalogs.

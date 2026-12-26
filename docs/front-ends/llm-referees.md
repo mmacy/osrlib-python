@@ -33,7 +33,7 @@ Every model property in `command_schema` and `observations` includes a `descript
 
 Each command, event, and enum definition has a `description` too, written as CommonMark. It is the class docstring's text before its first section, followed by the command's `Modes:`, `Rejections:`, and `Events:` sections when it has them, so an LLM reads which session modes accept the command, the codes that refuse it, and the events it emits. The docstring's `Attributes:`, `Raises:`, and `Examples:` sections are left out of the description, because each property has its own `description` and the other two describe Python use.
 
-On each step of your agent loop, stop once [`SessionMode.terminal`][osrlib.crawl.commands.SessionMode] becomes `True` (`game_over` or `victory`) or a `max_steps` retry cap is reached, validate the model's `command` dict with [`parse_command`][osrlib.crawl.commands.parse_command], and pass structured validation errors, [`Rejection`][osrlib.core.validation.Rejection] codes (see [the rejection code reference](../reference/rejection-codes.md)), or emitted events into the next `decide(observation, feedback)` call:
+On each step of your agent loop, stop once [`SessionMode.terminal`][osrlib.crawl.commands.SessionMode] becomes `True` (`game_over`, `victory`, or `left`) or a `max_steps` retry cap is reached, validate the model's `command` dict with [`parse_command`][osrlib.crawl.commands.parse_command], and pass structured validation errors, [`Rejection`][osrlib.core.validation.Rejection] codes (see [the rejection code reference](../reference/rejection-codes.md)), or emitted events into the next `decide(observation, feedback)` call:
 
 ```{.python .no-run}
 def run_agent_steps(session: GameSession, decide, *, max_steps: int = 10) -> CommandResult | None:
@@ -333,5 +333,6 @@ assert [e.model_dump(mode="json") for e in rerun.events] == [e.model_dump(mode="
 - [Putting a module's text in an adventure](../guides/module-text.md) - the referee's text, the players' text, and narrator `guidance`, field by field.
 - [Views and visibility](../guides/views-and-visibility.md) - comparing `RefereeView` and `PlayerView` fields.
 - [Determinism, saves, and replay](../guides/determinism-saves-replay.md) - saving sessions and replaying `command_log` under a fixed seed.
+- [Carrying a party between adventures](../guides/carrying-a-party.md) - handling the three ways a game can end.
 - [The FastAPI pattern](fastapi-pattern.md) - serving untrusted player clients the players' copy of each event.
 - [The message code reference](../reference/message-codes.md) - event message codes and default English templates.

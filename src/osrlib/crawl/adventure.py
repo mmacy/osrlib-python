@@ -1038,7 +1038,7 @@ class Adventure(_Model):
         triggers: What happens when something happens in play.
         quests: What the party is trying to do.
         characters: The people who can join the party as companions.
-        start_hour: The hour of the day play starts at.
+        start_hour: The hour at which a new party starts its clock.
         dawn_hour: The hour day begins.
         dusk_hour: The hour night begins.
 
@@ -1230,16 +1230,13 @@ class Adventure(_Model):
     [`RefereeView.adventure`][osrlib.crawl.views.RefereeView.adventure]. A serialized adventure leaves the key out
     when the tuple is empty, so an adventure with no characters serializes as it did before the field existed."""
     start_hour: StrictInt = Field(default=8, ge=0, le=23)
-    """The hour of the day play starts at, a whole number from 0 (midnight) to 23. The default, 8, starts play at eight
-    in the morning, for a party that sets out after breakfast. Set 6 for a party that sets out at dawn. The players see
-    the hour in [`PlayerView.hour`][osrlib.crawl.views.PlayerView.hour].
+    """The hour at round zero for a new party, from 0 (midnight) to 23. Defaults to 8 a.m.
 
-    The hour of the day is this hour plus the whole hours the clock has run, wrapped at 24, as
-    [`GameSession.hour`][osrlib.crawl.session.GameSession.hour] reports it. The session's clock still counts the
-    rounds since play started, so `clock_rounds` in the views doesn't change, and the session's day count and its
-    day boundary still fall every 24 hours after play starts. That's when the party eats its rations and a monster's
-    daily uses, such as a dragon's breath, come back. With the default, the day boundary falls at eight in the
-    morning, not at midnight."""
+    When you start with a [`PartyState`][osrlib.crawl.states.PartyState], the party's
+    [`start_hour`][osrlib.crawl.states.PartyState.start_hour] takes precedence. A day ends every 24 hours
+    from that starting hour. That's when the party eats rations and monsters regain daily abilities.
+    Read the current hour from [`GameSession.hour`][osrlib.crawl.session.GameSession.hour] or
+    [`PlayerView.hour`][osrlib.crawl.views.PlayerView.hour]."""
     dawn_hour: StrictInt = Field(default=6, ge=0, le=23)
     """The hour day begins, a whole number from 0 to 23, 6 by default. The OSE SRD gives no hours for day and night, so
     the default is osrlib's. The hours from `dawn_hour` up to `dusk_hour` are day, and the rest are night. It has to be

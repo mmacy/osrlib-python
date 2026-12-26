@@ -3787,7 +3787,7 @@ class PlayerView(_Model):
     location: PartyLocation
     """Where the party is: the town, or a dungeon cell with its facing."""
     clock_rounds: int
-    """How much game time has passed since the session began, in rounds."""
+    """Elapsed rounds on the party's clock, including earlier adventures."""
     hour: int | None = None
     """The hour of the day, from 0 (midnight) to 23, as
     [`GameSession.hour`][osrlib.crawl.session.GameSession.hour] reports it. The players see it everywhere,
@@ -4272,10 +4272,10 @@ class RefereeView(_Model):
     """The [`SessionMode`][osrlib.crawl.commands.SessionMode] the session is in. The mode sets which
     commands the session accepts right now."""
     clock_rounds: int
-    """How much game time has passed since the session began, in rounds."""
+    """Elapsed rounds on the party's clock, including earlier adventures."""
     allocator: IdAllocator
-    """The source of session ids, as an [`IdAllocator`][osrlib.core.monsters.IdAllocator]. It hands out
-    each `<kind>-NNNN` id by counting up, so two runs of the same commands assign the same ids."""
+    """The party's [`IdAllocator`][osrlib.core.monsters.IdAllocator]. Each `<kind>-NNNN` ID continues
+    the count for that kind across adventures."""
     ledger: EffectsLedger
     """The active effects, as an [`EffectsLedger`][osrlib.core.effects.EffectsLedger]: spells running,
     conditions, a torch burning down, each with the round it expires at. It includes the effects

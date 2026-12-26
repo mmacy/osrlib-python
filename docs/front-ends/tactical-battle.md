@@ -194,5 +194,6 @@ The app offers every kind of option the previews give, and takes the first optio
 ## Where next
 
 - [Tactical combat](../guides/tactical-combat.md) - the rules of the grid, the round, and the previews this app is built on.
+- [Carrying a party between adventures](../guides/carrying-a-party.md) - continuing with the same party after the adventure ends.
 - [Views and visibility](../guides/views-and-visibility.md) - the player view and the players' copies of events.
 - [The TUI crawler](tui-crawler.md) - a whole adventure in the terminal, from character creation to leveling up.

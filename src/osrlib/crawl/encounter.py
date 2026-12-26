@@ -934,7 +934,7 @@ def start_encounter(
 
     Raises:
         ValueError: If an encounter is already open on the session, the party is in town, or the
-            session has ended in `game_over` or `victory`. The session is left as it was, with no
+            game has ended in `game_over`, `victory`, or `left`. The session is left as it was, with no
             draws taken and no time passed. To add monsters to the open encounter, execute
             [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters].
 

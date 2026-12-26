@@ -1,6 +1,6 @@
-"""Start a game with a plain party, or with one that another session handed off.
+"""Start a game with a plain party or a party from another adventure.
 
-`GameSession.new` calls `_start`, and `GameSession.check_new` calls it on a copy and returns what it refuses.
+`GameSession.new` and `GameSession.check_new` run the same checks. The latter works on copies.
 """
 
 from collections.abc import Iterable, Iterator
@@ -37,9 +37,9 @@ def _start(
     key: str | None,
     setting_state: SettingState | None,
 ):
-    """Build the session that `GameSession.new` returns, or raise `StartRefused` and give no member an id.
+    """Build a GameSession and leave member IDs unchanged if the start fails.
 
-    The session keeps a `Party` it's given and copies a `PartyState` and a `SettingState`.
+    Use a plain `Party` directly and copy any supplied `PartyState` or `SettingState`.
     """
     if key is not None:
         _check_key(key)
@@ -185,11 +185,11 @@ def _member_ids(state: PartyState) -> Iterator[None]:
 
 
 def _clean(session) -> None:
-    """Take out what an earlier game left on a plain party, whose ledger didn't come with it.
+    """Remove references to effects from an earlier game. A plain party has no effects ledger.
 
-    - A magic item or a valuable with an id that an earlier one has gets the next id.
-    - Every condition and modifier that names an effect goes, because no ledger can end it. A statue gets a new
-      petrification, which would otherwise turn it back into a person. Death names no effect, so it stays.
+    - Reassign duplicate magic item and valuable IDs in inventory lookup order.
+    - Clear stat modifiers and conditions linked to old effects. Restore petrification so statues stay stone.
+      Death has no effect ID, so it survives the cleanup.
     - A worn item gets its effect back, as if its wearer had just put it on.
     """
     seen: set[str] = set()

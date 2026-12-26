@@ -8,8 +8,9 @@ Read these three blocks on [`GameSession`][osrlib.crawl.session.GameSession] to 
   [`TownState`][osrlib.crawl.states.TownState], where you can find applicants and the recruit waiting in town.
 - [`AdventureState`][osrlib.crawl.states.AdventureState] tracks changes to the map, creatures, flags, and quests.
 
-[`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] returns copies of the three as a
-[`Handoff`][osrlib.crawl.states.Handoff] once the session has ended, and another session can start from them.
+[`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] returns a [`Handoff`][osrlib.crawl.states.Handoff]
+when play ends. Pass its `party_state` and optionally `setting_state` to
+[`GameSession.new`][osrlib.crawl.session.GameSession.new] for the next adventure.
 
 The seed, random streams, mode, current encounter and battle, logs, and
 [`opening`][osrlib.crawl.session.GameSession.opening] belong to the run itself.
@@ -410,7 +411,7 @@ class PartyState(_WithDefinitions):
     clock: GameClock = Field(default_factory=GameClock)
     """The game clock. See [`GameSession.clock`][osrlib.crawl.session.GameSession.clock]."""
     start_hour: int = Field(default=8, ge=0, le=23)
-    """The hour at round 0, from 0 to 23. A new game starts at
+    """The hour at round zero, from 0 to 23. The party's first adventure sets it with
     [`Adventure.start_hour`][osrlib.crawl.adventure.Adventure.start_hour].
     [`GameSession.hour`][osrlib.crawl.session.GameSession.hour] adds the elapsed hours and wraps at midnight."""
     allocator: IdAllocator = Field(default_factory=IdAllocator)
@@ -452,10 +453,11 @@ class PartyState(_WithDefinitions):
     with `party.fallen`. For player displays use
     [`PlayerView.party_fallen`][osrlib.crawl.views.PlayerView.party_fallen]."""
     needed: dict[_AdventureKey, list[str]] = {}
-    """The items and valuables that each adventure the party left unfinished still depends on, sorted, by the
-    adventure's key. [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] records them, with the
-    qualified id of anything the adventure wrote. The party can't sell them or lose them with a member who leaves,
-    exactly as in the adventure itself. An adventure has no entry once the party wins it or while the party plays it."""
+    """Item and valuable IDs required by unfinished adventures, sorted and grouped by adventure key.
+
+    [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] records these IDs when the party leaves
+    without winning. The engine checks them when the party sells treasure or loses a member. For example,
+    a member can't sell `@mines/idol` in another town while a quest in the mines still requires it."""
 
 
 class TownState(_WithDefinitions):
@@ -494,18 +496,17 @@ class TownState(_WithDefinitions):
 
 
 class SettingState(_Model):
-    """The town of the current adventure, and those of the adventures the party came from.
+    """The current town and any towns you included from previous adventures.
 
-    Read [`GameSession.setting_state`][osrlib.crawl.session.GameSession.setting_state] to inspect them. A party that
-    goes from one adventure to the next keeps the towns it has been to when you pass
-    [`Handoff.setting_state`][osrlib.crawl.states.Handoff.setting_state] on with it.
+    Pass [`Handoff.setting_state`][osrlib.crawl.states.Handoff.setting_state] to
+    [`GameSession.new`][osrlib.crawl.session.GameSession.new] to preserve these records.
     """
 
     model_config = ConfigDict(validate_assignment=True)
 
     towns: dict[_AdventureKey, TownState] = {}
     """Each town, indexed by its adventure's [`AdventureState.key`][osrlib.crawl.states.AdventureState.key].
-    Use `session.setting_state.towns[session.adventure_state.key]` to retrieve the one the party is playing from."""
+    Use `session.setting_state.towns[session.adventure_state.key]` to look up the current town."""
 
 
 class AdventureState(_WithDefinitions):
@@ -527,13 +528,13 @@ class AdventureState(_WithDefinitions):
     """The key for this adventure and its town. Use 1 to 40 lowercase ASCII letters, digits, hyphens, or
     underscores, starting with a letter or digit. A new game derives the key from
     [`Adventure.name`][osrlib.crawl.adventure.Adventure.name] unless you pass one. For example, `"The Mines of Ash"`
-    becomes `"the-mines-of-ash"`, or `"the-mines-of-ash-2"` for a party that has been to an adventure with that key.
+    becomes `"the-mines-of-ash"`, or `"the-mines-of-ash-2"` if the first key is taken.
     If no usable characters remain, the key is `"adventure"`."""
     opened_round: int = Field(default=0, ge=0)
-    """The clock's round when the party started the adventure, which isn't 0 for a party that comes from another. A
+    """The round when the adventure began. This can be zero even after a hand-off. A
     [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] with no `since_flag` counts from it."""
     left_round: int | None = Field(default=None, ge=0)
-    """The clock's round when the party was handed off, or `None` in a running game.
+    """The round of the hand-off, or `None` on the original game even after play ends.
     [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] sets it."""
     concluded_by: str | None = None
     """ID of the first completed quest with
@@ -590,9 +591,8 @@ class AdventureState(_WithDefinitions):
     """Whether the party has made noise since the last wandering check. See
     [`GameSession.noise_since_check`][osrlib.crawl.session.GameSession.noise_since_check]."""
     parked_effects: list[ActiveEffect] = []
-    """The effects on this adventure's monsters, doors, and cells, which stay behind when the party is handed off. In a
-    running game it's empty, because those effects are in
-    [`PartyState.ledger`][osrlib.crawl.states.PartyState.ledger] with the members'."""
+    """Effects left on monsters, doors, and cells at hand-off. During play these effects share
+    [`PartyState.ledger`][osrlib.crawl.states.PartyState.ledger] with effects on members and this list is empty."""
     parked_player_effect_ids: dict[str, str] = {}
     """The id the players know each parked effect by, keyed by effect id, taken from
     [`PartyState.player_effect_ids`][osrlib.crawl.states.PartyState.player_effect_ids]."""
@@ -614,12 +614,11 @@ class AdventureState(_WithDefinitions):
 
 
 class Handoff(_Model):
-    """What an ended session leaves for the next one: the party, its towns, and the adventure as the party left it.
+    """Copies of the party, towns, and adventure at the end of a game.
 
-    [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] returns it. The three states are copies, so
-    nothing that happens to them reaches the session, and none of them has a seed, a random stream, or a handle key.
-    The party has left the place, and everything the adventure wrote has a name that is unique outside it, such as
-    `@mines/silver-key`.
+    Call [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] to get these states.
+    Editing a copy leaves the original game unchanged. The states omit the seed, random streams, and
+    player-handle key but still contain referee information.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -628,7 +627,9 @@ class Handoff(_Model):
     """The party, with its clock, counters, and effects. Pass it to
     [`GameSession.new`][osrlib.crawl.session.GameSession.new] as the `party` to start another adventure."""
     setting_state: SettingState
-    """The towns the party has been to. Pass it on with the party, so each keeps its applicants and its ill will."""
+    """Town records indexed by adventure key. Pass as `setting_state` to
+    [`GameSession.new`][osrlib.crawl.session.GameSession.new] to preserve applicants and ill will."""
     adventure_state: AdventureState
-    """The adventure as the party left it. Its ids are the adventure's own, and its
-    [`parked_effects`][osrlib.crawl.states.AdventureState.parked_effects] are the effects that stayed behind."""
+    """The adventure at departure, including [`parked_effects`][osrlib.crawl.states.AdventureState.parked_effects].
+    Use this to inspect the outcome. [`GameSession.new`][osrlib.crawl.session.GameSession.new] starts the next
+    adventure from the beginning."""

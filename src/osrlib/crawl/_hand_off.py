@@ -1,7 +1,7 @@
-"""Take a party out of an ended session as three states that another session can start from.
+"""Separate the party and towns from the adventure after play ends.
 
-`GameSession.check_hand_off` and `GameSession.hand_off` call this module. It works on copies, takes no draw, and
-passes no time.
+`GameSession.check_hand_off` and `GameSession.hand_off` call this module. It copies the states without
+advancing the clock or drawing from a random stream.
 """
 
 from collections.abc import Iterable, Iterator
@@ -27,7 +27,7 @@ def _keys_named(*states: PartyState | TownState | AdventureState) -> set[str]:
 
 
 def _hand_off_rejections(session, key: str) -> list[Rejection]:
-    """Return every reason the session can't be handed off under `key`. The codes are on `check_hand_off`."""
+    """Return all refusals for a hand-off under `key`. See `GameSession.check_hand_off` for the codes."""
     _check_key(key)
     rejections = []
     if not session.mode.terminal:
@@ -46,7 +46,7 @@ def _hand_off_rejections(session, key: str) -> list[Rejection]:
 
 
 def _hand_off(session, key: str) -> Handoff:
-    """Return the session's three states as another session can start from them, and leave the session's own alone."""
+    """Prepare copies of the party, setting, and adventure for a hand-off."""
     party: PartyState = session.party_state.model_copy(deep=True)
     town: TownState = session._town_state.model_copy(deep=True)
     adventure: AdventureState = session.adventure_state.model_copy(deep=True)
@@ -72,7 +72,7 @@ def _hand_off(session, key: str) -> Handoff:
 
 
 def _close_trip(party: PartyState) -> None:
-    """Drop a trip that's still open, with no award, because an award can roll and a hand-off rolls nothing."""
+    """Close any remaining trip without an award. Level gains can roll hit points and a hand-off never rolls."""
     party.expedition = None
     for record in list(party.party.retainers):
         if record.treasure_baseline_cp is not None:
@@ -97,7 +97,7 @@ def _park_effects(party: PartyState, adventure: AdventureState) -> None:
 
 
 def _needed_names(session, names: _AdventureNames) -> list[str]:
-    """Return the qualified ids of the items and valuables the adventure still depends on, sorted."""
+    """List required items and valuables in ID order, qualifying local IDs."""
     from osrlib.crawl.session import _quest_item_ids
 
     return sorted(

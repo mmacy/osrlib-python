@@ -196,6 +196,7 @@ To resume play, the client sends `{"save_id": "..."}` to `POST /sessions` (shown
 ## Where next
 
 - [Sessions, commands, and events](../guides/sessions-commands-events.md) - session modes, command validation, rejections, and the event log.
+- [Carrying a party between adventures](../guides/carrying-a-party.md) - storing party state on the server and handling a refused start.
 - [Views and visibility](../guides/views-and-visibility.md) - field-by-field comparison of `PlayerView` and `RefereeView`.
 - [The command schema reference](../reference/commands/index.md) - JSON Schemas and legal modes for every command class.
 - [LLM referees](llm-referees.md) - driving a session in process with full `RefereeView` access.

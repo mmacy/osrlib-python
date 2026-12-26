@@ -2147,7 +2147,7 @@ def spawn_monster(
 
 
 class IdAllocator(_Model):
-    """Hands out entity ids, each one unique within a game.
+    """Assign unique IDs to creatures, effects, and treasure across the party's adventures.
 
     Every creature, effect, and valuable in a game needs an id, and an allocator gives it one.
     A [`GameSession`][osrlib.crawl.session.GameSession] has one allocator and uses it everywhere it
@@ -2173,7 +2173,7 @@ class IdAllocator(_Model):
     model_config = ConfigDict(validate_assignment=True)
 
     counters: dict[str, int] = {}
-    """How many ids have been handed out under each prefix, keyed by prefix.
+    """The highest number reserved for each prefix. The next ID uses one more than this number.
 
     [`allocate`][osrlib.core.monsters.IdAllocator.allocate] updates it. Don't set it yourself, or
     the allocator can hand out an id it has already given.

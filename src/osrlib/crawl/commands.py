@@ -22,7 +22,7 @@ into a command. It returns `None` for a `command_type` it doesn't recognize.
 Which commands the session accepts depends on where the party is. A
 [`SessionMode`][osrlib.crawl.commands.SessionMode] is one of these states: `town`, `exploring`,
 `encounter`, `battle`, and `tactical` while play goes on, and `game_over`, `victory`, or `left` once
-the session has ended. Each command class lists the modes it's legal in under every ruleset as its `allowed_modes`
+the game has ended. Each command class lists the modes it's legal in under every ruleset as its `allowed_modes`
 class attribute. The session refuses a command sent in any other mode with
 `session.command.wrong_mode`, before it runs any other check. One command is legal in more modes under
 some rulesets, so to find out whether the session accepts a command in the current mode, call
@@ -68,6 +68,7 @@ Most referee commands are legal in every mode. These are the exceptions:
   [`LeaveParty`][osrlib.crawl.commands.LeaveParty] are legal only in `town` and `exploring`.
 - [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds] is legal only in `encounter`,
   `battle`, and `tactical`, because it holds a command until the open encounter closes.
+- [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty] requires a game still in progress.
 
 Each command class's docstring states its contract in three sections. `Modes:` lists the session
 modes that accept it, `Rejections:` lists the codes it can be refused with, and `Events:`
@@ -149,7 +150,7 @@ The commands, grouped by what the party is doing:
   [`RollRecruit`][osrlib.crawl.commands.RollRecruit],
   [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit],
   [`EndExpedition`][osrlib.crawl.commands.EndExpedition], to finish an open trip in town, and
-  [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure], to end the session there.
+  [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure], to leave an unfinished adventure from town.
 - Meeting monsters again (`exploring`): [`Approach`][osrlib.crawl.commands.Approach], for a group the
   party left calm.
 - Meeting monsters (`encounter`): [`Parley`][osrlib.crawl.commands.Parley],
@@ -485,22 +486,13 @@ class SessionMode(_StrEnum):
     takes, like [`GrantItem`][osrlib.crawl.commands.GrantItem], and its summary starts with
     "Referee:".
 
-    `game_over`, `victory`, and `left` are the terminal modes, which mean the session has ended.
-    The session refuses every play command in all three. It accepts most referee commands in them,
-    with these exceptions:
+    `game_over`, `victory`, and `left` are terminal modes. All three refuse play commands.
+    Check [`Command.allowed_modes`][osrlib.crawl.commands.Command.allowed_modes] for referee commands.
+    Only [`PlaceParty`][osrlib.crawl.commands.PlaceParty] can resume play from `game_over`.
+    No command resumes play from `victory` or `left`.
 
-    - [`PlaceParty`][osrlib.crawl.commands.PlaceParty] is illegal in `victory` and `left`.
-    - [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters],
-      [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty], and
-      [`AddMember`][osrlib.crawl.commands.AddMember] are illegal in all three, because they would
-      restart play.
-    - [`EndEncounter`][osrlib.crawl.commands.EndEncounter] is illegal in all three, because it
-      needs an open encounter.
-    - [`RemoveMember`][osrlib.crawl.commands.RemoveMember] is illegal in all three, because the
-      party changes only between encounters in a game that is still going.
-
-    Only `PlaceParty` can leave `game_over`. No command leaves `victory` or `left`. In any of the three,
-    [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] returns the party for another adventure.
+    Call [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] in a terminal mode to export
+    the party. A fallen party can't start another adventure until someone who fell stands again.
     """
 
     TOWN = "town"
@@ -539,8 +531,7 @@ class SessionMode(_StrEnum):
     this mode. [`QuestSpec.wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] determines whether the party
     must return to town or can win where it completes the quest."""
     LEFT = "left"
-    """The party left the adventure from town, by [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure], without
-    winning it. The engine refuses play commands and never leaves this mode."""
+    """The party used [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] in town to end play without winning."""
 
     TACTICAL = "tactical"
     """A fight is underway on a grid of 5-foot squares, because the ruleset's
@@ -555,7 +546,7 @@ class SessionMode(_StrEnum):
 
     @property
     def terminal(self) -> bool:
-        """Whether the session has ended, which is True in `game_over`, `victory`, and `left`."""
+        """Whether play has ended. Returns `True` in `game_over`, `victory`, and `left`."""
         return self in (SessionMode.GAME_OVER, SessionMode.VICTORY, SessionMode.LEFT)
 
 
@@ -3279,7 +3270,7 @@ class IdentifyItem(Command):
     Use it when you identify an item some other way, like a sage's fee or a
     *detect magic* that osrlib doesn't resolve. Using an item with
     [`UseItem`][osrlib.crawl.commands.UseItem] identifies it as well. This command is
-    legal in every mode, the terminal ones included, and the session logs and replays it
+    legal in every mode, and the session logs and replays it
     like any other command.
 
     Identifying an item tells the party what it is. After it, player-visible events can show the
@@ -3507,7 +3498,8 @@ class EndExpedition(Command):
 
     Offer this command in `town` when [`PlayerView.expedition_open`][osrlib.crawl.views.PlayerView.expedition_open]
     is true and [`PlayerView.party_fallen`][osrlib.crawl.views.PlayerView.party_fallen] is false.
-    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] can return `town.expedition.open` until the trip ends.
+    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] and [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure]
+    can return `town.expedition.open` until the trip ends.
 
     Only living party members who took part share the return award. Under either XP timing, each retainer
     in service who took part becomes unsettled. If play continues, use
@@ -3551,19 +3543,17 @@ class EndExpedition(Command):
 
 
 class LeaveAdventure(Command):
-    """Leave the adventure from town, won or not, and end the session.
+    """End play in town without winning the adventure, or give up on a rescue.
 
-    Send this party order when the players decide to move on. The mode becomes `left`, a terminal mode, so the
-    session refuses every play command from then on. To play another adventure with the same party, call
-    [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] next. A party that wins needs no
-    `LeaveAdventure`, because `victory` has ended the session.
+    Send this party order when the players want to move on. It takes no time and changes the mode to `left`.
+    If the party already won, skip this command. Call
+    [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] directly in `victory` or `left`.
+    Retainer debts go with the party. If a retainer in service is unsettled, send
+    [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] in the next town before setting out.
 
-    It costs no time and settles no debts. What the party owes its retainers stays on their records, and the party
-    pays them in the next town before it can set out.
-
-    While [`PlayerView.party_fallen`][osrlib.crawl.views.PlayerView.party_fallen] is true, or when nobody in the party
-    stands, the command gives up on a rescue instead: the open trip is lost with everything it would have
-    earned, and the session returns to `game_over`.
+    If [`PlayerView.party_fallen`][osrlib.crawl.views.PlayerView.party_fallen] is true or nobody stands,
+    leaving forfeits the open trip's award and returns the game to `game_over`. The party can't start
+    another adventure while still fallen.
 
     Modes:
         `town`
@@ -3571,7 +3561,7 @@ class LeaveAdventure(Command):
     Rejections:
         - `session.command.wrong_mode` - the party isn't in town mode.
         - `town.expedition.open` - finish the trip with [`EndExpedition`][osrlib.crawl.commands.EndExpedition] first.
-          A fallen party isn't refused for it.
+          A fallen party can give up even with an open trip.
 
         The engine reports the first failed check in this order.
 
@@ -3705,10 +3695,10 @@ class SellTreasure(Command):
     orders nobody, so `command_permission` allows the command and the session then refuses it. If your server reports
     the two refusals differently, it tells the player that the companion has the valuable. Answer both the same way.
 
-    The session also refuses to sell a valuable that the adventure still depends on, such as one that a quest asks the
-    party to bring somewhere, because the party couldn't get it back. An author who wants the sale to be the end of that
-    story writes a trigger or a quest clause with a [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern]
-    that names the valuable, and then the party can sell it while that trigger or clause would act on the sale. Read
+    The party can't buy back a sold valuable. The engine protects valuables needed here or in an unfinished
+    adventure listed in [`PartyState.needed`][osrlib.crawl.states.PartyState.needed]. To allow a sale here, write
+    a trigger or clause with a [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern] for the valuable.
+    The party can sell it while that trigger or clause would act on the sale. Read
     [`PlayerView.town_sell_rejections`][osrlib.crawl.views.PlayerView.town_sell_rejections] to leave such a piece out of
     a "sell everything" button, since one refused entry refuses the whole command. That map answers for each piece
     alone, and the session judges a command on all its pieces together.
@@ -3723,7 +3713,7 @@ class SellTreasure(Command):
           price.
         - `exploration.item.not_carried` - no member carries a valuable with that
           instance id, or `item_ids` lists the same instance id twice.
-        - `town.sell.still_needed` - an entry is a valuable the adventure still depends on, and no trigger or quest
+        - `town.sell.still_needed` - an entry is a valuable an adventure still needs, and no trigger or quest
           clause that would act on the sale now names it. The `item` param has the entry's instance id.
 
         A refused command sells nothing.
@@ -4301,7 +4291,8 @@ class SettleRetainers(Command):
     When a trip ends, each retainer in service who took part becomes unsettled, even if they earned no
     treasure. Dead, petrified, and deserting retainers are out of service. The engine refuses
     [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] while a retainer in service is unsettled,
-    so send this command between adventures. Sell gems and jewellery with
+    so send this command before the next trip, even if the party has moved to another adventure.
+    Sell gems and jewellery with
     [`SellTreasure`][osrlib.crawl.commands.SellTreasure] first, because the settlement pays in coin. The command
     takes no game time.
 
@@ -4325,7 +4316,7 @@ class SettleRetainers(Command):
        turns the roll off, and the loyalty changes still apply.
 
     A retainer who fails the check quits. They leave the party in town with their mundane gear, and the coins,
-    gems, jewellery, and magic items they carry pass to their employer, as does an item the adventure depends on.
+    gems, jewellery, and magic items they carry pass to their employer, as do items any unfinished adventure needs.
     The employer gets a worse reputation when the retainer leaves still owed pay. Every unsettled retainer is
     settled afterwards, whether or not the check ran. When the last member standing quits, because every player
     character is dead or turned to stone, the party has lost, and the session ends in `game_over`. To avoid it, make the
@@ -4397,7 +4388,7 @@ class DismissRetainer(Command):
     [`RetainerView.owed_cp`][osrlib.crawl.views.RetainerView.owed_cp], from the employer's purse first and then
     from the other members' purses in marching order, the dead and the retainer included, down to the last copper
     piece. The retainer then leaves with their mundane gear, and the coins, gems, jewellery, and magic items they
-    carry pass to their employer, as does an item the adventure depends on. The command takes no game time and
+    carry pass to their employer, as do items any unfinished adventure needs. The command takes no game time and
     draws nothing.
 
     The command is accepted when the party's coin can't pay all that is owed. The retainer leaves unpaid, and the
@@ -4405,8 +4396,8 @@ class DismissRetainer(Command):
     `owed_cp` with the party's coin before you send it.
 
     A retainer turned to stone can be dismissed too, and the party parts with the statue: it's paid nothing, it
-    keeps everything it carries, and the employer's reputation doesn't change. A statue that carries an item the
-    adventure depends on can't be dismissed, because the item would leave the game with it.
+    keeps everything it carries, and the employer's reputation doesn't change. You can't dismiss a statue with an item
+    required here or in an unfinished adventure listed in [`PartyState.needed`][osrlib.crawl.states.PartyState.needed].
 
     A dismissed retainer isn't checked for loyalty, and a retainer who is unsettled can be dismissed. A deserting
     retainer who can't walk away yet can't be dismissed, because they leave by the rules for deserters. To learn
@@ -4542,7 +4533,7 @@ class LeaveBehind(Command):
     [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer] lets a living retainer go, and the adventure decides when
     a living companion parts from the party.
 
-    The member leaves the game with everything they carry, except that anything the adventure still depends on passes
+    The member leaves the game with everything they carry, except that items any adventure still needs pass
     first to a member who stands, and to a companion the referee controls only when nobody else does. So take what the
     party wants before you send this: a [`TakeItems`][osrlib.crawl.commands.TakeItems] takes gear and coins from a dead
     member. It refuses to take anything from a member turned to stone, and a player character who is retiring hands
@@ -7370,8 +7361,7 @@ class GrantItem(Command):
 
     Use it to hand out a reward, a found item, a starting kit, or a potion the party buys
     from a shop your game runs. The command charges nothing. To charge a price, also send
-    [`RemoveCoins`][osrlib.crawl.commands.RemoveCoins]. This command is legal in every mode,
-    the terminal ones included.
+    [`RemoveCoins`][osrlib.crawl.commands.RemoveCoins]. This command is legal in every mode.
 
     The session creates a magic item the same way it creates treasure. The item arrives
     unidentified.
@@ -7451,9 +7441,8 @@ class GrantItem(Command):
 class GrantCoins(Command):
     """Referee: put coins straight into a member's purse.
 
-    Use it to pay out a reward. This command is legal in every mode, the terminal
-    ones included. Set exactly one of `coins`, for a fixed sum, and `coins_dice`, for a rolled one such as a
-    module's "1d6 x 100 gold pieces", or constructing the command fails validation.
+    Use it to pay out a reward. This command is legal in every mode. Set exactly one of `coins`, for a fixed sum,
+    and `coins_dice`, for a rolled amount. Any other combination fails validation.
 
     A rolled grant draws its dice from [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM], the stream
     [`RollDice`][osrlib.crawl.commands.RollDice] uses, after every check has passed, so a refused grant draws nothing
@@ -7536,7 +7525,7 @@ class GrantValuable(Command):
     which weighs less than the coins it's worth. The piece arrives as a piece of treasure arrives: a
     [`ValuableInstance`][osrlib.core.items.ValuableInstance] with an instance id in the member's valuables, which
     counts toward encumbrance and a bag of holding as a rolled piece does and sells for `value_gp` in town. The
-    command charges nothing and takes no time, and it's legal in every mode, the terminal ones included. It
+    command charges nothing and takes no time, and it's legal in every mode. It
     awards no experience itself. A piece granted in a dungeon counts toward the treasure the party brings back to
     town, as granted coins do, because the award is the change in what the party carries.
 
@@ -7635,7 +7624,7 @@ class RemoveItem(Command):
     item used up when the quest completes, or an offering left on an altar. The item is
     destroyed, not dropped, so the party can't pick it back up. When your game pays for the
     item, also send [`GrantCoins`][osrlib.crawl.commands.GrantCoins]. This command is legal in
-    every mode, the terminal ones included.
+    every mode.
 
     Name the item in `item_id`, by one of three kinds of id. A mundane item, like a torch, has a
     catalog id, and a member can carry several units of it. Set `quantity` to the number of units
@@ -7726,7 +7715,7 @@ class RemoveCoins(Command):
     treasure and identify it, as any command can that leaves more than 600 coins of treasure outside the member's
     identified bags.
 
-    This command is legal in every mode, the terminal ones included. It makes no draws and takes no time.
+    This command is legal in every mode. It makes no draws and takes no time.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
@@ -7797,8 +7786,8 @@ class SetCarryingTreasure(Command):
     Under detailed encumbrance and with encumbrance off, the session records the judgment and the movement rate
     doesn't change, because those options don't read it. The judgment is part of the character, so it stays in a
     save and comes back with [`load_game`][osrlib.persistence.load_game]. Setting the value the member already has
-    is accepted and changes nothing, and the session emits no event for it. This command is legal in every mode,
-    the terminal ones included. It makes no draws and takes no time.
+    is accepted and changes nothing, and the session emits no event for it. This command is legal in every mode.
+    It makes no draws and takes no time.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
@@ -7858,7 +7847,7 @@ class DamageMember(Command):
     [`magic_item_death_save`][osrlib.core.ruleset.Ruleset.magic_item_death_save] is on, each item's saving throw
     draws from [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM], the stream `RollDice` uses, so
     the rules' streams draw as they would without the command. The items save versus death. The command is legal
-    in every mode, the terminal ones included.
+    in every mode.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
@@ -7948,8 +7937,8 @@ class HealMember(Command):
     The players see the healing as they see any healing: a player-visible
     [`HealingAppliedEvent`][osrlib.core.events.HealingAppliedEvent]. The events don't identify the referee as
     the cause. The command takes no time, and it draws nothing unless `amount_dice` rolls the healing, which draws
-    from [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM]. It's legal in every mode, the terminal
-    ones included. Set exactly one of `amount` and `amount_dice`.
+    from [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM]. It's legal in every mode.
+    Set exactly one of `amount` and `amount_dice`.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
@@ -8189,7 +8178,7 @@ class LiftModifier(Command):
     names carries it, it drops the command with a note. A modifier stays on a member who dies, so `"@party"` and
     `"@actor"` reach a dead member who carries it. `"@first"` is the first living member, who may not carry it.
 
-    The command draws nothing and takes no time. It's legal in every mode, the terminal ones included.
+    The command draws nothing and takes no time. It's legal in every mode.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
@@ -8280,7 +8269,7 @@ class SetMemberCondition(Command):
     [`ConditionGainedEvent`][osrlib.core.events.ConditionGainedEvent], and the effect in
     [`PlayerView.effects`][osrlib.crawl.views.PlayerView.effects] with the condition's name as its
     kind. The events and the views don't identify the referee as the cause. The command draws nothing and takes no
-    time, and it's legal in every mode, the terminal ones included.
+    time, and it's legal in every mode.
 
     Condition events are per effect. Each `ConditionGainedEvent` and
     [`ConditionRemovedEvent`][osrlib.core.events.ConditionRemovedEvent] has the `effect_id` of the effect that gave or
@@ -8351,8 +8340,7 @@ class ClearMemberCondition(Command):
     The session releases the referee's effect that gives the member the condition. It releases nothing else: a
     condition that a spell, a monster, a trap, or the engine gave the member stays, because a referee's ruling
     shouldn't end a rule's effect. So the member can still have the condition afterwards. To end those, use the
-    rules' cures. The command draws nothing and takes no time, and it's legal in every mode, the terminal
-    ones included.
+    rules' cures. The command draws nothing and takes no time, and it's legal in every mode.
 
     The players see the condition end as they see it end from any other cause: a player-visible
     [`ConditionRemovedEvent`][osrlib.core.events.ConditionRemovedEvent] with the referee's effect's `effect_id`. The
@@ -8509,8 +8497,8 @@ class RemoveMember(Command):
     new owner can drop it or give it away. If they put it on, the curse is revealed again.
     Without `give_to`, everything the member carries leaves the game with them.
 
-    Without `give_to`, the session refuses to remove a member who carries an item the adventure
-    depends on, because the party might then never open a door or finish a quest. The adventure
+    Without `give_to`, the game refuses to remove a member who carries an item required here or in an unfinished
+    adventure listed in [`PartyState.needed`][osrlib.crawl.states.PartyState.needed]. The current adventure
     depends on an item when its catalog id appears in a
     [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition], an
     [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern], or a
@@ -9495,7 +9483,7 @@ class AwardXP(Command):
     """Referee: give one character experience points, apart from the XP the session awards.
 
     Use it for a quest reward or for any other XP you grant. This command is legal in
-    every mode, the terminal ones included, so you can grant an adventure's rewards after the
+    every mode, so you can grant an adventure's rewards after the
     session has ended. The class's prime-requisite bonus or penalty applies to the award,
     and the award can raise the character a level. A normal human, at level 0, gains no level: they keep the
     experience and take a class with [`ChooseClass`][osrlib.crawl.commands.ChooseClass].
@@ -9544,7 +9532,7 @@ class SetFlag(Command):
     """Referee: set a session flag, like one that records your ruling that the crypt's curse is lifted.
 
     A flag is a named value you store in the session. This command is legal in
-    every mode, the terminal ones included. Flags are saved with the session. Your code and
+    every mode. Flags are saved with the session. Your code and
     listeners read them from the referee view. To test one in an adventure document, use a
     [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition], like the condition on
     a door that opens once the curse is lifted.
@@ -9595,7 +9583,7 @@ class IncrementFlag(Command):
     shows two triggers that count the skeletons the party destroys in a crypt and react when the
     count reaches eight.
 
-    The command is legal in every mode, the terminal ones included, as
+    The command is legal in every mode, as
     [`SetFlag`][osrlib.crawl.commands.SetFlag] is. Each accepted increment records the clock's round in
     [`GameSession.flag_rounds`][osrlib.crawl.session.GameSession.flag_rounds], and restarts any
     [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] count from the flag, as a `SetFlag` does. A
@@ -9676,7 +9664,7 @@ class RollFlag(Command):
     trigger that fires once. The session draws the dice from
     [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM], the stream
     [`RollDice`][osrlib.crawl.commands.RollDice] uses, so the roll never changes what the rules draw, and a replay
-    rolls the same. The command is legal in every mode, the terminal ones included. It records the clock's
+    rolls the same. The command is legal in every mode. It records the clock's
     round in [`GameSession.flag_rounds`][osrlib.crawl.session.GameSession.flag_rounds], as
     [`SetFlag`][osrlib.crawl.commands.SetFlag] does.
 
@@ -10030,7 +10018,7 @@ class SetDoorState(Command):
     What changes is its state in play: whether it stands open, is wedged, has been found, has
     been unlocked, has been freed from sticking, and is held or wizard-locked. A field you leave
     `None` leaves the current value unchanged. The door doesn't have to be next to the party. This
-    command is legal in every mode, the terminal ones included.
+    command is legal in every mode.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
@@ -10123,8 +10111,7 @@ class SetTrapState(Command):
     tripwire cut from a distance, a trap reset by the dungeon's keepers, or a trap a monster sprang
     before the party arrived. Name the trap by the level it's on and by its area, for a room trap,
     or by its cache, for a treasure trap. The trap doesn't have to be near the party. The command
-    rolls nothing, spends no time, and resolves no trap effect. This command is legal in every
-    mode, the terminal ones included.
+    rolls nothing, spends no time, and resolves no trap effect. This command is legal in every mode.
 
     Set `state` to one of these:
 
@@ -10239,7 +10226,7 @@ class SetHiddenState(Command):
     [`FeatureSpec.hidden`][osrlib.crawl.dungeon.FeatureSpec.hidden] is set by its `feature_id`, or a transition whose
     [`TransitionSpec.hidden`][osrlib.crawl.dungeon.TransitionSpec.hidden] is set by its cell, with `side` for a
     passage. The thing doesn't have to be near the party. The command rolls nothing and spends no time. This command
-    is legal in every mode, the terminal ones included.
+    is legal in every mode.
 
     With `found=True`, the thing is found, as a [`Search`][osrlib.crawl.commands.Search] for `secret_doors` that finds
     it leaves it: the player view shows it from then on, and the commands that use it accept it. With `found=False`, a
@@ -10336,7 +10323,7 @@ class PlaceParty(Command):
 
     Rejections:
         - `session.command.wrong_mode` - an encounter or a battle is open, or the session
-          is in `victory`.
+          is in `victory` or `left`.
         - `party.fallen` - restore one of the fallen members before placing the party in a dungeon.
         - `session.command.unknown_location` - the location matches no dungeon, or no
           level in it.
@@ -10445,10 +10432,9 @@ class AdvanceTime(Command):
     """Referee: move the game clock forward.
 
     Use it for time that passes outside the commands, like a week of travel or a
-    referee's "an hour later". This command is legal in every mode, the terminal
-    ones included, so the clock keeps running after the party dies. The time limits on spells
-    that bring the dead back are measured on this clock. Everything that happens with time
-    happens as usual, like effects expiring and provisions eaten each day. The engine makes no
+    referee's "an hour later". This command is legal in every mode, so the clock keeps running after the party dies.
+    The clock sets the deadline for raising the dead. Effects expire and the party eats provisions as usual.
+    The engine makes no
     wandering-monster checks for it, because the referee decides on encounters, and the time
     doesn't count toward the party's rest.
 
@@ -10544,7 +10530,7 @@ class RollDice(Command):
     Use it when the referee decides a chance outcome that osrlib doesn't model, like a
     puzzle, a bluff, or whether a frayed rope holds. A roll made through the session is
     logged, replayed, and reported as an event, unlike a roll you make yourself.
-    This command is legal in every mode, the terminal ones included. The session draws the roll
+    This command is legal in every mode. The session draws the roll
     from the separate
     [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM], so a referee's roll
     never changes what any other stream draws. A malformed `expression` fails validation with
@@ -10590,7 +10576,7 @@ class MarkTriggerFired(Command):
     interpreter marks a trigger before it issues the trigger's consequences, so it reads the
     mark and doesn't fire a once-only trigger again. The mark survives save,
     load, and replay like the rest of the session's state. This command is legal in
-    every mode, the terminal ones included.
+    every mode.
 
     Marking a trigger that's already marked is accepted and changes no state, but it's
     still logged. The session's state records whether a trigger has fired, and the command
@@ -10649,7 +10635,7 @@ class AddJournalEntry(Command):
     state, so an entry stays after whatever caused it is gone. Each entry is stamped with
     the game clock's time when it's added, and
     [`PlayerView.journal`][osrlib.crawl.views.PlayerView.journal] returns the entries as they
-    were written. This command is legal in every mode, the terminal ones included, so you
+    were written. This command is legal in every mode, so you
     can add a closing line after the adventure has ended.
 
     Modes:
@@ -10687,7 +10673,7 @@ class RecordNote(Command):
     The note becomes an event at referee visibility and changes nothing else. Use it for a
     record from your code, like an authored consequence that was dropped, or for a
     referee's notes. The trigger and quest interpreter issues it to record what it dropped
-    and why. This command is legal in every mode, the terminal ones included.
+    and why. This command is legal in every mode.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
@@ -10736,7 +10722,7 @@ class ActivateQuest(Command):
     adds that text to the journal, and the event includes it. No
     [`JournalEntryAddedEvent`][osrlib.crawl.events.JournalEntryAddedEvent] follows, because
     the quest's event already includes the text. Only an `inactive` quest can be activated.
-    This command is legal in every mode, the terminal ones included.
+    This command is legal in every mode.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
@@ -10838,7 +10824,7 @@ class RevealObjective(Command):
     adds that text to the journal, and the event includes it. No
     [`JournalEntryAddedEvent`][osrlib.crawl.events.JournalEntryAddedEvent] follows,
     because the objective's event already includes the text. This command is legal in
-    every mode, the terminal ones included.
+    every mode.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
@@ -10885,7 +10871,7 @@ class CompleteObjective(Command):
     text in its narrative, an accepted completion adds that text to the journal, and the
     event includes it. No
     [`JournalEntryAddedEvent`][osrlib.crawl.events.JournalEntryAddedEvent] follows.
-    This command is legal in every mode, the terminal ones included.
+    This command is legal in every mode.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
@@ -10934,8 +10920,8 @@ class CompleteQuest(Command):
       `outcome="departed"` would, then settles the trip and wins where the party stands.
 
     If the party has fallen, including during the turn that ends the fight, the quest stays complete.
-    Victory waits for a rescue and a return to town with no trip open. A quest can complete in `game_over`
-    or `victory`, but the party can win the adventure only once.
+    Victory waits for a rescue and a return to town with no trip open. A quest can complete in a terminal mode
+    without changing that mode. The party can win the adventure only once.
 
     The [`Interpreter`][osrlib.crawl.interpreter.Interpreter] checks the completion rule and sends rewards
     separately. For a referee ruling, set `grant_rewards=True` to pay them within this command. Each reward
@@ -11001,8 +10987,7 @@ class FailQuest(Command):
     [`JournalEntryAddedEvent`][osrlib.crawl.events.JournalEntryAddedEvent] follows.
 
     Failing a quest whose spec sets `concludes_adventure` doesn't end the session or change its
-    mode. The command draws no dice and spends no time. It's legal in every mode, the terminal
-    ones included.
+    mode. The command draws no dice and spends no time. It's legal in every mode.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
@@ -11090,8 +11075,7 @@ class ResolveArea(Command):
     first spawn, so resolving a lair whose monsters the party never met leaves no lair hoard at all. To
     leave treasure behind in a room you clear this way, put a `treasure_cache` feature in it. The
     recorded monsters stay in `session.monsters`, as slain monsters do, and nothing else refers to
-    them. The command rolls nothing and spends no time. It's legal in every mode, the terminal
-    ones included.
+    them. The command rolls nothing and spends no time. It's legal in every mode.
 
     A trigger on the area's own entry that sends it for that area is refused with
     `session.area.encounter_open` when the party finds the monsters home, because their encounter
@@ -11242,7 +11226,7 @@ class ConcludeRest(Command):
     days_asked: StrictInt = Field(ge=2, le=28)
     """How many days the `Rest` asked for."""
     rounds_total: StrictInt = Field(ge=0)
-    """Where the clock stood when the rest ended, in rounds since the session began."""
+    """The round on the party's clock when the rest ended."""
 
     @model_validator(mode="after")
     def _no_more_days_than_asked(self) -> ConcludeRest:

@@ -4,7 +4,10 @@ You build a [`Party`][osrlib.crawl.party.Party] from
 [`Character`][osrlib.core.character.Character] objects, usually ones
 [`create_character`][osrlib.core.character.create_character] made, and pass it to
 [`GameSession.new`][osrlib.crawl.session.GameSession.new] with the adventure. From then on the
-session moves the party as one group. `session.party` is the same object you passed.
+game moves the party as one group. `session.party` is the same object you passed.
+To continue with the same party in another adventure, pass the
+[`PartyState`][osrlib.crawl.states.PartyState] from [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off]
+instead. The new game copies that state.
 
 The order of the member list is the marching order, so the first member is the one in front.
 The list is the only record of the order.

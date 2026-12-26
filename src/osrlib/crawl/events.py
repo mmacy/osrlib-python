@@ -982,8 +982,8 @@ class ItemAcquiredEvent(Event):
     character_id: str
     """The member whose pack the goods went into."""
     item_ids: tuple[str, ...] = ()
-    """What was acquired: a catalog id for mundane gear, and a session-scoped instance id for a
-    valuable or a magic item, so an unidentified item's true nature stays hidden.
+    """The catalog ID for each piece of mundane gear and the instance ID for each
+    valuable or magic item. The instance ID hides an unidentified item's true nature.
 
     A [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] and a [`GrantItem`][osrlib.crawl.commands.GrantItem]
     list a catalog id once for each unit, so a grant of six torches lists `torch` six times. A
@@ -1096,7 +1096,7 @@ class ItemConsumedEvent(Event):
     character_id: str
     """The member whose pack the item came out of."""
     item_id: str
-    """What was consumed: the catalog id for mundane gear, and the session-scoped instance id for
+    """What was consumed: the catalog id for mundane gear, and the instance id for
     a magic item, never its template id, so an unidentified item's identity never reaches a
     player-visible event. A gem or piece of jewellery a gate takes is reported by its instance id, as every item
     event lists a valuable."""
@@ -1570,7 +1570,7 @@ class RestEndedEvent(Event):
     days_asked: int
     """How many days the command asked for."""
     rounds_total: int
-    """Where the clock stands now that the rest has ended, in rounds since the session began. It's the same number as
+    """The round when the rest ended, as shown in
     [`PlayerView.clock_rounds`][osrlib.crawl.views.PlayerView.clock_rounds]."""
 
 
@@ -3191,9 +3191,9 @@ class HoardGeneratedEvent(Event):
     """The same coins by denomination, so a client can show the exact amount, and every
     coin of a small amount that `coins_gp_value` rounds down to zero."""
     valuable_ids: tuple[str, ...] = ()
-    """The session-scoped instance ids of the gems and jewellery in the hoard."""
+    """The instance ids of the gems and jewellery in the hoard."""
     magic_item_ids: tuple[str, ...] = ()
-    """The session-scoped instance ids of the magic items in the hoard."""
+    """The instance ids of the magic items in the hoard."""
 
 
 class ItemUsedEvent(Event):
@@ -3252,7 +3252,7 @@ class ItemUsedEvent(Event):
     character_id: str
     """The member who used the item. For a potion, that's the member who carried it, whoever drank it."""
     instance_id: str
-    """The session-scoped id of the item used, never its catalog id, so an event about an item the
+    """The instance id of the item used, never its catalog id, so an event about an item the
     party hasn't identified doesn't reveal what the item is."""
     manual: tuple[str, ...] = ()
     """The item's printed text, for an item whose effect the engine doesn't resolve, like a treasure
@@ -3318,7 +3318,7 @@ class ItemIdentifiedEvent(Event):
     visibility: Visibility = Visibility.PLAYER
     """Player visibility: this is the moment the party learns what it has."""
     instance_id: str
-    """The session-scoped id of the item, the same id the earlier events contained."""
+    """The instance id of the item, the same id the earlier events contained."""
     template_id: str
     """What it turned out to be, as its magic item catalog id."""
     display_name: str = ""
@@ -3360,7 +3360,7 @@ class CurseRevealedEvent(Event):
     character_id: str
     """The member who has the cursed item."""
     instance_id: str
-    """The session-scoped id of the cursed item."""
+    """The instance id of the cursed item."""
     template_id: str
     """What the item is, as its magic item catalog id."""
     item_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
@@ -3471,7 +3471,7 @@ class TreasureSoldEvent(Event):
     character_id: str
     """The member who sold them and now has the coins."""
     instance_ids: tuple[str, ...]
-    """The session-scoped ids of the valuables that were sold."""
+    """The instance ids of the valuables that were sold."""
     gp_value: int
     """What they fetched, in gold pieces."""
     item_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
@@ -3747,8 +3747,8 @@ class TimeAdvancedEvent(Event):
     """Which unit, as a lowercase [`TimeUnit`][osrlib.core.clock.TimeUnit] value: `"round"`,
     `"turn"`, or `"day"`."""
     rounds_total: int
-    """Where the clock now stands, in rounds since the session began. It's the same number as
-    `GameSession.clock.rounds`."""
+    """The round after advancing time. Read the same value from
+    [`GameSession.clock`][osrlib.crawl.session.GameSession.clock] as `game.clock.rounds`."""
 
 
 _PARTY_FALLEN_REASON = "the party has fallen"
@@ -3756,14 +3756,12 @@ _PARTY_FALLEN_REASON = "the party has fallen"
 
 
 class GameOverEvent(Event):
-    """No party member is left standing, and the session has ended.
+    """The party fell or gave up on a rescue, ending play in `game_over`.
 
-    A member stands while they are neither dead nor turned to stone. Emitted by the command
-    during which the last standing member died or was petrified, whatever felled them: a
-    lost battle, a trap, a fall down a chute, starvation, a poison that took effect
-    while the referee moved the clock, or a basilisk's gaze. The last standing member can also be a retainer who
-    quits at a [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers]. The mode changes to `game_over`.
-    [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] emits it too when a fallen party gives up on a rescue.
+    During play, the engine emits this event when the last standing member dies, turns to stone, or quits
+    during [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers]. A member stands while they're alive
+    and free of petrification. When a fallen party gives up on a rescue,
+    [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] emits the event even if a newcomer stands.
 
     A battle is lost too when a round ends with no living member able to act, because each is paralysed, asleep,
     turned to stone, or dead, while a monster that can act is still in the fight. The paralysed and sleeping members
@@ -3789,12 +3787,10 @@ class GameOverEvent(Event):
     visibility: Visibility = Visibility.PLAYER
     """Player visibility: it's the party's ending."""
     reason: str
-    """Why the session ended, as an English phrase, `"the party has fallen"`. Every ending has the same reason. Match
-    on `cause` instead, which is a fixed value. What killed the party is in the events just before it."""
+    """The message `"the party has fallen"`. Use `cause` to identify the outcome in code."""
     cause: Literal["party_fallen"] | None = None
-    """Why the session ended, as a value a program can match on: `"party_fallen"` when no member is left standing,
-    which is every ending. An event written by osrlib 2.18.0 or earlier has no `cause`, and osrlib fills it in when
-    it reads the event, from the `reason` that version wrote. It's `None` only for a `reason` osrlib never wrote."""
+    """The code `"party_fallen"` for both a fall and an abandoned rescue. When loading logs from osrlib 2.18.0
+    or earlier, the engine infers the code from `reason`. An unrecognized reason leaves `cause` as `None`."""
 
     @model_validator(mode="before")
     @classmethod
@@ -3904,8 +3900,8 @@ class JournalEntryAddedEvent(Event):
     """The line as it was written. It came from your code or from the adventure, not from the
     engine."""
     rounds: int
-    """Where the clock stood when the line was added, in rounds since the session began. The stored
-    journal entry has the same number."""
+    """The round when the engine added the line. The stored journal entry has the same
+    timestamp."""
     speaker: str | None = None
     """Who speaks the line, such as `"Sister Halda"`, or `None`. It's the command's `speaker`, which the
     [`Interpreter`][osrlib.crawl.interpreter.Interpreter] fills from the speaker of the trigger's
@@ -4155,10 +4151,10 @@ class AdventureCompletedEvent(Event):
 
 
 class AdventureLeftEvent(Event):
-    """The party left the adventure from town without winning it, and the session has ended.
+    """The party chose to end the adventure in town without winning.
 
-    [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] emits it, and the mode becomes `left`. The party is free
-    to start another adventure.
+    [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] emits this event on entering `left`.
+    If the party gives up on a rescue, expect [`GameOverEvent`][osrlib.crawl.events.GameOverEvent] instead.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.adventure.left"})
@@ -4169,7 +4165,7 @@ class AdventureLeftEvent(Event):
     code: str = "session.adventure.left"
     """The message code, always `session.adventure.left`."""
     visibility: Visibility = Visibility.PLAYER
-    """Player visibility: the players chose to go."""
+    """Players can see the departure."""
 
 
 class ItemsRemovedEvent(Event):
@@ -5972,7 +5968,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     RecruitRolledEvent,
     AdventureLeftEvent,
 )
-"""The event classes defined in this module, in the order they're declared.
+"""The event classes defined in this module, in registration order.
 
 Walk it to build a table of the crawl events, or to generate client types from their JSON
 Schemas. For every event class, including the kernel events from
