@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+See [Upgrading to osrlib 3.0](https://mmacy.github.io/osrlib-python/guides/upgrading-to-3/) to convert 2.38.0 saves, preserve adventure endings, and update your game loop.
+
 ### Added
 
 - Replay a game from its save alone with `osrlib.persistence.replay_session(document)`. New games record the starting state in `GameSession.opening`, which adds roughly the size of the party to each save ([#1023](https://github.com/mmacy/osrlib-python/pull/1023)).
