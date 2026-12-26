@@ -2,8 +2,6 @@
 
 A [`Setting`][osrlib.crawl.adventure.Setting] describes a region you can reuse across adventures. Draw its terrain, roads, rivers, and towns once. For each adventure, write an [`AdventurePlacement`][osrlib.crawl.adventure.AdventurePlacement] to choose a home town and mark dungeon entrances. You can place a published adventure without editing it.
 
-[`GameSession`][osrlib.crawl.session.GameSession] currently uses only the monsters from a bundled setting and ignores the map and placement.
-
 ## Start with a grid of letters
 
 Lay out the Ashvale with five columns and three rows of open country. Each letter represents one hex six miles across. Write each row west to east, starting with the northernmost row. Give every row the same width, up to 99 columns and 99 rows.
