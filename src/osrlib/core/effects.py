@@ -1551,8 +1551,9 @@ class ActiveEffect(_Model):
     rule: Literal["march"] | None = Field(default=None, exclude_if=lambda value: value is None)
     """The osrlib rule that keeps this effect, or `None` for every other effect. `"march"` is the penalty of a member
     whose party owes a day's rest from marching. Tell the effect by this field and not by its kind, because an
-    adventure's own spell can have the same kind. The effect takes no part in the
-    [`stacking`][osrlib.core.effects.EffectDefinition.stacking] of its kind. A serialized effect omits the field when
+    adventure's own spell can have the same kind. Nothing that names a kind finds the effect: a condition, a cure, the
+    [`stacking`][osrlib.core.effects.EffectDefinition.stacking] of another effect, or
+    [`EffectsLedger.active_on`][osrlib.core.effects.EffectsLedger.active_on]. A serialized effect omits the field when
     it's `None`."""
 
 
@@ -1630,7 +1631,8 @@ class EffectsLedger(_Model):
         Args:
             target_ref: The entity id or location string the effects are attached to.
             kind: An [`EffectDefinition`][osrlib.core.effects.EffectDefinition] `kind` to narrow to. Leave it out
-                for everything on the target.
+                for everything on the target. An effect with a [`rule`][osrlib.core.effects.ActiveEffect.rule]
+                matches no kind.
 
         Returns:
             The matching effects, in the order they were attached. The list is new, but the effects in it are the
@@ -1664,7 +1666,8 @@ class EffectsLedger(_Model):
         return [
             effect
             for effect in self.effects
-            if effect.target_ref == target_ref and (kind is None or effect.definition.kind == kind)
+            if effect.target_ref == target_ref
+            and (kind is None or (effect.rule is None and effect.definition.kind == kind))
         ]
 
     def attach(
@@ -1762,7 +1765,7 @@ class EffectsLedger(_Model):
         _require_optional_int("caster_level", caster_level)
         if definition.duration_dice is not None and stream is None:
             raise ValueError(f"effect kind {definition.kind!r} rolls its duration; pass the effects stream")
-        existing = [effect for effect in self.active_on(target_ref, definition.kind) if effect.rule is None]
+        existing = self.active_on(target_ref, definition.kind)
         if existing and definition.stacking == "ignore":
             return None, []
         if existing and definition.stacking == "refresh":

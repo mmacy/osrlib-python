@@ -199,6 +199,7 @@ from osrlib.core.dice import _MAX_MODIFIER, DiceExpression, _lowest_total, parse
 from osrlib.core.effects import (
     _NONMAGICAL_FEAR_PARAM,
     ActiveCondition,
+    ActiveEffect,
     ActiveModifier,
     Condition,
     EffectDefinition,
@@ -4100,9 +4101,9 @@ def _resolve_cure(
     for target in selected:
         ref = _target_ref(target)
         for active in list(ledger.active_on(ref)):
-            definition = active.definition
-            if not _cure_releases(effect, definition):
+            if not _cure_releases(effect, active):
                 continue
+            definition = active.definition
             magical_fear = definition.condition is Condition.AFRAID and not _flag_param(
                 definition.params, _NONMAGICAL_FEAR_PARAM
             )
@@ -4148,9 +4149,15 @@ def _cure_lifts_record(effect: SpellEffect, condition: Condition) -> bool:
     return condition in _CURED_HOWEVER_PUT_ON and condition in effect.cures_conditions
 
 
-def _cure_releases(effect: SpellEffect, definition: EffectDefinition) -> bool:
-    """Return whether a cure effect releases a ledger effect with this definition, as `_resolve_cure` does."""
-    return definition.condition in effect.cures_conditions or definition.kind in effect.cures_effect_kinds
+def _cure_releases(effect: SpellEffect, active: ActiveEffect) -> bool:
+    """Return whether a cure effect releases this ledger effect, as `_resolve_cure` does.
+
+    No cure ends an effect that a rule of osrlib's keeps, whatever kinds the spell names.
+    """
+    definition = active.definition
+    return active.rule is None and (
+        definition.condition in effect.cures_conditions or definition.kind in effect.cures_effect_kinds
+    )
 
 
 def _cure_changes(effect: SpellEffect, target: Creature, context: CastContext, ledger: EffectsLedger) -> bool:
@@ -4162,7 +4169,7 @@ def _cure_changes(effect: SpellEffect, target: Creature, context: CastContext, l
     target save against magical fear counts the fear it might lift. The temple calls it, so the temple sells a cure
     only when the cast would change the patient. The check only reads its arguments.
     """
-    if any(_cure_releases(effect, active.definition) for active in ledger.active_on(_entity_id(target))):
+    if any(_cure_releases(effect, active) for active in ledger.active_on(_entity_id(target))):
         return True
     if any(_cure_lifts_record(effect, record.condition) for record in getattr(target, "conditions", ())):
         return True
