@@ -194,7 +194,7 @@ from osrlib.core.monsters import MonsterInstance, MonsterTemplate, _regular_plur
 from osrlib.core.spells import MAGIC_STREAM, _turns_undead, turn_undead, validate_turn_undead
 from osrlib.core.tables import ReactionResult
 from osrlib.core.validation import Rejection
-from osrlib.core.wilderness import WILDERNESS_STREAM, roll_encounter_distance
+from osrlib.core.wilderness import roll_encounter_distance
 from osrlib.crawl import _party_location, _party_members
 from osrlib.crawl._arrival import _CALM_STANCES, _walkers
 from osrlib.crawl._group_fields import _group_fields
@@ -1126,9 +1126,7 @@ def _open_encounter(
         )
 
     if distance_feet is None and outdoors:
-        distance_feet = roll_encounter_distance(
-            surprised=party_surprised or monsters_surprised, stream=session.streams.get(WILDERNESS_STREAM)
-        )
+        distance_feet = roll_encounter_distance(surprised=party_surprised or monsters_surprised, stream=stream)
     elif distance_feet is None:
         rolled_tens: int = stream.randbelow(6) + 1 + stream.randbelow(6) + 1
         distance_feet = rolled_tens * 10
@@ -2008,8 +2006,6 @@ def _handle_engage_battle(session, command: EngageBattle) -> tuple[list[Rejectio
         state.pursuit = None
         # The party fights where its flight began, so it no longer leaves by the door it named.
         state.fled_through = None
-    if state.flight is not None:
-        state.flight.caught = True
     return [], battle_module.start_battle(session, party_free_round=party_free)
 
 
@@ -2203,7 +2199,6 @@ def _start_flight(session, distances: dict[str, int], *, fled_through: Direction
         # Whatever the monsters thought of the party before the fight, they chase it now. The fight is past surprise.
         session.mode = SessionMode.ENCOUNTER
         state.party_surprised = state.monsters_surprised = False
-        state.monsters_skip_rounds = 0
         ended = BattleEndedEvent(code="battle.ended.fled")
         return [ended, *_take_as_attack(session), *_flight._run(session)]
     state.fled_through = fled_through

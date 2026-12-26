@@ -432,9 +432,9 @@ class DayCheck(_Model):
 
     next_dawn: int = Field(ge=0)
     """The first dawn after the last scheduling roll, in rounds from the start of the game clock."""
-    due: list[Annotated[int, Field(ge=0)]] = []
-    """Scheduled rounds on the game clock. A late start can leave two checks due after dawn. Ignore past rounds.
-    An empty list means there are no pending checks."""
+    due: int | None = Field(default=None, ge=0)
+    """The round of the check on the game clock, or `None` once it's made or has lapsed. A check whose round has passed
+    waits for the party to march or rest."""
 
 
 class KnownSite(_Model):

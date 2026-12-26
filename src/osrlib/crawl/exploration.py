@@ -1063,16 +1063,23 @@ last until characters have rested for three full turns."
 
 
 def _handle_rest(session, command: Rest) -> tuple[list[Rejection], list[Event]]:
-    from osrlib.crawl._travel import _camp_rounds, _count_rest, _pass_outdoors
+    from osrlib.crawl._travel import _camp_rounds, _count_rest, _make_waiting_check, _pass_outdoors
 
     turns = _REST_TURNS[command.kind]
     start = session.clock.rounds
+    rested: int | None = None
     if session.mode is SessionMode.TRAVELING:
         rounds = _camp_rounds(session, command.kind)
         turns = rounds // ROUNDS_PER_TURN
         # A party that stops for a turn lights no fire.
-        resting_events, cut = _pass_outdoors(session, rounds, until_death=True, campfire=command.kind != "turn")
-        interrupted = cut == "met" or session.clock.rounds < start + rounds
+        campfire = command.kind != "turn"
+        resting_events, met = _make_waiting_check(session, campfire=campfire)
+        rested = 0
+        if not met:
+            passage = _pass_outdoors(session, rounds, until_death=True, checks=True, campfire=campfire)
+            resting_events.extend(passage.events)
+            rested, met = passage.rounds, passage.cut == "met"
+        interrupted = met or rested < rounds
     elif turns == 1:
         resting_events, interrupted = _spend_turn(session, resting=True, hidden=command.hidden)
     else:
@@ -1085,7 +1092,7 @@ def _handle_rest(session, command: Rest) -> tuple[list[Rejection], list[Event]]:
         # rested. On the road a death or an encounter ends the rest, and every whole turn before it counts. Those turns
         # still clear fatigue and count toward recovery from exhaustion, but an interrupted rest isn't sleep and heals
         # nobody.
-        rested_turns = (session.clock.rounds - start) // ROUNDS_PER_TURN
+        rested_turns = (session.clock.rounds - start if rested is None else rested) // ROUNDS_PER_TURN
         if rested_turns:
             events.extend(_clear_fatigue(session))
             events.extend(_credit_exhaustion_rest(session, rested_turns))

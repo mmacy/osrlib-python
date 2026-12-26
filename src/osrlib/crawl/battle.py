@@ -4128,6 +4128,9 @@ def start_battle(session, *, party_free_round: bool = False, monsters_free_round
     )
     session.battle = state
     session.encounter.fought = True
+    if session.encounter.flight is not None:
+        # However the fight starts, a party that was running has stopped.
+        session.encounter.flight.caught = True
     # The members who begin the battle are counted before anyone falls in it, for the retainers' loyalty checks.
     _peril._open_battle(session)
     tactical = _tactical_battle._fights_on_grid(session)

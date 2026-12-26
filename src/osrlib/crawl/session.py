@@ -2918,7 +2918,7 @@ class GameSession:
         if self.dungeon_state.location.kind == "wilderness" and n > 0:
             from osrlib.crawl._travel import _pass_outdoors
 
-            return _pass_outdoors(self, n, checks=False)[0]
+            return _pass_outdoors(self, n).events
         return self._pass_rounds(n)
 
     def _pass_rounds(self, n: int) -> list[Event]:
@@ -3109,21 +3109,14 @@ class GameSession:
             # ['exploration.wandering.checked'] False 180
             ```
         """
-        from osrlib.crawl import _travel, exploration
+        from osrlib.crawl import exploration
 
         _refuse_before_resume(self)
         if turns < 0:
             raise ValueError(f"cannot advance the clock backwards, got turns={turns}")
         events: list[Event] = []
         for _ in range(turns):
-            rounds = ROUNDS_PER_TURN - self.clock.rounds % ROUNDS_PER_TURN
-            if self.dungeon_state.location.kind == "wilderness":
-                passed, cut = _travel._pass_outdoors(self, rounds)
-                events.extend(passed)
-                if cut == "met":
-                    return events, True
-                continue
-            events.extend(self.advance_rounds(rounds))
+            events.extend(self.advance_rounds(ROUNDS_PER_TURN - self.clock.rounds % ROUNDS_PER_TURN))
             in_field = field if field is not None else self.mode is SessionMode.EXPLORING
             if in_field and not self.party.living_members():
                 # The rest and wandering rules apply only to a living party: a span that kills the last

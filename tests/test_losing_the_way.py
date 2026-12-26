@@ -49,7 +49,7 @@ from osrlib.crawl.dungeon import Direction, PartyLocation
 from osrlib.crawl.events import BearingsFoundEvent, CourseRolledEvent, HexEnteredEvent, HexReachedEvent
 from osrlib.crawl.gates import TimeOfDayCondition
 from osrlib.crawl.interpreter import Interpreter
-from osrlib.crawl.region import HexSpec, RegionSpec, RouteSpec
+from osrlib.crawl.region import HexSpec, RegionSpec, RouteSpec, ZoneSpec
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.states import ChartNote
 from osrlib.crawl.triggers import HexEnteredPattern, TriggerSpec
@@ -71,6 +71,9 @@ FORAGES = 16
 NORTH, SOUTH = Travel(direction="north"), Travel(direction="south")
 NIGHT = Rest(kind="night")
 VAULT = {"vault": SitePlacement(at="1313", charted=False)}
+WOLF = SpawnMonsters(
+    template_id="normal_wolf", count_fixed=1, distance_feet=300, stance="hostile", party_aware=True, aware=True
+)
 INN = SettingTown(id="inn", at="0505", town=TownSpec(name="Inn"))
 
 
@@ -582,23 +585,39 @@ def test_what_a_party_meets_says_nothing_of_where_it_is():
     assert len([event for event in lost.event_log if event.code == "travel.encounter.checked"]) == 1
 
 
-CAUGHT = 12
-"""A seed whose wolf chases a party in a forest to the southeast for a day, and catches it to the southwest."""
+CAUGHT = 151
+"""A seed whose wolf chases a party in a forest to the northwest for a day, and catches it to the southwest."""
+CHASED = 71
+"""A seed whose first check finds nothing at 1 in 6, and whose first evasion after it fails."""
 
 
 def test_a_chase_says_nothing_of_where_the_party_is():
     """Each day of it, and the refusal once the party is caught. The party believes that it went the way it ran."""
-    wolf = SpawnMonsters(
-        template_id="normal_wolf", count_fixed=1, distance_feet=300, stance="hostile", party_aware=True, aware=True
-    )
     known, lost = (astray(wood(chance=6), at, "0707", seed=CAUGHT) for at in ("0707", "0407"))
-    run = same_steps(known, lost, wolf, Evade(), Evade(), Evade())
+    run = same_steps(known, lost, WOLF, Evade(), Evade(), Evade())
     assert (run.compared, run.stopped_at) == (4, None)
     days = [(event.code, event.direction) for event in lost.event_log if event.event_type == "flight"]
-    assert days == [("encounter.flight.pursued", "southeast"), ("encounter.flight.caught", "southwest")]
+    assert days == [("encounter.flight.pursued", "northwest"), ("encounter.flight.caught", "southwest")]
     journey = lost.party_state.journey
-    assert (journey.at, journey.reckoned, known.party_state.journey.at) == ("0408", "0708", "0708")
+    assert (journey.at, journey.reckoned, known.party_state.journey.at) == ("0207", "0507", "0507")
     assert lost.view("player").encounter.evade_rejections["none"][0].code == "encounter.evade.caught"
+
+
+def test_the_roll_of_a_check_that_finds_nothing_shifts_no_roll_of_a_chase():
+    """A zone where nothing comes makes no roll, so only the stream of the check tells the two parties apart."""
+    chances = (("0707", 0), ("0407", 1))
+    zones = tuple(ZoneSpec(id=f"at-{at}", hexes=(at,), chance_in_six=chance) for at, chance in chances)
+    played = wood()
+    drawn = played.setting.region.model_copy(update={"zones": zones})
+    played = played.model_copy(update={"setting": played.setting.model_copy(update={"region": drawn})})
+    known, lost = (astray(played, at, "0707", seed=CHASED) for at in ("0707", "0407"))
+    for step in (NIGHT, WOLF, Evade()):
+        results = [game.execute(step) for game in (known, lost)]
+        assert player_events(results[0]) == player_events(results[1])
+        assert player_view(known) == player_view(lost)
+    assert [event.code for event in lost.event_log if event.event_type == "flight"] == ["encounter.flight.pursued"]
+    drawn_from = [streams(game) for game in (known, lost)]
+    assert [name for name in drawn_from[1] if drawn_from[0].get(name) != drawn_from[1][name]] == ["wilderness"]
 
 
 def test_two_parties_on_the_edge_are_refused_and_led_alike():

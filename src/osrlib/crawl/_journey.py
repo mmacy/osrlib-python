@@ -183,6 +183,7 @@ def _take_road(
     session.mode = SessionMode.TRAVELING
     setting = session._placed.setting
     if left != "wilderness":
+        _lapse_check(session)
         events.extend(_clear_fatigue(session))
         events.append(
             LocationEnteredEvent(location_kind="wilderness", location_id=setting.id, display_name=setting.name.strip())
@@ -204,6 +205,13 @@ def _take_road(
         name, _ = look.place or ("", "")
         events.append(HexEnteredEvent(at=_believed_at(journey), terrain=look.terrain.value, name=name))
     return events
+
+
+def _lapse_check(session, *, since: int = -1) -> None:
+    """Drop the day's encounter check if it has come due, but not one that came due by the round `since`."""
+    check = _journey(session).check
+    if check is not None and check.due is not None and since < check.due <= session.clock.rounds:
+        check.due = None
 
 
 def _go_underground(session, dungeon_id: str, *, placed: bool = False) -> list[Event]:

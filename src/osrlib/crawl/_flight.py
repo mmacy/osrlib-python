@@ -10,7 +10,6 @@ from osrlib.core.tables import ReactionResult
 from osrlib.core.validation import Rejection
 from osrlib.core.wilderness import (
     TERRAIN_RULES,
-    WILDERNESS_STREAM,
     evasion_chance,
     roll_catch_up,
     roll_encounter_distance,
@@ -18,9 +17,10 @@ from osrlib.core.wilderness import (
     roll_flight_direction,
 )
 from osrlib.crawl import _travel, battle, encounter
-from osrlib.crawl._journey import _believed_at, _journey, _sight, _take_road
+from osrlib.crawl._journey import _believed_at, _journey, _lapse_check, _sight, _take_road
 from osrlib.crawl.commands import SessionMode
 from osrlib.crawl.events import EvasionEvent, EvasionRolledEvent, FlightEvent, FlightRolledEvent
+from osrlib.crawl.party import _anyone_standing
 from osrlib.crawl.region import HexDirection
 from osrlib.crawl.states import TravelDay
 
@@ -35,6 +35,14 @@ def _pursuers(session) -> list:
     return [group for group in state.groups if encounter._group_pursues(session, group)]
 
 
+def _under_cover(session) -> bool:
+    """Whether the party is in the forest or jungle that gives it a chance to run even when it alone is surprised."""
+    return (
+        session.dungeon_state.location.kind == "wilderness"
+        and TERRAIN_RULES[_sight(session).look.terrain].dense_woodland
+    )
+
+
 def _rejections(session) -> list[Rejection]:
     """Return why the party can't run from what it has met in the open.
 
@@ -45,16 +53,17 @@ def _rejections(session) -> list[Rejection]:
         encounter._group_able_to_pursue(session, group) for group in state.groups
     ):
         return []
-    terrain = TERRAIN_RULES[_sight(session).look.terrain]
     if state.flight is not None and state.flight.caught:
         return [Rejection(code="encounter.evade.caught")]
-    if state.party_surprised and not state.monsters_surprised and not terrain.dense_woodland:
+    if state.party_surprised and not state.monsters_surprised and not _under_cover(session):
         return [Rejection(code="encounter.evade.surprised")]
     return []
 
 
 def _run(session) -> list[Event]:
     """Roll for the party to get away, and run for a day if it doesn't."""
+    from osrlib.crawl.session import ENCOUNTER_STREAM
+
     state = session.encounter
     # The turned and the afraid run the other way.
     events = battle._split_off_shaken(session)
@@ -74,7 +83,7 @@ def _run(session) -> list[Event]:
         fleeing_surprised=state.party_surprised,
         pursuers_surprised=unaware,
     )
-    die, escaped = roll_evasion(chance, session.streams.get(WILDERNESS_STREAM))
+    die, escaped = roll_evasion(chance, session.streams.get(ENCOUNTER_STREAM))
     events.append(EvasionRolledEvent(chance=chance, roll=die, escaped=escaped))
     if escaped:
         return [*events, *_get_away(session)]
@@ -92,18 +101,30 @@ def _pursuit_rate(session, pursuers) -> int:
 
 def _run_for_a_day(session, pursuers) -> list[Event]:
     """Run for up to 24 hours, move one hex if possible and check whether the pursuers caught up."""
+    from osrlib.crawl.session import ENCOUNTER_STREAM
+
     state, journey = session.encounter, _journey(session)
+    began, day = session.clock.rounds, _travel._marching_day(session, journey)
     events = _leave_the_rest(session, pursuers)
     flight = state.flight = encounter.FlightState(days=1 if state.flight is None else state.flight.days + 1)
     state.campfire = state.party_surprised = state.monsters_surprised = False
     state.monsters_skip_rounds = 0
-    # The flight is the day's march, and a party that has run all night needs its sleep before the next.
-    journey.day = TravelDay(began=session.clock.rounds, marched=_travel._FORCED_MARCH_ROUNDS)
-    events.extend(_pass_the_day(session))
-    if session.encounter is not state or not session.party.living_members():
-        # Nobody is left to chase, or nobody to run.
+    passed, ran = _pass_the_day(session)
+    events.extend(passed)
+    _lapse_check(session, since=began)
+    if session.encounter is not state or not _anyone_standing(session.party):
+        # Nobody is left to chase, or nobody to run. The party has marched for as long as it ran.
+        _travel._begin_day(journey, day)
+        day.marched = min(day.marched + ran, _travel._FORCED_MARCH_ROUNDS)
         return events
-    stream = session.streams.get(WILDERNESS_STREAM)
+    # The flight is the day's march, and a party that has run all night needs its sleep before the next.
+    journey.day = TravelDay(began=began, marched=_travel._FORCED_MARCH_ROUNDS)
+    pursuers = _pursuers(session)
+    if not pursuers:
+        return [*events, *encounter.end_encounter(session, "escaped")]
+    # Whoever died or dropped out on the way stays on the hex that the party is about to leave.
+    events.extend(_leave_the_rest(session, pursuers))
+    stream = session.streams.get(ENCOUNTER_STREAM)
     heading = roll_flight_direction(stream)
     rate = encounter._party_run_rate(session)
     way = _step(session, heading) if rate else None
@@ -152,23 +173,24 @@ def _leave_the_rest(session, pursuers) -> list[Event]:
     return events
 
 
-def _pass_the_day(session) -> list[Event]:
-    """Pass 24 hours of flight, or fewer if the last pursuer or the last of the party dies."""
-    state, end = session.encounter, session.clock.rounds + ROUNDS_PER_DAY
+def _pass_the_day(session) -> tuple[list[Event], int]:
+    """Pass 24 hours of flight, or fewer if the last pursuer dies or nobody in the party is left standing.
+
+    Return the events and the rounds that the party ran.
+    """
+    state, ran = session.encounter, 0
     events: list[Event] = []
-    while session.clock.rounds < end and session.party.living_members():
+    while ran < ROUNDS_PER_DAY and session.encounter is state and _anyone_standing(session.party):
         # A vampire that chases the party into the daylight saves each round.
-        sunlit, _ = battle._sunlit_rounds(session, end - session.clock.rounds)
-        events.extend(sunlit)
-        if session.encounter is not state:
-            return events
-        due = _travel._next_due(session, end)
-        if due > session.clock.rounds:
-            events.extend(_travel._pass_outdoors(session, due - session.clock.rounds)[0])
+        passed, rounds = battle._sunlit_rounds(session, 1)
+        if not rounds:
+            now = session.clock.rounds
+            due = _travel._next_due(session, now + ROUNDS_PER_DAY - ran)
+            passed, rounds, _ = _travel._pass_outdoors(session, due - now)
+        events.extend(passed)
+        ran += rounds
         events.extend(encounter._end_if_none_left(session))
-        if session.encounter is not state:
-            return events
-    return events
+    return events, ran
 
 
 def _step(session, heading: int) -> HexDirection | None:
