@@ -1944,6 +1944,7 @@ class GameSession:
         # At a table with no referee, a member nobody controls goes to a player as soon as the party has one to take
         # them.
         events.extend(_control._settle_control(self))
+        _journey._survey(self)
         events = battle_module._withhold_unseen(self, events, unseen_before)
         events = _show_stated_hit_points(self, events)
         events = _companions._withhold_hidden_sheets(self, events, hidden_before)
@@ -4815,8 +4816,9 @@ def _quest_item_ids(session: GameSession) -> set[str]:
 
     An item counts when a `HasItemCondition` that isn't negated, an `ItemAcquiredPattern`, or a `TreasureSoldPattern`
     names it in a door or transition gate, in the gate, the price, or the `shown_when` of a feature's use, in a dungeon
-    or in town, in a feature's `shown_when`, in a trigger that can still fire, or in a clause that starts or advances a
-    quest that hasn't completed or failed, and when it is the key of a door's lock. A trigger that has fired and isn't
+    or in town, in a feature's `shown_when`, in the `shown_when` of a dungeon's place on a map or the `guided_when` of
+    the placement, in a trigger that can still fire, or in a clause that starts or advances a quest that hasn't
+    completed or failed, and when it is the key of a door's lock. A trigger that has fired and isn't
     repeatable can't matter again, and neither can a completed or failed quest, the activation of an active one, a
     completed objective, or the reveal of an objective that's already revealed. A gate, a use, and a key always count,
     because the party can come back to them. An item that only a quest's failure clause names doesn't count, because the
@@ -4851,6 +4853,10 @@ def _quest_item_ids(session: GameSession) -> set[str]:
                     item.item_id for item in use.price.items if not (has_shop and _is_built_in_gear(item.item_id))
                 )
     conditions.extend(condition for gate in gates if gate is not None for condition in gate.all_conditions)
+    if adventure.placement is not None:
+        conditions.extend(adventure.placement.guided_when)
+        sites = adventure.placement.dungeons.values()
+        conditions.extend(site.shown_when for site in sites if site.shown_when is not None)
     for trigger in adventure.triggers:
         if trigger.repeatable or trigger.id not in session.fired_triggers:
             clauses.append((trigger.when, trigger.conditions))

@@ -7,7 +7,7 @@ from osrlib.core.effects import ActiveEffect, EffectDefinition, ModifierSpec
 from osrlib.core.events import Event
 from osrlib.core.validation import Rejection
 from osrlib.core.wilderness import HEX_PARTS, TERRAIN_RULES, crossed_after, rounds_to_leave
-from osrlib.crawl import _expeditions
+from osrlib.crawl import _expeditions, _pay
 from osrlib.crawl._arrival import _cannot_move_rejection
 from osrlib.crawl._journey import _enter_town, _journey, _take_road, _town_at
 from osrlib.crawl._party_location import _can_travel_to_town
@@ -237,8 +237,8 @@ def _handle_set_out(session, command: SetOut) -> tuple[list[Rejection], list[Eve
 
 
 def _handle_enter_town(session, command: EnterTown) -> tuple[list[Rejection], list[Event]]:
-    if (stuck := _cannot_move_rejection(session)) is not None:
-        return [stuck], []
+    if (refusal := _cannot_move_rejection(session) or _pay._unsettled_refusal(session)) is not None:
+        return [refusal], []
     town = _town_at(session._placed, _journey(session).at)
     if town is None:
         return [Rejection(code="travel.town.none_here")], []

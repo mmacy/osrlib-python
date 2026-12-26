@@ -178,7 +178,6 @@ def _handle_resume_adventure(session, command: ResumeAdventure) -> tuple[list[Re
         return [], events
     # The party can have met the conditions of a win while it was away, on the way back to this very town.
     session.mode = _journey._mode_here(session)
-    _journey._survey(session)
     events.extend(_expeditions._win_if_home(session))
     return [], events
 

@@ -1044,8 +1044,9 @@ class SettingTown(_Model):
 
     model_config = ConfigDict(frozen=True)
 
-    id: str = Field(min_length=1)
-    """Stable ID unique among towns in this setting. Use 1 to 200 characters. The form `@<key>/<id>` is reserved.
+    id: str = Field(min_length=1, pattern=r"^[^:]+$")
+    """Stable ID unique among towns in this setting. Use 1 to 200 characters other than a colon, which ends the ID where
+    osrlib joins it to another. The form `@<key>/<id>` is reserved.
     Pass this ID to [`Setting.town`][osrlib.crawl.adventure.Setting.town] to look up the town."""
     at: HexAddress
     """A [`HexAddress`][osrlib.crawl.region.HexAddress] such as `"0201"`, on dry land with a dry neighbour on the map.

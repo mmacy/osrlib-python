@@ -118,6 +118,7 @@ from osrlib.crawl.adventure import (
     MAX_ID_LENGTH,
     Adventure,
     Setting,
+    _bundled_place,
     _disguise_problem,
     _validate_canonical_references,
 )
@@ -1488,7 +1489,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         # Everything below, the views, and play copy the adventure's ids into keys and references, and repeat its names,
         # texts, and templates.
         _refuse_over_limits(adventure)
-        _validate_canonical_references(adventure)
+        _validate_canonical_references(adventure, placed=_bundled_place(adventure))
         items = _check_party_state(party)
         _check_numbers(items=items, setting_state=setting, adventure_state=state, run=run)
         _check_setting_state(setting)

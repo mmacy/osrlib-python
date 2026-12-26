@@ -88,8 +88,9 @@ def _living_and_dead(session) -> dict[str, bool]:
 
 def _whereabouts(session) -> tuple:
     """The session's mode and the party's place: what a day of rest leaves as it was."""
-    location = session.dungeon_state.location
-    return session.mode, location.kind, location.dungeon_id, location.level_number, location.position
+    location, journey = session.dungeon_state.location, session.party_state.journey
+    on_map = None if journey is None else (journey.at, journey.town)
+    return session.mode, location.kind, location.dungeon_id, location.level_number, location.position, on_map
 
 
 def _provisions_short(session) -> Literal["food", "water"] | None:

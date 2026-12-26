@@ -123,8 +123,7 @@ def _start(
         exploration._clear_fatigue(session)
         if state.expedition is None:
             session.snapshot_treasure()
-    if placed is not None:
-        _journey._survey(session)
+    _journey._survey(session)
     return session
 
 

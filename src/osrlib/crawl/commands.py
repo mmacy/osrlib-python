@@ -3681,6 +3681,8 @@ class EnterTown(Command):
         - `session.command.wrong_mode` - the party isn't on the road.
         - `exploration.move.cannot_move` - the party can't walk, as for
           [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon].
+        - `town.retainers.unsettled` - pay the retainers with
+          [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] first.
         - `travel.town.none_here` - the hex has no town.
 
         The session checks in this order and reports the first that fails.
