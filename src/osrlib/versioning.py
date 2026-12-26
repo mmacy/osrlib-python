@@ -215,6 +215,31 @@ def _win_on_completion(adventure: dict) -> None:
             quest["wins_on"] = "completion"
 
 
+_MAX_PAYLOAD_DEPTH: Final = 128
+"""Leave room for both deepcopy and pydantic's JSON serializer, which can run out of depth before deepcopy."""
+
+
+def _too_deep(payload: Mapping) -> bool:
+    """Keep one iterator per level, regardless of the number of entries in a list or mapping."""
+    deepest: dict[int, int] = {}
+    stack = [iter(payload.values())]
+    while stack:
+        for value in stack[-1]:
+            if not isinstance(value, (list, tuple, Mapping)):
+                continue
+            depth = len(stack) + 1
+            if depth > _MAX_PAYLOAD_DEPTH:
+                return True
+            # A Python document can share a container between paths of different lengths.
+            if deepest.get(id(value), 0) < depth:
+                deepest[id(value)] = depth
+                stack.append(iter(value.values() if isinstance(value, Mapping) else value))
+                break
+        else:
+            stack.pop()
+    return False
+
+
 def check_document(document: Mapping[str, object], expected_kind: str) -> dict[str, object]:
     """Check a stamped document's envelope and return the payload inside it.
 
@@ -222,7 +247,9 @@ def check_document(document: Mapping[str, object], expected_kind: str) -> dict[s
     payload. It confirms that the envelope's keys are there and well formed, that the
     document is of the kind you expect, and that a later osrlib didn't write it.
 
-    It checks the envelope, not the payload. A payload that passes here can still fail when
+    The payload may nest up to 128 containers, counting the payload mapping itself as level 1.
+    Each mapping, list, or tuple adds one level, even in an unknown field. The check leaves
+    field validation to the loader. A payload that passes here can still fail when
     you validate it into a model. [`load_game`][osrlib.persistence.load_game] and
     [`party_from_document`][osrlib.core.character.party_from_document] call this function
     and then validate the payload, so call it directly only for a document kind you
@@ -252,7 +279,8 @@ def check_document(document: Mapping[str, object], expected_kind: str) -> dict[s
     Raises:
         ContentValidationError: If the document is not a mapping, is missing `kind`,
             `schema_version`, or `payload`, has a `schema_version` that isn't an integer of 1
-            or higher, has a non-mapping payload, or is of a kind other than `expected_kind`.
+            or higher, or is of a kind other than `expected_kind`. Also raised if the payload
+            isn't a mapping, exceeds 128 levels, or is too deeply nested to copy.
         SaveVersionError: If the document's `schema_version` is higher than
             [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION], meaning a newer osrlib
             wrote it.
@@ -291,7 +319,12 @@ def check_document(document: Mapping[str, object], expected_kind: str) -> dict[s
     payload = document["payload"]
     if not isinstance(payload, Mapping):
         raise ContentValidationError(f"document payload must be a mapping, got {type(payload).__name__}")
-    payload = copy.deepcopy(dict(payload))
+    try:
+        if _too_deep(payload):
+            raise ContentValidationError(f"{expected_kind} payload failed validation: maximum recursion depth exceeded")
+        payload = copy.deepcopy(dict(payload))
+    except RecursionError as error:
+        raise ContentValidationError(f"{expected_kind} payload failed validation: {error}") from error
     if kind == "adventure" and schema_version < 6:
         _win_on_completion(payload)
     return payload
