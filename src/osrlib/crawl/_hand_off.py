@@ -17,7 +17,7 @@ from osrlib.crawl.commands import SessionMode
 from osrlib.crawl.dungeon import PartyLocation
 from osrlib.crawl.gates import _LASTING_MODIFIER_PREFIX
 from osrlib.crawl.party import _put_retainer
-from osrlib.crawl.states import AdventureState, Handoff, PartyState, SettingState, TownState
+from osrlib.crawl.states import AdventureState, Handoff, Journey, PartyState, SettingState, TownState
 
 # ---------------------------------------------------------------------------- keys
 
@@ -88,15 +88,17 @@ def _hand_off(session, key: str) -> Handoff:
         del setting.towns[old_key]
         towns = {key: towns[old_key]}
     elif key != old_key:
-        _rename_on_map(setting, towns.values(), old_key, key)
+        _rename_on_map(setting, party.journey, towns.values(), old_key, key)
     setting.towns = {**setting.towns, **towns}
     return Handoff(party_state=party, setting_state=setting, adventure_state=adventure)
 
 
-def _rename_on_map(setting: SettingState, towns: Iterable[TownState], old_key: str, key: str) -> None:
-    """Give the adventure its new key in the map's state and in the ids of its candidates for hire."""
-    for region in setting.regions.values():
-        region.sites = {(key if name == old_key else name): sites for name, sites in region.sites.items()}
+def _rename_on_map(
+    setting: SettingState, journey: Journey | None, towns: Iterable[TownState], old_key: str, key: str
+) -> None:
+    """Give the adventure its new key in the map's state, a lost party's notes, and the ids of candidates for hire."""
+    for charted in (*setting.regions.values(), *(() if journey is None else journey.notes)):
+        charted.sites = {(key if name == old_key else name): sites for name, sites in charted.sites.items()}
     prefix = f"@{old_key}/"
 
     def renamed(candidate_id: str) -> str:

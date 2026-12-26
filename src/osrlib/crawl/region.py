@@ -530,6 +530,10 @@ class RegionSpec(_Model):
                         ways.setdefault(start, {})[index, way] = route
         return {address: tuple((route, way) for (_, way), route in found.items()) for address, found in ways.items()}
 
+    @cached_property
+    def _places_by_hex(self) -> dict[str, HexSpec]:
+        return {place.at: place for place in self.places}
+
     def open_way(
         self, address: str, direction: HexDirection, intended: HexDirection | None = None
     ) -> HexDirection | None:

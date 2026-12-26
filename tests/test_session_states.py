@@ -78,6 +78,7 @@ SCRATCH = {
     "_carried_spells",
     "_authored_pieces",
     "_day_hours",
+    "_entry_hexes",
     "_equipment_catalog",
     "_missile_effects",
     "_monster_catalog",

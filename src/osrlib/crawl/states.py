@@ -106,6 +106,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "AdventureState",
+    "ChartNote",
     "DeathRecord",
     "DefeatedMonsterRecord",
     "DeprivationState",
@@ -411,6 +412,40 @@ class TravelDay(_Model):
     """The rounds the party has marched on this day."""
     slept: bool = False
     """Whether the party has completed a night's or a day's rest since the day began."""
+    veer: Literal[-1, 0, 1] | None = Field(default=None, exclude_if=lambda value: value is None)
+    """The day's error in direction, in steps of 60°: `-1` to the left of the way the party means to go, `1` to the
+    right, and `0` for a party that keeps its course. `None` until the day's first step that can go astray, which rolls
+    for it with [`roll_losing_direction`][osrlib.core.wilderness.roll_losing_direction]. The players never learn it."""
+
+
+class KnownSite(_Model):
+    """A dungeon entrance known to the party, listed in [`RegionState.sites`][osrlib.crawl.states.RegionState.sites]."""
+
+    model_config = ConfigDict(frozen=True)
+
+    dungeon_id: str = Field(min_length=1)
+    """The [`DungeonSpec.id`][osrlib.crawl.dungeon.DungeonSpec.id] in the adventure that has it."""
+    name: str
+    """The dungeon's name when the party found it."""
+    at: HexAddress
+    """The hex its entrance is on."""
+
+
+class ChartNote(_Model):
+    """A hex that a lost party has put on its chart, perhaps at the wrong address.
+
+    Read [`Journey.notes`][osrlib.crawl.states.Journey.notes] on the server. The players' chart shows the hex at
+    `reckoned`. When the party gets its bearings, the note becomes part of
+    [`RegionState`][osrlib.crawl.states.RegionState] at the true address, `at`.
+    """
+
+    reckoned: HexAddress
+    """The address where the party believed it was."""
+    at: HexAddress
+    """The true address of the hex. Never show it to players."""
+    sites: dict[_Key, list[KnownSite]] = {}
+    """The dungeons that the party found on the hex, by the key of the adventure that has them. Each has its true
+    address."""
 
 
 class Journey(_Model):
@@ -432,12 +467,22 @@ class Journey(_Model):
     crossed: int = Field(default=0, ge=0, lt=HEX_PARTS)
     """Divide by [`HEX_PARTS`][osrlib.core.wilderness.HEX_PARTS] for the fraction of this hex already crossed.
     Progress counts in any direction and resets to zero on the next hex."""
+    reckoned: HexAddress | None = Field(default=None, exclude_if=not_)
+    """Where the party believes it is, or `None` when it has its bearings and `at` is what it believes. It can equal
+    `at` for a party that went astray and came back on its course by chance. A party that comes to another hex
+    underground has the hex where it went in here until it comes out."""
+    notes: list[ChartNote] = Field(default=[], exclude_if=not_)
+    """The hexes that the party has charted since it last had its bearings, each a
+    [`ChartNote`][osrlib.crawl.states.ChartNote], in the order it came to them."""
     day: TravelDay | None = None
     """The latest [`TravelDay`][osrlib.crawl.states.TravelDay], or `None` before the party's first march."""
     days_marched: int = Field(default=0, ge=0)
     """Marching days followed by a night's rest since the last full day off. At six, the party owes a day of rest."""
     overmarched: bool = False
     """Whether the party has made a forced march since its last full day's rest, so that it owes one."""
+    forages: int = Field(default=0, ge=0, exclude_if=not_)
+    """How many days' foraging the party hasn't eaten yet. Each marching day adds one, and each meal outside town takes
+    one and rolls for it."""
 
 
 # ---------------------------------------------------------------------------- the blocks
@@ -724,21 +769,12 @@ class TownState(_WithDefinitions):
         return value
 
 
-class KnownSite(_Model):
-    """A dungeon entrance known to the party, listed in [`RegionState.sites`][osrlib.crawl.states.RegionState.sites]."""
-
-    model_config = ConfigDict(frozen=True)
-
-    dungeon_id: str = Field(min_length=1)
-    """The [`DungeonSpec.id`][osrlib.crawl.dungeon.DungeonSpec.id] in the adventure that has it."""
-    name: str
-    """The dungeon's name when the party found it."""
-    at: HexAddress
-    """The hex its entrance is on."""
-
-
 class RegionState(_Model):
-    """Map records in [`SettingState.regions`][osrlib.crawl.states.SettingState.regions]."""
+    """What the party has learned of a map, in [`SettingState.regions`][osrlib.crawl.states.SettingState.regions].
+
+    Every address here is true. What a lost party has charted is in
+    [`Journey.notes`][osrlib.crawl.states.Journey.notes] until it gets its bearings.
+    """
 
     model_config = ConfigDict(validate_assignment=True)
 

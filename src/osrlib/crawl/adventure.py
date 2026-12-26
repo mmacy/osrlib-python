@@ -186,6 +186,7 @@ from osrlib.crawl.triggers import (
     EncounterEndedPattern,
     EncounterStartedPattern,
     FeatureUsedPattern,
+    HexEnteredPattern,
     ItemAcquiredPattern,
     LevelEnteredPattern,
     MemberDiedPattern,
@@ -1168,6 +1169,10 @@ class Setting(_Model):
             if town.id == town_id:
                 return town
         raise ValueError(f"unknown town id {town_id!r}")
+
+    @cached_property
+    def _towns_by_hex(self) -> dict[str, SettingTown]:
+        return {town.at: town for town in self.towns}
 
 
 def _check_day(dawn_hour: int, dusk_hour: int) -> None:
@@ -2602,6 +2607,11 @@ def _validate_clause(
                 f"{owner}: pattern references unknown area {pattern.area_id!r} "
                 f"on {pattern.dungeon_id!r} level {pattern.level_number}"
             )
+    elif isinstance(pattern, HexEnteredPattern):
+        if refs.placed is None:
+            errors.append(f"{owner}: pattern waits on hex {pattern.at}, and the adventure has no map")
+        else:
+            _validate_hexes((pattern.at,), refs.placed.setting.region, owner, errors, dry=True)
     elif isinstance(pattern, TownEnteredPattern | FeatureUsedPattern) and pattern.town_id not in refs.towns:
         errors.append(f"{owner}: pattern references unknown town {pattern.town_id!r}")
     elif isinstance(pattern, FeatureUsedPattern) and pattern.dungeon_id is None:
@@ -2833,6 +2843,8 @@ def _starting_mode(when: TriggerPattern) -> SessionMode | None:
         return SessionMode.TOWN
     if isinstance(when, FeatureUsedPattern) and when.dungeon_id is None:
         return SessionMode.TOWN
+    if isinstance(when, HexEnteredPattern):
+        return SessionMode.TRAVELING
     if isinstance(when, EncounterStartedPattern | StanceChangedPattern | ParleyAnsweredPattern):
         return SessionMode.ENCOUNTER
     return None

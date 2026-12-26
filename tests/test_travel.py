@@ -59,7 +59,7 @@ from osrlib.crawl.dungeon import (
     PartyLocation,
     TransitionSpec,
 )
-from osrlib.crawl.gates import HasItemCondition
+from osrlib.crawl.gates import HasItemCondition, MemberCondition
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.region import RegionSpec, RouteSpec
 from osrlib.crawl.session import GameSession
@@ -81,11 +81,18 @@ TO_BELL = (Travel(direction="south"), Travel(direction="southeast"))
 """The way from Crow Tor to the other town, at 0503."""
 
 
+GUIDED = (MemberCondition(alignment="lawful"),)
+
+
 def crypt(name: str = "The mines", at: str = "0401", home: str = "alder", **fields) -> Adventure:
-    """An adventure that a party wins by bringing its idol home, with its map and its place there."""
+    """An adventure that a party wins by bringing its idol home, with its map and its place there.
+
+    Any of its members can guide the party, so it goes where it means to. `test_losing_the_way.py` has the parties
+    without a guide.
+    """
     base = adventure(name)
     quest = base.quests[0].model_copy(update={"wins_on": "return"})
-    placement = AdventurePlacement(town=home, dungeons={"vault": SitePlacement(at=at)})
+    placement = AdventurePlacement(town=home, dungeons={"vault": SitePlacement(at=at)}, guided_when=GUIDED)
     return base.model_copy(update={"setting": ASHVALE, "placement": placement, "quests": (quest,), **fields})
 
 
@@ -292,7 +299,7 @@ def test_a_death_on_the_road_has_its_own_round_whatever_passes_the_time(command)
 def test_a_party_that_misses_a_meal_on_the_march_slows_down_from_there():
     game = start(ruleset=Ruleset(deprivation_penalties=True))
     play(game, SetOut(), AdvanceTime(n=17_100, unit="round"))
-    march = play(game, Travel(direction="northeast"))[-2]
+    march = next(event for event in play(game, Travel(direction="northeast")) if event.code.startswith("travel.march"))
     # The meal is due after 180 rounds, a quarter of the way, and the rest takes twice as long.
     assert (march.code, march.rounds) == ("travel.march.arrived", 180 + 2 * 540)
 
@@ -577,6 +584,7 @@ def test_a_referee_places_the_party_in_a_town_on_a_hex_or_underground():
     road, bell = PartyLocation(kind="wilderness"), PartyLocation(kind="town", town_id="bell")
     assert codes(play(game, PlaceParty(location=road, hex="0304"))) == [
         "exploration.location.entered",
+        "travel.hex.reached",
         "travel.hex.entered",
     ]
     assert place(game)[:2] == ("0304", None) and game.party_state.expedition is not None

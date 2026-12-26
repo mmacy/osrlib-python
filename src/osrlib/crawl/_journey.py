@@ -1,18 +1,27 @@
-"""Keep the party's place on a setting's map: the town, the dungeon, or the hex it's in.
+"""Keep the party's place on a setting's map: the town, the dungeon, or the hex it's in, and where it believes it is.
 
 `_open_place` puts the party where a game starts. After that, `_enter_town`, `_take_road`, and `_go_underground` are the
 only functions that move it from one kind of place to another, so the journey, the location, and the mode agree.
+
+A lost party has a true hex, `Journey.at`, and a believed one, `Journey.reckoned`. Everything that the players learn
+about the hex comes from `_sight`, which looks at the true hex, and has the believed address on it. `_survey` compares
+that with the chart, and nothing compares `at` with `reckoned`: a party that came back on its course by chance is still
+lost, so nothing tells the players the difference.
 """
+
+from typing import Literal, NamedTuple
 
 from osrlib.core.events import Event
 from osrlib.crawl._arrival import _leave_level
-from osrlib.crawl.adventure import SettingTown, _on_dry_land, _Placed
+from osrlib.crawl._chart import _Chart, _edge, _Landmark, _landmarks, _Look, _look
+from osrlib.crawl.adventure import _on_dry_land, _Placed
 from osrlib.crawl.commands import SessionMode
 from osrlib.crawl.dungeon import PartyLocation
-from osrlib.crawl.events import HexEnteredEvent, LocationEnteredEvent
-from osrlib.crawl.region import HexAddress
+from osrlib.crawl.events import BearingsFoundEvent, HexEnteredEvent, HexReachedEvent, LocationEnteredEvent
+from osrlib.crawl.region import HexAddress, HexDirection, RegionSpec
 from osrlib.crawl.states import (
     AdventureState,
+    ChartNote,
     Journey,
     KnownSite,
     PartyState,
@@ -27,10 +36,6 @@ from osrlib.crawl.states import (
 def _town_key(setting_id: str, town_id: str) -> str:
     """Return the key of a map's town in `SettingState.towns`, which no adventure's key can be."""
     return f"{setting_id}:{town_id}"
-
-
-def _town_at(placed: _Placed, address: HexAddress) -> SettingTown | None:
-    return next((town for town in placed.setting.towns if town.at == address), None)
 
 
 def _towns_in_play(setting_state: SettingState, key: str, placed: _Placed | None) -> dict[str, TownState]:
@@ -58,8 +63,13 @@ def _open_place(
 ) -> None:
     """Put the party where the game starts: where it stopped on this map, or else in the adventure's home town.
 
-    Without a map that's the adventure's own town, and the party's place on any other map is gone.
+    Without a map that's the adventure's own town, and the party's place on any other map is gone. A party that was
+    lost there has put its chart right by the time it's back.
     """
+    journey = party.journey
+    if journey is not None and (placed is None or journey.setting != placed.setting.id):
+        if (left := setting_state.regions.get(journey.setting)) is not None:
+            _correct(journey, left)
     if placed is None:
         party.journey = None
         if adventure.dungeon.location.kind == "wilderness" or adventure.dungeon.location.town_id is not None:
@@ -67,7 +77,6 @@ def _open_place(
         setting_state.towns = {**setting_state.towns, **_towns_in_play(setting_state, adventure.key, None)}
         return
     setting = placed.setting
-    journey = party.journey
     if journey is None or journey.setting != setting.id:
         # The party owes the same rest on any map.
         owed = {} if journey is None else journey.model_dump(include={"day", "days_marched", "overmarched"})
@@ -107,7 +116,8 @@ def _mode_here(session) -> SessionMode:
 def _enter_town(session, town_id: str | None) -> list[Event]:
     """Put the party in a town, and return the events of its arrival, or none when it's there already.
 
-    `town_id` is `None` in a game without a map. The arrival comes last, after the doors of a dungeon swing shut.
+    `town_id` is `None` in a game without a map. The arrival comes last, after the doors of a dungeon swing shut and a
+    lost party finds out where it is.
     """
     state = session.dungeon_state
     events: list[Event] = _leave_level(state) if state.location.kind == "dungeon" else []
@@ -120,6 +130,7 @@ def _enter_town(session, town_id: str | None) -> list[Event]:
         _move(journey, session._placed.setting.town(town_id).at)
         journey.town = town_id
         _open_town(session.setting_state, session._town_key)
+        events.extend(_get_bearings(session, "town"))
     if arrives:
         events.append(
             LocationEnteredEvent(
@@ -129,11 +140,13 @@ def _enter_town(session, town_id: str | None) -> list[Event]:
     return events
 
 
-def _take_road(session, at: HexAddress | None = None) -> list[Event]:
+def _take_road(
+    session, at: HexAddress | None = None, *, believed: HexAddress | None = None, way: HexDirection | None = None
+) -> list[Event]:
     """Put the party outdoors, on the hex `at` or on the one it's in, and return the events of its arrival.
 
-    A march calls this too, to put the party on the next hex. The fatigue of a party that hasn't rested in a dungeon
-    ends in the open.
+    A party that walks to `at` has gone `way` and takes the hex for `believed`. Without `believed`, a referee puts the
+    party on `at`, and it knows where it is. The fatigue of a party that hasn't rested in a dungeon ends in the open.
     """
     from osrlib.crawl.exploration import _clear_fatigue
 
@@ -142,6 +155,8 @@ def _take_road(session, at: HexAddress | None = None) -> list[Event]:
     left = state.location.kind
     events: list[Event] = _leave_level(state) if left == "dungeon" else []
     moved = _move(journey, at or journey.at)
+    if believed is not None and (journey.reckoned is not None or believed != journey.at):
+        journey.reckoned = believed
     journey.town = None
     state.location = PartyLocation(kind="wilderness")
     session.mode = SessionMode.TRAVELING
@@ -151,24 +166,40 @@ def _take_road(session, at: HexAddress | None = None) -> list[Event]:
         events.append(
             LocationEnteredEvent(location_kind="wilderness", location_id=setting.id, display_name=setting.name.strip())
         )
+    came: _Arrival | None = None
+    if at is not None and believed is None:
+        came = "placed"
+    elif moved:
+        came = "marched"
+    elif left == "dungeon":
+        came = "emerged"
     if moved or left == "dungeon":
-        place = next((place.name.strip() for place in setting.region.places if place.at == journey.at), "")
-        events.append(HexEnteredEvent(at=journey.at, terrain=setting.region.terrain(journey.at).value, name=place))
+        events.append(HexReachedEvent(at=journey.at, reckoned=journey.reckoned, direction=way))
+    if came is not None:
+        events.extend(_survey(session, came))
+    if moved or left == "dungeon":
+        look = _look(setting, journey.at)
+        name, _ = look.place or ("", "")
+        events.append(HexEnteredEvent(at=_believed_at(journey), terrain=look.terrain.value, name=name))
     return events
 
 
-def _go_underground(session, dungeon_id: str) -> None:
-    """Note on the journey that the party is in a dungeon, on the dungeon's hex if it's placed on the map.
+def _go_underground(session, dungeon_id: str, *, placed: bool = False) -> list[Event]:
+    """Note on the journey that the party is in a dungeon, and return the events of a lost party that learns where.
 
-    Entering an unplaced dungeon leaves the party's hex unchanged.
+    The party is on the dungeon's hex, or where it was if the dungeon isn't on the map. A tunnel to another hex says
+    nothing about where it leads, so the players' map keeps the party where it went in. A party that a referee has
+    `placed` knows where it is.
     """
     if session._placed is None:
-        return
+        return []
     journey = _journey(session)
     journey.town = None
     site = session.adventure.placement.dungeons.get(dungeon_id)
-    if site is not None:
+    if site is not None and site.at != journey.at:
+        journey.reckoned = _believed_at(journey)
         _move(journey, site.at)
+    return _get_bearings(session, "arrival") if placed else []
 
 
 def _move(journey: Journey, at: HexAddress) -> bool:
@@ -179,38 +210,184 @@ def _move(journey: Journey, at: HexAddress) -> bool:
     return True
 
 
-# ---------------------------------------------------------------------------- what the party knows of the map
+# ---------------------------------------------------------------------------- what the party sees
+
+
+class _Sight(NamedTuple):
+    """What the party sees from its hex. It never says which hex that is."""
+
+    look: _Look
+    landmarks: tuple[_Landmark, ...]
+    sites: tuple[tuple[str, str], ...]
+    """The dungeon entrances here, each as the key of the adventure that has it and the dungeon's id. The adventure in
+    play comes first, in its placement's order."""
+
+
+def _sight(session) -> _Sight:
+    """Return what the party sees from its true hex.
+
+    The players' view, their events, the moves they can make, and what a move costs all come from here. So does the
+    comparison with their chart. Nothing else tells them about the hex.
+    """
+    journey = _journey(session)
+    setting = session._placed.setting
+    own = session.adventure_state.key
+    here = [
+        (own, dungeon_id)
+        for dungeon_id, site in session.adventure.placement.dungeons.items()
+        if site.at == journey.at and _shown(session, site)
+    ]
+    # Another adventure's entrance is here when the party has seen it here. Its own condition can't be read now.
+    region: RegionState = session.setting_state.regions[journey.setting]
+    for sites in (region.sites, *(note.sites for note in journey.notes)):
+        here += [(key, site.dungeon_id) for key in sites if key != own for site in sites[key] if site.at == journey.at]
+    return _Sight(
+        look=_look(setting, journey.at),
+        landmarks=_landmarks(setting.region, journey.at),
+        sites=tuple(here),
+    )
 
 
 def _site_here(session, dungeon_id: str) -> bool:
     """Return whether the party can see an entrance to this dungeon on its current hex."""
-    site = session.adventure.placement.dungeons.get(dungeon_id)
-    return site is not None and site.at == _journey(session).at and _shown(session, site)
+    return (session.adventure_state.key, dungeon_id) in _sight(session).sites
 
 
 def _shown(session, site) -> bool:
     return site.shown_when is None or session._condition_holds(site.shown_when)
 
 
-def _survey(session) -> None:
-    """Record the party's hex, and each site that the players now know of: a charted one, or one on this hex.
+def _guided(session) -> bool:
+    """Return whether the party has a guide, by the adventure's own conditions."""
+    guide = session.adventure.placement.guided_when
+    return bool(guide) and all(session._condition_holds(condition) for condition in guide)
 
-    A game calls it when it starts and after every command, because any command can move the party or change what a
-    `shown_when` reads. A party in a dungeon sees nothing of the map.
+
+# ---------------------------------------------------------------------------- what the party knows of the map
+
+_Arrival = Literal["marched", "emerged", "placed"]
+"""How the party came to the hex: on foot, out of a dungeon, or put there by a referee."""
+
+_Reason = Literal["town", "landmark", "guide", "place", "chart", "arrival"]
+
+
+def _believed_at(journey: Journey) -> HexAddress:
+    """Return the address where the party believes it is, the only one that players may see."""
+    return journey.reckoned or journey.at
+
+
+def _known_chart(session) -> _Chart:
+    """Return the chart as the players see it."""
+    journey = _journey(session)
+    return _Chart(session._placed.setting, session.setting_state.regions[journey.setting], journey)
+
+
+def _survey(session, came: _Arrival | None = None) -> list[Event]:
+    """Put what the party sees on its chart, and return the event of a lost party that finds out where it is.
+
+    A game calls it when it starts, as the party arrives on a hex, and after every command, because any command can
+    change what a condition of the adventure reads. A party in a dungeon sees nothing of the map.
     """
     if session._placed is None or session.dungeon_state.location.kind == "dungeon":
-        return
+        return []
     journey = _journey(session)
     region: RegionState = session.setting_state.regions[journey.setting]
-    if journey.at not in region.charted:
-        region.charted.append(journey.at)
-    known = region.sites[session.adventure_state.key]
-    names = {site.dungeon_id for site in known}
-    for dungeon_id, site in session.adventure.placement.dungeons.items():
-        if dungeon_id in names or not (site.charted or site.at == journey.at) or not _shown(session, site):
-            continue
-        name = session.adventure.dungeon(dungeon_id).name.strip()
-        known.append(KnownSite(dungeon_id=dungeon_id, name=name, at=site.at))
+    key = session.adventure_state.key
+    region.sites[key] += _new_sites(session, charted=True)
+    events: list[Event] = []
+    if journey.reckoned is not None and (reason := _what_tells(session, journey, came)) is not None:
+        events = _get_bearings(session, reason)
+    if journey.reckoned is None:
+        if journey.at not in region.charted:
+            region.charted.append(journey.at)
+        region.sites[key] += _new_sites(session)
+        return events
+    note = _note_here(journey)
+    if note is None:
+        note = ChartNote(reckoned=journey.reckoned, at=journey.at)
+        journey.notes.append(note)
+    if found := _new_sites(session):
+        note.sites = {**note.sites, key: [*note.sites.get(key, ()), *found]}
+    return events
+
+
+def _new_sites(session, *, charted: bool = False) -> list[KnownSite]:
+    """Return the sites that the chart lacks and the party sees here, or those that the placement charts from the start.
+
+    A charted site goes on the chart at its true address as soon as its condition holds, wherever the party is.
+    """
+    at = _journey(session).at
+    known = _known_chart(session).sites()
+    return [
+        KnownSite(dungeon_id=dungeon_id, name=session.adventure.dungeon(dungeon_id).name.strip(), at=site.at)
+        for dungeon_id, site in session.adventure.placement.dungeons.items()
+        if (session.adventure_state.key, dungeon_id) not in known
+        and (site.charted if charted else site.at == at)
+        and _shown(session, site)
+    ]
+
+
+def _note_here(journey: Journey) -> ChartNote | None:
+    """Return the note that a lost party made of its hex when it last marched here."""
+    return next(
+        (note for note in journey.notes if (note.reckoned, note.at) == (journey.reckoned, journey.at)),
+        None,
+    )
+
+
+def _what_tells(session, journey: Journey, came: _Arrival | None) -> _Reason | None:
+    """Return what tells a lost party where it is, or `None` when nothing does."""
+    if came == "placed":
+        return "arrival"
+    believed = _believed_at(journey)
+    sight = _sight(session)
+    if sight.look.town is not None:
+        return "town"
+    if sight.landmarks:
+        return "landmark"
+    if _guided(session):
+        return "guide"
+    chart = _known_chart(session)
+    shown = chart.sites()
+    if (sight.look.place is not None and chart.shows(journey.at) - {believed}) or any(
+        site in shown and shown[site][0] != believed for site in sight.sites
+    ):
+        return "place"
+    own = session.adventure_state.key
+    sites = session.adventure.placement.dungeons
+    # A dungeon whose condition fails now shows nowhere, so missing it here tells the party nothing.
+    missing = any(
+        address == believed and (key, dungeon_id) not in sight.sites
+        for (key, dungeon_id), (address, _) in shown.items()
+        if key != own or dungeon_id not in sites or _shown(session, sites[dungeon_id])
+    )
+    if missing or chart.disagrees(sight.look, believed):
+        return "chart"
+    # A party that came by a tunnel came out where it didn't go in. It marched to every hex that it has a note of.
+    if came != "marched" and _note_here(journey) is None:
+        return "arrival"
+    return "arrival" if came is not None and journey.at in session._entry_hexes else None
+
+
+def _get_bearings(session, reason: _Reason) -> list[Event]:
+    """Tell a lost party where it is and put its chart right. Return the event, or none when nothing was wrong."""
+    journey = _journey(session)
+    believed = journey.reckoned
+    if believed is None:
+        return []
+    wrong = believed != journey.at or any(note.reckoned != note.at for note in journey.notes)
+    _correct(journey, session.setting_state.regions[journey.setting])
+    return [BearingsFoundEvent(at=journey.at, reckoned=believed, reason=reason)] if wrong else []
+
+
+def _correct(journey: Journey, region: RegionState) -> None:
+    """Move what a lost party has charted to the true addresses, and the party with it."""
+    for note in journey.notes:
+        if note.at not in region.charted:
+            region.charted.append(note.at)
+        for key, sites in note.sites.items():
+            region.sites.setdefault(key, []).extend(sites)
+    journey.reckoned, journey.notes = None, []
 
 
 # ---------------------------------------------------------------------------- checks
@@ -222,7 +399,7 @@ def _map_state_problems(party: PartyState, setting_state: SettingState, placed: 
     region = placed.setting.region
     journey = party.journey
     if journey is not None and journey.setting == placed.setting.id:
-        town = _town_at(placed, journey.at)
+        town = placed.setting._towns_by_hex.get(journey.at)
         if not _on_dry_land(journey.at, region):
             problems.append(f"the party is on hex {journey.at}, which isn't dry land on the map")
         elif journey.town is not None and (town is None or town.id != journey.town):
@@ -231,11 +408,28 @@ def _map_state_problems(party: PartyState, setting_state: SettingState, placed: 
     named = dict.fromkeys((*state.charted, *(site.at for sites in state.sites.values() for site in sites)))
     if strangers := [address for address in named if not region.in_bounds(address)]:
         problems.append(f"the map's state has hexes that aren't on the map: {', '.join(strangers)}")
+    if journey is not None and journey.setting == placed.setting.id:
+        problems.extend(_reckoning_problems(journey, region))
     prefix = _town_key(placed.setting.id, "")
     keys = dict.fromkeys((*setting_state.towns, *(record.town for record in party.away)))
     lost = [key for key in keys if key.startswith(prefix) and key.removeprefix(prefix) not in placed.towns]
     if lost:
         problems.append(f"the party or the setting's state has towns that aren't on the map: {', '.join(lost)}")
+    return problems
+
+
+def _reckoning_problems(journey: Journey, region: RegionSpec) -> list[str]:
+    """Return a line for each way in which a lost party's journey couldn't come from play on this map."""
+    problems: list[str] = []
+    if journey.reckoned is None and journey.notes:
+        problems.append("the party has its bearings, and it has notes for a lost party's chart")
+    if journey.reckoned is not None and journey.town is not None:
+        problems.append(f"the party is lost in town {journey.town!r}")
+    noted = [address for note in journey.notes for address in (note.reckoned, note.at)]
+    noted += [site.at for note in journey.notes for sites in note.sites.values() for site in sites]
+    named = dict.fromkeys((*filter(None, (journey.reckoned,)), *noted))
+    if strangers := [address for address in named if not region.in_bounds(address)]:
+        problems.append(f"the party's reckoning has hexes that aren't on the map: {', '.join(strangers)}")
     return problems
 
 
@@ -262,4 +456,11 @@ def _session_place_problems(session) -> list[str]:
         problems.append(f"setting_state has no region {setting_id!r} with the sites of the adventure")
     if journey.day is not None and journey.day.began > session.clock.rounds:
         problems.append("the journey's day began after the current round")
+    if not problems and location.kind == "wilderness" and journey.reckoned is not None:
+        # A march in any direction needs a hex to come to and one for the party to believe it comes to.
+        if _edge(placed.setting.region, journey.at) != _edge(placed.setting.region, journey.reckoned):
+            problems.append(
+                f"the party is on hex {journey.at} and believes that it's on {journey.reckoned}, and the edge of the"
+                " map would have told it otherwise"
+            )
     return problems

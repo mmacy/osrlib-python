@@ -6,13 +6,21 @@ from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN
 from osrlib.core.effects import ActiveEffect, EffectDefinition, ModifierSpec
 from osrlib.core.events import Event
 from osrlib.core.validation import Rejection
-from osrlib.core.wilderness import HEX_PARTS, TERRAIN_RULES, crossed_after, rounds_to_leave
+from osrlib.core.wilderness import (
+    HEX_PARTS,
+    TERRAIN_RULES,
+    TRAVEL_STREAM,
+    crossed_after,
+    roll_losing_direction,
+    rounds_to_leave,
+)
 from osrlib.crawl import _expeditions, _pay
 from osrlib.crawl._arrival import _cannot_move_rejection
-from osrlib.crawl._journey import _enter_town, _journey, _take_road, _town_at
+from osrlib.crawl._journey import _believed_at, _enter_town, _guided, _journey, _Sight, _sight, _take_road
 from osrlib.crawl._party_location import _can_travel_to_town
 from osrlib.crawl.commands import EnterTown, LeaveDungeon, SetOut, Travel
-from osrlib.crawl.events import MarchEndedEvent, RestOwedEvent
+from osrlib.crawl.events import CourseRolledEvent, MarchEndedEvent, RestOwedEvent
+from osrlib.crawl.region import HexDirection
 from osrlib.crawl.states import Journey, TravelDay
 
 _ROUNDS_PER_HOUR = 6 * ROUNDS_PER_TURN
@@ -156,11 +164,10 @@ def _marching_day(session, journey: Journey) -> TravelDay:
 def _travel_refusal(session, journey: Journey, day: TravelDay, command: Travel) -> Rejection | None:
     if (refusal := _expeditions._setting_out_refusal(session)) is not None:
         return refusal
-    region = session.adventure.setting.region
-    to = region.neighbour(journey.at, command.direction)
-    if to is None:
+    look = _sight(session).look
+    if command.direction in look.edge:
         return Rejection(code="travel.direction.off_map")
-    if not TERRAIN_RULES[region.terrain(to)].walkable:
+    if command.direction in look.shore:
         return Rejection(code="travel.direction.water")
     # A party past hour eight can finish today's forced march despite the rest it now owes.
     if command.forced and _owes_rest(journey) and day.marched <= _MARCH_ROUNDS:
@@ -181,9 +188,8 @@ def _handle_travel(session, command: Travel) -> tuple[list[Rejection], list[Even
     day = _marching_day(session, journey)
     if (refusal := _travel_refusal(session, journey, day, command)) is not None:
         return [refusal], []
-    region = session.adventure.setting.region
-    terrain = region.terrain(journey.at)
-    road = any(route.kind == "road" and way is command.direction for route, way in region.routes_from(journey.at))
+    look = _sight(session).look
+    terrain, road = look.terrain, look.has_road(command.direction)
     journey.day = day
     begun, limit = session.clock.rounds, _day_limit(command)
     # Whoever has joined since the party came to owe its rest marches as tired as the others, and whoever comes back to
@@ -220,8 +226,45 @@ def _handle_travel(session, command: Travel) -> tuple[list[Rejection], list[Even
         )
     )
     if ending == "arrived":
-        events.extend(_take_road(session, region.neighbour(journey.at, command.direction)))
+        events.extend(_cross_over(session, day, command.direction))
     return [], events
+
+
+def _cross_over(session, day: TravelDay, aim: HexDirection) -> list[Event]:
+    """Take the party to the next hex, perhaps not the one that it's making for, and return the events."""
+    journey = _journey(session)
+    region = session._placed.setting.region
+    sight = _sight(session)
+    events: list[Event] = []
+    way: HexDirection | None = aim
+    if not _keeps_course(session, sight, aim):
+        if day.veer is None:
+            roll, turn = roll_losing_direction(sight.look.terrain, session.streams.get(TRAVEL_STREAM))
+            assert roll is not None, "a step across terrain with no chance of losing direction keeps the course"
+            day.veer = -1 if turn < 0 else 1 if turn else 0
+            events.append(
+                CourseRolledEvent(
+                    code="travel.course.lost" if day.veer else "travel.course.kept",
+                    roll=roll,
+                    chance=TERRAIN_RULES[sight.look.terrain].lost_in_six,
+                    veer=day.veer,
+                )
+            )
+        way = region.open_way(journey.at, aim.turned(day.veer), aim)
+    assert way is not None, "a party that set out has at least one open way"
+    at, believed = region.neighbour(journey.at, way), region.neighbour(_believed_at(journey), aim)
+    assert at is not None and believed is not None, "the edge of the map looks the same from both hexes"
+    return [*events, *_take_road(session, at, believed=believed, way=way)]
+
+
+def _keeps_course(session, sight: _Sight, aim: HexDirection) -> bool:
+    """Return whether a step can't go astray: along a route, toward a landmark, with a guide, or over easy country."""
+    return (
+        bool(sight.look.follows(aim))
+        or any(aim in landmark.ways for landmark in sight.landmarks)
+        or not TERRAIN_RULES[sight.look.terrain].lost_in_six
+        or _guided(session)
+    )
 
 
 # ---------------------------------------------------------------------------- between the road and a town or a dungeon
@@ -239,10 +282,10 @@ def _handle_set_out(session, command: SetOut) -> tuple[list[Rejection], list[Eve
 def _handle_enter_town(session, command: EnterTown) -> tuple[list[Rejection], list[Event]]:
     if (refusal := _cannot_move_rejection(session) or _pay._unsettled_refusal(session)) is not None:
         return [refusal], []
-    town = _town_at(session._placed, _journey(session).at)
+    town = _sight(session).look.town
     if town is None:
         return [Rejection(code="travel.town.none_here")], []
-    return [], [*_enter_town(session, town.id), *_expeditions._come_home(session, settle=True)]
+    return [], [*_enter_town(session, town), *_expeditions._come_home(session, settle=True)]
 
 
 def _handle_leave_dungeon(session, command: LeaveDungeon) -> tuple[list[Rejection], list[Event]]:

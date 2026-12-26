@@ -65,6 +65,7 @@ from osrlib.crawl.events import (
     EncounterStartedEvent,
     FeatureUsedEvent,
     FlagSetEvent,
+    HexReachedEvent,
     ItemAcquiredEvent,
     LocationEnteredEvent,
     MemberAddedEvent,
@@ -88,6 +89,7 @@ from osrlib.crawl.triggers import (
     EncounterStartedPattern,
     FeatureUsedPattern,
     FlagSetPattern,
+    HexEnteredPattern,
     ItemAcquiredPattern,
     LevelEnteredPattern,
     MemberDiedPattern,
@@ -188,6 +190,11 @@ def _matches_town_entered(pattern: TownEnteredPattern, event: Event, session: Ga
     """
     town_id = pattern.town_id or session._home_id or "town"
     return isinstance(event, LocationEnteredEvent) and event.location_kind == "town" and event.location_id == town_id
+
+
+def _matches_hex_entered(pattern: HexEnteredPattern, event: Event) -> bool:
+    """The party truly came to that hex, wherever it believes it is."""
+    return isinstance(event, HexReachedEvent) and event.at == pattern.at
 
 
 def _matches_feature_used(pattern: FeatureUsedPattern, event: Event, session: GameSession) -> bool:
@@ -399,6 +406,8 @@ def _matches(pattern: TriggerPattern, event: Event, session: GameSession) -> boo
         return _matches_dungeon_entered(pattern, event)
     if isinstance(pattern, TownEnteredPattern):
         return _matches_town_entered(pattern, event, session)
+    if isinstance(pattern, HexEnteredPattern):
+        return _matches_hex_entered(pattern, event)
     if isinstance(pattern, FeatureUsedPattern):
         return _matches_feature_used(pattern, event, session)
     if isinstance(pattern, ItemAcquiredPattern):
