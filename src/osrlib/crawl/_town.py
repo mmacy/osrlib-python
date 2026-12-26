@@ -34,6 +34,7 @@ from osrlib.core.spells import (
     validate_cast,
 )
 from osrlib.core.validation import Rejection
+from osrlib.crawl._names import _qualified_id
 from osrlib.crawl._party_members import _grant_mundane, _member_able
 from osrlib.crawl._spells import _cast_context, _cast_outcomes, _has_curse_to_lift, _kernel_events
 from osrlib.crawl._stated_hit_points import _referee_companion_ids
@@ -151,13 +152,14 @@ def _holds_after_sale(session, condition: ConditionSpec, sales: Sequence[_Sale])
 
 
 def _needed_valuable_ids(session) -> set[str]:
-    """The authored ids of the valuables the adventure depends on.
+    """The authored ids of the valuables that this adventure, or one the party left unfinished, depends on.
 
     They are the ones a deserter hands over and `RemoveMember` refuses to let go.
     """
     from osrlib.crawl.session import _quest_item_ids
 
-    return _quest_item_ids(session) & session.valuable_ids
+    elsewhere = {name for names in session.party_state.needed.values() for name in names if _qualified_id(name)}
+    return (_quest_item_ids(session) & session.valuable_ids) | elsewhere
 
 
 def _sale_refusal(session, sales: Sequence[_Sale], needed: set[str]) -> Rejection | None:

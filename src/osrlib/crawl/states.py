@@ -8,6 +8,9 @@ Read these three blocks on [`GameSession`][osrlib.crawl.session.GameSession] to 
   [`TownState`][osrlib.crawl.states.TownState], where you can find applicants and the recruit waiting in town.
 - [`AdventureState`][osrlib.crawl.states.AdventureState] tracks changes to the map, creatures, flags, and quests.
 
+[`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] returns copies of the three as a
+[`Handoff`][osrlib.crawl.states.Handoff] once the session has ended, and another session can start from them.
+
 The seed, random streams, mode, current encounter and battle, logs, and
 [`opening`][osrlib.crawl.session.GameSession.opening] belong to the run itself.
 You can still read individual fields directly on `GameSession`. For example,
@@ -93,6 +96,7 @@ __all__ = [
     "DefeatedMonsterRecord",
     "DeprivationState",
     "Expedition",
+    "Handoff",
     "JournalEntry",
     "ObjectiveState",
     "PartyState",
@@ -582,3 +586,27 @@ class AdventureState(_WithDefinitions):
     def _refs_are_quick_to_find(cls, value: list[str]) -> list[str]:
         # Index these lists for repeated membership checks during play and view construction.
         return _RefList(value)
+
+
+# ---------------------------------------------------------------------------- the hand-off
+
+
+class Handoff(_Model):
+    """What an ended session leaves for the next one: the party, its towns, and the adventure as the party left it.
+
+    [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] returns it. The three states are copies, so
+    nothing that happens to them reaches the session, and none of them has a seed, a random stream, or a handle key.
+    The party has left the place, and everything the adventure wrote has a name that is unique outside it, such as
+    `@mines/silver-key`.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    party_state: PartyState
+    """The party, with its clock, counters, and effects. Pass it to
+    [`GameSession.new`][osrlib.crawl.session.GameSession.new] as the `party` to start another adventure."""
+    setting_state: SettingState
+    """The towns the party has been to. Pass it on with the party, so each keeps its applicants and its ill will."""
+    adventure_state: AdventureState
+    """The adventure as the party left it. Its ids are the adventure's own, and its
+    [`parked_effects`][osrlib.crawl.states.AdventureState.parked_effects] are the effects that stayed behind."""

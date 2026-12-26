@@ -1496,14 +1496,18 @@ def _effective_equipment(adventure: Adventure, base: EquipmentCatalog) -> tuple[
     return _with_equipment(adventure.items, base)
 
 
+def _equipment_ids(catalog: EquipmentCatalog) -> set[str]:
+    """Return the id of every item in an equipment catalog."""
+    return {item.id for item in (*catalog.weapons, *catalog.armour, *catalog.gear, *catalog.ammunition)}
+
+
 def _with_equipment(
     items: tuple[ItemTemplate, ...], base: EquipmentCatalog
 ) -> tuple[EquipmentCatalog, _BundleConflicts]:
     """Extend an equipment catalog with the non-conflicting definitions in `items`."""
     if not items:
         return base, _BundleConflicts()
-    built_in = {template.id for template in (*base.weapons, *base.armour, *base.gear, *base.ammunition)}
-    built_in.update(template.id for template in load_magic_items().items)
+    built_in = _equipment_ids(base) | {template.id for template in load_magic_items().items}
     accepted, conflicts = _sort_bundle(items, built_in)
     weapons: list[WeaponTemplate] = []
     armour: list[ArmourTemplate] = []

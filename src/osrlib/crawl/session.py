@@ -142,6 +142,7 @@ from osrlib.crawl import (
     _control,
     _doors,
     _expeditions,
+    _hand_off,
     _hidden,
     _lasting_modifiers,
     _party_location,
@@ -299,6 +300,7 @@ from osrlib.crawl.quests import ObjectiveSpec, QuestSpec
 from osrlib.crawl.states import (
     AdventureState,
     Expedition,
+    Handoff,
     PartyState,
     SettingState,
     TownState,
@@ -3468,6 +3470,70 @@ class GameSession:
         events.extend(encounter_module._abandon_encounter(self))
         return [*events, *_expeditions._end_in_defeat(self)]
 
+    # ------------------------------------------------------------------ handing off
+
+    def check_hand_off(self, key: str | None = None) -> tuple[Rejection, ...]:
+        """Return every reason the session can't be handed off now, which is empty when it can.
+
+        Args:
+            key: The adventure's key outside this session. Defaults to
+                [`AdventureState.key`][osrlib.crawl.states.AdventureState.key].
+
+        Returns:
+            The rejections, each with one of these codes:
+
+                - `session.hand_off.still_playing`: The session hasn't ended. The party can end it from town with
+                  [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure]. The `mode` param is the current mode.
+                - `session.hand_off.reserved_id`: The adventure has an id of the form `@<key>/<id>`, which is
+                  reserved for content from another adventure. The `id` param is the first one. Only a save from
+                  before 3.0 can have such an adventure.
+                - `session.hand_off.key_in_use`: The party has been to another adventure with this `key`, or has
+                  something from one. The `key` param is the key.
+
+        Raises:
+            ValueError: If `key` isn't 1 to 40 lowercase ASCII letters, digits, hyphens, or underscores that start
+                with a letter or a digit.
+        """
+        return tuple(_hand_off._hand_off_rejections(self, self.adventure_state.key if key is None else key))
+
+    def hand_off(self, key: str | None = None) -> Handoff:
+        """Return the party, its towns, and the adventure as copies that another session can start from.
+
+        Call it when the session has ended, by a win, a fall, or
+        [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure]. Ask
+        [`check_hand_off`][osrlib.crawl.session.GameSession.check_hand_off] first if you don't know that it has. The
+        session stays as it was. No time passes and nothing rolls.
+
+        In the copies:
+
+        - The party is out of the place. The adventure's location is its town, and any door the party had open on the
+          level swings shut unless it was wedged. A trip that was still open is closed with no award.
+        - The effects on the members stay in the party's ledger, and those on monsters, doors, and cells go to
+          [`AdventureState.parked_effects`][osrlib.crawl.states.AdventureState.parked_effects].
+        - Every item, spell, valuable, and lasting modifier that the adventure wrote has a name that's unique outside
+          it wherever the party or the town has one, such as `@mines/silver-key`. Display names don't change. Each
+          state contains the definitions of what it names from another adventure.
+        - [`PartyState.needed`][osrlib.crawl.states.PartyState.needed] lists what the adventure still depends on,
+          unless the party won it.
+
+        Args:
+            key: The adventure's key outside this session. Defaults to
+                [`AdventureState.key`][osrlib.crawl.states.AdventureState.key]. With another key, the adventure and
+                its town have that key in the copies.
+
+        Returns:
+            The three states. Pass `party_state` and `setting_state` to
+                [`GameSession.new`][osrlib.crawl.session.GameSession.new] with the next adventure.
+
+        Raises:
+            ValueError: If `check_hand_off` returns any rejection, or if `key` can't be a key. The message lists the
+                codes.
+        """
+        key = self.adventure_state.key if key is None else key
+        if rejections := _hand_off._hand_off_rejections(self, key):
+            raise ValueError("can't hand off the session: " + ", ".join(rejection.code for rejection in rejections))
+        return _hand_off._hand_off(self, key)
+
     # ------------------------------------------------------------------ views
 
     @overload
@@ -4121,7 +4187,7 @@ def _handle_remove_member(session: GameSession, command: RemoveMember) -> tuple[
     if not any(_stands(other) for other in staying):
         return [Rejection(code="party.remove.last_standing", params={"character": command.character_id})], []
     if recipient is None:
-        needed = _quest_item_ids(session)
+        needed = _still_needed_ids(session)
         for carrier in leaving:
             item_id = _quest_item_carried(session, carrier, needed)
             if item_id is not None:
@@ -4145,9 +4211,9 @@ def _handle_remove_member(session: GameSession, command: RemoveMember) -> tuple[
 
 
 def _quest_item_carried(session: GameSession, member: Character, needed: set[str]) -> str | None:
-    """Return the id of the first thing `member` carries that the adventure depends on, or `None` for nothing.
+    """Return the id of the first thing `member` carries that an adventure depends on, or `None` for nothing.
 
-    `needed` is what `_quest_item_ids` returns. Items come before valuables,
+    `needed` is what `_still_needed_ids` returns. Items come before valuables,
     each in inventory order.
     """
     for instance in member.inventory.all_instances():
@@ -4335,11 +4401,11 @@ def _remove_one_member(
 
 
 def _hand_over_needed(session: GameSession, member: Character) -> list[Event]:
-    """Give a member who still stands each thing `member` carries that the adventure depends on.
+    """Give a member who still stands each thing `member` carries that an adventure depends on.
 
     `_remove_one_member` calls this for every departure that a command didn't validate: a deserter's, and any
     other with a reason other than `removed`. The things are the ones `RemoveMember` refuses to let leave the game:
-    `_quest_item_ids` lists them, and they're matched as `_quest_item_carried` matches them. The first other
+    `_still_needed_ids` lists them, and they're matched as `_quest_item_carried` matches them. The first other
     member in marching order who can act takes them, or the first who is neither dead nor turned to stone when
     nobody can act. A companion the referee controls takes them only when nobody else stands, because the players
     don't see that pack, and the item would vanish from their sight. With nobody standing, nothing is handed over.
@@ -4351,7 +4417,7 @@ def _hand_over_needed(session: GameSession, member: Character) -> list[Event]:
     from osrlib.crawl import _items
     from osrlib.crawl._magic_items import _carry_sword_flames
 
-    needed = _quest_item_ids(session)
+    needed = _still_needed_ids(session)
     if not needed:
         return []
     staying = [other for other in session.party.members if other is not member and _stands(other)]
@@ -4465,6 +4531,11 @@ def _quest_item_ids(session: GameSession) -> set[str]:
         if isinstance(condition, HasItemCondition) and not negated
     )
     return item_ids
+
+
+def _still_needed_ids(session: GameSession) -> set[str]:
+    """Return what the party can't lose with a member: what this adventure depends on, and each unfinished one's."""
+    return _quest_item_ids(session).union(*session.party_state.needed.values())
 
 
 def _heard_sale_ids(session: GameSession, sales: Sequence[_Sale]) -> set[str]:
@@ -4585,7 +4656,7 @@ def _hand_over_treasure(session: GameSession, giver: Character, recipient: Chara
     from osrlib.crawl._magic_items import _carry_sword_flames
 
     inventory = giver.inventory
-    needed = _quest_item_ids(session)
+    needed = _still_needed_ids(session)
     item_ids: list[str] = []
     for instance in inventory.all_instances():
         if instance.quantity < 1:
@@ -5513,9 +5584,7 @@ def _handle_place_party(session: GameSession, command: PlaceParty) -> tuple[list
         return [], events
     events: list[Event] = []
     if session.dungeon_state.location.kind == "dungeon":
-        events.extend(_arrival._swing_shut_on_leave(session))
-        session.dungeon_state.location = location
-        _arrival._set_entry_checked(session, None)
+        events.extend(_arrival._leave_for_town(session.dungeon_state))
         events.append(
             LocationEnteredEvent(
                 location_kind="town", location_id="town", display_name=session.adventure.town.name.strip()

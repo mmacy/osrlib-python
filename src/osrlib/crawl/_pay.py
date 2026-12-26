@@ -517,11 +517,11 @@ def _dismiss_rejections(session, member_id: str) -> list[Rejection]:
     """Why the session would refuse a `DismissRetainer` of `member_id`, or an empty list.
 
     The checks, in order: an unknown member, a member who isn't a retainer, a dead retainer, a deserting one, a
-    retainer whose departure would leave nobody standing, and a retainer turned to stone who carries an item the
+    retainer whose departure would leave nobody standing, and a retainer turned to stone who carries an item an
     adventure depends on, which would leave the game inside the statue. The handler and the player view's
     `town_dismiss_rejections` both ask this. The check reads state and takes no draw.
     """
-    from osrlib.crawl.session import _quest_item_carried, _quest_item_ids
+    from osrlib.crawl.session import _quest_item_carried, _still_needed_ids
 
     _, refusal = _retainer_refusal(session, member_id, allow_petrified=True)
     if refusal is not None:
@@ -531,7 +531,7 @@ def _dismiss_rejections(session, member_id: str) -> list[Rejection]:
         return [Rejection(code="party.remove.last_standing", params={"character": member_id})]
     member = party.member(member_id)
     if _petrified(member):
-        item = _quest_item_carried(session, member, _quest_item_ids(session))
+        item = _quest_item_carried(session, member, _still_needed_ids(session))
         if item is not None:
             return [Rejection(code="party.remove.carries_quest_item", params={"character": member_id, "item": item})]
     return []

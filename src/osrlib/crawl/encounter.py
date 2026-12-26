@@ -2990,7 +2990,7 @@ def _leave_keyed_area(session, state: EncounterState) -> list[Event]:
         PartyMovedEvent(code="exploration.party.moved", x=target[0], y=target[1], facing=direction.value),
     ]
     events.extend(_boundary_events(session, old_area, target))
-    events.extend(_swing_shut(session))
+    events.extend(_swing_shut(session.dungeon_state))
     return events
 
 
