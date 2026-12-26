@@ -221,6 +221,16 @@ def test_the_shape_of_a_setting():
             ],
         ),
         (region(charted=("0103", "9901")), ["charted: off the map: 9901"]),
+        # Bell's hex is dry, and water is all around it.
+        (
+            ASHVALE.model_copy(
+                update={
+                    "region": RegionSpec(rows=("PPWP",), legend={"P": "clear", "W": "water"}),
+                    "towns": (ALDER.model_copy(update={"at": "0101"}), BELL.model_copy(update={"at": "0401"})),
+                }
+            ),
+            ["town 'bell': no way out on foot: 0401"],
+        ),
         (
             ASHVALE.model_copy(update={"towns": (ALDER, ALDER, BELL.model_copy(update={"at": "0106"}))}),
             [
@@ -291,6 +301,7 @@ IDOL = TriggerSpec(
     when=TownEnteredPattern(),
     consequences=(GrantValuable(character_id="@first", kind="gem", value_gp=50, id="idol"),),
 )
+ASKED = TriggerSpec(id="asked", when=FeatureUsedPattern(feature_id="patron"))
 NO_BUYER = towns(offered_services=(TownServiceSpec(kind="outfitter", name="Shop"),))
 CROWD = TownSpec(name="T", retainers=TownRetainers(candidates=tuple(candidate(f"c{n}") for n in range(60))))
 
@@ -298,7 +309,12 @@ CROWD = TownSpec(name="T", retainers=TownRetainers(candidates=tuple(candidate(f"
 @pytest.mark.parametrize(
     ("adventure", "setting", "placement", "expected"),
     [
-        (delve(), ASHVALE, {"town": "elder"}, ["placement names unknown town 'elder'"]),
+        (
+            delve(triggers=(ASKED,)),
+            towns(features=(patron(use=FeatureUseSpec(label="Ask")),)),
+            {"town": "elder"},
+            ["placement names unknown town 'elder'"],
+        ),
         (
             delve(),
             region(legend={"F": "water", "P": "clear", "H": "hills"}),
@@ -349,10 +365,18 @@ CROWD = TownSpec(name="T", retainers=TownRetainers(candidates=tuple(candidate(f"
             ["the adventure's town names retainer candidates, and home town 'alder' has no hiring_hall"],
         ),
         (
-            delve(town=CROWD),
-            towns(retainers=TownRetainers(candidates=tuple(candidate(f"d{n}") for n in range(41)))),
+            delve(town=CROWD, triggers=(ASKED, IDOL, sold("idol"))),
+            towns(
+                features=(patron(use=FeatureUseSpec(label="Ask")),),
+                retainers=TownRetainers(candidates=tuple(candidate(f"d{n}") for n in range(41))),
+                offered_services=(TownServiceSpec(kind="hiring_hall", name="Hall"),),
+            ),
             {},
-            ["home town 'alder' has 101 retainer candidates with the adventure's, and a town has at most 100"],
+            [
+                "home town 'alder' has 101 retainer candidates with the adventure's, and a town has at most 100",
+                "trigger 'sold': pattern waits for the sale of 'idol', and the town's offered_services list no "
+                "treasure_buyer",
+            ],
         ),
         (
             delve(triggers=(TriggerSpec(id="cock-crow", when=DawnDuskPattern(moment="dawn")),)),
@@ -384,12 +408,39 @@ def test_a_placed_adventure_uses_what_the_setting_has():
     guarded = dungeon(
         "mine", encounter=KeyedEncounter(monsters=(KeyedMonster(template_id="crow_ogre", count_fixed=1),))
     )
-    asked = TriggerSpec(id="asked", when=FeatureUsedPattern(feature_id="patron"))
-    adventure = delve(dungeons=(guarded,), triggers=(asked,))
+    adventure = delve(dungeons=(guarded,), triggers=(ASKED,))
     setting = towns(features=(patron(use=FeatureUseSpec(label="Ask")),)).model_copy(update={"monsters": (OGRE,)})
     placement = AdventurePlacement(town="alder")
     validate_placement(adventure, setting, placement)
     assert len(problems(validate_adventure, adventure, MONSTERS, EQUIPMENT)) == 2
+
+
+def test_what_a_placement_ignores_cant_be_wrong():
+    """Of the adventure's own town and hours, only the features and the candidates are in play on a map."""
+    gone = DescriptionVariant(condition=HasItemCondition(item_id="lost_idol"), text="Safe at last.")
+    town = TownSpec(
+        name="Startingdale",
+        description_when=(gone,),
+        travel_turns={"retired": 5},
+        healing_prices={"raise_dead": 1},
+        offered_services=(TownServiceSpec(kind="outfitter", name="Shop"),),
+        retainers=TownRetainers(search_fee_gp=5),
+    )
+    dawn = TriggerSpec(id="cock-crow", when=DawnDuskPattern(moment="dawn"))
+    fields = {"triggers": (dawn,), "setting": ASHVALE, "placement": PLACEMENT, "dawn_hour": 0, "dusk_hour": 24}
+    adventure = delve(town=town, **fields)
+    validate_placement(adventure, ASHVALE, PLACEMENT)
+    validate_adventure(adventure, MONSTERS, EQUIPMENT)
+    added = town.model_copy(
+        update={
+            "features": (patron(description_when=(gone,)),),
+            "retainers": TownRetainers(candidates=(candidate("ana", class_id="bard"),)),
+        }
+    )
+    assert problems(validate_adventure, delve(town=added, **fields), MONSTERS, EQUIPMENT) == [
+        "town retainer candidate 'ana' has unknown class 'bard'",
+        "town: feature 'patron' description_when[0] condition references unknown item 'lost_idol'",
+    ]
 
 
 def test_the_home_town_is_the_settings_with_what_the_adventure_adds():

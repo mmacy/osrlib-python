@@ -45,6 +45,9 @@ from osrlib.core.wilderness import TERRAIN_RULES, Terrain
 from osrlib.crawl.dungeon import WanderingTable
 
 __all__ = [
+    "MAX_ROUTES",
+    "MAX_ROUTE_HEXES",
+    "MAX_ZONES",
     "HexAddress",
     "HexDirection",
     "HexSpec",
@@ -55,6 +58,18 @@ __all__ = [
     "hex_distance",
     "parse_address",
 ]
+
+MAX_ROUTES = 1_000
+"""The most routes a map may have: 1,000."""
+
+MAX_ROUTE_HEXES = 29_403
+"""The most hexes that all the routes of a map may have together: 29,403.
+
+That's a road, a trail, and a river through every hex of the largest map. A hex counts once for each time a route names
+it."""
+
+MAX_ZONES = 9_801
+"""The most zones a map may have: 9,801, one for each hex of the largest map."""
 
 HexAddress = Annotated[str, Field(pattern=r"^(0[1-9]|[1-9][0-9]){2}$")]
 """The address of a hex: four digits, the column and then the row, each from `01` to `99`, such as `"0304"`.
@@ -268,7 +283,8 @@ class RegionSpec(_Model):
     one, and for a hex off the map where the answer would mean nothing.
 
     Raises:
-        ValueError: If the rows don't all have the same width, or one has a letter that isn't in the `legend`.
+        ValueError: If the rows don't all have the same width, one has a letter that isn't in the `legend`, or there are
+            too many routes, zones, or hexes in the routes.
 
     Examples:
         ```python
@@ -295,15 +311,34 @@ class RegionSpec(_Model):
     A map has at most 99 rows and 99 columns, and every row has the same width."""
     legend: Annotated[Mapping[Annotated[str, Field(min_length=1, max_length=1)], Terrain], FrozenMap]
     """The [`Terrain`][osrlib.core.wilderness.Terrain] of each letter in the `rows`, such as `{"F": "forest"}`. A letter
-    can be any one character."""
-    routes: tuple[RouteSpec, ...] = ()
-    """The roads, the trails, and the rivers."""
+    can be any one character. Two letters can have the same terrain, to tell one forest from another, and a letter that
+    no row has does no harm, so several maps can share a legend."""
+    routes: tuple[RouteSpec, ...] = Field(default=(), max_length=MAX_ROUTES)
+    """The roads, the trails, and the rivers, at most [`MAX_ROUTES`][osrlib.crawl.region.MAX_ROUTES] of them, with at
+    most [`MAX_ROUTE_HEXES`][osrlib.crawl.region.MAX_ROUTE_HEXES] hexes in all their paths together."""
     places: tuple[HexSpec, ...] = ()
     """The named places."""
-    zones: tuple[ZoneSpec, ...] = ()
-    """The groups of hexes with encounters of their own."""
+    zones: tuple[ZoneSpec, ...] = Field(default=(), max_length=MAX_ZONES)
+    """The groups of hexes with encounters of their own, at most [`MAX_ZONES`][osrlib.crawl.region.MAX_ZONES]."""
     charted: tuple[HexAddress, ...] | Literal["all"] = ()
     """The hexes on the players' map when play starts, or `"all"` for every hex. The default is none."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _few_enough_routes_and_zones(cls, data: object) -> object:
+        """Count what a document has before anything builds a model for each of them."""
+        if not isinstance(data, Mapping):
+            return data
+        counts = {name: len(data[name]) for name in ("routes", "zones") if isinstance(data.get(name), list | tuple)}
+        for name, most in (("routes", MAX_ROUTES), ("zones", MAX_ZONES)):
+            if counts.get(name, 0) > most:
+                raise ValueError(f"a map has at most {most} {name}, got {counts[name]}")
+        routes = data["routes"] if "routes" in counts else ()
+        paths = [route.get("path") if isinstance(route, Mapping) else getattr(route, "path", None) for route in routes]
+        hexes = sum(len(path) for path in paths if isinstance(path, list | tuple))
+        if hexes > MAX_ROUTE_HEXES:
+            raise ValueError(f"the routes of a map have at most {MAX_ROUTE_HEXES} hexes together, got {hexes}")
+        return data
 
     @model_validator(mode="after")
     def _every_hex_has_a_terrain(self) -> RegionSpec:

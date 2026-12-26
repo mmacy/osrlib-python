@@ -179,7 +179,7 @@ from osrlib.crawl.gates import (
     _toll_item_ids,
 )
 from osrlib.crawl.quests import QuestSpec
-from osrlib.crawl.region import HexAddress, RegionSpec, hex_distance
+from osrlib.crawl.region import HexAddress, HexDirection, RegionSpec, hex_distance
 from osrlib.crawl.triggers import (
     ACTOR_SELECTOR,
     CARRIER_SELECTOR,
@@ -1568,8 +1568,10 @@ class Adventure(_Model):
 
     @model_validator(mode="after")
     def _dawn_and_dusk_come(self) -> Adventure:
-        for problem in self._waits_for_no_dawn(self.dawn_hour, self.dusk_hour):
-            raise ValueError(problem)
+        # The hours of a bundled setting override these, and `validate_adventure` checks the clauses against those.
+        if self.setting is None:
+            for problem in self._waits_for_no_dawn(self.dawn_hour, self.dusk_hour):
+                raise ValueError(problem)
         return self
 
     def _waits_for_no_dawn(self, dawn_hour: int, dusk_hour: int) -> Iterator[str]:
@@ -3310,9 +3312,10 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
 
     It checks quest ids and trigger ids separately, so a quest can have the same id as a trigger.
 
-    If the adventure bundles a [`setting`][osrlib.crawl.adventure.Adventure.setting], it also runs the checks of
-    [`validate_setting`][osrlib.crawl.adventure.validate_setting] and
-    [`validate_placement`][osrlib.crawl.adventure.validate_placement]. A line about the setting starts with `setting:`.
+    If the adventure bundles a [`setting`][osrlib.crawl.adventure.Adventure.setting], it runs the checks of
+    [`validate_setting`][osrlib.crawl.adventure.validate_setting] too, and checks the adventure where it's placed, as
+    [`validate_placement`][osrlib.crawl.adventure.validate_placement] does. A line about the setting starts with
+    `setting:`.
 
     The time grows with the number of entries in the document. On a laptop, a document of 8 MB with 20,000 triggers and
     600 dungeons takes about a quarter of a second, so a server that limits the size of an upload can validate it inside
@@ -3418,10 +3421,16 @@ def _adventure_problems(
             errors.append(f"character {character.id!r}: id is not unique")
         seen_characters.add(character.id)
     _validate_characters(refs, errors)
-    for dungeon_id in adventure.town.travel_turns:
-        if dungeon_id not in refs.dungeons:
-            errors.append(f"town travel names unknown dungeon {dungeon_id!r}")
-    _validate_town(adventure.town, _TOWN_REF, refs, errors)
+    if home is None:
+        for dungeon_id in adventure.town.travel_turns:
+            if dungeon_id not in refs.dungeons:
+                errors.append(f"town travel names unknown dungeon {dungeon_id!r}")
+        _validate_town(adventure.town, _TOWN_REF, refs, errors)
+    else:
+        # On a map only the features and the candidates of the adventure's own town are in play.
+        _validate_town_retainers(adventure.town, _TOWN_REF, refs, errors)
+        for feature in adventure.town.features:
+            _validate_feature_acts(feature, _TOWN_REF, refs, errors)
     far_cells = _passage_far_cells(adventure)
     for dungeon in adventure.dungeons:
         if not any(level.entrance is not None for level in dungeon.levels):
@@ -3573,11 +3582,15 @@ def home_town(adventure: Adventure, setting: Setting, placement: AdventurePlacem
         ```
     """
     town = setting.town(placement.town).town
-    changes: dict[str, object] = {
-        "features": _with_added(town.features, adventure.town.features),
-        "travel_turns": FrozenMap(),
-    }
-    if added := _named_candidates(adventure.town):
+    return _joined_town(town, adventure.town.features, _named_candidates(adventure.town))
+
+
+def _joined_town(
+    town: TownSpec, features: tuple[FeatureSpec, ...], added: tuple[RetainerCandidate, ...] = ()
+) -> TownSpec:
+    """Return a setting's town with the features and the candidates that an adventure adds."""
+    changes: dict[str, object] = {"features": _with_added(town.features, features), "travel_turns": FrozenMap()}
+    if added:
         rules = town.retainers or TownRetainers()
         changes["retainers"] = rules.model_copy(update={"candidates": _with_added(rules.candidates, added)})
     return town.model_copy(update=changes)
@@ -3606,6 +3619,7 @@ def validate_setting(setting: Setting) -> None:
     - Every address is on the map, and every route, town, and place on it is unique where it has to be: a hex has at
       most one town, one place, and one zone.
     - No route and no town is on water, and each hex of a route is a neighbour of the one before it.
+    - The party can walk out of the hex of each town.
     - The ids of the towns are unique, and so are the ids of the zones.
     - The bundled monsters pass the checks of an adventure's bundled monsters.
     - Each monster id in a zone's `table` resolves.
@@ -3714,10 +3728,16 @@ def _map_problems(setting: Setting) -> list[str]:
             errors.append(f"{owner}: id is not unique")
         towns.add(town.id)
         _validate_hexes((town.at,), region, owner, errors, dry=True)
+        if _on_dry_land(town.at, region) and region.open_way(town.at, HexDirection.NORTH) is None:
+            errors.append(f"{owner}: no way out on foot: {town.at}")
         if town.at in settled:
             errors.append(f"{owner}: already the hex of another town: {town.at}")
         settled.add(town.at)
     return errors
+
+
+def _on_dry_land(address: str, region: RegionSpec) -> bool:
+    return region.in_bounds(address) and TERRAIN_RULES[region.terrain(address)].walkable
 
 
 def _validate_hexes(
@@ -3729,7 +3749,7 @@ def _validate_hexes(
     for address in dict.fromkeys(addresses):
         if not region.in_bounds(address):
             off.append(address)
-        elif dry and not TERRAIN_RULES[region.terrain(address)].walkable:
+        elif dry and not _on_dry_land(address, region):
             wet.append(address)
     if off:
         errors.append(f"{owner}: off the map: {', '.join(off)}")
@@ -3746,9 +3766,10 @@ def validate_placement(adventure: Adventure, setting: Setting, placement: Advent
     once, with a list of everything wrong, and changes nothing. `validate_adventure` runs the same checks on an
     adventure that bundles its setting and its placement.
 
-    It runs every check of `validate_adventure` on the adventure, with the home town that
-    [`home_town`][osrlib.crawl.adventure.home_town] returns in place of the adventure's own for the checks of the
-    triggers and quests, and with the setting's monsters beside the built-in ones. It also checks that:
+    It runs the checks of `validate_adventure` on the adventure as it will be in play: the triggers and quests against
+    the home town that [`home_town`][osrlib.crawl.adventure.home_town] returns and the setting's hours, and every
+    monster id against the setting's monsters too. Of the adventure's own town it checks only the features and the
+    candidates for hire, because nothing else of it is in play. It also checks that:
 
     - The placement's `town` is a town of the setting, and each key of its `dungeons` is a dungeon of the adventure.
     - Every site is on the map, and none is on water.
@@ -3759,8 +3780,9 @@ def validate_placement(adventure: Adventure, setting: Setting, placement: Advent
       candidates for it together.
     - The setting's day has a dawn and a dusk if a trigger or a quest waits for one.
 
-    A dungeon that the placement leaves out isn't a problem here.
-    [`review_adventure`][osrlib.crawl.review.review_adventure] reports it for an adventure that bundles its setting.
+    A dungeon that the placement leaves out isn't a problem here, and neither is a site that the party can't walk to
+    from the home town, because the party might get there from another dungeon.
+    [`review_adventure`][osrlib.crawl.review.review_adventure] reports both for an adventure that bundles its setting.
 
     Args:
         adventure: The adventure.
@@ -3852,14 +3874,19 @@ def _placed_problems(
     return errors
 
 
-def _placed_home(
-    adventure: Adventure, setting: Setting, placement: AdventurePlacement, errors: list[str]
-) -> TownSpec | None:
-    """Return the home town of a placed adventure, or report why there isn't one and return `None`."""
+def _placed_home(adventure: Adventure, setting: Setting, placement: AdventurePlacement, errors: list[str]) -> TownSpec:
+    """Return the home town of a placed adventure, for the checks of what the adventure needs there.
+
+    When something is wrong with the home town itself, it's reported, and the town returned has what the adventure could
+    find there without the problem, so that the other checks report no more than what else is wrong.
+    """
+    own = adventure.town.features
     town = next((town.town for town in setting.towns if town.id == placement.town), None)
     if town is None:
         errors.append(f"placement names unknown town {placement.town!r}")
-        return None
+        # The author might mean any of the towns.
+        features = tuple(feature for town in setting.towns for feature in town.town.features)
+        return TownSpec(name="", features=_with_added(features, own))
     added = _named_candidates(adventure.town)
     if added and TownServiceKind.HIRING_HALL not in town.service_kinds:
         errors.append(
@@ -3871,7 +3898,7 @@ def _placed_home(
             f"home town {placement.town!r} has {count} retainer candidates with the adventure's, and a town has at "
             "most 100"
         )
-        return None
+        return _joined_town(town, own)
     return home_town(adventure, setting, placement)
 
 

@@ -5,6 +5,9 @@ from pydantic import ValidationError
 
 from osrlib.core.wilderness import Terrain
 from osrlib.crawl.region import (
+    MAX_ROUTE_HEXES,
+    MAX_ROUTES,
+    MAX_ZONES,
     HexDirection,
     RegionSpec,
     RouteSpec,
@@ -127,6 +130,19 @@ def test_the_open_way_nearest_to_where_the_party_strays():
 def test_a_map_with_no_shape_is_refused(fields, problem):
     with pytest.raises(ValidationError, match=problem):
         RegionSpec.model_validate({"rows": ("PP",), "legend": {"P": "clear"}, **fields})
+
+
+def test_a_map_has_a_limit_on_its_routes_and_zones():
+    """Each is refused by its count, before anything reads the entries, which are no routes and no zones here."""
+    long = {"path": ["0101"] * (MAX_ROUTE_HEXES // 2 + 1)}
+    for fields, problem in (
+        ({"routes": [{}] * (MAX_ROUTES + 1)}, "at most 1000 routes, got 1001"),
+        ({"zones": [{}] * (MAX_ZONES + 1)}, "at most 9801 zones, got 9802"),
+        ({"routes": [long, long]}, "at most 29403 hexes together, got 29404"),
+    ):
+        with pytest.raises(ValidationError, match=problem) as refused:
+            RegionSpec.model_validate({"rows": ["PP"], "legend": {"P": "clear"}, **fields})
+        assert refused.value.error_count() == 1
 
 
 def test_a_zone_replaces_something():
