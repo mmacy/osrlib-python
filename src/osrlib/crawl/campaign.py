@@ -25,13 +25,13 @@ from osrlib.core.ruleset import Ruleset
 from osrlib.core.validation import Rejection
 from osrlib.crawl._away import _who_can_carry_on
 from osrlib.crawl._hand_off import _keys_named
-from osrlib.crawl._names import _check_key
+from osrlib.crawl._names import _check_key, _Key
 from osrlib.crawl._start import _refuse_unready, _stand_in
 from osrlib.crawl.adventure import MAX_ID_LENGTH, MAX_NAME_LENGTH, Adventure, validate_adventure
 from osrlib.crawl.commands import SessionMode
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession, _canonical
-from osrlib.crawl.states import AdventureState, PartyState, SettingState, _AdventureKey
+from osrlib.crawl.states import AdventureState, PartyState, SettingState
 from osrlib.crawl.views import CampaignAdventureView, CampaignRunView, CampaignView
 from osrlib.data import load_equipment, load_monsters
 from osrlib.errors import StartRefused
@@ -49,7 +49,7 @@ class CampaignAdventure(_Model):
 
     model_config = ConfigDict(frozen=True)
 
-    key: _AdventureKey
+    key: _Key
     """The unique name you gave this adventure and its town. Pass it to
     [`Campaign.open`][osrlib.crawl.campaign.Campaign.open] and use it to look up the town in
     [`SettingState.towns`][osrlib.crawl.states.SettingState.towns] after a hand-off.
@@ -88,7 +88,7 @@ class CampaignRun(_Model):
     """Position in [`Campaign.runs`][osrlib.crawl.campaign.Campaign.runs], starting at 1. Even an abandoned
     run reserves its number. Use the campaign ID and this number together to locate a game save.
     """
-    key: _AdventureKey
+    key: _Key
     """The [`CampaignAdventure.key`][osrlib.crawl.campaign.CampaignAdventure.key] chosen for this run."""
     opening_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
     """The SHA-256 digest of [`GameSession.opening`][osrlib.crawl.session.GameSession.opening], without the

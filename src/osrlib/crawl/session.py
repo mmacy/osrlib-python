@@ -176,6 +176,7 @@ from osrlib.crawl.adventure import (
     MAX_ID_LENGTH,
     Adventure,
     _authored_pieces,
+    _bundled_monsters,
     _character_defined,
     _dangling_condition_item,
     _effective_equipment,
@@ -872,7 +873,7 @@ class GameSession:
         """The [`AdventureState`][osrlib.crawl.states.AdventureState] for this run. Read changes to the
         dungeon, creatures, flags, quests, and journal here. [`flags`][osrlib.crawl.session.GameSession.flags]
         and [`dungeon_state`][osrlib.crawl.session.GameSession.dungeon_state] refer to fields in this block."""
-        catalog, conflicts = _effective_monsters(adventure, load_monsters())
+        catalog, conflicts = _effective_monsters(_bundled_monsters(adventure), load_monsters())
         if lines := conflicts.lines("monster"):
             raise ContentValidationError("adventure bundles colliding monster ids:\n" + "\n".join(lines))
         self._monster_catalog = catalog
@@ -1367,16 +1368,13 @@ class GameSession:
 
     @property
     def effective_monsters(self) -> MonsterCatalog:
-        """Return the monster catalog this session resolves template ids against.
+        """Return the monster catalog this [`GameSession`][osrlib.crawl.session.GameSession] uses for lookups.
 
-        It's the built-in catalog plus whatever monsters the adventure bundles. Every part of the
-        engine that turns a template id into a creature reads it: spawning, keyed encounters,
-        wandering rows, listen checks. Use it when you want to look a template up the way the
-        session does, rather than calling [`load_monsters`][osrlib.data.load_monsters] and missing
-        the monsters the adventure bundles.
+        Use this catalog to resolve template IDs for spawning, keyed encounters, wandering tables, and listen checks.
 
         Returns:
-            The catalog. For an adventure that bundles nothing, it's the built-in catalog.
+            The built-in catalog from [`load_monsters`][osrlib.data.load_monsters] plus any monsters bundled
+            with the adventure or its setting. With no additions, this returns the built-in catalog itself.
 
         Examples:
             ```python

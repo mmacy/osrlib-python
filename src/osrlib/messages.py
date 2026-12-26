@@ -1477,6 +1477,12 @@ _FINDINGS: dict[FindingCode, Callable[[Mapping[str, str | int | bool]], str]] = 
         f"Quest {params['quest_id']} requires a return to town, but the party has no way home "
         "after meeting its objectives."
     ),
+    "review.dungeon.not_placed": lambda params: (
+        f"Dungeon {params['dungeon_id']} has no entrance on the map. Check for a way in from another dungeon."
+    ),
+    "review.dungeon.cut_off": lambda params: (
+        f"Water blocks every path on foot from the home town to dungeon {params['dungeon_id']}."
+    ),
     "review.flag.never_set": lambda params: (
         f"This reads the flag {params['key']}, and nothing in the adventure sets it."
     ),

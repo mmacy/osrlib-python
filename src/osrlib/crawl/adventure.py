@@ -1,16 +1,13 @@
-"""The adventure: the root document a session plays.
+"""Build and validate adventures, settings, and placements on a hex map.
 
-An [`Adventure`][osrlib.crawl.adventure.Adventure] contains everything you need to run a game except
-the party and the seed for the random numbers. You build the levels in
-[`osrlib.crawl.dungeon`][osrlib.crawl.dungeon], put them in dungeons, write a
-[`TownSpec`][osrlib.crawl.adventure.TownSpec] for the base town, and combine them here. Then you
-pass the adventure and a [`Party`][osrlib.crawl.party.Party] to
-[`GameSession.new`][osrlib.crawl.session.GameSession.new] with a seed, and it starts the game.
+Build an [`Adventure`][osrlib.crawl.adventure.Adventure] from a [`TownSpec`][osrlib.crawl.adventure.TownSpec] and
+dungeons from [`osrlib.crawl.dungeon`][osrlib.crawl.dungeon]. To place it on a hex map, choose a town in a
+[`Setting`][osrlib.crawl.adventure.Setting] and mark its dungeon entrances. You can also bundle a setting and
+placement with an adventure that has no dungeons.
 
 The members, in the order you use them:
 
-- [`TownSpec`][osrlib.crawl.adventure.TownSpec]: the base town, where a session starts, with the people and places
-  the party can use there.
+- [`TownSpec`][osrlib.crawl.adventure.TownSpec]: a town and the services, people, and places the party can find there.
 - [`TownServiceSpec`][osrlib.crawl.adventure.TownServiceSpec]: one place in the town that serves the party, such as a
   temple or a shop, with its name.
 - [`PartySpec`][osrlib.crawl.adventure.PartySpec]: the levels and number of characters the
@@ -21,11 +18,19 @@ The members, in the order you use them:
   osrlib doesn't read it.
 - [`CharacterSpec`][osrlib.crawl.adventure.CharacterSpec]: one person who can join the party as a
   companion, such as a guide or a rescued prisoner.
+- [`Setting`][osrlib.crawl.adventure.Setting] combines a hex map with towns
+  ([`SettingTown`][osrlib.crawl.adventure.SettingTown]) and optional monster templates.
+- [`AdventurePlacement`][osrlib.crawl.adventure.AdventurePlacement] selects a home town and maps dungeon IDs to
+  entrances ([`SitePlacement`][osrlib.crawl.adventure.SitePlacement]).
 - [`Adventure`][osrlib.crawl.adventure.Adventure]: the town, the dungeons, and the monsters, items,
   spells, triggers, quests, and characters the adventure adds.
 - [`validate_adventure`][osrlib.crawl.adventure.validate_adventure]: takes an adventure and the
   built-in catalogs, and raises [`ContentValidationError`][osrlib.errors.ContentValidationError]
   with a list of every problem it finds.
+- [`home_town`][osrlib.crawl.adventure.home_town] combines a town in the setting with the adventure's town features
+  and named candidates for hire.
+- [`validate_setting`][osrlib.crawl.adventure.validate_setting] checks the map, towns, and monsters independently.
+- [`validate_placement`][osrlib.crawl.adventure.validate_placement] checks an adventure against a particular setting.
 - [`measure_adventure`][osrlib.crawl.adventure.measure_adventure]: takes an adventure and returns its
   [`AdventureLength`][osrlib.crawl.adventure.AdventureLength]: a coarse size to show a player choosing
   what to play, and the counts behind it, which are for the author and the referee.
@@ -33,11 +38,8 @@ The members, in the order you use them:
   parsed from JSON, and returns an [`UnknownField`][osrlib.crawl.adventure.UnknownField] for each
   field that the models don't define, such as a misspelled one, which loading the document drops.
 
-An adventure is frozen. The session reads it and never changes it. Everything that changes in play
-goes into the session's [`DungeonState`][osrlib.crawl.dungeon.DungeonState] instead, so what you
-wrote stays apart from what happened, and a save contains both. Names and descriptions live in these
-models, not in events. An event contains ids, so to show a player the text, you look each id up in
-the adventure.
+Adventures and settings are frozen. A [`GameSession`][osrlib.crawl.session.GameSession] records changes during
+play separately, so you can reuse the same documents for another party.
 
 Each text field is written for one reader. A `description` is text the players read as written. A
 `referee_notes` field, the adventure's `referee_sections`, and its `roster` are text only the
@@ -69,20 +71,23 @@ yourself while you write the adventure and you find the problems sooner.
 
 The guide
 [Building an adventure](https://mmacy.github.io/osrlib-python/getting-started/building-an-adventure/)
-walks through a complete program you can run.
+walks through a complete program you can run. To give the adventure a map, see
+[Settings and hex maps](https://mmacy.github.io/osrlib-python/guides/settings-and-hex-maps/).
 """
 
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence, Set
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence, Set
 from functools import cached_property
+from itertools import pairwise
 from typing import Annotated, Literal, NamedTuple
 
 from pydantic import (
     ConfigDict,
     Field,
     SerializerFunctionWrapHandler,
+    StrictBool,
     StrictInt,
     computed_field,
     field_validator,
@@ -109,8 +114,10 @@ from osrlib.core.items import (
 from osrlib.core.monsters import MonsterCatalog, MonsterTemplate
 from osrlib.core.npc import _KITS
 from osrlib.core.spells import SpellCatalog, SpellTemplate
+from osrlib.core.wilderness import TERRAIN_RULES
 from osrlib.crawl._authored_scrolls import _authored_scroll_state, _Lookup, _scroll_problem_line
 from osrlib.crawl._limits import _refuse_over_limits, _reserved_id
+from osrlib.crawl._names import _Key
 from osrlib.crawl._unknown_fields import _location, _unknown_fields
 from osrlib.crawl.commands import (
     ApplyHazard,
@@ -151,6 +158,7 @@ from osrlib.crawl.dungeon import (
     TransitionSpec,
     TrapSpec,
     ValuableSpec,
+    WanderingTable,
     edge_key,
     step,
 )
@@ -162,8 +170,10 @@ from osrlib.crawl.gates import (
     MemberCondition,
     TrapStateCondition,
     _leaf_conditions,
+    _toll_item_ids,
 )
 from osrlib.crawl.quests import QuestSpec
+from osrlib.crawl.region import HexAddress, HexDirection, RegionSpec, hex_distance
 from osrlib.crawl.triggers import (
     ACTOR_SELECTOR,
     CARRIER_SELECTOR,
@@ -189,7 +199,14 @@ from osrlib.crawl.triggers import (
     TriggerPattern,
     TriggerSpec,
 )
-from osrlib.data import load_classes, load_magic_items, load_spells, load_treasure_tables
+from osrlib.data import (
+    load_classes,
+    load_equipment,
+    load_magic_items,
+    load_monsters,
+    load_spells,
+    load_treasure_tables,
+)
 from osrlib.errors import ContentValidationError
 
 __all__ = [
@@ -199,18 +216,25 @@ __all__ = [
     "MAX_TEXT_LENGTH",
     "Adventure",
     "AdventureLength",
+    "AdventurePlacement",
     "CharacterSpec",
     "PartySpec",
     "RefereeSection",
     "RetainerCandidate",
     "RosterEntry",
+    "Setting",
+    "SettingTown",
+    "SitePlacement",
     "TownRetainers",
     "TownServiceSpec",
     "TownSpec",
     "UnknownField",
     "find_unknown_fields",
+    "home_town",
     "measure_adventure",
     "validate_adventure",
+    "validate_placement",
+    "validate_setting",
 ]
 
 
@@ -502,11 +526,12 @@ class TownServiceSpec(_Model):
 
 
 class TownSpec(_Model):
-    """The party's home base and the usual place to settle a trip.
+    """A town's descriptions, services, prices, features, and hiring rules.
 
-    Each adventure has one town. The party starts there and can return to rest,
-    buy equipment, sell treasure, and pay a temple for healing. Walking home settles the
-    [`Expedition`][osrlib.crawl.states.Expedition]. A temporary visit can leave it open.
+    Use one for [`Adventure.town`][osrlib.crawl.adventure.Adventure.town] and one for each
+    [`SettingTown`][osrlib.crawl.adventure.SettingTown] on a hex map. When you place an adventure on a map,
+    [`home_town`][osrlib.crawl.adventure.home_town] combines the chosen town with the adventure's features and
+    named candidates for hire.
 
     Attributes:
         name: The town's name.
@@ -609,8 +634,9 @@ class TownSpec(_Model):
     so on the way to a distant dungeon and back, light sources burn down and the session uses up the
     party's rations at each day boundary. A trip to a dungeon with no entry here, or with 0, takes no
     time. Each value is from 0 to 4,032, which is 28 days, and the model raises `ValueError` when you
-    construct it with a value outside that range. Every key has to be the id of a dungeon in this adventure, and
-    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports one that isn't.
+    construct it with a value outside that range. For adventures without a map,
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] checks each key against the dungeon IDs.
+    [`home_town`][osrlib.crawl.adventure.home_town] returns an empty mapping for this field.
 
     You pass a dict, and the town stores a read-only [`FrozenMap`][osrlib.core.frozen.FrozenMap] of
     it, as it does for `healing_prices`, because every session started from the adventure reads the
@@ -663,7 +689,7 @@ class TownSpec(_Model):
 
     @model_validator(mode="after")
     def _features_fit_a_town(self) -> TownSpec:
-        """Refuse a feature that means something only on a map, which the town doesn't have."""
+        """Reject features that require a dungeon grid."""
         for feature in self.features:
             subject = f"town feature {feature.id!r}"
             if feature.kind != "custom":
@@ -1000,17 +1026,265 @@ class CharacterSpec(_Model):
         return value
 
 
-class Adventure(_Model):
-    """An adventure: one or more dungeons, the base town, and everything they need.
+class SettingTown(_Model):
+    """Place a town on a [`Setting`][osrlib.crawl.adventure.Setting] by pairing its ID with a hex.
 
-    This is the root of the content tree and the document a session plays. Build the levels first,
-    put them in [`DungeonSpec`][osrlib.crawl.dungeon.DungeonSpec]s, write a
-    [`TownSpec`][osrlib.crawl.adventure.TownSpec], and construct the adventure from them. Then call
-    [`GameSession.new`][osrlib.crawl.session.GameSession.new] with a
-    [`Party`][osrlib.crawl.party.Party] and the adventure. It validates the adventure, gives each
-    party member an entity id, combines the built-in catalogs with the templates the adventure
-    bundles, sets up the state of each quest, and returns a session with the party in town. The
-    adventure is frozen, and it stays as you wrote it for the life of the session.
+    Use the ID in [`AdventurePlacement.town`][osrlib.crawl.adventure.AdventurePlacement.town] to make this town
+    an adventure's home base.
+
+    Examples:
+        ```python
+        from osrlib.crawl.adventure import SettingTown, TownSpec
+
+        port = SettingTown(id="ford", at="0201", town=TownSpec(name="Ash Ford"))
+        print(port.town.name, port.at)
+        # Ash Ford 0201
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str = Field(min_length=1)
+    """Stable ID unique among towns in this setting. Use 1 to 200 characters. The form `@<key>/<id>` is reserved.
+    Pass this ID to [`Setting.town`][osrlib.crawl.adventure.Setting.town] to look up the town."""
+    at: HexAddress
+    """A [`HexAddress`][osrlib.crawl.region.HexAddress] such as `"0201"`, on dry land with a dry neighbour on the map.
+    Each town needs a separate hex. A town can share its hex with a landmark or dungeon entrances."""
+    town: TownSpec
+    """A [`TownSpec`][osrlib.crawl.adventure.TownSpec] with the town's name, descriptions, services, prices, features,
+    and hiring rules. Use setting flags and built-in items in conditions. References to an adventure's dungeons,
+    characters, and custom items fail validation. Omit `travel_turns` because a placement uses hex addresses."""
+
+
+class Setting(_Model):
+    """A reusable hex map with towns, encounter zones, and optional monster templates.
+
+    Start with a [`RegionSpec`][osrlib.crawl.region.RegionSpec] and at least one town. Call
+    [`validate_setting`][osrlib.crawl.adventure.validate_setting] to check the map and its references.
+    Store the setting separately with [`save_setting`][osrlib.persistence.save_setting] and read it with
+    [`load_setting`][osrlib.persistence.load_setting]. To distribute an adventure with its map, supply both
+    [`Adventure.setting`][osrlib.crawl.adventure.Adventure.setting] and
+    [`Adventure.placement`][osrlib.crawl.adventure.Adventure.placement].
+
+    Raises:
+        ValueError: If a field has an invalid format, there are no towns, or dawn isn't earlier than dusk.
+            As with [`Adventure`][osrlib.crawl.adventure.Adventure], parsing can also fail if many nested values
+            would repeat a mapping key longer than 200 characters in error messages.
+
+    Examples:
+        ```python
+        from osrlib.crawl.adventure import Setting, SettingTown, TownSpec, validate_setting
+        from osrlib.crawl.region import HexSpec, RegionSpec, RouteSpec
+
+        ashvale = Setting(
+            id="ashvale",
+            name="The Ashvale",
+            region=RegionSpec(
+                rows=("FFPHH", "FPPPH", "PPPPP"),
+                legend={"F": "forest", "P": "clear", "H": "hills"},
+                routes=(RouteSpec(kind="road", name="The King's Road", path=("0103", "0203", "0303", "0403", "0503")),),
+                places=(HexSpec(at="0401", name="Crow Tor", landmark_range=2),),
+            ),
+            towns=(
+                SettingTown(id="alder", at="0103", town=TownSpec(name="Alder")),
+                SettingTown(id="bell", at="0503", town=TownSpec(name="Bell")),
+            ),
+        )
+        validate_setting(ashvale)
+        print(ashvale.town("bell").town.name, ashvale.region.terrain("0503").value)
+        # Bell clear
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    id: _Key
+    """Stable key for this setting, such as `"ashvale"`. Use 1 to 40 lowercase ASCII letters, digits, hyphens,
+    or underscores. Start with a letter or digit. Give each setting you store a distinct key."""
+    name: str
+    """Title for players, up to 200 characters. Use `id` for lookups so you can rename the setting."""
+    region: RegionSpec
+    """The [`RegionSpec`][osrlib.crawl.region.RegionSpec] that defines the terrain, routes, named places, encounter
+    zones, and starting chart. Use its hex addresses for towns and dungeon entrances."""
+    towns: tuple[SettingTown, ...] = Field(min_length=1)
+    """One or more [`SettingTown`][osrlib.crawl.adventure.SettingTown] entries. Give each a unique town ID and a
+    distinct dry hex with a dry neighbour. Different adventures can use the same town as their home base."""
+    monsters: tuple[MonsterTemplate, ...] = ()
+    """Optional [`MonsterTemplate`][osrlib.core.monsters.MonsterTemplate] entries for zone tables and adventures
+    placed here. Use a unique monster ID of up to 200 characters and limit each template to 20,000 characters as JSON.
+    IDs must also differ from built-in monsters and monsters defined by any adventure placed here.
+    Avoid the reserved `npc:` prefix and `@<key>/<id>` form. Use built-in treasure types. A disguise must
+    refer to an undisguised built-in or setting monster."""
+    dawn_hour: StrictInt = Field(default=6, ge=0, le=23)
+    """First hour of daylight, an integer from 0 to 23 (default 6), earlier than `dusk_hour`. Placement validation
+    uses this hour in place of [`Adventure.dawn_hour`][osrlib.crawl.adventure.Adventure.dawn_hour]."""
+    dusk_hour: StrictInt = Field(default=18, ge=1, le=24)
+    """End of daylight, an integer from 1 to 24 (default 18), later than `dawn_hour`. Placement validation uses
+    this hour in place of [`Adventure.dusk_hour`][osrlib.crawl.adventure.Adventure.dusk_hour]. With dawn at 0 and
+    dusk at 24, daylight never ends and triggers or quests that wait for either change fail validation."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _long_keys_have_few_values(cls, data: object) -> object:
+        if problem := _costly_keys_problem(data):
+            raise ValueError(problem)
+        return data
+
+    @model_validator(mode="after")
+    def _day_before_night(self) -> Setting:
+        _check_day(self.dawn_hour, self.dusk_hour)
+        return self
+
+    def town(self, town_id: str) -> SettingTown:
+        """Look up a town and its hex by ID.
+
+        Args:
+            town_id: A [`SettingTown.id`][osrlib.crawl.adventure.SettingTown.id] from this setting.
+
+        Returns:
+            The first matching [`SettingTown`][osrlib.crawl.adventure.SettingTown]. Read `at` for its address
+            or `town` for its services and features.
+
+        Raises:
+            ValueError: If the setting has no town with this ID.
+
+        Examples:
+            ```python
+            from osrlib.crawl.adventure import Setting, SettingTown, TownSpec
+            from osrlib.crawl.region import RegionSpec
+
+            ford = SettingTown(id="ford", at="0201", town=TownSpec(name="Ash Ford"))
+            region = RegionSpec(rows=("PP",), legend={"P": "clear"})
+            coast = Setting(id="coast", name="The Coast", region=region, towns=(ford,))
+            print(coast.town("ford").at)
+            # 0201
+            ```
+        """
+        for town in self.towns:
+            if town.id == town_id:
+                return town
+        raise ValueError(f"unknown town id {town_id!r}")
+
+
+def _check_day(dawn_hour: int, dusk_hour: int) -> None:
+    if dawn_hour >= dusk_hour:
+        raise ValueError(f"dawn_hour {dawn_hour} must be earlier than dusk_hour {dusk_hour}")
+
+
+class SitePlacement(_Model):
+    """Mark one dungeon entrance on the map and choose when to reveal it.
+
+    Key each site by dungeon ID in [`AdventurePlacement.dungeons`][osrlib.crawl.adventure.AdventurePlacement.dungeons].
+
+    Raises:
+        ValueError: If the address or condition is malformed, `charted` isn't a boolean, or `shown_when`
+            consumes an item.
+
+    Examples:
+        ```python
+        from osrlib.crawl.adventure import AdventurePlacement, SitePlacement
+
+        cave = SitePlacement(at="0302", charted=False)
+        placement = AdventurePlacement(town="ford", dungeons={"cave": cave})
+        print(placement.dungeons["cave"].at)
+        # 0302
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    at: HexAddress
+    """A dry [`HexAddress`][osrlib.crawl.region.HexAddress] such as `"0401"` on the map. Several dungeon entrances and
+    a town can share this hex. Specify the entry cell inside the dungeon with
+    [`LevelSpec.entrance`][osrlib.crawl.dungeon.LevelSpec.entrance]."""
+    charted: StrictBool = True
+    """Set to `True` (the default) to mark the entrance on the starting chart or `False` for discovery on arrival.
+    In either case, `shown_when` can hide the entrance even on a charted hex."""
+    shown_when: ConditionSpec | None = None
+    """Optional [`ConditionSpec`][osrlib.crawl.gates.ConditionSpec] that must hold to reveal the entrance. Use the
+    adventure's flags, items, and characters. For example, require a flag set by an informant. The condition can't
+    consume an item. With `None`, only `charted` controls discovery."""
+
+    @field_validator("shown_when")
+    @classmethod
+    def _shown_when_consumes_nothing(cls, value: ConditionSpec | None) -> ConditionSpec | None:
+        if value is not None and _toll_item_ids((value,)):
+            raise ValueError("a site's shown_when can't set consumes, because nothing is attempted")
+        return value
+
+
+class AdventurePlacement(_Model):
+    """Choose an adventure's home town and dungeon entrances on a [`Setting`][osrlib.crawl.adventure.Setting] map.
+
+    Store the placement separately to use a published adventure unchanged. Call
+    [`validate_placement`][osrlib.crawl.adventure.validate_placement] with the adventure, setting, and placement.
+    To include the map in the adventure document, supply both
+    [`Adventure.setting`][osrlib.crawl.adventure.Adventure.setting] and
+    [`Adventure.placement`][osrlib.crawl.adventure.Adventure.placement].
+
+    Raises:
+        ValueError: If the town ID or either name in a flag pair is empty, a site or condition is invalid,
+            or a guide condition consumes an item.
+
+    Examples:
+        ```python
+        from osrlib.crawl.adventure import AdventurePlacement, SitePlacement
+        from osrlib.crawl.gates import FlagEqualsCondition
+
+        placement = AdventurePlacement(
+            town="alder",
+            dungeons={
+                "mine": SitePlacement(at="0401"),
+                "vault": SitePlacement(at="0205", shown_when=FlagEqualsCondition(key="map_found", value=True)),
+            },
+            flags={"idol_returned": "alder_grateful"},
+        )
+        print(placement.dungeons["mine"].at)
+        # 0401
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    town: str = Field(min_length=1)
+    """ID of the [`SettingTown`][osrlib.crawl.adventure.SettingTown] to use as home base, such as `"alder"`.
+    [`home_town`][osrlib.crawl.adventure.home_town] adds the adventure's town features and named candidates for hire.
+    The adventure's entries take precedence when IDs match. If it adds candidates, the town must offer a hiring
+    hall and have at most 100 distinct candidates after merging."""
+    dungeons: Annotated[Mapping[str, SitePlacement], FrozenMap] = FrozenMap()
+    """Map each [`DungeonSpec.id`][osrlib.crawl.dungeon.DungeonSpec.id] to one
+    [`SitePlacement`][osrlib.crawl.adventure.SitePlacement]. Omit a dungeon to give it no overland entrance, for
+    example if a tunnel from another dungeon leads there. The default empty mapping places no entrances."""
+    flags: Annotated[Mapping[Annotated[str, Field(min_length=1)], Annotated[str, Field(min_length=1)]], FrozenMap] = (
+        FrozenMap()
+    )
+    """Map adventure flag keys to setting flag keys, for example `{"idol_returned": "alder_grateful"}`.
+    Use a distinct setting key for each adventure key. Both keys must be 1 to 200 characters and can't have the
+    reserved form `@<key>/<id>`. Use the setting key in town and zone conditions defined in the setting. Omit the
+    mapping to share no flags."""
+    guided_when: tuple[ConditionSpec, ...] = ()
+    """A sequence of [`ConditionSpec`][osrlib.crawl.gates.ConditionSpec] checks for a reliable guide. All must
+    hold for the party to count as guided and avoid losing direction. Use the adventure's flags, items, or characters.
+    Conditions can't consume items. The default empty tuple gives the party no guide."""
+
+    @field_validator("guided_when")
+    @classmethod
+    def _guided_when_consumes_nothing(cls, value: tuple[ConditionSpec, ...]) -> tuple[ConditionSpec, ...]:
+        if _toll_item_ids(value):
+            raise ValueError("guided_when can't set consumes, because nothing is attempted")
+        return value
+
+
+class Adventure(_Model):
+    """The frozen document that defines a town, dungeons, and optional content for a game.
+
+    Supply a [`TownSpec`][osrlib.crawl.adventure.TownSpec] and at least one
+    [`DungeonSpec`][osrlib.crawl.dungeon.DungeonSpec] unless you bundle a
+    [`Setting`][osrlib.crawl.adventure.Setting] and
+    [`AdventurePlacement`][osrlib.crawl.adventure.AdventurePlacement].
+    A bundled adventure still needs a town, but it can omit dungeons entirely.
+    [`GameSession.new`][osrlib.crawl.session.GameSession.new] validates the adventure, assigns party member IDs,
+    combines the monster catalogs, and sets up quest state.
 
     Every model in the tree is a pydantic model with keyword arguments, so you can write an
     adventure as Python calls, generate it from your own file format, or round-trip it through
@@ -1030,7 +1304,7 @@ class Adventure(_Model):
         referee_sections: The headed sections of text for the referee, in the author's order.
         roster: The NPCs and factions the referee reads about.
         town: The base town.
-        dungeons: The dungeons, at least one.
+        dungeons: The dungeons, at least one unless the adventure bundles a setting.
         monsters: Monster templates the adventure adds.
         items: Item templates the adventure adds.
         spells: Spell templates the adventure adds.
@@ -1040,10 +1314,13 @@ class Adventure(_Model):
         start_hour: The hour at which a new party starts its clock.
         dawn_hour: The hour day begins.
         dusk_hour: The hour night begins.
+        setting: Optional map, towns, and monsters bundled with the adventure.
+        placement: Home town and dungeon sites, required exactly when you supply a setting.
 
     Raises:
         ValueError: If two dungeons have the same `id`, two roster entries have the same `id`, or
-            `dawn_hour` isn't earlier than `dusk_hour`. Also if `author`, `based_on`, or
+            `dawn_hour` isn't earlier than `dusk_hour`. Also if there's no dungeon and no `setting`, or only one of
+            `setting` and `placement` is set. Also if `author`, `based_on`, or
             `document_version` has a line break or is longer than 500 characters, or `cover` isn't a plain
             relative path. Also if the adventure has a mapping, such as a level's `edges`, with a key of more
             than 200 characters and many values under it, because every error about one of those values would
@@ -1147,18 +1424,21 @@ class Adventure(_Model):
     adventure document, or in the referee view's
     [`RefereeView.adventure`][osrlib.crawl.views.RefereeView.adventure]."""
     town: TownSpec
-    """The base town. There is exactly one, and the session starts there. See
-    [`TownSpec`][osrlib.crawl.adventure.TownSpec]."""
-    dungeons: tuple[DungeonSpec, ...] = Field(min_length=1)
-    """The dungeons, at least one, each with a unique id. One level of each dungeon needs an
-    `entrance`, because that is where the party arrives from town."""
+    """Required [`TownSpec`][osrlib.crawl.adventure.TownSpec] for the base town. When placing the adventure on a
+    map, [`home_town`][osrlib.crawl.adventure.home_town] uses this town's features and named candidates for hire
+    and the setting town's name, descriptions, services, prices, and hiring rules."""
+    dungeons: tuple[DungeonSpec, ...] = ()
+    """Give each [`DungeonSpec`][osrlib.crawl.dungeon.DungeonSpec] a distinct ID and at least one level with an
+    entrance. You can omit dungeons only if you bundle a setting and placement. Versions before 3.2 require at least
+    one dungeon."""
     monsters: tuple[MonsterTemplate, ...] = ()
     """[`MonsterTemplate`][osrlib.core.monsters.MonsterTemplate]s the adventure adds to the built-in
     catalog. In the sessions that play this adventure, they work everywhere a monster template id
     does: keyed encounters, [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters], wandering tables
     on a level, and listening at doors.
 
-    A bundled id can't be the same as a built-in id or another bundled id.
+    Use IDs distinct from built-in monsters and all other bundled monsters, including those in
+    [`Setting.monsters`][osrlib.crawl.adventure.Setting.monsters].
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports a repeated id instead
     of letting one template replace the other, because the template id in a
     session's events has to refer to one monster. Each treasure type letter in a bundled template's
@@ -1237,17 +1517,25 @@ class Adventure(_Model):
     Read the current hour from [`GameSession.hour`][osrlib.crawl.session.GameSession.hour] or
     [`PlayerView.hour`][osrlib.crawl.views.PlayerView.hour]."""
     dawn_hour: StrictInt = Field(default=6, ge=0, le=23)
-    """The hour day begins, a whole number from 0 to 23, 6 by default. The OSE SRD gives no hours for day and night, so
-    the default is osrlib's. The hours from `dawn_hour` up to `dusk_hour` are day, and the rest are night. It has to be
-    earlier than `dusk_hour`, or the document fails validation. The players see whether it's day in
-    [`PlayerView.daytime`][osrlib.crawl.views.PlayerView.daytime], not this number."""
+    """First hour of daylight, an integer from 0 to 23 (default 6), earlier than `dusk_hour`. Daylight lasts from
+    this hour up to `dusk_hour`. See [`PlayerView.daytime`][osrlib.crawl.views.PlayerView.daytime] for the current
+    light. Placement validation uses [`Setting.dawn_hour`][osrlib.crawl.adventure.Setting.dawn_hour] instead."""
     dusk_hour: StrictInt = Field(default=18, ge=1, le=24)
-    """The hour night begins, a whole number from 1 to 24, 18 by default. The OSE SRD gives no hours for day and night,
-    so the default is osrlib's. Night runs from this hour to `dawn_hour` of the next day, and 24 leaves no night before
-    midnight. It has to be later than `dawn_hour`, or the document fails validation. The players see whether it's day in
-    [`PlayerView.daytime`][osrlib.crawl.views.PlayerView.daytime], not this number. With `dawn_hour` 0 and this hour
-    24, the day has neither dawn nor dusk, so a trigger or quest clause with a
-    [`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern] fails validation."""
+    """First hour of night, an integer from 1 to 24 (default 18), later than `dawn_hour`. Use 24 for daylight
+    until midnight. With dawn at 0 and dusk at 24, a [`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern]
+    can never match and fails validation. Placement validation uses
+    [`Setting.dusk_hour`][osrlib.crawl.adventure.Setting.dusk_hour] instead."""
+    setting: Setting | None = None
+    """Optional [`Setting`][osrlib.crawl.adventure.Setting] to distribute with this adventure. Supply
+    [`placement`][osrlib.crawl.adventure.Adventure.placement] with it. Both fields default to `None` and disappear
+    from serialized adventures when unset.
+
+    [`GameSession`][osrlib.crawl.session.GameSession] currently adds a bundled setting's monsters to its catalog
+    and ignores the rest of the setting and its placement."""
+    placement: AdventurePlacement | None = None
+    """The [`AdventurePlacement`][osrlib.crawl.adventure.AdventurePlacement] for the bundled
+    [`setting`][osrlib.crawl.adventure.Adventure.setting]. Supply both fields or omit both. To place an unchanged
+    adventure separately, pass the pair to [`validate_placement`][osrlib.crawl.adventure.validate_placement]."""
 
     @model_serializer(mode="wrap")
     def _omit_empty_fields(self, handler: SerializerFunctionWrapHandler):
@@ -1257,7 +1545,16 @@ class Adventure(_Model):
         # `-> dict[str, Any]` would replace the schema's properties with a bare object, and with none it keeps the
         # schema the fields give.
         dumped = handler(self)
-        for name in ("characters", "author", "based_on", "license_notice", "document_version", "cover"):
+        for name in (
+            "characters",
+            "author",
+            "based_on",
+            "license_notice",
+            "document_version",
+            "cover",
+            "setting",
+            "placement",
+        ):
             if not getattr(self, name):
                 dumped.pop(name, None)
         return dumped
@@ -1319,22 +1616,38 @@ class Adventure(_Model):
 
     @model_validator(mode="after")
     def _day_before_night(self) -> Adventure:
-        if self.dawn_hour >= self.dusk_hour:
-            raise ValueError(f"dawn_hour {self.dawn_hour} must be earlier than dusk_hour {self.dusk_hour}")
+        _check_day(self.dawn_hour, self.dusk_hour)
+        return self
+
+    @model_validator(mode="after")
+    def _somewhere_to_go(self) -> Adventure:
+        if (self.setting is None) != (self.placement is None):
+            raise ValueError("an adventure bundles a setting and its placement together, and this one has only one")
+        if not self.dungeons and self.setting is None:
+            raise ValueError("an adventure needs at least one dungeon, unless it bundles a setting")
         return self
 
     @model_validator(mode="after")
     def _dawn_and_dusk_come(self) -> Adventure:
-        """A day from hour 0 to 24 has no dawn or dusk, so a clause that waits for one could never match."""
-        if self.dawn_hour % 24 != self.dusk_hour % 24:
-            return self
+        # The hours of a bundled setting override these, and `validate_adventure` checks the clauses against those.
+        if self.setting is None:
+            for problem in self._waits_for_no_dawn(self.dawn_hour, self.dusk_hour):
+                raise ValueError(problem)
+        return self
+
+    def _waits_for_no_dawn(self, dawn_hour: int, dusk_hour: int) -> Iterator[str]:
+        """Report clauses that require a change between day and night in perpetual daylight.
+
+        A day from hour 0 to 24 has neither, so the clause could never match.
+        """
+        if dawn_hour % 24 != dusk_hour % 24:
+            return
         for (owner, *ids), pattern in self._patterns():
             if isinstance(pattern, DawnDuskPattern):
-                raise ValueError(
-                    f"{owner.format(*ids)} waits for {pattern.moment}, and a day from dawn_hour {self.dawn_hour} to "
-                    f"dusk_hour {self.dusk_hour} has neither dawn nor dusk"
+                yield (
+                    f"{owner.format(*ids)} waits for {pattern.moment}, and a day from dawn_hour {dawn_hour} to "
+                    f"dusk_hour {dusk_hour} has neither dawn nor dusk"
                 )
-        return self
 
     def _patterns(self) -> list[tuple[tuple[str, ...], TriggerPattern]]:
         """Every authored pattern with the clause that holds it, in document order.
@@ -1464,18 +1777,23 @@ def _sort_bundle[Template: MonsterTemplate | ItemTemplate | SpellTemplate](
     return accepted, _BundleConflicts(built_in=tuple(clashes), repeated=tuple(repeats))
 
 
-def _effective_monsters(adventure: Adventure, base: MonsterCatalog) -> tuple[MonsterCatalog, _BundleConflicts]:
-    """Compose the base monster catalog with the adventure's bundled templates, first occurrence winning.
+def _effective_monsters(
+    bundle: tuple[MonsterTemplate, ...], base: MonsterCatalog
+) -> tuple[MonsterCatalog, _BundleConflicts]:
+    """Add bundled monsters to the base catalog, retaining the first template for each ID.
 
-    Always returns a usable catalog plus the ids it skipped, so both callers, `validate_adventure` and
-    `GameSession`, get a whole answer, and each turns the skipped ids into the failure type it needs.
-    An empty bundle returns the base catalog object itself, so an adventure that bundles nothing
-    copies nothing.
+    Return skipped IDs separately so validators can report conflicts alongside other problems. An empty bundle
+    reuses the base catalog.
     """
-    if not adventure.monsters:
+    if not bundle:
         return base, _BundleConflicts()
-    accepted, conflicts = _sort_bundle(adventure.monsters, {template.id for template in base.monsters})
+    accepted, conflicts = _sort_bundle(bundle, {template.id for template in base.monsters})
     return MonsterCatalog(monsters=(*base.monsters, *accepted)), conflicts
+
+
+def _bundled_monsters(adventure: Adventure) -> tuple[MonsterTemplate, ...]:
+    """Return the monsters an adventure adds to the built-in ones, with those of the setting it bundles first."""
+    return adventure.monsters if adventure.setting is None else (*adventure.setting.monsters, *adventure.monsters)
 
 
 def _effective_equipment(adventure: Adventure, base: EquipmentCatalog) -> tuple[EquipmentCatalog, _BundleConflicts]:
@@ -1639,9 +1957,14 @@ class _References:
         equipment: EquipmentCatalog,
         magic: MagicItemCatalog,
         spells: SpellCatalog,
+        town: TownSpec | None = None,
     ) -> None:
-        """Take the adventure and the effective catalogs, the built-in entries plus the adventure's bundled ones."""
+        """Take the adventure and the effective catalogs, the built-in entries plus the bundled ones.
+
+        `town` is the town the party plays in, when that isn't the adventure's own.
+        """
         self.adventure = adventure
+        self.town = adventure.town if town is None else town
         self.monsters = _ById((template.id, template) for template in monsters.monsters)
         self.equipment = _ById(
             (template.id, template)
@@ -1669,11 +1992,11 @@ class _References:
 
     @cached_property
     def town_features(self) -> dict[str, FeatureSpec]:
-        return _first_by_id((feature.id, feature) for feature in self.adventure.town.features)
+        return _first_by_id((feature.id, feature) for feature in self.town.features)
 
     @cached_property
     def town_buys_treasure(self) -> bool:
-        return TownServiceKind.TREASURE_BUYER in self.adventure.town.service_kinds
+        return TownServiceKind.TREASURE_BUYER in self.town.service_kinds
 
     @cached_property
     def dungeons(self) -> dict[str, dict[int, _LevelReferences]]:
@@ -2417,8 +2740,7 @@ def _validate_consequence(
             elif area.encounter is None:
                 errors.append(f"{site} names area {consequence.area_id!r}, which has no keyed encounter")
     elif isinstance(consequence, PlaceParty):
-        # A town placement refers to the adventure's one town and needs no check, and the
-        # location model guarantees a dungeon location's fields are set together.
+        # A town destination has no dungeon coordinates. Dungeon destinations specify a dungeon ID and level.
         location = consequence.location
         if location.dungeon_id is None or location.level_number is None:
             return
@@ -2539,27 +2861,30 @@ def _validate_quest(quest: QuestSpec, refs: _References, errors: list[str]) -> N
     _validate_hazard_modes(quest.rewards, None, f"{owner}: reward", errors)
 
 
-def _validate_bundled_treasure(adventure: Adventure, errors: list[str]) -> None:
+def _validate_bundled_treasure(bundle: tuple[MonsterTemplate, ...], errors: list[str]) -> None:
     """Check that each treasure type letter in a bundled monster's `treasure` names a treasure type."""
-    for template in adventure.monsters:
+    for template in bundle:
         for letter in _unknown_treasure_types((*template.treasure.letters, *template.treasure.parenthetical)):
             errors.append(f"bundled monster {template.id!r} has unknown treasure type {letter!r}")
 
 
-def _validate_bundled_ids(adventure: Adventure, errors: list[str]) -> None:
+def _validate_bundled_ids(bundle: tuple[MonsterTemplate, ...], errors: list[str]) -> None:
     """Refuse a bundled monster whose id starts with `npc:`, the prefix the session records an NPC adventurer under."""
-    for template in adventure.monsters:
+    for template in bundle:
         if template.id.startswith("npc:"):
             errors.append(f"bundled monster {template.id!r}: an id that starts with 'npc:' names an NPC adventurer")
 
 
-def _validate_disguises(monsters: MonsterCatalog, errors: list[str]) -> None:
+def _validate_disguises(monsters: MonsterCatalog, errors: list[str], checked: Collection[str] = ()) -> None:
     """Check that each template's `appears_as` names another template of the catalog that isn't disguised itself.
 
     The player view looks the template up for every disguised creature it shows, so a disguise has to name one.
+    `checked` has the ids of the templates that another check covers.
     """
     ids = {template.id: template for template in monsters.monsters}
     for template in monsters.monsters:
+        if template.id in checked:
+            continue
         problem = _disguise_problem(template, ids)
         if problem is not None:
             errors.append(problem)
@@ -2610,11 +2935,11 @@ def _validate_area_contents(area: AreaSpec, owner: str, refs: _References, error
             )
 
 
-def _validate_wandering(level: LevelSpec, owner: str, refs: _References, errors: list[str]) -> None:
-    """Check that the monster ids in a level's wandering table, when it has one, resolve."""
-    if level.wandering.table is None:
+def _validate_wandering(table: WanderingTable | None, owner: str, refs: _References, errors: list[str]) -> None:
+    """Check that the monster ids in the wandering table of a level or a zone, when it has one, resolve."""
+    if table is None:
         return
-    for row in level.wandering.table.rows:
+    for row in table.rows:
         if row.entry.kind != "monster":
             continue
         for monster_id in row.entry.monster_ids:
@@ -2624,20 +2949,38 @@ def _validate_wandering(level: LevelSpec, owner: str, refs: _References, errors:
                 errors.append(f"{owner}: wandering row {row.name!r} references unknown monster {monster_id!r}")
 
 
-def _validate_town_retainers(refs: _References, errors: list[str]) -> None:
-    """Report each named candidate of the town whom the session couldn't build: a class, a level, or gear it lacks.
+def _validate_wandering_conditions(
+    table: WanderingTable | None, owner: str, refs: _References, errors: list[str]
+) -> None:
+    """Check references in each wandering row's eligibility condition."""
+    for row in () if table is None else table.rows:
+        if row.requires is not None:
+            for problem in _condition_problems((row.requires,), refs):
+                errors.append(f"{owner}: wandering row {row.name!r} requires {problem}")
+
+
+def _validate_town(town: TownSpec, owner: str, refs: _References, errors: list[str]) -> None:
+    """Check a town of an adventure or a setting. `owner` is what its error lines call it."""
+    _validate_description_variants(town.description_when, owner, refs, errors)
+    _validate_town_retainers(town, owner, refs, errors)
+    _validate_town_services(town, owner, errors)
+    for feature in town.features:
+        _validate_feature_acts(feature, owner, refs, errors)
+
+
+def _validate_town_retainers(town: TownSpec, owner: str, refs: _References, errors: list[str]) -> None:
+    """Report each named candidate of a town whom the session couldn't build: a class, a level, or gear it lacks.
 
     A candidate's class has to be one that [`generate_npc_adventurer`][osrlib.core.npc.generate_npc_adventurer]
     builds, their level one the class reaches, and each item of their gear a mundane item of the session's
     effective catalog. A [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers] builds each candidate, so
     one that fails here would make the command raise.
     """
-    town = refs.adventure.town
     if town.retainers is None:
         return
     classes = load_classes()
     for candidate in town.retainers.candidates:
-        subject = f"town retainer candidate {candidate.id!r}"
+        subject = f"{owner} retainer candidate {candidate.id!r}"
         if candidate.class_id not in _KITS:
             errors.append(f"{subject} has unknown class {candidate.class_id!r}")
         else:
@@ -2654,13 +2997,13 @@ def _validate_town_retainers(refs: _References, errors: list[str]) -> None:
                 errors.append(f"{subject} carries unknown item {item_id!r}")
 
 
-def _validate_town_services(town: TownSpec, errors: list[str]) -> None:
+def _validate_town_services(town: TownSpec, owner: str, errors: list[str]) -> None:
     """Report prices and people for hire that the town's own list of services puts out of the party's reach."""
     kinds = town.service_kinds
     if town.healing_prices and TownServiceKind.TEMPLE not in kinds:
-        errors.append("town sets healing_prices, and its offered_services list no temple")
+        errors.append(f"{owner} sets healing_prices, and its offered_services list no temple")
     if town.retainers is not None and TownServiceKind.HIRING_HALL not in kinds:
-        errors.append("town sets retainers, and its offered_services list no hiring_hall")
+        errors.append(f"{owner} sets retainers, and its offered_services list no hiring_hall")
 
 
 def _character_defined(adventure: Adventure, character_ref: str) -> bool:
@@ -2733,10 +3076,10 @@ def _play_reference_problems(
     `equipment`, and `spells` are the session's effective catalogs.
     """
     errors: list[str] = []
-    _validate_bundled_treasure(adventure, errors)
+    _validate_bundled_treasure(_bundled_monsters(adventure), errors)
     _validate_disguises(monsters, errors)
     refs = _References(adventure, monsters, equipment, magic, spells)
-    _validate_town_retainers(refs, errors)
+    _validate_town_retainers(adventure.town, _TOWN_REF, refs, errors)
     _validate_characters(refs, errors)
     for feature in adventure.town.features:
         _validate_feature_prices(feature, _TOWN_REF, refs, errors)
@@ -2755,7 +3098,7 @@ def _play_reference_problems(
                 _validate_trap_target(feature.trap, _Label(owner, "feature", feature.id), refs, errors)
                 _validate_feature_items(feature, owner, refs, errors)
                 _validate_feature_prices(feature, owner, refs, errors)
-            _validate_wandering(level, owner, refs, errors)
+            _validate_wandering(level.wandering.table, owner, refs, errors)
             for transition in level.transitions:
                 _validate_transition_target(transition, f"{owner}: transition at {transition.position}", refs, errors)
             _validate_hidden_transitions(level, owner, errors)
@@ -2784,7 +3127,9 @@ def _validate_hidden_transitions(level: LevelSpec, owner: str, errors: list[str]
             )
 
 
-def _validate_canonical_references(adventure: Adventure, errors: list[str] | None = None) -> None:
+def _validate_canonical_references(
+    adventure: Adventure, errors: list[str] | None = None, town: TownSpec | None = None
+) -> None:
     """Reject ambiguous canonical area and feature references.
 
     Dungeon, level, and object ids may contain colons. The overlay still stores area and feature
@@ -2795,6 +3140,7 @@ def _validate_canonical_references(adventure: Adventure, errors: list[str] | Non
         adventure: The authored adventure to inspect.
         errors: A list to append validation problems to. When omitted, the helper raises a
             [`ContentValidationError`][osrlib.errors.ContentValidationError] itself.
+        town: The town the party plays in, when that isn't the adventure's own.
 
     Raises:
         ContentValidationError: If a canonical reference names more than one authored occurrence
@@ -2804,7 +3150,7 @@ def _validate_canonical_references(adventure: Adventure, errors: list[str] | Non
     # A feature of the town has the reference `"town:{id}"`, which an id with colons in it could make a dungeon's too.
     seen: dict[str, tuple[str, str, int, str, str]] = {
         f"{_TOWN_REF}:{feature.id}": ("feature", _TOWN_REF, 0, feature.id, f"town feature occurrence {index}")
-        for index, feature in enumerate(adventure.town.features, 1)
+        for index, feature in enumerate((town or adventure.town).features, 1)
     }
     for dungeon in adventure.dungeons:
         for level in dungeon.levels:
@@ -2846,13 +3192,16 @@ def _validate_canonical_references(adventure: Adventure, errors: list[str] | Non
 
 
 def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment: EquipmentCatalog) -> None:
-    """Check that every id in an adventure refers to something that exists, and that the session can play it.
+    """Check the adventure's references, catalogs, and any bundled map and placement.
 
-    Call it while you write an adventure. It follows the references in the tree and raises once,
-    with a list of everything wrong, so you can fix the whole document in one pass. It changes
-    nothing, and it returns `None` when the adventure passes.
-    [`GameSession.new`][osrlib.crawl.session.GameSession.new] calls it too, so a session never starts
-    on content that fails these checks.
+    Call this as you write. It returns `None` on success and leaves the adventure unchanged.
+    [`GameSession.new`][osrlib.crawl.session.GameSession.new] runs the same checks before starting a game.
+
+    For a bundled [`setting`][osrlib.crawl.adventure.Adventure.setting], this includes the checks of
+    [`validate_setting`][osrlib.crawl.adventure.validate_setting] and
+    [`validate_placement`][osrlib.crawl.adventure.validate_placement]. The setting supplies daylight hours,
+    additional monsters, and the home town. Only features and named candidates for hire come from the adventure's
+    original town. Map and town reference errors in the setting start with `setting:`.
 
     For the whole adventure, it checks that:
 
@@ -2864,7 +3213,7 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     - No bundled monster's id starts with `npc:`, which is how patterns and defeat records name an NPC adventurer.
     - Each treasure type letter in a bundled monster's `treasure` is the letter of a treasure type
       in [`load_treasure_tables`][osrlib.data.load_treasure_tables]`()`.
-    - Each dungeon id in the town's `travel_turns` is a dungeon of the adventure.
+    - Without a map, each key in the town's `travel_turns` must match a dungeon ID in the adventure.
     - Each named candidate in the town's [`retainers`][osrlib.crawl.adventure.TownSpec.retainers] has a built-in
       class, the normal human included, a level that class has, and gear whose every id is a mundane item in
       `equipment` or among the bundled items.
@@ -3079,22 +3428,48 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
         ```
     """
     _refuse_over_limits(adventure)
+    setting, placement = adventure.setting, adventure.placement
+    if setting is None or placement is None:
+        errors = _adventure_problems(adventure, monsters, equipment)
+    else:
+        errors = [
+            *(f"setting: {problem}" for problem in _setting_problems(setting, monsters, equipment)),
+            *_placed_problems(adventure, setting, placement, monsters, equipment),
+        ]
+    _refuse_problems("adventure", errors)
+
+
+def _refuse_problems(document: str, errors: list[str]) -> None:
+    if errors:
+        raise ContentValidationError(f"{document} validation failed:\n" + "\n".join(errors))
+
+
+def _adventure_problems(
+    adventure: Adventure,
+    monsters: MonsterCatalog,
+    equipment: EquipmentCatalog,
+    home: TownSpec | None = None,
+    setting_monsters: tuple[MonsterTemplate, ...] = (),
+) -> list[str]:
+    """Check the adventure against its base town or the merged home town for a placement."""
     errors: list[str] = []
     if reserved := _reserved_id(adventure):
         errors.append(f"id {reserved!r} is reserved for content from another adventure")
     magic = load_magic_items()
-    effective, conflicts = _effective_monsters(adventure, monsters)
+    own = {template.id for template in adventure.monsters}
+    around, _ = _effective_monsters(tuple(one for one in setting_monsters if one.id not in own), monsters)
+    effective, conflicts = _effective_monsters(adventure.monsters, around)
     errors.extend(conflicts.lines("monster"))
     effective_items, item_conflicts = _effective_equipment(adventure, equipment)
     errors.extend(item_conflicts.lines("item"))
     effective_spells, spell_conflicts = _effective_spells(adventure, load_spells())
     errors.extend(spell_conflicts.lines("spell"))
-    refs = _References(adventure, effective, effective_items, magic, effective_spells)
-    _validate_canonical_references(adventure, errors)
-    _validate_bundled_treasure(adventure, errors)
+    refs = _References(adventure, effective, effective_items, magic, effective_spells, home)
+    _validate_canonical_references(adventure, errors, home)
+    _validate_bundled_treasure(adventure.monsters, errors)
     _validate_character_ids(adventure, errors)
-    _validate_bundled_ids(adventure, errors)
-    _validate_disguises(effective, errors)
+    _validate_bundled_ids(adventure.monsters, errors)
+    _validate_disguises(effective, errors, checked={template.id for template in setting_monsters} - own)
     _validate_valuable_ids(refs, errors)
     seen_characters: set[str] = set()
     for character in adventure.characters:
@@ -3102,14 +3477,16 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
             errors.append(f"character {character.id!r}: id is not unique")
         seen_characters.add(character.id)
     _validate_characters(refs, errors)
-    for dungeon_id in adventure.town.travel_turns:
-        if dungeon_id not in refs.dungeons:
-            errors.append(f"town travel names unknown dungeon {dungeon_id!r}")
-    _validate_description_variants(adventure.town.description_when, "town", refs, errors)
-    _validate_town_retainers(refs, errors)
-    _validate_town_services(adventure.town, errors)
-    for feature in adventure.town.features:
-        _validate_feature_acts(feature, _TOWN_REF, refs, errors)
+    if home is None:
+        for dungeon_id in adventure.town.travel_turns:
+            if dungeon_id not in refs.dungeons:
+                errors.append(f"town travel names unknown dungeon {dungeon_id!r}")
+        _validate_town(adventure.town, _TOWN_REF, refs, errors)
+    else:
+        # On a map only the features and the candidates of the adventure's own town are in play.
+        _validate_town_retainers(adventure.town, _TOWN_REF, refs, errors)
+        for feature in adventure.town.features:
+            _validate_feature_acts(feature, _TOWN_REF, refs, errors)
     far_cells = _passage_far_cells(adventure)
     for dungeon in adventure.dungeons:
         if not any(level.entrance is not None for level in dungeon.levels):
@@ -3171,12 +3548,8 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
                 covering = None if feature.cell is None else on_level.area_at(feature.cell)
                 if not feature.guarded and (covering is None or covering.encounter is None):
                     errors.append(f"{owner}: feature {feature.id!r} sets guarded=False on a cell with no monsters")
-            _validate_wandering(level, owner, refs, errors)
-            if level.wandering.table is not None:
-                for row in level.wandering.table.rows:
-                    if row.requires is not None:
-                        for problem in _condition_problems((row.requires,), refs):
-                            errors.append(f"{owner}: wandering row {row.name!r} requires {problem}")
+            _validate_wandering(level.wandering.table, owner, refs, errors)
+            _validate_wandering_conditions(level.wandering.table, owner, refs, errors)
             for key, edge in level.edges.items():
                 if not _edge_key_on_grid(key, level):
                     errors.append(f"{owner}: edge key {key!r} is not the edge_key of a side of a cell on the grid")
@@ -3211,8 +3584,362 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
             errors.append(f"quest {quest.id!r}: id is not unique")
         seen_quests.add(quest.id)
         _validate_quest(quest, refs, errors)
-    if errors:
-        raise ContentValidationError("adventure validation failed:\n" + "\n".join(errors))
+    return errors
+
+
+def home_town(adventure: Adventure, setting: Setting, placement: AdventurePlacement) -> TownSpec:
+    """Build the home town for a placed adventure without changing either document.
+
+    The setting supplies the name, descriptions, services, prices, and hiring rules. The adventure contributes
+    town features and named candidates for hire. For each list, matching IDs replace the setting's entries in
+    place. New entries follow in adventure order. If the town lacks explicit hiring rules and the adventure adds
+    candidates, the defaults from [`TownRetainers`][osrlib.crawl.adventure.TownRetainers] apply.
+
+    Args:
+        adventure: Source of the additional features and candidates.
+        setting: Map and towns to choose from.
+        placement: The placement whose `town` ID selects the base town.
+
+    Returns:
+        A new [`TownSpec`][osrlib.crawl.adventure.TownSpec] with an empty `travel_turns` mapping.
+
+    Raises:
+        ValueError: If the town ID is unknown or the merged list exceeds 100 distinct candidates.
+
+    Examples:
+        ```python
+        from osrlib.crawl.adventure import (
+            Adventure,
+            AdventurePlacement,
+            Setting,
+            SettingTown,
+            TownSpec,
+            home_town,
+        )
+        from osrlib.crawl.dungeon import FeatureSpec
+        from osrlib.crawl.region import RegionSpec
+
+        vale = Setting(
+            id="ashvale",
+            name="The Ashvale",
+            region=RegionSpec(rows=("PP",), legend={"P": "clear"}),
+            towns=(SettingTown(id="alder", at="0101", town=TownSpec(name="Alder")),),
+        )
+        patron = FeatureSpec(id="patron", kind="custom", name="The Patron")
+        placement = AdventurePlacement(town="alder")
+        errand = Adventure(
+            name="An Errand", town=TownSpec(name="Anytown", features=(patron,)), setting=vale, placement=placement
+        )
+        town = home_town(errand, vale, placement)
+        print(town.name, [feature.id for feature in town.features])
+        # Alder ['patron']
+        ```
+    """
+    town = setting.town(placement.town).town
+    return _joined_town(town, adventure.town.features, _named_candidates(adventure.town))
+
+
+def _joined_town(
+    town: TownSpec, features: tuple[FeatureSpec, ...], added: tuple[RetainerCandidate, ...] = ()
+) -> TownSpec:
+    """Return a setting's town with the features and the candidates that an adventure adds."""
+    changes: dict[str, object] = {"features": _with_added(town.features, features), "travel_turns": FrozenMap()}
+    if added:
+        rules = town.retainers or TownRetainers()
+        changes["retainers"] = rules.model_copy(update={"candidates": _with_added(rules.candidates, added)})
+    return town.model_copy(update=changes)
+
+
+def _named_candidates(town: TownSpec) -> tuple[RetainerCandidate, ...]:
+    return town.retainers.candidates if town.retainers is not None else ()
+
+
+def _with_added[Entry: FeatureSpec | RetainerCandidate](
+    entries: tuple[Entry, ...], added: tuple[Entry, ...]
+) -> tuple[Entry, ...]:
+    """Return a setting's entries and an adventure's, which take the places of those with the same ids."""
+    return tuple({entry.id: entry for entry in (*entries, *added)}.values())
+
+
+def validate_setting(setting: Setting) -> None:
+    """Check a setting independently of any adventure.
+
+    Use this after editing a map or loading a draft. On success the function returns `None` without changing
+    the setting. It checks the following constraints.
+
+    - Every address lies on the map. Each route joins adjacent dry hexes, including rivers.
+    - Each town occupies dry land with at least one dry neighbour. Towns needn't all be connected.
+    - A hex can have one town, one named place, and one zone. Town IDs must be unique, as must zone IDs.
+    - Monster IDs, disguises, and treasure types must resolve against the built-in and setting catalogs.
+    - Town services, features, hiring, and zone tables must work independently of any adventure. Use built-in
+      items and classes in references. Town `travel_turns` keys need no matching dungeon.
+    - IDs can't use the reserved form `@<key>/<id>`. Length limits match those for
+      [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] and apply before other checks.
+
+    Args:
+        setting: The [`Setting`][osrlib.crawl.adventure.Setting] to check before placing adventures on it.
+
+    Raises:
+        ContentValidationError: If any check fails. The message starts with `setting validation failed:` and lists
+            problems on separate lines.
+
+    Examples:
+        ```python
+        from osrlib.crawl.adventure import Setting, SettingTown, TownSpec, validate_setting
+        from osrlib.crawl.region import RegionSpec, RouteSpec
+        from osrlib.errors import ContentValidationError
+
+        broken = Setting(
+            id="ashvale",
+            name="The Ashvale",
+            region=RegionSpec(
+                rows=("FPW", "FPW"),
+                legend={"F": "forest", "P": "clear", "W": "water"},
+                routes=(RouteSpec(kind="road", name="The Low Road", path=("0101", "0202", "0302")),),
+            ),
+            towns=(SettingTown(id="alder", at="0104", town=TownSpec(name="Alder")),),
+        )
+        try:
+            validate_setting(broken)
+        except ContentValidationError as error:
+            print(error)
+        # setting validation failed:
+        # routes[0] 'The Low Road': on water: 0302
+        # routes[0] 'The Low Road': not neighbours: 0101 and 0202
+        # town 'alder': off the map: 0104
+        ```
+    """
+    _refuse_over_limits(setting, "setting")
+    errors = _setting_problems(setting, load_monsters(), load_equipment())
+    if reserved := _reserved_id(setting):
+        errors.insert(0, f"id {reserved!r} is reserved for content from another adventure")
+    _refuse_problems("setting", errors)
+
+
+def _setting_problems(setting: Setting, monsters: MonsterCatalog, equipment: EquipmentCatalog) -> list[str]:
+    errors = _map_problems(setting)
+    effective, conflicts = _effective_monsters(setting.monsters, monsters)
+    errors.extend(conflicts.lines("monster"))
+    _validate_bundled_treasure(setting.monsters, errors)
+    _validate_bundled_ids(setting.monsters, errors)
+    _validate_disguises(effective, errors)
+    # An adventure with nothing in it but the setting has exactly what a setting's conditions can name.
+    first = setting.towns[0]
+    empty = Adventure(name="", town=first.town, setting=setting, placement=AdventurePlacement(town=first.id))
+    refs = _References(empty, effective, equipment, load_magic_items(), load_spells())
+    for zone in setting.region.zones:
+        owner = f"zone {zone.id!r}"
+        _validate_wandering(zone.table, owner, refs, errors)
+        _validate_wandering_conditions(zone.table, owner, refs, errors)
+    for town in setting.towns:
+        _validate_town(town.town, f"town {town.id!r}", refs, errors)
+    return errors
+
+
+def _map_problems(setting: Setting) -> list[str]:
+    """Return what's wrong with where things are on a setting's map. Each line has all the hexes with one problem."""
+    region = setting.region
+    errors: list[str] = []
+    for index, route in enumerate(region.routes):
+        owner = f"routes[{index}]" + (f" {route.name!r}" if route.name else "")
+        _validate_hexes(route.path, region, owner, errors, dry=True)
+        steps = dict.fromkeys(pairwise(route.path))
+        if gaps := [f"{one} and {other}" for one, other in steps if hex_distance(one, other) != 1]:
+            errors.append(f"{owner}: not neighbours: {', '.join(gaps)}")
+    places: set[str] = set()
+    for place in region.places:
+        owner = f"place {place.name!r}"
+        _validate_hexes((place.at,), region, owner, errors)
+        if place.at in places:
+            errors.append(f"{owner}: already the hex of another place: {place.at}")
+        places.add(place.at)
+    zones: set[str] = set()
+    zoned: set[str] = set()
+    for zone in region.zones:
+        owner = f"zone {zone.id!r}"
+        if zone.id in zones:
+            errors.append(f"{owner}: id is not unique")
+        zones.add(zone.id)
+        _validate_hexes(zone.hexes, region, owner, errors)
+        if shared := [address for address in dict.fromkeys(zone.hexes) if address in zoned]:
+            errors.append(f"{owner}: already in another zone: {', '.join(shared)}")
+        zoned.update(zone.hexes)
+    if region.charted != "all":
+        _validate_hexes(region.charted, region, "charted", errors)
+    towns: set[str] = set()
+    settled: set[str] = set()
+    for town in setting.towns:
+        owner = f"town {town.id!r}"
+        if town.id in towns:
+            errors.append(f"{owner}: id is not unique")
+        towns.add(town.id)
+        _validate_hexes((town.at,), region, owner, errors, dry=True)
+        if _on_dry_land(town.at, region) and region.open_way(town.at, HexDirection.NORTH) is None:
+            errors.append(f"{owner}: no way out on foot: {town.at}")
+        if town.at in settled:
+            errors.append(f"{owner}: already the hex of another town: {town.at}")
+        settled.add(town.at)
+    return errors
+
+
+def _on_dry_land(address: str, region: RegionSpec) -> bool:
+    return region.in_bounds(address) and TERRAIN_RULES[region.terrain(address)].walkable
+
+
+def _validate_hexes(
+    addresses: Iterable[str], region: RegionSpec, owner: str, errors: list[str], *, dry: bool = False
+) -> None:
+    """Report the addresses that are off the map, and, for something that has to be on `dry` land, those on water."""
+    off: list[str] = []
+    wet: list[str] = []
+    for address in dict.fromkeys(addresses):
+        if not region.in_bounds(address):
+            off.append(address)
+        elif dry and not _on_dry_land(address, region):
+            wet.append(address)
+    if off:
+        errors.append(f"{owner}: off the map: {', '.join(off)}")
+    if wet:
+        errors.append(f"{owner}: on water: {', '.join(wet)}")
+
+
+def validate_placement(adventure: Adventure, setting: Setting, placement: AdventurePlacement) -> None:
+    """Check an adventure against a particular setting and placement.
+
+    Call [`validate_setting`][osrlib.crawl.adventure.validate_setting] first to catch problems in the setting
+    itself. For a bundled pair, [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] runs both checks.
+    Success returns `None` and leaves the inputs unchanged.
+
+    Validation checks the adventure against the setting's daylight hours, monster catalog, and the town returned by
+    [`home_town`][osrlib.crawl.adventure.home_town]. For example, a trigger that waits for a treasure sale needs a
+    treasure buyer there. Only features and named candidates come from the original town.
+
+    - The home town must exist. If the adventure adds candidates, it needs a hiring hall and at most 100 distinct
+      candidates after merging.
+    - Every listed dungeon ID must exist and each site must lie on dry land within the map.
+    - Each shared flag needs a distinct setting key. Site and guide conditions must resolve in the adventure.
+    - The two documents can't define monsters with the same ID.
+    - Triggers and quests that wait for dawn or dusk require a change between night and day.
+
+    A missing site or a site cut off by water is valid because another dungeon might lead there.
+    [`review_adventure`][osrlib.crawl.review.review_adventure] reports both for a bundled map.
+
+    Args:
+        adventure: The adventure to check, including its dungeons, triggers, and quests.
+        setting: The setting to use for this check, even if the adventure bundles a different one.
+        placement: The home town, sites, flag pairs, and guide conditions to check.
+
+    Raises:
+        ContentValidationError: If any check fails. The message starts with `placement validation failed:` and lists
+            problems on separate lines.
+
+    Examples:
+        ```python
+        from osrlib.crawl.adventure import (
+            Adventure,
+            AdventurePlacement,
+            Setting,
+            SettingTown,
+            SitePlacement,
+            TownSpec,
+            validate_placement,
+        )
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+        from osrlib.crawl.region import RegionSpec
+        from osrlib.errors import ContentValidationError
+
+        vale = Setting(
+            id="ashvale",
+            name="The Ashvale",
+            region=RegionSpec(rows=("PP", "PP"), legend={"P": "clear"}),
+            towns=(SettingTown(id="alder", at="0101", town=TownSpec(name="Alder")),),
+        )
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+        delve = Adventure(
+            name="A First Delve",
+            town=TownSpec(name="Startingdale"),
+            dungeons=(DungeonSpec(id="crypt", levels=(level,)),),
+        )
+        placement = AdventurePlacement(town="elder", dungeons={"crypt": SitePlacement(at="0301")})
+        try:
+            validate_placement(delve, vale, placement)
+        except ContentValidationError as error:
+            print(error)
+        # placement validation failed:
+        # placement names unknown town 'elder'
+        # site of dungeon 'crypt': off the map: 0301
+        ```
+    """
+    _refuse_over_limits(adventure, "placement")
+    _refuse_over_limits(setting, "placement")
+    _refuse_over_limits(placement, "placement")
+    errors = _placed_problems(adventure, setting, placement, load_monsters(), load_equipment())
+    if reserved := _reserved_id(placement):
+        errors.insert(0, f"id {reserved!r} is reserved for content from another adventure")
+    _refuse_problems("placement", errors)
+
+
+def _placed_problems(
+    adventure: Adventure,
+    setting: Setting,
+    placement: AdventurePlacement,
+    monsters: MonsterCatalog,
+    equipment: EquipmentCatalog,
+) -> list[str]:
+    """Return what's wrong with an adventure where it's placed, and nothing that's wrong with the setting alone."""
+    errors: list[str] = []
+    items, _ = _effective_equipment(adventure, equipment)
+    refs = _References(adventure, monsters, items, load_magic_items(), load_spells())
+    home = _placed_home(adventure, setting, placement, errors)
+    for dungeon_id, site in placement.dungeons.items():
+        owner = f"site of dungeon {dungeon_id!r}"
+        if dungeon_id not in refs.dungeons:
+            errors.append(f"placement names unknown dungeon {dungeon_id!r}")
+        _validate_hexes((site.at,), setting.region, owner, errors, dry=True)
+        if site.shown_when is not None:
+            for problem in _condition_problems((site.shown_when,), refs):
+                errors.append(f"{owner}: shown_when references {problem}")
+    for problem in _condition_problems(placement.guided_when, refs):
+        errors.append(f"placement guided_when references {problem}")
+    shared: dict[str, str] = {}
+    for own, flag in placement.flags.items():
+        if flag in shared:
+            errors.append(f"placement pairs setting flag {flag!r} with both {shared[flag]!r} and {own!r}")
+        shared.setdefault(flag, own)
+    of_setting = {template.id for template in setting.monsters}
+    for template_id in dict.fromkeys(template.id for template in adventure.monsters if template.id in of_setting):
+        errors.append(f"monster id {template_id!r} is bundled by both the adventure and the setting")
+    errors.extend(adventure._waits_for_no_dawn(setting.dawn_hour, setting.dusk_hour))
+    errors.extend(_adventure_problems(adventure, monsters, equipment, home, setting.monsters))
+    return errors
+
+
+def _placed_home(adventure: Adventure, setting: Setting, placement: AdventurePlacement, errors: list[str]) -> TownSpec:
+    """Return the home town of a placed adventure, for the checks of what the adventure needs there.
+
+    If the town ID is unknown, consider features from every town to avoid reporting spurious missing references.
+    If the merged candidate list is too long, omit the extra candidates so other checks can still run.
+    """
+    own = adventure.town.features
+    town = next((town.town for town in setting.towns if town.id == placement.town), None)
+    if town is None:
+        errors.append(f"placement names unknown town {placement.town!r}")
+        # The author might mean any of the towns.
+        features = tuple(feature for town in setting.towns for feature in town.town.features)
+        return TownSpec(name="", features=_with_added(features, own))
+    added = _named_candidates(adventure.town)
+    if added and TownServiceKind.HIRING_HALL not in town.service_kinds:
+        errors.append(
+            f"the adventure's town names retainer candidates, and home town {placement.town!r} has no hiring_hall"
+        )
+    count = len({candidate.id for candidate in (*_named_candidates(town), *added)})
+    if count > 100:
+        errors.append(
+            f"home town {placement.town!r} has {count} retainer candidates with the adventure's, and a town has at "
+            "most 100"
+        )
+        return _joined_town(town, own)
+    return home_town(adventure, setting, placement)
 
 
 class AdventureLength(_Model):

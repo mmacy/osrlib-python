@@ -13,9 +13,10 @@ The crawl framework has these modules:
   between them (walls, doors, and openings), keyed areas, features, traps, and transitions like
   stairs. [`DungeonState`][osrlib.crawl.dungeon.DungeonState] is where the session records how
   play changes that content.
-- [`osrlib.crawl.adventure`][osrlib.crawl.adventure]: combine dungeons and a town into an
-  [`Adventure`][osrlib.crawl.adventure.Adventure], the document a session plays, and check it with
-  [`validate_adventure`][osrlib.crawl.adventure.validate_adventure].
+- [`osrlib.crawl.adventure`][osrlib.crawl.adventure] defines an [`Adventure`][osrlib.crawl.adventure.Adventure]
+  and its optional [`Setting`][osrlib.crawl.adventure.Setting]. Place adventures on a shared map or bundle one
+  with its map. Check the result with [`validate_adventure`][osrlib.crawl.adventure.validate_adventure].
+- [`osrlib.crawl.region`][osrlib.crawl.region] provides the hex grid, routes, landmarks, and encounter zones.
 - [`osrlib.crawl.review`][osrlib.crawl.review]: find what's wrong with an adventure that loads, such as a last quest
   nobody can complete, a trigger that waits for a flag nothing sets, or a text only a referee would read.
 - [`osrlib.crawl.party`][osrlib.crawl.party]: put characters in a

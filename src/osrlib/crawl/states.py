@@ -92,7 +92,7 @@ from osrlib.core.monsters import IdAllocator, MonsterInstance
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import SpellTemplate
 from osrlib.crawl._limits import _template_lines
-from osrlib.crawl._names import _KEY_PATTERN, _qualified_id
+from osrlib.crawl._names import _Key, _qualified_id
 from osrlib.crawl._ref_lists import _RefList
 from osrlib.crawl.dungeon import DungeonState
 from osrlib.crawl.hiring import Applicant, _refuse_shared_applicant_ids
@@ -116,10 +116,6 @@ __all__ = [
     "SettingState",
     "TownState",
 ]
-
-
-_AdventureKey = Annotated[str, Field(pattern=rf"^{_KEY_PATTERN}$")]
-"""The key of an adventure and its town."""
 
 
 def _adventure_key(name: str) -> str:
@@ -387,7 +383,7 @@ class MemberRecord(_Model):
     """The IDs of the applicants for hire who had turned the character down, in any town."""
     left_round: int = Field(ge=0)
     """The round on the party's clock when the character left."""
-    town: _AdventureKey
+    town: _Key
     """The key of the town the character is in, which is the key of its adventure."""
 
 
@@ -525,7 +521,7 @@ class PartyState(_WithDefinitions):
     Either clears the list. Until then, the party can't win. In town the game refuses dungeon entry,
     trip settlement, and [`Rejoin`][osrlib.crawl.commands.Rejoin] with `party.fallen`. For player displays use
     [`PlayerView.party_fallen`][osrlib.crawl.views.PlayerView.party_fallen]."""
-    needed: dict[_AdventureKey, list[str]] = {}
+    needed: dict[_Key, list[str]] = {}
     """Item and valuable IDs required by unfinished adventures, sorted and grouped by adventure key.
 
     [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] records these IDs when the party leaves
@@ -674,7 +670,7 @@ class SettingState(_Model):
 
     model_config = ConfigDict(validate_assignment=True)
 
-    towns: dict[_AdventureKey, TownState] = {}
+    towns: dict[_Key, TownState] = {}
     """Each town, indexed by its adventure's [`AdventureState.key`][osrlib.crawl.states.AdventureState.key].
     Use `session.setting_state.towns[session.adventure_state.key]` to look up the current town."""
 
@@ -695,7 +691,7 @@ class AdventureState(_WithDefinitions):
 
     model_config = ConfigDict(validate_assignment=True, validate_default=True)
 
-    key: _AdventureKey
+    key: _Key
     """The key for this adventure and its town. Use 1 to 40 lowercase ASCII letters, digits, hyphens, or
     underscores, starting with a letter or digit. A return uses the same key. A fresh start derives the key from
     [`Adventure.name`][osrlib.crawl.adventure.Adventure.name] unless you pass one. For example, `"The Mines of Ash"`

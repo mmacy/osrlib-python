@@ -113,6 +113,7 @@ FREE = frozenset(
     "Adventure.author Adventure.based_on Adventure.cover Adventure.description Adventure.document_version "
     "Adventure.hooks Adventure.license_notice AreaSpec.description AreaSpec.referee_notes DungeonSpec.description "
     "DungeonSpec.referee_notes FeatureSpec.description FeatureSpec.description_emptied FeatureSpec.referee_notes "
+    "HexSpec.description HexSpec.referee_notes "
     "LevelSpec.description LevelSpec.guidance LevelSpec.referee_notes RefereeSection.text RefereeSection.title "
     "RosterEntry.referee_notes TownServiceSpec.description TownSpec.description TownSpec.referee_notes "
     "TownSpec.services "
@@ -127,11 +128,14 @@ SIZED = frozenset(
 )
 """The other string fields of the models whose whole JSON has a limit."""
 
-WORDS = frozenset({"duration", "range", "letters", "overrides_applied", "source"})
+WORDS = frozenset(
+    {"at", "charted", "duration", "hexes", "letters", "overrides_applied", "path", "range", "rows", "source"}
+)
 """The other string fields that hold no text that play repeats.
 
-A spell's range and duration are inside its limit, the models check the letters and the overrides against a list, and
-the interpreter writes its own stamp over an authored `source`."""
+The address of a hex has four digits, and a row of a map at most 99 letters. A spell's range and duration are inside its
+limit, the models check the letters and the overrides against a list, and the interpreter writes its own stamp over an
+authored `source`."""
 
 
 def _string_fields(model: type[BaseModel], seen: set[type]) -> Iterator[tuple[type, str]]:
@@ -206,8 +210,9 @@ def test_every_mapping_of_an_adventure_with_authored_keys_is_checked():
         for name, field in model.model_fields.items()
         if "FrozenMap" in repr(field) and re.search(r"Mapping\[(typing\.)?(Annotated\[)?str", repr(field.annotation))
     }
-    # The keys of the other two are the names of an ability's, an item's, an effect's, or a target's parameters.
-    assert keyed == {*_limits._KEYED_FIELDS, "params", "dimensions"}
+    # A key of a map's legend is one letter. The keys of the other two are the names of an ability's, an item's, an
+    # effect's, or a target's parameters.
+    assert keyed == {*_limits._KEYED_FIELDS, "legend", "params", "dimensions"}
 
 
 def _table(table_id: str, **fields) -> WanderingTable:

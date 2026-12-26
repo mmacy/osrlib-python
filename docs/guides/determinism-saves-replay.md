@@ -69,6 +69,10 @@ For a single hand-off after victory or a voluntary departure, call [`GameSession
 
 Save the whole game if you need the towns, map, or logs too. To replay an adventure that started from a hand-off, use `replay_session` on that adventure's save. The opening includes the incoming state, so you don't have to replay earlier adventures.
 
+## Save a setting for reuse
+
+Store the dictionary from [`save_setting`][osrlib.persistence.save_setting] as JSON. Its `kind` is `"setting"`. The [setting document](settings-and-hex-maps.md#validate-and-save-the-ashvale) contains the original hex map, towns, and monsters. Save each adventure's placement separately or bundle it with the setting in the adventure. Pass the decoded setting document to [`load_setting`][osrlib.persistence.load_setting], then call [`validate_setting`][osrlib.crawl.adventure.validate_setting] to check the map and references.
+
 ## Replay from a seed and command log
 
 Use [`replay_game`][osrlib.persistence.replay_game] for a command log you stored without a save or a game you started before 3.0. If you have an older save, load it with `load_game` to get `master_seed`, `adventure`, `ruleset`, and `command_log`. You still need the starting characters, since the party can change during play.
@@ -116,7 +120,7 @@ If you're moving from 2.38.0, follow [Upgrading to osrlib 3.0](upgrading-to-3.md
 
 Every stamped document has four keys, `kind`, `schema_version`, `engine_version`, and `payload`. [`stamp_document`][osrlib.versioning.stamp_document] creates this envelope and [`check_document`][osrlib.versioning.check_document] checks it.
 
-- [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION] is `6` for every document kind, including adventures, characters, parties, content packs, and saves. New optional fields can use the same version. Renaming a field, removing one, or changing its meaning requires a new version.
+- [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION] is `6` for every document kind, including adventures, settings, characters, parties, campaigns, content packs, and saves. New optional fields can use the same version. Renaming a field, removing one, or changing its meaning requires a new version.
 - [`engine_version`][osrlib.versioning.engine_version] identifies the installed package. Loading can work across releases even when a rules change would alter the outcome of a replay.
 
 **Engines before osrlib 3.0 refuse schema 6 documents** with [`SaveVersionError`][osrlib.errors.SaveVersionError], even for an adventure whose content hasn't changed. If you publish adventures for older games, retain the original documents for those readers.

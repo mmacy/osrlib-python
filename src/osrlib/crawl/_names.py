@@ -8,9 +8,9 @@ import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from functools import cache
-from typing import TYPE_CHECKING, Any, Literal, TypeAliasType, get_args
+from typing import TYPE_CHECKING, Annotated, Any, Literal, TypeAliasType, get_args
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from osrlib.core.character import Character
 from osrlib.core.classes import WeaponPolicy
@@ -34,6 +34,9 @@ if TYPE_CHECKING:
 
 
 _KEY_PATTERN = r"[a-z0-9][a-z0-9_-]{0,39}"
+_Key = Annotated[str, Field(pattern=rf"^{_KEY_PATTERN}$")]
+"""Format shared by adventure keys and setting IDs."""
+
 _QUALIFIED = re.compile(rf"@({_KEY_PATTERN})/(.+)", re.DOTALL)
 
 
