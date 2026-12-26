@@ -38,7 +38,7 @@ from osrlib.core.spells import (
 from osrlib.core.validation import Rejection
 from osrlib.crawl._doors import _dispel_doors, _door_spell_outcome, _door_spell_rejections
 from osrlib.crawl._lasting_modifiers import _is_curse, _lift_effect
-from osrlib.crawl._party_location import _cell_ref, _location
+from osrlib.crawl._party_location import _cell_ref, _effect_site, _range_scale
 from osrlib.crawl._party_members import _living_member, _member_able, _named_spell_target
 from osrlib.crawl._stated_hit_points import _referee_companion_ids
 from osrlib.crawl.commands import CastSpell, LearnSpell, PrepareSpells
@@ -201,7 +201,7 @@ def _handle_cast_spell(session, command: CastSpell) -> tuple[list[Rejection], li
         spell = session._named_spell(command.spell_id)
     except ValueError:
         return [Rejection(code="magic.cast.unknown_spell", params={"spell": command.spell_id})], []
-    if _location(session).kind == "dungeon" and session.ledger.active_on(_cell_ref(session), "silence"):
+    if _in_stationary_silence(session):
         return [Rejection(code="magic.cast.silenced_area", params={"caster": member.id})], []
     targets: list[Creature | str] = []
     for target_ref in command.targets:
@@ -296,7 +296,7 @@ def _flight_cast_rejections(session, caster_id: str, spell_id: str, target_ref: 
         spell = session._named_spell(spell_id)
     except ValueError:
         return [Rejection(code="magic.cast.unknown_spell", params={"spell": spell_id})]
-    if _location(session).kind == "dungeon" and session.ledger.active_on(_cell_ref(session), "silence"):
+    if _in_stationary_silence(session):
         return [Rejection(code="magic.cast.silenced_area", params={"caster": member.id})]
     mode = _flight_door_mode(spell)
     if mode is None:
@@ -411,6 +411,7 @@ def _cast_context(
             break
     return CastContext(
         in_combat=in_combat,
+        range_scale=_range_scale(session),
         distance_feet=distance_feet,
         days_since_death=days_since_death,
         rounds_since_death=rounds_since_death,
@@ -524,17 +525,21 @@ def _silence_effect(spell: SpellTemplate, result: CastResult) -> SpellEffect | N
     return effect
 
 
-def _stationary_silence(session, spell, result, targets) -> list[Event]:
-    """*Silence 15' radius*'s save-passed outcome: the area anchors to a cell.
+def _in_stationary_silence(session) -> bool:
+    """Whether the party's cell or its encounter site lies in a stationary silence."""
+    site = _effect_site(session)
+    return site is not None and bool(session.ledger.active_on(site, "silence"))
 
-    On a passed save RAW leaves a stationary area the creature can step out of. As
-    a documented adaptation (see the adaptations register), the effect instead
-    attaches to the party's cell (the encounter's abstract location), or in a tactical battle to the cell under the
-    creature that saved (see `_silence_cell`), and creatures in that cell cannot cast while it lasts.
+
+def _stationary_silence(session, spell, result, targets) -> list[Event]:
+    """Leave a stationary *silence* where the target made its save.
+
+    The area prevents casting in the party's cell or, on a grid derived from a dungeon, the target's cell.
+    On a wilderness hex it lasts at the encounter site until the spell expires or the encounter ends.
     `_silence_effect` decides which casts are silence, and the area takes the spell's `radius_feet` param.
     """
     effect = _silence_effect(spell, result)
-    if _location(session).kind != "dungeon" or effect is None:
+    if effect is None:
         return []
     passed = {
         event.target_id
@@ -552,9 +557,12 @@ def _stationary_silence(session, spell, result, targets) -> list[Event]:
         params={**_radius_param(effect), "stationary": True},
     )
     saver = next(target for target in targets if getattr(target, "id", None) in passed)
+    site = _silence_cell(session, saver.id)
+    if site is None:
+        return []
     _, attach_events = session.ledger.attach(
         definition,
-        _silence_cell(session, saver.id),
+        site,
         clock=session.clock,
         allocator=session.allocator,
         registry=session.registry(),
@@ -562,8 +570,8 @@ def _stationary_silence(session, spell, result, targets) -> list[Event]:
     return attach_events
 
 
-def _silence_cell(session, creature_id: str) -> str:
-    """The cell a stationary *silence* anchors to: the party's cell, or in a tactical battle the creature's own cell.
+def _silence_cell(session, creature_id: str) -> str | None:
+    """Anchor a stationary *silence* to the encounter site on a hex, or to a dungeon cell.
 
     On a battlefield derived from the dungeon map, the creature that saved stands on a square of one of the map's
     cells, and the silence anchors there. A supplied battlefield has no cells, so the silence anchors to the party's
@@ -573,7 +581,7 @@ def _silence_cell(session, creature_id: str) -> str:
     grid = battle.grid if battle is not None else None
     where = grid.positions.get(creature_id) if grid is not None else None
     if grid is None or grid.field is None or where is None:
-        return _cell_ref(session)
+        return _effect_site(session)
     return _cell_ref(session, grid.field.cell_of(where.square))
 
 

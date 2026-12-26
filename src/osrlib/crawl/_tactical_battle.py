@@ -796,7 +796,7 @@ def _handle_set_battlefield(session, command) -> tuple[list[Rejection], list[Eve
         return [Rejection(code="encounter.none_active")], []
     tactical = session.mode is SessionMode.TACTICAL
     grid = _grid(session)
-    if not tactical and session.ruleset.combat_mode != "tactical":
+    if not tactical and not _fights_on_grid(session):
         return [Rejection(code="tactical.field.abstract")], []
     if tactical and (grid is None or grid.round is not None or session.battle.round > 0):
         return [Rejection(code="tactical.field.round_declared")], []

@@ -90,6 +90,8 @@ Neither `status` nor `journal` calls `session.execute`, consumes RNG draws, or w
 
 To adapt the crawler for [overland travel](../guides/overland-travel.md), offer `SetOut` in town and `LeaveDungeon` at the entrance. When `view.mode == "traveling"`, read a [hex direction][osrlib.crawl.region.HexDirection] for `Travel`. Keep `move` for dungeon cells. Let the players rest, enter a dungeon, or enter town as separate commands.
 
+For a [fight on the road](../guides/overland-travel.md#fight-in-the-open), switch to the encounter or battle prompt according to `view.mode`. Print the group's distance and the weapon's range in feet straight from the view. When the mode returns to `traveling`, show the pile on this hex and prompt for the next march.
+
 `examples/tui_crawler/content.py` defines the town (`Startingdale`), a two-level barrow dungeon, a bundled quest item, and the concluding fetch quest using the models from [Building an adventure](../getting-started/building-an-adventure.md) and [Gates, triggers, and quests](../guides/gates-triggers-quests.md).
 
 ### Dungeon levels and wandering rivals

@@ -21,7 +21,7 @@ rules = Ruleset(combat_mode="tactical")
 session = GameSession.new(party, adventure, seed=9, ruleset=rules)
 ```
 
-Whenever a dungeon fight starts (through [`EngageBattle`][osrlib.crawl.commands.EngageBattle], hostile monsters attacking, or pursuers catching a fleeing party), the session enters [`SessionMode.TACTICAL`][osrlib.crawl.commands.SessionMode.TACTICAL] instead of `battle`. The session rejects `ResolveBattleRound` in `tactical` mode with `session.command.wrong_mode`, and rejects tactical commands in `battle` mode with the same code. Combat outside a dungeon always uses `battle` mode regardless of `combat_mode`, because osrlib derives tactical grids only from dungeon levels.
+Whenever a dungeon fight starts (through [`EngageBattle`][osrlib.crawl.commands.EngageBattle], hostile monsters attacking, or pursuers catching a fleeing party), the session enters [`SessionMode.TACTICAL`][osrlib.crawl.commands.SessionMode.TACTICAL] instead of `battle`. The session rejects `ResolveBattleRound` in `tactical` mode with `session.command.wrong_mode`, and rejects tactical commands in `battle` mode with the same code. [Fights on a wilderness hex](overland-travel.md#fight-in-the-open) always use `battle`, even with `combat_mode="tactical"`. Check the current mode before opening a grid. During an encounter on a hex, [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] returns `tactical.field.abstract`. A dungeon level with `light="open_sky"` still supports tactical combat.
 
 Three additional [`Ruleset`][osrlib.core.ruleset.Ruleset] fields configure grid behavior:
 
@@ -251,7 +251,7 @@ hall = Battlefield(width=8, height=2, blocked=((4, 0),), exits=("0,0:west", "0,1
 session.execute(SetBattlefield(battlefield=hall, party_anchor=(1, 0), monster_anchor=(7, 1)))
 ```
 
-Send `SetBattlefield` in `encounter` mode to store the map for the upcoming fight, or in `tactical` mode before `DeclareTacticalRound` opens round 1 (and before any monster surprise round) to replace the derived map and re-place combatants. Once a round has been declared or a surprise round has run, `SetBattlefield` fails with `tactical.field.round_declared`. Supplied battlefields have no underlying dungeon cells, doors, or cell hazards, and fleeing across an exit leaves the party on its current cell without directional pursuit.
+In a dungeon with tactical combat enabled, send `SetBattlefield` in `encounter` mode to store the map for the upcoming fight, or in `tactical` mode before `DeclareTacticalRound` opens round 1 (and before any monster surprise round) to replace the derived map and re-place combatants. Once a round has been declared or a surprise round has run, `SetBattlefield` fails with `tactical.field.round_declared`. Supplied battlefields have no underlying dungeon cells, doors, or cell hazards, and fleeing across an exit leaves the party on its current cell without directional pursuit.
 
 ### Monster behavior and battle endings
 

@@ -22,7 +22,9 @@ from osrlib.crawl.commands import (
     CarryOn,
     DamageMember,
     DropItems,
+    EndEncounter,
     EndExpedition,
+    EngageBattle,
     EnterDungeon,
     EnterTown,
     GrantCoins,
@@ -37,6 +39,7 @@ from osrlib.crawl.commands import (
     SessionMode,
     SetFlag,
     SetOut,
+    SpawnMonsters,
     TakeTreasure,
     Travel,
     UseStairs,
@@ -511,6 +514,13 @@ def test_the_view_answers_for_each_order_as_the_game_does():
     play(game, Rest(kind="turn"), *(Travel(direction=way, forced=True) for way in ("north", "south") * 2))
     assert game.view("player").travel.day.forced_rounds_left == 0
     assert not game.view("player").travel.day.can_force
+    play(game, SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=240, stance="indifferent"))
+    for mode in (SessionMode.ENCOUNTER, SessionMode.BATTLE):
+        assert game.mode is mode and accepted() == [] and game.view("player").travel.moves == ()
+        if mode is SessionMode.ENCOUNTER:
+            play(game, EngageBattle())
+    play(game, EndEncounter(outcome="departed"))
+    assert accepted() == ["enter_town", "rest", "enter_dungeon"] and len(game.view("player").travel.moves) == 6
 
 
 def test_the_view_has_the_map_in_town_and_underground_and_none_without_a_map():

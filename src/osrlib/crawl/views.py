@@ -128,21 +128,26 @@ from pydantic import (
     model_validator,
 )
 
+from osrlib.core._params import _optional_whole_number_param
 from osrlib.core.abilities import MAX_SCORE, MIN_SCORE, AbilityScore, AdjustmentLimits, adjustment_limits
 from osrlib.core.character import AbilityScoreRolls, Character, _armour_as_tested, validate_class_choice
 from osrlib.core.classes import ClassDefinition, level_title
 from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN
-from osrlib.core.combat import _HELPLESS, TargetingMode, _next_rest_day_heals
+from osrlib.core.combat import _HELPLESS, TargetingMode, _next_rest_day_heals, _scaled_feet
 from osrlib.core.effects import Condition, EffectsLedger, ModifierSpec, has_condition
 from osrlib.core.events import Event
 from osrlib.core.frozen import _Model
 from osrlib.core.items import (
     _MASKED_CATEGORY_NAMES,
     Coins,
+    GearTemplate,
     ItemInstance,
     MagicItemCategory,
     MagicItemInstance,
+    MissileRanges,
+    RangeBand,
     ValuableInstance,
+    WeaponTemplate,
     _ammunition_base,
     _ammunition_template,
     _masked_names,
@@ -155,7 +160,14 @@ from osrlib.core.items import (
     magic_item_template,
     tracked_weight_coins,
 )
-from osrlib.core.monsters import IdAllocator, MonsterInstance, _regular_plural
+from osrlib.core.monsters import (
+    AttackRoutine,
+    IdAllocator,
+    MonsterAttack,
+    MonsterInstance,
+    MonsterTemplate,
+    _regular_plural,
+)
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import (
@@ -166,6 +178,7 @@ from osrlib.core.spells import (
     _missile_count,
     _needs_creatures,
     _reverses_at,
+    _scaled_range,
     caster_profile,
     minimum_caster_level,
 )
@@ -204,7 +217,7 @@ from osrlib.crawl._lasting_modifiers import _is_lasting_modifier, _modifier_view
 from osrlib.crawl._light import _burn_rounds, _lantern_free, _light_carry_rejection, _light_reveal, _party_open_flame
 from osrlib.crawl._member_facts import _MemberFacts
 from osrlib.crawl._movement import _enter_dungeon_refusal, _most_columns, _party_columns_rejections
-from osrlib.crawl._party_location import _can_travel_to_town, _level, _pile_site
+from osrlib.crawl._party_location import _can_travel_to_town, _level, _pile_site, _range_scale
 from osrlib.crawl._party_members import (
     _load_limit_coins,
     _member_able,
@@ -408,11 +421,12 @@ class EncumbranceBandView(_Model):
 
     up_to_coins: int
     """The heaviest load in the band, in coins. The band includes this value, so a member carrying exactly 400
-    coins moves at the 120' rate."""
+    coins is still in the band that ends at 400."""
     movement_rate_feet: int
     """The movement rate in feet per turn of a member whose load is in the band and above the band before it, halved
     while the member is weakened by *raise dead* and from two days of deprivation under `deprivation_penalties`, as
-    `MemberView.movement_rate_feet` is."""
+    [`MemberView.movement_rate_feet`][osrlib.crawl.views.MemberView.movement_rate_feet] is. On a hex, both
+    already include the outdoor multiplier."""
 
 
 class EncumbranceView(_Model):
@@ -906,6 +920,7 @@ class MemberView(_Model):
     """How far the member can move in one round of a battle or an encounter, in feet.
 
     It's a third of the member's movement rate after encumbrance, doubled while *haste* is on them.
+    On a hex this already includes the outdoor multiplier, so a 40-foot move becomes 120 feet.
     In a battle, a member who declares `move="close"` moves up to this far toward the group, and
     stops 5' from it. So a member can close on a group and attack it in the same round when their
     distance to it, in
@@ -1019,10 +1034,12 @@ class MemberView(_Model):
     and `"spells"`. Each value is the d20 roll the member needs, as
     [`Character.saves`][osrlib.core.character.Character.saves] gives it."""
     movement_rate_feet: int = 0
-    """How far the member moves in one exploration turn, in feet: the rate that
-    [`Character.movement_rate`][osrlib.core.character.Character.movement_rate] returns under the
-    session's ruleset, halved while the weakness that *raise dead* leaves lasts, and halved again
-    from two days without food or water under `deprivation_penalties`. *Haste* doesn't double it.
+    """How far the member moves in one turn, in feet. On a hex, this and the encumbrance bands show
+    three times the usual rate. The march still uses the unscaled rate.
+
+    The game starts with [`Character.movement_rate`][osrlib.core.character.Character.movement_rate]
+    and halves it for weakness after *raise dead* and again after two days without food or water
+    under `deprivation_penalties`. *Haste* doesn't double it.
     The party moves at the rate of its slowest living member. It's 0 for a member who can't move: one past
     the maximum load, or a weakened member carrying a heavy load, which is a load past
     `EncumbranceView.max_load_coins` under detailed encumbrance and treasure judged significant
@@ -2329,9 +2346,8 @@ class EncounterGroupView(_Model):
 
     These are the members in the party's front rank toward this group who stand within 5' of it. The
     ranks toward a group are the living members sorted by their distance to it, nearest first, and cut
-    into rows of [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width], which is
-    [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width] unless the party chose
-    fewer [`columns`][osrlib.crawl.party.Party.columns]. A row never mixes distances. Arrival order, then
+    into rows of [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width].
+    A row never mixes distances. Arrival order, then
     marching order, decides who is in the front row, so the member who got there in an earlier round
     stands in front of one who arrives later. This
     tuple then lists that row's members in marching order. It's always the same value as
@@ -2352,16 +2368,20 @@ class EncounterGroupView(_Model):
     adventurers with missile weapons shoot from farther away, at the members in the first row of the
     party's ranks toward their group.
 
-    Only the monsters' front rank makes melee attacks on these members: the group's first living
-    monsters, as many as
-    [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width]. So six
+    On a hex, enemies able to attack share places to strike these members in encounter order.
+    A row of one faces five enemies at most, and a row of three faces seven. The party can strike
+    every enemy with a place and each group's first living monsters, up to
+    [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width].
+    In a dungeon each group's front rank gets the full width, so six
     skeletons in a 10' corridor strike with two at most, the smaller of `count` and the width. A
     monster in front that's asleep, paralysed, or turned to stone keeps its place and doesn't attack,
     so fewer can strike. `condition_counts` counts those conditions across the whole group, so it
     doesn't say whether they fall on the monsters in front. With the ruleset's
     `formation_width_limit` flag off, every living monster can attack."""
     lit: bool | None = None
-    """Whether a light the party carries reaches this group, or `None` outside a battle.
+    """Whether this group is lit, or `None` outside a battle.
+
+    On a wilderness hex, daylight lights every group. A campfire reaches 30 feet from the party line.
 
     The group is lit when a living member with a burning light, like a torch or a lantern, stands
     within that light's radius of it, 30' for a torch or a lantern. A darkness effect that puts out
@@ -2514,7 +2534,7 @@ class EncounterView(_Model):
     ranks toward a group are the living members sorted by their distance to it and cut into rows of
     the party's rank width ([`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width]), and this
     is the first row, however far away it stands. It's always the first
-    entry of `ranks`, or empty when `ranks` is. With the ruleset's `formation_width_limit` flag off,
+    entry of `ranks`, or empty when `ranks` is. With `formation_width_limit` off and no chosen columns,
     the row holds every living member at the nearest distance. Outside a battle, every member stands
     on the party line, so it's the party's first rank in marching order.
 
@@ -2596,13 +2616,12 @@ class EncounterView(_Model):
 
     The nearest group is the one `front_rank` measures toward. The rows are the living members sorted
     by their distance to that group, and cut into rows of at most
-    [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width]: `formation_width`, or the party's
-    [`Party.columns`][osrlib.crawl.party.Party.columns] when that's smaller. A row never mixes
+    [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width] members. A row never mixes
     distances, so a member who closed in alone, or fell back alone, has a row of their own even when it
     isn't full. Among members at the same distance, the member who got there in an earlier round
     stands in the earlier row, and marching order settles a tie. Every member stands on the line
-    before anyone moves, so the rows are then the marching-order ranks. With the ruleset's
-    `formation_width_limit` flag off, each row contains every member at its distance.
+    before anyone moves, so the rows are then the marching-order ranks. With
+    `formation_width_limit` off and no chosen columns, each row contains every member at its distance.
 
     The rows include every living member. A dead member has no row, and the next member takes the place.
     A member turned to stone, asleep, or paralysed isn't dead, so they keep their row, as they keep
@@ -2636,10 +2655,16 @@ class EncounterView(_Model):
     [`member_distance_feet`][osrlib.crawl.views.EncounterGroupView.member_distance_feet] gives the
     distance it leaves between the member and that group."""
     formation_width: int | None = None
-    """How many members can fight side by side where the party stands, or `None` when the ruleset's
-    `formation_width_limit` flag is off and a rank has no width limit.
+    """How many enemies can fight side by side, or `None` for no cap when
+    [`formation_width_limit`][osrlib.core.ruleset.Ruleset.formation_width_limit] is off.
 
-    The width is the side of the largest square of open cells that includes the party's cell, times
+    On a wilderness hex, this is four more than [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width].
+    The party can strike each group's first living monsters up to this width and any other enemy
+    with a place to strike the party. Enemies able to attack
+    share places to strike in encounter order. A shorter row offers fewer places, four more than the
+    number of members in [`EncounterGroupView.front_rank`][osrlib.crawl.views.EncounterGroupView.front_rank].
+
+    In a dungeon, the width is the side of the largest square of open cells that includes the party's cell, times
     10', divided by 5' for each combatant
     ([`FIGHTER_FRONTAGE_FEET`][osrlib.crawl.battle.FIGHTER_FRONTAGE_FEET]). The square holds only
     cells of the space the party stands in, so a wall, a door, or the edge of a room where it meets a corridor
@@ -2654,7 +2679,7 @@ class EncounterView(_Model):
     narrower rows, as [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width] states. Compare
     a group's front rank with `rank_width` to show how many places are left in it.
 
-    The width limits the monsters too. Each group's front rank of monsters is its first living
+    In a dungeon each group's front rank of monsters is its first living
     monsters, as many as this, and only they make melee attacks on the party. The party's `columns`
     doesn't change it, so a party standing two abreast in a room six wide can be attacked by six
     monsters at once."""
@@ -3973,8 +3998,9 @@ class PlayerView(_Model):
     osrlib 2.33.0 or before built has no `marching_order`, and it validates with an
     empty tuple, which means the view doesn't state the order: read it from `party`."""
     party_columns: int | None = None
-    """How many members the party chose to stand side by side at most, or `None` when it stands as many abreast as
-    the space allows. It's [`Party.columns`][osrlib.crawl.party.Party.columns], which
+    """How many members the party chose to stand side by side at most, or `None` for the default.
+    The default is three abreast on a hex and as many as fit in a dungeon.
+    It's [`Party.columns`][osrlib.crawl.party.Party.columns], which
     [`SetPartyColumns`][osrlib.crawl.commands.SetPartyColumns] sets. The players chose it, so it reveals nothing. A
     `PlayerView` that osrlib 2.16.0 built has no `party_columns`, and it validates with `None`."""
     party_columns_rejections: dict[str, tuple[Rejection, ...]] = {}
@@ -3995,13 +4021,15 @@ class PlayerView(_Model):
     """How many members stand side by side in each rank of the party, or `None` when nothing the players know
     limits a rank.
 
-    In an encounter or a battle, it's the smaller of `party_columns` and the space's width,
+    In an encounter or battle on a hex, this is the smaller of the number of living members and
+    `party_columns` (three by default).
+    In a dungeon encounter or battle, it's the smaller of `party_columns` and the space's width,
     [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width], so it's the space's width
     when `party_columns` is unset. With the ruleset's `formation_width_limit` flag off, the space has no limit, so
     it's `party_columns`. The ranks toward each group
     ([`EncounterView.ranks`][osrlib.crawl.views.EncounterView.ranks]) are rows at most this wide.
 
-    In town, on the road, or while exploring, it's `party_columns`, so `None` when that's unset. The
+    Outside an encounter it's `party_columns`, so `None` when that's unset. The
     session measures the space from cells the party may not have seen yet, so the view shows the space's width only
     where `EncounterView.formation_width` already shows it. Call [`Party.ranks`][osrlib.crawl.party.Party.ranks] with
     it to draw the marching order: with `None`, every living member stands in one rank, capped by `party_columns`.
@@ -4030,8 +4058,8 @@ class PlayerView(_Model):
     Use it in every mode, including in town and underground. This view and player events report where the party
     *believes* it is. Never show players referee data, even to correct their map."""
     daytime: bool | None = None
-    """Whether it's day by the adventure's hours of dawn and dusk, as
-    [`GameSession.daytime`][osrlib.crawl.session.GameSession.daytime] reports it. On a level whose
+    """Whether it's day by the game's hours of dawn and dusk, as
+    [`GameSession.daytime`][osrlib.crawl.session.GameSession.daytime] reports it. On a wilderness hex or a level whose
     [`ExploredLevelView.light`][osrlib.crawl.views.ExploredLevelView.light] is `"open_sky"`, the party is lit by
     daylight while this is True. The view doesn't show the hours of dawn and dusk themselves. A `PlayerView` that
     osrlib 2.18.0 built has no `daytime`, and it validates with `None`."""
@@ -4180,10 +4208,13 @@ class PlayerView(_Model):
     the cleric's, so each id has one level for every class that casts from its list, like the elf,
     who casts from the magic-user's list."""
     spell_ranges: dict[str, RangeSpec] = {}
-    """How far each spell in `spell_names` reaches in its normal form, keyed by spell id, as the
-    [`RangeSpec`][osrlib.core.spells.RangeSpec] that
-    [`SpellTemplate.range_spec_for`][osrlib.core.spells.SpellTemplate.range_spec_for] returns, such as `kind` `"feet"`
-    and `feet` 150 for `"magic_missile"`. Use it to offer only the targets a cast can reach.
+    """How far each spell in `spell_names` reaches in its normal form, keyed by spell id.
+
+    Each [`RangeSpec`][osrlib.core.spells.RangeSpec] starts with the range from
+    [`SpellTemplate.range_spec_for`][osrlib.core.spells.SpellTemplate.range_spec_for]. On a wilderness hex,
+    the view already triples the base feet and extra feet per level. For example, `"magic_missile"`
+    reaches 150 feet in a dungeon and 450 feet on a hex. Areas, touch and ranges already in yards stay unchanged.
+    Use these values directly to offer only the targets a cast can reach.
 
     The session checks the range in a battle, where it measures the distance from the caster to the target's group,
     the caster's entry in that group's
@@ -4197,7 +4228,7 @@ class PlayerView(_Model):
       that could cast it instead, whatever the reader's level.
     - `touch`: 5', the reach of a melee attack. In a battle, the session also refuses a touch spell on a monster with
       `battle.declaration.not_in_front_rank` when the caster isn't in the party's front rank toward the monster's
-      group, and with `combat.attack.out_of_reach` when the monster isn't in its group's front rank.
+      group, and with `combat.attack.out_of_reach` when the monster is beyond melee reach.
     - `caster` and `special`: no distance that the session checks.
 
     It's read from the same catalog as `spell_names`, and every spell there has an entry. A `PlayerView` that
@@ -4205,20 +4236,21 @@ class PlayerView(_Model):
     reversed_spell_ranges: dict[str, RangeSpec] = {}
     """How far each spell's reverse reaches, keyed by spell id, for every spell in `reversed_spell_names`, read the
     way `spell_ranges` is. A reverse can reach a different distance from the normal form: `spell_ranges["remove_fear"]`
-    is touch, and `reversed_spell_ranges["remove_fear"]`, for *cause fear*, is 120 feet. A `PlayerView` that osrlib
-    2.11.0 or earlier built validates with this map empty."""
+    is touch, and `reversed_spell_ranges["remove_fear"]`, for *cause fear*, is 120 feet in a dungeon or 360 on a hex.
+    A `PlayerView` that osrlib 2.11.0 or earlier built validates with this map empty."""
     spell_range_texts: dict[str, str] = {}
-    """The range of each spell in `spell_names` as its page prints it, keyed by spell id, such as
-    `{"remove_fear": "The caster or a creature touched"}`. Show it to the player beside the spell's name. It's the
-    [`range`][osrlib.core.spells.SpellTemplate.range] that `spell_ranges` is parsed from, and for a range that osrlib
-    can't parse, whose `kind` in `spell_ranges` is `"special"`, such as *create food*'s `"Appears in the caster’s
-    presence"`, it's the only statement of the range. It's read from the same catalog as `spell_names`, and every spell
-    there has an entry. A `PlayerView` that osrlib 2.11.0 or earlier built validates with this map empty."""
+    """The range to display for each spell in `spell_names`, keyed by spell id, such as
+    `{"remove_fear": "The caster or a creature touched"}`. On a hex, a range that triples appears in feet, such
+    as `"450’"` for *magic missile*. Otherwise you get the printed
+    [`range`][osrlib.core.spells.SpellTemplate.range]. For a `"special"` range such as *create food*'s
+    `"Appears in the caster’s presence"`, this text is the only statement of the range.
+    Every spell in `spell_names` has an entry.
+    A `PlayerView` that osrlib 2.11.0 or earlier built validates with this map empty."""
     reversed_spell_range_texts: dict[str, str] = {}
-    """The range of each spell's reverse as its page prints it, keyed by spell id, for every spell in
+    """The display range of each spell's reverse, keyed by spell id, for every spell in
     `reversed_spell_names`. It's the reverse's own [`range`][osrlib.core.spells.ReversedForm.range] when the reverse
-    has one, such as `"120’"` for *cause fear*, and the spell's `range` otherwise. A `PlayerView` that osrlib 2.11.0 or
-    earlier built validates with this map empty."""
+    has one, and the spell's `range` otherwise. The view adjusts it for a hex, as for `spell_range_texts`.
+    A `PlayerView` that osrlib 2.11.0 or earlier built validates with this map empty."""
     spell_modes: dict[str, tuple[SpellModeView, ...]] = {}
     """The usages of each spell in `spell_names`, in its normal form, keyed by spell id, as
     [`SpellModeView`][osrlib.crawl.views.SpellModeView] models in the order the form lists them. Build a cast dialog
@@ -4450,6 +4482,34 @@ class ExplorationCounters(_Model):
     party for the day and adds one to this."""
 
 
+class _OutdoorAttack(MonsterAttack):
+    """A referee's copy of an attack can reach 1,000 yards. The authored limit stays at 1,000 feet."""
+
+    range_feet: int | None = Field(default=None, ge=1, le=3000)
+    """The attack's reach outdoors in feet, or None for melee."""
+
+
+class _OutdoorRoutine(AttackRoutine):
+    """An attack routine with the ranges the referee sees outdoors."""
+
+    attacks: tuple[_OutdoorAttack, ...] = Field(min_length=1)
+    """The attacks in the routine."""
+
+
+class _OutdoorTemplate(MonsterTemplate):
+    """A monster's stat block at wilderness scale."""
+
+    attacks: tuple[_OutdoorRoutine, ...] = ()
+    """The monster's attack routines."""
+
+
+class _OutdoorMonster(MonsterInstance):
+    """A copy for the referee when a missile's outdoor range exceeds the limit for authored attacks."""
+
+    template: _OutdoorTemplate
+    """The monster's stat block with its outdoor movement and ranges."""
+
+
 class RefereeView(_Model):
     """A flat snapshot of what the referee can see.
 
@@ -4523,11 +4583,13 @@ class RefereeView(_Model):
     """What the session has recorded on top of the adventure's map during play, as a
     [`DungeonState`][osrlib.crawl.dungeon.DungeonState]: where the party stands, the cells it has walked
     and seen, door state, found and sprung traps, drop piles, and generated caches."""
-    monsters: tuple[MonsterInstance, ...]
+    monsters: tuple[MonsterInstance | _OutdoorMonster, ...]
     """Every monster spawned this session, as
     [`MonsterInstance`][osrlib.core.monsters.MonsterInstance] values in the order they were spawned,
     the defeated ones included, so a later event can still refer to them. Their hit points and other
-    statistics are here. The players see monsters only as
+    statistics are here. On a wilderness hex, the templates in this view already show outdoor movement rates
+    and ranges in feet. For example, a missile attack authored at 1,000 feet reaches 3,000 feet here.
+    The players see monsters only as
     [`EncounterGroupView`][osrlib.crawl.views.EncounterGroupView] values."""
     npcs: tuple[Character, ...]
     """The NPC adventurers in play, as [`Character`][osrlib.core.character.Character] sheets in the order
@@ -4694,7 +4756,40 @@ class RefereeView(_Model):
         return dumped
 
 
-def _masked_magic_item(instance: MagicItemInstance) -> dict:
+def _view_bands(ranges: MissileRanges, scale: Literal[1, 3]) -> MissileRanges:
+    """Scale range limits while preserving the short minimum and any overlap between bands."""
+    if scale == 1:
+        return ranges
+
+    def band(current: RangeBand, previous: RangeBand | None = None) -> RangeBand:
+        start = current.min_feet
+        if previous is not None:
+            # Authors can also supply overlapping bands.
+            start = _scaled_feet(start - 1, scale) + 1 if start == previous.max_feet + 1 else _scaled_feet(start, scale)
+        return RangeBand(min_feet=start, max_feet=_scaled_feet(current.max_feet, scale))
+
+    return MissileRanges(
+        short=band(ranges.short),
+        medium=band(ranges.medium, ranges.short),
+        long=band(ranges.long, ranges.medium),
+    )
+
+
+def _view_template(stack: ItemInstance, scale: Literal[1, 3]):
+    """Show a weapon or flask with the ranges the battle uses, leaving the catalog intact."""
+    template = stack.template
+    if scale != 1:
+        if isinstance(template, WeaponTemplate) and template.missile_ranges is not None:
+            return template.model_copy(update={"missile_ranges": _view_bands(template.missile_ranges, scale)})
+        if isinstance(template, GearTemplate) and template.combat and template.combat.missile_ranges:
+            facet = template.combat.model_copy(
+                update={"missile_ranges": _view_bands(template.combat.missile_ranges, scale)}
+            )
+            return template.model_copy(update={"combat": facet})
+    return template
+
+
+def _masked_magic_item(instance: MagicItemInstance, scale: Literal[1, 3] = 1) -> dict:
     """One magic item as the player sees it, masked until identified.
 
     An unidentified item shows its category display name, and an enchanted arm shows one unit of
@@ -4757,7 +4852,7 @@ def _masked_magic_item(instance: MagicItemInstance) -> dict:
         payload["base_item_id"] = instance.base_item_id or template.base_item_id
         payload["qualities"] = [quality.value for quality in facet.qualities]
         if facet.missile_ranges is not None:
-            payload["missile_ranges"] = facet.missile_ranges.model_dump(mode="json")
+            payload["missile_ranges"] = _view_bands(facet.missile_ranges, scale).model_dump(mode="json")
     ammunition = _ammunition_base(instance)
     if ammunition is not None:
         payload["base_item_id"] = ammunition.id
@@ -4779,14 +4874,16 @@ def _spell_scroll(template) -> bool:
     )
 
 
-def _masked_instance(instance) -> dict:
+def _masked_instance(instance, scale: Literal[1, 3]) -> dict:
     """One item as the player sees it: a magic item masked, a mundane item as it serializes.
 
     A plain ammunition stack's template shows the `fired_by` that the battle reads (see `_ammunition_template`), so a
     stack from a save written before `fired_by` existed lists the weapons that fire it.
     """
     if isinstance(instance, MagicItemInstance):
-        return _masked_magic_item(instance)
+        return _masked_magic_item(instance, scale)
+    if scale != 1:
+        instance = instance.model_copy(update={"template": _view_template(instance, scale)})
     payload = instance.model_dump(mode="json")
     ammunition = _ammunition_template(instance)
     if ammunition is not None:
@@ -4794,30 +4891,30 @@ def _masked_instance(instance) -> dict:
     return payload
 
 
-def _one_in_hand(instance) -> dict:
+def _one_in_hand(instance, scale: Literal[1, 3]) -> dict:
     """One item a companion the referee controls has in hand or on, as the players see it: a single unit.
 
     A stack can sit in a hand whole, such as the torches an `EquipItem` takes, so the stack's `quantity` would state how
     many the pack holds. The players see the item the companion holds, so the view says one of it, whatever the stack.
     """
-    payload = {**_masked_instance(instance), "quantity": 1}
+    payload = {**_masked_instance(instance, scale), "quantity": 1}
     if "template" in payload:
         # What a letter or an inscription says is for whoever carries it, and the players don't see this pack.
         payload["template"].pop("description", None)
     return payload
 
 
-def _masked_inventory(member) -> dict:
+def _masked_inventory(member, scale: Literal[1, 3]) -> dict:
     """The inventory as the player sees it: valuables exact, magic items masked."""
     inventory = member.inventory
     return {
-        "items": [_masked_instance(instance) for instance in inventory.items],
+        "items": [_masked_instance(instance, scale) for instance in inventory.items],
         "purse": inventory.purse.model_dump(mode="json"),
         "valuables": [valuable.model_dump(mode="json") for valuable in inventory.valuables],
-        "worn_armour": _masked_instance(inventory.worn_armour) if inventory.worn_armour is not None else None,
-        "shield": _masked_instance(inventory.shield) if inventory.shield is not None else None,
-        "wielded": [_masked_instance(instance) for instance in inventory.wielded],
-        "rings": [_masked_instance(instance) for instance in inventory.rings],
+        "worn_armour": _masked_instance(inventory.worn_armour, scale) if inventory.worn_armour is not None else None,
+        "shield": _masked_instance(inventory.shield, scale) if inventory.shield is not None else None,
+        "wielded": [_masked_instance(instance, scale) for instance in inventory.wielded],
+        "rings": [_masked_instance(instance, scale) for instance in inventory.rings],
     }
 
 
@@ -5913,6 +6010,18 @@ def _shown_spell_ids(members, effects, recruit: RecruitView | None) -> list[str]
     ]
 
 
+def _view_range(spell: SpellTemplate, scale: Literal[1, 3], *, reversed: bool) -> tuple[RangeSpec, str]:
+    """Show the printed line unless the range changed, then give the equivalent distance in feet."""
+    spec = _scaled_range(spell, scale, reversed=reversed)
+    if spec == spell.range_spec_for(reversed=reversed):
+        reverse = spell.reversed_form if reversed else None
+        return spec, (reverse.range if reverse else None) or spell.range
+    base = f"{spec.feet}’" if spec.feet is not None else ""
+    if spec.per_level_feet is not None:
+        return spec, f"{base}{' +' if base else ''}{spec.per_level_feet}’ per level"
+    return spec, base
+
+
 def _spell_names(session, shown: list[str]) -> _SpellNames:
     """Name only the spell ids that the player view shows."""
     catalog = session._spells_by_id
@@ -5927,6 +6036,7 @@ def _spell_names(session, shown: list[str]) -> _SpellNames:
     reversed_ranges: dict[str, RangeSpec] = {}
     range_texts: dict[str, str] = {}
     reversed_range_texts: dict[str, str] = {}
+    scale = _range_scale(session)
     for spell_id in shown:
         spell = catalog.get(spell_id)
         if spell is None or spell_id in names:
@@ -5934,13 +6044,11 @@ def _spell_names(session, shown: list[str]) -> _SpellNames:
         names[spell_id] = spell.name
         levels[spell_id] = spell.level
         modes[spell_id] = _spell_mode_views(session, spell, reversed=False)
-        ranges[spell_id] = spell.range_spec_for(reversed=False)
-        range_texts[spell_id] = spell.range
+        ranges[spell_id], range_texts[spell_id] = _view_range(spell, scale, reversed=False)
         if spell.reversed_form is not None:
             reversed_names[spell_id] = spell.reversed_form.name
             reversed_modes[spell_id] = _spell_mode_views(session, spell, reversed=True)
-            reversed_ranges[spell_id] = spell.range_spec_for(reversed=True)
-            reversed_range_texts[spell_id] = spell.reversed_form.range or spell.range
+            reversed_ranges[spell_id], reversed_range_texts[spell_id] = _view_range(spell, scale, reversed=True)
     return _SpellNames(
         names, reversed_names, levels, modes, reversed_modes, ranges, reversed_ranges, range_texts, reversed_range_texts
     )
@@ -6770,7 +6878,7 @@ def _member_view(session, member, *, between_games: bool = False) -> MemberView:
         current_hp=member.current_hp,
         max_hp=member.max_hp,
         conditions=tuple(dict.fromkeys(active.condition.value for active in member.conditions)),
-        inventory=_masked_inventory(member),
+        inventory=_masked_inventory(member, _range_scale(session)),
         memorized_spells=tuple(copy.model_dump(mode="json") for copy in member.memorized_spells),
         encounter_rate_feet=_encounter_rate_feet(session, member),
         race=member.race,
@@ -6792,7 +6900,7 @@ def _member_view(session, member, *, between_games: bool = False) -> MemberView:
         armour_class=shown.armour_class,
         armour_class_ascending=shown.armour_class_ascending,
         saves=member.saves.model_dump(),
-        movement_rate_feet=_member_movement_rate(session, member),
+        movement_rate_feet=_scaled_feet(_member_movement_rate(session, member), _range_scale(session)),
         encumbrance=_encumbrance_view(session, member),
         languages=member.languages,
         spell_book=member.spell_book,
@@ -6824,14 +6932,15 @@ def _companion_view(session, member) -> CompanionView:
     """
     shown = _apparent_class(member, session.party.companion_record(member.id))
     inventory = member.inventory
+    scale = _range_scale(session)
     return CompanionView(
         id=member.id,
         name=member.name,
         class_id=shown.id,
         class_name=shown.name,
-        wielded=tuple(_one_in_hand(instance) for instance in inventory.wielded),
-        worn_armour=_one_in_hand(inventory.worn_armour) if inventory.worn_armour is not None else None,
-        shield=_one_in_hand(inventory.shield) if inventory.shield is not None else None,
+        wielded=tuple(_one_in_hand(instance, scale) for instance in inventory.wielded),
+        worn_armour=_one_in_hand(inventory.worn_armour, scale) if inventory.worn_armour is not None else None,
+        shield=_one_in_hand(inventory.shield, scale) if inventory.shield is not None else None,
         conditions=tuple(dict.fromkeys(active.condition.value for active in member.conditions)),
         dead=has_condition(member, Condition.DEAD),
     )
@@ -6895,7 +7004,10 @@ def _encumbrance_view(session, member) -> EncumbranceView:
         carried_coins=tracked_weight_coins(inventory, mode),
         max_load_coins=limit,
         movement_bands=tuple(
-            EncumbranceBandView(up_to_coins=up_to, movement_rate_feet=_slowed_rate(session, member, rate))
+            EncumbranceBandView(
+                up_to_coins=up_to,
+                movement_rate_feet=_scaled_feet(_slowed_rate(session, member, rate), _range_scale(session)),
+            )
             for up_to, rate in _movement_bands(inventory, mode)
             if limit is None or up_to <= limit
         ),
@@ -7322,6 +7434,29 @@ def _tactical_effects(session, grid, squares) -> tuple[TacticalEffectView, ...]:
     return tuple(effects)
 
 
+def _view_monster(monster: MonsterInstance, scale: Literal[1, 3]) -> MonsterInstance:
+    """Show the referee the monster's current rates and ranges without changing its template."""
+    if scale == 1:
+        return monster.model_copy(deep=True)
+    shown = monster.model_dump()
+    template = shown["template"]
+    for mode in template["movement"]:
+        mode["rate_feet"] = _scaled_feet(mode["rate_feet"], scale)
+        mode["encounter_rate_feet"] = _scaled_feet(mode["encounter_rate_feet"], scale)
+    extended = False
+    for routine in template["attacks"]:
+        for attack in routine["attacks"]:
+            if attack["range_feet"] is not None:
+                attack["range_feet"] = _scaled_feet(attack["range_feet"], scale)
+                extended |= attack["range_feet"] > 1000
+    for ability in template["abilities"]:
+        if ability["tag"] == "breath_weapon":
+            reach = _optional_whole_number_param(ability["params"], "range_feet")
+            if reach is not None:
+                ability["params"]["range_feet"] = _scaled_feet(reach, scale)
+    return (_OutdoorMonster if extended else MonsterInstance).model_validate(shown)
+
+
 def build_referee_view(session) -> RefereeView:
     """Build a flat snapshot of the game for the referee.
 
@@ -7376,9 +7511,17 @@ def build_referee_view(session) -> RefereeView:
         # {'gate_raised': True}
         ```
     """
+    party = session.party.model_copy(deep=True)
+    npcs = tuple(npc.model_copy(deep=True) for npc in session.npcs.values())
+    scale = _range_scale(session)
+    if scale != 1:
+        for member in (*party.members, *npcs):
+            for stack in member.inventory.all_instances():
+                if isinstance(stack, ItemInstance):
+                    stack.template = _view_template(stack, scale)
     return RefereeView(
         ruleset=session.ruleset,
-        party=session.party.model_copy(deep=True),
+        party=party,
         journey=None if session.party_state.journey is None else session.party_state.journey.model_copy(deep=True),
         away=tuple(record.model_copy(deep=True) for record in session.party_state.away),
         adventure=session.adventure.model_copy(deep=True),
@@ -7387,8 +7530,8 @@ def build_referee_view(session) -> RefereeView:
         allocator=session.allocator.model_copy(deep=True),
         ledger=session.ledger.model_copy(deep=True),
         dungeon_state=session.dungeon_state.model_copy(deep=True),
-        monsters=tuple(instance.model_copy(deep=True) for instance in session.monsters.values()),
-        npcs=tuple(npc.model_copy(deep=True) for npc in session.npcs.values()),
+        monsters=tuple(_view_monster(instance, scale) for instance in session.monsters.values()),
+        npcs=npcs,
         flags=dict(session.flags),
         flag_rounds=dict(session.flag_rounds),
         fired_triggers=tuple(session.fired_triggers),

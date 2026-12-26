@@ -306,14 +306,18 @@ class Ruleset(_Model):
     """
 
     formation_width_limit: bool = True
-    """Cap how many combatants can fight side by side, by how wide the passage is.
+    """Limit how many combatants can fight side by side in an abstract battle.
 
-    An adaptation, on by default. The cap is the party's frontage, the width of the space
+    An adaptation, on by default. In a dungeon the cap is the party's frontage, the width of the space
     it fights across, divided by the five feet one combatant needs. Each dungeon cell is
     ten feet wide, so two may fight side by side in a one-cell corridor and four in a room
     two cells across. The SRD notes that two or three characters can fight side by side
-    in a ten-foot passage, and osrlib uses the lower number. Turn the flag off and there's
-    no cap, so every combatant may melee.
+    in a ten-foot passage, and osrlib uses the lower number.
+
+    On a wilderness hex, enemy groups in melee share four more places than there are members in the
+    row facing them. The default row holds up to three members, so seven enemies can strike a full row
+    and five can strike a member alone. Turn the flag off to remove the cap in both locations.
+    The party still keeps any width chosen with [`SetPartyColumns`][osrlib.crawl.commands.SetPartyColumns].
     """
 
     failed_trap_removal_springs: bool = True

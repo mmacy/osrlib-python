@@ -3,13 +3,20 @@
 Each reference string identifies one area, cell, door edge, or feature anywhere in the adventure.
 """
 
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from osrlib.crawl.dungeon import Direction, DropPile, FeatureSpec, PartyLocation, Position, cell_ref, edge_ref
 
 
 def _location(session) -> PartyLocation:
     return session.dungeon_state.location
+
+
+def _range_scale(session) -> Literal[1, 3]:
+    """Triple rates and ranges on a wilderness hex. An open-air dungeon level still uses dungeon distances."""
+    if session.battle is not None:
+        return session.battle.range_scale
+    return 3 if _location(session).kind == "wilderness" else 1
 
 
 def _level(session):
@@ -68,6 +75,15 @@ def _area_ref(session, area_id: str) -> str:
 def _cell_ref(session, position=None) -> str:
     dungeon_id, level_number, party_position = _dungeon_coords(session)
     return cell_ref(dungeon_id, level_number, position if position is not None else party_position)
+
+
+def _effect_site(session) -> str | None:
+    """Anchor a stationary spell to a dungeon cell or to just this encounter on the road."""
+    if _location(session).kind == "dungeon":
+        return _cell_ref(session)
+    if _location(session).kind == "wilderness" and session.encounter and session.encounter.groups:
+        return f"encounter:{session.encounter.groups[0].id}"
+    return None
 
 
 class _PileSite(NamedTuple):

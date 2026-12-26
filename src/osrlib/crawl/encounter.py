@@ -3,9 +3,10 @@
 An encounter is the part of play between the moment the party and a group of monsters notice
 each other and the first blow. The functions in this module open an encounter, run it round by
 round, and close it. They work on a [`GameSession`][osrlib.crawl.session.GameSession] whose party
-is in a dungeon, with monster instances the session has already spawned. When a fight starts,
-[`osrlib.crawl.battle`][osrlib.crawl.battle] takes over, as an abstract battle or, when the ruleset's
-[`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`, on a grid of 5-foot
+is in a dungeon or on a wilderness hex, with creatures the game has already spawned. When a fight starts,
+[`osrlib.crawl.battle`][osrlib.crawl.battle] takes over. Battles on a hex are always abstract.
+Dungeon battles are abstract too unless the ruleset's
+[`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`. In that case, use the grid of 5-foot
 squares that [`osrlib.crawl.tactical`][osrlib.crawl.tactical] describes. The encounter's rules,
 surprise, distance, reaction, and the chase after a party that runs, are the same in both modes.
 The rolled distance places the monsters on the grid, and a party that flees a tactical battle
@@ -37,7 +38,8 @@ session in `encounter` mode. From there, you drive it with the encounter command
   the outcome you give it. It's a referee command, one your game logic issues rather than a player.
 
 [`end_encounter`][osrlib.crawl.encounter.end_encounter] closes the encounter and puts the session
-back in `exploring` mode. A keyed group remembers how the encounter ended. One left hostile meets the party
+back in `traveling` on the same hex or `exploring` in a dungeon. A keyed group remembers how the
+encounter ended. One left hostile meets the party
 hostile on its next visit. One left calm, or that came to terms with the party, stays calm. It opens no
 encounter the next time the party walks in, and [`Approach`][osrlib.crawl.commands.Approach] opens one
 when the party goes up to it.
@@ -111,7 +113,7 @@ referee, so basing it on the reaction is an adaptation: a place where osrlib cho
 interpretation of a rule the SRD leaves open. The
 [adaptations register](https://mmacy.github.io/osrlib-python/adaptations/) lists each one.
 
-When `start_encounter` rolls the distance, it rolls 2d6 × 10 feet and caps the result at the
+In a dungeon, when `start_encounter` rolls the distance, it rolls 2d6 × 10 feet and caps the result at the
 longest straight line of sight from the party's cell. In a room, that's the room's span. In a
 corridor, it's the length of the corridor, whatever the light. The SRD calls for the roll only
 "if there is uncertainty", and osrlib treats the walls around the party as settling that
@@ -177,11 +179,12 @@ assert session.encounter.round == 1
 ```
 """
 
+from operator import not_
 from typing import Any, get_args
 
 from pydantic import ConfigDict, Field, ValidationInfo, field_validator
 
-from osrlib.core.combat import cannot_move, effective_hd, incapacitated, roll_reaction
+from osrlib.core.combat import _scaled_feet, cannot_move, effective_hd, incapacitated, roll_reaction
 from osrlib.core.effects import Condition, has_condition, regeneration_definition
 from osrlib.core.events import Event, UndeadTurnedEvent, Visibility
 from osrlib.core.frozen import _Model
@@ -321,10 +324,11 @@ class EncounterGroup(_Model):
     """True once the group has failed a morale check and turned to run. Until it gets away, the
     party can still attack it."""
     fled: bool = False
-    """True once the group has run past [`FLEE_EXIT_FEET`][osrlib.crawl.battle.FLEE_EXIT_FEET] and left
-    the fight, or when its morale score is 2 and it ran as it entered the battle. It also becomes true
+    """True once the group has run past the escape limit and left the fight, or when its morale score
+    is 2 and it ran as it entered the battle. The limit is [`FLEE_EXIT_FEET`][osrlib.crawl.battle.FLEE_EXIT_FEET]
+    in a dungeon and three times that on a hex. It also becomes true
     when a battle ends with the group's living members all turned or afraid and the group past
-    `FLEE_EXIT_FEET` without a move of its own, so the group ends the encounter routed, as a group
+    the limit without a move of its own, so the group ends the encounter routed, as a group
     that ran out does. Outside a battle, a group whose living members are all turned or afraid
     is marked fled as the encounter round closes. The session refuses
     every battle declaration aimed at the group, whether an attack, a move to close, an item, or a
@@ -332,7 +336,7 @@ class EncounterGroup(_Model):
 
     The session emits a [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent] for the
     group in the command result in which this becomes true, and in no other result. For a group
-    that runs past `FLEE_EXIT_FEET`, the event comes right after the group's
+    that runs past the limit, the event comes right after the group's
     [`GroupMovedEvent`][osrlib.crawl.events.GroupMovedEvent]. For a group of morale 2, it comes
     right after the group's [`MonsterFledEvent`][osrlib.crawl.events.MonsterFledEvent]. For a group
     marked fled as the battle ends, it comes right before the
@@ -357,10 +361,10 @@ class EncounterGroup(_Model):
     member_treasure: dict[str, TreasureBundle] = {}
     """The treasure each member carries, keyed by monster id. The session rolls it when it spawns the
     monster, from the treasure types for individuals (P through T). When the encounter closes, a slain
-    member's treasure drops on the party's cell, and a routed member takes its treasure away."""
+    member's treasure drops on the party's cell or hex, and a routed member takes its treasure away."""
     group_treasure: TreasureBundle | None = None
     """The treasure the group shares, rolled at spawn from the treasure types for groups (U and V), or
-    None when the group has none. It drops on the party's cell only when every member is slain. If
+    None when the group has none. It drops on the party's cell or hex only when every member is slain. If
     any member routed, the group's treasure goes with the runners. When a turning or a fear effect
     catches only some members of a group, the group's treasure stays with the members who fight on."""
 
@@ -410,7 +414,7 @@ class PursuitState(_Model):
     pursuer_ids: list[str] | None = None
     """The ids of the groups that pursued the party in the last round, or at the start of the chase
     before its first round. A group that has stopped pursuing joins the chase again only while it
-    stands within [`FLEE_EXIT_FEET`][osrlib.crawl.battle.FLEE_EXIT_FEET] of the party, so the session
+    stands within the escape limit (120 feet in a dungeon, 360 feet on a hex), so the session
     reads this to tell a pursuer from a group that has dropped out.
 
     It's None in a chase saved by an engine that didn't record it. That engine kept the gap here and
@@ -440,6 +444,11 @@ class EncounterState(_Model):
     kind: str
     """How the encounter started: `"wandering"` from the wandering-monster check, `"keyed"` from an
     area the adventure placed monsters in, or `"spawned"` from a referee command."""
+    campfire: bool = Field(default=False, exclude_if=not_)
+    """Whether this wilderness encounter has a campfire. By default there's none.
+
+    When true, the fire lights the party and groups within 30 feet of the party line unless darkness
+    suppresses it. The fire lasts only for this encounter."""
     area_ref: str | None = None
     """The keyed area's reference, when `kind` is `"keyed"`. When every one of the area's monsters is
     slain or routed, [`end_encounter`][osrlib.crawl.encounter.end_encounter] marks the area's
@@ -821,24 +830,24 @@ def start_encounter(
     monsters_aware: bool = False,
     party_aware: bool = False,
     pinned_stance: ReactionResult | None = None,
+    campfire: bool = False,
 ) -> list[Event]:
     """Open an encounter on a session: roll surprise, distance, and reaction, and act on the result.
 
     Call this when your own code decides a monster group has come into view. First spawn the
     monsters with [`GameSession.spawn`][osrlib.crawl.session.GameSession.spawn], which adds them to
-    the session, then pass them here as `(label, instances)` pairs. When this function returns, the
-    session is in `encounter` mode, and `session.encounter` is an
-    [`EncounterState`][osrlib.crawl.encounter.EncounterState] you can read to show the encounter. An
+    the session, then pass them here as `(label, instances)` pairs. Read `session.encounter`, an
+    [`EncounterState`][osrlib.crawl.encounter.EncounterState], to show the encounter. An
     attacking stance starts a battle before this function returns, so check `session.battle` as well
     as `session.mode`. From there, drive the encounter with the encounter commands, like
     [`Parley`][osrlib.crawl.commands.Parley] and [`Wait`][osrlib.crawl.commands.Wait].
     [`end_encounter`][osrlib.crawl.encounter.end_encounter] closes it.
 
-    When a referee wants a fight on the party's cell, execute
+    For a referee encounter on the party's cell or hex, execute
     [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] instead. That command rolls the number of
     monsters, spawns them, and opens the encounter for you, and the session records it in the
-    command log. Call this function when you need an argument the command doesn't have, like a
-    stance you choose in advance or monsters that can't be surprised. Neither this function nor
+    command log. Call this function when you need an argument the command doesn't have, such as
+    `campfire=True` for a fire that lights the party during a wilderness encounter. Neither this function nor
     `GameSession.spawn` is a command, so the session doesn't record them in the command log. If you
     call them during play, the game still saves and loads, but
     [`replay_game`][osrlib.persistence.replay_game] won't reproduce the encounter.
@@ -883,8 +892,8 @@ def start_encounter(
     that's still dead when the encounter closes stays dead.
 
     Args:
-        session (osrlib.crawl.session.GameSession): The running session. Its party must be in a
-            dungeon, and no encounter may already be open.
+        session (osrlib.crawl.session.GameSession): The running session, in a dungeon or on the road
+            with no open encounter.
         groups: One `(label, instances)` pair per monster group. `label` is the group's
             [`label`][osrlib.crawl.encounter.EncounterGroup.label], what to call one member in a
             sentence, like `"goblin"`. Pass the template's
@@ -899,7 +908,8 @@ def start_encounter(
             it in [`EncounterState.kind`][osrlib.crawl.encounter.EncounterState.kind].
         area_ref: The keyed area's reference, when `kind` is `"keyed"`. When the party slays or
             routs every monster, the session marks that area's encounter resolved.
-        distance_feet: The farthest starting distance for every group, in feet. With None, the
+        distance_feet: Starting distance for every group in feet. A hex has no space cap.
+            In a dungeon, with `None`, the
             function rolls 2d6 × 10 on the encounter stream. Either way, it caps the distance at the
             space around the party: a keyed area's extent from the party's cell for a `"keyed"`
             encounter, and otherwise the longest line of sight from the party's cell. The cap draws
@@ -913,6 +923,8 @@ def start_encounter(
         pinned_stance: A stance to use instead of rolling the reaction, as a
             [`ReactionResult`][osrlib.core.tables.ReactionResult]. The function doesn't roll a
             reaction or spend a random draw on one. Pass `ReactionResult.ATTACKS` to start a battle at once.
+        campfire: Set to `True` on a wilderness hex to light the party and groups within 30 feet
+            of the party line. Defaults to `False`. Darkness can suppress the firelight.
 
     Returns:
         The opening events, in the order they happened:
@@ -932,7 +944,9 @@ def start_encounter(
           runs.
 
     Raises:
-        ValueError: If an encounter is already open on the session, the party is in town, or the
+        ValueError: If an encounter is already open, the party is in town, a dungeon encounter
+            specifies a campfire, `campfire` isn't a boolean, a wilderness encounter has an
+            `area_ref` or starts outside `traveling`, or the
             game has ended in `game_over`, `victory`, or `left`. The session is left as it was, with no
             draws taken and no time passed. To add monsters to the open encounter, execute
             [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters].
@@ -1004,6 +1018,7 @@ def start_encounter(
         monsters_aware=monsters_aware,
         party_aware=party_aware,
         pinned_stance=pinned_stance,
+        campfire=campfire,
     )
 
 
@@ -1020,6 +1035,7 @@ def _open_encounter(
     pinned_stance: ReactionResult | None = None,
     stance_fixed: bool = False,
     description: str = "",
+    campfire: bool = False,
 ) -> list[Event]:
     """Open an encounter as `start_encounter` describes, with each group given as `(label, plural, instances)`.
 
@@ -1034,8 +1050,15 @@ def _open_encounter(
         raise ValueError("an encounter is already open on the session")
     if session.mode.terminal:
         raise ValueError(f"the session has ended in {session.mode.value}")
-    if session.dungeon_state.location.kind != "dungeon":
+    outdoors = session.dungeon_state.location.kind == "wilderness"
+    if not outdoors and session.dungeon_state.location.kind != "dungeon":
         raise ValueError("the party is not in a dungeon")
+    if outdoors and (session.mode is not SessionMode.TRAVELING or area_ref is not None):
+        raise ValueError("a wilderness encounter needs a traveling party and no dungeon area")
+    if not isinstance(campfire, bool):
+        raise ValueError("campfire must be a boolean")
+    if campfire and not outdoors:
+        raise ValueError("a campfire requires a wilderness encounter")
     stream = session.streams.get(ENCOUNTER_STREAM)
     opened = [instance for _, _, instances in groups for instance in instances]
     if pinned_stance is None and opened and all(_always_attacks(instance) for instance in opened):
@@ -1043,6 +1066,8 @@ def _open_encounter(
         pinned_stance, stance_fixed = ReactionResult.ATTACKS, True
     events: list[Event] = _attach_regeneration(session, opened)
     lit, _ = session.party_light()
+    if campfire and not session._darkness_on_party():
+        lit = True
     # "Characters or monsters that carry a light in a dark environment are usually unable to surprise opponents".
     # Daylight isn't a dark environment, so on a daylit level the party's light gives nothing away.
     light_gives_party_away = lit and not _party_location._daylight(session)
@@ -1075,18 +1100,10 @@ def _open_encounter(
         distance_feet = rolled_tens * 10
     distance_feet = _space_capped_feet(session, distance_feet, kind=kind, area_ref=area_ref)
 
-    group_models = [
-        EncounterGroup(
-            id=session.allocator.allocate("group"),
-            label=label,
-            label_plural=plural,
-            monster_ids=[instance.id for instance in instances],
-            distance_feet=distance_feet,
-        )
-        for label, plural, instances in groups
-    ]
+    group_models = [_new_group(session, label, plural, instances, distance_feet) for label, plural, instances in groups]
     state = EncounterState(
         kind=kind,
+        campfire=campfire,
         area_ref=area_ref,
         groups=group_models,
         started_round=session.clock.rounds,
@@ -1189,6 +1206,24 @@ def _always_attacks(instance) -> bool:
     return bool(getattr(template, "always_attacks", False))
 
 
+def _new_group(session, label: str, plural: str, instances: list, distance_feet: int) -> EncounterGroup:
+    """Form a group before surprise can start a fight, including what wilderness monsters carry."""
+    group = EncounterGroup(
+        id=session.allocator.allocate("group"),
+        label=label,
+        label_plural=plural,
+        monster_ids=[instance.id for instance in instances],
+        distance_feet=distance_feet,
+    )
+    if session.dungeon_state.location.kind == "wilderness":
+        from osrlib.crawl._treasure import _generate_carried_treasure
+
+        monsters = [instance for instance in instances if isinstance(instance, MonsterInstance)]
+        if monsters:
+            group.member_treasure, group.group_treasure = _generate_carried_treasure(session, monsters)
+    return group
+
+
 def _join_encounter(session, *, instances: list, distance_feet: int) -> list[Event]:
     """Add one group to the open encounter between rounds, without opening the encounter again.
 
@@ -1209,13 +1244,7 @@ def _join_encounter(session, *, instances: list, distance_feet: int) -> list[Eve
     distance_feet = _space_capped_feet(
         session, distance_feet, kind=session.encounter.kind, area_ref=session.encounter.area_ref
     )
-    group = EncounterGroup(
-        id=session.allocator.allocate("group"),
-        label=label,
-        label_plural=plural,
-        monster_ids=[instance.id for instance in instances],
-        distance_feet=distance_feet,
-    )
+    group = _new_group(session, label, plural, instances, distance_feet)
     session.encounter.groups.append(group)
     session.encounter.joined = True
     events.append(
@@ -1308,8 +1337,8 @@ def _run_off(session) -> list[Event]:
     A group runs when its living members are all turned or afraid, or when it failed a morale check, as `_group_runs`
     in the battle code decides. The OSE SRD's Wand of Fear page says its subjects "will flee from the wielder of the
     wand at maximum speed for 30 rounds". In a battle, such a group moves its full rate away each round and is gone past
-    [`FLEE_EXIT_FEET`][osrlib.crawl.battle.FLEE_EXIT_FEET]. Outside a battle, the encounter round closes with the group
-    gone: its members who can't move stay behind as a group of their own, as they do in a battle, and the runners are
+    the escape limit (120 feet in a dungeon, 360 feet on a hex). Outside a battle, the group leaves as the
+    encounter round closes. Its members who can't move stay behind as a group of their own, and the runners are
     marked fled with a [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent]. A group with no living member
     able to move stays where it is until one of them can. A group that has got away counts as routed when the
     encounter ends (see the adaptations register). The call draws nothing.
@@ -2050,7 +2079,9 @@ def _party_run_rate(session) -> int:
 
     if _nobody_able_to_act(session) or _entangled_member(session) is not None:
         return 0
-    return exploration.exploration_rate(session) * _party_move_multiplier(session)
+    return _scaled_feet(
+        exploration.exploration_rate(session), _party_location._range_scale(session)
+    ) * _party_move_multiplier(session)
 
 
 def _group_can_pursue(session, group: EncounterGroup) -> bool:
@@ -2186,7 +2217,7 @@ def _chase_pursuers(session, pursuit: PursuitState) -> list[EncounterGroup]:
     """The groups that pursue the party this round of the chase.
 
     A group pursues when `_keeping_pace` counts it: it can and will pursue, and the party doesn't outrun it. A group
-    that didn't pursue last round rejoins only while it stands within `FLEE_EXIT_FEET` of the party, because the SRD's
+    that didn't pursue last round rejoins only within the scaled escape limit, because the SRD's
     pursuit rules say that "Most monsters will stop pursuing if they lose sight of characters". A group that pursued
     last round keeps pursuing at any distance while it keeps pace.
 
@@ -2200,7 +2231,8 @@ def _chase_pursuers(session, pursuit: PursuitState) -> list[EncounterGroup]:
     pacing = _keeping_pace(session, state.groups)
     if pursuit.pursuer_ids is None:
         return pacing
-    return [group for group in pacing if group.id in pursuit.pursuer_ids or group.distance_feet <= FLEE_EXIT_FEET]
+    limit = _scaled_feet(FLEE_EXIT_FEET, _party_location._range_scale(session))
+    return [group for group in pacing if group.id in pursuit.pursuer_ids or group.distance_feet <= limit]
 
 
 def _run_chase_round(
@@ -2558,8 +2590,8 @@ def end_encounter(session, outcome: str) -> list[Event]:
 
     An encounter must be open when you call it. If `session.encounter` is None, the function raises
     `ValueError` before it changes anything or draws from a random number stream. When it
-    returns, `session.encounter` is None. If the session was in `encounter` or `battle` mode, it's
-    now in `exploring` mode.
+    returns, `session.encounter` is None. If play was in `encounter`, `battle` or `tactical`, it
+    resumes in `traveling` on the same hex or `exploring` in a dungeon.
 
     A battle on the encounter ends with it, so when it returns, `session.battle` is None too. The
     function emits no [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent] for that battle.
@@ -2772,7 +2804,9 @@ def end_encounter(session, outcome: str) -> list[Event]:
     session.encounter = None
     session.odometer_thirds = 0
     if session.mode in (SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL):
-        session.mode = SessionMode.EXPLORING
+        session.mode = (
+            SessionMode.TRAVELING if _party_location._location(session).kind == "wilderness" else SessionMode.EXPLORING
+        )
     if outcome in _GOT_AWAY and state.fled_through is not None:
         events.extend(_leave_through_door(session, state.fled_through))
     elif (
@@ -2885,7 +2919,7 @@ def _abandon_encounter(session) -> list[Event]:
 
 
 def _release_left_behind(session, state: EncounterState) -> list[Event]:
-    """End every effect on the encounter's creatures as the encounter closes, and return the referee's events for it.
+    """End effects on the encounter's creatures and its wilderness site, returning the referee's events.
 
     The creatures leave play with the encounter, so their effects end. The players don't watch that happen: the
     creatures are dead, gone, or left behind, and an effect's end could show them a condition they never saw, such as
@@ -2893,11 +2927,15 @@ def _release_left_behind(session, state: EncounterState) -> list[Event]:
     referee's. The call takes no draw.
     """
     events: list[Event] = []
-    for group in state.groups:
-        for monster_id in group.monster_ids:
-            for effect in list(session.ledger.active_on(monster_id)):
-                for event in session.ledger.release(effect.effect_id, session.registry()):
-                    events.append(event.model_copy(update={"visibility": Visibility.REFEREE}))
+    targets = [monster_id for group in state.groups for monster_id in group.monster_ids]
+    if session.dungeon_state.location.kind == "wilderness":
+        site = _party_location._effect_site(session)
+        if site is not None:
+            targets.append(site)
+    for target in targets:
+        for effect in list(session.ledger.active_on(target)):
+            for event in session.ledger.release(effect.effect_id, session.registry()):
+                events.append(event.model_copy(update={"visibility": Visibility.REFEREE}))
     return events
 
 
