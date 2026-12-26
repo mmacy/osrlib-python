@@ -102,6 +102,7 @@ from osrlib.crawl._feature_handles import _dungeon_state_reference_problems
 from osrlib.crawl._light import _mark_lights_without_lanterns
 from osrlib.crawl._limits import _refuse_over_limits, _refuse_overlong_names, _template_lines
 from osrlib.crawl._player_effect_ids import _map_live_effects_to_themselves
+from osrlib.crawl._start import _instances
 from osrlib.crawl.adventure import Adventure, _disguise_problem, _validate_canonical_references
 from osrlib.crawl.battle import BattleState
 from osrlib.crawl.commands import Command, JoinParty, LeaveParty, PlaceParty, SessionMode, parse_command
@@ -881,13 +882,17 @@ def _check_party_state(state: PartyState) -> int:
     items = _check_numbers(party_state=state)
     _check_party(state.party)
     _refuse_overlong_names(state)
-    problems = [
-        f"the counter of {prefix!r} ids is out of range: it can be from 0 to {_MOST_IDS}"
-        for prefix, count in state.allocator.counters.items()
-        if not 0 <= count <= _MOST_IDS
-    ]
-    if problems:
-        raise ContentValidationError("save allocator failed validation:\n" + "\n".join(problems))
+    _check_counters(state.allocator.counters)
+    # Each kind on its own, as the schema 6 migration gives new ids to repeated instances.
+    seen: set[tuple[str, str]] = set()
+    for member in state.party.members:
+        for prefix, thing in _instances(member):
+            if (prefix, thing.instance_id) in seen:
+                raise ContentValidationError(
+                    "save party_state failed validation: "
+                    f"more than one {prefix} has the id {_quoted(thing.instance_id)}"
+                )
+            seen.add((prefix, thing.instance_id))
     _check_issued_ids(
         state.allocator,
         {
@@ -903,6 +908,17 @@ def _check_party_state(state: PartyState) -> int:
     if state.expedition is not None:
         _check_expedition(state.expedition, state.party)
     return items
+
+
+def _check_counters(counters: Mapping[str, int]) -> None:
+    """Check that each id counter is in the range a save can have."""
+    problems = [
+        f"the counter of {prefix!r} ids is out of range: it can be from 0 to {_MOST_IDS}"
+        for prefix, count in counters.items()
+        if not 0 <= count <= _MOST_IDS
+    ]
+    if problems:
+        raise ContentValidationError("save allocator failed validation:\n" + "\n".join(problems))
 
 
 def _check_expedition(trip: Expedition, party: Party) -> None:
@@ -1476,10 +1492,10 @@ def load_party_state(document: Mapping[str, object]) -> PartyState:
         # expected a 'party_state' document, got kind 'save'
         ```
     """
-    payload = check_document(document, "party_state")
-    if problem := _costly_keys_problem(payload):
-        raise ContentValidationError(f"party_state document failed validation: {problem}")
     try:
+        payload = check_document(document, "party_state")
+        if problem := _costly_keys_problem(payload):
+            raise ContentValidationError(f"party_state document failed validation: {problem}")
         state = PartyState.model_validate(payload)
         packs = [member.inventory for member in state.party.members]
         items = sum(len(pack.all_instances()) + len(pack.valuables) for pack in packs)

@@ -6,7 +6,7 @@ import pytest
 
 from crawl_fixtures import build_party, schema_five_delve
 from osrlib.core.character import party_from_document, party_to_document
-from osrlib.core.effects import Condition, EffectDefinition, has_condition
+from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition, has_condition
 from osrlib.core.items import (
     AmmunitionTemplate,
     GearTemplate,
@@ -19,7 +19,7 @@ from osrlib.core.monsters import IdAllocator
 from osrlib.core.rng import RngStreams
 from osrlib.core.spells import MemorizedSpell, SpellTemplate
 from osrlib.core.treasure import TREASURE_STREAM, instantiate_magic_item
-from osrlib.crawl.adventure import Adventure, TownSpec
+from osrlib.crawl.adventure import Adventure, RetainerCandidate, TownRetainers, TownSpec
 from osrlib.crawl.commands import (
     AdvanceTime,
     CastSpell,
@@ -35,6 +35,7 @@ from osrlib.crawl.commands import (
     OpenDoor,
     PlaceParty,
     RemoveMember,
+    SeekRetainers,
     SellTreasure,
     SessionMode,
     SetFlag,
@@ -43,6 +44,7 @@ from osrlib.crawl.commands import (
     TakeTreasure,
     TravelToTown,
     UnequipItem,
+    UseItem,
 )
 from osrlib.crawl.dungeon import (
     Direction,
@@ -376,6 +378,34 @@ class TestRefusals:
             "session.start.key_in_use",
         ]
 
+    def test_a_key_that_a_town_has_is_taken_though_the_adventure_is_won(self):
+        # The new adventure would get the old one's town, and an applicant there who has its `silver-key`.
+        candidate = RetainerCandidate(id="guide", name="Nim", class_id="fighter", item_ids=("silver-key",))
+        home = TownSpec(
+            name="Home",
+            travel_turns={"vault": 0},
+            retainers=TownRetainers(applicants_dice="1d4-4", candidates=(candidate,)),
+        )
+        game = GameSession.new(build_party(), adventure().model_copy(update={"town": home}), seed=3, key="mines")
+        play(game, SeekRetainers(), CompleteQuest(quest_id="last"))
+        handed = game.hand_off()
+        assert not handed.party_state.needed
+        towns = {"setting_state": handed.setting_state}
+        assert self.refused(handed.party_state, adventure("The tomb"), key="mines", **towns) == [
+            "session.start.key_in_use"
+        ]
+        assert self.refused(build_party(), adventure("The tomb"), key="mines", **towns) == ["session.start.key_in_use"]
+
+    def test_a_party_whose_new_ids_would_pass_the_highest_a_save_can_have(self):
+        party = build_party()
+        party.members[0].id = "character-999999999998"
+        assert self.refused(party, adventure()) == ["session.start.party_invalid"]
+        assert [member.id for member in party.members[1:]] == [None] * 3
+        party.members[0].id = "character-999999999997"
+        game = GameSession.new(party, adventure(), seed=9)
+        assert game.party.members[-1].id == "character-1000000000000"
+        assert session_state(load_game(save_game(game))) == session_state(game)
+
     def test_a_state_that_no_save_could_contain(self):
         state = hand_over(GameSession.new(build_party(), adventure(), seed=3)).party_state
         state.allocator.counters["valuable"] = -1
@@ -390,11 +420,30 @@ class TestRefusals:
         )
         assert self.refused(state, adventure("The tomb")) == ["session.start.party_invalid"]
 
+    def test_two_things_with_one_id_are_refused_in_a_state_a_document_and_a_save(self):
+        # Using the sword's id drank the potion.
+        game = GameSession.new(build_party(), adventure(), seed=3)
+        play(game, *(GrantItem(character_id=LEAD, item_id=item) for item in ("potion_of_healing", "sword_plus_1")))
+        save = save_game(game)
+        state = hand_over(game).party_state
+        potion, sword = state.party.members[0].inventory.items[-2:]
+        sword.instance_id = potion.instance_id
+        assert self.refused(state, adventure("The tomb")) == ["session.start.party_invalid"]
+        pack = save["payload"]["party_state"]["party"]["members"][0]["inventory"]
+        pack["items"][-1]["instance_id"] = potion.instance_id
+        for load, document in ((load_party_state, save_party_state(state)), (load_game, save)):
+            with pytest.raises(ContentValidationError, match="more than one magic-item has the id 'magic-item-0001'"):
+                load(document)
+
     def test_a_malformed_argument_is_a_value_error_from_both(self):
-        for fields in ({"key": "The tomb"}, {"player_handle_key": b"short"}):
+        for fields in ({"key": "The tomb"}, {"key": 123}, {"player_handle_key": b"short"}):
             for start in (GameSession.new, GameSession.check_new):
                 with pytest.raises(ValueError):
                     start(build_party(), adventure(), seed=9, **fields)
+        game = GameSession.new(build_party(), adventure(), seed=3)
+        for hand_off in (game.check_hand_off, game.hand_off):
+            with pytest.raises(ValueError, match="invalid adventure key 123"):
+                hand_off(123)
 
 
 class TestAPlainPartyStartsClean:
@@ -415,6 +464,38 @@ class TestAPlainPartyStartsClean:
             if isinstance(item, MagicItemInstance)
         ]
         assert potions == ["magic-item-0001", "magic-item-0003", "magic-item-0002"]
+
+    def test_one_object_in_two_places_becomes_two_with_ids_of_their_own(self):
+        party = build_party()
+        potion = MagicItemInstance(instance_id="magic-item-0001", template_id="potion_of_healing")
+        party.members[0].inventory.items += [potion, potion]
+        # A plain copy of a character shares the pack.
+        party.members[1] = party.members[0].model_copy(update={"name": "Twin"})
+        kept = party.members[2].inventory
+        game = GameSession.new(party, adventure(), seed=3)
+        packs = [member.inventory for member in game.party.members]
+        potions = [item for pack in packs[:2] for item in pack.items if isinstance(item, MagicItemInstance)]
+        assert [item.instance_id for item in potions] == [f"magic-item-000{number}" for number in range(1, 5)]
+        assert packs[2] is kept
+        play(game, IN_THE_VAULT, UseItem(character_id=LEAD, item_id="magic-item-0002"))
+        assert [len(pack.items) for pack in packs[:2]] == [len(packs[1].items) - 1, len(packs[1].items)]
+        assert session_state(load_game(save_game(game))) == session_state(game)
+
+    def test_a_staff_forgets_the_day_it_healed_somebody_in_an_earlier_game(self):
+        first = GameSession.new(build_party(), adventure(), seed=3)
+        heal = UseItem(character_id=THIRD, item_id="magic-item-0001", target_id=LEAD)
+        play(first, GrantItem(character_id=THIRD, item_id="staff_of_healing"), IN_THE_VAULT, heal)
+        assert codes(first.execute(heal).rejections) == ["items.use.target_healed_today"]
+        play(GameSession.new(carried_over(first.party), adventure(), seed=4), IN_THE_VAULT, heal)
+
+    def test_a_statue_whose_petrification_names_no_effect_can_be_cured(self):
+        party = build_party()
+        party.members[0].conditions = (ActiveCondition(condition=Condition.PETRIFIED),)
+        party.members[3].memorized_spells = (MemorizedSpell(spell_id="stone_to_flesh"),)
+        game = GameSession.new(party, adventure(), seed=3)
+        assert has_condition(game.member(LEAD), Condition.PETRIFIED)
+        play(game, CastSpell(character_id=MAGE, spell_id="stone_to_flesh", mode="restore", targets=(LEAD,)))
+        assert not game.member(LEAD).conditions
 
     def test_no_condition_modifier_or_worn_ring_points_at_an_effect_the_game_lacks(self):
         # Issue 1005.
@@ -490,6 +571,10 @@ class TestThePartyDocument:
         document = save_party_state(state)
         del document["payload"]["fallen"]
         with pytest.raises(ContentValidationError, match="fallen"):
+            load_party_state(document)
+        document = save_party_state(state)
+        document["payload"]["extra"] = json.loads("[" * 600 + "]" * 600)
+        with pytest.raises(ContentValidationError, match="recursion"):
             load_party_state(document)
 
     def test_only_a_document_limits_how_much_a_party_carries(self):
