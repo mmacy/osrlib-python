@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Replay a game from its save alone with `osrlib.persistence.replay_session(document)`. New games record the starting state in `GameSession.opening`, which adds roughly the size of the party to each save ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
+- Replay a game from its save alone with `osrlib.persistence.replay_session(document)`. New games record the starting state in `GameSession.opening`, which adds roughly the size of the party to each save ([#1023](https://github.com/mmacy/osrlib-python/pull/1023)).
 - `PartyState`, `TownState`, and `AdventureState` now store equipment and spell definitions from other adventures in `items` and `spells`. Characters can use that equipment and cast those spells without adding them to `GameSession.effective_equipment` or `GameSession.effective_spells` ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
 - Inspect the party, setting, and adventure separately through `GameSession.party_state`, `GameSession.setting_state`, and `GameSession.adventure_state`. The new `osrlib.crawl.states` module defines the state models and six records you can still import by name from `osrlib.crawl.session` ([#1015](https://github.com/mmacy/osrlib-python/pull/1015)).
 - Check `PlayerView.expedition_open` and `party_fallen` before offering to end a trip. For authors, `review.quest.no_way_home` flags a concluding quest that requires a return but strands the party ([#1017](https://github.com/mmacy/osrlib-python/pull/1017)).
