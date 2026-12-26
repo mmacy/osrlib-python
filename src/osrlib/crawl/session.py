@@ -915,6 +915,8 @@ class GameSession:
         # which never changes in a session, so `views._spell_mode_views` and `views._missile_counts` build each one
         # once.
         self._spell_mode_views: dict[tuple[str, bool], tuple[Any, ...]] = {}
+        # The player view's hexes at their true addresses, which never change in a session either.
+        self._hex_views: dict[str, Any] = {}
         self._missile_effects: dict[str, tuple[Any, Any]] | None = None
         # The catalog's spells by id, which `views._spell_names` builds once.
         self._spells_by_id: dict[str, Any] | None = None

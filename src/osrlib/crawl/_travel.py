@@ -16,6 +16,7 @@ from osrlib.core.wilderness import (
 )
 from osrlib.crawl import _expeditions, _pay
 from osrlib.crawl._arrival import _cannot_move_rejection
+from osrlib.crawl._chart import _Look
 from osrlib.crawl._journey import _believed_at, _enter_town, _guided, _journey, _Sight, _sight, _take_road
 from osrlib.crawl._party_location import _can_travel_to_town
 from osrlib.crawl.commands import EnterTown, LeaveDungeon, SetOut, Travel
@@ -163,20 +164,22 @@ def _marching_day(session, journey: Journey) -> TravelDay:
     return day
 
 
-def _travel_refusal(session, journey: Journey, day: TravelDay, command: Travel) -> Rejection | None:
-    if (refusal := _expeditions._setting_out_refusal(session)) is not None:
-        return refusal
-    look = _sight(session).look
+def _travel_refusal(look: _Look, journey: Journey, day: TravelDay, command: Travel) -> Rejection | None:
+    """Return why a party that's able to set out can't make this march, from what it sees."""
     if command.direction in look.edge:
         return Rejection(code="travel.direction.off_map")
     if command.direction in look.shore:
         return Rejection(code="travel.direction.water")
-    # A party past hour eight can finish today's forced march despite the rest it now owes.
-    if command.forced and _owes_rest(journey) and day.marched <= _MARCH_ROUNDS:
+    if command.forced and not _can_force(journey, day):
         return Rejection(code="travel.day.rest_owed")
     if day.marched >= _day_limit(command):
         return Rejection(code="travel.day.spent")
     return None
+
+
+def _can_force(journey: Journey, day: TravelDay) -> bool:
+    # A party past hour eight can finish today's forced march despite the rest it now owes.
+    return not _owes_rest(journey) or day.marched > _MARCH_ROUNDS
 
 
 def _day_limit(command: Travel) -> int:
@@ -188,9 +191,10 @@ def _handle_travel(session, command: Travel) -> tuple[list[Rejection], list[Even
 
     journey = _journey(session)
     day = _marching_day(session, journey)
-    if (refusal := _travel_refusal(session, journey, day, command)) is not None:
-        return [refusal], []
     look = _sight(session).look
+    refusal = _expeditions._setting_out_refusal(session) or _travel_refusal(look, journey, day, command)
+    if refusal is not None:
+        return [refusal], []
     terrain, road = look.terrain, look.has_road(command.direction)
     if day is not journey.day:
         journey.day = day

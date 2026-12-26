@@ -80,6 +80,7 @@ SCRATCH = {
     "_day_hours",
     "_entry_hexes",
     "_equipment_catalog",
+    "_hex_views",
     "_missile_effects",
     "_monster_catalog",
     "_placed",

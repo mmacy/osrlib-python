@@ -5,18 +5,20 @@ hex where the party believes it is. `_journey` compares the two.
 """
 
 from functools import cached_property
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from osrlib.core.wilderness import TERRAIN_RULES, Terrain
 from osrlib.crawl.adventure import Setting
 from osrlib.crawl.region import HexAddress, HexDirection, RegionSpec, hex_address, hex_distance
 from osrlib.crawl.states import Journey, KnownSite, RegionState
 
+_RouteKind = Literal["road", "trail", "river"]
+
 
 class _Route(NamedTuple):
     """The routes of one kind and name that leave a hex, and the ways they lead."""
 
-    kind: str
+    kind: _RouteKind
     name: str
     ways: tuple[HexDirection, ...]
 
@@ -50,7 +52,7 @@ class _Look(NamedTuple):
 def _look(setting: Setting, address: HexAddress) -> _Look:
     """Return what a hex of the map looks like."""
     region = setting.region
-    ways: dict[tuple[str, str], set[HexDirection]] = {}
+    ways: dict[tuple[_RouteKind, str], set[HexDirection]] = {}
     for route, way in region.routes_from(address):
         ways.setdefault((route.kind, route.name.strip()), set()).add(way)
     place = region._places_by_hex.get(address)
