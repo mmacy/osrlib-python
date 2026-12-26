@@ -502,6 +502,7 @@ _OTHER = {
     "DeathRecord": "cause",
     "DefeatedMonsterRecord": "monster_id template_id outcome",
     "Expedition": "members treasure_baselines_cp",
+    "_PartyDrop": "valuable_ids",
     "MemberRecord": "player_effect_ids refused_by town",
     "PartyState": "player_effect_ids death_records deprivation reputation last_prepared_sleep fallen needed",
     "PartyLocation": "kind dungeon_id facing town_id",
@@ -528,7 +529,7 @@ _OTHER = {
     "SettingState": "towns regions",
     "Journey": "setting at town reckoned",
     "ChartNote": "reckoned at sites",
-    "RegionState": "charted sites",
+    "RegionState": "charted sites piles",
     "KnownSite": "dungeon_id name at",
 }
 

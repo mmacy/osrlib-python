@@ -23,7 +23,7 @@ from osrlib.core.events import Visibility
 from osrlib.core.frozen import _Model
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.validation import Rejection
-from osrlib.crawl._away import _who_can_carry_on
+from osrlib.crawl._away import _carry_on_options
 from osrlib.crawl._hand_off import _keys_named
 from osrlib.crawl._names import _check_key, _Key
 from osrlib.crawl._start import _refuse_unready, _stand_in
@@ -294,7 +294,7 @@ class Campaign(_Model):
             raise ValueError(f"duplicate adventure key {key!r}")
         states = (entry.state for entry in self.adventures if entry.state is not None)
         if key in self.party_state.needed or key in _keys_named(
-            self.party_state, *self.setting_state.towns.values(), *states
+            self.party_state, *self.setting_state.towns.values(), *self.setting_state.regions.values(), *states
         ):
             raise ValueError(f"adventure key {key!r} is already in use")
         validate_adventure(adventure, load_monsters(), load_equipment())
@@ -533,9 +533,11 @@ class Campaign(_Model):
           `returning`, execute [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] first.
         - `session.hand_off.reserved_id` identifies a local ID in the reserved form `@<key>/<id>`
           in `params["id"]`. That game can't be handed off.
-        - `campaign.party.can_carry_on` means the party fell, and the characters in `params["characters"]` are
-          away in a town and could go on without it. Closing now would end the campaign while they can still
-          play. Send [`CarryOn`][osrlib.crawl.commands.CarryOn] with one or more of them, and check again.
+        - `campaign.party.can_carry_on` means the party fell but someone in town can continue.
+          Each eligible town has one refusal. On a map, `params["town"]` gives its ID.
+          Its `params["characters"]` lists the IDs of those
+          who can return as standing player characters. Send [`CarryOn`][osrlib.crawl.commands.CarryOn]
+          with one or more IDs from a single group and check again.
 
         The game must match the opening digest, adventure and key, seed, and ruleset. Its town keys
         must match the campaign's keys plus the current adventure's key. The clock must be at or
@@ -569,8 +571,8 @@ class Campaign(_Model):
             return (Rejection(code="campaign.run.mismatch"),)
         if rejections := session.check_hand_off():
             return rejections
-        if session.party_state.fallen and (able := _who_can_carry_on(session, session.party_state.away)):
-            return (Rejection(code="campaign.party.can_carry_on", params={"characters": tuple(able)}),)
+        if session.party_state.fallen:
+            return _carry_on_options(session)
         return ()
 
     def close(self, session: GameSession) -> None:

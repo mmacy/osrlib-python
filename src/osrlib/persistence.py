@@ -112,7 +112,7 @@ from osrlib.crawl._light import _mark_lights_without_lanterns
 from osrlib.crawl._limits import _refuse_over_limits, _refuse_overlong_names, _template_lines
 from osrlib.crawl._names import _qualified_id
 from osrlib.crawl._player_effect_ids import _map_live_effects_to_themselves
-from osrlib.crawl._start import _instances
+from osrlib.crawl._start import _instances, _region_instances
 from osrlib.crawl.adventure import (
     _CANDIDATES_LIMIT,
     MAX_ID_LENGTH,
@@ -125,7 +125,7 @@ from osrlib.crawl.adventure import (
 from osrlib.crawl.battle import BattleState
 from osrlib.crawl.campaign import Campaign
 from osrlib.crawl.commands import Command, JoinParty, LeaveParty, PlaceParty, SessionMode, parse_command
-from osrlib.crawl.dungeon import DroppedItem
+from osrlib.crawl.dungeon import DroppedItem, DropPile, _PartyDrop
 from osrlib.crawl.encounter import EncounterState, _restore_chase_distances
 from osrlib.crawl.events import parse_any_event
 from osrlib.crawl.hiring import _refuse_oversized_hiring
@@ -135,6 +135,7 @@ from osrlib.crawl.states import (
     AdventureState,
     Expedition,
     PartyState,
+    RegionState,
     SettingState,
     TownState,
     _adventure_state_data,
@@ -907,6 +908,9 @@ _OPTIONAL_STATE_FIELDS: dict[type[_Model], frozenset[str]] = {
     _Opening: frozenset({"campaign_id", "run_number"}),
     PartyState: frozenset({"items", "spells", "player_effect_ids", "away", "journey"}),
     SettingState: frozenset({"regions"}),
+    RegionState: frozenset({"items", "spells", "piles"}),
+    DropPile: frozenset({"party_drops"}),
+    _PartyDrop: frozenset({"coins", "valuable_ids", "brought_cp"}),
     TownState: frozenset({"items", "spells", "met_candidates"}),
     AdventureState: frozenset(
         {"items", "spells", "flag_rounds", "fired_triggers", "journal", "quests", "joined_characters"}
@@ -1043,6 +1047,9 @@ def _check_remembered_candidates(town: TownState) -> None:
 def _check_setting_state(state: SettingState) -> None:
     """Check the applicants of each saved town."""
     _require_saved_fields(state, "setting_state")
+    for key, region in state.regions.items():
+        _require_saved_fields(region, f"setting_state.regions.{key}")
+        _refuse_overlong_names(region)
     for key, town in state.towns.items():
         _require_saved_fields(town, f"setting_state.towns.{key}")
         _refuse_oversized_hiring(town.applicants)
@@ -1150,9 +1157,9 @@ def _check_issued_ids(allocator: IdAllocator, given_out: Mapping[str, Iterable[s
 
     The session counts up from each counter, so a counter lower than an id in use makes the session give that id again:
     a new monster group would share its id with one in the encounter, and a new monster would take the place of one that
-    is still alive. The check covers what only the session creates, by the ids of the session's own form, such as
-    `monster-0012`. Members, applicants, and generated caches need no check, because the session skips an id that one
-    of them has. Magic items and valuables have none, because a game that starts with a party counts past theirs.
+    is still alive. Check only IDs in the allocator's format, such as `monster-0012`. Include magic items and
+    valuables in hex piles because a party can pick them up in a different adventure. The game skips occupied IDs
+    for members, applicants, and generated caches.
     """
     counters = allocator.counters
     problems = []
@@ -1225,9 +1232,13 @@ def _check_party_references(session: GameSession) -> None:
     party, state = session.party_state, session.adventure_state
     clock = party.clock.rounds if state.left_round is None else state.left_round
     parked = [effect.effect_id for effect in state.parked_effects]
+    piles: dict[str, list[str]] = {"magic-item": [], "valuable": []}
+    for prefix, instance_id in _region_instances(session.setting_state):
+        piles[prefix].append(instance_id)
     _check_issued_ids(
         party.allocator,
         {
+            **piles,
             "monster": state.monsters,
             "npc": state.npcs,
             "effect": parked,
@@ -1511,6 +1522,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             player_handle_key=player_handle_key,
             _saved_states=(party, setting, state),
         )
+        session._check_packs_against_piles()
         session.mode = run.mode
         session.opening = _loaded_opening(payload["run"].get("opening"))
         if run.encounter is not None:

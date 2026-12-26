@@ -8,7 +8,7 @@ This design answers #1001 and replaces the sketch in step 3 of the [phase 22 pla
 
 - **`Setting` is a separate document.** It contains a map at 6 miles per hex, all the towns on it, zones with their own encounters, and bundled monsters. An adventure can bundle a setting so a hex crawl fits in one document.
 - **A placement puts an adventure on the map.** It identifies the adventure's home town and the hex of each dungeon you place. You can place a published adventure without editing it.
-- **A game without a setting plays as it does in 3.1.** It still uses `travel_turns` and produces the same saves and events. The one exception is a fix that applies everywhere: picking up what the party dropped earns no experience (#1021).
+- **A game without a setting plays as it does in 3.1.** It still uses `travel_turns` and produces the same saves and events. The one exception is a fix that applies everywhere: treasure earns experience only once, even if the party drops it and picks it up again (#1021).
 - **The current hex determines the party's speed, chance of losing direction, and encounters.** The party can see the terrain there. Neither the cost of a move nor a refusal reveals an unseen hex.
 - **A lost party has two positions.** The referee knows the true position. Players see the address where they believe they are until something they observe contradicts their map.
 - **One march order takes the party at most one hex.** The march stops at the day's limit or when a death or other event interrupts it. The session logs each order so triggers and replays follow the march step by step.
@@ -219,7 +219,7 @@ A party fleeing a battle starts at step 2, even if the monsters caught it earlie
 
 A hex can have a pile, just as a dungeon cell can. Put the treasure slain monsters carried and anything the party drops in that pile. The party can use the pile commands while it's on that hex.
 
-Picking up something the party dropped earns no experience, whether on a hex or in a dungeon (#1021). Otherwise the party could drop gold at the town gate and earn experience for it again on every trip.
+Treasure earns experience only once, so when the party picks it up again on a hex or in a dungeon, only treasure it never got credit for still earns experience (#1021). Otherwise the party could drop gold at the town gate and earn experience for it again on every trip.
 
 If everyone falls on the road, the phase 22 rules apply. The party loses everything it carried except items an unfinished adventure needs. Put those items in a pile on the hex where the party fell and mark the hex on the chart. `CarryOn` must name characters who are all in the same town. The new party starts there.
 

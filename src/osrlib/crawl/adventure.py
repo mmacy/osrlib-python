@@ -2681,9 +2681,12 @@ def _validate_consequence(
     `trigger 'reward': consequence 0` or `quest 'the-idol': reward 0`. `no_actor` says why nobody acted, for a
     consequence that can't address the actor, and is `None` for one that can.
     """
-    if isinstance(
-        consequence,
-        GrantItem | GrantCoins | AwardXP | RemoveItem | RemoveCoins | DamageMember | HealMember | GrantValuable,
+    if (
+        isinstance(
+            consequence,
+            GrantItem | GrantCoins | AwardXP | RemoveItem | RemoveCoins | DamageMember | HealMember | GrantValuable,
+        )
+        and consequence.character_id is not None
     ):
         # Character ids are allocated per session, so a document can never contain one:
         # authored consequences address the party through the selectors. Only a `RemoveItem`

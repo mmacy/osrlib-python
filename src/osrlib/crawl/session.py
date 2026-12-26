@@ -150,6 +150,7 @@ from osrlib.crawl import (
     _doors,
     _expeditions,
     _hand_off,
+    _hauling,
     _hidden,
     _journey,
     _lasting_modifiers,
@@ -247,6 +248,8 @@ from osrlib.crawl.commands import (
 )
 from osrlib.crawl.dungeon import (
     DoorState,
+    DroppedItem,
+    DropPile,
     DungeonState,
     EdgeKind,
     _known_trap_state,
@@ -682,7 +685,9 @@ class GameSession:
     """The `sleep_count` at which each caster last prepared spells, keyed by character id. Each caster
     can prepare spells once per sleep."""
     treasure_snapshot_cp: int | None
-    """The party's starting treasure in copper pieces, adjusted for changes in membership.
+    """The party's starting treasure in copper pieces, adjusted for membership changes, drops, and pickups.
+    Dropping coins or valuables reduces the snapshot by the part the member brought.
+    Picking them up restores that part, even on a later trip.
     The return award counts the gain since departure plus
     [`adventure_wages_cp`][osrlib.crawl.session.GameSession.adventure_wages_cp].
 
@@ -702,6 +707,9 @@ class GameSession:
     plus the listed value of their valuables. A member who joins later gets an entry for what they bring.
     Finding treasure or changing roles in the party leaves the entry unchanged.
 
+    - Dropping coins or valuables into a pile reduces the member's entry by their value, down to zero.
+      On any trip, picking them up restores that amount to the new carriers' entries and the party's
+      starting treasure, up to the value recovered.
     - Paying wages from a member's purse reduces their entry by the amount paid, down to zero.
     - Giving coins or valuables to another member transfers the same value between entries, up to the giver's
       balance. The excess counts as treasure found on the trip.
@@ -1327,6 +1335,36 @@ class GameSession:
         self.adventure_state = adventure_state
         self.dungeon_state = adventure_state.dungeon
         self._use_definitions()
+        self._check_hex_piles()
+
+    def _check_hex_piles(self) -> None:
+        """Check gear definitions and instance IDs. As in a dungeon, scrolls check their spells on use."""
+        if not self.setting_state.regions:
+            return
+        seen: set[tuple[str, str]] = set()
+        for pile in self.dungeon_state.piles.values():
+            seen.update(("magic-item", item.instance_id) for item in pile.magic_items)
+            seen.update(("valuable", piece.instance_id) for piece in pile.valuables)
+        for prefix, instance_id in _start._region_instances(self.setting_state):
+            if (prefix, instance_id) in seen:
+                raise ContentValidationError(f"a hex pile repeats a {prefix} id {instance_id!r}")
+            seen.add((prefix, instance_id))
+        for region in _journey._regions_in_play(self.setting_state, self._placed).values():
+            definitions = _equipment_ids(self._all_equipment)
+            for address, pile in region.piles.items():
+                for stack in pile.items:
+                    if stack.item_id not in definitions:
+                        raise ContentValidationError(f"pile on hex {address} has undefined item {stack.item_id!r}")
+
+    def _check_packs_against_piles(self) -> None:
+        """Check pack IDs after a plain party has received replacements, or as saved for a continuing party."""
+        taken = set(_start._region_instances(self.setting_state))
+        if not taken:
+            return
+        for member in self.party_state._characters():
+            for prefix, item in _start._instances(member):
+                if (prefix, item.instance_id) in taken:
+                    raise ContentValidationError(f"a hex pile repeats a {prefix} id {item.instance_id!r}")
 
     @property
     def dungeon_state(self) -> DungeonState:
@@ -1508,7 +1546,8 @@ class GameSession:
         that isn't in play are left alone, because their items can share an id with this adventure's and differ.
         """
         towns = _journey._towns_in_play(self.setting_state, self.adventure_state.key, self._placed).values()
-        states = (self.party_state, *towns, self.adventure_state)
+        regions = _journey._regions_in_play(self.setting_state, self._placed).values()
+        states = (self.party_state, *towns, *regions, self.adventure_state)
         items = {item.id: item for state in states for item in state.items}
         spells = {spell.id: spell for state in states for spell in state.spells}
         for state in states:
@@ -3432,22 +3471,21 @@ class GameSession:
     # ------------------------------------------------------------------ death records
 
     def _pile_saved_items(self, events: Sequence[Event]) -> None:
-        """Move a dead member's magic items that made their save to a drop pile on the party's cell.
+        """Move a dead member's surviving magic items to the pile on the current cell or hex.
 
         [`destroy_equipment`][osrlib.core.combat.destroy_equipment] leaves those items in the dead member's
         inventory. The session moves them to the pile in the same command that killed the member, so the party picks
         them up with [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] and the feature id `"pile"`. The rest of
         the dead member's goods stay in their inventory, and a living member takes them with
-        [`TakeItems`][osrlib.crawl.commands.TakeItems]. This happens
-        only in a dungeon. A monster's saved items stay where they are, because a slain NPC adventurer's whole
+        [`TakeItems`][osrlib.crawl.commands.TakeItems]. In town there's no pile.
+        A monster's saved items stay where they are, because a slain NPC adventurer's whole
         inventory goes to the pile when the encounter ends.
 
         Args:
             events: The just-executed command's events, in order.
         """
-        from osrlib.crawl.dungeon import DropPile
-
-        if self.dungeon_state.location.kind != "dungeon":
+        site = _party_location._pile_site(self)
+        if site is None:
             return
         members = {member.id: member for member in self.party.members}
         for event in events:
@@ -3456,7 +3494,7 @@ class GameSession:
             member = members.get(event.target_id)
             if member is None:
                 continue
-            pile = self.dungeon_state.piles.setdefault(_party_location._cell_ref(self), DropPile())
+            pile = site.ensure()
             for instance_id in event.saved_items:
                 instance = member.inventory.magic_item(instance_id)
                 if instance is not None:
@@ -4011,11 +4049,22 @@ for _name, _forward in _FORWARDS.items():
 # ---------------------------------------------------------------------- referee handlers
 
 
-def _handle_grant_item(session: GameSession, command: GrantItem) -> tuple[list[Rejection], list[Event]]:
+def _grant_recipient(session: GameSession, character_id: str | None) -> tuple[Character | None, Rejection | None]:
+    """Validate the destination before rolling a grant. No member means the ground."""
+    if character_id is None:
+        if _party_location._pile_site(session) is None:
+            return None, Rejection(code="session.grant.no_floor")
+        return None, None
     try:
-        member = session.member(command.character_id)
+        return session.member(character_id), None
     except ValueError:
-        return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
+        return None, Rejection(code="session.command.unknown_member", params={"character": character_id})
+
+
+def _handle_grant_item(session: GameSession, command: GrantItem) -> tuple[list[Rejection], list[Event]]:
+    member, refusal = _grant_recipient(session, command.character_id)
+    if refusal is not None:
+        return [refusal], []
     try:
         template = session.effective_equipment.get(command.item_id)
     except ValueError:
@@ -4025,6 +4074,9 @@ def _handle_grant_item(session: GameSession, command: GrantItem) -> tuple[list[R
             Rejection(code="session.command.scroll_spells", params={"item": command.item_id, "reason": "not_a_scroll"})
         ], []
     if template is not None:
+        if member is None:
+            gear = DroppedItem(item_id=command.item_id, quantity=command.quantity)
+            return [], [_hauling._place_loot(session, DropPile(items=[gear]))]
         granted_stack = ItemInstance(template=template, quantity=command.quantity)
         member.inventory.items.append(granted_stack)
         item_ids = (command.item_id,) * command.quantity
@@ -4052,6 +4104,8 @@ def _handle_grant_item(session: GameSession, command: GrantItem) -> tuple[list[R
             )
             for _ in range(command.quantity)
         ]
+        if member is None:
+            return [], [_hauling._place_loot(session, DropPile(magic_items=granted))]
         member.inventory.items.extend(granted)
         item_ids = tuple(instance.instance_id for instance in granted)
         granted_goods = list(granted)
@@ -4067,10 +4121,9 @@ def _handle_grant_item(session: GameSession, command: GrantItem) -> tuple[list[R
 
 
 def _handle_grant_valuable(session: GameSession, command: GrantValuable) -> tuple[list[Rejection], list[Event]]:
-    try:
-        member = session.member(command.character_id)
-    except ValueError:
-        return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
+    member, refusal = _grant_recipient(session, command.character_id)
+    if refusal is not None:
+        return [refusal], []
     if command.id:
         # An id a catalog item or an instance also has would make a removal by it take the wrong thing.
         named = HasItemCondition(item_id=command.id)
@@ -4104,6 +4157,8 @@ def _handle_grant_valuable(session: GameSession, command: GrantValuable) -> tupl
             value_gp=command.value_gp,
             weight_coins=weight,
         )
+    if member is None:
+        return [], [_hauling._place_loot(session, DropPile(valuables=[piece]))]
     member.inventory.valuables.append(piece)
     _keep_unseen_change_out_of_award(session, member, piece.value_gp * 100)
     return [], [
@@ -4130,11 +4185,12 @@ def _authored_roll(session: GameSession, expression: str) -> tuple[int, Event]:
 
 
 def _handle_grant_coins(session: GameSession, command: GrantCoins) -> tuple[list[Rejection], list[Event]]:
-    try:
-        member = session.member(command.character_id)
-    except ValueError:
-        return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
+    member, refusal = _grant_recipient(session, command.character_id)
+    if refusal is not None:
+        return [refusal], []
     if command.coins is not None and command.coins.total_coins == 0:
+        if command.character_id is None:
+            return [Rejection(code="items.coins.nothing_named")], []
         return [Rejection(code="items.coins.nothing_named", params={"character": command.character_id})], []
     events: list[Event] = []
     coins = command.coins
@@ -4143,6 +4199,9 @@ def _handle_grant_coins(session: GameSession, command: GrantCoins) -> tuple[list
         events.append(rolled)
         coins = Coins(**{command.denomination: count})
     assert coins is not None  # the model requires one of the two
+    if member is None:
+        events.append(_hauling._place_loot(session, DropPile(coins=coins)))
+        return [], events
     purse = member.inventory.purse
     for denomination in ("pp", "gp", "ep", "sp", "cp"):
         setattr(purse, denomination, getattr(purse, denomination) + getattr(coins, denomination))
@@ -5352,6 +5411,8 @@ def _expand_selectors(
     if not isinstance(
         command, GrantItem | GrantCoins | AwardXP | RemoveItem | RemoveCoins | DamageMember | HealMember | GrantValuable
     ):
+        return [command]
+    if command.character_id is None:
         return [command]
     selectors = (PARTY_SELECTOR, FIRST_LIVING_SELECTOR, CARRIER_SELECTOR, ACTOR_SELECTOR)
     if command.character_id not in selectors and _character_defined(session.adventure, command.character_id):

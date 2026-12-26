@@ -11,7 +11,7 @@ import pytest
 
 from crawl_fixtures import build_adventure, build_party
 from osrlib.core.items import Coins
-from osrlib.crawl.commands import GrantCoins, RemoveCoins
+from osrlib.crawl.commands import EnterDungeon, GrantCoins, RemoveCoins
 from osrlib.crawl.session import GameSession
 from osrlib.persistence import save_game
 
@@ -35,6 +35,13 @@ def test_a_coin_command_with_no_coins_is_refused_and_changes_nothing(command):
         ("items.coins.nothing_named", {"character": LEAD})
     ]
     assert json.dumps(save_game(session), sort_keys=True) == before
+
+
+def test_an_empty_grant_to_the_ground_names_no_character_in_the_refusal():
+    session = game()
+    assert session.execute(EnterDungeon(dungeon_id="delve")).accepted
+    (refusal,) = session.execute(GrantCoins(coins=Coins())).rejections
+    assert refusal.code == "items.coins.nothing_named" and refusal.params == {}
 
 
 def test_the_member_check_comes_first():

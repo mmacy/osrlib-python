@@ -50,6 +50,13 @@ def _towns_in_play(setting_state: SettingState, key: str, placed: _Placed | None
     return {name: town for name, town in towns.items() if name.startswith(prefix)}
 
 
+def _regions_in_play(setting_state: SettingState, placed: _Placed | None) -> dict[str, RegionState]:
+    """Only the current map uses local names while an adventure is in play."""
+    if placed is None or placed.setting.id not in setting_state.regions:
+        return {}
+    return {placed.setting.id: setting_state.regions[placed.setting.id]}
+
+
 def _keys_on_maps(setting_state: SettingState) -> set[str]:
     """Return the key of each adventure that has been played on a map."""
     return {key for region in setting_state.regions.values() for key in region.sites}
@@ -408,6 +415,9 @@ def _map_state_problems(party: PartyState, setting_state: SettingState, placed: 
         elif journey.town is not None and (town is None or town.id != journey.town):
             problems.append(f"the party is in town {journey.town!r}, which isn't on hex {journey.at} of the map")
     state = setting_state.regions.get(placed.setting.id, RegionState())
+    for address in state.piles:
+        if not _on_dry_land(address, region):
+            problems.append(f"the pile on hex {address} isn't on dry land on the map")
     named = dict.fromkeys((*state.charted, *(site.at for sites in state.sites.values() for site in sites)))
     if strangers := [address for address in named if not region.in_bounds(address)]:
         problems.append(f"the map's state has hexes that aren't on the map: {', '.join(strangers)}")

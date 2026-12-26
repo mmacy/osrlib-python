@@ -105,6 +105,9 @@ def _start(
                 player_handle_key=player_handle_key,
                 _saved_states=(state, regional, progress),
             )
+            if isinstance(party, Party):
+                _clean(session)
+            session._check_packs_against_piles()
     except StartRefused:
         raise
     except ContentValidationError as error:
@@ -112,8 +115,6 @@ def _start(
     if adventure_state is not None:
         session.mode = SessionMode.RETURNING
         _returning._check_belongs(session, needed)
-    if isinstance(party, Party):
-        _clean(session)
     session._identify_packed_bags()
     _control._settle_control(session)
     _peril._sync_treasure_baselines(session)
@@ -172,13 +173,15 @@ def _starting_states(
     except _BAD_SAVE as error:
         raise ContentValidationError(_parse_problems(error)) from error
     applicants = [applicant for town in setting.towns.values() for applicant in town._people()]
+    for prefix, instance_id in _region_instances(setting):
+        state.allocator._count_past(prefix, instance_id)
     for applicant in applicants:
         state.allocator._count_past("applicant", applicant.id)
     _count_past(state.allocator, [*state._characters(), *(applicant.character for applicant in applicants)])
     if isinstance(party, Party):
         planned = Counter(state.allocator.counters)
         planned.update("character" for member in party.members if member.id is None)
-        planned.update(prefix for prefix, _ in _repeats(party))
+        planned.update(prefix for prefix, _ in _repeats(party, setting))
         _check_counters(planned)
     return state, setting, items
 
@@ -221,7 +224,7 @@ def _keys_used(state: PartyState, setting: SettingState) -> set[str]:
     `PartyState.needed` and `away`.
     """
     return (
-        _keys_named(state, *setting.towns.values())
+        _keys_named(state, *setting.towns.values(), *setting.regions.values())
         | state.needed.keys()
         | setting.towns.keys()
         | _journey._keys_on_maps(setting)
@@ -243,6 +246,16 @@ def _free_key(state: PartyState, setting: SettingState, adventure: Adventure) ->
 # ---------------------------------------------------------------------------- a plain party
 
 
+def _region_instances(setting: SettingState) -> Iterator[tuple[str, str]]:
+    """Yield allocated IDs in hex piles, including those on maps other than the current one."""
+    for region in setting.regions.values():
+        for pile in region.piles.values():
+            for item in pile.magic_items:
+                yield "magic-item", item.instance_id
+            for piece in pile.valuables:
+                yield "valuable", piece.instance_id
+
+
 def _instances(character: Character) -> Iterator[tuple[str, MagicItemInstance | ValuableInstance]]:
     """Yield each thing a character has that has an id of its own, in inventory order, with the prefix of its ids."""
     for item in character.inventory.all_instances():
@@ -261,9 +274,9 @@ def _count_past(allocator: IdAllocator, people: Iterable[Character]) -> None:
             allocator._count_past(prefix, thing.instance_id)
 
 
-def _repeats(party: Party) -> Iterator[tuple[str, MagicItemInstance | ValuableInstance]]:
-    """Yield the prefix and object for every use of an instance ID after the first in inventory order."""
-    seen: set[tuple[str, str]] = set()
+def _repeats(party: Party, setting: SettingState) -> Iterator[tuple[str, MagicItemInstance | ValuableInstance]]:
+    """Yield items that repeat a hex pile's ID or one already seen in the packs, in inventory order."""
+    seen = set(_region_instances(setting))
     for member in party.members:
         for prefix, thing in _instances(member):
             if (prefix, thing.instance_id) in seen:
@@ -316,7 +329,7 @@ def _clean(session) -> None:
     - A worn item gets its effect back, as if its wearer had just put it on.
     """
     _separate_packs(session.party)
-    for prefix, thing in _repeats(session.party):
+    for prefix, thing in _repeats(session.party, session.setting_state):
         thing.instance_id = session.allocator.allocate(prefix)
     for member in session.party.members:
         stone = has_condition(member, Condition.PETRIFIED)

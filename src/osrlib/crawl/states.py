@@ -96,7 +96,7 @@ from osrlib.core.wilderness import HEX_PARTS
 from osrlib.crawl._limits import _template_lines
 from osrlib.crawl._names import _Key, _qualified_id, _TownKey
 from osrlib.crawl._ref_lists import _RefList
-from osrlib.crawl.dungeon import DungeonState
+from osrlib.crawl.dungeon import DropPile, DungeonState
 from osrlib.crawl.hiring import Applicant, _refuse_shared_applicant_ids
 from osrlib.crawl.party import CompanionRecord, Party, RetainerRecord, _drop_record, _member_valuation_cp
 from osrlib.crawl.region import HexAddress
@@ -515,10 +515,10 @@ class Expedition(_Model):
     out with the party. Departing members stay on this list, but only living participants
     still in the party share the return award."""
     treasure_snapshot_cp: int
-    """What the party's treasure was worth when it left town, in copper pieces. See
+    """The trip's adjusted starting treasure in copper pieces. See
     [`GameSession.treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp]."""
     treasure_baselines_cp: dict[str, Annotated[int, Field(ge=0)]] = {}
-    """What each member brought on the trip, in copper pieces, keyed by member id. See
+    """Each member's share of starting treasure after transfers and drops, in copper pieces by member ID. See
     [`GameSession.treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp]."""
     wages_cp: int = Field(default=0, ge=0)
     """The retainers' wages the party has paid on the trip, in copper pieces. See
@@ -775,8 +775,11 @@ class TownState(_WithDefinitions):
         return [*self.applicants, *self.met_candidates]
 
 
-class RegionState(_Model):
-    """What the party has learned of a map, in [`SettingState.regions`][osrlib.crawl.states.SettingState.regions].
+class RegionState(_WithDefinitions):
+    """Changes to one map in [`SettingState.regions`][osrlib.crawl.states.SettingState.regions].
+
+    Pass the latest setting state to [`GameSession.new`][osrlib.crawl.session.GameSession.new]
+    to preserve piles and their item and spell definitions across adventures.
 
     Every address here is true. What a lost party has charted is in
     [`Journey.notes`][osrlib.crawl.states.Journey.notes] until it gets its bearings.
@@ -784,6 +787,10 @@ class RegionState(_Model):
 
     model_config = ConfigDict(validate_assignment=True)
 
+    piles: dict[HexAddress, DropPile] = Field(default={}, exclude_if=not_)
+    """One [`DropPile`][osrlib.crawl.dungeon.DropPile] per dry land hex with goods on it, keyed by address.
+    Saves omit this field when empty. Use [`PlayerView.piles`][osrlib.crawl.views.PlayerView.piles]
+    to show players what's within reach."""
     charted: list[HexAddress] = []
     """The hexes the party has reached, in the order they went on the chart at their true addresses. The ones the
     players know from the start are in [`RegionSpec.charted`][osrlib.crawl.region.RegionSpec.charted]."""

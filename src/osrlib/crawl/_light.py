@@ -15,7 +15,7 @@ from osrlib.core.effects import _DEFAULT_LIGHT_FEET, EffectDefinition, _light_ra
 from osrlib.core.events import Event
 from osrlib.core.items import MagicItemInstance
 from osrlib.core.validation import Rejection
-from osrlib.crawl._party_location import _cell_ref, _level, _location, _position
+from osrlib.crawl._party_location import _level, _location, _pile_site, _position
 from osrlib.crawl._party_members import _consume_item, _find_item, _member_able
 from osrlib.crawl.commands import ExtinguishSource, LightSource
 from osrlib.crawl.dungeon import Direction, EdgeKind, Position, edge_ref, step
@@ -198,11 +198,8 @@ def _light_checks(session, command: LightSource) -> tuple[Any, list[Rejection], 
     if command.item_id not in ("torch", "lantern", "oil_flask"):
         return None, [Rejection(code="exploration.light.not_a_source", params={"item": command.item_id})], False
     if command.item_id == "oil_flask":
-        # Lighting oil ignites a dropped pool on the party's cell, and there is
-        # no cell to pool on in town.
-        if _location(session).kind != "dungeon":
-            return None, [Rejection(code="exploration.item.not_carried", params={"item": "oil_flask"})], False
-        pile = session.dungeon_state.piles.get(_cell_ref(session))
+        site = _pile_site(session)
+        pile = site.get() if site is not None else None
         in_pile = pile is not None and any(entry.item_id == "oil_flask" and entry.quantity > 0 for entry in pile.items)
         if not in_pile:
             return None, [Rejection(code="exploration.item.not_carried", params={"item": "oil_flask"})], False
@@ -276,17 +273,21 @@ def _handle_light_source(session, command: LightSource) -> tuple[list[Rejection]
         _, attach_events = _attach_light(session, definition, member.id)
         events.extend(attach_events)
     else:
-        pile = session.dungeon_state.piles[_cell_ref(session)]
+        site = _pile_site(session)
+        assert site is not None
+        pile = site.piles[site.key]
         entry = next(entry for entry in pile.items if entry.item_id == "oil_flask")
         if entry.quantity == 1:
             pile.items.remove(entry)
         else:
             entry.quantity -= 1
         if not pile.items and pile.coins.total_coins == 0 and not pile.valuables and not pile.magic_items:
-            del session.dungeon_state.piles[_cell_ref(session)]
+            del site.piles[site.key]
         _, attach_events = session.ledger.attach(
             burning_oil_pool_definition(),
-            _cell_ref(session),
+            f"hex:{session.party_state.journey.setting}:{site.key}"
+            if _location(session).kind == "wilderness"
+            else site.key,
             clock=session.clock,
             allocator=session.allocator,
             registry=session.registry(),

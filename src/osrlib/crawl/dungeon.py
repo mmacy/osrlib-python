@@ -79,7 +79,7 @@ print(crypt.level(1).edge((0, 0), Direction.NORTH).kind)
 """
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from operator import not_
+from operator import is_none, not_
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import ConfigDict, Field, PrivateAttr, StrictInt, field_validator, model_validator
@@ -91,7 +91,7 @@ from osrlib.core.combat import _MAX_FALL_FEET, SaveCategory
 from osrlib.core.dice import _highest_total, _lowest_total, parse
 from osrlib.core.effects import Condition, ModifierSpec
 from osrlib.core.frozen import FrozenMap, _Model
-from osrlib.core.items import Coins, EquipmentCatalog, ItemTemplate, MagicItemInstance, ValuableInstance
+from osrlib.core.items import COIN_VALUES_CP, Coins, EquipmentCatalog, ItemTemplate, MagicItemInstance, ValuableInstance
 from osrlib.core.monsters import Element
 from osrlib.core.spells import SaveSpec
 from osrlib.core.tables import _SPAWN_LIMIT, EncounterTable, EncounterTableRow, ReactionResult, _spawn_count_dice
@@ -3352,25 +3352,37 @@ class DroppedItem(_Model):
     out."""
 
 
+class _PartyDrop(_Model):
+    """The part of a pile the party left here and how much of it already counted as brought."""
+
+    model_config = ConfigDict(frozen=True)
+
+    coins: Coins = Field(default=Coins(), exclude_if=lambda amount: not amount.total_coins)
+    """The party's coins still in the pile, by denomination."""
+    valuable_ids: tuple[str, ...] = Field(default=(), exclude_if=not_)
+    """Instance IDs of the party's gems and jewellery still in the pile."""
+    brought_cp: int = Field(default=0, ge=0, exclude_if=not_)
+    """Value in copper pieces to restore to the starting treasure when the party recovers these goods."""
+
+
 class DropPile(_Model):
-    """What lies on one cell's floor, waiting to be picked up.
+    """Goods on the ground on one dungeon cell or hex.
 
-    Loose goods end up in piles: gear the party drops with
-    [`DropItems`][osrlib.crawl.commands.DropItems], what slain monsters leave at the end of an
-    encounter, and the part of a cache the party couldn't carry. The party picks up a whole pile with
-    [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] and the feature id `"pile"`, which is why no
-    feature you write can use that id. Goods the party drops to distract monsters that chase it are
-    the exception: they are gone, not dropped in a pile.
+    The pile combines goods left by [`DropItems`][osrlib.crawl.commands.DropItems], treasure from slain
+    monsters, grants without a recipient, and anything the party couldn't carry. Goods scattered during
+    a chase are lost. Use [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] with `feature_id="pile"`
+    where the party stands. The game reserves that ID for piles.
 
-    The session keeps piles in [`DungeonState.piles`][osrlib.crawl.dungeon.DungeonState.piles], keyed
-    by [`cell_ref`][osrlib.crawl.dungeon.cell_ref]. A pile forms only on a cell where the party has
-    stood, so the party knows about every pile.
+    [`DungeonState.piles`][osrlib.crawl.dungeon.DungeonState.piles] uses
+    [`cell_ref`][osrlib.crawl.dungeon.cell_ref] keys. [`RegionState.piles`][osrlib.crawl.states.RegionState.piles]
+    uses hex addresses. Show players only [`PlayerView.piles`][osrlib.crawl.views.PlayerView.piles].
 
     Attributes:
         items: The ordinary items in the pile.
         coins: The coins in the pile.
         valuables: The gems and jewellery in the pile.
         magic_items: The magic items in the pile.
+        party_drops: Coins and valuables the party dropped, already included in the pile's totals.
     """
 
     model_config = ConfigDict(validate_assignment=True)
@@ -3383,6 +3395,27 @@ class DropPile(_Model):
     """The gems and jewellery lying here, each with the id it had before it was dropped."""
     magic_items: list[MagicItemInstance] = []
     """The magic items lying here, each with the charges or quantity it had before it was dropped."""
+    party_drops: _PartyDrop | None = Field(default=None, exclude_if=is_none)
+    """Coins by denomination and valuables by instance ID that the party dropped, with the value
+    already counted as brought. `None` means all treasure is unclaimed, as in piles loaded from a 3.1 save."""
+
+    @model_validator(mode="after")
+    def _drops_in_pile(self) -> Self:
+        drop = self.party_drops
+        if drop is None:
+            return self
+        for kind in COIN_VALUES_CP:
+            if getattr(drop.coins, kind) > getattr(self.coins, kind):
+                raise ValueError(f"the party dropped more {kind} than the pile holds")
+        pieces = {piece.instance_id: piece.value_gp * 100 for piece in self.valuables}
+        value = drop.coins.value_cp
+        for name in drop.valuable_ids:
+            if name not in pieces:
+                raise ValueError("a dropped valuable is missing from the pile or counted twice")
+            value += pieces.pop(name)
+        if value < drop.brought_cp:
+            raise ValueError("the party brought more than it dropped")
+        return self
 
 
 class KeyedGroupState(_Model):
