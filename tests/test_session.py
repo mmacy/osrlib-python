@@ -390,8 +390,8 @@ class TestRollDice:
         # An interleaved adjudication roll must not shift the encounter stream's draws.
         assert spawn_events(interleave=False) == spawn_events(interleave=True)
 
-    def test_legal_in_every_mode(self):
-        for mode in SessionMode:
+    def test_legal_in_every_mode_but_returning(self):
+        for mode in frozenset(SessionMode) - {SessionMode.RETURNING}:
             session = make_session()
             session.mode = mode
             result = session.execute(RollDice(expression="1d6"))

@@ -506,8 +506,10 @@ from osrlib.core.validation import Rejection
 from osrlib.crawl import _light, _party_location, _party_members, _peril, _readying, _spells, _waking
 from osrlib.crawl._arrival import _walkers
 from osrlib.crawl._group_fields import _group_fields, _living_count
+from osrlib.crawl._hand_off import _began_with_a_return
 from osrlib.crawl._names import _qualified_id
 from osrlib.crawl._stated_hit_points import _referee_companion_ids
+from osrlib.crawl.adventure import _equipment_ids
 from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound, SessionMode
 from osrlib.crawl.dungeon import Direction, EdgeKind, Position
 from osrlib.crawl.events import (
@@ -4692,18 +4694,22 @@ def _launcher_ids(session) -> frozenset[str]:
     Look for local weapon IDs in the ammunition templates' `fired_by` lists in
     [`GameSession.effective_equipment`][osrlib.crawl.session.GameSession.effective_equipment].
     Without a `GameSession`, use only the built-in catalog. For a weapon from another adventure,
-    use the ammunition definitions saved with it, even when the party has no ammunition left.
+    use the ammunition definitions saved with it, even when the party has no ammunition left. The
+    same rule applies when a party returns with a weapon it supplied on its first visit.
     """
     catalog = load_equipment() if session is None else session.effective_equipment
     launchers = frozenset(weapon_id for template in catalog.ammunition for weapon_id in template.fired_by)
     if session is None or session._all_equipment is catalog:
         return launchers
-    # Foreign ammunition can't make a local throwing weapon require ammunition.
+    # Foreign ammunition can't make a local throwing weapon require ammunition. A weapon that a plain party brought has
+    # a local name in this adventure, though no catalog defines it. Until the party's first return, it fires without
+    # ammunition as it did in 3.0, so an older log replays the same.
+    own = _equipment_ids(catalog) if _began_with_a_return(session) else None
     return launchers.union(
         weapon_id
         for template in session._all_equipment.ammunition
         for weapon_id in template.fired_by
-        if _qualified_id(weapon_id)
+        if _qualified_id(weapon_id) or (own is not None and weapon_id not in own)
     )
 
 

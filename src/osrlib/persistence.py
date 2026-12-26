@@ -117,7 +117,15 @@ from osrlib.crawl.events import parse_any_event
 from osrlib.crawl.hiring import _refuse_oversized_hiring
 from osrlib.crawl.party import CompanionRecord, Party, RetainerRecord
 from osrlib.crawl.session import GameSession, _adventure_digest, _check_party
-from osrlib.crawl.states import AdventureState, Expedition, PartyState, SettingState, TownState, _Opening
+from osrlib.crawl.states import (
+    AdventureState,
+    Expedition,
+    PartyState,
+    SettingState,
+    TownState,
+    _adventure_state_data,
+    _Opening,
+)
 from osrlib.crawl.tactical import TacticalBattle
 from osrlib.errors import ContentValidationError, ReplayVersionError
 from osrlib.versioning import SCHEMA_VERSION, check_document, engine_version, stamp_document
@@ -428,13 +436,10 @@ def session_state(session: GameSession, *, include_event_log: bool = True) -> di
             copy.deepcopy(entry) if isinstance(entry, dict) else entry.model_dump(mode="json")
             for entry in session.event_log
         ]
-    # Listener data is opaque. JSON-mode serialization would turn non-finite floats into nulls.
-    adventure_state = session.adventure_state.model_dump(mode="json", exclude={"listener_state"})
-    adventure_state["listener_state"] = copy.deepcopy(session.listener_state)
     return {
         "party_state": session.party_state.model_dump(mode="json"),
         "setting_state": session.setting_state.model_dump(mode="json"),
-        "adventure_state": adventure_state,
+        "adventure_state": _adventure_state_data(session.adventure_state),
         "adventure": session.adventure.model_dump(mode="json"),
         "run": run,
     }
@@ -542,6 +547,16 @@ def _open_state_problems(session: GameSession) -> list[str]:
             problems.extend(_grid_problems(session, session.encounter, session.battle.grid))
     if session.mode in _DUNGEON_MODES and session.dungeon_state.location.kind != "dungeon":
         problems.append(f"mode is {session.mode.value!r}, and the party location isn't in a dungeon")
+    away = session.adventure_state
+    if session.mode is SessionMode.RETURNING:
+        if away.left_round is None:
+            problems.append("mode is 'returning', and adventure_state has no left_round")
+        if away.dungeon.location.kind != "town":
+            problems.append("mode is 'returning', and the party location isn't in town")
+    elif away.left_round is not None or away.parked_effects or away.parked_player_effect_ids:
+        problems.append(
+            f"mode is {session.mode.value!r}, and only a party in 'returning' has a left_round or parked effects"
+        )
     if session.encounter is not None and session.encounter.started_round > session.clock.rounds:
         # Closing the encounter runs the clock on to at least one turn after it opened, so a start in the future would
         # run it on for as many rounds as the start lies ahead.
@@ -954,8 +969,15 @@ def _check_setting_state(state: SettingState) -> None:
             raise ContentValidationError("a template in the save is over a limit:\n" + "\n".join(lines))
 
 
+_MOST_PARKED_ON_CREATURES = 1_000
+"""The most effects on creatures that an adventure keeps while the party is away. Effects on one creature depend on each
+other, so the time to settle them grows faster than their number. A fight that ends takes the effects on its creatures
+with it, and a party leaves or wins an adventure outside a fight, so play leaves few or none. An effect on a place, such
+as a light or a web, only runs out, and those have no limit."""
+
+
 def _check_adventure_state(state: AdventureState) -> None:
-    """Check creature ids and the templates carried by monsters and adventurers."""
+    """Check creature ids, the templates carried by monsters and adventurers, and the number of parked effects."""
     _require_saved_fields(state, "adventure_state")
     _refuse_overlong_names(state)
     monsters, npcs = list(state.monsters.values()), list(state.npcs.values())
@@ -967,6 +989,11 @@ def _check_adventure_state(state: AdventureState) -> None:
     for key, npc in state.npcs.items():
         if not npc.id or key != npc.id:
             raise ContentValidationError(f"an NPC in the save carries no id or an id different from {key!r}")
+    creatures = state.monsters.keys() | state.npcs.keys()
+    if sum(effect.target_ref in creatures for effect in state.parked_effects) > _MOST_PARKED_ON_CREATURES:
+        raise ContentValidationError(
+            f"save parked_effects has more than {_MOST_PARKED_ON_CREATURES:,} effects on creatures"
+        )
 
 
 def _check_ending(state: AdventureState, adventure: Adventure, clock: int) -> None:
@@ -1090,35 +1117,49 @@ def _joined_character_problems(
     return problems
 
 
-def _check_saved_references(session: GameSession, encounter: EncounterState | None, clock: int) -> None:
-    """Check IDs and references for a live save or for one adventure at its last hand-off."""
-    party, state, adventure = session.party_state, session.adventure_state, session.adventure
-    _check_issued_ids(
-        party.allocator,
-        {
-            "monster": state.monsters,
-            "npc": state.npcs,
-            "group": () if encounter is None else (group.id for group in encounter.groups),
-        },
-    )
-    problems = _dungeon_state_reference_problems(session)
-    if problems:
+def _check_adventure_references(session: GameSession) -> None:
+    """Raise `ContentValidationError` if the adventure's state names something the adventure doesn't have."""
+    if problems := _dungeon_state_reference_problems(session):
         raise ContentValidationError("save dungeon_state failed validation:\n" + "\n".join(problems))
     catalog = {template.id: template for template in session.effective_monsters.monsters}
     problems = sorted(
         {
             f"{instance.id}: {problem}"
-            for instance in state.monsters.values()
+            for instance in session.monsters.values()
             if (problem := _disguise_problem(instance.template, catalog)) is not None
         }
     )
     if problems:
         raise ContentValidationError("save monsters failed validation:\n" + "\n".join(problems))
-    problems = _flag_round_problems(state.flag_rounds, state.flags, clock)
-    if problems:
+
+
+def _check_party_references(session: GameSession) -> None:
+    """Raise `ContentValidationError` if the adventure's state doesn't fit the party's clock, counters, and members.
+
+    The state is that of the adventure in play, or one from a hand-off, whose rounds are at or before its `left_round`.
+    """
+    party, state = session.party_state, session.adventure_state
+    clock = party.clock.rounds if state.left_round is None else state.left_round
+    parked = [effect.effect_id for effect in state.parked_effects]
+    _check_issued_ids(
+        party.allocator,
+        {
+            "monster": state.monsters,
+            "npc": state.npcs,
+            "effect": parked,
+            "player-effect": state.parked_player_effect_ids.values(),
+        },
+    )
+    running = {effect.effect_id for effect in party.ledger.effects}
+    if shared := sorted(running.intersection(parked)):
+        raise ContentValidationError(f"save parked_effects has effects the party's ledger already has: {shared!r}")
+    if problems := _flag_round_problems(state.flag_rounds, state.flags, clock):
         raise ContentValidationError("save flag_rounds failed validation:\n" + "\n".join(problems))
     member_ids = {member.id for member in party.party.members if member.id is not None}
-    problems = _joined_character_problems(state.joined_characters, adventure, member_ids, party.allocator)
+    # A hand-off leaves the effects on a member with the party.
+    if theirs := [effect.effect_id for effect in state.parked_effects if effect.target_ref in member_ids]:
+        raise ContentValidationError(f"save parked_effects has effects on members of the party: {theirs!r}")
+    problems = _joined_character_problems(state.joined_characters, session.adventure, member_ids, party.allocator)
     if problems:
         raise ContentValidationError("save joined_characters failed validation:\n" + "\n".join(problems))
 
@@ -1135,6 +1176,20 @@ def _restore_morale_checks_held(session: GameSession) -> None:
         held = min(passed.get(group.id, 0), 2)
         if held > group.morale_checks_held:
             group.morale_checks_held = held
+
+
+def _loaded_opening(opening: Mapping | None) -> dict | None:
+    """Normalize a checked opening's containers without dropping unknown fields or replacing non-finite floats.
+
+    The listeners' data can be anything, so it's copied as it is.
+    """
+    if opening is None:
+        return None
+    state = dict(opening["adventure_state"])
+    listeners = {"listener_state": copy.deepcopy(state.pop("listener_state"))} if "listener_state" in state else {}
+    loaded = to_jsonable_python({**opening, "adventure_state": state}, inf_nan_mode="constants")
+    loaded["adventure_state"].update(listeners)
+    return loaded
 
 
 def load_game(document: Mapping[str, object]) -> GameSession:
@@ -1305,7 +1360,8 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             and `joined_characters`, which older saves can lack. An open trip's `treasure_baselines_cp` must have
             exactly one entry per party member. `concluded_by` must name a completed quest that concludes the
             adventure, `opened_round`, `left_round`, `concluded_round`, and `won_round` can't be after the clock's
-            round, and a held `PlaceParty` must set `ends_expedition`.
+            round, and a held `PlaceParty` must set `ends_expedition`. A save has a `left_round` exactly when its
+            mode is `returning`, and only then can it have parked effects.
         osrlib.errors.SaveVersionError: If the schema version exceeds
             [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION]. Upgrade osrlib before retrying.
 
@@ -1370,9 +1426,11 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             _saved_states=(party, setting, state),
         )
         session.mode = run.mode
-        # Normalize Python containers on input without dropping unknown fields or replacing non-finite floats.
-        session.opening = to_jsonable_python(payload["run"].get("opening"), inf_nan_mode="constants")
-        _check_saved_references(session, run.encounter, party.clock.rounds)
+        session.opening = _loaded_opening(payload["run"].get("opening"))
+        if run.encounter is not None:
+            _check_issued_ids(party.allocator, {"group": (group.id for group in run.encounter.groups)})
+        _check_adventure_references(session)
+        _check_party_references(session)
         if run.held_commands and run.mode not in _companions._HOLDING_MODES:
             raise ContentValidationError(
                 f"save held_commands holds {len(run.held_commands)} command(s) in the mode"
@@ -1616,11 +1674,13 @@ def replay_session(document: Mapping[str, object]) -> GameSession:
             saved.adventure
         ):
             raise ContentValidationError("the save's opening was taken with a different adventure")
-        # Load the starting state as a save so it passes the same checks as the current state.
+        # Load the starting state as a save so it passes the same checks as the current state. A game that began with a
+        # return began with the round the party had left in.
+        returning = opening.adventure_state.get("left_round") is not None
         run = {
             "master_seed": opening.seed,
             "ruleset": opening.ruleset,
-            "mode": SessionMode.TOWN.value,
+            "mode": (SessionMode.RETURNING if returning else SessionMode.TOWN).value,
             "encounter": None,
             "battle": None,
             "opening": saved.opening,
@@ -1912,13 +1972,6 @@ def _check_campaign_states(campaign: Campaign) -> None:
         if state is not None:
             _check_numbers(items=items, adventure_state=state)
             _check_adventure_state(state)
-            _check_issued_ids(
-                party.allocator,
-                {
-                    "effect": (effect.effect_id for effect in state.parked_effects),
-                    "player-effect": state.parked_player_effect_ids.values(),
-                },
-            )
             town = setting.towns[entry.key].model_copy(deep=True)
             saved_states = (people, SettingState(towns={entry.key: town}), state.model_copy(deep=True))
         # The constructor checks play references such as entrances, including in unplayed adventures.
@@ -1934,7 +1987,10 @@ def _check_campaign_states(campaign: Campaign) -> None:
             continue
         assert state.left_round is not None  # Checked against the history.
         _check_ending(state, entry.adventure, state.left_round)
-        _check_saved_references(game, None, state.left_round)
+        # A state at rest is what a return starts with.
+        game.mode = SessionMode.RETURNING
+        _check_adventure_references(game)
+        _check_party_references(game)
         if problems := _open_state_problems(game):
             raise ContentValidationError("campaign adventure failed validation:\n" + "\n".join(problems))
 

@@ -201,6 +201,16 @@ def _local_template[T](template: T) -> T:
     return _walk(template, lambda kind, text: _local(kind, text, None))
 
 
+def _local_items(key: str, *states: PartyState | TownState) -> list[ItemTemplate]:
+    """Restore local IDs in the definitions of items qualified with `key` at hand-off."""
+    return [
+        _walk(item, lambda kind, text: _local(kind, text, key))
+        for state in states
+        for item in state.items
+        if _local("item", item.id, key) != item.id
+    ]
+
+
 def _restore_names[T: (PartyState, TownState, AdventureState)](state: T, key: str) -> T:
     """Restore this adventure's names. Its own definitions come from the adventure again."""
     foreign = state.model_copy(

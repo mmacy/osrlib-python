@@ -10,7 +10,8 @@ Read these three blocks on [`GameSession`][osrlib.crawl.session.GameSession] to 
 
 [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] returns a [`Handoff`][osrlib.crawl.states.Handoff]
 when play ends. Pass its `party_state` and optionally `setting_state` to
-[`GameSession.new`][osrlib.crawl.session.GameSession.new] for the next adventure.
+[`GameSession.new`][osrlib.crawl.session.GameSession.new] for the next adventure. To return to an earlier
+adventure, also pass the `adventure_state` from its latest hand-off.
 When you use a [`Campaign`][osrlib.crawl.campaign.Campaign],
 [`close`][osrlib.crawl.campaign.Campaign.close] saves all three blocks in the campaign for you.
 
@@ -72,6 +73,7 @@ print(session.flags is session.adventure_state.flags, session.flags)
 ```
 """
 
+import copy
 import re
 import unicodedata
 from operator import not_
@@ -535,15 +537,16 @@ class AdventureState(_WithDefinitions):
     `items` and `spells` are tuples of equipment and spell definitions from other adventures.
     For example, `items` can include the definition of a bow the party dropped here. Each tuple
     requires distinct IDs of the form `@<key>/<id>`, with one exception. When a plain
-    [`Party`][osrlib.crawl.party.Party] brings gear that neither osrlib nor this adventure defines and drops it,
-    `items` has its definition under the plain ID. Saves omit empty tuples.
+    [`Party`][osrlib.crawl.party.Party] brings gear that neither osrlib nor this adventure defines,
+    `items` can include its definition under the plain ID after the party drops it or returns with it.
+    Saves omit empty tuples.
     """
 
     model_config = ConfigDict(validate_assignment=True, validate_default=True)
 
     key: _AdventureKey
     """The key for this adventure and its town. Use 1 to 40 lowercase ASCII letters, digits, hyphens, or
-    underscores, starting with a letter or digit. A new game derives the key from
+    underscores, starting with a letter or digit. A return uses the same key. A fresh start derives the key from
     [`Adventure.name`][osrlib.crawl.adventure.Adventure.name] unless you pass one. For example, `"The Mines of Ash"`
     becomes `"the-mines-of-ash"`, or `"the-mines-of-ash-2"` if the first key is taken.
     If no usable characters remain, the key is `"adventure"`."""
@@ -551,8 +554,9 @@ class AdventureState(_WithDefinitions):
     """The round when the adventure began. This can be zero even after a hand-off. A
     [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] with no `since_flag` counts from it."""
     left_round: int | None = Field(default=None, ge=0)
-    """The round of the hand-off, or `None` on the original game even after play ends.
-    [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] sets it."""
+    """The round when the party left, or `None` while the adventure is being played.
+    [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] sets it on its copy of the state, and
+    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] clears it when the party is back."""
     concluded_by: str | None = None
     """ID of the first completed quest with
     [`concludes_adventure`][osrlib.crawl.quests.QuestSpec.concludes_adventure], unless another quest wins
@@ -609,7 +613,10 @@ class AdventureState(_WithDefinitions):
     [`GameSession.noise_since_check`][osrlib.crawl.session.GameSession.noise_since_check]."""
     parked_effects: list[ActiveEffect] = []
     """Effects left on monsters, doors, and cells at hand-off. During play these effects share
-    [`PartyState.ledger`][osrlib.crawl.states.PartyState.ledger] with effects on members and this list is empty."""
+    [`PartyState.ledger`][osrlib.crawl.states.PartyState.ledger] with effects on members and this list is empty.
+    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] runs them through the time the party was away. A state
+    with one on a member, or with more than 1,000 on creatures, is refused. Play leaves few or none on creatures,
+    because the end of an encounter ends the effects on its creatures."""
     parked_player_effect_ids: dict[str, str] = {}
     """The id the players know each parked effect by, keyed by effect id, taken from
     [`PartyState.player_effect_ids`][osrlib.crawl.states.PartyState.player_effect_ids]."""
@@ -625,6 +632,16 @@ class AdventureState(_WithDefinitions):
     def _refs_are_quick_to_find(cls, value: list[str]) -> list[str]:
         # Index these lists for repeated membership checks during play and view construction.
         return _RefList(value)
+
+
+def _adventure_state_data(state: AdventureState) -> dict:
+    """Return the block as JSON-compatible data, with the listeners' data copied as it is.
+
+    Listener data is opaque. JSON-mode serialization would turn its non-finite floats into nulls.
+    """
+    data = state.model_dump(mode="json", exclude={"listener_state"})
+    data["listener_state"] = copy.deepcopy(state.listener_state)
+    return data
 
 
 # ---------------------------------------------------------------------------- the hand-off
@@ -648,5 +665,7 @@ class Handoff(_Model):
     [`GameSession.new`][osrlib.crawl.session.GameSession.new] to preserve applicants and ill will."""
     adventure_state: AdventureState
     """The adventure at departure, including [`parked_effects`][osrlib.crawl.states.AdventureState.parked_effects].
-    Use this to inspect the outcome. [`GameSession.new`][osrlib.crawl.session.GameSession.new] starts the next
-    adventure from the beginning."""
+    To return, pass this as `adventure_state` to [`GameSession.new`][osrlib.crawl.session.GameSession.new]
+    with the original adventure and the current party. Always use the latest hand-off for this key. An older
+    copy can pass validation and let the party collect rewards twice. A
+    [`Campaign`][osrlib.crawl.campaign.Campaign] tracks the latest state for you."""

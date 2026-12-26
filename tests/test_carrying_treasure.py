@@ -122,8 +122,8 @@ def test_an_unknown_member_is_refused_and_nothing_changes():
     assert save_game(session) == before
 
 
-def test_the_command_is_legal_in_every_mode():
-    assert SetCarryingTreasure.allowed_modes == frozenset(SessionMode)
+def test_the_command_is_legal_in_every_mode_but_returning():
+    assert SetCarryingTreasure.allowed_modes == frozenset(SessionMode) - {SessionMode.RETURNING}
 
 
 def test_the_judgment_is_accepted_in_a_battle():

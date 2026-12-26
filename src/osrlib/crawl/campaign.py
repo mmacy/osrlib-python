@@ -63,7 +63,7 @@ class CampaignAdventure(_Model):
         """Return the result of the last hand-off for this adventure.
 
         The status is `"new"` before the first hand-off, `"unfinished"` after leaving without a win or
-        falling, and `"won"` after victory. During play, read
+        falling, and `"won"` after victory, whatever happens on a later visit. During play, read
         [`GameSession.mode`][osrlib.crawl.session.GameSession.mode] for the live result.
         """
         if self.state is None:
@@ -88,12 +88,14 @@ class CampaignRun(_Model):
     key: _AdventureKey
     """The [`CampaignAdventure.key`][osrlib.crawl.campaign.CampaignAdventure.key] chosen for this run."""
     opening_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
-    """The SHA-256 digest of [`GameSession.opening`][osrlib.crawl.session.GameSession.opening] as 64 lowercase
-    hex digits. [`Campaign.check_close`][osrlib.crawl.campaign.Campaign.check_close] compares it with the
+    """The SHA-256 digest of [`GameSession.opening`][osrlib.crawl.session.GameSession.opening], without the
+    listeners' data, as 64 lowercase hex digits.
+    [`Campaign.check_close`][osrlib.crawl.campaign.Campaign.check_close] compares it with the
     game's opening to recognize the run, even after you reload both documents.
     """
     opened_round: int = Field(ge=0, strict=True)
-    """The party's clock in rounds when the game opened in town. Rounds continue across adventures."""
+    """The party's clock in rounds when the game opened. Rounds continue across adventures, so on a return this is the
+    round the party arrives."""
     closed_round: int | None = Field(default=None, ge=0, strict=True)
     """The party's clock in rounds at hand-off, or `None` while open. Abandoning a run sets this to
     `opened_round` because the campaign discards all progress in that game.
@@ -102,6 +104,7 @@ class CampaignRun(_Model):
     """How the run ended, or `None` until you close or abandon it.
 
     Closing records `"won"` for `victory`, `"left"` for a voluntary departure, and `"fallen"` for `game_over`.
+    After a win, closing a later visit records `"left"` or `"fallen"` without changing the win.
     [`Campaign.abandon`][osrlib.crawl.campaign.Campaign.abandon] records `"abandoned"` without a hand-off.
     Read [`Campaign.over`][osrlib.crawl.campaign.Campaign.over] to decide whether the party can continue.
     """
@@ -110,9 +113,14 @@ class CampaignRun(_Model):
 _OUTCOMES = {SessionMode.LEFT: "left", SessionMode.VICTORY: "won", SessionMode.GAME_OVER: "fallen"}
 
 
-def _digest(opening: dict[str, object]) -> str:
-    """Include the entire opening as recorded by the originating engine."""
-    return hashlib.sha256(json.dumps(_canonical(opening), sort_keys=True).encode()).hexdigest()
+def _digest(opening: dict[str, Any]) -> str:
+    """Hash the opening as recorded by the originating engine, except for the listeners' data.
+
+    That data can be anything, so it might not fit into JSON, or come back from JSON as something else.
+    """
+    state = {name: value for name, value in opening["adventure_state"].items() if name != "listener_state"}
+    hashed = _canonical({**opening, "adventure_state": state})
+    return hashlib.sha256(json.dumps(hashed, sort_keys=True).encode()).hexdigest()
 
 
 class Campaign(_Model):
@@ -336,9 +344,6 @@ class Campaign(_Model):
         party = self.party_state
         if not self.from_party_state and not self.setting_state.towns:
             party = party.model_copy(update={"start_hour": entry.adventure.start_hour})
-        if entry.state is not None:
-            played = Rejection(code="campaign.adventure.played", params={"key": key})
-            raise StartRefused(played.code, (played,))
         return GameSession.new(
             party,
             entry.adventure,
@@ -347,6 +352,7 @@ class Campaign(_Model):
             ruleset=self.ruleset,
             setting_state=self.setting_state,
             player_handle_key=player_handle_key,
+            adventure_state=entry.state,
         )
 
     def check_open(self, key: str, *, seed: int = 0, player_handle_key: bytes | None = None) -> tuple[Rejection, ...]:
@@ -362,8 +368,6 @@ class Campaign(_Model):
           runs. You can still read the campaign.
         - `campaign.adventure.unknown` means the key is malformed or unregistered. Check the spelling
           of the supplied string in `params["key"]` against [`adventures`][osrlib.crawl.campaign.Campaign.adventures].
-        - `campaign.adventure.played` identifies an adventure with saved progress in `params["key"]`.
-          Choose a different entry.
 
         If the campaign checks pass, the game can still refuse the start. The same limits apply as in
         [`GameSession.check_new`][osrlib.crawl.session.GameSession.check_new].
@@ -377,6 +381,10 @@ class Campaign(_Model):
         - `session.start.expedition_open` means the party is still on a trip. Finish it before handing off.
         - `session.start.key_in_use` means the party or towns already use the key in `params["key"]`.
           Add the adventure under a different key.
+        - `session.start.adventure_state_invalid` means the saved
+          [`state`][osrlib.crawl.campaign.CampaignAdventure.state] failed validation. Restore a valid campaign.
+        - `session.start.wrong_adventure` or `session.start.wrong_party` means the saved progress conflicts with
+          the adventure or party. Check the original adventure and the party's clock, IDs, and effects.
 
         Args:
             key: The key you supplied to [`add_adventure`][osrlib.crawl.campaign.Campaign.add_adventure].
@@ -401,6 +409,12 @@ class Campaign(_Model):
 
         The game uses copies of the party and towns. Time continues from the last hand-off without
         any travel time between adventures. Register listeners on the new game before playing.
+
+        If the entry has a [`state`][osrlib.crawl.campaign.CampaignAdventure.state] from an earlier hand-off,
+        the game copies it and starts in `returning`. Send [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure]
+        first so listeners can respond to events the party missed. The party can visit a won adventure but
+        can't win it again. To start over, add the adventure under another key.
+
         Save the campaign with [`save_campaign`][osrlib.persistence.save_campaign] immediately and
         the game with [`save_game`][osrlib.persistence.save_game] as play progresses.
 
@@ -438,7 +452,8 @@ class Campaign(_Model):
           campaign ID and run number in [`GameSession.opening`][osrlib.crawl.session.GameSession.opening].
           Load the matching save. A closed or abandoned run can't accept a later save.
         - `session.hand_off.still_playing` includes the current mode in `params["mode"]`. Continue play
-          or send [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] in town when ready to leave.
+          or send [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] in town when ready to leave. In
+          `returning`, execute [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] first.
         - `session.hand_off.reserved_id` identifies a local ID in the reserved form `@<key>/<id>`
           in `params["id"]`. That game can't be handed off.
 

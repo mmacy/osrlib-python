@@ -51,6 +51,7 @@ print(format_message(event))
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from osrlib.core.clock import ROUNDS_PER_DAY
 from osrlib.core.events import (
     AttackRolledEvent,
     DamageAbsorbedEvent,
@@ -1297,6 +1298,10 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "session.quest.failed": lambda event: f"Quest failed: {event.name}.",
     "session.adventure.completed": lambda event: f"The adventure is over: {event.name or event.quest_id} is finished.",
     "session.adventure.left": lambda event: "The party leaves the adventure behind.",
+    "session.adventure.resumed": lambda event: (
+        "The party returns to the adventure after "
+        + (f"{days} day(s) away." if (days := event.rounds_away // ROUNDS_PER_DAY) else "less than a day away.")
+    ),
     "session.items.removed": lambda event: f"{event.character_id} gives up " + _goods(event) + _change(event) + ".",
     "session.member.added": _member_added,
     "session.member.control_changed": _control_changed,

@@ -30,9 +30,10 @@ The `*_STREAM` constants are the names of the random streams the crawl procedure
 kinds the engine counts as light and darkness.
 
 The current [`SessionMode`][osrlib.crawl.commands.SessionMode] determines which commands you can send.
-The party starts in `town`, explores a dungeon in `exploring`, meets creatures in `encounter`, and fights in
-`battle` or `tactical`. The game can end in `game_over`, `victory`, or `left`. A command outside its
-allowed modes returns `session.command.wrong_mode`.
+A first visit starts in `town`. A return visit starts in `returning`. Register listeners before sending
+[`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] to enter `town`. The party explores a dungeon in
+`exploring`, meets creatures in `encounter`, and fights in `battle` or `tactical`. The game can end in `game_over`,
+`victory`, or `left`. A command outside its allowed modes returns `session.command.wrong_mode`.
 
 To add behavior without changing osrlib, register a
 [`Listener`][osrlib.crawl.session.Listener]. A listener sees each accepted command's
@@ -96,7 +97,7 @@ print(restored.view(Visibility.PLAYER) == view)
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from operator import attrgetter
 from typing import Any, Literal, Protocol, overload
 
@@ -154,6 +155,7 @@ from osrlib.crawl import (
     _party_members,
     _pay,
     _peril,
+    _returning,
     _search,
     _start,
     _treasure,
@@ -311,6 +313,7 @@ from osrlib.crawl.states import (
     SettingState,
     TownState,
     _adventure_key,
+    _adventure_state_data,
     _Opening,
 )
 from osrlib.crawl.states import DeathRecord as DeathRecord
@@ -423,18 +426,18 @@ stands within the effect's radius of that cell. An effect whose params set `bloc
 """
 
 
-def _time_marks(adventure: Adventure) -> tuple[tuple[int, str | None, bool], ...]:
+def _time_marks(adventure: Adventure) -> tuple[tuple[int, str | None, frozenset[bool]], ...]:
     """The `turns` and `since_flag` pairs the adventure's time-elapsed patterns name, each once, in document order.
 
-    Each pair comes with whether some pattern that names it repeats, which gives it a mark every `turns` turns rather
-    than one.
+    Each pair comes with the values of `repeats` among the patterns that name it. A pattern that repeats gives the
+    pair a mark every `turns` turns rather than one.
     """
-    pairs: dict[tuple[int, str | None], bool] = {}
+    pairs: dict[tuple[int, str | None], frozenset[bool]] = {}
     for _, pattern in adventure._patterns():
         if isinstance(pattern, TimeElapsedPattern):
             key = (pattern.turns, pattern.since_flag)
-            pairs[key] = pairs.get(key, False) or pattern.repeats
-    return tuple((turns, since_flag, repeats) for (turns, since_flag), repeats in pairs.items())
+            pairs[key] = pairs.get(key, frozenset()) | {pattern.repeats}
+    return tuple((turns, since_flag, kinds) for (turns, since_flag), kinds in pairs.items())
 
 
 _ITEM_NAME_FIELDS = ("display_name", "display_name_plural")
@@ -959,7 +962,7 @@ class GameSession:
         and adventure states, the adventure key and digest, the seed, the ruleset, and the engine version.
         [`Campaign.open`][osrlib.crawl.campaign.Campaign.open] adds `campaign_id` and `run_number` together.
         [`Campaign.check_close`][osrlib.crawl.campaign.Campaign.check_close] checks both and compares a digest
-        of the whole opening. Treat this dictionary as read-only. Play changes only the live state.
+        of the opening, without its listener data. Treat this dictionary as read-only. Play changes only the live state.
 
         [`save_game`][osrlib.persistence.save_game] includes the snapshot in `payload["run"]["opening"]`.
         [`replay_session`][osrlib.persistence.replay_session] checks the adventure digest only under
@@ -968,12 +971,12 @@ class GameSession:
         The value is `None` if you called the constructor directly or loaded a save without an opening,
         including any save from before 3.0. Saving that game again doesn't create an opening."""
         self.mode = SessionMode.TOWN
-        """Which [`SessionMode`][osrlib.crawl.commands.SessionMode] the session is in, and so which
-        commands it will accept. A new session starts in `town`."""
-        self._time_marks: tuple[tuple[int, str | None, bool], ...] = _time_marks(adventure)
+        """The current [`SessionMode`][osrlib.crawl.commands.SessionMode] determines which commands you can send.
+        A first visit starts in `town`. A return visit starts in `returning`."""
+        self._time_marks: tuple[tuple[int, str | None, frozenset[bool]], ...] = _time_marks(adventure)
         # The `turns` and `since_flag` pairs the adventure's time-elapsed patterns name, each once, in the order they
-        # first appear, with whether one of them repeats: the counts whose marks `advance_rounds` reports. A save
-        # doesn't include them, because the adventure does.
+        # first appear, with the values of `repeats` each one has: the counts whose marks `advance_rounds` reports. A
+        # save doesn't include them, because the adventure does.
         self.held_commands: list[JoinParty | LeaveParty | PlaceParty] = []
         """Commands queued by [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds].
         Companion changes and returns to town wait in order until no encounter is open. A save preserves the
@@ -1028,8 +1031,9 @@ class GameSession:
         player_handle_key: bytes | None = None,
         key: str | None = None,
         setting_state: SettingState | None = None,
+        adventure_state: AdventureState | None = None,
     ) -> GameSession:
-        """Start an adventure in town with a new or returning party.
+        """Start a game in town for a first visit or a return to an adventure.
 
         To continue with the same party, pass the [`PartyState`][osrlib.crawl.states.PartyState] from
         [`hand_off`][osrlib.crawl.session.GameSession.hand_off] or
@@ -1037,6 +1041,12 @@ class GameSession:
         The new [`GameSession`][osrlib.crawl.session.GameSession] copies the state, including the clock, ID counters,
         and effects on members. A curse with 20 days left still has 20 days left. To resume the same game where
         you saved it, use [`load_game`][osrlib.persistence.load_game].
+
+        To return to an adventure, pass the party and towns from the party's latest hand-off. Pass the original
+        adventure and the [`AdventureState`][osrlib.crawl.states.AdventureState] from its last visit. Items from
+        that adventure regain their local IDs, such as `silver-key`. The game starts in `returning`. Register
+        listeners, then execute [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] to resolve the time
+        away. The game refuses every other command until then.
 
         For a fresh start at round zero, put characters from
         [`create_character`][osrlib.core.character.create_character] in a [`Party`][osrlib.crawl.party.Party].
@@ -1068,7 +1078,8 @@ class GameSession:
         Args:
             party: A `Party` in marching order or a `PartyState` from a hand-off. Each member without an ID
                 gets the next `character-NNNN` ID. Existing member IDs stay the same.
-            adventure: The [`Adventure`][osrlib.crawl.adventure.Adventure] to play from the beginning.
+            adventure: The [`Adventure`][osrlib.crawl.adventure.Adventure] to play. It starts from the beginning
+                unless you pass `adventure_state`.
             seed: The master seed for this run's random streams.
             ruleset: The ruleset options in play. Defaults to a stock
                 [`Ruleset`][osrlib.core.ruleset.Ruleset].
@@ -1077,19 +1088,28 @@ class GameSession:
                 directly.
             key: The [`adventure key`][osrlib.crawl.states.AdventureState.key] identifies the town and
                 distinguishes content from different adventures. Omit it to derive a free key from the name.
-                Every town in `setting_state` reserves its key, even after victory.
+                Every town in `setting_state` reserves its key, even after victory. A return uses the key of
+                `adventure_state`, so omit it there or pass the same one.
             setting_state: The [`SettingState`][osrlib.crawl.states.SettingState] to copy from the hand-off.
-                Omit it to start with only the new adventure's town.
+                Omit it to start with a fresh record for this town and no other towns.
+            adventure_state: The [`AdventureState`][osrlib.crawl.states.AdventureState] to copy for a return, from the
+                party's latest hand-off of this adventure. An older copy can pass validation and let the party
+                collect the same rewards twice. A [`Campaign`][osrlib.crawl.campaign.Campaign] tracks the
+                latest state for you. The return needs a `PartyState` whose clock is at or past
+                [`left_round`][osrlib.crawl.states.AdventureState.left_round]. Omit it for a fresh start.
 
         Returns:
-            A game in `town` with an empty command log, ready for [`execute`][osrlib.crawl.session.GameSession.execute].
+            A game with an empty command log, ready for [`execute`][osrlib.crawl.session.GameSession.execute]. It's in
+                `town`, or in `returning` if you passed `adventure_state`.
 
         Raises:
-            StartRefused: The adventure, party, or setting failed validation, the party fell or has an open
-                trip, or the requested key is in use. Read [`StartRefused`][osrlib.errors.StartRefused] for
-                details and `check_new` for the codes. A refusal leaves member IDs unchanged.
-            ValueError: The player-handle key is shorter than 32 bytes, the supplied adventure key isn't a string
-                or has an invalid format, or the ruleset combines `referee="absent"` with `companion_control="referee"`.
+            StartRefused: The adventure, party, setting, or adventure state failed validation, the party fell or has
+                an open trip, the requested key is in use, or the adventure state belongs to another adventure or
+                party. Read [`StartRefused`][osrlib.errors.StartRefused] for details and `check_new` for the codes. A
+                refusal leaves member IDs unchanged.
+            ValueError: The player-handle key is shorter than 32 bytes, the supplied adventure key isn't a string,
+                has an invalid format, or isn't the key of `adventure_state`, or the ruleset combines
+                `referee="absent"` with `companion_control="referee"`.
 
         Examples:
             ```python
@@ -1129,6 +1149,7 @@ class GameSession:
             player_handle_key=player_handle_key,
             key=key,
             setting_state=setting_state,
+            adventure_state=adventure_state,
         )
         session.opening = _take_opening(session)
         return session
@@ -1144,6 +1165,7 @@ class GameSession:
         player_handle_key: bytes | None = None,
         key: str | None = None,
         setting_state: SettingState | None = None,
+        adventure_state: AdventureState | None = None,
     ) -> tuple[Rejection, ...]:
         """Check whether [`new`][osrlib.crawl.session.GameSession.new] can start this game without changing the inputs.
 
@@ -1157,7 +1179,8 @@ class GameSession:
           [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, more than 100 columns,
           a member ID over [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH], or an item over a limit
           such as [`MAX_TEMPLATE_LENGTH`][osrlib.crawl.adventure.MAX_TEMPLATE_LENGTH]. It also covers invalid
-          party or town data and effects on targets outside the party. No ID counter may exceed `10**12`,
+          party or town data, conflicting item definitions, and effects in the party's ledger on targets outside
+          the party. No ID counter may exceed `10**12`,
           including after assigning missing member IDs and replacing duplicate IDs in a plain party.
           In a `PartyState`, two magic items or two valuables can't share an instance ID.
         - `session.start.party_fallen` means nobody stands or the party still needs to restore someone who fell.
@@ -1165,7 +1188,17 @@ class GameSession:
         - `session.start.key_in_use` identifies the conflicting `key` in `params`. A town in `setting_state`
           already has that key, the party or a town refers to content from that adventure, or
           [`PartyState.needed`][osrlib.crawl.states.PartyState.needed] includes the key. Omit `key` to let the game
-          choose a free one.
+          choose a free one. A return never gets this code.
+
+        When you supply `adventure_state`, also check for these codes.
+
+        - `session.start.adventure_state_invalid` means the state fails save validation or lacks
+          [`left_round`][osrlib.crawl.states.AdventureState.left_round]. Use the copy from the last hand-off.
+        - `session.start.wrong_adventure` means the quest or objective IDs differ, a character or place is
+          missing, or `PartyState.needed` lists an item this adventure doesn't require. Pass the original adventure.
+        - `session.start.wrong_party` means you passed a plain party, its clock precedes `left_round`, its ID
+          counters or effects conflict with the state, or a parked effect targets a party member. Pass the
+          `PartyState` from the party's latest hand-off.
 
         Args:
             party: A [`Party`][osrlib.crawl.party.Party] for a fresh start or a
@@ -1175,14 +1208,16 @@ class GameSession:
             ruleset: Rules for the new game. Defaults to [`Ruleset`][osrlib.core.ruleset.Ruleset]().
             player_handle_key: Optional server key of at least 32 bytes for feature handles.
             key: An explicit [`key`][osrlib.crawl.states.AdventureState.key] or `None` for automatic selection.
+                For a return, omit it or pass the key of `adventure_state`.
             setting_state: Towns to include when checking the start and choosing a key.
+            adventure_state: The adventure's state for a return, or `None` for a fresh start.
 
         Returns:
             An empty tuple if the game can start. Otherwise, the tuple contains the refusals.
 
         Raises:
-            ValueError: The supplied adventure key isn't a string or has an invalid format, the player-handle
-                key is too short, or the ruleset is incompatible, as for `new`.
+            ValueError: The supplied adventure key isn't a string, has an invalid format, or isn't the key of
+                `adventure_state`, the player-handle key is too short, or the ruleset is incompatible, as for `new`.
 
         Examples:
             ```python
@@ -1214,6 +1249,7 @@ class GameSession:
                 player_handle_key=player_handle_key,
                 key=key,
                 setting_state=setting_state,
+                adventure_state=adventure_state,
             )
         except StartRefused as refused:
             return refused.rejections
@@ -1604,6 +1640,7 @@ class GameSession:
 
             self._handlers = {
                 **_REFEREE_HANDLERS,
+                **_returning._HANDLERS,
                 **_hiring._HANDLERS,
                 **_companions._HANDLERS,
                 **_expeditions._HANDLERS,
@@ -2735,21 +2772,14 @@ class GameSession:
                 retainer who earns a wage.
 
         Raises:
-            ValueError: If `n` is negative. The clock never runs backwards.
+            ValueError: If `n` is negative or the game is in `returning`. On a return visit, execute
+                [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] before advancing the clock.
         """
+        _refuse_before_resume(self)
         member_ids = {member.id for member in self.party.members}
         sky = _party_location._open_sky(self)
         start = self.clock.rounds
-        light_sources = {
-            effect.effect_id: (str(effect.definition.params.get("source", effect.definition.kind)), effect.target_ref)
-            for effect in self.ledger.effects
-            if effect.definition.kind in LIGHT_EFFECT_KINDS
-        }
-        modifiers = {
-            effect.effect_id: effect
-            for effect in self.ledger.effects
-            if _lasting_modifiers._is_lasting_modifier(effect)
-        }
+        running = list(self.ledger.effects)
         events = self.ledger.advance(
             self.clock,
             n,
@@ -2758,20 +2788,7 @@ class GameSession:
             stream=self.streams.get(EFFECTS_STREAM),
             allocator=self.allocator,
         )
-        out: list[Event] = []
-        for event in events:
-            out.append(event)
-            if isinstance(event, EffectExpiredEvent) and event.effect_id in light_sources:
-                source, bearer = light_sources[event.effect_id]
-                out.append(
-                    LightEvent(
-                        code="exploration.light.expired",
-                        character_id=bearer if bearer in member_ids else None,
-                        source=source,
-                    )
-                )
-            elif isinstance(event, EffectExpiredEvent) and event.effect_id in modifiers:
-                out.append(_lasting_modifiers._modifier_event(self, modifiers[event.effect_id], "expired"))
+        out = _with_expiry_notices(self, events, running, member_ids)
         out.extend(_doors._expire_holds(self))
         # Each dawn and dusk gets a referee event wherever the party is, for the adventure's triggers. On a level open
         # to the sky, the daylight changes the party's light, and the players hear of it first, as they hear of a torch
@@ -2820,7 +2837,7 @@ class GameSession:
             moments.append((at, events))
         return moments
 
-    def _time_elapsed(self, start: int, end: int) -> list[tuple[int, list[Event]]]:
+    def _time_elapsed(self, start: int, end: int, *, missed: bool = False) -> list[tuple[int, list[Event]]]:
         """A `TimeElapsedEvent` for each mark the adventure names from just after round `start` up to round `end`.
 
         Each comes with its round, in the order of the rounds and, on one round, in the order the pairs first appear. A
@@ -2828,9 +2845,13 @@ class GameSession:
         written has no mark. The first mark is `turns` turns after the anchor, and a count that a repeating pattern
         names has one at every multiple of `turns` after it. The multiples an advance passes come from division, so a
         long advance over a short count costs one step for each mark, not one for each round.
+
+        With `missed`, for a span the party spent away, a count gets at most one event for the patterns that don't
+        repeat, at its first mark, and one for the patterns that do, at the latest mark of the span. Each says which
+        of the two it's for.
         """
         marks: list[tuple[int, int, TimeElapsedEvent]] = []
-        for order, (turns, since_flag, repeats) in enumerate(self._time_marks):
+        for order, (turns, since_flag, kinds) in enumerate(self._time_marks):
             origin = self.adventure_state.opened_round if since_flag is None else self.flag_rounds.get(since_flag)
             if origin is None:
                 continue
@@ -2838,11 +2859,20 @@ class GameSession:
             # The first multiple past `start` and the last at or before `end`.
             first = max(1, (start - origin) // step + 1)
             last = (end - origin) // step
-            if not repeats:
-                last = min(last, 1)
-            for occurrence in range(first, last + 1):
+            occurrences: list[tuple[int, Literal["once", "repeating"] | None]]
+            if missed:
+                occurrences = [(1, "once")] if False in kinds and first == 1 <= last else []
+                if True in kinds and first <= last:
+                    occurrences.append((last, "repeating"))
+            else:
+                if True not in kinds:
+                    last = min(last, 1)
+                occurrences = [(occurrence, None) for occurrence in range(first, last + 1)]
+            for occurrence, missed_for in occurrences:
                 at = origin + occurrence * step
-                event = TimeElapsedEvent(turns=turns, since_flag=since_flag, occurrence=occurrence, rounds_total=at)
+                event = TimeElapsedEvent(
+                    turns=turns, since_flag=since_flag, occurrence=occurrence, rounds_total=at, missed_for=missed_for
+                )
                 marks.append((at, order, event))
         marks.sort(key=lambda mark: (mark[0], mark[1]))
         return [(at, [event]) for at, _, event in marks]
@@ -2896,8 +2926,8 @@ class GameSession:
                 out.
 
         Raises:
-            ValueError: If `turns` is negative. The clock never runs backwards, and the method
-                changes nothing.
+            ValueError: If `turns` is negative or the game is in `returning`. On a return visit, execute
+                [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] before advancing the clock.
 
         Examples:
             ```python
@@ -2934,6 +2964,7 @@ class GameSession:
         """
         from osrlib.crawl import exploration
 
+        _refuse_before_resume(self)
         if turns < 0:
             raise ValueError(f"cannot advance the clock backwards, got turns={turns}")
         events: list[Event] = []
@@ -3561,11 +3592,14 @@ class GameSession:
         Check each rejection's `code` before offering a hand-off.
 
         - `session.hand_off.still_playing` includes the current `mode` in `params`. Wait for the game to end
-          or send [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] in town.
+          or send [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] in town. In `returning`, register
+          listeners and send [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] first.
         - `session.hand_off.reserved_id` includes the first conflicting `id` in `params`. An older save can
           use the reserved form `@<key>/<id>` for local content. You can still play that save.
         - `session.hand_off.key_in_use` includes the conflicting `key` in `params`. Another town, a qualified
           ID, or an unfinished adventure already uses that key. Omit the override or choose an unused key.
+        - `session.hand_off.key_fixed` includes the adventure's `key` in `params`. This game began with a return, so
+          items the party left in other adventures can already be named with that key. Omit the override.
 
         Args:
             key: An optional replacement for [`AdventureState.key`][osrlib.crawl.states.AdventureState.key].
@@ -3625,11 +3659,13 @@ class GameSession:
         Args:
             key: Override [`AdventureState.key`][osrlib.crawl.states.AdventureState.key] for the copied adventure,
                 its town, and the IDs qualified during this hand-off. Omit it to use the current key.
+                After a return, you can't change the key.
 
         Returns:
             A [`Handoff`][osrlib.crawl.states.Handoff]. Pass `party_state` and optionally `setting_state` to
                 [`GameSession.new`][osrlib.crawl.session.GameSession.new] or store the party with
-                [`save_party_state`][osrlib.persistence.save_party_state].
+                [`save_party_state`][osrlib.persistence.save_party_state]. Save the latest `adventure_state` for
+                each key if the party might return.
 
         Raises:
             ValueError: The supplied key isn't a string or has an invalid format, or
@@ -3777,7 +3813,7 @@ def _take_opening(session: GameSession) -> dict[str, object]:
     return _Opening(
         party_state=session.party_state.model_dump(mode="json"),
         setting_state=session.setting_state.model_dump(mode="json"),
-        adventure_state=session.adventure_state.model_dump(mode="json"),
+        adventure_state=_adventure_state_data(session.adventure_state),
         key=session.adventure_state.key,
         seed=session.master_seed,
         ruleset=session.ruleset.model_dump(mode="json"),
@@ -4180,6 +4216,42 @@ def _handle_set_carrying_treasure(
         return [], []
     member.carrying_treasure = command.carrying
     return [], [CarryingTreasureSetEvent(character_id=_member_id(member), carrying=command.carrying)]
+
+
+def _refuse_before_resume(session: GameSession) -> None:
+    """Raise `ValueError` in `returning` mode, in which the clock stands still.
+
+    `ResumeAdventure` reports the marks up to the clock, so an advance before it would report some of them twice.
+    """
+    if session.mode is SessionMode.RETURNING:
+        raise ValueError("the party hasn't resumed the adventure: execute ResumeAdventure before time passes")
+
+
+def _with_expiry_notices(
+    session: GameSession, events: Iterable[Event], running: Iterable[ActiveEffect], member_ids: Collection[str | None]
+) -> list[Event]:
+    """Add a notice after each expired light or lasting modifier, using the effects from before the advance.
+
+    The ledger's events are private. On a return, the caller also makes the notices private.
+    """
+    by_id = {effect.effect_id: effect for effect in running}
+    told: list[Event] = []
+    for event in events:
+        told.append(event)
+        effect = by_id.get(event.effect_id) if isinstance(event, EffectExpiredEvent) else None
+        if effect is None:
+            continue
+        if effect.definition.kind in LIGHT_EFFECT_KINDS:
+            told.append(
+                LightEvent(
+                    code="exploration.light.expired",
+                    character_id=effect.target_ref if effect.target_ref in member_ids else None,
+                    source=str(effect.definition.params.get("source", effect.definition.kind)),
+                )
+            )
+        elif _lasting_modifiers._is_lasting_modifier(effect):
+            told.append(_lasting_modifiers._modifier_event(session, effect, "expired"))
+    return told
 
 
 def _check_party(party: Party) -> None:

@@ -706,8 +706,8 @@ class TestRollFlag:
         use(session, "ask_well")
         assert session.fired_triggers == ["ask", f"rumour-{session.flags['rumour']}"]
 
-    def test_it_is_legal_in_every_mode(self):
-        assert RollFlag.allowed_modes == frozenset(SessionMode)
+    def test_it_is_legal_in_every_mode_but_returning(self):
+        assert RollFlag.allowed_modes == frozenset(SessionMode) - {SessionMode.RETURNING}
 
 
 class TestValidation:
