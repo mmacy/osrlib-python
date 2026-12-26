@@ -12,7 +12,7 @@ The contract these tests state:
 - Each refusal costs nothing: no draw, no time, no change, and no `hiring` stream where there was none.
 - The players see the applicants, each offer's answer, and each hire. They never see a hiring roll, its
   modifiers, or a loyalty score.
-- A game that never looks for retainers saves as it did before, and one that has saves and replays the same.
+- A game with no hiring activity saves an empty town and has no hiring stream. Hiring survives loading and replay.
 """
 
 import json

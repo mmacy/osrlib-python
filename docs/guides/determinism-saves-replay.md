@@ -25,15 +25,13 @@ You can inspect the opening through [`GameSession.opening`][osrlib.crawl.session
 
 Each [random stream](../reference/rng-streams.md) starts from the master seed, so the same commands under the same rules draw the same rolls. Replay uses the player-handle key from the save, or derives it from the seed if you omitted it. For an exact replay, use the same osrlib version. `replay_session` doesn't require a version match or compare the final states for you. Custom monster action policies and direct edits to the game aren't in the log. [Listeners](#listeners-during-replay) can also affect what matches.
 
-`load_game` checks the structure of an opening when present. For example, if the opening lacks `party_state`, the save won't load. Only `replay_session` checks whether that starting party is valid. It also checks the adventure digest if the installed engine version matches the one that recorded the opening. A missing or invalid opening or a rejected command raises [`ContentValidationError`][osrlib.errors.ContentValidationError] during replay.
+`load_game` checks the structure of an opening when present. For example, if the opening lacks `party_state`, the save won't load. `replay_session` also validates the starting state and requires the opening's seed, ruleset, and adventure key to match the save's. It compares the adventure digest only when the installed osrlib version matches the one that recorded the opening. A missing opening or a failed check raises [`ContentValidationError`][osrlib.errors.ContentValidationError] during replay.
 
 **Saves from before 3.0 have no opening.** Loading and saving them again leaves `GameSession.opening` set to `None`. You can still [replay the log](#replay-from-a-seed-and-command-log) if you saved the starting inputs separately.
 
 ## Saves
 
-Call [`save_game`][osrlib.persistence.save_game] to serialize a running [`GameSession`][osrlib.crawl.session.GameSession] to a JSON-compatible dict. The save includes the party, the embedded adventure, dungeon exploration state, the clock, the master seed, every RNG stream's current position, referee and authored progress (`flags`, the round of each flag's last write in `flag_rounds`, `listener_state`, `fired_triggers`, `journal`, and `quests`), `command_log`, and `event_log` (see [Listeners and flags](listeners-and-flags.md) and [Gates, triggers, and quests](gates-triggers-quests.md)). If the session has a supplied `player_handle_key`, the save stores it as hex so a restore produces the same opaque feature handles. A save can fall between any two commands, in the middle of a battle included. A tactical battle's round spans many commands, and the save contains the whole round in progress, so a game loaded mid-round plays on as the uninterrupted game ([Tactical combat](tactical-combat.md#save-in-the-middle-of-a-round)). A full save is a server or referee artifact because it also contains the master seed and other hidden state. Don't send it as a player export.
-
-Call [`load_game`][osrlib.persistence.load_game] to restore a `GameSession` from that dict (or decoded JSON), including its exact RNG stream positions, so play continues drawing from where it stopped:
+Call [`save_game`][osrlib.persistence.save_game] between any two commands, even [in the middle of a tactical round](tactical-combat.md#save-in-the-middle-of-a-round). Store the whole dictionary as JSON. Pass the decoded document to `load_game` to restore the [`GameSession`][osrlib.crawl.session.GameSession] with each random stream at the point where it stopped.
 
 ```{.python .no-run}
 document = save_game(session)
@@ -41,7 +39,23 @@ restored = load_game(json.loads(json.dumps(document)))
 assert save_game(restored) == document
 ```
 
-`load_game` rebuilds the session directly from saved state rather than from `event_log`. Pass `include_event_log=False` to `save_game` when you want smaller save files and do not need the past event transcript. Because listeners are Python objects rather than JSON data, `load_game` returns a session with no registered listeners. Re-register your listeners on the restored session before executing new commands.
+`load_game` restores the game directly from saved state. If you don't need the event history, pass `include_event_log=False` to `save_game` for a smaller file. Register your [listeners](listeners-and-flags.md) and custom monster action policies again before the next command. The save includes each listener's data, but you supply the Python code.
+
+### Read the save payload
+
+If you read JSON fields directly, check the document's [schema version](#schema-versions-and-migrations) first. In schema 6, `document["payload"]` contains five blocks. [`session_state`][osrlib.persistence.session_state] returns the same five blocks without the document envelope.
+
+| Block | What to read here |
+| --- | --- |
+| [`party_state`][osrlib.crawl.states.PartyState] | The current `party`, `clock.rounds`, starting hour, ID counters, active effects, employer reputations, rest and food counters, and `expedition` (`null` when no trip is open). |
+| [`setting_state`][osrlib.crawl.states.SettingState] | Look up the current town in `towns` by `adventure_state.key` for its applicants, departed candidates, ill will, and waiting recruit. |
+| [`adventure_state`][osrlib.crawl.states.AdventureState] | The explored `dungeon` and the party's location. This block also includes `monsters` and `npcs` indexed by ID, `flags`, `flag_rounds`, `listener_state`, `fired_triggers`, `journal`, and [`quests`](gates-triggers-quests.md). |
+| [`adventure`][osrlib.crawl.adventure.Adventure] | The adventure as written, including its town, dungeon maps, and quest definitions. You don't need a separate adventure file to resume play. |
+| `run` | The ruleset, mode, open encounter or battle, held commands, master seed, RNG stream positions, supplied player-handle key in hex, `command_log`, and optional `event_log` and `opening`. |
+
+For example, read the mode from `document["payload"]["run"]["mode"]` and the elapsed rounds from `document["payload"]["party_state"]["clock"]["rounds"]`. In Python you can still read `restored.mode` and `restored.clock.rounds` directly.
+
+Keep the complete save on the server or with the referee. It includes hidden content and the seed that determines future rolls. Use the [player view](views-and-visibility.md) for a player's screen.
 
 ## Replay from a seed and command log
 
@@ -86,29 +100,34 @@ If you replay commands yourself with `GameSession.execute`, you can register lis
 
 ## Schema versions and migrations
 
-Serialized saves, characters, parties, and content packs use a four-key envelope (`kind`, `schema_version`, `engine_version`, and `payload`) managed by [`stamp_document`][osrlib.versioning.stamp_document] and [`check_document`][osrlib.versioning.check_document] in [`osrlib.versioning`][osrlib.versioning].
+Every stamped document has four keys, `kind`, `schema_version`, `engine_version`, and `payload`. [`stamp_document`][osrlib.versioning.stamp_document] creates this envelope and [`check_document`][osrlib.versioning.check_document] checks it.
 
-The two version stamps check different guarantees:
+- [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION] is `6` for every document kind, including adventures, characters, parties, content packs, and saves. New optional fields can use the same version. Renaming a field, removing one, or changing its meaning requires a new version.
+- [`engine_version`][osrlib.versioning.engine_version] identifies the installed package. Loading can work across releases even when a rules change would alter the outcome of a replay.
 
-- [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION] (currently `6`) tracks the serialized data format across all document kinds. Additive changes (new event classes, new message codes, or new optional fields) retain the same `SCHEMA_VERSION`, whereas breaking format changes (renames, removals, or semantic changes) increment it and add an upgrade step to [`MIGRATIONS`][osrlib.persistence.MIGRATIONS].
-- [`engine_version`][osrlib.versioning.engine_version] records the installed osrlib package version. Loading a save works across engine versions because `load_game` restores stored state, whereas `replay_game` checks `recorded_engine_version` because rule changes between releases can alter RNG draws or outcomes.
+**Engines before osrlib 3.0 refuse schema 6 documents** with [`SaveVersionError`][osrlib.errors.SaveVersionError], even for an adventure whose content hasn't changed. If you publish adventures for older games, retain the original documents for those readers.
+
+### Load an older save
+
+Pass the original document to `load_game`. It runs [`MIGRATIONS`][osrlib.persistence.MIGRATIONS] on a copy of the payload, one schema version at a time. To store the upgraded document, call `save_game` on the result. Changing the version stamp alone leaves the old fields in place.
+
+[`migrate_5_to_6`][osrlib.persistence.migrate_5_to_6] groups the flat fields into the five blocks and repairs older saves as it goes.
+
+- **Trips.** The migration fills in missing treasure baselines, the value each member brought on the trip. If the party is in a dungeon or has pending monster defeats but lacks a treasure snapshot, the trip starts with the value of the party's current coins and valuables. Recorded defeats still count.
+- **Item IDs.** When magic items or valuables share an instance ID, the first in the engine's lookup order retains it. The others get fresh IDs. For example, if two members each have one flaming sword and both swords have the same ID, the light on the second member follows that sword's new ID. The command and event logs retain the original IDs.
+- **Effects.** The migration drops stale references on equipment and removes conditions and modifiers that the referenced effect doesn't grant to that creature. If two characters refer to one blindness effect, only its target stays blind. A petrified creature with a stale reference gets a new petrification effect and stays a statue.
+
+`load_game` validates each block against its model and checks references across blocks. For example, `setting_state.towns` must include the town named by `adventure_state.key`. If a block or reference fails validation, `load_game` raises [`ContentValidationError`][osrlib.errors.ContentValidationError].
+
+### Limits on older saves
 
 Four limits can keep a save from loading. The first is on the ids in an adventure. Up to 2.36.0, an id in an adventure could have any length, and `load_game` now refuses a save whose adventure has an id or a flag key longer than [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH], 200 characters. It raises the [`ContentValidationError`][osrlib.errors.ContentValidationError] that [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] raises for that adventure, with the path of each such id. A flag key that a command sets during play has no such limit.
 
 The second is on the party. `load_game` refuses a save whose party has more than [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, or a member with an id longer than [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH]. It raises [`ContentValidationError`][osrlib.errors.ContentValidationError], as [`GameSession.new`][osrlib.crawl.session.GameSession.new] does for a starting party over either limit. osrlib 2.37.0 and earlier could write such a save.
 
-The third is on the applicants for hire: at most 120, the most a town can have, each with an id no longer than [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH]. Play can't write a save over it, so only an edited save is refused.
+The third applies to each town. It can have at most 120 applicants for hire, each with an ID no longer than [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH].
 
 The fourth is on what a game repeats. Up to 2.37.0, a name, a text, or a template could have any length, and `load_game` now refuses a save whose adventure has a name over [`MAX_NAME_LENGTH`][osrlib.crawl.adventure.MAX_NAME_LENGTH], 200 characters, a text over [`MAX_TEXT_LENGTH`][osrlib.crawl.adventure.MAX_TEXT_LENGTH], 20,000, or a bundled monster, item, or spell over [`MAX_TEMPLATE_LENGTH`][osrlib.crawl.adventure.MAX_TEMPLATE_LENGTH], 20,000 as JSON. It refuses the same in the template that each monster and each stack of items in the save has of its own. To rescue an older one, shorten what the error lists in the save's JSON.
-
-When `load_game` reads a save with an older `schema_version`, it copies `payload` (leaving the caller's dict unchanged) and runs the migration chain in `MIGRATIONS` up to the current `SCHEMA_VERSION`. If a document has a `schema_version` newer than `SCHEMA_VERSION`, `load_game` raises [`SaveVersionError`][osrlib.errors.SaveVersionError]:
-
-```{.python .no-run}
-# The first migration adds the list of NPCs and drops the old treasure ledger.
-legacy = {"recovered_treasure": {"gp": 100}}
-assert MIGRATIONS[1](legacy) == {"npcs": []}
-assert legacy == {"recovered_treasure": {"gp": 100}}
-```
 
 ## The complete program
 
@@ -124,7 +143,7 @@ from osrlib.crawl.commands import EnterDungeon, MoveParty
 from osrlib.crawl.dungeon import Direction, DungeonSpec, Edge, EdgeKind, LevelSpec
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
-from osrlib.persistence import MIGRATIONS, load_game, replay_game, replay_session, save_game
+from osrlib.persistence import load_game, replay_game, replay_session, save_game
 from osrlib.versioning import SCHEMA_VERSION, engine_version
 
 
@@ -137,7 +156,7 @@ def build_adventure() -> Adventure:
 
 
 def new_party(seed: int) -> Party:
-    # Rolling from the same seed always rolls the same character: no session involved yet.
+    # Create the character before starting the game.
     rules = Ruleset()
     creation = RngStreams(master_seed=seed).get(CHARACTER_CREATION_STREAM)
     fighter = create_character(
@@ -162,6 +181,14 @@ assert save_game(restored) == document
 assert document["schema_version"] == SCHEMA_VERSION
 assert document["engine_version"] == engine_version()
 
+# Compare the save payload with the restored GameSession.
+payload = document["payload"]
+assert payload["run"]["mode"] == restored.mode.value
+assert payload["run"]["opening"] == restored.opening
+assert payload["party_state"]["clock"]["rounds"] == restored.clock.rounds
+assert payload["adventure_state"]["key"] in payload["setting_state"]["towns"]
+assert payload["adventure"]["name"] == restored.adventure.name
+
 # Record the starting characters separately when you store only a command log.
 party = new_party(7)
 starting_party = party_to_document(party.members)
@@ -177,11 +204,6 @@ from_log = replay_game(
     commands=game.command_log,
 )
 assert save_game(from_log) == save_game(game)
-
-# The first migration adds the list of NPCs and drops the old treasure ledger.
-legacy = {"recovered_treasure": {"gp": 100}}
-assert MIGRATIONS[1](legacy) == {"npcs": []}
-assert legacy == {"recovered_treasure": {"gp": 100}}
 ```
 
 ## Where next

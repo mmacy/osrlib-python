@@ -13,6 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **All documents now use schema 6.** Engines before osrlib 3.0 refuse documents stamped with it, including adventures ([#1016](https://github.com/mmacy/osrlib-python/pull/1016)).
+- If you read save JSON directly, look under `party_state`, `setting_state`, `adventure_state`, `adventure`, and `run` in the payload. `RefereeView` still has flat fields, so its JSON dump no longer matches the save with secrets removed ([#1016](https://github.com/mmacy/osrlib-python/pull/1016)).
+- `load_game` upgrades older saves automatically and checks each block and its references. The migration repairs duplicate magic item and valuable IDs, removes stale effect references, and restores missing trips ([#1016](https://github.com/mmacy/osrlib-python/pull/1016)).
 - **Games that edit `session.hiring` will break.** Each read returns a new, frozen `HiringState`, so use `SeekRetainers`, `OfferRetainer`, `SetReputation`, or `SetHiringIllWill` and read the result again ([#1015](https://github.com/mmacy/osrlib-python/pull/1015)).
 - When no trip is open, assigning to `treasure_snapshot_cp`, `treasure_baselines_cp`, `adventure_wages_cp`, or `defeated_monsters` on `GameSession` raises `ValueError`. Changing the empty dictionary or list in place raises `TypeError` ([#1015](https://github.com/mmacy/osrlib-python/pull/1015)).
 - `GameSession` now validates assignments to attributes it forwards to a state model and copies lists and dictionaries on assignment. After `session.flags = d`, changing `d` no longer changes the game's flags ([#1015](https://github.com/mmacy/osrlib-python/pull/1015)).

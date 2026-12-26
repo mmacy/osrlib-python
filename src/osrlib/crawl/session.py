@@ -694,12 +694,12 @@ class GameSession:
     The engine updates these entries automatically. A referee tool reads them in
     [`RefereeView.treasure_baselines_cp`][osrlib.crawl.views.RefereeView.treasure_baselines_cp], and a
     retainer's [`RetainerRecord.treasure_baseline_cp`][osrlib.crawl.party.RetainerRecord.treasure_baseline_cp]
-    contains a copy of theirs. A save writes every entry in the expedition."""
+    contains a copy of theirs. A save records every entry in `party_state.expedition.treasure_baselines_cp`."""
     adventure_wages_cp: int
     """Retainer wages paid since the treasure snapshot, in copper pieces. The engine adds these wages back
     when calculating treasure XP and retainers' shares. Taking a snapshot or closing a trip resets the total.
-    A save records it on the open expedition. With no trip open, this reads as `0` and assignment raises
-    `ValueError`."""
+    A save records it in `party_state.expedition.wages_cp`. With no trip open, this reads as `0` and
+    assignment raises `ValueError`."""
     defeated_monsters: list[DefeatedMonsterRecord]
     """The [`DefeatedMonsterRecord`][osrlib.crawl.states.DefeatedMonsterRecord] entries for the next XP award.
     With no trip open, reads return an empty list, assignment raises `ValueError`, and changing the list
@@ -780,6 +780,7 @@ class GameSession:
         streams: RngStreams,
         master_seed: int,
         player_handle_key: bytes | None = None,
+        _saved_states: tuple[PartyState, SettingState, AdventureState] | None = None,
     ) -> None:
         """Build a session from parts you already have.
 
@@ -800,6 +801,7 @@ class GameSession:
                 handles in [`PlayerView`][osrlib.crawl.views.PlayerView]. Leave it out to derive a
                 deterministic key from `master_seed`. A seed-derived handle is a deterministic
                 pseudonym, not confidential from someone who knows or can guess the seed.
+            _saved_states: Internal to `load_game`. Attach the validated blocks once, including the saved dungeon.
 
         Raises:
             ValueError: If `player_handle_key` is shorter than 32 bytes, or if `ruleset` has `referee="absent"` with
@@ -933,24 +935,26 @@ class GameSession:
         """The seed the streams were built from. A save contains it and no view does, because
         knowing it would let a player predict every roll to come."""
         self._player_handle_key: bytes | None = player_handle_key
-        key = _adventure_key(adventure.name)
-        self._attach_states(
-            PartyState(party=party, start_hour=adventure.start_hour),
-            SettingState(towns={key: TownState()}),
-            AdventureState(key=key, quests=quests),
-        )
+        if _saved_states is None:
+            key = _adventure_key(adventure.name)
+            party_state = PartyState(party=party, start_hour=adventure.start_hour)
+            setting_state = SettingState(towns={key: TownState()})
+            adventure_state = AdventureState(key=key, quests=quests)
+        else:
+            party_state, setting_state, adventure_state = _saved_states
+            if "quests" not in adventure_state.model_fields_set:
+                adventure_state.quests = quests
+        self._attach_states(party_state, setting_state, adventure_state)
         self.opening: dict[str, object] | None = None
         """A snapshot of the game before the first command.
 
         [`GameSession.new`][osrlib.crawl.session.GameSession.new] records the initial party, setting,
         and adventure states, the adventure key and digest, the seed, the ruleset, and the engine version.
-        [`replay_session`][osrlib.persistence.replay_session] compares the digest with the adventure only
-        under that same engine version.
         Play changes the live state without changing this dictionary. Treat it as read-only.
 
-        [`save_game`][osrlib.persistence.save_game] includes the snapshot in `payload["run"]["opening"]`
-        so [`replay_session`][osrlib.persistence.replay_session] can reproduce the starting conditions.
-        Neither view includes it, because it contains the seed.
+        [`save_game`][osrlib.persistence.save_game] includes the snapshot in `payload["run"]["opening"]`.
+        [`replay_session`][osrlib.persistence.replay_session] checks the adventure digest only under
+        the version that recorded it. Neither view includes the opening because it contains the seed.
 
         The value is `None` if you called the constructor directly or loaded a save without an opening,
         including any save from before 3.0. Saving that game again doesn't create an opening."""
@@ -3421,29 +3425,21 @@ class GameSession:
     def view(self, visibility: Literal[Visibility.REFEREE]) -> osrlib.crawl.views.RefereeView: ...
 
     def view(self, visibility: Visibility) -> osrlib.crawl.views.PlayerView | osrlib.crawl.views.RefereeView:
-        """Return a snapshot of the session for one audience: the players or the referee.
+        """Return a fresh snapshot for the players or the referee.
 
-        Draw from a view rather than from the session's attributes. The player view has a fixed
-        list of fields, each one something a player may be shown, so a screen built on it can't
-        reveal the map the party hasn't explored, the monsters' hit points, or the referee's rolls.
-        The referee view contains the rest, for a referee screen, an LLM running the game, or a
-        test. It has one typed field for each group of data the save contains, so you read
-        `view.monsters[0].current_hp` and `view.flags["key"]` with the models this reference documents,
-        and each feature's player handle, so a referee tool can send the `feature_id` the players do.
+        Build a new view after each command. The player view hides unexplored areas, monster
+        hit points, and referee rolls. The referee view has flat fields such as `view.monsters`
+        and `view.flags`. Use `view.feature_handles` to send the same `feature_id` a player would.
 
-        In a networked game, keep the session and the referee view on the server, and send the
-        client the player view or the player-visibility events. Neither view contains the master
-        seed or the player-handle key. A full save contains the master seed and any supplied
-        player-handle key.
-
-        Views are frozen and built fresh from the current state each time, never from the event
-        log, so call this again after each command rather than keeping one.
+        Keep the `GameSession` and referee view on the server. Send the player view and the
+        events [`player_copy`][osrlib.crawl.events.player_copy] returns to the player's client.
+        Neither view includes the master seed, RNG stream positions, or player-handle key.
+        To store the game, use [`save_game`][osrlib.persistence.save_game].
 
         Args:
-            visibility: `Visibility.PLAYER` for what a player may see, `Visibility.REFEREE` for
-                everything except the master seed, the random streams' positions, and the
-                player-handle key. The serialized values `"player"` and `"referee"` select the same
-                views as the members.
+            visibility: `Visibility.PLAYER` for a player screen or `Visibility.REFEREE` for a
+                referee tool, debugging panel, or test. The strings `"player"` and `"referee"`
+                select the same views.
 
         Returns:
             A [`PlayerView`][osrlib.crawl.views.PlayerView] for `Visibility.PLAYER` and a

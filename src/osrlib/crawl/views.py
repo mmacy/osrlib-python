@@ -1,4 +1,4 @@
-"""The two views of a session: the fields a player may see, and the referee's full state.
+"""Snapshots of a game for players and referees.
 
 A view is the snapshot you render: everything on the screen after a command,
 in one frozen object.
@@ -6,8 +6,8 @@ in one frozen object.
 Call [`GameSession.view`][osrlib.crawl.session.GameSession.view] with a
 [`Visibility`][osrlib.core.events.Visibility] after each command. `Visibility.PLAYER`
 returns a [`PlayerView`][osrlib.crawl.views.PlayerView], what a player may see, and
-`Visibility.REFEREE` returns a [`RefereeView`][osrlib.crawl.views.RefereeView], the full
-state. [`build_player_view`][osrlib.crawl.views.build_player_view] and
+`Visibility.REFEREE` returns a [`RefereeView`][osrlib.crawl.views.RefereeView] with hidden game
+information. [`build_player_view`][osrlib.crawl.views.build_player_view] and
 [`build_referee_view`][osrlib.crawl.views.build_referee_view] are the builders that
 method calls. The other classes here are the parts of a player view, and
 [`ExplorationCounters`][osrlib.crawl.views.ExplorationCounters] is a part of the referee
@@ -54,13 +54,13 @@ It never includes:
   hidden objectives, or any quest the party hasn't taken on yet or has completed
 - the RNG state, the master seed, or the player-handle key, which only the save contains
 
-The referee view is a flat snapshot for an LLM referee, a debugging panel, or a test. Read the
-session's models directly, for example `view.monsters[0].current_hp` and `view.flags["key"]`.
-It omits the random streams, the master seed, the player-handle key, and the player effect ids.
-Don't send it to a player's client. In a networked game, keep the session and the referee view
-on the server, and send only the player view, or the player-visibility events. The guide [Views
-and visibility](https://mmacy.github.io/osrlib-python/guides/views-and-visibility/) shows both
-views in a running front end.
+Use the referee view for an LLM referee, a debugging panel, or a test. Its fields are flat,
+so you can read `view.monsters[0].current_hp` and `view.flags["key"]`. To store a game, use
+[`save_game`][osrlib.persistence.save_game]. The save has a separate, nested format.
+
+Keep the referee view on the server. Send players the player view and events filtered through
+[`player_copy`][osrlib.crawl.events.player_copy]. The guide [Views and visibility](https://mmacy.github.io/osrlib-python/guides/views-and-visibility/)
+shows how to use both views.
 
 Typical usage:
 
@@ -4233,24 +4233,21 @@ class RefereeView(_Model):
     or in a test that checks state a player may not see. Never send it to a player's client, and draw
     nothing a player sees from it. [`PlayerView`][osrlib.crawl.views.PlayerView] is for that.
 
-    Each field is the session's model rather than a dict, so you read
-    `view.monsters[0].current_hp` and `view.flags["key"]` with the types this reference documents, and
-    each field's docstring links the model to read next. The view keeps its flat fields when a save groups
-    state into blocks. It also includes [`feature_handles`][osrlib.crawl.views.RefereeView.feature_handles] and
-    [`clear_member_condition_rejections`][osrlib.crawl.views.RefereeView.clear_member_condition_rejections].
-    The seed and stream positions let a player predict every roll to come. The key lets someone reproduce and
-    control the session's opaque feature handles, so the view gives you the handles themselves instead. Each
-    referee event that names an effect has both its effect id and its player id, so the view leaves out
+    Read `view.monsters[0].current_hp` for the first monster's hit points or `view.flags`
+    for the current flags. The JSON dump has the same flat layout as the view. To resume play,
+    store the nested document from [`save_game`][osrlib.persistence.save_game]. The view
+    omits the master seed, stream positions, player-handle key, and the mapping in
     [`GameSession.player_effect_ids`][osrlib.crawl.session.GameSession.player_effect_ids].
 
-    The view is a snapshot of the moment it was built. The session's mutable state is copied into it,
-    so later play leaves the view as it was, and editing what you find on a view changes nothing on
-    the session. Being frozen fixes the view's fields rather than their contents, so
-    rebinding `view.flags` raises while `view.flags["key"] = 1` and `view.monsters[0].current_hp = 0`
-    edit the view's copies and are allowed. Build a fresh view after each command rather than
-    editing one. The command log, the event log, and the journal are shared with the session instead of
-    copied, because a command, an event, and a journal entry are frozen records of something that has
-    already happened.
+    Use [`feature_handles`][osrlib.crawl.views.RefereeView.feature_handles] to look up the
+    handles players see without exposing the key. Check
+    [`clear_member_condition_rejections`][osrlib.crawl.views.RefereeView.clear_member_condition_rejections]
+    to decide which conditions the referee can clear.
+
+    Build a fresh view after each command. The view is frozen, so
+    rebinding `view.flags` raises while `view.flags["key"] = 1` changes only the view's copy.
+    The view shares frozen records such as commands, events, and journal entries with the game
+    and copies raw event dictionaries.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -4445,7 +4442,7 @@ class RefereeView(_Model):
 
     @model_serializer(mode="wrap")
     def _omit_empty_groups(self, handler: SerializerFunctionWrapHandler):
-        # Keep the view's established JSON shape, omitting each empty group independently.
+        # Omit empty fields independently so existing referee clients see the same keys.
         dumped = handler(self)
         if self.hiring.is_empty:
             dumped.pop("hiring", None)
@@ -6618,32 +6615,21 @@ def _tactical_effects(session, grid, squares) -> tuple[TacticalEffectView, ...]:
 
 
 def build_referee_view(session) -> RefereeView:
-    """Build a flat snapshot of the session for the referee.
+    """Build a flat snapshot of the game for the referee.
 
-    Use it for the context an LLM referee reasons over, for a debugging panel, or for a test that
-    checks state a player may not see.
-    [`GameSession.view`][osrlib.crawl.session.GameSession.view] with `Visibility.REFEREE` calls this
-    function and returns the same view, so you usually call that method instead. Never send the
-    result to a player's client. [`build_player_view`][osrlib.crawl.views.build_player_view] is for
-    that. To store a session rather than read it, call
-    [`save_game`][osrlib.persistence.save_game], which includes the seed and the stream positions a
-    restored game needs.
-
-    The call reads the session and changes nothing. It returns a snapshot, not a live window onto the
-    session. The session's mutable models are copied into it, so later play leaves the view as it
-    was, and editing what you find on the view changes nothing on the session.
-    A frozen model whose containers cannot be edited goes in as it is, which covers the ruleset,
-    the commands, the events, the journal entries, and the death and defeat records. The adventure is
-    frozen as well and is copied anyway, because the authored tree contains dicts you can edit in
-    place, the town's travel turns and each level's edges among them.
+    [`GameSession.view`][osrlib.crawl.session.GameSession.view] calls this function for
+    `Visibility.REFEREE`. Use the snapshot for a referee tool, a debugging panel, or a test.
+    For a player client, use [`build_player_view`][osrlib.crawl.views.build_player_view].
+    To store the game, call [`save_game`][osrlib.persistence.save_game].
 
     Args:
-        session (osrlib.crawl.session.GameSession): The running session.
+        session (osrlib.crawl.session.GameSession): The game to inspect in any mode.
 
     Returns:
-        A frozen [`RefereeView`][osrlib.crawl.views.RefereeView] with each
-            feature's player handle in `feature_handles` and what `ClearMemberCondition` would answer for
-            each member's conditions in `clear_member_condition_rejections`.
+        A frozen [`RefereeView`][osrlib.crawl.views.RefereeView] with copies of mutable game
+            state, the player handles for features, and the rejections
+            [`ClearMemberCondition`][osrlib.crawl.commands.ClearMemberCondition] would return.
+            Later commands leave the snapshot unchanged.
 
     Examples:
         ```python
