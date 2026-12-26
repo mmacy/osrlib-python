@@ -538,23 +538,40 @@ class PartyState(_WithDefinitions):
     go with the party to its next adventure. Defaults to an empty list. Saves omit this field when empty."""
 
     def view(self, *, ruleset: Ruleset | None = None) -> osrlib.crawl.views.PartyView:
-        """Show players the party between games, even if everyone has fallen.
+        """Return a player-safe summary of the party between games, even after it falls.
 
-        During play, use [`GameSession.view`][osrlib.crawl.session.GameSession.view] for current
-        equipment IDs and available actions. Referees can read this state directly, including
-        [`Campaign.party_state`][osrlib.crawl.campaign.Campaign.party_state] in a campaign.
+        Call this on the [`PartyState`][osrlib.crawl.states.PartyState] from a
+        [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] or
+        [`load_party_state`][osrlib.persistence.load_party_state]. For a campaign,
+        [`Campaign.view`][osrlib.crawl.campaign.Campaign.view] includes the same summary.
+        During play, get command IDs and available actions from
+        [`GameSession.view`][osrlib.crawl.session.GameSession.view].
 
         Args:
             ruleset: Pass the game's [`Ruleset`][osrlib.core.ruleset.Ruleset] to match its
-                sheets. As in [`GameSession.new`][osrlib.crawl.session.GameSession.new], `None`
-                uses the default rules. Basic encumbrance can give a different load and speed
-                from detailed encumbrance. The default also assumes a referee, so it can hide
-                companion sheets that players see in a game without one.
+                sheets. The default uses basic encumbrance and assumes a referee. Other rules
+                can change the load, movement rate, and which companions' sheets players see.
 
         Returns:
             A [`PartyView`][osrlib.crawl.views.PartyView] built from a copy of this state.
-            For a plain party the first adventure sets the starting hour. Until then the
-            hours in the view are provisional.
+
+        Examples:
+            ```python
+            from osrlib.core.character import CHARACTER_CREATION_STREAM
+            from osrlib.core.rng import RngStreams
+            from osrlib.core.ruleset import Ruleset
+            from osrlib.crawl.party import Party
+            from osrlib.crawl.party_generation import generate_party
+            from osrlib.crawl.states import PartyState
+
+            rules = Ruleset(encumbrance="detailed")
+            stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+            rolled = generate_party(count=2, ruleset=rules, stream=stream)
+            state = PartyState(party=Party(members=list(rolled.characters)))
+            view = state.view(ruleset=rules)
+            print([member.name for member in view.members])
+            # ['Kell', 'Maren']
+            ```
         """
         return osrlib.crawl.views._party_view(self, ruleset if ruleset is not None else Ruleset())
 

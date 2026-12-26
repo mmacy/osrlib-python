@@ -10,6 +10,7 @@ See [Upgrading to osrlib 3.0](https://mmacy.github.io/osrlib-python/guides/upgra
 
 ### Added
 
+- Use `Campaign.view(Visibility.PLAYER)` between games to show players the party, run history, and adventures they've opened. For a party without a campaign, use `PartyState.view(ruleset=...)` ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
 - Leave a character in town with `LeaveBehind` and bring them back with `Rejoin` in any town, even in another adventure. Both views list who's `away`, and the game resolves rest and effects on return ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
 - If the party falls, use `CarryOn` to continue with characters who stayed in town. `Campaign.check_close` returns `campaign.party.can_carry_on` with eligible IDs when you need to make that choice before closing ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
 

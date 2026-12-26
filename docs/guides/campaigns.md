@@ -1,27 +1,27 @@
 # Campaigns
 
-Use a [`Campaign`][osrlib.crawl.campaign.Campaign] to take one party through several adventures in osrlib 3.1 or later. Add each adventure once and give it a short name, or **key**, such as `mines`. Open a game by key. When play ends, close the game to update the party, its towns, the adventure it just left, and the campaign's history.
+Use a [`Campaign`][osrlib.crawl.campaign.Campaign] in osrlib 3.1 or later to track one party's progress across adventures. Each adventure and its town share a **key**, a short name such as `mines`. Open a game by key and close it when play ends.
 
-If you only need to start the next adventure with the same party, see [Carrying a party between adventures](carrying-a-party.md). You can also [start a campaign from that hand-off](#start-from-a-hand-off).
+If you only need to take the party to the next adventure, [hand it off](carrying-a-party.md). You can [start a campaign from that hand-off](#start-from-a-hand-off) later.
 
 ## Decide what to save
 
-A **run** begins when you call [`campaign.open`][osrlib.crawl.campaign.Campaign.open]. It lasts until you close or abandon it, even if the players take several evenings to finish. Only one run can be open at a time. While it's open, store two documents.
+A **run** lasts from [`campaign.open`][osrlib.crawl.campaign.Campaign.open] until you close or abandon the game. Only one run can be open at a time. While it's open, store two documents.
 
 | Document | When to save | What you can recover |
 | --- | --- | --- |
 | [`save_campaign(campaign)`][osrlib.persistence.save_campaign] | After setup and each campaign change, including immediately after `open`, `close`, or `abandon`. | The ruleset, prepared adventures, and run history, including which run is open. The party, towns, and adventure progress reflect the last hand-off. |
 | [`save_game(game)`][osrlib.persistence.save_game] | When the run opens and between commands, as often as you want. Save the ending too if you want a replay. | The live [`GameSession`][osrlib.crawl.session.GameSession], including progress since the run opened, random streams, and logs. |
 
-Store each entire dictionary. Use the campaign ID and [`campaign.open_run.number`][osrlib.crawl.campaign.CampaignRun.number] together to find the game save. Keep both documents with the referee or on the server. They can reveal secrets, including adventures the party hasn't seen. Show players the [player view](views-and-visibility.md) during play.
+Keep both documents on the server or with the referee because they contain secrets. Find the game save by campaign ID and [`campaign.open_run.number`][osrlib.crawl.campaign.CampaignRun.number].
 
-When the players stop for the evening, leave the run open. Restore the two documents with [`load_campaign`][osrlib.persistence.load_campaign] and [`load_game`][osrlib.persistence.load_game]. Register your [listeners](listeners-and-flags.md) and custom monster policies on the restored game before the next command. Once you've closed the run and stored the updated campaign, you can start the next adventure from the campaign document alone.
+Leave the run open when players stop for the evening. Resume with [`load_campaign`][osrlib.persistence.load_campaign] and [`load_game`][osrlib.persistence.load_game]. Register your [listeners](listeners-and-flags.md) and custom monster policies again before the next command. After you close the run and save the campaign, you need only the campaign document to play on.
 
 A campaign can include up to [100 adventures][osrlib.persistence.MAX_CAMPAIGN_ADVENTURES]. If [`load_campaign`][osrlib.persistence.load_campaign] raises [`ContentValidationError`][osrlib.errors.ContentValidationError], check the message for inconsistent data or a limit and recover a valid copy. A [`SaveVersionError`][osrlib.errors.SaveVersionError] means you need a newer osrlib.
 
 ## Play two adventures
 
-Four new characters visit the Salt Mines outside Clayford, where the party has earned the locals' ill will. The players pause at the mine entrance. When play resumes, they walk back to Clayford and leave the adventure unfinished. In Hollin they take a scouting job. Entering the barrow completes the quest, and returning to town wins the adventure.
+The players pause at the entrance to the Salt Mines. When they resume, they return to Clayford and leave the mines unfinished. In Hollin, they win their second adventure by scouting the barrow and reporting back.
 
 1. Give [`Campaign.start`][osrlib.crawl.campaign.Campaign.start] an ID unique among your campaigns. It copies the characters. The first adventure sets their starting hour.
 2. Call [`add_adventure`][osrlib.crawl.campaign.Campaign.add_adventure] with a unique key for each adventure and its town. Use 1 to 40 lowercase ASCII letters, digits, hyphens, or underscores, starting with a letter or digit.
@@ -110,15 +110,73 @@ print([entry.status for entry in campaign.adventures])
 # ['unfinished', 'won']
 ```
 
-Read [`campaign.runs`][osrlib.crawl.campaign.Campaign.runs] for what happened on each run. Read [`entry.status`][osrlib.crawl.campaign.CampaignAdventure.status] for the result at the last hand-off. A first visit still shows as `"new"` until you close it.
-
 Between runs you can assign a new [`Ruleset`][osrlib.core.ruleset.Ruleset] to `campaign.ruleset`. Assigning one while a run is open raises `ValueError` with `campaign.run.open`. To spend time traveling between towns, send [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] once the next game is in `town`.
+
+## Show the campaign to players
+
+Send players [`campaign.view(Visibility.PLAYER)`][osrlib.crawl.campaign.Campaign.view] between games. The history includes any open run, but the [party summary](views-and-visibility.md#show-a-party-between-games) and clock reflect the last hand-off or the start of the campaign. If `view.run_open` is true, use [`game.view(Visibility.PLAYER)`][osrlib.crawl.session.GameSession.view] for live play.
+
+Kell stays in Clayford while the others visit Hollin. Only adventures the party has opened appear, so the Old Keep stays hidden. The summary shows each run's opening day, counting from day 1 with 360 rounds per hour.
+
+```python
+from osrlib.core.character import CHARACTER_CREATION_STREAM
+from osrlib.core.events import Visibility
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import TownSpec
+from osrlib.crawl.campaign import Campaign
+from osrlib.crawl.commands import AdvanceTime, LeaveAdventure, LeaveBehind
+from osrlib.crawl.generation import generate_adventure
+from osrlib.crawl.party import Party
+from osrlib.crawl.party_generation import generate_party
+
+stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+rolled = generate_party(count=3, ruleset=Ruleset(), stream=stream)
+campaign = Campaign.start("The Salt Road", Party(members=list(rolled.characters)), id="road-35")
+for key, name, town, seed in (
+    ("mines", "Salt Mines", "Clayford", 11),
+    ("barrow", "The Barrow", "Hollin", 2026),
+    ("keep", "The Old Keep", "Fordham", 42),
+):
+    adventure = generate_adventure(name=name, town=TownSpec(name=town), seed=seed).adventure
+    campaign.add_adventure(adventure, key=key)
+
+game = campaign.open("mines", seed=17)
+kell = game.view(Visibility.PLAYER).party[0]
+for order in (LeaveBehind(character_id=kell.id), AdvanceTime(n=1, unit="day"), LeaveAdventure()):
+    result = game.execute(order)
+    assert result.accepted, result.rejections
+campaign.close(game)
+game = campaign.open("barrow", seed=18)
+assert game.execute(LeaveAdventure()).accepted
+campaign.close(game)
+
+view = campaign.view(Visibility.PLAYER)
+party = view.party
+names = {member.id: member.name for member in (*party.members, *party.companions)}
+lines = [view.name, "Party: " + ", ".join(names[key] for key in party.marching_order)]
+lines.append("Away: " + (", ".join(member.name for member in party.away) or "nobody"))
+for run in view.runs:
+    day = 1 + (party.start_hour + run.opened_round // 360) // 24
+    lines.append(f"Day {day} - {run.adventure_name} ({run.outcome or 'open'})")
+options = [entry.name for entry in view.adventures if not campaign.check_open(entry.key, seed=19)]
+lines.append("Next: " + (", ".join(options) or "none"))
+print(*lines, sep="\n")
+# The Salt Road
+# Party: Maren, Aldith
+# Away: Kell
+# Day 1 - Salt Mines (left)
+# Day 2 - The Barrow (left)
+# Next: Salt Mines, The Barrow
+```
+
+Offer new adventures separately. For example, if [`campaign.check_open("keep", seed=19)`][osrlib.crawl.campaign.Campaign.check_open] returns an empty tuple on the server, ask players “Explore the Old Keep?” If they accept, call `campaign.open("keep", seed=19)`. Opening reveals the adventure permanently, even if you abandon the run. Its [status][osrlib.crawl.views.CampaignAdventureView.status] stays `"new"` until you close a run there.
 
 ## Return to an adventure
 
-Open the same key to start a new run in the adventure's town. The game starts in `returning`. Register your listeners, including the [`Interpreter`][osrlib.crawl.interpreter.Interpreter] for triggers and quests, then send [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure]. It's the only command the game accepts until it has accounted for the time away, even if no time passed.
+Reopen an adventure by key after closing a run there. The game starts in `returning` mode. Register your listeners, including the [`Interpreter`][osrlib.crawl.interpreter.Interpreter] for triggers and quests, then send [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure]. It's the only command you can send first, even if no time passed.
 
-This party leaves the mines, spends a day in Hollin, then returns to Clayford. A trigger adds news to the journal when the party returns.
+After a day in Hollin, the party returns to Clayford and a trigger adds news to the journal.
 
 ```python
 from osrlib.core.character import CHARACTER_CREATION_STREAM
@@ -174,7 +232,7 @@ The party's clock already includes the day in Hollin. `ResumeAdventure` takes no
 - Effects left on creatures and places run for the time away. A troll can regenerate, a light can burn out, and a spell with time left continues. Unwedged doors the party opened swing shut when it leaves the level. A *hold portal* that ran out while the party was away ends on return.
 - The game reports [missed time marks](gates-triggers-quests.md#marks-missed-while-the-party-is-away) in order, including each one-time mark and only the latest occurrence of each repeating mark, dawn, and dusk.
 
-Players see [`AdventureResumedEvent`][osrlib.crawl.events.AdventureResumedEvent] with the number of rounds away. Only the referee sees what happened in their absence, even to a light or door the party knew about. Pass each event through [`player_copy`][osrlib.crawl.events.player_copy] and show only the copies it returns. Refresh the [player view](views-and-visibility.md) after the command. To leave the flood a surprise, have the trigger set a hidden flag and reveal the damage when the party reaches the shaft.
+Pass events through [`player_copy`][osrlib.crawl.events.player_copy] and show only the copies it returns. Players see [`AdventureResumedEvent`][osrlib.crawl.events.AdventureResumedEvent] with the rounds away. Only the referee sees events from the time away, even for a known light or door. Refresh the [player view](views-and-visibility.md) to show new journal entries. To keep the flood a surprise, set a hidden flag instead and reveal the damage at the shaft.
 
 You can revisit a won adventure to collect treasure you left behind. You can't win it twice. Send `LeaveAdventure()` in town to end the visit. The run ends as `"left"` and the adventure stays `"won"`. For a fresh start, [add the adventure][osrlib.crawl.campaign.Campaign.add_adventure] under another key, such as `mines-2`.
 
@@ -191,7 +249,7 @@ Call [`check_open`][osrlib.crawl.campaign.Campaign.check_open] with the key, see
 | `session.start.*` | Look up [the code and how to respond](carrying-a-party.md#handle-a-refusal). For `session.start.key_in_use`, choose another key. `add_adventure` raises `ValueError` if the party, a town, or an adventure state already uses the key in a qualified ID or if the key appears in `party_state.needed` or as a town in `party_state.away`. |
 | `campaign.run.mismatch` | Check `campaign.open_run`. Load the game whose [opening](determinism-saves-replay.md#replay-a-save) matches the campaign ID and run number. A game from a closed or abandoned run can't close another run. |
 | `session.hand_off.still_playing` | In `returning`, register listeners and send `ResumeAdventure()` first. Continue play to a terminal mode. To leave voluntarily, [finish the trip and leave in town](carrying-a-party.md#decide-when-to-hand-off). |
-| `campaign.party.can_carry_on` | The party fell, but the characters in `params["characters"]` are away in a town and can go on. Send [`CarryOn`][osrlib.crawl.commands.CarryOn] with one or more of them, and then close the game. |
+| `campaign.party.can_carry_on` | [Choose who carries on](#when-the-campaign-ends) before closing the game. |
 | `session.hand_off.reserved_id` | The game uses a reserved ID. Preserve the game save. You can't transfer that progress. |
 
 If you call `open` directly, catch [`StartRefused`][osrlib.errors.StartRefused] and inspect its `rejections`. A refused `close` raises `ValueError`. Both leave the campaign unchanged. An invalid seed or a supplied player-handle key shorter than 32 bytes can raise `ValueError` even in `check_open`.
@@ -202,7 +260,7 @@ If you call `open` directly, catch [`StartRefused`][osrlib.errors.StartRefused] 
 
 During a rescue in town, `campaign.check_close(game)` returns `session.hand_off.still_playing`. Send `LeaveAdventure()` to give up and return to `game_over`.
 
-Once the game is ready for hand-off, `check_close` checks which characters in town could return as standing player characters. If anyone qualifies, it returns `campaign.party.can_carry_on` with their IDs in `params["characters"]`. **`close` refuses until you send [`CarryOn`][osrlib.crawl.commands.CarryOn]** so you can't accidentally end their campaign. Send it to the game so the healing rolls and choice of characters are part of the replay.
+If the party is still fallen at hand-off, `check_close` checks who can carry on. If anyone qualifies, it returns `campaign.party.can_carry_on` with their IDs in `params["characters"]`. You must send [`CarryOn`][osrlib.crawl.commands.CarryOn] to the game before closing it. The replay includes the choice and healing rolls.
 
 Kell stays in Clayford. When Maren dies in the mines, Kell can go on alone.
 
@@ -259,9 +317,7 @@ The party forfeits any open trip's award. Everyone in the fallen party leaves fo
 | `party.rejoin.employer_away` | Include the retainer's employer from `params["employer"]`, or leave the retainer in town. A retainer whose employer is gone for good returns as a player character and can carry on alone if able. |
 | `party.carry_on.nobody_stands` | Include an ID from `campaign.party.can_carry_on`. A poison can kill someone who looked healthy at departure. If nobody qualifies and the game passes `check_close`, closing ends the fallen party's campaign. |
 
-`CarryOn` clears `party_fallen` and leaves the ending unchanged. Close the game and open another run to play on. A run in `game_over` still ends as `"fallen"` even when the campaign continues.
-
-After closing, read [`campaign.over`][osrlib.crawl.campaign.Campaign.over]. Even a run recorded as `"won"` can end the campaign if the party fell after victory. If `over` is true, retain the campaign for its history and start a new one with new 1st-level characters and a new ID.
+`CarryOn` clears `party_fallen` without changing the run's outcome. A `"fallen"` run can leave the campaign open, and a `"won"` run can end it if the party fell after victory. Check [`campaign.over`][osrlib.crawl.campaign.Campaign.over] after closing. If false, open another run. If true, you can still read the history, but play starts over with a new campaign ID and new 1st-level characters.
 
 ## Start from a hand-off
 
@@ -269,7 +325,7 @@ If you already ended a standalone game, pass `game.hand_off().party_state` or th
 
 ## Recover when the game save is lost
 
-If the campaign still has an open run and you can't recover its game, call [`abandon()`][osrlib.crawl.campaign.Campaign.abandon] and save the campaign. **All progress in that run is lost.** The party, clock, and list of characters away revert to their state at the start of the run. The history includes the abandoned run, and its number is never reused. If the save turns up later, you can't close it.
+If the campaign still has an open run and you can't recover its game, call [`abandon()`][osrlib.crawl.campaign.Campaign.abandon] and save the campaign. **You lose all progress in that run**, including departures and returns. The abandoned run stays in the history. Its number is never reused, and you can't close it if the save turns up later.
 
 This party leaves the mines in a standalone game. Its first campaign run starts at round 180. When the game save is lost, the replacement run starts at the same round with a different run number.
 

@@ -1,21 +1,20 @@
-"""Snapshots of a game for players and referees.
+"""Snapshots for players and referees during and between games.
 
-A view is the snapshot you render: everything on the screen after a command,
-in one frozen object.
+Between games, call [`Campaign.view`][osrlib.crawl.campaign.Campaign.view] for a
+[`CampaignView`][osrlib.crawl.views.CampaignView] with the run history, adventures, and party.
+For the [`PartyView`][osrlib.crawl.views.PartyView] alone, call
+[`PartyState.view`][osrlib.crawl.states.PartyState.view].
 
-Call [`GameSession.view`][osrlib.crawl.session.GameSession.view] with a
+During play, call [`GameSession.view`][osrlib.crawl.session.GameSession.view] with a
 [`Visibility`][osrlib.core.events.Visibility] after each command. `Visibility.PLAYER`
 returns a [`PlayerView`][osrlib.crawl.views.PlayerView], what a player may see, and
 `Visibility.REFEREE` returns a [`RefereeView`][osrlib.crawl.views.RefereeView] with hidden game
 information. [`build_player_view`][osrlib.crawl.views.build_player_view] and
 [`build_referee_view`][osrlib.crawl.views.build_referee_view] are the builders that
-method calls. The other classes here are the parts of a player view, and
-[`ExplorationCounters`][osrlib.crawl.views.ExplorationCounters] is a part of the referee
-view.
+method calls.
 
-Events report what just happened, and a view shows what is true now. A view is built
-from the session's current state, never by reading the event log, though the referee
-view includes the log as one of its fields. Commands in
+The game builds both views from its current state. Only the referee view includes
+the event log. Commands in
 [`osrlib.crawl.commands`][osrlib.crawl.commands] take the ids from
 [`MemberView.id`][osrlib.crawl.views.MemberView.id],
 [`EncounterGroupView.id`][osrlib.crawl.views.EncounterGroupView.id], and
@@ -737,16 +736,14 @@ class AwayView(_Model):
 class MemberView(_Model):
     """One party member's character sheet, as the players see it.
 
-    You get these from [`PlayerView.party`][osrlib.crawl.views.PlayerView.party], in marching
-    order, and every party member has one, living or dead, except a companion the referee controls, whom
-    [`PlayerView.companions`][osrlib.crawl.views.PlayerView.companions] lists as a
-    [`CompanionView`][osrlib.crawl.views.CompanionView]. The players know everything about
-    their characters, so the view has every number on a B/X character sheet, and a client can draw
-    the sheet from it alone. What the view keeps back is what the party hasn't learned about a magic
-    item yet: an unidentified item's name, its bonus, and its curse.
+    Read [`PlayerView.party`][osrlib.crawl.views.PlayerView.party] during play or
+    [`PartyView.members`][osrlib.crawl.views.PartyView.members] between games. Both list members
+    in marching order, living or dead. A companion the referee controls appears separately as a
+    [`CompanionView`][osrlib.crawl.views.CompanionView]. Between games, use the sheet for display
+    only. The command IDs and choices described here apply during play.
 
-    The numbers are the member's current ones, read from the live
-    [`Character`][osrlib.core.character.Character]. They count what the member wears right now, like
+    The sheet hides an unidentified magic item's name, bonus, and curse. The numbers come from
+    the [`Character`][osrlib.core.character.Character] and count what the member wears, such as
     armour, a shield, or a ring of protection, whether or not the party has identified it, because a
     B/X magic item works when it's worn. So an unidentified item can change a number while
     `inventory` still masks its name. They don't count a timed effect from a spell or a potion, like
@@ -769,9 +766,9 @@ class MemberView(_Model):
     model_config = ConfigDict(frozen=True)
 
     id: str
-    """The member's character id, like `"character-0001"`. It's the id you put in the
-    `character_id` of a command like [`GrantItem`][osrlib.crawl.commands.GrantItem] or a battle
-    declaration, so a remote client can issue commands without having the session."""
+    """The member's character ID, such as `"character-0001"`. Use the ID from the live game as
+    `character_id` in a command such as [`GrantItem`][osrlib.crawl.commands.GrantItem] or a battle
+    declaration. Before the first game, a member without an ID gets a temporary `party:member:` handle."""
     name: str
     """The character's name, as the player wrote it."""
     class_id: str
@@ -856,7 +853,8 @@ class MemberView(_Model):
 
     To name an item in a sentence, look up the id it has here in
     [`PlayerView.item_names`][osrlib.crawl.views.PlayerView.item_names]: a mundane item's
-    `template.id`, and a magic item's or a valuable's `instance_id`."""
+    `template.id`, and a magic item's or a valuable's `instance_id`. Between games, look up the
+    `party:item:` handle in [`PartyView.item_names`][osrlib.crawl.views.PartyView.item_names]."""
     memorized_spells: tuple[dict, ...]
     """The prepared spells, one dumped
     [`MemorizedSpell`][osrlib.core.spells.MemorizedSpell] per copy, in memorization
@@ -1019,6 +1017,7 @@ class MemberView(_Model):
     preparable_spells: tuple[str, ...] = ()
     """The ids of the spells the member may select in a
     [`PrepareSpells`][osrlib.crawl.commands.PrepareSpells]. Build a prepare dialog from these IDs.
+    Between games this list is empty.
     Spells from [`GameSession.effective_spells`][osrlib.crawl.session.GameSession.effective_spells]
     appear in catalog order, followed by spells from other adventures in spell book order.
 
@@ -1050,7 +1049,7 @@ class MemberView(_Model):
     """The ids of the spells the member may write into their spell book with
     [`LearnSpell`][osrlib.crawl.commands.LearnSpell], in the order of the session's catalog,
     [`GameSession.effective_spells`][osrlib.crawl.session.GameSession.effective_spells]. Build a learn
-    dialog from it.
+    dialog from it. Between games this list is empty.
 
     They're the spells on the class's spell list that aren't in `spell_book`, at each spell level
     where the book has room. The room at a spell level is the member's count there in `spell_slots`,
@@ -1134,9 +1133,9 @@ class MemberView(_Model):
     can_prepare_now: bool = False
     """Whether the session accepts a [`PrepareSpells`][osrlib.crawl.commands.PrepareSpells] from the member
     now, with selections that fit `preparable_spells` and `spell_slots`. Read it to offer or withhold a
-    prepare dialog.
+    prepare dialog. Between games it's always false.
 
-    It's false exactly when one of the refusals that belong to the moment applies to the member:
+    During play, any of these refusals makes it false:
 
     - `session.command.wrong_mode`: the session isn't in town or exploring.
     - `session.command.member_incapacitated`: the member is a caster who can't act.
@@ -1196,12 +1195,12 @@ class MemberView(_Model):
     [`GameSession.command_permission`][osrlib.crawl.session.GameSession.command_permission], so a client doesn't
     need its own copy.
 
-    It's the member's own id for a player character, the employer's for a retainer, and the controller's for a
-    companion. It's `None` for a retainer whose orders the referee took, which the session does when the retainer
-    fails a loyalty check and deserts. In a battle, any player may still send what the round needs from such a
-    deserter to close, which `command_permission` lists, so offer that to every player.
+    Between games it's always `None`. During play it's the member's own ID for a player character,
+    the employer's for a retainer, and the controller's for a companion. It's `None` when the referee
+    takes over a retainer who fails a loyalty check and deserts. In battle, offer every player
+    the orders `command_permission` lists for that deserter so the round can end.
 
-    With [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee] set to `"absent"`, a deserter keeps the
+    During play with [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee] set to `"absent"`, a deserter keeps the
     employer's id until they leave, and `None` means only that the party has no player character left.
 
     A `MemberView` that osrlib 2.36.0 or before built has no `ordered_by`, and it validates with `None`, so read
@@ -1291,13 +1290,16 @@ class MemberEffectView(_Model):
 
 
 class PartyView(_Model):
-    """A party between games, from [`PartyState.view`][osrlib.crawl.states.PartyState.view].
+    """The party as players see it between games.
 
-    Use the name maps with the IDs on these sheets. Magic items and valuables have display
-    handles such as `party:item:1`, and lasting modifiers have handles such as `party:modifier:1`.
-    A member without an assigned ID gets a `party:member:` handle. These handles repeat for the
-    same snapshot and can change when the party changes. Always take IDs
-    for commands from [`GameSession.view`][osrlib.crawl.session.GameSession.view].
+    Read [`CampaignView.party`][osrlib.crawl.views.CampaignView.party] or call
+    [`PartyState.view`][osrlib.crawl.states.PartyState.view] without a campaign.
+
+    Look up magic items and valuables by their `instance_id` in `item_names`. These IDs are
+    display handles such as `party:item:1`. Only visible items get numbered. Lasting modifiers
+    get `party:modifier:` handles and members without IDs get `party:member:` handles.
+    The handles repeat for the same snapshot but can change when the party changes.
+    Commands need IDs from the live [`GameSession.view`][osrlib.crawl.session.GameSession.view].
     """
 
     model_config = ConfigDict(frozen=True)
@@ -1312,7 +1314,7 @@ class PartyView(_Model):
     away: tuple[AwayView, ...]
     """Characters who stayed in town, in the order they left."""
     effects: tuple[MemberEffectView, ...]
-    """Visible effects on the members, with durations at the time of the hand-off."""
+    """Visible effects on members, with durations remaining at `clock_rounds`."""
     deprivation: dict[str, dict[str, int]]
     """Consecutive `food_days` and `water_days` without supplies, keyed by member ID.
     Omits members with both counts at zero and companions the referee controls."""
@@ -1325,7 +1327,8 @@ class PartyView(_Model):
     day offset and hour for `clock_rounds` or a run's opening or closing round. For a plain party,
     the hour is provisional until the first adventure sets it."""
     fallen: bool
-    """Whether the party fell and nobody who fell has been restored."""
+    """Whether the party is still fallen. Rescuing a fallen member or using
+    [`CarryOn`][osrlib.crawl.commands.CarryOn] in the game clears this flag."""
     spell_names: dict[str, str]
     """Names of spells shown on the sheets and effects, keyed by spell ID."""
     reversed_spell_names: dict[str, str]
@@ -1346,12 +1349,14 @@ class CampaignAdventureView(_Model):
     model_config = ConfigDict(frozen=True)
 
     key: str
-    """The key to pass to [`Campaign.open`][osrlib.crawl.campaign.Campaign.open]."""
+    """Pass this key to [`Campaign.check_open`][osrlib.crawl.campaign.Campaign.check_open] before
+    offering the adventure and to [`Campaign.open`][osrlib.crawl.campaign.Campaign.open] to play it."""
     name: str
     """The adventure's display name."""
     status: Literal["new", "unfinished", "won"]
     """The [`status`][osrlib.crawl.campaign.CampaignAdventure.status] at the last hand-off.
-    An adventure stays `new` until you close a run there."""
+    It's `"new"` before the first hand-off here, `"unfinished"` if the party left without winning,
+    and `"won"` after victory, even on later visits."""
 
 
 class CampaignRunView(_Model):
@@ -1370,7 +1375,8 @@ class CampaignRunView(_Model):
     closed_round: int | None
     """Round at hand-off, the opening round if abandoned, or `None` while open."""
     outcome: Literal["won", "left", "fallen", "abandoned"] | None
-    """How the game ended, or `None` while the run is open."""
+    """How the game ended, or `None` while the run is open. A `"fallen"` run can leave survivors in town.
+    Check [`CampaignView.over`][osrlib.crawl.views.CampaignView.over] to see whether the campaign ended."""
     opening_digest: str | None = Field(default=None, exclude_if=lambda digest: digest is None)
     """The referee's [`opening digest`][osrlib.crawl.campaign.CampaignRun.opening_digest].
     Always `None` for players and omitted from their serialized view."""
@@ -1391,11 +1397,13 @@ class CampaignView(_Model):
     runs: tuple[CampaignRunView, ...]
     """Every run, oldest first."""
     run_open: bool
-    """Whether the last run is still open. Read the separate game for its current state."""
+    """Whether the last run is still open. Use [`GameSession.view`][osrlib.crawl.session.GameSession.view]
+    for current members, equipment, and time while it's open."""
     over: bool
     """Whether the campaign ended with a fallen party."""
     adventures: tuple[CampaignAdventureView, ...]
-    """Adventures in registration order. Players see only those opened at least once."""
+    """Adventures in the order you added them. Players see only those opened at least once,
+    even if you later abandoned the run."""
 
 
 class EdgeView(_Model):
@@ -6292,7 +6300,7 @@ def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
 
 
 def _member_view(session, member, *, between_games: bool = False) -> MemberView:
-    """One member's sheet, read from the live character."""
+    """Build one member's sheet, omitting orders and spell choices between games."""
     from osrlib.crawl._spells import _needs_sleep, _prepare_now, _spell_lists
 
     definition = member.definition
