@@ -594,14 +594,11 @@ To free a prisoner the adventure keys as a monster, give one trigger two consequ
 
 #### Joining or leaving during a fight
 
-The party in an encounter or a battle is the one the fight started with, so nobody joins or leaves it in the middle. A `JoinParty` or `LeaveParty` that a trigger or a quest sends while an encounter is open waits for the encounter to close:
+Write the [`JoinParty`][osrlib.crawl.commands.JoinParty] or [`LeaveParty`][osrlib.crawl.commands.LeaveParty] directly in the trigger's consequences or the quest's rewards. If the party is in an encounter or battle, the interpreter wraps the command in [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds]. It does the same for a [return to town that ends the trip](#bring-the-party-home). A referee sending one of these commands during a fight must wrap it explicitly or get `session.command.wrong_mode`.
 
-- The interpreter sends it wrapped in a [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds], and the session keeps it in [`GameSession.held_commands`][osrlib.crawl.session.GameSession.held_commands]. The referee sees a [`CommandHeldEvent`][osrlib.crawl.events.CommandHeldEvent], and the players see nothing yet.
-- The command that closes the encounter runs the held commands in the order they were held, after its own events and before the interpreter evaluates any trigger the close sets off. A trigger with an `EncounterEndedPattern` therefore already sees the guide gone or the prisoner in the party.
-- A held command the session refuses then is dropped with a referee note, as any consequence the session refuses is. When the party is wiped before the encounter ends, every held command is dropped with a note.
-- A save includes the held commands, so a game saved in the middle of the fight loads and plays the same.
-
-So a trigger on entering a room with a keyed encounter, or a `TimeElapsedPattern` whose mark passes during a fight, can send `JoinParty` or `LeaveParty` with no special handling. A referee who sends either command directly during an encounter is refused with `session.command.wrong_mode`.
+- The referee can see [`GameSession.held_commands`][osrlib.crawl.session.GameSession.held_commands] and [`CommandHeldEvent`][osrlib.crawl.events.CommandHeldEvent]. Players see the results only when the commands run. Saving and loading preserves the list.
+- The commands wait until no encounter is open. If the party flees straight into another encounter, they wait through that one too.
+- The command that ends the last encounter runs the list in order before listeners see its events. A trigger on `EncounterEndedPattern` can already see the new companion. If a held command fails its checks, the referee gets a note. If the party falls first, the engine drops the whole list and records a note for each command.
 
 For an escort quest, start the quest when the person joins, and give it a `failure` clause that matches their death. Here the party escorts Lady Orla to a shrine, and she dies on the way:
 
@@ -1615,9 +1612,76 @@ Each quest defines at least one [`ObjectiveSpec`][osrlib.crawl.quests.ObjectiveS
 
 ### The completion rule and the ending
 
-Set `completion` to `"all"` (the default, requiring every objective) or `"any"` (completing the quest as soon as the first objective finishes).
+Use `completion` to decide which objectives the party must meet. The default, `"all"`, requires every objective. With `"any"`, the first objective the party meets completes the quest.
 
-Set `concludes_adventure=True` on the main quest whose completion should end the adventure. When that quest finishes, the session closes any open encounter or battle, transitions to the terminal `victory` mode (rejecting further play commands while still accepting referee commands), and emits [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent] (`session.adventure.completed`) with the quest's completion beat. Completing a quest with `concludes_adventure=True` is the only way a session enters `victory`. To check before play that the party can complete it, [review the adventure](../getting-started/building-an-adventure.md#review-the-adventure).
+Set `concludes_adventure=True` on a quest that can win the adventure. Choose [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] by deciding where the party reaches safety. For example, suppose the party has to find a chapel in the barrow.
+
+- Choose `"return"` (the default) if getting out alive is part of the adventure. Finding the chapel completes the quest. The party can still fight, collect treasure, or die on the way out. It wins once it's in town with the trip settled. A quest completed in town with no trip open wins immediately.
+- Choose `"completion"` if the chapel itself is a sanctuary. Finding it ends any open encounter as [`EndEncounter(outcome="departed")`][osrlib.crawl.commands.EndEncounter] would. The usual turn passes and defeated monsters count toward the award. If the party survives, it settles the trip and wins right there. Players have no further chance to pick up treasure. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] rejects this setting on a quest without `concludes_adventure=True`.
+
+These are alternative endings for the same objective. Put one of the quests in `Adventure.quests` and register the [`Interpreter`][osrlib.crawl.interpreter.Interpreter] to run it.
+
+```python
+from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
+from osrlib.crawl.triggers import AreaEnteredPattern
+
+find_chapel = ObjectiveSpec(
+    id="find-chapel",
+    when=TriggerClause(pattern=AreaEnteredPattern(dungeon_id="barrow", level_number=1, area_id="chapel")),
+)
+survey = QuestSpec(
+    id="survey",
+    name="Chart the way to the chapel",
+    objectives=(find_chapel,),
+    concludes_adventure=True,
+    wins_on="return",
+)
+sanctuary = QuestSpec(
+    id="sanctuary",
+    name="Take refuge in the chapel",
+    objectives=(find_chapel,),
+    concludes_adventure=True,
+    wins_on="completion",
+)
+```
+
+Use [`QuestCompletedEvent`][osrlib.crawl.events.QuestCompletedEvent] to mark the quest complete and [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent] to show the victory screen. The second event occurs once, after any trip award, when the mode changes to `victory`. Both events include the quest's completion text. If several quests can win the adventure, the first to complete gets credit unless a later quest wins on completion before the party gets home.
+
+If the whole party falls, even on the turn that ends a fight, a completed quest stays complete. Even with `wins_on="completion"`, victory now requires [rescuing a member who fell](sessions-commands-events.md#rescue-a-fallen-party) and returning to town with no trip open.
+
+#### Bring the party home
+
+If the only way into the chapel is a one-way chute, a quest that wins on return needs a way out. Give the party stairs back to the entrance or let the altar send everyone home. For the latter, add [`PlaceParty`][osrlib.crawl.commands.PlaceParty] to the quest's rewards and set `ends_expedition=True`. Use the same command in a trigger's consequences if the players should choose when to leave, for example by using the altar.
+
+```python
+from osrlib.crawl.commands import PlaceParty
+from osrlib.crawl.dungeon import PartyLocation
+from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
+from osrlib.crawl.triggers import AreaEnteredPattern
+
+home = PlaceParty(location=PartyLocation(kind="town"), ends_expedition=True)
+escape = QuestSpec(
+    id="escape",
+    name="Escape through the chapel",
+    objectives=(
+        ObjectiveSpec(
+            id="reach-chapel",
+            when=TriggerClause(pattern=AreaEnteredPattern(dungeon_id="barrow", level_number=2, area_id="chapel")),
+        ),
+    ),
+    concludes_adventure=True,
+    wins_on="return",
+    rewards=(home,),
+)
+```
+
+If guards attack as the party enters, the return [waits for the fighting to end](#joining-or-leaving-during-a-fight). Only the placement waits. The interpreter continues with the next reward. A placement without `ends_expedition=True` leaves the trip open in town and the players must send [`EndExpedition`][osrlib.crawl.commands.EndExpedition] to finish it. During a fight the interpreter drops that ordinary placement with a referee note.
+
+[Review the adventure](../getting-started/building-an-adventure.md#review-the-adventure) with `Ruleset(referee="absent")`. Look for `review.quest.no_way_home` if a concluding quest requires a visit to a place the party can't get back from.
+
+#### Load an older adventure
+
+Pass the whole document to [`check_document(document, "adventure")`][osrlib.versioning.check_document] before validating the returned payload. For schema 5 and earlier, the function fills in `wins_on="completion"` on concluding quests so the adventure still ends where its author intended. [`load_game`][osrlib.persistence.load_game] does the same for the adventure in an older save. Without the envelope, `Adventure.model_validate` treats the payload as new and a missing `wins_on` means `"return"`.
 
 ### When a quest fails
 
@@ -1639,12 +1703,14 @@ A quest has one `failure` clause. When several things can lose the quest, write 
 
 `QuestSpec.rewards` accepts the same [`ConsequenceCommand`][osrlib.crawl.commands.ConsequenceCommand] types and character selectors (`"@party"`, `"@first"`, `"@carrier"`, `"@retainers"`) as trigger consequences, but not `"@actor"`, because no single member completes a quest. They're executed in authored order *after* the quest completes with `source="quest:{id}"`. To remove a fetched quest item upon delivery, place `RemoveItem(character_id="@carrier", item_id=...)` first in `rewards`, with the item's catalog id, mundane or magic, or the valuable's authored id.
 
-The interpreter pays the rewards only after a completion it decides. When the party earns a quest in a way no objective watches, such as talking a creature into leaving, the referee completes it with `CompleteQuest(quest_id=..., grant_rewards=True)`, and the session pays the same rewards in the same order: authored order, with selectors expanded, and with the interpreter's note, a `NoteRecordedEvent`, for each reward it drops. The rewards' events follow the completion in that command's result, and a bag of holding that a reward fills is identified right after that reward. The command log records the completion alone, so a replay pays the rewards again from it. A trigger that reacts to a reward fires after all the rewards are paid, because the interpreter sees the completion's events only once the command is done. After the interpreter's own completion, the same trigger fires right after that reward, so a trigger that draws dice can draw different results on the two paths. Without `grant_rewards`, a referee's `CompleteQuest` pays nothing. A quest that's already completed or failed refuses `CompleteQuest` with `session.command.quest_state`, so the rewards are never paid twice, and never for a failed quest.
+When the interpreter completes a quest, it sends each reward as a separate command. If the referee rules that the party earned the quest another way, send [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest] with `grant_rewards=True`. The default is `False`. A second completion or an attempt to complete a failed quest gets `session.command.quest_state`.
 
-Keep reward ordering in mind for concluding quests:
+Both paths process each reward before starting the next. For example, a reward that ends the fight releases a held return before the next reward runs. If the engine refuses a reward, it records a referee note and continues. The referee's command produces one log entry and listeners see the events together after the last reward. With the interpreter, triggers can fire between rewards, which can change the order of dice rolls.
 
-- Because the session enters `victory` *before* `Interpreter` runs `rewards`, commands illegal in `victory` (`SpawnMonsters`, `SpawnNpcParty`, and `PlaceParty`) are rejected and logged via `RecordNote`, whereas item grants, coin grants, XP awards, and flags succeed.
-- Under the default `on_return` XP rule, returning to town resolves treasure XP *before* quest rewards execute, so coins granted in `rewards` give spendable gold without awarding treasure XP. Grant quest XP explicitly with `AwardXP`.
+The timing of the win matters for the rewards.
+
+- If completing the quest wins the adventure, the rewards run in `victory`. The engine accepts grants, XP awards, and flags, but drops `SpawnMonsters`, `SpawnNpcParty`, and `PlaceParty` with a note.
+- If the quest completes in the dungeon and wins on return, rewards can still start a fight or send the party home. Under the default `on_return` XP rule, coin the party receives before settling the trip can increase treasure XP. Coin granted after settlement earns no treasure XP. Use `AwardXP` for an explicit quest award.
 
 ### Which beat goes where
 

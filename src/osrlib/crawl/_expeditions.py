@@ -1,9 +1,8 @@
-"""The party's trips from town: who is on one, what settles it, and whether it ends in a win or a fall.
+"""Track who took part in a trip, settle its awards, and check for victory or a fall.
 
-A trip opens when the party goes into a dungeon, by `EnterDungeon` or by a `PlaceParty`, and stays open until
-`_settle_expedition` pays for it. `TravelToTown`, `EndExpedition`, a `PlaceParty` with `ends_expedition`, and a quest
-that wins on completion all settle it there, so a trip pays the same whichever of them closes it. The adventure is won
-here too, because a win waits for the trip to be settled, and so are the refusals that a fallen party gets.
+Walking home, ending a trip in town, a return by placement, and winning on completion all use
+`_settle_expedition`. A temporary visit to town leaves the trip open. A fallen party needs a
+rescue before it can settle the trip or win.
 """
 
 from osrlib.core.events import Event
@@ -20,27 +19,19 @@ from osrlib.crawl.quests import QuestSpec
 
 
 def _join_expedition(session) -> None:
-    """Put everyone in the party on the open trip.
-
-    The session calls it when a member joins in a dungeon, and when the party goes back into one with a trip open.
-    """
+    """Include everyone who joins in a dungeon or returns to one on the same trip."""
     trip = session.party_state.expedition
     if trip is not None:
         trip.members.extend(member.id for member in session.party.members if member.id not in trip.members)
 
 
 def _fallen_refusal(session) -> Rejection | None:
-    """The refusal of an order that carries on, while nobody the party had when it fell stands again, or `None`."""
+    """Return `party.fallen` until a member present at the fall stands again."""
     return Rejection(code="party.fallen") if session.party_state.fallen else None
 
 
 def _setting_out_refusal(session) -> Rejection | None:
-    """Why the party can't set out for any dungeon now, or `None` when it can.
-
-    A party that has fallen goes nowhere, and neither does one that can't walk. Then a trip that's still open has to be
-    ended, and the retainers who came back from the last one have to be settled with. The check reads state and takes no
-    draw.
-    """
+    """Return the first obstacle to setting out, before checking the destination."""
     from osrlib.crawl._arrival import _cannot_move_rejection
 
     if (refusal := _fallen_refusal(session) or _cannot_move_rejection(session)) is not None:
@@ -51,7 +42,7 @@ def _setting_out_refusal(session) -> Rejection | None:
 
 
 def _town_enter_dungeon_rejections(session) -> tuple[Rejection, ...]:
-    """The view's `town_enter_dungeon_rejections`: what any `EnterDungeon` would get now, whatever dungeon it names."""
+    """Show the player the first refusal that applies to every dungeon in town mode."""
     if session.mode not in EnterDungeon.allowed_modes:
         return ()
     refusal = _setting_out_refusal(session)
@@ -62,16 +53,11 @@ def _town_enter_dungeon_rejections(session) -> tuple[Rejection, ...]:
 
 
 def _settle_expedition(session) -> list[Event]:
-    """Pay what the open trip earned to those who were on it, close it, and return the events.
-
-    The return award comes first, when the ruleset pays on the return, and then the retainers' shares of the treasure
-    come due. With no trip open, nothing happens.
-    """
+    """Award any remaining XP, close the trip, and mark retainer shares due."""
     trip = session.party_state.expedition
     if trip is None:
         return []
-    # The shares divide the gain that the return award counts, read before the award closes the trip, so each share is
-    # worked out once, whichever award timing is in force.
+    # Calculate shares from the same gain under either XP timing, before the award clears the snapshot.
     gain_cp = _pay._treasure_gain_cp(session)
     events: list[Event] = []
     if session.ruleset.xp_award_timing is XpAwardTiming.ON_RETURN:
@@ -86,10 +72,7 @@ def _settle_expedition(session) -> list[Event]:
 
 
 def _come_home(session, *, settle: bool) -> list[Event]:
-    """Do what follows once the party is in town: settle its trip when `settle` is set, and win if it can.
-
-    A party that fell keeps its trip open, for the experience to be paid once somebody is brought back.
-    """
+    """Settle a safe return if requested, then check for a pending win."""
     events: list[Event] = []
     if settle and _can_carry_on(session):
         events.extend(_settle_expedition(session))
@@ -109,15 +92,14 @@ def _handle_end_expedition(session, command: EndExpedition) -> tuple[list[Reject
 
 
 def _can_carry_on(session) -> bool:
-    """Whether the party can earn, win, or go on: it hasn't fallen, and somebody stands."""
+    """Require someone standing and a successful rescue after a fall."""
     return not session.party_state.fallen and _anyone_standing(session.party)
 
 
 def _conclude_adventure(session, quest: QuestSpec) -> list[Event]:
-    """Record the completion of a concluding quest, end the fight if the quest wins here, and return the events.
+    """Record the first concluding quest and close any fight if the party can win here.
 
-    `_win_by_completion` follows once the session has settled everything that closing the fight sets off: a deserter
-    leaves with what they carry, and a party that the closing turn fells has fallen.
+    Defer the award until after deserters leave and the engine checks for deaths during the closing turn.
     """
     state = session.adventure_state
     if state.won_round is not None:
@@ -133,20 +115,15 @@ def _conclude_adventure(session, quest: QuestSpec) -> list[Event]:
 
 
 def _wins_here(session, quest: QuestSpec) -> bool:
-    """Whether completing the quest wins the adventure where the party stands.
-
-    A quest that wins on completion doesn't when the session has ended or the party has fallen. Then it counts as one
-    that wins on the return.
-    """
+    """Return whether the party can win here. After a fall the win waits for a safe return."""
     return quest.wins_on == "completion" and not session.mode.terminal and _can_carry_on(session)
 
 
 def _win_by_completion(session, command: CompleteQuest, *, completed_round: int) -> tuple[list[Rejection], list[Event]]:
-    """Win the adventure by the concluding quest that this command completed, if it wins now, and return the events.
+    """Settle a win on completion, or check for a win in town.
 
-    A quest that wins on completion settles the trip where the party stands and wins. It takes the place of an earlier
-    quest that was still waiting for the party to come home, with `completed_round`, the round before the fight's
-    closing turn. Any other wins now only when the party is in town with no trip open.
+    A quest that wins here takes precedence over a pending return. Record its completion
+    before the encounter's closing turn and its victory after that turn.
     """
     state = session.adventure_state
     quest = session.adventure.quest(command.quest_id)
@@ -193,16 +170,13 @@ def _win(session) -> list[Event]:
 
 
 def _record_fall(session) -> None:
-    """Record who the party's members were when nobody was left standing.
-
-    A newcomer who joined for a rescue and fell too isn't who the party was, so a record that's there already stays.
-    """
+    """Record the party at its first fall so a rescuer who also falls can't replace it."""
     if not session.party_state.fallen:
         session.party_state.fallen = [member.id for member in session.party.members]
 
 
 def _lift_fall(session) -> list[Event]:
-    """Let a fallen party go on when somebody who fell stands again, and win what it had only to come home for."""
+    """Clear the fall after a rescue and check whether the party has already met the return conditions."""
     fallen = session.party_state.fallen
     if not any(member.id in fallen and _stands(member) for member in session.party.members):
         return []

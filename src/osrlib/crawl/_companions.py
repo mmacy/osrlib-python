@@ -278,7 +278,7 @@ def _handle_take_control(session, command: TakeControl) -> tuple[list[Rejection]
 
 
 _HOLDING_MODES = frozenset({SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL})
-"""The modes in which the session holds an authored command that has to wait: the modes of an open encounter."""
+"""Modes in which companion changes and returns to town must wait."""
 
 
 def _handle_hold(session, command: HoldUntilEncounterEnds) -> tuple[list[Rejection], list[Event]]:
@@ -290,14 +290,11 @@ def _handle_hold(session, command: HoldUntilEncounterEnds) -> tuple[list[Rejecti
 
 
 def _run_held_commands(session) -> list[Event]:
-    """Run each held command, in the order held, inside the command that closed the encounter, and empty the list.
+    """Run held commands in order as soon as no encounter is open.
 
-    `GameSession._carry_out` calls it once a command, or a reward that `CompleteQuest` pays, leaves the session in a
-    mode that isn't an encounter's. Each held command goes through the mode check and the handler that `execute` would
-    run for it, without a log entry of its own: the command that closed the encounter stands for it in the log, and a
-    replay of that command runs it again from the saved list. One the session refuses is dropped with the note the
-    interpreter records for a consequence it drops. When the party has been wiped, the session is in `game_over`, and
-    every held command is dropped with a note that says so.
+    The command or reward that ends combat runs the list before listeners see the events.
+    Replay uses that same list, so held commands need no separate log entries. Record one
+    referee note per refusal, or one per command if the party fell before they could run.
     """
     from osrlib.crawl import session as session_module
 

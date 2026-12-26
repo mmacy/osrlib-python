@@ -50,7 +50,7 @@ def _baselines(party: dict, snapshot: int, written: dict) -> dict:
 def _expedition(old: dict) -> dict | None:
     """Open a missing trip at today's valuation and keep any defeats since the placement.
 
-    Everyone in the party counts as on the trip, because an old save doesn't say who joined late.
+    Count all current members as participants because older saves don't record who joined in town.
     """
     snapshot = old.get("treasure_snapshot_cp")
     wages = old.get("adventure_wages_cp", 0)
@@ -294,7 +294,7 @@ def _by_id(entries: list, field: str) -> dict:
 
 
 def _fallen(old: dict) -> list[str]:
-    """Name everyone in a party with nobody left standing, unless the adventure is won."""
+    """Record all member IDs if everyone is dead or petrified and the party has yet to win."""
     members = old["party"]["members"]
     down = {"dead", "petrified"}
     if old["mode"] == "victory" or not all(
@@ -305,7 +305,7 @@ def _fallen(old: dict) -> list[str]:
 
 
 def _conclusion(old: dict) -> dict:
-    """Keep a won adventure won, by the first concluding quest that the log completes, as of the save's own round."""
+    """Date an existing win to the saved round and credit the first concluding quest completed in the log."""
     if old["mode"] != "victory":
         return {}
     concluding = {quest["id"] for quest in old["adventure"].get("quests", ()) if quest.get("concludes_adventure")}

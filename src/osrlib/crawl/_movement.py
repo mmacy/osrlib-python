@@ -269,8 +269,7 @@ def _handle_enter_dungeon(session, command: EnterDungeon) -> tuple[list[Rejectio
     entrance_level = next((level for level in dungeon.levels if level.entrance is not None), None)
     if entrance_level is None:
         return [Rejection(code="session.command.unknown_location", params={"dungeon": command.dungeon_id})], []
-    # The award is based on what the party brings back: each trip starts from the valuation as the party leaves, and
-    # the return award is the difference.
+    # Record the starting value before travel so the award counts only the gain on this trip.
     session.snapshot_treasure()
     travel = session.adventure.town.travel_turns.get(command.dungeon_id, 0)
     events, _ = session.advance_turns(travel, field=False)

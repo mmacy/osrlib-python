@@ -931,13 +931,10 @@ class GameSession:
         # first appear, with whether one of them repeats: the counts whose marks `advance_rounds` reports. A save
         # doesn't include them, because the adventure does.
         self.held_commands: list[JoinParty | LeaveParty | PlaceParty] = []
-        """The commands that wait for the open encounter to close, in the order the session took them, each with the
-        `source` it runs with: `JoinParty`, `LeaveParty`, and `PlaceParty` with `ends_expedition`. A trigger or a
-        quest's reward that sends one during a fight puts it here through
-        [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds], and the command that closes the
-        encounter runs them and empties the list. A save writes the list while it isn't empty. It's for the referee,
-        who reads it in [`RefereeView.held_commands`][osrlib.crawl.views.RefereeView.held_commands]. Empty while no
-        encounter is open."""
+        """Commands queued by [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds].
+        Companion changes and returns to town wait in order until no encounter is open. A save preserves the
+        list and each command's `source`. Only the referee sees pending commands, in
+        [`RefereeView.held_commands`][osrlib.crawl.views.RefereeView.held_commands]."""
         self.listeners: list[Listener] = []
         """The registered listeners, in the order they run. Listeners are code, so they aren't
         saved: register them again after a load."""
@@ -1467,8 +1464,8 @@ class GameSession:
         events for each one. Then the session records each party member's death with what
         killed them. If the command's events killed or petrified a member, or a retainer quit, and that
         left no member standing, which means neither dead nor turned to stone, the session ends in `game_over`,
-        and a [`GameOverEvent`][osrlib.crawl.events.GameOverEvent] closes the result. A session
-        that has already ended stays in its mode.
+        and the engine emits a [`GameOverEvent`][osrlib.crawl.events.GameOverEvent]. A later reward or trigger
+        can bring the party to town for a rescue, so check the final mode after the command returns.
 
         A [`Rest`][osrlib.crawl.commands.Rest] of several days and a [`Wait`][osrlib.crawl.commands.Wait] with
         `until_pursuit_ends` run as the one-day rests or the one-round waits they stand for, each with every step
@@ -1561,10 +1558,8 @@ class GameSession:
     def _carry_out(self, command: Command, handler: Callable) -> tuple[list[Rejection], list[Event]]:
         """Run a command's handler, settle everything it set off, and return its rejections or its events.
 
-        `_execute_one` runs every command through it, and the two things that follow a quest's completion go through
-        it as well: the win, and each reward that `CompleteQuest` pays itself. So a death, a wipe, or the end of a
-        fight has all its consequences before the next of them runs, as it does between the commands the interpreter
-        sends.
+        A quest's victory check and each reward granted by `CompleteQuest` also pass through here.
+        Handle deaths and release held commands before the next reward, as between interpreter commands.
         """
         # A command other than a round, sent while a battle is open, states the ranks it changes, as a round does.
         between_rounds = (
@@ -1642,8 +1637,7 @@ class GameSession:
         # ran still happened while the players couldn't see that companion's sheet, so their events are withheld too.
         hidden_before = _referee_companion_ids(self)
         if self.held_commands and self.mode not in _companions._HOLDING_MODES:
-            # The encounter closed, or the party was wiped: the held commands run, or are dropped, inside this command,
-            # before any listener sees its events.
+            # Escaping straight into another encounter postpones the list until that encounter ends too.
             events.extend(_companions._run_held_commands(self))
         if self.party_state.fallen:
             events.extend(_expeditions._lift_fall(self))
@@ -3020,19 +3014,16 @@ class GameSession:
         _peril._sync_treasure_baselines(self)
 
     def award_adventure_xp(self) -> list[Event]:
-        """Pay the end-of-adventure experience award and return its events.
+        """Award XP for the open trip, close it, and return the events.
 
-        The session calls it as a trip is settled under the default ruleset, where experience is awarded for
-        making it back alive, so you don't call it yourself. [`Expedition`][osrlib.crawl.states.Expedition] lists
-        what settles a trip.
+        The engine calls this during settlement under the default rules. Use the commands listed on
+        [`Expedition`][osrlib.crawl.states.Expedition] to settle a trip, so that retainer shares also come
+        due and the party can win the adventure.
 
-        The award is what the defeated creatures were worth, plus one experience point for each
-        gold piece of treasure the party gained since it left town. A loss of treasure counts as
-        zero. The total divides evenly among the survivors, rounded down, and each survivor gets
-        one share. The survivors are the living members who were on the trip,
-        [`Expedition.members`][osrlib.crawl.states.Expedition.members], so a member who joined in town while it was
-        open gets nothing and makes nobody's share smaller. The dead count toward the treasure that came home and
-        take no share, and a party that lost everyone is awarded nothing.
+        Add the XP for defeated creatures to 1 XP per whole gp of treasure gained since departure. A loss
+        counts as zero. Living party members in [`Expedition.members`][osrlib.crawl.states.Expedition.members]
+        split the total evenly, rounding down. A recruit who stayed in town has no share. Treasure carried
+        by the dead counts, but the dead take no share.
 
         Retainers and companions count as survivors, so they make each share smaller. A player character keeps the
         whole share. A retainer or a companion keeps the percentage in their record, which
@@ -3049,7 +3040,7 @@ class GameSession:
         [`defeated_monsters`][osrlib.crawl.session.GameSession.defeated_monsters] and resets
         [`treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp],
         [`treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp], and
-        `adventure_wages_cp`, so the next one starts from zero. With no trip open there's nothing to pay.
+        `adventure_wages_cp`. With no trip open, the method returns an empty list.
 
         Returns:
             The [`AdventureXpAwardEvent`][osrlib.crawl.events.AdventureXpAwardEvent], then each
@@ -4122,8 +4113,7 @@ def _end_expedition(session: GameSession) -> None:
 def _record_defeat(session: GameSession, record: DefeatedMonsterRecord) -> None:
     """Add a defeated creature to the trip under way.
 
-    A trip is open whenever the party explores. A game that closed it there itself, with
-    `GameSession.award_adventure_xp`, gets a new one.
+    If a caller closed the trip early with `GameSession.award_adventure_xp`, start another at the current value.
     """
     if session.party_state.expedition is None:
         session.snapshot_treasure()
@@ -4763,9 +4753,7 @@ def _issue_authored(
                 isinstance(expanded, JoinParty | LeaveParty)
                 or (isinstance(expanded, PlaceParty) and expanded.ends_expedition)
             ):
-                # A companion joins and leaves only out of a fight, and the party goes home only out of one, so the
-                # session holds the command until the fight is over instead of dropping it. It runs later with the stamp
-                # of whoever authored it.
+                # Preserve the trigger or quest as the source when the command eventually runs.
                 stamped = expanded.model_copy(update={"source": label.replace(" ", ":", 1)})
                 expanded = HoldUntilEncounterEnds(command=stamped)
             result = issue(expanded)
@@ -4985,11 +4973,9 @@ def _service_refused(session: GameSession, command: Command) -> CommandResult | 
 def _pay_rewards_inline(session: GameSession, spec: QuestSpec) -> list[Event]:
     """Apply a quest's rewards inside the command that completed it, and return their events.
 
-    Each reward goes through the mode check and `GameSession._carry_out`, as a command that `execute` runs does, so
-    whatever it sets off is settled before the next reward: a bag it fills is identified, a party it fells has fallen,
-    and a fight it closes lets go of the commands held for its end. It isn't logged as a command of its own, because
-    the completion in the log already stands for it. A replay runs the completion again and pays the same rewards with
-    the same draws. A reward the session refuses is dropped with the note the interpreter records.
+    Check each reward's mode and run it through `GameSession._carry_out` before trying the next.
+    This lets a reward that ends combat release a held return before a later reward grants coins.
+    Record a note for a refusal. Only the completion goes in the log, so replay pays each reward once.
 
     The listeners run once, on the events of the whole completion, after the last reward, and not after each reward
     as they do for the commands the interpreter issues. Running them inside the handler would put their commands in
@@ -5041,7 +5027,7 @@ def _handle_complete_quest(session: GameSession, command: CompleteQuest) -> tupl
 
 
 def _follow_completion(session: GameSession, command: CompleteQuest, completed_round: int) -> list[Event]:
-    """Win the adventure if the quest just completed wins it now, and then pay its rewards if the command says to."""
+    """Check for victory before paying any rewards the referee requested."""
     spec = session.adventure.quest(command.quest_id)
     events: list[Event] = []
     if spec.concludes_adventure:

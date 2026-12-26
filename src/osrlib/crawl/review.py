@@ -190,18 +190,16 @@ ROUTE_SEARCH_LIMIT = 100_000
 """The most steps [`review_adventure`][osrlib.crawl.review.review_adventure] spends on whether an adventure can be
 finished.
 
-A step is one cell the party can reach, one test of whether something can happen yet, one condition or pattern in that
-test, or one fact or range of numbers it looks up. So the limit bounds the time of the search, whatever is in the
-adventure. A large generated adventure of 75 areas takes about 1,600 steps.
+The outward and homeward searches share this limit. Each cell visited, test of whether something
+can happen, condition or pattern checked, and fact or range of numbers looked up costs a step.
 
 The review stops the search at the limit. What it returns then depends on what the search still had to learn:
 
-- **Whether the adventure can be finished.** The review returns one `review.search.incomplete` finding in place of any
-  `review.gate.never_opens`, `review.quest.never_starts`, `review.quest.objective_never_completes`, or
-  `review.quest.no_way_home` one.
-- **Which gate is the reason.** The review already knows which quests can't start, which objectives can't be
-  completed, and which quests leave the party with no way home. It reports each of those, and no
-  `review.gate.never_opens` finding.
+- **Can the party win?** Until the search answers this, the review reports `review.search.incomplete`
+  in place of `review.gate.never_opens`, `review.quest.never_starts`, `review.quest.objective_never_completes`,
+  and `review.quest.no_way_home`.
+- **Which gate blocks the party?** If only this question remains, the review reports the quest findings
+  and omits `review.gate.never_opens`.
 
 Every other finding is still there.
 """
@@ -238,8 +236,7 @@ class ReviewSeverity(_StrEnum):
     """
 
     UNFINISHABLE = "unfinishable"
-    """The party can't win the adventure by any quest that concludes it, and this is a reason. Warn the players before
-    they start."""
+    """The party has no way to win. Warn the players before they start."""
 
     NOT_CHECKED = "not_checked"
     """The adventure is too large for the review to work out whether it can be finished, so the adventure might or might
@@ -294,10 +291,10 @@ class ReviewFinding(_Model):
       adventure.
     - `review.quest.objective_never_completes`: nothing in the adventure can complete the objective `objective_id` of
       the quest `quest_id`, which concludes the adventure.
-    - `review.quest.no_way_home`: the quest `quest_id` wins the adventure when the party returns to town, and the party
-      can complete it only by going where nothing in the adventure brings it back. Add a way back, bring the party home
-      with a [`PlaceParty`][osrlib.crawl.commands.PlaceParty] reward that has `ends_expedition` set, or set the quest's
-      [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] to `"completion"`.
+    - `review.quest.no_way_home` means the quest `quest_id` requires a return to town, but meeting its
+      objectives takes the party somewhere it can't get back from. Add a route home, give a
+      [`PlaceParty`][osrlib.crawl.commands.PlaceParty] reward with `ends_expedition=True`, or set
+      [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] to `"completion"` if the party reaches safety there.
     - `review.flag.never_set`: a condition or a pattern reads the flag `key`, and nothing in the adventure sets it.
     - `review.flag.value_never_set`: something sets the flag `key`, but never to `value`, which a condition or a
       pattern reads.
@@ -369,8 +366,8 @@ def review_adventure(
       your own code sets.
     - A quest with [`concludes_adventure`][osrlib.crawl.quests.QuestSpec.concludes_adventure] that nothing can start, or
       with an objective that nothing can complete.
-    - Such a quest that wins on the return, when completing it takes the party where nothing brings it back to town: a
-      chute with no stairs up from below, for example.
+    - A concluding quest that requires a return to town but strands the party, for example at the bottom
+      of a one-way chute (`review.quest.no_way_home`).
     - A gate on a door or a transition that nothing can open, when something such a quest needs lies behind it. It
       reports the first such gate on the way and not one behind it, so review the adventure again after you fix it.
     - An adventure too large to work the last three out for, in one finding with the severity `not_checked`.
@@ -399,6 +396,8 @@ def review_adventure(
       [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit]. The review doesn't read
       [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec.max_size], which can refuse the second.
     - The party doesn't bring one of the adventure's own items or valuables with it.
+    - A placement or hazard that offers a way home can help from anywhere unless it requires the party
+      to be in town already. The review can miss a dead end if the party can't trigger the escape there.
     - Conditions don't get in each other's way. It misses a quest that needs a flag to have two values at once, an item
       that something else uses up first, or a deadline that comes too soon.
     - In a `tactical` ruleset, monsters can open a gated door on any level where the party might fight, because the
@@ -569,7 +568,7 @@ class _Review:
                     report("review.flag.value_never_set", path, model.key, model.value)
 
     def check_quests(self) -> None:
-        """Report why each concluding quest that can't win the adventure can't, and its dead objectives."""
+        """Report what prevents each concluding quest from winning, including a missing route home."""
         quests = [(index, quest) for index, quest in enumerate(self.adventure.quests) if quest.concludes_adventure]
         if not quests:
             return
@@ -985,8 +984,8 @@ class _Play:
     What waits for something is tested again only when something it was missing comes up. A test looks a fact up with
     `_fact`, and a flag with `_flag`, which note what's missing.
 
-    The search also keeps the ways between places, a cell or an area, for `stranded` to follow back to town. With
-    `within`, the party goes only to the cells in it.
+    Record routes between cells and areas so `stranded` can trace paths back to town.
+    Pass `within` to limit the second search to cells with a route home.
     """
 
     def __init__(self, adventure: Adventure, ruleset: Ruleset, *, within: Collection[_Fact] | None = None) -> None:
@@ -1006,8 +1005,8 @@ class _Play:
         self._watchers: dict[_Fact, list[_Waiting]] = {}
         self._missing: dict[_Fact, None] = {}
         self._shut: list[_Gate] = []
-        # The places that lead straight to each place, the ones a consequence can move the party to from anywhere,
-        # whether one can put it in town, and whether the consequences running now come up only in town.
+        # Reverse edges for the route home, then possible destinations of authored moves.
+        # A move available only in town can't rescue a stranded party.
         self._ways: dict[_Fact, list[_Fact]] = {}
         self._landings: list[_Fact] = []
         self._placed_in_town = False
@@ -1152,12 +1151,10 @@ class _Play:
                 self._test(self._queue.popleft())
 
     def stranded(self, quests: Collection[int]) -> set[int]:
-        """Return which of these completed quests, by index, the party can complete only where it can't get home from.
+        """Return indices of quests that require visiting a place with no way home.
 
-        A door the party can go through one way it can go through the other, so only a transition with none leading
-        back, a trap, or a consequence strands it. Where the party can go and still get home is known once `run` has
-        everything that might happen. A second search then keeps to those cells, and a quest it can't complete strands
-        the party. Its steps count here too, and it runs before `run_past_gates` lets the party anywhere else.
+        Repeat the search using only cells with a route home. Charge both searches to the same
+        step limit, before `run_past_gates` relaxes gate checks.
         """
         home = self._homeward()
         if not quests or self.gave_up or home is None:
@@ -1173,8 +1170,8 @@ class _Play:
     def _homeward(self) -> set[_Fact] | None:
         """Return the places the party can get home from, or `None` when it can from any place it reaches.
 
-        A consequence can come up wherever the party is, so one that puts it in town, or where it can walk home from,
-        brings it home from anywhere. One that comes up only in town is no help to a party that can't get there.
+        Assume a possible placement or hazard can help from anywhere unless it requires being
+        in town already. This can miss a dead end if the party can't trigger it where needed.
         """
         if self._placed_in_town:
             return None

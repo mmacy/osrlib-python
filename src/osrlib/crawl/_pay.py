@@ -111,7 +111,7 @@ def _pay(session, employer_id: str, amount_cp: int) -> list[tuple[Character, int
     change as the fewest coins, as a referee's `RemoveCoins` with `value_cp` does. A purse that pays nothing isn't
     listed. What the purses can't cover is left unpaid, and the caller works it out from the payments.
 
-    The coin leaves the party. While the party is away from town, the payment is added to the session's
+    The coin leaves the party. While a trip is open, add the payment to
     `adventure_wages_cp`, which the return award and the shares add back to the treasure gain, so a payment isn't
     treasure lost. Each purse that pays lowers its member's treasure baseline by its payment too, through
     `_peril._lower_treasure_baseline`, because the coin they brought has left with the payment, and a member who
@@ -198,17 +198,11 @@ def _treasure_gain_cp(session) -> int:
 
 
 def _shares_come_due(session, gain_cp: int, along: Collection[str]) -> list[Event]:
-    """Mark each retainer in service who was on the trip unsettled, and add their share of `gain_cp` to what's owed.
+    """Mark participating retainers unsettled and add their shares to what the party owes.
 
-    `_settle_expedition` calls this once for each trip, after the experience award, with the gain `_treasure_gain_cp`
-    read before the award, so the share is the same under both award timings. `along` has the ids of everyone who was
-    on the trip. Anyone else holds no share and isn't marked. The treasure divides into shares: 100 for
-    each living player character and each retainer in service's `treasure_share_pct`. A companion holds no share, and
-    a retainer out of service, turned to stone or deserting, earns none, as they earn no wage, so they hold none,
-    count for none, and aren't marked. A retainer's
-    share is `gain_cp * treasure_share_pct // total_shares`, rounded down to the copper piece. A share of nothing
-    still marks the retainer unsettled, because the loyalty check after the adventure comes whatever it brought
-    home. A party with no retainers gets no event and no change.
+    Only living party members listed in `along` count. Each player character contributes 100 shares
+    and each retainer in service contributes `treasure_share_pct`. Companions have no share.
+    Round down to copper pieces. A zero share still requires a loyalty check but produces no event.
     """
     party: Party = session.party
     if not party.retainers:

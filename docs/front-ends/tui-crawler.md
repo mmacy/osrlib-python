@@ -122,10 +122,14 @@ The crawler contains no custom quest-tracking code. The registered `Interpreter`
 
 ## Play through the two-trip milestone to victory
 
-Objective `return-home` pairs `TownEnteredPattern()` with `HasItemCondition(item_id="jade-idol")`, so returning to town without the idol does not complete the quest. Because `_fetch_quest()` sets `concludes_adventure=True`, finishing the quest immediately switches `session.mode` to `victory`, where play commands such as `sell`, `heal`, and `give` are rejected with `session.command.wrong_mode`. `examples/tui_crawler/scripts/milestone.txt` therefore splits the playthrough into two trips:
+The Jade Idol quest uses [`wins_on="return"`](../guides/gates-triggers-quests.md#the-completion-rule-and-the-ending), the default. The `return-home` objective also requires the party to have the idol when it enters town. `TownEnteredPattern()` detects the crossing and `HasItemCondition(item_id="jade-idol")` checks the party's packs. Without the condition, the party could pick up the idol, drop it, and still win.
 
-1. **First trip (loot, healing, and encumbrance)**: Enter the barrow, defeat the keyed goblins on level 1 and loot their generated lair hoard, descend to level 2 to loot the vault and fight the rival adventurers, and return to town *without* taking the idol. Returning to town awards XP for that expedition's defeated monsters and recovered treasure (`session.xp.adventure_award`) while keeping the quest active and the session in `town` mode, allowing the party to sell valuables (`sell all`), buy temple healing (`heal`), and redistribute heavy sale coins with `give` (each coin adds one coin of encumbrance weight, and the party moves at its slowest member's speed).
-2. **Second trip (recovering the idol)**: Re-enter the barrow, walk straight to `shrine`, take the idol, and return to town to complete the quest.
+The script in `examples/tui_crawler/scripts/milestone.txt` makes two trips.
+
+1. Leave the idol in the shrine. Defeat the goblins, loot their lair and the vault, fight the rival adventurers, and walk home with `town`. The party earns XP and the quest stays active. Sell valuables, buy healing, and distribute heavy coins while the players can still give orders.
+2. Go straight to the shrine, take the idol, and walk home. The walk settles the trip. The interpreter completes the quest in town with no trip open, so the party wins. Play commands such as `sell` and `heal` now get `session.command.wrong_mode`.
+
+Use `endtrip` ([`EndExpedition`][osrlib.crawl.commands.EndExpedition]) if you adapt the crawler for an adventure that places the party in town with an open trip. Do it before shopping, since spending can lower the award. The script never needs `endtrip` because `town` already settles each trip.
 
 Emptying the shrine cache on the second trip splits the 50 gp and assigns `jade-idol` using standard loot distribution (here `character-0002`, the cleric, receives the idol, and `HasItemCondition` checks whether *any* party member carries it):
 
@@ -161,11 +165,13 @@ Four `move w` steps bring the party back to the entrance, where `town` resolves 
   character-0004 gains 1080 XP (base 1200), now level 1.
 ```
 
-Notice how those lines are ordered:
+Read the transcript in the order the engine handles the return.
 
-- **Completion narrative**: `narrative.completion` appears on both [`QuestCompletedEvent`][osrlib.crawl.events.QuestCompletedEvent] and [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent], so `format_message` appends the completion beat on both lines.
-- **Reward timing and XP**: Under the default `on_return` XP rule, `TravelToTown` awards treasure XP *before* `Interpreter` runs `QuestSpec.rewards`. The temple's `200` gp reward arrives afterward as spendable coin without converting to treasure XP, so `_fetch_quest()` pairs `GrantCoins` with an explicit `AwardXP` command (`1200` base XP, adjusted by each survivor's prime-requisite modifier).
-- **Terminal session mode**: `CompleteQuest` switches `session.mode` to `victory` ([`SessionMode.terminal`][osrlib.crawl.commands.SessionMode] is `True` in both `victory` and `game_over`; see the agent loop in [LLM referees](llm-referees.md#define-tools-from-the-json-schemas)). `examples/tui_crawler` keeps its prompt loop open until EOF or `quit` so the script's closing `journal` and `status` commands can still read `PlayerView` in `[victory]` mode before `main()` prints `quest.idol = 'recovered'`.
+1. [`TravelToTown`][osrlib.crawl.commands.TravelToTown] awards treasure XP for 50 gp. The temple hasn't paid the party yet.
+2. The interpreter sends [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest]. Both [`QuestCompletedEvent`][osrlib.crawl.events.QuestCompletedEvent] and [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent] include `narrative.completion`, so the almoner's line appears twice. The mode is now `victory`.
+3. The temple pays 200 gp and grants each survivor 1,200 base XP, subject to prime requisite adjustments. The 200 gp earns no treasure XP because the trip is over.
+
+The prompt stays open until EOF or `quit`. The script can still read `PlayerView` with `journal` and `status` before `main()` prints `quest.idol = 'recovered'`.
 
 ## Where next
 

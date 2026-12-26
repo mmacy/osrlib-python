@@ -234,7 +234,7 @@ def _dispatch_command(session, line: str, verb: str, args: list[str]) -> bool:
     elif verb == "town":
         command = TravelToTown()
     elif verb == "endtrip":
-        # Only for an adventure that brings the party to town some other way. The walk home ends the trip by itself.
+        # A town placement can leave the trip open. Walking home already settles it.
         command = EndExpedition()
     elif verb == "buy" and len(args) >= 2:
         command = PurchaseEquipment(character_id=args[0], item_ids=tuple(args[1:]))

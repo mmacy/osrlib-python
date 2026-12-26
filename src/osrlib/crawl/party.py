@@ -311,7 +311,7 @@ class RetainerRecord(_Model):
     """Pay that has come due and hasn't been paid, in copper pieces. 0 when the retainer is paid up.
 
     Two things add to it: the part of a day's wage the party's purses couldn't pay at a day boundary, and the
-    retainer's share of the treasure when the party travels back to town.
+    retainer's share of treasure when a trip they took ends.
     [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] and
     [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer] pay it from the party's purses, as far as the coin
     goes. A retainer still owed pay when the loyalty check after an adventure comes loses 1 loyalty first, and an
@@ -373,20 +373,17 @@ class RetainerRecord(_Model):
     written before the field existed loads with the session's entry, as [`load_game`][osrlib.persistence.load_game]
     describes for a save with no entries, and a save whose record and entry differ loads with the entry."""
     unsettled: bool = False
-    """Whether the retainer came back from an adventure and the party hasn't settled with them yet.
+    """Whether the party still needs to settle with this retainer after a trip.
 
-    The session sets it for each retainer who was on the party's trip, and is neither dead, turned to stone, nor
-    deserting, when the trip is settled, as [`TravelToTown`][osrlib.crawl.commands.TravelToTown] settles it, and
-    [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] clears it once it has paid what it can and rolled
-    the retainer's loyalty check for the adventure. For a retainer who has since died, been turned to stone, or
-    begun to desert, the settlement clears it with no payment and no check. While a retainer who is neither dead,
-    turned to stone, nor deserting has it set, the session refuses
-    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] with `town.retainers.unsettled`. A record from a save
-    written before osrlib had the field loads with it `False`."""
+    This becomes true at the end of a trip the retainer took if they're still in service, even for a
+    zero share. While anyone in service is unsettled, [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]
+    refuses to set out. [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] pays what it can,
+    checks loyalty, and clears the flag. For a retainer who has since died, turned to stone, or begun
+    deserting, it clears the flag without payment or a check. Older saves default to `False`."""
     adventure_share_cp: int = Field(default=0, ge=0)
-    """The retainer's share of the treasure from the last adventure, in copper pieces: what the session added to
-    `owed_cp` when the last trip the retainer was on was settled. 0 after an adventure that brought home
-    no treasure, and for a retainer who hasn't been on one.
+    """The retainer's share of treasure in copper pieces from the last trip they took.
+    The engine adds it to `owed_cp` when the trip ends. The share is zero before the first trip
+    and after a trip that earned nothing.
 
     A bonus in [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] of more than nothing and at least the
     larger of this and `wage_cp_per_day` raises the retainer's loyalty by 1 before the check, as the OSE SRD's

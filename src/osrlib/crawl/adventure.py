@@ -502,12 +502,11 @@ class TownServiceSpec(_Model):
 
 
 class TownSpec(_Model):
-    """The base town: where the party is safe, buys gear, and comes back to.
+    """The party's home base and the usual place to settle a trip.
 
-    Every adventure has exactly one town, and a session starts there. The town is not a map: it has
-    no grid, no rooms, and nothing to explore. It is where the rules that need a safe place apply.
-    In town the party can rest, buy equipment, sell treasure, and pay a temple for healing. Under
-    the default ruleset, the party earns the experience for a delve only once it is back in town.
+    Each adventure has one town. The party starts there and can return to rest,
+    buy equipment, sell treasure, and pay a temple for healing. Walking home settles the
+    [`Expedition`][osrlib.crawl.states.Expedition]. A temporary visit can leave it open.
 
     Attributes:
         name: The town's name.
@@ -2983,8 +2982,8 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
 
     For each quest, it checks that the id is unique. It runs the same checks over each of the
     quest's clauses (its activation, its failure, each objective's completion, and each hidden objective's
-    reveal) and over each reward. It refuses a [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] of `"completion"` on
-    a quest that doesn't set `concludes_adventure`, because the field would do nothing.
+    reveal) and over each reward. It rejects [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] set to
+    `"completion"` unless the quest sets `concludes_adventure=True`.
 
     A consequence or reward that gives a character something, or takes something away, has to
     address the party with a selector, or name one of the adventure's `characters` by

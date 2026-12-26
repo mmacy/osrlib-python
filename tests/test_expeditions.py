@@ -281,7 +281,7 @@ class TestWinningOnTheReturn:
         )
         (held,) = of(events, CommandHeldEvent)
         assert (held.command_type, held.character_ref) == ("place_party", None)
-        assert format_message(held) == "The place_party waits until the encounter is over."
+        assert format_message(held) == "The place_party command waits until no encounter is open."
         assert session.view(Visibility.REFEREE).held_commands == (HOME.model_copy(update={"source": "quest:last"}),)
         slay(session)
         events = run(session, DEPART)

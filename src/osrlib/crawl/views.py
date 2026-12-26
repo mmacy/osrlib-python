@@ -567,7 +567,7 @@ class RetainerView(_Model):
     owed_cp: int
     """What the employer owes the retainer in unpaid fees and shares, in copper pieces. `0` when the retainer is
     paid up. Each day's wage that the party's purses can't pay adds to it, and so does the retainer's share of the
-    treasure when the party travels back to town. [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] and
+    treasure when a trip they took ends. [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] and
     [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer] pay it."""
     deserting: bool
     """Whether the retainer is deserting: they failed a loyalty check in great danger, or a referee ruled that
@@ -584,14 +584,14 @@ class RetainerView(_Model):
     stone, or whose party has no player character standing. A referee clears it
     with [`SetRetainer`][osrlib.crawl.commands.SetRetainer]."""
     unsettled: bool = False
-    """Whether the retainer came back from an adventure and the party hasn't settled with them yet. While a retainer
+    """Whether the party still needs to settle with this retainer after a trip. While a retainer
     who is neither dead, turned to stone, nor deserting is unsettled, the session refuses
     [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]: send a
     [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers], which pays what is owed and rolls the retainer's
     loyalty check for the adventure. A view that osrlib 2.33.0 or before built validates with `False`."""
     adventure_share_cp: int = 0
-    """The retainer's share of the treasure from the last adventure, in copper pieces, which the return to town added
-    to `owed_cp`. To offer a bonus that makes the retainer more loyal, read `loyalty_bonus_cp`, which counts this
+    """The retainer's share from their last trip, in copper pieces, added to `owed_cp` at settlement.
+    To offer a bonus that makes the retainer more loyal, read `loyalty_bonus_cp`, which counts this
     share and the daily wage. A view that osrlib 2.33.0 or before built validates with 0."""
     loyalty_bonus_cp: int | None = None
     """The smallest bonus that makes the retainer more loyal if the party settles now, in copper pieces, or `None`
@@ -3713,7 +3713,7 @@ class PlayerView(_Model):
     empty tuple in the `"town"` mode means the session accepts one that names a dungeon with an entrance. The codes
     you'll meet:
 
-    - `party.fallen`: the whole party fell, and none of the members it had then stands again.
+    - `party.fallen` means a member who fell must be restored first.
     - `exploration.move.cannot_move`: the party can't walk.
     - `town.expedition.open`: the party's last trip is still open. Send an
       [`EndExpedition`][osrlib.crawl.commands.EndExpedition] first.
@@ -3818,18 +3818,14 @@ class PlayerView(_Model):
     dungeons: tuple[DungeonNameView, ...] = ()
     """The dungeons the party has entered, in adventure order."""
     expedition_open: bool = False
-    """Whether the party's trip is open, which it is from the moment the party goes into a dungeon until the trip is
-    settled. While it's true in the `"town"` mode, the session refuses
-    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon], so offer the players an
-    [`EndExpedition`][osrlib.crawl.commands.EndExpedition], which pays what the trip earned. The session refuses that
-    too while [`party_fallen`][osrlib.crawl.views.PlayerView.party_fallen] is true. A `PlayerView` that osrlib 2.38.0
-    or before built validates with it False."""
+    """Whether a trip is still open. In `town`, offer [`EndExpedition`][osrlib.crawl.commands.EndExpedition]
+    if this is true and [`party_fallen`][osrlib.crawl.views.PlayerView.party_fallen] is false.
+    Settle before shopping to avoid reducing the treasure award. Older views default to `False`."""
     party_fallen: bool = False
-    """Whether the whole party fell and none of the members it had then stands again. While it's true, the session
-    refuses [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon],
-    [`EndExpedition`][osrlib.crawl.commands.EndExpedition], and a referee's placement in a dungeon with
-    `party.fallen`, whoever has joined since, so use it to tell the players that somebody has to be brought back first.
-    A `PlayerView` that osrlib 2.38.0 or before built validates with it False."""
+    """Whether the party still needs to restore someone who fell. This can stay true after a move to town
+    and even after a newcomer joins. While true, the party can't win. In town,
+    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon], [`EndExpedition`][osrlib.crawl.commands.EndExpedition],
+    and dungeon placements return `party.fallen`. Older views default to `False`."""
     can_travel_to_town: bool = False
     """Whether the exploring party can use
     [`TravelToTown`][osrlib.crawl.commands.TravelToTown] from its current position. It's False away from the entrance
@@ -4342,12 +4338,9 @@ class RefereeView(_Model):
     dump leaves the key out. A view built by osrlib 2.33.0 or earlier, which lacks the field,
     parses with it empty."""
     held_commands: tuple[Annotated[JoinParty | LeaveParty | PlaceParty, Field(discriminator="command_type")], ...] = ()
-    """The commands the session holds until the open encounter closes, in the order it
-    took them, as [`GameSession.held_commands`][osrlib.crawl.session.GameSession.held_commands] has them. A trigger
-    or a quest's reward that brings a companion in, takes one away, or brings the party home during a fight puts its
-    command here, and the command that closes the encounter runs them (see
-    [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds]). Read it to tell the referee what will
-    happen when the fight is over. No player view contains it. Empty while nothing is held, and then the
+    """Pending companion changes and returns to town, in the order received.
+    [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds] queues these commands until
+    no encounter is open. Only the referee can see the list. Empty while nothing is held, and then the
     view's JSON dump leaves the key out. A view built by osrlib 2.33.0 or earlier parses with it
     empty."""
     quests: dict[str, QuestState]

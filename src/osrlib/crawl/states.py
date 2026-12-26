@@ -218,7 +218,7 @@ class DefeatedMonsterRecord(_Model):
     When an encounter ends, the engine appends one for each defeated creature to
     [`GameSession.defeated_monsters`][osrlib.crawl.session.GameSession.defeated_monsters].
     [`GameSession.award_adventure_xp`][osrlib.crawl.session.GameSession.award_adventure_xp]
-    adds up their `xp` and clears the list when the party returns to town. Under a ruleset that
+    adds up their `xp` and clears the list when the trip ends. Under a ruleset that
     awards experience immediately, the engine pays the award and clears the list at the end of each encounter.
 
     The creature ID, template ID, outcome, and XP match the corresponding
@@ -277,29 +277,29 @@ class DeprivationState(_Model):
 
 
 class Expedition(_Model):
-    """One trip from town: who is on it, their starting treasure, the retainer wages paid, and the defeated monsters.
+    """The participants, starting treasure, wages, and defeated monsters for one trip.
 
-    Read [`PartyState.expedition`][osrlib.crawl.states.PartyState.expedition] to check for an open trip. One opens when
-    the party goes from town into a dungeon, by [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] or by a
-    [`PlaceParty`][osrlib.crawl.commands.PlaceParty], so a trip is open whenever the party explores. It stays open
-    until something settles it. That pays the experience award, makes the retainers' shares due, and closes it:
+    Read [`PartyState.expedition`][osrlib.crawl.states.PartyState.expedition] for the open trip.
+    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] opens one, as does a dungeon placement with
+    [`PlaceParty`][osrlib.crawl.commands.PlaceParty] if there's no open trip.
 
-    - [`TravelToTown`][osrlib.crawl.commands.TravelToTown], the walk home.
-    - [`EndExpedition`][osrlib.crawl.commands.EndExpedition], for a party that a `PlaceParty` put in town.
-    - A `PlaceParty` with [`ends_expedition`][osrlib.crawl.commands.PlaceParty.ends_expedition] set.
-    - Winning the adventure where the party stands, for a quest whose
-      [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] is `"completion"`.
+    The trip ends when the party walks home with [`TravelToTown`][osrlib.crawl.commands.TravelToTown],
+    uses [`EndExpedition`][osrlib.crawl.commands.EndExpedition] in town, or returns with a town placement
+    that sets [`ends_expedition`][osrlib.crawl.commands.PlaceParty.ends_expedition]. Winning
+    with [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] set to `"completion"` can end the trip
+    in the dungeon.
 
-    By default, the party receives experience when the trip is settled. With immediate awards, it receives monster XP
-    at the end of each encounter.
+    Settlement makes retainers' shares due. It also awards XP under the default rules. With immediate
+    awards, the engine pays XP during the trip. A fallen party must rescue a member before settlement.
     """
 
     model_config = ConfigDict(validate_assignment=True)
 
     members: list[str]
-    """The ids of everyone who has been on the trip: the party as it set out, and each member who joined in the dungeon
-    or went back in with the others. Only they share in what the trip earns. A member who joins in town while the trip
-    is open isn't here. An id stays when its member leaves the party."""
+    """Member IDs in the order they joined the trip, starting with the party at departure.
+    Members who join in a dungeon count immediately. Those who join in town count only if they go back
+    into the dungeon with the party. Departing members stay on this list, but only living participants
+    still in the party share the return award."""
     treasure_snapshot_cp: int
     """What the party's treasure was worth when it left town, in copper pieces. See
     [`GameSession.treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp]."""
@@ -363,10 +363,11 @@ class PartyState(_Model):
     """The current [`Expedition`][osrlib.crawl.states.Expedition], or `None` between trips. A trip can be open in
     town, after a [`PlaceParty`][osrlib.crawl.commands.PlaceParty]."""
     fallen: list[str] = []
-    """The ids of the members the party had when nobody was left standing, in marching order, or empty when the party
-    hasn't fallen. It empties when one of them stands again, and nothing else empties it. A member who joins afterwards
-    isn't in it, so newcomers can help with a rescue and can't take over. Until then, the session refuses to enter a
-    dungeon or to end the trip with `party.fallen`, and the adventure can't be won."""
+    """Member IDs in marching order when the last member standing fell, or an empty list.
+    Only restoring a listed member to life and flesh clears the list. Newcomers can help with a rescue.
+    Until then, the party can't win, and in town the engine refuses dungeon entry and trip settlement
+    with `party.fallen`. For player displays use
+    [`PlayerView.party_fallen`][osrlib.crawl.views.PlayerView.party_fallen]."""
 
 
 class TownState(_Model):
@@ -428,14 +429,16 @@ class AdventureState(_Model):
     [`Adventure.name`][osrlib.crawl.adventure.Adventure.name]. For example, `"The Mines of Ash"` becomes
     `"the-mines-of-ash"`. If no usable characters remain, the key is `"adventure"`."""
     concluded_by: str | None = None
-    """The id of the quest that concluded the adventure, or `None` before one has completed. It's the first quest with
-    [`concludes_adventure`][osrlib.crawl.quests.QuestSpec.concludes_adventure] to complete, unless a later one wins on
-    completion before the party gets home."""
+    """ID of the first completed quest with
+    [`concludes_adventure`][osrlib.crawl.quests.QuestSpec.concludes_adventure], unless another quest wins
+    on completion before the party gets home. `None` before completion or if an older save lacks the ID."""
     concluded_round: int | None = Field(default=None, ge=0)
-    """The round in which that quest completed, or `None`."""
+    """Clock round when [`concluded_by`][osrlib.crawl.states.AdventureState.concluded_by] completed,
+    or `None` before completion. For an older victory save, this is the saved round."""
     won_round: int | None = Field(default=None, ge=0)
-    """The round in which the adventure was won, or `None` while it hasn't been. An adventure is won once. See
-    [`QuestSpec.wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] for when that is."""
+    """Clock round of victory, or `None` while the adventure remains unwon. With
+    [`QuestSpec.wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] set to `"return"`, this can be the round
+    the party gets home. For an older victory save, this is the saved round."""
     dungeon: DungeonState = Field(default_factory=DungeonState)
     """What play has changed on the adventure's maps, and where the party is. See
     [`GameSession.dungeon_state`][osrlib.crawl.session.GameSession.dungeon_state]."""

@@ -198,11 +198,7 @@ def stamp_document(kind: str, payload: Mapping[str, object]) -> dict[str, object
 
 
 def _win_on_completion(adventure: dict) -> None:
-    """Make an adventure from before schema 6 keep winning as its concluding quest completes, by changing it in place.
-
-    Its author wrote it for an engine that ended the adventure there, and a quest that doesn't say now wins on the
-    return to town. A value of the wrong JSON type stays as it is, for the validation that follows to refuse.
-    """
+    """Apply the pre-schema-6 victory rule to a private copy of an adventure."""
     quests = adventure.get("quests")
     for quest in quests if isinstance(quests, list | tuple) else ():
         if isinstance(quest, dict) and quest.get("concludes_adventure") is True:
@@ -222,12 +218,11 @@ def check_document(document: Mapping[str, object], expected_kind: str) -> dict[s
     and then validate the payload, so call it directly only for a document kind you
     stamped yourself with [`stamp_document`][osrlib.versioning.stamp_document].
 
-    A document with an older schema version passes, and you upgrade its payload yourself, as
-    `load_game` does through [`MIGRATIONS`][osrlib.persistence.MIGRATIONS]. The kind `"adventure"`
-    is the exception, because the envelope's schema version is all that tells an older adventure
-    from a new one. At schema version 5 or lower, the payload you get back has
-    [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] set to `"completion"` on each quest that
-    concludes the adventure, so the adventure is still won where its author meant it to be.
+    An older document passes. For saves, `load_game` runs [`MIGRATIONS`][osrlib.persistence.MIGRATIONS]
+    separately. For an `"adventure"` at schema 5 or earlier, this function fills in missing
+    [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] values on concluding quests with `"completion"`.
+    Validate the returned payload to preserve the original ending. Validating an adventure without
+    its envelope gives a missing `wins_on` the new default, `"return"`.
 
     The function ignores extra keys in the envelope, so you can still read a document that a later release
     wrote with the same schema version. It doesn't check the `engine_version` key.
@@ -241,9 +236,8 @@ def check_document(document: Mapping[str, object], expected_kind: str) -> dict[s
             save.
 
     Returns:
-        A deep copy of the document's payload, still at whatever schema version the document
-            was written under, apart from `wins_on` in an older adventure. It shares nothing with
-            `document`, so you can change it without changing the document.
+        A deep copy of the payload, with `wins_on` filled in for older adventures. The original
+            document is unchanged.
 
     Raises:
         ContentValidationError: If the document is not a mapping, is missing `kind`,

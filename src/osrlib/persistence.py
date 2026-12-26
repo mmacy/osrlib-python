@@ -301,14 +301,13 @@ def migrate_5_to_6(payload: dict) -> dict:
     """Split a schema 5 save into the party, setting, adventure state, adventure and run.
 
     The migration fills in treasure baselines, opens any missing trip, and repairs repeated item ids and stale
-    effects. The command and event logs keep the ids they were written with. What an old save doesn't say about a trip
-    or an ending comes out like this:
+    effects. The command and event logs keep the ids they were written with.
 
-    - Everyone in the party counts as on an open trip.
-    - A party with nobody standing has fallen, unless the adventure is won.
-    - Each quest that concludes the adventure gets [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] set to
-      `"completion"`, so it still wins where it did.
-    - An adventure that's won stays won, with the save's own round as the round of the win.
+    - All current members count as participants in an open trip.
+    - If every member is dead or petrified, the party counts as fallen unless the adventure is already won.
+    - Concluding quests default to [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] set to `"completion"`.
+    - A victory stays won. The saved round becomes both the completion and victory round. Loading an
+      existing victory doesn't award XP retroactively.
 
     [`load_game`][osrlib.persistence.load_game] runs this step through [`MIGRATIONS`][osrlib.persistence.MIGRATIONS].
 
@@ -804,8 +803,7 @@ class _Run(_Model):
     mode: SessionMode
     """The session's mode."""
     held_commands: list[Annotated[JoinParty | LeaveParty | PlaceParty, Field(discriminator="command_type")]] = []
-    """The commands held until the open encounter closes, in order. A save lacks it
-    while nothing is held, and so does every save that osrlib 2.33.0 or earlier wrote."""
+    """Companion changes and returns to town waiting for combat to end, in order. Omitted when empty."""
     encounter: EncounterState | None = None
     """The open encounter, or null."""
     battle: BattleState | None = None
