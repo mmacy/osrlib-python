@@ -944,6 +944,8 @@ class GameSession:
 
         [`GameSession.new`][osrlib.crawl.session.GameSession.new] records the initial party, setting,
         and adventure states, the adventure key and digest, the seed, the ruleset, and the engine version.
+        [`replay_session`][osrlib.persistence.replay_session] compares the digest with the adventure only
+        under that same engine version.
         Play changes the live state without changing this dictionary. Treat it as read-only.
 
         [`save_game`][osrlib.persistence.save_game] includes the snapshot in `payload["run"]["opening"]`
@@ -1152,7 +1154,8 @@ class GameSession:
         self.setting_state = setting_state
         self.adventure_state = adventure_state
         self.dungeon_state = adventure_state.dungeon
-        applicants = [applicant.character for town in setting_state.towns.values() for applicant in town.applicants]
+        # Only this adventure's town: another town's items can share an id with this catalog's and differ.
+        applicants = [applicant.character for applicant in setting_state.towns[adventure_state.key].applicants]
         for character in (*party_state.party.members, *adventure_state.npcs.values(), *applicants):
             _take_catalog_item_names(self._equipment_catalog, character)
 

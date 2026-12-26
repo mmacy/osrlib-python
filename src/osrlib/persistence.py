@@ -70,7 +70,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Annotated, cast
 
-from pydantic import ConfigDict, Field, ValidationError
+from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 
 from osrlib import _schema_6
 from osrlib._parsing import _costly_keys_problem, _parse_problems, _quoted
@@ -363,7 +363,8 @@ def session_state(session: GameSession, *, include_event_log: bool = True) -> di
         "command_log": [command.model_dump(mode="json") for command in session.command_log],
     }
     if session.opening is not None:
-        run["opening"] = copy.deepcopy(session.opening)
+        # Written as JSON the way a model writes a block it keeps as it came, such as `listener_state`.
+        run["opening"] = TypeAdapter(dict[str, object]).dump_python(session.opening, mode="json")
     if session._player_handle_key is not None:
         run["player_handle_key"] = session._player_handle_key.hex()
     if session.held_commands:
@@ -1334,9 +1335,10 @@ def replay_session(document: Mapping[str, object]) -> GameSession:
 
     Raises:
         ContentValidationError: If the save or its starting state fails validation, the opening is
-            missing, its key disagrees with its adventure state, or the game rejects a logged command.
+            missing, its seed, ruleset, or key disagrees with the save's, or the game rejects a logged command.
             If the installed osrlib version matches the one that recorded the opening, a mismatch
-            between the adventure and its recorded digest also raises this error.
+            between the adventure and its recorded digest also raises this error. Under any other version
+            the adventure isn't compared with the digest.
         osrlib.errors.SaveVersionError: If the save uses a newer schema than this version can read.
 
     Examples:
@@ -1378,6 +1380,13 @@ def replay_session(document: Mapping[str, object]) -> GameSession:
         )
     try:
         opening = _Opening.model_validate(saved.opening)
+        if (opening.seed, Ruleset.model_validate(opening.ruleset), opening.key) != (
+            saved.master_seed,
+            saved.ruleset,
+            saved.adventure_state.key,
+        ):
+            raise ContentValidationError("the save's opening has a seed, ruleset, or key that isn't the save's")
+        # A newer engine adds fields to a saved adventure, so only the same one can compare the digest.
         if opening.engine_version == engine_version() and opening.adventure_digest != _adventure_digest(
             saved.adventure
         ):

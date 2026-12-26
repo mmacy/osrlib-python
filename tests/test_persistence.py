@@ -258,6 +258,31 @@ class TestOpening:
         with pytest.raises(ContentValidationError):
             replay_session(document)
 
+    @pytest.mark.parametrize(
+        "change",
+        [
+            lambda opening: opening.update(seed=opening["seed"] + 1),
+            lambda opening: opening["ruleset"].update(max_hp_at_first_level=True),
+            lambda opening: (
+                opening.update(key="elsewhere"),
+                opening["adventure_state"].update(key="elsewhere"),
+                opening["setting_state"].update(towns={"elsewhere": {}}),
+            ),
+        ],
+        ids=["seed", "ruleset", "key"],
+    )
+    def test_replay_refuses_an_opening_that_disagrees_with_its_save(self, change):
+        document = save_game(drive_session()[0])
+        change(document["payload"]["run"]["opening"])
+        with pytest.raises(ContentValidationError, match="isn't the save's"):
+            replay_session(document)
+
+    def test_a_loaded_opening_is_saved_as_json(self):
+        document = save_game(drive_session()[0])
+        document["payload"]["run"]["opening"]["later_field"] = {"a set"}
+        saved = save_game(load_game(document))
+        assert json.loads(json.dumps(saved))["payload"]["run"]["opening"]["later_field"] == ["a set"]
+
 
 class TestMigrations:
     def test_version_1_save_migrates_forward(self):
