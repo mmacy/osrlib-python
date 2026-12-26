@@ -1211,6 +1211,7 @@ PLAYER_VIEW_KEYS = {
     "daytime",
     "start_hour",
     "rests",
+    "travel",
     "wake_member_rejections",
     "marching_order",
 }

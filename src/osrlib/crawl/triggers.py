@@ -30,11 +30,12 @@ trigger, and the locked door you open with the brass key is a gate.
 A trigger has these parts:
 
 - A pattern ([`TriggerPattern`][osrlib.crawl.triggers.TriggerPattern]) is the event to
-  react to: the party entering an area, a level, a dungeon, or the town
+  react to: the party entering an area, a level, a dungeon, the town, or a hex of the map
   ([`AreaEnteredPattern`][osrlib.crawl.triggers.AreaEnteredPattern],
   [`LevelEnteredPattern`][osrlib.crawl.triggers.LevelEnteredPattern],
   [`DungeonEnteredPattern`][osrlib.crawl.triggers.DungeonEnteredPattern],
-  [`TownEnteredPattern`][osrlib.crawl.triggers.TownEnteredPattern]), the party working a feature
+  [`TownEnteredPattern`][osrlib.crawl.triggers.TownEnteredPattern],
+  [`HexEnteredPattern`][osrlib.crawl.triggers.HexEnteredPattern]), the party working a feature
   ([`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern]), a member acquiring an item
   ([`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern]), the party selling a valuable in town
   ([`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern]), a monster defeated
@@ -91,6 +92,7 @@ from osrlib.crawl.commands import ConsequenceCommand
 from osrlib.crawl.gates import ConditionSpec
 from osrlib.crawl.narrative import NarrativeBlock
 from osrlib.crawl.party import MemberKind, MemberLeaveReason
+from osrlib.crawl.region import HexAddress
 
 __all__ = [
     "ACTOR_SELECTOR",
@@ -105,6 +107,7 @@ __all__ = [
     "EncounterStartedPattern",
     "FeatureUsedPattern",
     "FlagSetPattern",
+    "HexEnteredPattern",
     "ItemAcquiredPattern",
     "LevelEnteredPattern",
     "MemberDiedPattern",
@@ -361,6 +364,36 @@ class TownEnteredPattern(_Model):
     town_id: str | None = Field(default=None, min_length=1, exclude_if=not_)
     """The [`SettingTown.id`][osrlib.crawl.adventure.SettingTown.id] of a town on the setting's map, or `None`, the
     default, for the adventure's home town. A document omits it when it's `None`."""
+
+
+class HexEnteredPattern(_Model):
+    """Match the party's arrival on a particular hex for a trigger or quest.
+
+    A march to the hex, a referee moving the party to a different wilderness hex, or emerging from a dungeon
+    there produces a [`HexReachedEvent`][osrlib.crawl.events.HexReachedEvent]. Leaving town on the same hex
+    doesn't count.
+
+    The pattern matches the true address. A lost party gets its bearings on arrival even if the trigger
+    already fired or a condition fails. Validation requires a map and a hex on dry land.
+
+    Examples:
+        ```python
+        from osrlib.crawl.triggers import HexEnteredPattern
+
+        arrival = HexEnteredPattern(at="0204")
+        print(arrival.model_dump(mode="json"))
+        # {'pattern_type': 'hex_entered', 'at': '0204'}
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    pattern_type: Literal["hex_entered"] = "hex_entered"
+    """The discriminator value, `hex_entered`. It appears in the document, and you
+    never set it yourself."""
+    at: HexAddress
+    """The [`HexAddress`][osrlib.crawl.region.HexAddress] on the setting's map, on dry land. An adventure without a map
+    can't use the pattern."""
 
 
 class FeatureUsedPattern(_Model):
@@ -1076,6 +1109,7 @@ TriggerPattern = Annotated[
     | LevelEnteredPattern
     | DungeonEnteredPattern
     | TownEnteredPattern
+    | HexEnteredPattern
     | FeatureUsedPattern
     | ItemAcquiredPattern
     | TreasureSoldPattern

@@ -40,7 +40,7 @@ from osrlib.crawl.commands import (
     TurnParty,
     UseStairs,
 )
-from osrlib.crawl.dungeon import Direction, EdgeKind, PartyLocation, TransitionSpec, step
+from osrlib.crawl.dungeon import Direction, EdgeKind, LevelSpec, PartyLocation, TransitionSpec, step
 from osrlib.crawl.events import PartyColumnsSetEvent, PartyMovedEvent, PartyReorderedEvent
 
 
@@ -257,24 +257,37 @@ def _handle_use_stairs(session, command: UseStairs) -> tuple[list[Rejection], li
     return [], events
 
 
-def _handle_enter_dungeon(session, command: EnterDungeon) -> tuple[list[Rejection], list[Event]]:
+def _entrance_level(session, dungeon_id: str) -> LevelSpec | None:
+    """Return the level that the party comes in on, or `None` for an unknown dungeon or one with no entrance."""
+    try:
+        dungeon = session.adventure.dungeon(dungeon_id)
+    except ValueError:
+        return None
+    return next((level for level in dungeon.levels if level.entrance is not None), None)
+
+
+def _enter_dungeon_refusal(session, dungeon_id: str) -> Rejection | None:
+    """Return why the party can't go into a dungeon from where it is, in town or on the road."""
     on_road = session.mode is SessionMode.TRAVELING
     if session._placed is not None and not on_road:
-        return [Rejection(code="travel.map.use_road")], []
+        return Rejection(code="travel.map.use_road")
     if (refusal := _expeditions._setting_out_refusal(session)) is not None:
-        return [refusal], []
-    if on_road and not _journey._site_here(session, command.dungeon_id):
+        return refusal
+    if on_road and not _journey._site_here(session, dungeon_id):
         # The players hear the same of a dungeon that's elsewhere, one that's hidden, and one that doesn't exist.
-        return [Rejection(code="travel.site.none_here", params={"dungeon": command.dungeon_id})], []
-    try:
-        dungeon = session.adventure.dungeon(command.dungeon_id)
-    except ValueError:
-        return [Rejection(code="session.command.unknown_location", params={"dungeon": command.dungeon_id})], []
-    entrance_level = next((level for level in dungeon.levels if level.entrance is not None), None)
-    if entrance_level is None:
-        return [Rejection(code="session.command.unknown_location", params={"dungeon": command.dungeon_id})], []
+        return Rejection(code="travel.site.none_here", params={"dungeon": dungeon_id})
+    if _entrance_level(session, dungeon_id) is None:
+        return Rejection(code="session.command.unknown_location", params={"dungeon": dungeon_id})
+    return None
+
+
+def _handle_enter_dungeon(session, command: EnterDungeon) -> tuple[list[Rejection], list[Event]]:
+    if (refusal := _enter_dungeon_refusal(session, command.dungeon_id)) is not None:
+        return [refusal], []
+    entrance_level = _entrance_level(session, command.dungeon_id)
+    assert entrance_level is not None, "the check above found the entrance"
     events: list[Event] = []
-    if on_road:
+    if session.mode is SessionMode.TRAVELING:
         _expeditions._join_expedition(session)
     else:
         # Record the starting value before travel so the award counts only the gain on this trip.
@@ -283,7 +296,14 @@ def _handle_enter_dungeon(session, command: EnterDungeon) -> tuple[list[Rejectio
         events, _ = session.advance_turns(travel, field=False)
     session.mode = SessionMode.EXPLORING
     events.extend(
-        _relocate(session, dungeon.id, entrance_level.number, entrance_level.entrance, Direction.NORTH, via="entrance")
+        _relocate(
+            session,
+            command.dungeon_id,
+            entrance_level.number,
+            entrance_level.entrance,
+            Direction.NORTH,
+            via="entrance",
+        )
     )
     return [], events
 

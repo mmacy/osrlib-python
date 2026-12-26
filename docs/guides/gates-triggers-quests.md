@@ -94,6 +94,7 @@ Set `TriggerSpec.when` to one of the event patterns:
 - [`AreaEnteredPattern`][osrlib.crawl.triggers.AreaEnteredPattern]: matches when the party enters a keyed area (`dungeon_id`, `level_number`, and `area_id`).
 - [`LevelEnteredPattern`][osrlib.crawl.triggers.LevelEnteredPattern]: matches when the party arrives on a dungeon level via stairs, from town, or from the road.
 - [`DungeonEnteredPattern`][osrlib.crawl.triggers.DungeonEnteredPattern] and [`TownEnteredPattern`][osrlib.crawl.triggers.TownEnteredPattern]: match dungeon entry (`dungeon_id`) or town entry. On a map, `TownEnteredPattern()` matches the home town. Use `TownEnteredPattern(town_id="bell")` for Bell.
+- [`HexEnteredPattern`][osrlib.crawl.triggers.HexEnteredPattern] matches [arrival on a hex](#reaching-a-hex), even if the party never enters the town or dungeon there.
 - [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern]: matches when the party works a feature (`dungeon_id`, `level_number`, and `feature_id`) with [`UseFeature`][osrlib.crawl.commands.UseFeature], with an optional `use_id` for one act of a feature that offers several. Leave out `dungeon_id` and `level_number` for a town feature. Set `town_id` for another town or omit it for home. See [Pulling a lever](#pulling-a-lever), [Offering several acts](#offering-several-acts), and [An act in town](#an-act-in-town).
 - [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern]: matches when a member acquires an item matching `item_id` from a cache, a pile, a purchase, or `GrantItem`, or takes or is granted the valuable whose authored id (`ValuableSpec.id` or `GrantValuable.id`) is `item_id`. An item one member gives another doesn't match.
 - [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern]: matches when the party sells the valuable whose authored id (`ValuableSpec.id` or `GrantValuable.id`) is `item_id` in town. See [Selling a quest object](#selling-a-quest-object).
@@ -114,6 +115,21 @@ Each encounter pattern takes an optional `template_id`, which matches when the e
 A referee's [`PlaceParty`][osrlib.crawl.commands.PlaceParty] matches the entry patterns only when it crosses into what they name, as a walk does. A placement to another cell of the level the party is on matches no level or dungeon pattern, a placement to another level of the same dungeon matches the level pattern and not the dungeon pattern, and a placement in town while the party is in town matches nothing. A placement into an area the party wasn't in matches `AreaEnteredPattern`, but it opens no keyed encounter.
 
 Add optional `conditions` using the same condition classes as [gates](#gating-a-door-or-a-stair) (`HasItemCondition`, `FlagEqualsCondition`, `EffectActiveCondition`, `FlagAtLeastCondition`, `TimeOfDayCondition`, `KeyedGroupCondition`, `PartyCoinCondition`, `MemberCondition`, `TrapStateCondition`, and `AnyOfCondition`, each with an optional `negate`) to require live state checks at the moment `when` matches. All of them have to hold. For a state where either of two things is enough, use one `AnyOfCondition`. Trigger conditions cannot set `consumes=True`. A trigger has one pattern, so to fire on either of two events, write one trigger for each.
+
+### Reaching a hex
+
+To complete a survey when the party reaches Crow Tor, use the hex address. To require the party to go inside the mine, use `DungeonEnteredPattern` instead.
+
+```python
+from osrlib.crawl.quests import ObjectiveSpec, TriggerClause
+from osrlib.crawl.triggers import HexEnteredPattern
+
+reach_tor = ObjectiveSpec(id="survey", when=TriggerClause(pattern=HexEnteredPattern(at="0401")))
+```
+
+Use the same pattern in `TriggerSpec.when`. Validation requires a [map](settings-and-hex-maps.md) and a hex on dry land. The pattern matches [`HexReachedEvent`][osrlib.crawl.events.HexReachedEvent] at the true address when the party marches there, emerges from a dungeon there, or a referee moves it onto a different wilderness hex. Setting out from town leaves the party on the same hex and doesn't match.
+
+**Naming the hex in a pattern restores a lost party's bearings on arrival.** This happens even if a condition fails or a one-time trigger has already fired. Use a pattern here only if you're willing to reveal the location on every arrival.
 
 ### Firing on a chance
 
@@ -1407,7 +1423,7 @@ An `ApplyHazard` without a `transition` works in every mode except `returning`. 
 
 - In a trigger on an `EncounterStartedPattern`, a `StanceChangedPattern`, or a `ParleyAnsweredPattern`, put an `EndEncounter` before it. Without one, the hazard would run only when the monsters happen to be calm.
 - After a `SpawnMonsters` or a `SpawnNpcParty` in the same trigger, put an `EndEncounter` between the two.
-- In a trigger on a `TownEnteredPattern`, a `TreasureSoldPattern`, or a `FeatureUsedPattern` for a feature of the town, or after a `PlaceParty` to town or a hex, put a `PlaceParty` into a dungeon before it.
+- In a trigger on a `HexEnteredPattern`, a `TownEnteredPattern`, a `TreasureSoldPattern`, or a `FeatureUsedPattern` for a feature of the town, or after a `PlaceParty` to town or a hex, put a `PlaceParty` into a dungeon before it.
 
 A quest can complete anywhere, so validation accepts such a hazard as a quest's reward, unless an earlier reward puts the party in town, on a hex, or in an encounter. If the quest completes in town, on a hex, in front of monsters that aren't calm, or in a victory, the interpreter drops the hazard with a note.
 

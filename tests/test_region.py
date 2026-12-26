@@ -9,6 +9,7 @@ from osrlib.crawl.region import (
     MAX_ROUTES,
     MAX_ZONES,
     HexDirection,
+    HexSpec,
     RegionSpec,
     RouteSpec,
     ZoneSpec,
@@ -143,6 +144,11 @@ def test_a_map_has_a_limit_on_its_routes_and_zones():
         with pytest.raises(ValidationError, match=problem) as refused:
             RegionSpec.model_validate({"rows": ["PP"], "legend": {"P": "clear"}, **fields})
         assert refused.value.error_count() == 1
+
+
+def test_a_place_has_a_name_that_players_can_see():
+    with pytest.raises(ValidationError, match="a place's name can't be blank"):
+        HexSpec(at="0101", name=" \t")
 
 
 def test_a_zone_replaces_something():
