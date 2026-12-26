@@ -10,6 +10,7 @@ from crawl_fixtures import build_party
 from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition
 from osrlib.core.items import Coins, ValuableInstance
 from osrlib.core.ruleset import Ruleset
+from osrlib.crawl._away import _carry_on_options
 from osrlib.crawl.adventure import (
     Adventure,
     AdventurePlacement,
@@ -66,7 +67,7 @@ from osrlib.crawl.encounter import EncounterGroup, EncounterState, _drop_loot
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.region import RegionSpec, RouteSpec
 from osrlib.crawl.session import GameSession
-from osrlib.crawl.states import Handoff
+from osrlib.crawl.states import Handoff, Journey
 from osrlib.crawl.triggers import FeatureUsedPattern, TownEnteredPattern, TriggerSpec
 from osrlib.errors import ContentValidationError, StartRefused
 from osrlib.persistence import load_game, replay_session, save_game, session_state
@@ -519,6 +520,29 @@ def test_each_town_has_its_own_features_people_and_triggers():
     assert left.setting_state.regions["ashvale"].sites.keys() == {"first"}
 
 
+def test_a_new_party_goes_back_for_the_key_on_the_hex_where_the_old_one_fell():
+    game = start()
+    play(game, LeaveBehind(character_id=MAGE), GrantItem(character_id=LEAD, item_id="silver-key"))
+    play(game, GrantItem(character_id=LEAD, item_id="rope"), SetOut())
+    play(
+        game,
+        *(Travel(direction="northeast"), Travel(direction="southwest")) * 2,
+        Travel(direction="northeast", forced=True),
+    )
+    play(game, GrantCoins(coins={"sp": 3}), GrantCoins(character_id=SECOND, coins={"gp": 90}))
+    play(game, *(DamageMember(character_id=who, amount=99) for who in (LEAD, SECOND, THIRD)))
+    assert game.party_state.journey.overmarched
+    play(game, CarryOn(character_ids=(MAGE,)))
+    assert game.party_state.journey == Journey(setting="ashvale", at="0103", town="alder")
+    pile = game.setting_state.regions["ashvale"].piles["0202"]
+    assert [thing.item_id for thing in pile.items] == ["silver-key"] and pile.coins == Coins(sp=3)
+    survives_a_save_and_a_replay(game)
+    left = game.hand_off()
+    back = follow(left, crypt(), adventure_state=left.adventure_state)
+    play(back, ResumeAdventure(), SetOut(), Travel(direction="northeast"), TakeTreasure(feature_id="pile"))
+    assert back.member(MAGE).inventory.carried_item("silver-key") is not None
+
+
 def test_a_party_that_falls_on_the_road_carries_on_in_the_town_where_the_others_stayed():
     game = start(two_towns())
     play(game, LeaveBehind(character_id=SECOND), SetOut(), Travel(direction="southeast"), EnterTown())
@@ -527,8 +551,11 @@ def test_a_party_that_falls_on_the_road_carries_on_in_the_town_where_the_others_
     assert game.mode is SessionMode.GAME_OVER
     game.view("player")
     assert refused(game, CarryOn(character_ids=(SECOND, THIRD))) == "party.carry_on.apart"
-    play(game, CarryOn(character_ids=(SECOND,)))
-    assert place(game)[:2] == ("0103", "alder") and game.mode is SessionMode.GAME_OVER
+    options = _carry_on_options(game)
+    assert codes(options) == ["campaign.party.can_carry_on"] * 2
+    assert [option.params["characters"] for option in options] == [(SECOND,), (THIRD,)]
+    play(game, CarryOn(character_ids=(THIRD,)))
+    assert place(game)[:2] == ("0203", "bell") and game.mode is SessionMode.GAME_OVER
     survives_a_save_and_a_replay(game)
     follow(game.hand_off(), two_towns())
 

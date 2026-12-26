@@ -23,7 +23,7 @@ from osrlib.core.events import Visibility
 from osrlib.core.frozen import _Model
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.validation import Rejection
-from osrlib.crawl._away import _who_can_carry_on
+from osrlib.crawl._away import _carry_on_options
 from osrlib.crawl._hand_off import _keys_named
 from osrlib.crawl._names import _check_key, _Key
 from osrlib.crawl._start import _refuse_unready, _stand_in
@@ -535,7 +535,8 @@ class Campaign(_Model):
           in `params["id"]`. That game can't be handed off.
         - `campaign.party.can_carry_on` means the party fell, and the characters in `params["characters"]` are
           away in a town and could go on without it. Closing now would end the campaign while they can still
-          play. Send [`CarryOn`][osrlib.crawl.commands.CarryOn] with one or more of them, and check again.
+          play. Each town with eligible characters gets its own refusal. Send
+          [`CarryOn`][osrlib.crawl.commands.CarryOn] with one or more from one town and check again.
 
         The game must match the opening digest, adventure and key, seed, and ruleset. Its town keys
         must match the campaign's keys plus the current adventure's key. The clock must be at or
@@ -569,8 +570,8 @@ class Campaign(_Model):
             return (Rejection(code="campaign.run.mismatch"),)
         if rejections := session.check_hand_off():
             return rejections
-        if session.party_state.fallen and (able := _who_can_carry_on(session, session.party_state.away)):
-            return (Rejection(code="campaign.party.can_carry_on", params={"characters": tuple(able)}),)
+        if session.party_state.fallen:
+            return _carry_on_options(session)
         return ()
 
     def close(self, session: GameSession) -> None:

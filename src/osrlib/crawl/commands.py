@@ -5040,10 +5040,10 @@ class CarryOn(Command):
 
     Everyone in the fallen party leaves permanently, including statues and anyone who joined a rescue.
     The party forfeits any open trip's award and loses everything those members carried except items
-    an unfinished adventure needs. In a dungeon these items stay in a pile where the party fell. In town
+    an unfinished adventure needs. In a dungeon or on the road they stay in a pile where the party fell. In town
     they pass to the first standing player character in the order you specify.
 
-    The characters you name form the party in that order, in the town they stayed in. They return as for
+    The characters you name form the party in order in the same town, with a fresh journey. They return as for
     [`Rejoin`][osrlib.crawl.commands.Rejoin], including rest and effects, but
     [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec.max_size] doesn't apply. Anyone else who
     stayed in town can rejoin later.
@@ -5067,7 +5067,7 @@ class CarryOn(Command):
         The engine reports the first failed check in this order.
 
     Events:
-        In a dungeon, [`ItemsDroppedEvent`][osrlib.crawl.events.ItemsDroppedEvent] for each member who
+        In a dungeon or on the road, [`ItemsDroppedEvent`][osrlib.crawl.events.ItemsDroppedEvent] for each member who
         drops required items. Then [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with
         reason `left_behind` for each departing member, followed by the events of `Rejoin` for each
         returning character. In town, [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] reports
