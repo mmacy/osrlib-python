@@ -28,7 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Document loaders now raise `ContentValidationError` for payloads nested more than 128 levels deep. Previously, a deeply nested field could cause a `RecursionError` even if the loader ignored that field ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
+- Document loaders now raise `ContentValidationError` for payloads nested more than 128 levels deep. Previously, a deeply nested field could cause a `RecursionError` even if the loader ignored that field ([#1028](https://github.com/mmacy/osrlib-python/pull/1028)).
 - Winning in a dungeon now awards XP for the final trip and makes retainers' shares due. Only members who took part share the return award ([#1017](https://github.com/mmacy/osrlib-python/pull/1017)).
 - `PlaceParty` now opens a trip in a dungeon, and `EnterDungeon` can no longer discard an open trip in town. Use `EndExpedition` in town or set `ends_expedition=True` on the return placement ([#1017](https://github.com/mmacy/osrlib-python/pull/1017)).
 
