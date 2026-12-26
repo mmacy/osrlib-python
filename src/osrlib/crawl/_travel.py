@@ -57,8 +57,8 @@ def _pass_outdoors(
 
     All time on the road passes through this function. Stop at each hour, each mark of an elapsed-time
     trigger, each round when an effect needs attention, and the round of the day's encounter check, so events record
-    the right round. Marches and rests set `until_death` to stop as soon as a party member dies. An encounter always
-    stops the time, with `campfire` for one that finds the party in camp. Without `checks`, the hour of a check lapses.
+    the right round. Marches and rests set `until_death` to stop as soon as a party member dies. An encounter stops the
+    advance. Set `campfire` for a night or day in camp. With `checks=False`, scheduled checks lapse.
     """
     from osrlib.crawl.session import _causes_of_death
 

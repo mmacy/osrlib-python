@@ -22,8 +22,8 @@ The table below lists every key, the constant for it, and what it governs.
 | `"loyalty"` | [`LOYALTY_STREAM`][osrlib.core.retainers.LOYALTY_STREAM] | Retainers' loyalty checks. |
 | `"travel"` | [`TRAVEL_STREAM`][osrlib.core.wilderness.TRAVEL_STREAM] | Whether the party loses its way, which way it veers, and how many people it feeds by foraging. |
 | `"wilderness"` | [`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM] | The hour and result of a wilderness encounter check, the group and its distance, evasion, and pursuit. |
-| `"wandering"` | [`WANDERING_STREAM`][osrlib.crawl.session.WANDERING_STREAM] | Wandering monsters: the wandering check, group counts, variant picks. |
-| `"encounter"` | [`ENCOUNTER_STREAM`][osrlib.crawl.session.ENCOUNTER_STREAM] | Encounter setup: surprise, distance, reaction rolls, distraction, and group counts for monsters or NPC parties spawned by command. |
+| `"wandering"` | [`WANDERING_STREAM`][osrlib.crawl.session.WANDERING_STREAM] | Dungeon wandering checks, group counts and variant picks. |
+| `"encounter"` | [`ENCOUNTER_STREAM`][osrlib.crawl.session.ENCOUNTER_STREAM] | Surprise and reaction rolls, dungeon distances and distractions, and group counts for monsters or NPC parties spawned by command. |
 | `"exploration"` | [`EXPLORATION_STREAM`][osrlib.crawl.session.EXPLORATION_STREAM] | Exploration: forcing doors, listening, searching, traps, tinder, and thief skill checks outside a battle. |
 | `"monster_action"` | [`MONSTER_ACTION_STREAM`][osrlib.crawl.session.MONSTER_ACTION_STREAM] | Monster action policy during battle: which action a monster group takes each round, which target it picks, and which attack routine a monster uses when it has a free choice. |
 | `"adjudication"` | [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM] | The referee's ad-hoc adjudication rolls: freeform dice commanded through the seeded session. |
@@ -85,9 +85,9 @@ For a high-level NPC party, [`roll_wilderness_encounter`][osrlib.core.wilderness
 
 The dungeon-crawl loop has separate streams, defined in `osrlib.crawl.session` beside [`GameSession`][osrlib.crawl.session.GameSession] rather than in a kernel module, since they only make sense in the context of a running session.
 
-The [`WANDERING_STREAM`][osrlib.crawl.session.WANDERING_STREAM] (key `"wandering"`) covers the wandering-monster check itself, how many monsters appear, and which variant appears when a wandering table entry has more than one.
+The [`WANDERING_STREAM`][osrlib.crawl.session.WANDERING_STREAM] (key `"wandering"`) covers the dungeon wandering-monster check, how many monsters appear, and which variant appears when a wandering table entry has more than one.
 
-The [`ENCOUNTER_STREAM`][osrlib.crawl.session.ENCOUNTER_STREAM] (key `"encounter"`) covers everything that happens once an encounter starts: surprise rolls, the distance at which the two sides meet, reaction rolls, and mid-encounter distraction checks. It also covers the group-size roll when a command spawns a monster group or NPC party with dice rather than a fixed count.
+The [`ENCOUNTER_STREAM`][osrlib.crawl.session.ENCOUNTER_STREAM] (key `"encounter"`) covers surprise and reaction rolls everywhere. In a dungeon it also covers encounter distance and distraction checks. On a hex, the game rolls distance, evasion and pursuit on the wilderness stream. It also covers the group-size roll when a command spawns a monster group or NPC party with dice rather than a fixed count.
 
 The [`EXPLORATION_STREAM`][osrlib.crawl.session.EXPLORATION_STREAM] (key `"exploration"`) covers the rest of dungeon exploration: forcing doors, listening at doors, searching for secret doors or traps, disarming or triggering traps, lighting tinder, and thief skill checks like picking locks. A thief's skill rolls in a battle come from the combat stream instead.
 

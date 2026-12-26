@@ -75,7 +75,7 @@ def _generate_carried_treasure(session, instances):
 
 
 def _field_npc_party(session, kind: Literal["basic", "expert"], count: int):
-    """Generate a basic or expert NPC party, and register it as `_register_npc_party` does."""
+    """Generate and register a basic or expert party of the requested size."""
     from osrlib.core.npc import NPC_PARTY_STREAM, generate_npc_party
     from osrlib.core.treasure import TREASURE_STREAM
 
@@ -90,7 +90,7 @@ def _field_npc_party(session, kind: Literal["basic", "expert"], count: int):
 
 
 def _field_high_level_party(session, row: HighLevelPartyRow):
-    """Generate the leader and followers of a high-level row, and register them as `_register_npc_party` does."""
+    """Generate and register the leader and followers specified by a high-level wilderness encounter."""
     from osrlib.core.npc import NPC_PARTY_STREAM, generate_high_level_party
     from osrlib.core.treasure import TREASURE_STREAM
 
@@ -106,9 +106,8 @@ def _field_high_level_party(session, row: HighLevelPartyRow):
 def _register_npc_party(session, party: NpcParty):
     """Register a generated party's members, and return the party, its treasure, and the events.
 
-    Members register in `session.npcs` (allocator prefix `npc`). The referee-only
-    roster event contains classes and levels, while the player-facing encounter event
-    contains "adventurers" and the count.
+    Store members in `session.npcs`. Only the referee sees the roster with classes and levels.
+    The players see the number of adventurers when the encounter opens.
     """
     from osrlib.crawl.dungeon import TreasureBundle
     from osrlib.crawl.events import NpcPartySpawnedEvent

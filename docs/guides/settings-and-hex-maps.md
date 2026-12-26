@@ -48,6 +48,39 @@ Give each [`RouteSpec`][osrlib.crawl.region.RouteSpec] a path of at least two ad
 
 Mark Crow Tor as a [named place][osrlib.crawl.region.HexSpec] at `0401` and set its landmark range to two hexes. Put the three forest hexes in a [zone][osrlib.crawl.region.ZoneSpec] called Old Wood. A zone can change the encounter chance, the [wandering table][osrlib.crawl.dungeon.WanderingTable], or both. Here the chance becomes 3 in 6 and the forest table still applies.
 
+## Choose what the party can meet
+
+**The SRD's wilderness tables don't scale to the party's level.** A first-level party can meet a dragon. Lowering the chance makes encounters rarer, but it leaves the dragon on the table. To limit the danger near Alder, choose both the creatures and how many appear.
+
+Add one [`ZoneSpec`][osrlib.crawl.region.ZoneSpec] per group of hexes to `RegionSpec.zones`. Hexes in a zone can have different terrain and needn't touch. Each hex can belong to at most one zone. The game checks the hex where the party is [when the encounter falls](overland-travel.md#meet-wandering-monsters).
+
+- Set `chance_in_six=0` along a patrolled road to prevent wandering encounters. Use `1` for a 1-in-6 chance or `6` to roll on the table at every check. Omit the chance to use each hex's [terrain chance](../adaptations.md#terrain-on-a-six-mile-hex-map).
+- Set `table` to choose the local monsters. Omit it to use the SRD table for each terrain. Supply at least one of the two fields.
+
+For a gentler Old Wood, replace the zone in the Ashvale example with `old_wood` below. At each check there's a 1-in-6 chance of meeting a lone goblin scout or a pair of wolves. The scout appears twice as often as the wolves.
+
+```python
+from osrlib.core.tables import MonsterEncounterEntry
+from osrlib.crawl.dungeon import WanderingRow, WanderingTable
+from osrlib.crawl.region import ZoneSpec
+
+scout = MonsterEncounterEntry(monster_ids=("goblin",))
+wolves = MonsterEncounterEntry(monster_ids=("normal_wolf",))
+wood = WanderingTable(
+    id="wood",
+    label="Old Wood",
+    dice="1d6",
+    min_level=1,
+    rows=(
+        WanderingRow(roll=1, roll_max=4, name="Goblin scout", count_fixed=1, entry=scout),
+        WanderingRow(roll=5, roll_max=6, name="Wolves", count_fixed=2, entry=wolves),
+    ),
+)
+old_wood = ZoneSpec(id="old-wood", hexes=("0101", "0201", "0102"), chance_in_six=1, table=wood)
+```
+
+Cover every possible roll exactly once. The table's `min_level` doesn't restrict who can meet these monsters. Use built-in monster IDs or bundle your creatures in [`Setting.monsters`][osrlib.crawl.adventure.Setting.monsters]. To stop the scout appearing once the goblins leave, add a [`requires`][osrlib.crawl.dungeon.WanderingRow.requires] condition on a setting flag. If the game rolls that row when its condition is false, the party meets nobody. The game doesn't roll again.
+
 ## Put towns and an adventure on the map
 
 Give each [`SettingTown`][osrlib.crawl.adventure.SettingTown] a unique ID, a dry hex with at least one dry neighbour, and a [`TownSpec`][osrlib.crawl.adventure.TownSpec]. Use the ID `"alder"` to choose the home town for *The Mine at Crow Tor*. The setting supplies Alder's name, descriptions, services, prices, and hiring rules. The adventure adds its town features and named candidates for hire. Where IDs match, the adventure's entry wins. Inspect the result with [`home_town`][osrlib.crawl.adventure.home_town].

@@ -2137,9 +2137,9 @@ class DropItems(Command):
     still counts when brought home.
 
     During an encounter, the drop uses up the encounter round, and the monsters then act on
-    their reaction to the party, as for a [`Wait`][osrlib.crawl.commands.Wait]. While
-    monsters pursue the party after an
-    [`Evade`][osrlib.crawl.commands.Evade], dropped goods scatter behind the party instead of
+    their reaction to the party, as for a [`Wait`][osrlib.crawl.commands.Wait]. On a hex, the
+    party stops to drop goods. During a dungeon pursuit after an [`Evade`][osrlib.crawl.commands.Evade],
+    dropped goods scatter behind the party instead of
     landing in a pile, and can't be picked back up. Dropped coins tempt intelligent pursuers
     and dropped rations tempt unintelligent ones, which can end the pursuit.
 
@@ -2172,7 +2172,7 @@ class DropItems(Command):
 
     Events:
         [`ItemsDroppedEvent`][osrlib.crawl.events.ItemsDroppedEvent] with what
-        was dropped. In an encounter, the encounter round's events follow. During a pursuit,
+        was dropped. In an encounter, the encounter round's events follow. During a dungeon pursuit,
         a [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] round follows instead, with
         the drop as bait.
     """
@@ -2197,7 +2197,7 @@ class DropItems(Command):
     `exploration.item.not_carried`, because the whole item leaves with the first entry. A cursed
     item whose curse has been revealed can't be dropped."""
     coins: Coins = Coins()
-    """Coins to drop by denomination. The default drops none. During a chase, dropped coins are lost."""
+    """Coins to drop by denomination. The default drops none. During a dungeon chase, dropped coins are lost."""
 
 
 class GiveItems(Command):
@@ -2215,8 +2215,8 @@ class GiveItems(Command):
 
     Giving items takes no time in town, on the road, or while exploring. During an encounter, it uses the round,
     and the monsters then act on their reaction to the party, as for a
-    [`Wait`][osrlib.crawl.commands.Wait]. While monsters pursue the party, that round is a
-    round of the pursuit. The party stands together outside a battle, so any member can
+    [`Wait`][osrlib.crawl.commands.Wait]. This runs one round of a dungeon chase or stops a
+    wilderness flight. The party stands together outside a battle, so any member can
     reach any other.
 
     In a battle, a member hands over one item as their declaration for the round: a
@@ -2247,7 +2247,7 @@ class GiveItems(Command):
         [`EffectReleasedEvent`][osrlib.core.events.EffectReleasedEvent]s for the effects of
         an equipped magic item, then an
         [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] with what changed hands.
-        In an encounter, the encounter round's events follow. During a pursuit, a
+        In an encounter, the encounter round's events follow. During a dungeon pursuit, a
         [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] round follows instead.
     """
 
@@ -2307,8 +2307,8 @@ class TakeItems(Command):
     It's legal in town, on the road, while exploring, and during an encounter, with the same timing as
     `GiveItems`. Outside an encounter it takes no time. During an encounter, it uses
     up the encounter round, and the monsters then act on their reaction to the party, as for a
-    [`Wait`][osrlib.crawl.commands.Wait]. While monsters pursue the party, that round is a round
-    of the pursuit. The session refuses it in a battle, which has no declaration that takes goods.
+    [`Wait`][osrlib.crawl.commands.Wait]. This runs one round of a dungeon chase or stops a
+    wilderness flight. The session refuses it in a battle, which has no declaration that takes goods.
 
     [`PlayerView.take_items_rejections`][osrlib.crawl.views.PlayerView.take_items_rejections] says,
     for each pair of members, whether the session would refuse the pair now, from the same check
@@ -2336,7 +2336,7 @@ class TakeItems(Command):
         [`EffectReleasedEvent`][osrlib.core.events.EffectReleasedEvent]s for the effects of an
         equipped magic item, then an [`ItemsTakenEvent`][osrlib.crawl.events.ItemsTakenEvent],
         whose `character_id` is the taker and whose `from_id` is the member the goods came from.
-        In an encounter, the encounter round's events follow. During a pursuit, a
+        In an encounter, the encounter round's events follow. During a dungeon pursuit, a
         [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] round follows instead.
 
     Examples:
@@ -2395,8 +2395,8 @@ class WakeMember(Command):
     It's legal in town, on the road, while exploring, and during an encounter, with the timing of
     [`TakeItems`][osrlib.crawl.commands.TakeItems]. Outside an encounter it takes no time. During an
     encounter, it uses up the encounter round, and the monsters then act on their reaction to the party, as for a
-    [`Wait`][osrlib.crawl.commands.Wait]. While monsters pursue the party, that round is a round of the pursuit. In
-    a battle, declare a [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] with `action="wake"`
+    [`Wait`][osrlib.crawl.commands.Wait]. This runs a round of a dungeon chase or stops a wilderness flight.
+    In a battle, declare a [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] with `action="wake"`
     instead, which takes the member's action for the round.
 
     [`PlayerView.wake_member_rejections`][osrlib.crawl.views.PlayerView.wake_member_rejections] says, for each pair
@@ -2423,7 +2423,7 @@ class WakeMember(Command):
         A [`SleeperWokenEvent`][osrlib.crawl.events.SleeperWokenEvent], then an
         [`EffectReleasedEvent`][osrlib.core.events.EffectReleasedEvent] and a
         [`ConditionRemovedEvent`][osrlib.core.events.ConditionRemovedEvent] for each sleep that ends. In an
-        encounter, the encounter round's events follow. During a pursuit, a
+        encounter, the encounter round's events follow. During a dungeon pursuit, a
         [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] round follows instead.
 
     Examples:
@@ -2734,8 +2734,9 @@ class Rest(Command):
     counts toward the three turns of rest that clear exhaustion. A rest interrupted during
     its first turn clears nothing.
 
-    On the road, camp lasts until dawn or for eight hours, whichever takes longer. A death cuts the rest short, and
-    so does an encounter if the day's check falls during the rest.
+    On the road, camp lasts until dawn or for eight hours, whichever takes longer. A death or a wandering
+    encounter can interrupt the rest. An interrupted night or day gives no sleep or healing. Start a new
+    rest after the encounter. A night or day in camp has a fire. A one-turn rest has none.
     A new marching day requires both a dawn and a completed night's or day's rest since the first march of
     the current day. A full day's rest anywhere clears the [marching penalty][osrlib.crawl.commands.Travel].
 
@@ -2827,7 +2828,7 @@ class Rest(Command):
     wandering-monster rolls at all, as long as the party has made no noise and has no bright
     light. That's because `True` lowers the chance of each check during the rest by 1, after
     noise and bright light have raised it, and the session makes no roll for a chance of 0 in 6.
-    In town no checks run, so the flag changes nothing there.
+    The flag has no effect in town or on a wilderness hex.
 
     Your game or the referee decides whether the place qualifies. The session accepts the flag
     as given. With `False`, the default, the checks run at the level's chance with noise and
@@ -3265,7 +3266,7 @@ class UseItem(Command):
         of the item's effect follow: healing, saving throws, damage, effects attached, and a scroll's
         [`SpellCastEvent`][osrlib.core.events.SpellCastEvent], each a separate event. While
         exploring, one round passes. During an encounter, the encounter round's events
-        follow instead. During a pursuit, a [`PursuitEvent`][osrlib.crawl.events.PursuitEvent]
+        follow instead. During a dungeon pursuit, a [`PursuitEvent`][osrlib.crawl.events.PursuitEvent]
         round follows, because the party keeps running. When a wand of fear or a scroll of
         *cause fear* frightens only some of a group, a
         [`MonsterFledEvent`][osrlib.crawl.events.MonsterFledEvent] for the new group of afraid
@@ -3633,8 +3634,8 @@ class Travel(Command):
     damage rolls. The party can finish today's forced march and march normally on later days, but it can't force
     another day's march.
 
-    Once a day, at an hour that only the referee knows, something might come at the party. An encounter stops the
-    march where it is and keeps its progress. Deal with it, then send the order again.
+    A [wandering encounter][osrlib.crawl.events.EncounterCheckEvent] stops the march on the current hex,
+    even on the last step. If the party gets away there, send `Travel` again to finish the crossing.
 
     Modes:
         `traveling`
@@ -3655,8 +3656,8 @@ class Travel(Command):
 
     Events:
         The events of the time that passes, as [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] lists them, a
-        referee [`EncounterCheckEvent`][osrlib.crawl.events.EncounterCheckEvent] at the hour of the day's check, the
-        opening of an encounter, and a
+        referee [`EncounterCheckEvent`][osrlib.crawl.events.EncounterCheckEvent] at the hour of the day's check, any
+        events that open an encounter, and a
         [`RestOwedEvent`][osrlib.crawl.events.RestOwedEvent] when the party comes to owe a day's rest. Then a
         [`MarchEndedEvent`][osrlib.crawl.events.MarchEndedEvent].
 
@@ -5353,8 +5354,7 @@ class Parley(Command):
         - `session.command.wrong_mode` - no encounter is open.
         - `encounter.none_active` - a second check behind the mode gate, which normal
           play never reaches.
-        - `encounter.parley.mid_pursuit` - the monsters are pursuing the party, and
-          nobody can talk during a pursuit.
+        - `encounter.parley.mid_pursuit` - a dungeon chase is in progress. On a hex, talking stops the flight.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the speaker can't act.
         - `session.command.member_confused` - the speaker is confused and can't be told to act.
@@ -5385,36 +5385,30 @@ class Parley(Command):
 
 
 class Evade(Command):
-    """Run from the encounter before a battle starts.
+    """Try to escape before combat or continue a wilderness flight.
 
-    An encounter must be open. Monsters whose stance is `attacks` or `hostile` pursue the
-    party, if any of them can move. A group that is running itself, after a failed morale
-    check or because its living members are all turned or afraid, doesn't pursue. A group
-    that stops pursuing during the chase drops out of it. The party gets away at once when
-    no monster pursues it, or when it runs faster than every monster that would pursue it.
-    Otherwise a pursuit starts against the groups that run at least as fast as the party,
-    each group running at its own rate. A group whose running rate is 0, and a group the
-    party outruns, don't pursue. When no pursuer is left, or the party runs faster than
-    every pursuer left, the party gets away at the start of that round. A monster runs at
-    the fastest of its movement modes that works in a dungeon, so a bat runs at its flying
-    rate, and a swimming mode never counts. Each [`Wait`][osrlib.crawl.commands.Wait] or
-    [`DropItems`][osrlib.crawl.commands.DropItems] runs one round of it. `drop` scatters
-    bait as the party runs: coins tempt intelligent monsters, and food tempts unintelligent
-    ones. Once battle has started, the party can't evade. The OSE SRD allows evasion only
-    before combat. The members who can act carry a member who is asleep, paralysed, or turned
-    to stone at the party's usual rate, and a statue's rate and load don't count, as a dead member's
-    body doesn't. They can't carry a member who stands out of a *web*, and a member who stands
-    and carries more than the maximum load can't run. If nobody in the party can act during a
-    pursuit, or a member who stands is caught in a *web*, the party stops running, and the
-    pursuers close the gap at their own rate.
+    In `encounter` mode, check [`EncounterView.evade_rejections`][osrlib.crawl.views.EncounterView.evade_rejections]
+    for the chosen drop. If no group pursues, the party leaves immediately. Only hostile or attacking groups
+    can pursue. Groups fleeing after a failed morale check or entirely turned or afraid won't follow.
 
-    On a hex, the wilderness rules apply instead. If only the monsters are surprised, the party gets away. Otherwise
-    the session rolls against [`evasion_chance`][osrlib.core.wilderness.evasion_chance] when hostile or attacking
-    monsters can follow. If the roll fails, the party runs for a day and ends on a neighbouring hex. It eats, but it
-    doesn't sleep, and it has marched for the day. A town on that hex ends the chase. If the monsters are faster, they
-    have a 50% chance of catching the party. If they don't, the players can send `Evade` again, and any other
-    order that takes a round means that the party stops. Bait doesn't stop pursuers in the open, but dropping coins
-    can still make a load light enough to run with.
+    On a hex, the party can slip away automatically while only the monsters are surprised. If only the party
+    was surprised, it has a 10% chance against pursuers in forest or jungle and can't evade them elsewhere.
+    Otherwise [`evasion_chance`][osrlib.core.wilderness.evasion_chance] uses group sizes, running rates and terrain.
+
+    Each failed attempt costs 24 hours. The party eats, gets no sleep and uses up its march. It runs to a
+    random neighbouring hex if possible. A town there ends the chase. Faster pursuers have a 50% chance of
+    catching the party. If the party can still run, send `Evade` again. Spending a round on another order
+    means stopping. Once battle begins, use a formation retreat to try to escape again.
+
+    In a dungeon, the party escapes if it outruns every willing pursuer. Each group that can keep up runs at
+    its own rate. Monsters use their fastest movement mode that works in a dungeon, including flight but
+    excluding swimming. Groups with zero speed can't pursue. Each [`Wait`][osrlib.crawl.commands.Wait] or
+    [`DropItems`][osrlib.crawl.commands.DropItems] runs a round. If no pursuer can keep up at the start of
+    a round, the party escapes. Otherwise pursuers can close the gap even if the party has to stop.
+
+    Members who can act carry sleeping, paralysed or petrified companions at the party's usual rate.
+    A statue's rate and load don't count. A standing member caught in a *web* or carrying too much prevents
+    the party from running. Scattering coins can lighten a load even outdoors, where bait won't distract pursuers.
 
     Modes:
         `encounter`
@@ -5423,11 +5417,11 @@ class Evade(Command):
         - `session.command.wrong_mode` - no encounter is open.
         - `encounter.none_active` - a second check behind the mode gate, which normal
           play never reaches.
-        - `encounter.evade.already_evading` - a pursuit is already running.
-        - `encounter.evade.surprised` - on a hex, the monsters surprised the party and it didn't surprise them.
+        - `encounter.evade.already_evading` - a dungeon chase is already in progress.
+        - `encounter.evade.surprised` - only the party was surprised and the monsters can pursue.
           In a forest or a jungle the party can still try.
         - `encounter.evade.caught` - on a hex, the monsters caught the party after a day's flight, or it stopped
-          to face them. It can still run once a battle has begun.
+          to face them. The party can still retreat from battle.
         - `encounter.evade.nobody_able_to_act` - no living member can act, because each one
           is paralysed, petrified, asleep, or confused. A party with nobody able to act can't run.
         - `encounter.evade.cannot_move` - the party can't run. The `reason` param says why, and
@@ -5469,7 +5463,7 @@ class Evade(Command):
         dropped, `rations_standard` or `rations_iron`. Then an
         [`EvasionEvent`][osrlib.crawl.events.EvasionEvent] with code
         `encounter.evasion.succeeded`, which ends the encounter, or
-        `encounter.evasion.pursuit`, which starts a pursuit, and the pursuit's first
+        `encounter.evasion.pursuit`, which starts a chase. In a dungeon this includes the first
         [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] round. A pursuit ends when the
         party escapes, when it exhausts the party at the round limit
         ([`ExhaustionEvent`][osrlib.crawl.events.ExhaustionEvent], with an
@@ -5478,11 +5472,12 @@ class Evade(Command):
         exhaustion), or when the monsters catch the party and battle starts
         ([`BattleStartedEvent`][osrlib.crawl.events.BattleStartedEvent]).
 
-        On a hex, a referee [`EvasionRolledEvent`][osrlib.crawl.events.EvasionRolledEvent] comes before the
-        `EvasionEvent`. After `encounter.evasion.pursuit` come the events of the day's hours, the arrival on the next
-        hex as for a [`Travel`][osrlib.crawl.commands.Travel], a referee
-        [`FlightRolledEvent`][osrlib.crawl.events.FlightRolledEvent], and the day's
-        [`FlightEvent`][osrlib.crawl.events.FlightEvent].
+        On a hex, if any group would pursue, the referee gets an
+        [`EvasionRolledEvent`][osrlib.crawl.events.EvasionRolledEvent] before the `EvasionEvent`.
+        A failed attempt runs the day in the same command. After any arrival, the referee gets a
+        [`FlightRolledEvent`][osrlib.crawl.events.FlightRolledEvent] and the players get a
+        [`FlightEvent`][osrlib.crawl.events.FlightEvent]. Neither event appears if the party or its last
+        pursuer dies before the day ends.
 
         When the encounter ends, the session emits an
         [`EncounterEndedEvent`][osrlib.crawl.events.EncounterEndedEvent], a
@@ -5526,7 +5521,7 @@ class Evade(Command):
     purse onto the trail, where the coins are lost, and tempts intelligent monsters to stop
     for them. `food` drops one ration from each living member who carries one, and tempts
     unintelligent monsters. `none`, the default, drops nothing. The bait is dropped even when
-    the party gets away at once, but it has an effect only during a pursuit. When nobody has anything
+    the party gets away at once, but it can distract pursuers only in a dungeon. When nobody has anything
     of that kind to drop, the session refuses the command with
     `encounter.evade.nothing_to_drop`, and the party doesn't run. A companion the referee controls keeps their
     coins and rations: the players can't see that pack, so the drop leaves it alone and doesn't count it."""
@@ -5653,10 +5648,11 @@ class Wait(Command):
     `indifferent` or `friendly` go their way when the party waits, so the encounter ends as `departed`,
     unless a `SpawnMonsters` has added a group to them.
     Calm monsters of any other kind stay, and [`PartWays`][osrlib.crawl.commands.PartWays] ends the
-    encounter with them. During a pursuit after an
-    [`Evade`][osrlib.crawl.commands.Evade], waiting runs one round of the pursuit instead.
+    encounter with them. In a dungeon chase, waiting runs one round of pursuit.
+    In a wilderness chase, waiting stops the party. Send [`Evade`][osrlib.crawl.commands.Evade]
+    to keep running.
 
-    Set `until_pursuit_ends` to run the rest of a pursuit in one command. The session runs one round after another,
+    Set `until_pursuit_ends` to run the rest of a dungeon chase in one command. The game runs each round
     exactly as if you had sent a `Wait` for each: the same dice, the same events, and the same reactions from
     [listeners][osrlib.crawl.session.Listener] between the rounds. It stops when the party gets away or is caught, and
     also after a round that changes the chase, so the players can choose again: a member falls, recovers, or can no
@@ -5675,7 +5671,7 @@ class Wait(Command):
         - `session.command.wrong_mode` - no encounter is open.
         - `encounter.none_active` - a second check behind the mode gate, which normal
           play never reaches.
-        - `encounter.wait.no_pursuit` - `until_pursuit_ends` is set and no pursuit is running.
+        - `encounter.wait.no_pursuit` - `until_pursuit_ends` requires a dungeon chase.
 
     Events:
         The encounter round's events, with an
@@ -5686,7 +5682,7 @@ class Wait(Command):
         [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent] when it changes).
         Battle opens when the monsters attack, or when `hostile` monsters run out of
         patience ([`BattleStartedEvent`][osrlib.crawl.events.BattleStartedEvent]). During a
-        pursuit, a [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] round runs
+        dungeon pursuit, a [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] round runs
         instead, which can end in an
         [`ExhaustionEvent`][osrlib.crawl.events.ExhaustionEvent] at the round limit
         (with an [`EffectAttachedEvent`][osrlib.core.events.EffectAttachedEvent]
@@ -5716,8 +5712,8 @@ class Wait(Command):
 
     command_type: Literal["wait"] = "wait"
     until_pursuit_ends: bool = False
-    """Whether to keep running until the pursuit ends or changes, rather than for one round. It's legal only while a
-    pursuit is running.
+    """Whether to keep running until the pursuit ends or changes, rather than for one round. Only a dungeon
+    chase allows this option.
 
     The gap closing never stops it, so a party that uses it gives up the chance to drop food or treasure with
     [`DropItems`][osrlib.crawl.commands.DropItems] before it's caught. Offer it beside the single `Wait`, not in place
@@ -5913,8 +5909,7 @@ class TurnUndead(Command):
 
     Rejections:
         - `session.command.wrong_mode` or `encounter.none_active` - no encounter is open.
-        - `encounter.turning.mid_pursuit` - the monsters are pursuing the party, and
-          nobody can turn undead during a pursuit.
+        - `encounter.turning.mid_pursuit` - nobody can turn undead during a dungeon chase.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `magic.turning.not_a_turner` - the member is alive and their class can't turn undead, whether or not
           the member can act.
@@ -5984,9 +5979,9 @@ class ReadyItem(Command):
     one whose curse has been revealed, makes the session refuse the readying, and nothing changes.
 
     In an encounter with the flag on, the round passes as it does for a [`UseItem`][osrlib.crawl.commands.UseItem]:
-    the monsters act on their reaction to the party, as for a [`Wait`][osrlib.crawl.commands.Wait], and while
-    monsters pursue the party, the round is a round of the pursuit. With the flag off, no round passes, during a
-    pursuit too. Readying draws no dice.
+    the monsters act on their reaction to the party, as for a [`Wait`][osrlib.crawl.commands.Wait], and the
+    round advances a dungeon chase or stops a wilderness flight. With the flag off, no round passes.
+    Readying draws no dice.
 
     With the flag off, the command is also legal in these places:
 
@@ -6050,8 +6045,8 @@ class ReadyItem(Command):
         An [`EffectReleasedEvent`][osrlib.core.events.EffectReleasedEvent] for each worn effect of an item put away,
         an [`EffectAttachedEvent`][osrlib.core.events.EffectAttachedEvent] for each worn effect of the readied item,
         then an [`ItemReadiedEvent`][osrlib.crawl.events.ItemReadiedEvent]. When the readying takes the encounter
-        round, the round's events follow, or during a pursuit a [`PursuitEvent`][osrlib.crawl.events.PursuitEvent]
-        round.
+        round, the round's events follow. During a dungeon chase, a [`PursuitEvent`][osrlib.crawl.events.PursuitEvent]
+        reports that round.
 
     Examples:
         ```python
@@ -6622,7 +6617,10 @@ class BattleDeclaration(_Model):
       dead member's body is. Every group's
       distance grows by that much, and no member's advance changes, so members who stand apart
       stay apart. A formation `retreat` ends the battle and is an evasion, judged as an
-      [`Evade`][osrlib.crawl.commands.Evade] is. If no group can and will pursue the party and
+      [`Evade`][osrlib.crawl.commands.Evade] is. On a hex, ignore surprise and roll for escape even if
+      the monsters caught the party earlier. A failed roll costs a day of
+      [`flight`][osrlib.crawl.encounter.FlightState] in the same command.
+      In a dungeon, if no group can and will pursue the retreating party and
       runs at least as fast as it, the party gets away at once: an
       [`EvasionEvent`][osrlib.crawl.events.EvasionEvent] at `encounter.evasion.succeeded` follows
       the `battle.ended.fled`, and the encounter closes with the outcome `"evaded"`. Otherwise the
@@ -10329,9 +10327,8 @@ class SpawnMonsters(Command):
     - In `tactical`, the group's monsters wait off the field and enter it at the start of the next round, on the
       squares nearest the monsters' anchor, as
       [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting] describes.
-    - The session refuses the command during a pursuit. The SRD's pursuit rules give no way
-      for a new group to join a chase, so a chase keeps the groups the encounter had when it
-      started.
+    - No group can join a dungeon or wilderness chase. On a hex, the referee can add a group again
+      once the party stops or the pursuers catch up.
 
     Modes:
         `exploring`, `traveling`, `encounter`, `battle`, `tactical`
@@ -10351,9 +10348,9 @@ class SpawnMonsters(Command):
         [`SurpriseRolledEvent`][osrlib.crawl.events.SurpriseRolledEvent]s,
         [`EncounterStartedEvent`][osrlib.crawl.events.EncounterStartedEvent], the
         reaction roll, and a
-        [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent]. When the monsters'
-        reaction is to attack, battle opens at once. A group whose morale score is 2 then flees
-        and gets away as the battle opens, with a
+        [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent]. On a hex, the party can try to evade attackers
+        before battle unless only the party is surprised or you set `stance="attacks"`.
+        A group with morale 2 flees as battle opens, with a
         [`MonsterFledEvent`][osrlib.crawl.events.MonsterFledEvent] followed right away by a
         [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent].
 
@@ -10406,7 +10403,7 @@ class SpawnMonsters(Command):
     stance: ReactionResult | None = None
     """The monsters' reaction, used instead of a reaction roll, as
     [`KeyedEncounter.stance`][osrlib.crawl.dungeon.KeyedEncounter.stance] sets it for a keyed room. Set
-    it for a guard beast sent to attack, or for a messenger who comes in peace. `None`, the default,
+    it to `"attacks"` to start a battle immediately, even on a hex. `None`, the default,
     rolls the reaction. It applies when the command opens an encounter. A group that joins an open
     encounter shares that encounter's stance, so the session doesn't read it then. The players see the
     stance as they see any stance, once the encounter opens."""
@@ -11049,9 +11046,8 @@ class AdvanceTime(Command):
     Use it for a week of travel or a referee's "an hour later". This command is legal in every mode except
     `returning`. You can advance the clock even after the party dies.
     The clock sets the deadline for raising the dead. Effects expire and the party eats provisions as usual.
-    The engine makes no
-    wandering-monster checks for it, because the referee decides on encounters, and the time
-    doesn't count toward the party's rest.
+    The referee decides on encounters. Any wilderness check due during the advance lapses.
+    The time doesn't count toward the party's rest.
 
     The clock moves by exactly `n` of `unit` from wherever it stands. A turn is 60 rounds and a day 8,640, so one turn
     sent at round 61 ends at round 121, partway through a turn, as it started. This differs from the commands that

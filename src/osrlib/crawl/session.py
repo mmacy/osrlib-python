@@ -363,7 +363,9 @@ __all__ = [
 ]
 
 WANDERING_STREAM = StreamName.WANDERING
-"""The name of the stream the engine draws from for the wandering-monster check.
+"""The stream for dungeon wandering-monster checks.
+
+On a hex, the game uses [`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM] instead.
 
 The engine draws from it for the check die, the encounter-table roll, the number of monsters, and
 the choice between variants of a table entry. Every draw in osrlib comes from a named stream, so
@@ -381,8 +383,9 @@ _ROUNDS_PER_HOUR = ROUNDS_PER_TURN * 6
 ENCOUNTER_STREAM = StreamName.ENCOUNTER
 """The name of the stream the encounter procedure draws from.
 
-The engine draws from it for surprise, encounter distance, reaction rolls, and the distraction
-check during a chase. It also draws from it when it rolls the size of a group for
+The game uses this stream for surprise and reaction rolls everywhere, and for distance and distraction
+checks in a dungeon. Outdoor distances come from [`WILDERNESS_STREAM`][osrlib.core.wilderness.WILDERNESS_STREAM].
+The encounter stream also determines group sizes for
 [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] and
 [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty]. See
 [`WANDERING_STREAM`][osrlib.crawl.session.WANDERING_STREAM] for how stream names are used.
@@ -2890,7 +2893,7 @@ class GameSession:
 
         To advance whole turns, with the required rests and the wandering-monster checks, call
         [`advance_turns`][osrlib.crawl.session.GameSession.advance_turns] instead. This method runs
-        neither.
+        neither. A wilderness check that falls during these rounds lapses.
 
         Args:
             n: How many rounds to advance.
@@ -3045,12 +3048,11 @@ class GameSession:
         - The advance stops as soon as no party member is alive, because these rules apply only
           while someone is.
 
-        On the road, the day's encounter check runs at its hour, and an encounter stops the advance
-        in the same way.
+        In `traveling` mode, a [`daily check`][osrlib.crawl.states.DayCheck] can interrupt the advance
+        partway through a turn. The method returns `True` with the events if an encounter opens.
 
-        When they don't apply, as in town or on the road, the advance keeps going even with every
-        member dead. The time limit on bringing a dead character back has to keep running while
-        the party lies dead.
+        In town and on the road, the advance continues even with every member dead. The time limit on
+        bringing a dead character back still applies.
 
         To move the clock during play, execute
         [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] or [`Rest`][osrlib.crawl.commands.Rest]
@@ -3061,12 +3063,11 @@ class GameSession:
             resting: True while the party is resting. Resting turns don't count toward the next
                 required rest. Resting alone doesn't change the wandering chance.
             hidden: True while the party hides, resting quietly in an out-of-the-way place. It
-                lowers the chance of each wandering check in the span by 1 in 6. A
+                lowers the chance of each dungeon check by 1 in 6. A
                 [`Rest`][osrlib.crawl.commands.Rest] with `hidden` set passes both `resting`
                 and `hidden`.
             field: Whether the dungeon rules for rest and wandering monsters apply. Defaults to
-                whether the session is in `exploring` mode, because the engine rolls for wandering
-                monsters only in a dungeon. Time in town and on the road doesn't count.
+                whether the game is in `exploring` mode. This flag has no effect on wilderness checks.
 
         Returns:
             The events, and True when a wandering encounter interrupted the span.

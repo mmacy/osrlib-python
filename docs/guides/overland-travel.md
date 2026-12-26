@@ -254,7 +254,7 @@ print(game.view("player").town_name, game.mode.value)
 | --- | --- |
 | `travel.march.arrived` | Read the following [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent] for the address, terrain, and place name. Choose another direction or enter a site or town here. |
 | `travel.march.spent` | The party used the remaining time without reaching the next hex. Camp or extend the march if you can. |
-| `travel.march.stopped` | Check the events and refresh the player view. A member may have died or the party may be unable to walk. |
+| `travel.march.stopped` | Check the events and refresh the player view. The party might have [met monsters](#meet-wandering-monsters), lost a member, or become unable to walk. |
 
 A refusal such as `travel.day.spent` costs no time. It means the party had already reached the limit for that order. [Other travel refusals](../reference/rejection-codes.md) cover water, the map edge, and missing entrances.
 
@@ -299,11 +299,94 @@ The party automatically forages once per marching day, even on a forced march. I
 
 Read [`ForagingEvent`][osrlib.crawl.events.ForagingEvent] for the result before the individual [`ProvisionsEvent`][osrlib.crawl.events.ProvisionsEvent]s. If food is scarce, the hungriest members eat first, with ties in marching order. Among those who eat, members without rations get the foraged food first. The rest use packed rations as needed. The party can't save surplus foraged food. `view.supplies.food_days` counts only the food in the packs.
 
+## Meet wandering monsters
+
+The party can meet monsters on the march or in camp, even if it spends the whole day resting. The first time the clock advances outdoors after dawn, the game schedules a check 1d12 hours later. A late start can put yesterday's check and today's on the same day. Reaching a town hex still leaves the party exposed. If the party is inside a town or dungeon when the check falls, it skips that wilderness check.
+
+The game uses the [terrain and encounter zone](settings-and-hex-maps.md#choose-what-the-party-can-meet) where the party stands when the check falls. **The SRD's wilderness tables don't scale to party level.** Four new adventurers might meet ten thouls. Check whether the players can run before committing them to a fight.
+
+- **On the march**, an encounter stops the party on its current hex, even on the last step. If the party gets away there, send `Travel` again to finish crossing.
+- **In camp**, an encounter interrupts the rest. The party gets no sleep or healing for the interrupted night or day. Start a fresh `Rest` when the party is safe. A night or day in camp gives the party a fire that lights 30 feet and can give it away in the dark. A one-turn rest has no fire.
+
+Read [`EncounterStartedEvent`][osrlib.crawl.events.EncounterStartedEvent] for surprise, numbers and distance. Either side can be surprised. The groups start 120-720 feet apart, or 30-120 feet if either side is surprised. **Check the new mode before offering orders.** If only the party is surprised, attackers can start a battle at once. Otherwise even a wandering group with the stance `"attacks"` gives the players a first decision in `encounter` mode.
+
+### Get away before the fight
+
+Offer [`Evade()`][osrlib.crawl.commands.Evade] when `view.encounter.evade_rejections["none"]` is empty. Only hostile or attacking groups give chase. If only the monsters are surprised, run before they recover to get away automatically. If only the party is surprised and can still act before battle, it has a 10% chance to evade pursuers in forest or jungle and no chance elsewhere. When both or neither are surprised, the odds depend on numbers, speed and cover.
+
+Run this example with osrlib 3.2. Three hours north of Alder, the party spots ten thouls 160 yards away. With seed 9 the party slips away and finishes the march.
+
+```python
+from osrlib.core.character import CHARACTER_CREATION_STREAM
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import Adventure, AdventurePlacement, Setting, SettingTown, TownSpec
+from osrlib.crawl.commands import Evade, SetOut, Travel
+from osrlib.crawl.party import Party
+from osrlib.crawl.party_generation import generate_party
+from osrlib.crawl.region import RegionSpec, RouteSpec
+from osrlib.crawl.session import GameSession
+
+alder = TownSpec(name="Alder")
+trail = RouteSpec(kind="trail", path=("0103", "0102", "0101"))
+vale = Setting(
+    id="vale",
+    name="The Vale",
+    region=RegionSpec(rows=("P", "P", "P"), legend={"P": "clear"}, routes=(trail,)),
+    towns=(SettingTown(id="alder", at="0103", town=alder),),
+)
+walk = Adventure(name="Outside Alder", town=alder, setting=vale, placement=AdventurePlacement(town="alder"))
+rules = Ruleset(encumbrance="none")
+stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+party = Party(members=list(generate_party(count=4, ruleset=rules, stream=stream).characters))
+game = GameSession.new(party, walk, seed=9, ruleset=rules)
+
+
+def send(command):
+    result = game.execute(command)
+    assert result.accepted, result.rejections
+    return game.view("player")
+
+
+send(SetOut())
+north = Travel(direction="north")
+send(north)
+view = send(north)
+assert view.mode == "encounter"
+group = view.encounter.groups[0]
+print(group.count, group.label_plural, group.distance_feet, view.encounter.stance)
+# 10 thouls 480 attacks
+
+assert not view.encounter.evade_rejections["none"]
+view = send(Evade())
+print(view.mode, view.travel.at, view.travel.crossed_percent)
+# traveling 0102 50
+view = send(north)
+print(view.travel.at)
+# 0101
+```
+
+### Decide whether to keep running
+
+**Each failed evasion costs a day.** The party runs for 24 hours, eats as usual, gets no sleep and uses up its march. No other wandering group interrupts the chase. The party runs in a random direction to an adjacent hex if it can. The players know the direction even if they're lost. Refresh the chart and check the mode again.
+
+Read [`FlightEvent`][osrlib.crawl.events.FlightEvent] at the end of each full day of flight. Faster pursuers have a 50% chance of catching the party. Others can't close the gap while the party runs.
+
+| Code | What the players can do |
+| --- | --- |
+| `encounter.flight.pursued` | Try `Evade()` again or stop and face the pursuers at the new distance. Spending a round, even on `Wait()`, means stopping. |
+| `encounter.flight.caught` | The pursuers are 5 feet away. Try to talk or fight. The party can't evade again while those monsters threaten it. |
+| `encounter.flight.sheltered` | The party reached a town hex and the chase ended. Send `EnterTown()` to go inside. |
+
+If the last pursuer dies partway through the day, the chase ends on the current hex without a `FlightEvent`. After a full day's flight, [rest before marching again](#camp-or-force-the-march). Scattering food or coins won't distract pursuers outdoors.
+
 ## Fight in the open
 
-A referee or an adventure trigger can start an encounter on the party's current hex. In `traveling` mode, send [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] for monsters or [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty] for adventurers. Give the distance in feet. For example, `SpawnNpcParty(party_kind="basic", count_fixed=2, distance_feet=240)` puts two adventurers 80 yards away. Only `SpawnMonsters` can also bring reinforcements into an open encounter or battle.
+A referee or an adventure trigger can start an encounter on the party's current hex. In `traveling` mode, send [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] for monsters or [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty] for adventurers. Give the distance in feet. For example, `SpawnNpcParty(party_kind="basic", count_fixed=2, distance_feet=240)` puts two adventurers 80 yards away. Set `stance="attacks"` on `SpawnMonsters` to start a battle immediately. Only `SpawnMonsters` can bring reinforcements into an open encounter or battle, and it can't add them during a chase.
 
 Check the mode after the command. In `encounter`, the party can talk or send [`EngageBattle`][osrlib.crawl.commands.EngageBattle]. If the monsters attack, the game can go straight to `battle`. **Battles on a hex are always abstract**, even with `combat_mode="tactical"`. Send one [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] per round. When the party wins, play resumes in `traveling` on the same hex. Look in [the pile here](#leave-things-on-a-hex) for treasure the slain carried.
+
+A formation retreat gives the party another chance to escape, even after capture. A failed escape starts [a day of flight](#decide-whether-to-keep-running) in the same command. The treasure of slain monsters stays behind.
 
 ### Shoot a short bow at 150 yards
 

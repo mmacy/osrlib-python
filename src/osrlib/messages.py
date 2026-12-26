@@ -290,7 +290,7 @@ def _march_time(rounds: int) -> str:
 
 
 def _day_of_flight(event) -> str:
-    ran = f"runs {event.direction}" if event.direction else "runs, and gets nowhere"
+    ran = f"runs {event.direction}" if event.direction else "runs without leaving the hex"
     return f"The party {ran} for {'a day' if event.day == 1 else 'another day'}"
 
 
@@ -1095,11 +1095,11 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         + (f"rolled {event.roll} against " if event.roll is not None else "no roll against ")
         + f"{event.chance} in 6. "
         + (
-            "Something comes."
+            "The party meets a group."
             if event.encounter
-            else f"{event.absent_row} is absent."
+            else f"The condition for {event.absent_row} failed."
             if event.absent_row
-            else "Nothing comes."
+            else "No encounter."
         )
     ),
     "travel.bearings.found": lambda event: (
@@ -1156,16 +1156,16 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "encounter.evasion.succeeded": lambda event: "The party slips away and evades the encounter.",
     "encounter.evasion.pursuit": lambda event: "The monsters give chase!",
     "encounter.evasion.rolled": lambda event: (
-        f"Evasion at {event.chance}%: "
-        + ("no roll" if event.roll is None else f"rolled {event.roll}")
-        + (", away." if event.escaped else ", chased.")
+        f"The party has a {event.chance}% chance to escape. "
+        + ("No roll needed." if event.roll is None else f"Rolled {event.roll}.")
+        + (" The party escapes." if event.escaped else " The chase begins.")
     ),
     "encounter.flight.rolled": lambda event: (
-        f"Flight: rolled {event.heading} for the direction"
+        f"Rolled {event.heading} for the direction of flight"
         + ("." if event.catch_up is None else f" and {event.catch_up} on the d2 to catch up.")
     ),
-    "encounter.flight.pursued": lambda event: f"{_day_of_flight(event)}, with the monsters still behind it.",
-    "encounter.flight.caught": lambda event: f"{_day_of_flight(event)}, and the monsters catch it!",
+    "encounter.flight.pursued": lambda event: f"{_day_of_flight(event)}. The monsters are still in pursuit.",
+    "encounter.flight.caught": lambda event: f"{_day_of_flight(event)}. The monsters catch up!",
     "encounter.flight.sheltered": lambda event: f"{_day_of_flight(event)} and reaches a town. The chase is over.",
     "encounter.pursuit.round": lambda event: f"Pursuit round {event.round}: the gap is {event.gap_feet}'.",
     "encounter.pursuit.distracted": lambda event: (

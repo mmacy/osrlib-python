@@ -18,14 +18,14 @@ session in `encounter` mode. From there, you drive it with the encounter command
 
 - [`Parley`][osrlib.crawl.commands.Parley] and [`Wait`][osrlib.crawl.commands.Wait] each take
   one encounter round (10 seconds of game time), and then the monsters act according to their
-  stance, their attitude toward the party, described below. During a chase,
-  `Wait` runs one round of the chase instead.
+  stance, their attitude toward the party, described below. In a dungeon chase,
+  `Wait` runs a round of pursuit. On a hex it stops the flight.
 - [`Evade`][osrlib.crawl.commands.Evade] ends the encounter, or starts a chase when the monsters
   pursue.
 - [`TurnUndead`][osrlib.crawl.commands.TurnUndead] ends the encounter when every monster is
   turned or destroyed, and otherwise starts a battle.
 - [`ReadyItem`][osrlib.crawl.commands.ReadyItem] readies a weapon or a shield from a member's pack,
-  and takes one encounter round, a round of the chase during one.
+  and normally takes one encounter round.
 - [`PartWays`][osrlib.crawl.commands.PartWays] takes one encounter round and ends the encounter
   with calm monsters, those whose stance is `"indifferent"` or `"friendly"`.
 - [`UseFeature`][osrlib.crawl.commands.UseFeature] works a feature, such as a lever, in front of calm
@@ -51,7 +51,7 @@ check, and when the party enters a keyed area, an [`AreaSpec`][osrlib.crawl.dung
 the adventure describes, that has monsters. Call it directly when your own
 code decides that a group has just come into view. When you send a `SpawnMonsters` while an
 encounter is open, the session doesn't open another encounter. The new group joins the open
-encounter instead, and rolls no surprise or reaction.
+encounter without rolling surprise or reaction. During a chase the game refuses reinforcements.
 
 Each group has a [`label`][osrlib.crawl.encounter.EncounterGroup.label] and a
 [`label_plural`][osrlib.crawl.encounter.EncounterGroup.label_plural] to show the players, like
@@ -73,9 +73,9 @@ You follow the encounter through events from
 - An [`EncounterGroupJoinedEvent`][osrlib.crawl.events.EncounterGroupJoinedEvent] each time a
   `SpawnMonsters` adds a group to the open encounter.
 - [`EvasionEvent`][osrlib.crawl.events.EvasionEvent] and
-  [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] while the party runs, and an
-  [`ExhaustionEvent`][osrlib.crawl.events.ExhaustionEvent] when a chase goes on long enough to
-  exhaust the party.
+  [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] during a dungeon chase, with an
+  [`ExhaustionEvent`][osrlib.crawl.events.ExhaustionEvent] at the round limit. On a hex, a failed evasion
+  leads to a [`FlightEvent`][osrlib.crawl.events.FlightEvent] for each completed day of flight.
 - A [`MonsterDefeatedEvent`][osrlib.crawl.events.MonsterDefeatedEvent] for each slain or routed
   monster when the encounter closes.
 - A [`LootDroppedEvent`][osrlib.crawl.events.LootDroppedEvent] when the slain drop treasure or gear
@@ -95,7 +95,7 @@ The stance is the monsters' current attitude toward the party, set by the reacti
 encounter opens. The OSE SRD leaves what each result means in play to a human referee, so osrlib
 applies these rules:
 
-- 2 or less: the monsters attack at once.
+- 2 or less: the monsters attack. On a hex the party can still try to evade unless only the party is surprised.
 - 3 to 5, hostile: the monsters attack at the end of the next encounter round, unless the party
   has started to evade or a parley has improved the stance.
 - 6 to 8, uncertain: the monsters wait. At the end of each encounter round, osrlib rolls the
@@ -125,9 +125,10 @@ The members of this module, in the order you're likely to need them:
 - [`start_encounter`][osrlib.crawl.encounter.start_encounter] opens an encounter on a session.
 - [`EncounterState`][osrlib.crawl.encounter.EncounterState] is the encounter's state in
   `session.encounter`, with an [`EncounterGroup`][osrlib.crawl.encounter.EncounterGroup] for each
-  monster group and a [`PursuitState`][osrlib.crawl.encounter.PursuitState] during a chase.
+  monster group, a [`PursuitState`][osrlib.crawl.encounter.PursuitState] during a dungeon chase and a
+  [`FlightState`][osrlib.crawl.encounter.FlightState] for flight on a hex.
 - [`end_encounter`][osrlib.crawl.encounter.end_encounter] closes the encounter.
-- [`PURSUIT_ROUND_CAP`][osrlib.crawl.encounter.PURSUIT_ROUND_CAP] is the round at which a chase
+- [`PURSUIT_ROUND_CAP`][osrlib.crawl.encounter.PURSUIT_ROUND_CAP] is the round at which a dungeon chase
   ends.
 
 Typical usage:
@@ -242,7 +243,7 @@ __all__ = [
 ]
 
 PURSUIT_ROUND_CAP = 30
-"""The chase round at which the pursuers give up and the party gets away, exhausted.
+"""The dungeon chase round at which the pursuers give up and the party gets away, exhausted.
 
 A chase usually ends before this round. Either the gap closes to 5 feet and the pursuers catch
 the party, which starts a battle, or treasure or food the party drops distracts them. When the
@@ -254,7 +255,7 @@ attack and damage rolls, and attackers get +2 to hit them), with an
 [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] with the code `encounter.pursuit.escaped` and
 closes the encounter with the outcome `"escaped"`.
 
-The cap isn't a ruleset setting, so every chase uses the same cap. To end a chase sooner, send
+The cap isn't a ruleset setting, so every dungeon chase uses the same cap. To end a chase sooner, send
 [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with the outcome `"departed"`.
 """
 
@@ -377,7 +378,7 @@ class EncounterGroup(_Model):
 
 
 class PursuitState(_Model):
-    """A chase in progress: the gap between the running party and its pursuers, updated each round.
+    """The gap between the party and its pursuers in a dungeon, updated each round.
 
     Read it from `session.encounter.pursuit`. It's None until a chase starts. A chase starts when the
     party evades with [`Evade`][osrlib.crawl.commands.Evade] and an attacking or hostile group runs
@@ -433,12 +434,13 @@ class PursuitState(_Model):
 
 
 class FlightState(_Model):
-    """A chase in the open, counted in days: how long the party has run, and whether the monsters have caught it.
+    """Progress of a wilderness chase, in days.
 
-    Read it from [`EncounterState.flight`][osrlib.crawl.encounter.EncounterState.flight]. A failed evasion on a hex,
-    from an [`Evade`][osrlib.crawl.commands.Evade] or a retreat from battle, starts the chase with a day's flight, and
-    each failed `Evade` after that adds another. Each day ends with the party on a neighbouring hex and an order to
-    give. A chase in a dungeon is a [`PursuitState`][osrlib.crawl.encounter.PursuitState], whose rounds are rounds.
+    Read [`EncounterState.flight`][osrlib.crawl.encounter.EncounterState.flight] after a failed
+    [`Evade`][osrlib.crawl.commands.Evade] or a retreat from battle on a hex. Each failed attempt costs
+    another day. For the players' next choices, check
+    [`EncounterView.evade_rejections`][osrlib.crawl.views.EncounterView.evade_rejections].
+    Dungeon chases use [`PursuitState`][osrlib.crawl.encounter.PursuitState].
     """
 
     model_config = ConfigDict(validate_assignment=True)
@@ -446,8 +448,8 @@ class FlightState(_Model):
     days: int = Field(ge=1)
     """How many days the party has run from this encounter's monsters."""
     caught: bool = False
-    """Whether the party has been caught, or has stopped to face its pursuers. It can fight or talk, and it can't
-    use `Evade` again while they mean it harm."""
+    """Whether the pursuers caught up or the party stopped to face them. The party can still talk or fight,
+    but can't evade again while the threat remains."""
 
 
 class EncounterState(_Model):
@@ -465,10 +467,10 @@ class EncounterState(_Model):
     """How the encounter started: `"wandering"` from a wandering-monster check in a dungeon or on the road, `"keyed"`
     from an area the adventure placed monsters in, or `"spawned"` from a referee command."""
     campfire: bool = Field(default=False, exclude_if=not_)
-    """Whether this wilderness encounter has a campfire. By default there's none.
+    """Whether a fire lights this wilderness encounter. A night or day in camp has a fire. A one-turn rest has none.
 
     When true, the fire lights the party and groups within 30 feet of the party line unless darkness
-    suppresses it. The fire lasts only for this encounter."""
+    suppresses it. The fire goes out when the encounter ends or the party flees."""
     area_ref: str | None = None
     """The keyed area's reference, when `kind` is `"keyed"`. When every one of the area's monsters is
     slain or routed, [`end_encounter`][osrlib.crawl.encounter.end_encounter] marks the area's
@@ -495,7 +497,7 @@ class EncounterState(_Model):
     [`end_encounter`][osrlib.crawl.encounter.end_encounter] uses it to make the encounter cost at
     least one turn."""
     party_surprised: bool = False
-    """True when the party lost the surprise roll and gave up a round."""
+    """True when the party was surprised. It loses a round only if the monsters were ready."""
     monsters_surprised: bool = False
     """True when the monsters lost the surprise roll. When both sides are surprised, neither side gains
     anything."""
@@ -508,7 +510,7 @@ class EncounterState(_Model):
     parley improves the stance, the deadline no longer applies. A parley that leaves the monsters hostile
     doesn't move it."""
     evading: bool = False
-    """True once the party has tried to evade. While it's True, hostile monsters don't attack at
+    """True during a dungeon evasion. While it's True, hostile monsters don't attack at
     `hostile_deadline`."""
     pursuit: PursuitState | None = None
     """The [`PursuitState`][osrlib.crawl.encounter.PursuitState] while a chase is on, or None. A chase on a hex is in
@@ -862,9 +864,9 @@ def start_encounter(
     monsters with [`GameSession.spawn`][osrlib.crawl.session.GameSession.spawn], which adds them to
     the session, then pass them here as `(label, instances)` pairs. Read `session.encounter`, an
     [`EncounterState`][osrlib.crawl.encounter.EncounterState], to show the encounter. An
-    attacking stance starts a battle before this function returns, except on a hex when the function rolled it and
-    the monsters didn't surprise the party, which then gives the first order. So check `session.battle` as well
-    as `session.mode`. From there, drive the encounter with the encounter commands, like
+    attacking stance usually starts a battle immediately. On a hex, the party gets the first decision unless
+    only the party is surprised or you set `pinned_stance` to `ReactionResult.ATTACKS`.
+    Check `session.battle` and `session.mode`. From there, drive the encounter with the encounter commands, like
     [`Parley`][osrlib.crawl.commands.Parley] and [`Wait`][osrlib.crawl.commands.Wait].
     [`end_encounter`][osrlib.crawl.encounter.end_encounter] closes it.
 
@@ -886,7 +888,7 @@ def start_encounter(
       party". On the road they roll.
     - `monsters_aware` is True. The session passes this for a keyed area marked aware, and for an
       area the party alerted by failing to force a door.
-    - The party carries a light in the dark. On a level lit by daylight
+    - The party carries a light or has a visible campfire in the dark. On a level lit by daylight
       ([`LevelSpec.light`][osrlib.crawl.dungeon.LevelSpec.light]), the party's light gives nothing
       away, so the monsters roll.
 
@@ -940,8 +942,8 @@ def start_encounter(
             rolled, the distance is capped at the space around the party: a keyed area's extent from the
             party's cell for a `"keyed"` encounter, and otherwise the longest line of sight from the
             party's cell. The cap draws nothing.
-        monsters_roll_surprise: False when these monsters can't be surprised, like wandering
-            monsters.
+        monsters_roll_surprise: False for wandering monsters in a dungeon. Leave it true for NPC parties
+            and wandering monsters outdoors.
         monsters_aware: True when the monsters already expect intruders. They then don't roll for
             surprise.
         party_aware: True when the party has heard the monsters, for example by listening at a door.
@@ -963,7 +965,7 @@ def start_encounter(
         - When a surprised party faces a gaze, like a basilisk's, each member's saving throw, and
           the petrification of each member who fails it.
         - The [`ReactionRolledEvent`][osrlib.core.events.ReactionRolledEvent], unless you passed
-          `pinned_stance`.
+          `pinned_stance` or all the monsters always attack on sight.
         - The [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent], with `cause="opened"`.
         - The events of anything the stance or surprise starts, which can include a battle and its
           first round. When the gaze left nobody standing, a battle ends as it opens, and no round
@@ -1090,7 +1092,7 @@ def _open_encounter(
     # Whoever pins a stance decides when the fight starts. Otherwise a party outdoors has time to run.
     decides_first = outdoors and pinned_stance is None
     if pinned_stance is None and opened and all(_always_attacks(instance) for instance in opened):
-        # Monsters whose SRD page says they always attack on sight roll no reaction: they attack at once.
+        # Monsters that always attack skip the reaction roll. The party can still evade on a hex.
         pinned_stance, stance_fixed = ReactionResult.ATTACKS, True
     events: list[Event] = _attach_regeneration(session, opened)
     lit, _ = session.party_light()
@@ -1466,9 +1468,9 @@ def _pass_round(session, *, bait: str | None = None, waited: bool = False) -> li
     [`GiveItems`][osrlib.crawl.commands.GiveItems], [`TakeItems`][osrlib.crawl.commands.TakeItems],
     [`WakeMember`][osrlib.crawl.commands.WakeMember], [`ReadyItem`][osrlib.crawl.commands.ReadyItem], a
     [`UseFeature`][osrlib.crawl.commands.UseFeature] that takes no turns, and
-    [`UseItem`][osrlib.crawl.commands.UseItem] each take one round in an encounter. While monsters pursue the party,
+    [`UseItem`][osrlib.crawl.commands.UseItem] each take one round in an encounter. During a dungeon pursuit,
     that round is a round of the chase, so the party keeps running and the gap changes as `_pursuit_round` works it
-    out. When the command closed the encounter, no round is left to spend, and the call returns no events. When the
+    out. On a hex, taking a round stops the flight. When the command closed the encounter, no round passes. When the
     command killed the last monster that hadn't got away, the encounter ends with the outcome `"victory"` in place
     of the round. Before the round, the call splits off the members that the command frightened, as
     `_split_off_shaken` does in a battle.
@@ -2095,8 +2097,7 @@ def _handle_drop_during_encounter(session, command: DropItems) -> tuple[list[Rej
     rejections = _items._validate_carried(member, command.item_ids, command.coins)
     if rejections:
         return rejections, []
-    # During a chase, dropped goods scatter behind the running party and form
-    # no pile. Otherwise they land on the party's cell like any other drop.
+    # Drops scatter during a dungeon pursuit. On a hex, the party stops to drop goods in a pile.
     events = _items._apply_drop(session, member, command, to_pile=state.pursuit is None)
     bait = None
     if command.coins.total_coins > 0:
@@ -2117,7 +2118,7 @@ def _party_run_rate(session) -> int:
     adaptations register). A statue doesn't run, so its rate, its load, and its *haste* and *web* don't count, as a dead
     member's body doesn't. A party with no living member able to act, or with a member who stands caught in a *web*, is
     forced to stop, so its rate is 0. `Evade` refuses such a party, so the party gets this rate for those reasons only
-    during a pursuit that's already running, and the pursuers then close the gap at their rate. The rate doubles when
+    during a chase. In a dungeon the pursuers close the gap. On a hex they catch the party. The rate doubles when
     every member who stands is hasted, as the battle's formation move does, because the OSE SRD's Haste page says
     "Subjects’ maximum movement rates are doubled".
     """

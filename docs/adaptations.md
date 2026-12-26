@@ -982,7 +982,7 @@ With [`formation_width_limit`](#formation_width_limit-default-on) on, the party 
 
 The party can still strike each group's own front rank, its first living members up to the full formation width. A shot or flask aimed at a group still has a target when another group closes first.
 
-Wilderness Adventuring says the monsters “may have moved to encircle the party.” osrlib doesn't model encirclement. Turning off `formation_width_limit` removes the cap on melee attackers both on a hex and in a dungeon.
+Wilderness Adventuring says that when three or more monsters surprise the party, “the monsters may have moved to encircle the party.” osrlib doesn't model encirclement. Turning off `formation_width_limit` removes the cap on melee attackers both on a hex and in a dungeon.
 
 See `crawl/battle.py` and `test_travel.py::TestEncountersOnTheRoad::test_only_the_orcs_facing_the_front_row_and_its_ends_can_strike`.
 
@@ -992,7 +992,7 @@ Hazards and Challenges gives a radius for ordinary light.
 
 > Typical light sources enable normal vision within a 30’ radius.
 
-osrlib treats a campfire as a torch for light. When [`EncounterState.campfire`][osrlib.crawl.encounter.EncounterState.campfire] is true, the fire lights the party and groups up to 30 feet from the party line. Darkness can put out that light. The fire lights only this encounter. By day, the party needs no fire to see distant groups.
+osrlib treats a campfire as a torch for light. When [`EncounterState.campfire`][osrlib.crawl.encounter.EncounterState.campfire] is true, the fire lights the party and groups up to 30 feet from the party line. Darkness can put out that light. An encounter that interrupts a night or day in camp has a fire. A one-turn rest has none. The party leaves the fire behind when it flees. By day, the party needs no fire to see distant groups.
 
 See `crawl/session.py`, `crawl/battle.py` and `test_travel.py::TestEncountersOnTheRoad::test_the_campfire_lights_thirty_feet_at_night_and_goes_out_when_the_party_leaves`.
 
@@ -1194,12 +1194,13 @@ The models for both are in `core/tables.py` because of layering. `osrlib/data/` 
 
 ### The crawl streams
 
-The session uses four streams of its own:
+The game separates these [random streams](reference/rng-streams.md).
 
-- `"wandering"`: the check die, the encounter table's dice, count dice, variant picks, and NPC re-rolls.
-- `"encounter"`: surprise, distance, reaction, and distraction.
-- `"exploration"`: forcing doors, listening, searching, trap springs and trap resolution, tinder, and thief skills.
-- `"monster_action"`: every policy draw, so a different policy never shifts attack or damage draws.
+- `"wandering"` covers the dungeon check, table roll, count and choice of variants.
+- `"wilderness"` covers the hour and result of the outdoor check, the group, distance, evasion and flight.
+- `"encounter"` covers surprise and reaction everywhere, plus distance and distraction in dungeons.
+- `"exploration"` covers forcing doors, listening, searching, traps, tinder and thief skills.
+- `"monster_action"` covers monster decisions so a different policy never shifts attack or damage draws.
 
 Trap resolution draws, like saves, damage, and the number of darts in a volley, are on the exploration stream, because they're part of the trap procedure. Durations of conditions rolled when an effect attaches stay on the effects stream, as [The combat kernel streams](#the-combat-kernel-streams) describes. Locked by the Phase 4 delve golden and `test_battle.py::TestDefaultPolicy`.
 
@@ -1636,7 +1637,7 @@ Locked by `test_vampire_sunlight.py`.
 
 ### Wandering monsters
 
-Each level has a chance of wandering monsters, which the SRD prints as 1-in-6. osrlib adjusts that chance with these modifiers:
+On a hex, use [the daily check](#when-to-check-for-monsters-outdoors). In a dungeon, each level has a chance of wandering monsters, which the SRD prints as 1-in-6. osrlib adjusts that chance with these modifiers:
 
 - +1 for noise since the last check.
 - +1 for light as bright as daylight, which is the brightness of the cleric's *continual light* in osrlib's spell data. A torch or lantern flame is the baseline that the printed 1-in-6 already assumes. The +1 doesn't apply on a level lit by daylight, as [A level lit by daylight](#a-level-lit-by-daylight) describes. It doesn't apply while a darkness effect puts out the party's light either, because the bright light is out too.
@@ -1655,11 +1656,55 @@ The decrease is for hiding, not for resting, because the SRD ties it to an out-o
 
 A level can turn its checks off with `WanderingSpec.enabled` set to `False` ([#494](https://github.com/mmacy/osrlib-python/issues/494)). The Dungeon Adventuring page says "The referee makes checks as applicable." and "A check is typically rolled once every two turns in the dungeon.", so a level where no check applies is the referee's call, and the author makes it for the level. On such a level the session makes no roll and emits no `WanderingCheckEvent`, whatever the light. Forcing a door there makes no noise for a later check, because no check follows, so the party carries no noise to the next level it enters, however soon it leaves. A `chance_in_six` of 0 keeps its meaning: a level with wandering monsters only after noise or under bright light. Locked by `test_wandering_off.py`.
 
-The checks stop during encounters and battles, and start again after. Wandering monsters are never surprised, because they come "moving in the direction of the party", but the party may be. Locked by `test_exploration.py::TestWandering` and `test_rest_hiding.py`.
+Dungeon checks stop during encounters and battles. Dungeon Adventuring describes wandering monsters as "moving in the direction of the party." They can't be surprised in a dungeon, though the party can. NPC adventurers still check for surprise. See `test_exploration.py::TestWandering` and `test_rest_hiding.py`.
+
+#### When to check for monsters outdoors
+
+Wilderness Adventuring gives the frequency but leaves the hour to the referee.
+
+> **Frequency:** A check is typically rolled once per day, but the referee may choose to make more checks: up to three or four per day.
+
+The first time the clock advances outdoors after each dawn, osrlib rolls 1d12 and schedules a check that many hours later. A late start can leave two checks due between the next two dawns. If they coincide, the game makes one check. A check lapses if the party is in town, in a dungeon or already in an encounter at that moment. Advancing time by rounds directly or with [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] also skips checks that fall during the advance.
+
+See `crawl/_travel.py`, [`DayCheck`][osrlib.crawl.states.DayCheck] and `test_travel.py::TestTheDaysCheck::test_the_hour_lapses_in_town_and_in_a_referees_time`.
+
+#### Which hex supplies the encounter
+
+Wilderness Adventuring says “The chance of encountering a wandering monster depends on the terrain being explored”. Hazards and Challenges adds “Each area should have its own table of wandering monsters, which the referee rolls on when an encounter takes place.”
+
+Use the terrain of the party's true hex when the check falls. A [zone](guides/settings-and-hex-maps.md#choose-what-the-party-can-meet) can replace the chance, the table or both. If the chosen row's condition fails, nothing appears. The game makes no second roll. Dungeon modifiers for noise, light and hiding don't apply. Even on the last step of a crossing, an encounter stops the party just inside its old hex. If the party stays there, one round of marching remains before it can enter the next hex.
+
+See `crawl/_travel.py` and `test_travel.py::TestTheDaysCheck`, especially `test_something_met_on_the_last_step_keeps_the_party_on_its_hex_until_it_is_dealt_with` and `test_a_zones_own_table_names_what_comes_and_a_row_can_wait_for_a_flag`.
+
+#### Interrupted sleep in camp
+
+Wilderness Adventuring calls for checks as part of the daily sequence. “The referee makes checks as applicable.”
+
+Even a party that rests all day faces a check. An encounter interrupts the current rest even on its last round. Whole turns already spent resting count toward recovery from fatigue and exhaustion. The interrupted rest gives no sleep or natural healing. Start a new rest after the encounter. In a rest of several days, completed days still count.
+
+See `crawl/exploration.py` and `test_travel.py::TestTheDaysCheck::test_an_encounter_in_camp_has_a_fire_and_ends_a_rest_that_the_party_can_begin_again`.
+
+#### Surprise on a hex
+
+Encounters says “Each side that is not already aware of the other’s presence rolls 1d6.” Wilderness Adventuring allows surprise on either side of a wandering encounter.
+
+> Wandering monsters are encountered 4d6 × 10 yards away.
+
+The distance falls to “1d4 × 10 yards” if either side is surprised. Both sides normally roll outdoors. In the dark, a visible [campfire](#campfire-light) or carried light gives the party away, so the monsters skip their roll. The dungeon rule for wandering monsters doesn't apply here.
+
+See `crawl/encounter.py` and `test_travel.py::TestGettingAway::test_monsters_that_are_surprised_never_see_the_party_go`.
+
+#### The party's first decision
+
+Encounters says “Any sides that are not surprised decide how they will respond to the encounter.” When both are surprised, “neither side has any advantage.”
+
+A wandering group that attacks on sight can still be hundreds of feet away. Unless the attackers alone gained surprise, osrlib gives the party an order before battle on a hex. The party can try [`Evade`][osrlib.crawl.commands.Evade]. If it spends a round instead, the usual rules for surprise and reaction apply. A referee who explicitly sets `stance="attacks"` on [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] starts battle immediately.
+
+See `crawl/encounter.py` and `test_travel.py::TestTheDaysCheck::test_a_party_that_sees_its_attackers_gives_the_first_order`.
 
 ### The encounter procedure
 
-Every encounter, keyed ones included, opens with three rolls: surprise, distance, and reaction. A room's distance is rolled and measured the same way as a corridor's.
+When an encounter opens, the game checks surprise, sets the distance and determines the monsters' reaction. Awareness, a specified distance or a fixed stance can replace a roll. See [surprise on a hex](#surprise-on-a-hex) for wilderness distances.
 
 Distance:
 
@@ -1681,7 +1726,7 @@ Surprise:
 
 Reaction: the SRD's reaction table assumes a referee who decides what each result means in play. osrlib sets the monsters' stance, their attitude toward the party, from the 2d6 roll:
 
-- 2 or less: the monsters attack at once.
+- 2 or less: the monsters attack. On a hex, check [who decides first](#the-partys-first-decision).
 - 3-5, hostile: the monsters attack at the end of the next encounter round, unless the party has started to evade or a parley has improved the stance.
 - 6-8, uncertain: the monsters wait, and the engine rolls the reaction again at the end of the round, with no modifier, unless they answered a parley in that round.
 - 9-11, indifferent: the party can pass freely.
@@ -1702,7 +1747,7 @@ A calm group is one whose stance is indifferent or friendly. The SRD's row for i
 
 - `PartWays` leaves a calm group. It takes one round and ends the encounter with the outcome `"departed"`. The party stays where it is, a wandering or spawned group is gone, and a keyed group stays in its area. Any other stance refuses it with `encounter.part_ways.not_calm`, and a pursuit with `encounter.part_ways.mid_pursuit`. A party in which nobody can act isn't refused, because the monsters let it be and otherwise it could only wait.
 - A `Wait` in front of a calm wandering group does the same: wandering monsters were on their way somewhere, so they go. A group that a referee's `SpawnMonsters` or `SpawnNpcParty` placed is there for the referee's reason, so it stays until the party leaves it. When such a group joins wandering monsters, a `Wait` sends neither away.
-- Any other `Wait` outside a pursuit emits `EncounterRoundPassedEvent` to the players, with the stance the monsters kept through the round, before the monsters act on it. A `Wait` in a pursuit emits the chase's own `PursuitEvent`.
+- Any other `Wait` outside a dungeon chase emits `EncounterRoundPassedEvent` to the players, with the stance the monsters kept through the round, before the monsters act on it. In a dungeon chase, `Wait` produces a `PursuitEvent`. On a hex it [stops the flight](#stopping-to-face-pursuers).
 - `UseFeature` works during an encounter with a calm group, for a feature the party can reach, and `exploration.feature.not_calm` refuses it in front of any other. A use that takes no turns takes one encounter round, because every act in an encounter does. A use with turns takes those turns, makes no wandering-monster checks, because the checks stop during encounters, and doesn't end the encounter. Its turns count toward the party's next required rest, as they do with no encounter open.
 
 In an encounter, every offensive act goes through `EngageBattle`, except for an item: a scroll, a wand, a staff, or a rod can be used outside a battle. A use of the party's that damages one of the encounter's monsters, kills it, puts a condition on it, or makes it roll a saving throw is an attack, whether or not the save holds. So a wand of paralysation, a *web*, a wand of fear, and a *charm person* are attacks, and so is a *disintegrate* that kills with no damage roll. The monsters turn hostile, and those that don't run off attack at the end of the round or when their surprise ends. A fixed stance turns too, as it does when a turning fails. The SRD doesn't say how monsters take such a use, so this is osrlib's ruling. It goes by what the use does and not by what it's for, so an *invisibility* read onto a monster counts too. A use that does none of the four, such as a wand of enemy detection, changes no stance. Turn undead is the other exception: it has a separate command, used in an encounter before any battle. Using it in front of onlookers that aren't undead starts a battle, which is osrlib's reading.
@@ -1829,7 +1874,11 @@ Locked by `test_keyed_authoring.py`, and, for the text, the condition, and the a
 
 ### Evasion and pursuit
 
-When the party evades, the engine compares the two sides' speeds, and a pursuit runs round by round until it ends.
+A [wilderness chase](#a-day-of-flight) takes a day at a time. A dungeon chase takes a round at a time.
+
+#### Pursuit in a dungeon
+
+When the party evades in a dungeon, the game compares the two sides' speeds.
 
 - The party's speed is its slowest member's running rate, in full feet per round. Each group's speed is its own running rate: a monster group runs at the full rate of its mode, chosen as [A monster moves in its fastest mode that works in a dungeon](#a-monster-moves-in-its-fastest-mode-that-works-in-a-dungeon) describes, and an NPC group at its slowest living member's rate. A dead member doesn't slow the group, as a dead party member doesn't slow the party, and a petrified party member doesn't either (see [A petrified member comes along as a dead member's body does](#a-petrified-member-comes-along-as-a-dead-members-body-does)). In osrlib 2.17.0 a chase counted an NPC group's dead members too, so a band whose slow members had died was still outrun. The engine doesn't model a group that strings out.
 - *Haste* doubles a side's speed when every member of that side who stands is under it, because the SRD's Haste page says "Subjects’ maximum movement rates are doubled" and a side runs at its slowest member's pace. A party with one member unhasted still runs at that member's rate. The battle's formation move reads the same rule, so a hasted party's retreat and the chase after it run at the same doubled rate. In osrlib 2.17.0 neither side's running rate read *haste*, so a hasted party ran at 120' from orcs at 120', and a hasted group ran at its ordinary rate.
@@ -1839,7 +1888,7 @@ When the party evades, the engine compares the two sides' speeds, and a pursuit 
 - A party in which nobody can choose what to do, because every living member is paralysed, petrified, asleep, or confused, can't choose to fight either. The session refuses `EngageBattle` with `encounter.engage.nobody_able_to_act`, and `EncounterView.engage_rejections` states the same answer. A party whose members are all dead or turned to stone has fallen, so its `EngageBattle` is still accepted and the battle ends in defeat. Such a party can only `Wait`, or leave a calm group with `PartWays`, and each round the monsters act on their reaction to it, as they do for any party that waits: a hostile group attacks at its deadline, and an uncertain one rolls again. A battle that opens on such a party ends in defeat at the end of its first round, as [A battle ends in defeat when nobody in the party can act](#a-battle-ends-in-defeat-when-nobody-in-the-party-can-act) describes.
 - Outside a battle, a confused member can't be told to do anything. Every command that names a member to act, or to take something into their hands, refuses a confused member with `session.command.member_confused`, after the checks for an unknown and an incapacitated member. The party can't walk when every living member is confused, and `MoveParty`, `UseStairs`, `TravelToTown`, and `EnterDungeon` are refused with `exploration.move.cannot_move` and the `reason` param `confused`. A party with one member who isn't confused moves, leading the confused along. A leave trap whose spring leaves only confused members standing cancels the step or the climb it interrupted, as it does when the spring paralyses the party. In a battle the behaviour table chooses a confused member's action instead (see [The battle round](#the-battle-round)).
 - The party can drop bait. `Evade(drop="treasure")` scatters every living member's coins, and `"food"` drops one ration per member (osrlib's reading). During the pursuit, `DropItems` drops new bait each round. Only living members' coins and rations count, and a member who can't act still counts. `EncounterView.evade_rejections` in the player view states, from the same check the command makes, which of these drops the session would accept now.
-- `Wait`, `DropItems`, `UseItem`, `GiveItems`, `TakeItems`, and `WakeMember` each take the encounter round, and during a pursuit that round is a pursuit round. So the party keeps running while a member drinks a potion or hands something over, and the gap changes as it does in any round of the chase.
+- `Wait`, `DropItems`, `UseItem`, `GiveItems`, `TakeItems`, and `WakeMember` each take the encounter round. During a dungeon chase the party keeps running while a member drinks a potion or hands something over, and the gap changes as it does in any round of the chase.
 - While monsters pursue the party, the session refuses `Parley` with `encounter.parley.mid_pursuit` and `TurnUndead` with `encounter.turning.mid_pursuit`. A refusal draws nothing, takes no time, and changes nothing. The SRD doesn't forbid either action: its Encounters page says "Any action is possible in an encounter" and lists parley among the common actions, and its Evasion and Pursuit page says only that "Each side is assumed to be running at full speed". So the refusal is osrlib's own rule, and the SRD gives no reason for it. The party can parley or turn again once the pursuit has ended.
 - Bait distracts the pursuers on 3-in-6 when it matches what they want. Intelligent monsters want treasure, and unintelligent monsters want food. A template's `intelligent` field says which one a monster is. The built-in templates set it where the monster's SRD page says so in its prose, such as the invisible stalker's "Highly intelligent" and the basilisk's "Unintelligent". They leave it `None` for every other monster, including one whose page calls it semi-intelligent or of low intelligence, because the SRD's bait rule names only intelligent and unintelligent monsters. So the treasure type decides the bait for those monsters, as the next bullet describes.
 - For a template whose `intelligent` is `None`, osrlib uses the treasure type as a stand-in for intelligence: a monster whose treasure type has letters wants treasure, and any other monster wants food. The SRD's General page says that an unintelligent monster can have treasure letters, so the stand-in can be wrong for such a monster. A template that an adventure bundles can set `intelligent` to say which bait tempts its monster.
@@ -1859,6 +1908,70 @@ When the party evades, the engine compares the two sides' speeds, and a pursuit 
 - Running exhaustion gives −2 to attacks, damage, and AC until the party rests for three turns. The engine applies the AC penalty as +2 to attackers' rolls, through `attack_penalty_of_attackers`.
 
 Locked by `test_encounter.py::TestEvasionAndPursuit`, the curated `intelligent` values, the page text each one rests on, and the bait for each curated monster by `test_pursuit_intelligence.py`, the party with nobody able to act by `test_evade_nobody_able.py`, the two refusals by `test_encounter.py::TestNoParleyOrTurningDuringAChase`, and the item commands' round by `test_member_reach.py::test_give_items_works_in_an_encounter_and_takes_a_round`, the groups' distances during and after a chase by `test_pursuit_distances.py`, who chases, at what speed, and when the party outruns them by `test_pursuit_rates.py`, and the flight through a door by `test_pursuit_doors.py`.
+
+#### Who pursues on a hex
+
+Encounters leaves the decision to the referee.
+
+> **Monsters:** The referee must decide whether monsters pursue fleeing PCs. (A low roll on the Monster Reactions table may be taken to indicate that the monster will pursue.)
+
+Only hostile or attacking groups give chase. A fleeing group or one with nobody able to follow stays behind. A group with morale 2 stays behind unless it has already passed two morale checks. Even a slower group can force a day of flight. Count living party members and mobile pursuers for the wilderness table. Compare the party's running rate with the fastest pursuing group's rate. No new group can join a chase.
+
+See `crawl/_flight.py`, `crawl/encounter.py` and `test_travel.py::TestGettingAway::test_a_party_that_runs_for_a_day_and_then_escapes`.
+
+#### Cover and surprise during evasion
+
+Evasion and Pursuit suggests that “dense woodland may give a surprised side a 10% chance of evasion.” For the usual roll, “in a densely wooded area, the chance of evasion may be increased by 25%.”
+
+Forest and jungle count as dense woodland. If only the party was surprised, it has that 10% chance against pursuers there and can't evade them elsewhere. If only the monsters were surprised, the party escapes automatically while they lose their round. Otherwise use the wilderness table. Add 25 percentage points for forest or jungle and another 25 if the party is at least twice as fast. Subtract 25 if the pursuers are at least twice as fast. Limit the adjusted chance to 5%-100%.
+
+See [`evasion_chance`][osrlib.core.wilderness.evasion_chance] in `core/wilderness.py`, `test_wilderness.py::test_evasion_sizes_speed_woodland_and_minimum` and `test_wilderness.py::test_surprise_precedes_modifiers_except_when_mutual`.
+
+#### A day of flight
+
+Evasion and Pursuit specifies a direction but no distance.
+
+> The fleeing side moves in a random direction, determined by the referee (no mapping is possible).
+
+A failed evasion costs 24 hours of flight. The party eats, gets no sleep and uses up its march. Roll 1d6 clockwise from north. Move one hex, turning aside from water and the map edge [as on a wrong turn](#breaking-a-tie-between-open-directions). Stay put if there's no way out. The players learn the direction and see the arrival as usual. Flight alone neither loses nor restores bearings. One hex gives the party one arrival where it can recognize a landmark or trigger an event.
+
+See `crawl/_flight.py`, `test_travel.py::TestGettingAway::test_a_party_that_runs_for_a_day_and_then_escapes` and `test_losing_the_way.py::test_a_chase_says_nothing_of_where_the_party_is`.
+
+#### Where a chase ends
+
+Evasion and Pursuit says “If the pursuing side’s movement rate is greater than that of the fleeing side, there is a 50% chance of it catching up.”
+
+Reaching a town hex ends the chase before this roll. The party still has to enter town. A party unable to run at day's end is caught where it stands. If the last pursuer dies during the day, the chase ends on the current hex at that time.
+
+See `crawl/_flight.py` and `test_travel.py::TestGettingAway`, especially `test_a_town_shelters_the_party`, `test_a_party_that_can_no_longer_run_is_caught_where_it_is_and_still_has_an_order` and `test_a_vampire_that_chases_the_party_until_dawn_burns`.
+
+#### Stopping to face pursuers
+
+Evasion and Pursuit leaves the next move to the fleeing side.
+
+> If the fleeing group decides to stop fleeing, it is caught (the pursuit ends).
+
+Pursuers who catch up finish 5 feet away. Otherwise roll a fresh encounter distance without surprise. The party can try to evade again or stop at that distance. Entering battle or spending a round on anything else, even waiting or talking, counts as stopping. A caught party can't evade while the group still threatens it. A successful parley can remove the threat.
+
+See `crawl/encounter.py`, `crawl/_flight.py` and `test_travel.py::TestGettingAway`, especially `test_a_party_that_stops_running_fights_at_a_distance` and `test_a_party_that_talks_its_pursuers_round_can_leave`.
+
+#### What stays behind
+
+Treasure Types says “Each individual carries this much treasure.” Evasion and Pursuit gives the rule for dropped treasure under In the Dungeon.
+
+> **Dropping treasure:** Intelligent monsters have a 3-in-6 chance of stopping pursuit to pick up treasure dropped by fleeing characters.
+
+On a hex, the slain leave their goods in the pile where the flight begins. Groups that can't or won't pursue stay behind. The dungeon rules for distracting pursuers with food or treasure don't apply outdoors. Goods scattered with `Evade` are lost, though dropping coins can lighten the load enough to run.
+
+See `crawl/_flight.py`, `crawl/encounter.py` and `test_travel.py::TestGettingAway::test_the_slain_and_the_helpless_stay_on_the_hex_that_the_party_runs_from`.
+
+#### Retreat from a wilderness battle
+
+Encounters limits evasion to “before combat has begun”.
+
+osrlib also uses the wilderness roll when a formation retreats from battle. The fight ends first. Treat the opponents as attackers and ignore surprise, even if the monsters caught the party earlier. A failed roll starts another day of flight.
+
+See `crawl/encounter.py` and `test_travel.py::TestGettingAway::test_a_retreat_from_battle_leads_into_the_same_chase`.
 
 ### The battle round
 
@@ -1960,13 +2073,13 @@ Locked by `test_member_positions.py::TestACloseMovesOnlyTheMember` and `TestFall
 
 The party moves as a formation when every declarer makes the same defensive move. That's the convention of The Bard's Tale, where the party moves as one:
 
-- When every declarer retreats, the formation moves off at the full encounter rate of the slowest member who stands (the OSE SRD's Combat page says "full encounter movement rate"). The retreat is an evasion, judged as [Evasion and pursuit](#evasion-and-pursuit) describes: the party gets away at once when it runs faster than every group that would follow, and otherwise the running pursuit begins when the battle turns into a pursuit at the end of the round.
+- When every declarer retreats, the formation moves off at the full encounter rate of the slowest member who stands (the OSE SRD's Combat page says "full encounter movement rate"). In a dungeon, the party escapes if it outruns everyone who would follow. Otherwise a [dungeon chase](#pursuit-in-a-dungeon) begins. On a hex, use the [wilderness evasion roll](#retreat-from-a-wilderness-battle).
 - When every declarer makes a fighting withdrawal, the formation backs off at half that rate.
 - A formation move moves the groups, not the members. Every group's distance grows by the formation's move, and no member's advance changes, so members who stand apart stay apart. *Haste* doubles the move only when every member who stands has it.
 - A battle screen sees each group's `distance_feet` grow by the move, and every `member_distance_feet` grow by the same amount, while `EncounterView.advance_feet` doesn't change. So the screen redraws the gap between the party and each group, not the members' places.
 - `move="close"` never moves the formation. It moves only the member who declares it, and it needs no agreement.
 - A round whose only declarer declares a defensive move is a formation move, because everyone agreed.
-- When a formation retreat turns the battle into a pursuit, the pursuit's starting gap is the smallest distance from a standing member to a group that can follow, measured after the move. A standing member is one who is neither dead nor turned to stone, because a statue doesn't run. So a member who stood forward of the others starts the chase nearest the pursuers.
+- When a formation retreat starts a dungeon chase, the starting gap is the smallest distance from a standing member to a group that can follow, measured after the move. A standing member is one who is neither dead nor turned to stone, because a statue doesn't run. So a member who stood forward of the others starts the chase nearest the pursuers.
 
 The `move` field takes the SRD's two defensive moves and `close`. Schema versions before 4 had a fourth move, `withdraw`. When osrlib loads an older command log, its lossless migration, which converts the log to the current schema without losing information, removes `withdraw` from the declaration and leaves the member holding, which is how that round played out.
 
@@ -2138,7 +2251,7 @@ Waking a sleeper:
 - The SRD's Sleep page says "**Awakening:** Enchanted creatures can be forcefully awakened (e.g. by slapping)." [`WakeMember`][osrlib.crawl.commands.WakeMember] lets a member who can act wake a member asleep from the spell, and a battle declaration with `action="wake"` does the same in a battle, as the waker's action for the round, with the reach check of a hand-over. The sleeper's sleep ends at once.
 - The rule is about creatures "enchanted by this spell", so a wake ends only the effects of the kind `sleep`, the kind every *sleep* spell's effect has, whether a member, a monster, an NPC adventurer, a scroll, or a device cast it. A sleeper with any other sleep is refused with `exploration.wake.not_enchanted`: a referee's [`SetMemberCondition`][osrlib.crawl.commands.SetMemberCondition] with `asleep`, whose effect has the kind `asleep`, and an authored trap's sleep, whose kind is `trap_asleep`. The marker is the kind the spell's effect has always had, so a sleeper in a save from 2.18.0 can be woken. The kinds are in `PlayerView.effects`, so the refusal reveals nothing.
 - A dead sleeper is refused with `party.member.dead`, a petrified one with `exploration.wake.target_petrified`, and a member who isn't asleep with `exploration.wake.not_asleep`. The checks of the waker come first.
-- Waking takes no time in town, on the road, and while exploring, as a hand-over does. In an encounter it takes the encounter round, and during a pursuit that round is a pursuit round. `PlayerView.wake_member_rejections` answers for every pair of members from the check the command makes, keyed by the sleeper and then by the waker.
+- Waking takes no time in town, on the road, and while exploring, as a hand-over does. In an encounter it takes the encounter round. That round advances a dungeon chase or stops a wilderness flight. `PlayerView.wake_member_rejections` answers for every pair of members from the check the command makes, keyed by the sleeper and then by the waker.
 - Monsters and NPC adventurers can wake a sleeper of their group with a `MonsterAction` of the kind `"wake"`, judged by the same check of the sleeper. A group stands together at one distance from the party, so its members are beside each other. The wake is the waker's one action for the round, so a monster that has carried out its action can't also wake a sleeper. The default NPC policy, `NpcPartyPolicy`, has an NPC that would otherwise do nothing, because it has no member to attack or stands behind its band's front rank, wake the first sleeper of its band. It never gives up a heal, a potion, a cast, a shot, or an attack for it. The default monster policy, `ScriptedPolicy`, never wakes a monster. That is the default policy's choice, not a rule: nothing in the monster data says which monsters have the wit to shake a companion awake, so a game whose monsters do it gives them a policy of its own.
 
 Locked by `test_wake_member.py`.
@@ -2166,7 +2279,7 @@ Locked by `test_member_reach.py`, `test_potion_target.py`, `test_review_fixes.py
 
 The SRD has no rule for changing weapons in a fight. Its Combat page lists what a character does in a round and says "Other actions need not be declared", and its Referee's Role page says "When a player wishes to do something not covered by a standard rule, the referee must consider how to determine the outcome". osrlib's ruling is that a member can ready one weapon, piece of gear with a combat use, or shield from their pack during an encounter or a battle, and that doing so takes the member's action for the round ([#706](https://github.com/mmacy/osrlib-python/issues/706)). Tables rule it both ways, so the cost is the flag [`readying_takes_action`](#readying_takes_action-default-on), and with the flag off readying is free. This entry describes the default. The rest of it, what can be readied and what a readying puts away, holds under either setting.
 
-- `EquipItem` and `UnequipItem` are legal only in town, on the road, and while exploring, so without this ruling a fighter who meets goblins 60' away with a sword and a shield equipped and a short bow in the pack can't shoot them. In an encounter the readying is a `ReadyItem` command, which takes the encounter round as `UseItem` does, and during a pursuit that round is a pursuit round. In an abstract battle it's a declaration with `action="ready_item"` and the item in `item_id`, which resolves in the party's magic phase with the party's other item uses, so the member attacks with the weapon from the next round. On a grid it's a `TacticalAction` with `action="ready_item"`, in the spells phase, and it ends the member's turn as a `use_item` does.
+- `EquipItem` and `UnequipItem` are legal only in town, on the road, and while exploring, so without this ruling a fighter who meets goblins 60' away with a sword and a shield equipped and a short bow in the pack can't shoot them. In an encounter the readying is a `ReadyItem` command, which takes the encounter round as `UseItem` does. That round advances a dungeon chase or stops a wilderness flight. In an abstract battle it's a declaration with `action="ready_item"` and the item in `item_id`, which resolves in the party's magic phase with the party's other item uses, so the member attacks with the weapon from the next round. On a grid it's a `TacticalAction` with `action="ready_item"`, in the spells phase, and it ends the member's turn as a `use_item` does.
 - Only what a member fights with can be readied: a weapon, gear with a combat use such as a torch or a flask of oil, an enchanted weapon, a magic staff, and a shield, mundane or magic. Armour, a ring, a wand, a rod, and a miscellaneous magic item can't be readied in a fight, and the session refuses them with `items.ready.not_weapon_or_shield`. An item that `EquipItem` calls not equippable, such as a potion or ammunition, keeps `items.equip.not_equippable`.
 - The result is what `EquipItem` gives while exploring. The class checks are the same, a readied weapon joins the member's wielded weapons beside the ones already there, a mundane stack is readied whole, and a magic item's worn effects attach.
 - Where `EquipItem` would refuse a two-handed weapon beside a shield with `items.equip.two_handed_with_shield`, a readying puts the conflicting items back in the pack first, in the same action: the shield for a two-handed weapon, and every wielded two-handed weapon for a shield. A shield readied while another is worn puts the worn shield away first, ahead of any two-handed weapon. Neither equip command is legal in a fight, so refusing would leave the fighter no way to draw the bow. Each item goes back as `UnequipItem` puts it there, releasing a magic item's worn effects. A cursed item whose curse has been revealed can't come off, so the session refuses the readying with `items.curse.stuck`, and nothing changes. A cursed item whose curse hasn't been revealed goes back to the pack and stays unrevealed, as it does for `UnequipItem`.

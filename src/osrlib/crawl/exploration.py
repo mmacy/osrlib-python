@@ -809,8 +809,8 @@ def wandering_interval(session) -> int:
 
     Returns:
         The interval in turns for the level the party is on. Outside a dungeon it's 1000000000, a
-        number the turn counter never reaches, because no wandering-monster checks run in town or
-        on the road.
+            number the turn counter never reaches. The daily check on the road uses
+            [`Journey.check`][osrlib.crawl.states.Journey.check] instead.
 
     Examples:
         ```python
@@ -857,7 +857,11 @@ def wandering_interval(session) -> int:
 
 
 def wandering_check(session, *, resting: bool = False) -> tuple[list[Event], bool]:
-    """Roll one wandering-monster check, and when monsters come, spawn them and open the encounter.
+    """Check for wandering monsters in a dungeon and open an encounter if any appear.
+
+    On a hex, use [`Travel`][osrlib.crawl.commands.Travel] or [`Rest`][osrlib.crawl.commands.Rest].
+    The game checks for encounters as time passes and reports each check to the referee in an
+    [`EncounterCheckEvent`][osrlib.crawl.events.EncounterCheckEvent].
 
     [`GameSession.advance_turns`][osrlib.crawl.session.GameSession.advance_turns] calls this every
     [`wandering_interval`][osrlib.crawl.exploration.wandering_interval] turns while the session is in
@@ -916,8 +920,7 @@ def wandering_check(session, *, resting: bool = False) -> tuple[list[Event], boo
         NPC party.
 
     Raises:
-        ValueError: If the party isn't in a dungeon, because no wandering-monster checks run in
-            town or on the road. The call changes nothing before it raises. To check first, test
+        ValueError: If the party isn't in a dungeon. The call changes nothing before it raises. To check first, test
             that `session.dungeon_state.location.kind` is `"dungeon"`.
 
     Examples:
@@ -998,11 +1001,10 @@ def wandering_check(session, *, resting: bool = False) -> tuple[list[Event], boo
 def _meet(
     session, row: EncounterTableRow, stream, *, kind: str, monsters_roll_surprise: bool, campfire: bool = False
 ) -> list[Event]:
-    """Field what an encounter table's row names, and open the encounter with it.
+    """Generate the group for a dungeon or wilderness table row and open the encounter.
 
-    The dungeon's wandering check and the day's check on the road both end here. The row's count dice and its choice
-    of individuals draw from `stream`. An NPC party always rolls for surprise. `monsters_roll_surprise` says whether
-    monsters do.
+    Use the calling check's stream for counts and variants. NPC parties can be surprised even when other
+    wandering monsters can't. A visible light in the dark still gives the party away.
     """
     from osrlib.crawl import encounter as encounter_module
 
@@ -1014,13 +1016,9 @@ def _meet(
     count = max(1, count)
     entry = row.entry
     if entry.kind == "npc_party":
-        # An NPC-party row generates a party rather than a monster group. This function
-        # rolls the row's count dice on the wandering stream, the generator builds the
-        # party, and the encounter opens as usual: surprise for both sides, distance,
-        # and a reaction roll. NPC parties roll on the reaction table like monsters,
-        # parley works on them, and an author's fixed stance doesn't apply.
+        # NPC parties use the normal reaction roll and can parley.
         if isinstance(row, HighLevelPartyRow):
-            # Its leader and followers each have their own class and level rules, which `party_kind` doesn't say.
+            # The expert party kind alone doesn't specify the leader's and followers' classes and levels.
             party, bundle, npc_events = _field_high_level_party(session, row)
         else:
             party, bundle, npc_events = _field_npc_party(session, entry.party_kind, count)

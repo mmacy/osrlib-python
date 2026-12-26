@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Wandering monsters can interrupt a march or a night in camp. Set the chance and table for each zone, and offer `Evade` before battle to give the party a chance to escape or flee for a day ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
 - Start a fight on the road with `SpawnMonsters` or `SpawnNpcParty` and resume travel on the same hex. Both views show outdoor movement rates and ranges in feet, with the outdoor multiplier already applied ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
 - Draw the players' map and offer the next march from `PlayerView.travel`. The party forages as it travels and can lose its way without knowing it, so only the referee sees the true position until the party gets its bearings ([#1052](https://github.com/mmacy/osrlib-python/pull/1052)).
 - Leave gear or treasure on a hex and come back for it. If the party falls on the road, `CarryOn` leaves items an unfinished adventure needs on that hex for the next party ([#1050](https://github.com/mmacy/osrlib-python/pull/1050)).

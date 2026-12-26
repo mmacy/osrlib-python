@@ -420,22 +420,21 @@ class TravelDay(_Model):
 
 
 class DayCheck(_Model):
-    """The hours at which the referee checks for a wandering encounter on the road.
+    """The referee's schedule for wandering encounters on the road.
 
-    Read [`Journey.check`][osrlib.crawl.states.Journey.check] on the server. The first time the clock moves outdoors
-    after each dawn, the session rolls [`roll_encounter_hour`][osrlib.core.wilderness.roll_encounter_hour] and makes
-    the check that many hours later. An hour that passes while the party is in town, in a dungeon, or in an encounter
-    lapses. Never show it to players.
+    Read [`Journey.check`][osrlib.crawl.states.Journey.check] in the referee view. The first time the clock advances
+    outdoors after dawn, [`roll_encounter_hour`][osrlib.core.wilderness.roll_encounter_hour] sets a delay of 1-12 hours.
+    A check that falls in town, in a dungeon, during another encounter or during
+    [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] lapses. Never show the schedule to players.
     """
 
     model_config = ConfigDict(validate_assignment=True)
 
     next_dawn: int = Field(ge=0)
-    """The round of the dawn after the last roll. The session rolls again the first time it passes time outdoors from
-    then on."""
+    """The first dawn after the last scheduling roll, in rounds from the start of the game clock."""
     due: list[Annotated[int, Field(ge=0)]] = []
-    """The rounds of the checks still to come. There can be two for a party that set out late in the day, because the
-    first can fall after the next dawn."""
+    """Scheduled rounds on the game clock. A late start can leave two checks due after dawn. Ignore past rounds.
+    An empty list means there are no pending checks."""
 
 
 class KnownSite(_Model):

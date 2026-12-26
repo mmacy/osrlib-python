@@ -1,7 +1,6 @@
-"""Running from an encounter in the open, where a chase lasts days instead of rounds.
+"""Resolve a day of flight after a failed evasion on a wilderness hex.
 
-`Evade` on the road and a retreat from a battle there both come here. A dungeon's chase, which counts rounds, is in
-`osrlib.crawl.encounter`.
+Both `Evade` and a formation retreat call `_run`. Dungeon chases run by the round in `osrlib.crawl.encounter`.
 """
 
 from osrlib.core.clock import ROUNDS_PER_DAY
@@ -39,8 +38,7 @@ def _pursuers(session) -> list:
 def _rejections(session) -> list[Rejection]:
     """Return why the party can't run from what it has met in the open.
 
-    A group that won't chase for a reason that the players can't see still counts, so that the answer doesn't tell
-    them.
+    Count groups that could follow even if their morale rules out pursuit. A refusal mustn't reveal morale.
     """
     state = session.encounter
     if state.stance not in _CHASING_STANCES or not any(
@@ -93,7 +91,7 @@ def _pursuit_rate(session, pursuers) -> int:
 
 
 def _run_for_a_day(session, pursuers) -> list[Event]:
-    """Run from the pursuers for 24 hours, end on a neighbouring hex, and find out whether they caught up."""
+    """Run for up to 24 hours, move one hex if possible and check whether the pursuers caught up."""
     state, journey = session.encounter, _journey(session)
     events = _leave_the_rest(session, pursuers)
     flight = state.flight = encounter.FlightState(days=1 if state.flight is None else state.flight.days + 1)
@@ -125,7 +123,7 @@ def _run_for_a_day(session, pursuers) -> list[Event]:
     distance = battle.MELEE_RANGE_FEET if caught else roll_encounter_distance(surprised=False, stream=stream)
     for group in state.groups:
         group.distance_feet = distance
-    # They attack at the end of the next round, whatever the party spends it on.
+    # Hostile groups attack after the next round unless the party changes their stance.
     state.hostile_deadline = state.round + 1
     events.append(FlightRolledEvent(heading=heading, catch_up=die))
     events.append(_flight_event("caught" if caught else "pursued", flight, way))
@@ -139,7 +137,7 @@ def _flight_event(outcome: str, flight, way: HexDirection | None) -> FlightEvent
 
 
 def _leave_the_rest(session, pursuers) -> list[Event]:
-    """Settle everyone who stays on the hex that the party runs from: the slain, the calm, and the helpless."""
+    """Leave non-pursuers and the treasure of the slain on the starting hex."""
     state = session.encounter
     events: list[Event] = []
     for group in pursuers:

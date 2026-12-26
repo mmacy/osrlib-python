@@ -2297,18 +2297,19 @@ class EncounterGroupView(_Model):
     still offer it as a target. During a chase, read `pursuing` to tell which groups are chasing the
     party."""
     pursuing: bool = False
-    """True while the party is running from a chase and this group is one of the pursuers. False when no
-    chase is running, in a battle, and for a group that isn't chasing the party. On a hex, it's true between the
-    days of a flight until the monsters catch the party or it stops.
+    """Whether this group is chasing the party. It's false in battle and after the party stops or is caught.
+
+    On a hex, check this flag after each day of flight. Groups that stayed behind no longer appear in the
+    encounter. In a dungeon, groups that drop out can still appear.
 
     Use it to name the pursuers, such as "The goblins give chase", rather than reading `fled`. A group
     that hasn't fled can still be out of the chase. Its living members are held by a condition that
     stops it pursuing, such as sleep, paralysis, fear, turning, or a web, or all of its members are
-    dead, or it's running after a failed morale check, with `fleeing` true. A group also stays out
+    dead, or it's running after a failed morale check, with `fleeing` true. In a dungeon a group also stays out
     when it dropped out and fell more than 120' behind before it could follow again, and while the
     party runs faster than it, as it does from zombies that run at 60'.
 
-    The view asks the check that the next chase round runs to pick its pursuers, so after a command
+    In a dungeon, the view uses the next round's check to pick its pursuers, so after a command
     that ran a chase round, the flag is true for the groups that moved as pursuers in that round. A
     [`UseItem`][osrlib.crawl.commands.UseItem] that paralyses or frightens a pursuer takes effect
     before the round it takes, so in the view after that command the group's flag is already false.
@@ -2318,7 +2319,7 @@ class EncounterGroupView(_Model):
     [`PursuitState.pursuer_ids`][osrlib.crawl.encounter.PursuitState.pursuer_ids] records the groups
     that pursued in the latest round, in the session state that the referee view contains.
 
-    A group that dropped out of the chase stays in `groups` until the encounter ends, with `pursuing`
+    A group that dropped out of a dungeon chase stays in `groups` until the encounter ends, with `pursuing`
     and `fled` false and `fleeing` unchanged. Its `distance_feet` grows by the party's running rate
     each round, because it stands still while the party runs on. Show it as left behind, not as
     chasing or routed.
@@ -2517,16 +2518,17 @@ class EncounterView(_Model):
     battle_round: int | None = None
     """The current battle round, counting from the first. `None` outside a battle."""
     pursuit_gap_feet: int | None = None
-    """How far ahead of its nearest pursuer the fleeing party is, in feet. `None` when the party
-    isn't being pursued. A pursuing group's `distance_feet` in `groups` shows the same chase, so the
+    """The gap to the nearest pursuer in a dungeon, in feet. `None` outside a dungeon chase.
+    Each pursuing group has a `distance_feet` value, so the
     nearest pursuer's distance is this value. Each group's
     [`pursuing`][osrlib.crawl.views.EncounterGroupView.pursuing] says whether it's one of the
     pursuers."""
     flight_days: int | None = None
-    """How many days the party has run from these monsters in the open, or `None` when it hasn't. While they're still
-    behind it, each group's [`pursuing`][osrlib.crawl.views.EncounterGroupView.pursuing] is true and the party can
-    run on with [`Evade`][osrlib.crawl.commands.Evade]. Once they catch it, or it stops, `evade_rejections` has
-    `encounter.evade.caught`."""
+    """Days the party has fled on the map in this encounter, or `None` before the first day or in a dungeon.
+
+    The count stays set after capture. Check [`pursuing`][osrlib.crawl.views.EncounterGroupView.pursuing] on each
+    group to see who still follows. In `encounter` mode, offer [`Evade`][osrlib.crawl.commands.Evade] again when
+    [`evade_rejections`][osrlib.crawl.views.EncounterView.evade_rejections] is empty for the chosen drop."""
     declarers: tuple[str, ...] = ()
     """Every member who has to declare this round, in marching order: the ones living and
     able to act. A [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] with any
@@ -2711,7 +2713,11 @@ class EncounterView(_Model):
 
     The codes you'll meet are these:
 
-    - `encounter.evade.already_evading`, for every value, while a pursuit is running, as `pursuit_gap_feet` shows.
+    - `encounter.evade.surprised` when only the party was surprised on a hex outside forest or jungle
+      and faces hostile or attacking monsters that can follow.
+    - `encounter.evade.caught` when the party was caught or stopped during a wilderness chase and
+      still faces a threat. Check again after a parley.
+    - `encounter.evade.already_evading` for every drop during a dungeon chase.
       Each round of a pursuit comes from a [`Wait`][osrlib.crawl.commands.Wait] or a
       [`DropItems`][osrlib.crawl.commands.DropItems] instead.
     - `encounter.evade.nobody_able_to_act`, for every value, when no living member can act, because each one is
@@ -2737,9 +2743,8 @@ class EncounterView(_Model):
     member's coins and rations don't count. A member who is alive but can't act, such as one who is asleep or
     paralysed, counts, as long as another member can act.
 
-    While the session is in the `encounter` mode and no pursuit is running, the `"none"` entry is empty unless the party
-    can't run: nobody can act, a member is caught in a *web*, or a member carries too much to move. Only the overload
-    can clear with a drop, so read the `"treasure"` entry before you tell the player that the party can't evade.
+    If a member carries too much to run, check the `"treasure"` entry before disabling evasion. Scattering
+    coins can clear an overload, even on a hex where bait can't distract pursuers.
 
     The map has an entry for every value while the session is in the `encounter` mode. In a battle, the map is empty,
     because the session refuses every `Evade` there with `session.command.wrong_mode`. An `EncounterView` that osrlib
@@ -2761,7 +2766,7 @@ class EncounterView(_Model):
 
     The codes you'll meet are these:
 
-    - `encounter.turning.mid_pursuit`, for every member, while a pursuit is running, as `pursuit_gap_feet` shows.
+    - `encounter.turning.mid_pursuit`, for every member, during a dungeon chase, as `pursuit_gap_feet` shows.
     - `magic.turning.not_a_turner`, whose `class` param is the member's class id, for a living member whose class
       can't turn undead, whether or not they can act.
     - `session.command.member_incapacitated`, in the `encounter` mode, for a member who is dead and for a member of a
@@ -2855,9 +2860,10 @@ class EncounterView(_Model):
     `EncounterView` that osrlib 2.18.0 built validates with it empty."""
     evade_returns_to: Position | None = None
     """The cell the party goes back to when it gets away from this encounter without naming a door, or `None` when it
-    will stay where it is.
+    will stay on the same cell. On a hex it's always `None`. Read the new position from
+    [`PlayerView.travel`][osrlib.crawl.views.PlayerView.travel] after each day of flight.
 
-    A party gets away with an [`Evade`][osrlib.crawl.commands.Evade], a retreat from a battle, or an escape from the
+    In a dungeon the party can evade with [`Evade`][osrlib.crawl.commands.Evade], retreat or escape from the
     chase that follows either. When a step from outside a keyed area opened the encounter, the party goes back to the
     cell it stepped in from. It stays where it is after a wandering or a spawned encounter, when it came into the area
     another way, such as by a stair, and when it opened the encounter with an
@@ -4559,7 +4565,8 @@ class RefereeView(_Model):
     """A private copy of [`PartyState.journey`][osrlib.crawl.states.PartyState.journey] for the referee.
 
     Read `at` for the true position, `reckoned` for a lost party's estimate and `day.veer` for the day's error
-    once rolled. The full map is in `adventure.setting`. Never use these fields to correct the players' chart.
+    once rolled. [`check`][osrlib.crawl.states.Journey.check] gives the private schedule of wilderness encounters.
+    The full map is in `adventure.setting`. Never use these fields to correct the players' chart.
     Without a map, `journey` is `None` and the serialized view omits it."""
     away: tuple[MemberRecord, ...] = ()
     """Copies of the full [`MemberRecord`][osrlib.crawl.states.MemberRecord] entries in
@@ -7055,8 +7062,7 @@ def _encounter_view(session) -> EncounterView | None:
     placement = _placement(session)
     living_ids = [member.id for member in session.party.living_members()]
     hidden_ids = _referee_companion_ids(session)
-    # The pursuers come from the check the next chase round runs, asked once for the whole view. A group's distance
-    # and conditions already show the players whether it keeps up, so the flag reveals nothing new.
+    # Use the next round's check in a dungeon. On a hex, don't reveal a hidden morale score.
     pursuer_ids = set()
     if state.pursuit is not None:
         pursuer_ids = {group.id for group in _chase_pursuers(session, state.pursuit)}
