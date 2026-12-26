@@ -1084,9 +1084,11 @@ See `crawl/_travel.py` and `test_losing_the_way.py::test_a_safe_step_keeps_its_c
 
 Hazards and Challenges says "For example, if the party intends to head north, the referee may determine that they are actually heading northeast."
 
-osrlib chooses left or right with equal probability. On every unsafe crossing that marching day, turn 60° to that side from the direction the players chose. A safe crossing or regaining bearings doesn't cancel the day's turn. If the turn would lead off the map or into water, take the [nearest open direction](#breaking-a-tie-between-open-directions). Tomorrow's roll can put the party back on course without revealing yesterday's mistake.
+osrlib chooses left or right with equal probability. On each unsafe crossing that marching day, the party turns 60° to that side from the direction the players chose. If the turn would lead off the map or into water, the party takes the [nearest open direction](#breaking-a-tie-between-open-directions).
 
-See `crawl/_travel.py`, `test_losing_the_way.py::test_a_party_veers_to_one_side_all_day_and_finds_out_when_it_sees_a_landmark`, and `test_losing_the_way.py::test_a_party_that_veers_into_water_takes_the_way_nearest_its_own`.
+A safe crossing prevents a turn on that step alone. [Regaining bearings](#how-a-lost-party-gets-its-bearings) cancels the wrong turn for the rest of the marching day. The party has already rolled for that day, so it gets no second roll. Conversely, tomorrow's roll can put the party back on course without revealing yesterday's mistake.
+
+See `crawl/_travel.py`, `crawl/_journey.py`, `test_losing_the_way.py::test_finding_its_bearings_ends_the_days_wrong_turn_without_another_roll`, `test_losing_the_way.py::test_a_party_veers_to_one_side_all_day_and_finds_out_when_it_sees_a_landmark`, and `test_losing_the_way.py::test_a_party_that_veers_into_water_takes_the_way_nearest_its_own`.
 
 ### Which routes, guides, and landmarks prevent a wrong turn
 
@@ -1109,7 +1111,7 @@ A lost party gets its bearings in any of these circumstances.
 - It reaches a town hex, gains a guide, or sees a landmark with a unique name. At a distance, the party has only the landmark's name to identify it. Two landmarks with the same name can still guide a step toward them.
 - It recognizes a named place, dungeon entrance, or pile of goods charted elsewhere. On the hex itself, the party can distinguish places by name and description together. If both match more than one place, recognizing the place alone can't settle the party's position.
 - The surroundings contradict the chart, including notes made while lost. Compare terrain, route names and directions, shores, named places, visible entrances, and piles. A known entrance or pile implies dry land even on an otherwise blank hex. The players know the map's dimensions, so the edge also counts.
-- A charted landmark is missing or lies in an unexpected direction, or a pile is missing on arrival. Picking up or dropping goods without leaving the hex gives no clue. Neither does the absence of an entrance hidden by `shown_when`.
+- A charted dungeon entrance is missing at the party's believed address, even on otherwise blank terrain. An entrance hidden by `shown_when` gives no clue. A missing pile or a charted landmark that's missing or in the wrong direction also reveals the mistake. Picking up or dropping goods without leaving the hex gives no clue.
 - The referee moves the party with [`PlaceParty`][osrlib.crawl.commands.PlaceParty], or the party [reaches a hex named in a pattern](#which-hex-triggers-an-arrival) or [emerges on a different hex](#where-to-draw-the-party-during-a-tunnel-crossing).
 
 When the party gets its bearings, the game moves its discoveries to their true addresses. [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] reports a correction even if only an earlier entry was wrong. A correction when a game opens appears in the first view without an event.
@@ -1674,9 +1676,13 @@ See `crawl/_travel.py`, [`DayCheck`][osrlib.crawl.states.DayCheck] and `test_tra
 
 Wilderness Adventuring says “The chance of encountering a wandering monster depends on the terrain being explored”. Hazards and Challenges adds “Each area should have its own table of wandering monsters, which the referee rolls on when an encounter takes place.”
 
-Use the terrain of the party's true hex when the check falls. A [zone](guides/settings-and-hex-maps.md#choose-what-the-party-can-meet) can replace the chance, the table or both. If the chosen row's condition fails, nothing appears. The game makes no second roll. Dungeon modifiers for noise, light and hiding don't apply. Even on the last step of a crossing, an encounter stops the party just inside its old hex. If the party stays there, one round of marching remains before it can enter the next hex. Only the rounds that the party walked count toward the crossing and the day's march. A round lost to surprise belongs to the encounter.
+Use the terrain of the party's true hex when the check falls. A [zone](guides/settings-and-hex-maps.md#choose-what-the-party-can-meet) can replace the chance, the table or both. If the chosen row's condition fails, nothing appears. The game makes no second roll. Dungeon modifiers for noise, light and hiding don't apply.
 
-See `crawl/_travel.py` and `test_travel.py::TestTheDaysCheck`, especially `test_a_round_lost_to_surprise_belongs_to_the_encounter_and_not_to_the_march`, `test_something_met_on_the_last_step_keeps_the_party_on_its_hex_until_it_is_dealt_with` and `test_a_zones_own_table_names_what_comes_and_a_row_can_wait_for_a_flag`.
+An encounter on the last step stops the party on its old hex with 100% of the distance covered. Only the rounds the party walked count toward that distance and the day's march. A round lost to surprise belongs to the encounter.
+
+If the party stays on that hex, the next [`Travel`][osrlib.crawl.commands.Travel] can cross the boundary in zero rounds, even after the day's march runs out. A waiting encounter check comes first. Crossing takes no time, so it schedules no new check and starts no new marching day. Even after a night in camp, the party can [stray](#how-far-the-party-strays) on the course of the day it marched there. Roll if this is that day's first unsafe crossing.
+
+See `crawl/_travel.py` and `test_travel.py::TestTheDaysCheck`, especially `test_a_round_lost_to_surprise_belongs_to_the_encounter_and_not_to_the_march`, `test_something_met_on_the_last_step_keeps_the_party_on_its_hex_until_it_is_dealt_with` and `test_a_zones_own_table_names_what_comes_and_a_row_can_wait_for_a_flag`. See also `test_losing_the_way.py::test_a_crossing_finished_after_camp_uses_the_previous_days_course_in_secret`.
 
 #### Interrupted sleep in camp
 

@@ -46,6 +46,8 @@ Run the King's Road along the third row from Alder at `0103` to Bell at `0503`. 
 
 Give each [`RouteSpec`][osrlib.crawl.region.RouteSpec] a path of at least two addresses. Include every step, even on a straight stretch. Consecutive hexes must touch and all must be dry. A river marks a route along its banks. Use `"water"` for a hex the party can't enter on foot. Use `"trail"` for a path through the woods.
 
+Allow for the slowest member when you space towns along a route. In eight hours the party in the [travel example](overland-travel.md#read-the-end-of-a-march) covers six hexes by road or four on clear ground at a base rate of 120 feet. At 60 feet in heavy armour, it covers three by road or two on clear ground. The four stretches of road between Alder and Bell then take a forced march or a stop overnight.
+
 Mark Crow Tor as a [named place][osrlib.crawl.region.HexSpec] at `0401` and set its landmark range to two hexes. Put the three forest hexes in a [zone][osrlib.crawl.region.ZoneSpec] called Old Wood. A zone can change the encounter chance, the [wandering table][osrlib.crawl.dungeon.WanderingTable], or both. Here the chance becomes 3 in 6 and the forest table still applies.
 
 ## Choose what the party can meet
@@ -81,6 +83,8 @@ old_wood = ZoneSpec(id="old-wood", hexes=("0101", "0201", "0102"), chance_in_six
 
 Cover every possible roll exactly once. The table's `min_level` doesn't restrict who can meet these monsters. Use built-in monster IDs or bundle your creatures in [`Setting.monsters`][osrlib.crawl.adventure.Setting.monsters]. To stop the scout appearing once the goblins leave, add a [`requires`][osrlib.crawl.dungeon.WanderingRow.requires] condition on a setting flag. If the game rolls that row when its condition is false, the party meets nobody. The game doesn't roll again.
 
+When you playtest the table, check [how the party can leave](overland-travel.md#get-away-before-the-fight). If the scout is indifferent or friendly, [`PartWays()`][osrlib.crawl.commands.PartWays] ends the meeting peacefully. If the scout is still uncertain, the safest choice is [`Evade()`][osrlib.crawl.commands.Evade]. The scout lets the party go now but might turn hostile if the party waits.
+
 ## Put towns and an adventure on the map
 
 Give each [`SettingTown`][osrlib.crawl.adventure.SettingTown] a unique ID, a dry hex with at least one dry neighbour, and a [`TownSpec`][osrlib.crawl.adventure.TownSpec]. Use the ID `"alder"` to choose the home town for *The Mine at Crow Tor*. The setting supplies Alder's name, descriptions, services, prices, and hiring rules. The adventure adds its town features and named candidates for hire. Where IDs match, the adventure's entry wins. Inspect the result with [`home_town`][osrlib.crawl.adventure.home_town].
@@ -99,6 +103,20 @@ Mark dungeon entrances independently with [`SitePlacement.charted`][osrlib.crawl
 
 ### Choose how the party finds its way
 
+A party can stay mistaken about its position for days in blank country. There's no time limit. Tomorrow's march might follow the intended direction while the players still mark every discovery a hex too far east.
+
+In a playtest, the party made 200 trips on each of three versions of the same wilderness map, 20 hexes wide and 15 high. We counted trips where the party went **five days or more in a row** without discovering its mistake.
+
+| Map | Trips with at least one such stretch |
+| --- | --- |
+| Blank wilderness | 93 |
+| Three landmarks added | 7 |
+| All terrain charted | 1 |
+
+Use the approaches to the dungeon to decide how much help to give the players.
+
+- Draw a road, trail, or river along a safe approach. Following it prevents a wrong turn on that step. Crossing it doesn't tell a lost party where it is unless what the party sees contradicts the chart.
+- Chart enough terrain for players to recognize a mistake. If the chart shows hills and the party finds forest, it regains its bearings. Even on blank terrain, the party gets its bearings if it expects the mine at `0401` and finds no entrance, unless `shown_when` hides it.
 - Set [`HexSpec.landmark_range`][osrlib.crawl.region.HexSpec.landmark_range] to the greatest distance in hexes at which the party can see a landmark, from `0` to `99`. Use `0` for a milestone visible only on its hex and `2` for Crow Tor. Omit the field for an ordinary named place. Give each landmark a unique name if you want it to restore bearings on sight. Players can still follow a landmark that shares its name with another.
 - Set [`AdventurePlacement.guided_when`][osrlib.crawl.adventure.AdventurePlacement.guided_when] to one or more conditions on the adventure's flags, items, or characters. All must hold and none can consume an item. An empty sequence gives the party no guide. A guide restores bearings and prevents wrong turns in any direction.
 
@@ -218,4 +236,14 @@ The validators return `None` on success and raise [`ContentValidationError`][osr
 1. [`validate_setting`][osrlib.crawl.adventure.validate_setting] checks the setting alone. If you skip `0302` in the river path, for example, the error identifies `0301` and `0303` as non-neighbours. Zone tables can use built-in monsters and [monsters bundled with the setting](authoring-custom-content.md#bundling-custom-monsters-with-an-adventure).
 2. [`validate_placement`][osrlib.crawl.adventure.validate_placement] checks the adventure in its new location. It catches a misspelled town ID, an entrance on water, or a trigger that requires a treasure buyer in a town without one.
 
-For a bundled map, [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] runs both checks. Then [review the adventure](../getting-started/building-an-adventure.md#review-the-adventure) with [`review_adventure`][osrlib.crawl.review.review_adventure]. A dungeon missing from the placement produces `review.dungeon.not_placed`. A site the party can't walk to from home produces `review.dungeon.cut_off`. Both are valid if you intended another way in, such as a tunnel from a second dungeon. Check that route yourself because the quest review assumes every dungeon entrance is reachable.
+For a bundled map, [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] runs both checks. Then [review the adventure](../getting-started/building-an-adventure.md#review-the-adventure) with [`review_adventure`][osrlib.crawl.review.review_adventure]. Check each dungeon even if a referee runs the game.
+
+| Finding | What to check |
+| --- | --- |
+| `review.dungeon.not_placed` | The placement omits the dungeon. Can the party enter through another dungeon? |
+| `review.dungeon.cut_off` | Water blocks every path on foot from home. Is there another way in? |
+| `review.dungeon.hard_to_find` | Neither the site nor any neighbouring hex has a town, a route, or a landmark visible from there. Could a lost party find the entrance? |
+
+The first two findings have severity `never_happens`. Test any alternative entrance yourself because the quest review assumes every dungeon entrance is reachable.
+
+The third is advice (`needs_referee`) and can appear alongside `review.dungeon.cut_off`. Try extending a trail to the mine or making Crow Tor visible from the approach. The check looks only at the map, so you can still get the finding if you've given the party a guide or charted the whole region.

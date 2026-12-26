@@ -2525,12 +2525,14 @@ class EncounterView(_Model):
     that opened the encounter, and it stays the same until the encounter ends. Each group's own description is its
     [`intro`][osrlib.crawl.views.EncounterGroupView.intro]."""
     party_surprised: bool = False
-    """Whether the party's surprise from [`EncounterStartedEvent`][osrlib.crawl.events.EncounterStartedEvent]
-    still counts. On a hex it can limit [`Evade`][osrlib.crawl.commands.Evade] even after the party loses a round.
-    Both surprise flags are false in battle or pursuit."""
+    """Whether the party is still subject to surprise. On a hex, surprise can limit
+    [`Evade`][osrlib.crawl.commands.Evade] even after the party loses a round. In a dungeon, both surprise
+    flags clear after the opening round. Both are false during battle or pursuit. For the opening rolls' outcomes,
+    read [`EncounterStartedEvent`][osrlib.crawl.events.EncounterStartedEvent]."""
     monsters_surprised: bool = False
-    """Whether surprise still counts for the monsters. If only they were surprised, the party can escape
-    automatically on a hex until their missed round passes. If both sides were surprised, neither benefits.
+    """Whether surprise still counts for the monsters. If only this flag is true on a hex,
+    [`Evade`][osrlib.crawl.commands.Evade] succeeds automatically. The advantage lasts until the monsters
+    miss their round. If both flags are true, neither side has an advantage.
     In battle, read [`party_free_round`][osrlib.crawl.views.EncounterView.party_free_round] instead."""
     in_battle: bool
     """Whether the encounter has become a battle with rounds and declarations."""
@@ -5651,8 +5653,8 @@ class LandmarkView(_Model):
 class MarchDayView(_Model):
     """How much of its day's march the party has left, and the rest that it owes.
 
-    A [`Travel`][osrlib.crawl.commands.Travel] command adds to the day. The next day of marching begins with the first
-    march after a night's or a day's rest and a dawn.
+    A new marching day begins when the party marches after both a night's or day's rest and a dawn.
+    Finishing a crossing in zero rounds with [`Travel`][osrlib.crawl.commands.Travel] leaves the day unchanged.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -5698,9 +5700,10 @@ class MoveView(_Model):
     A change in load or a missed meal can change the pace. Use
     [`MarchEndedEvent`][osrlib.crawl.events.MarchEndedEvent] for the actual duration and outcome."""
     arrives_today: bool = False
-    """True if the party can start a normal march and `rounds` fits in the time left today."""
+    """True if the game accepts a normal march and the estimated time fits, even with zero rounds left."""
     arrives_today_forced: bool = False
-    """True if the party can start a forced march and `rounds` fits in the extended time left today."""
+    """True if the game accepts `forced=True` and the estimated time fits within the extended march.
+    A crossing that takes zero rounds can qualify even when the party owes rest."""
     rejections: tuple[Rejection, ...] = ()
     """Reasons to disable a normal march. An empty tuple means the party can start even if it can't finish today."""
     forced_rejections: tuple[Rejection, ...] = ()

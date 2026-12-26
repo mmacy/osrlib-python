@@ -258,24 +258,35 @@ print(game.view("player").town_name, game.mode.value)
 
 A refusal such as `travel.day.spent` costs no time. It means the party had already reached the limit for that order. [Other travel refusals](../reference/rejection-codes.md) cover water, the map edge, and missing entrances.
 
-The slowest member sets the pace. The time depends on the **hex the party leaves**. At a base rate of 120 feet, it takes two hours to leave clear ground, three hours to leave the hills at Crow Tor, and an hour and 20 minutes to follow each stretch of the King's Road. A road replaces the terrain cost. Progress counts even if the party changes direction.
+The slowest member sets the pace. The time depends on the **hex the party leaves**, unless the party follows a road. Progress counts even if the party changes direction.
+
+| Base movement rate | One clear hex | One hill or forest hex | One hex along a road | Clear ground in eight hours |
+| --- | --- | --- | --- | --- |
+| 120 feet | 2 hours | 3 hours | 1 hour 20 minutes | 4 hexes (24 miles) |
+| 60 feet | 4 hours | 6 hours | 2 hours 40 minutes | 2 hexes (12 miles) |
+
+The examples use 120 feet. With basic encumbrance, a member in heavy armour carrying no treasure sets a pace of 60 feet unless someone is slower. At 60 feet, the party needs two full days of marching to reach Crow Tor from Alder by the same route. Plan a night in camp after the second hex.
+
+**An encounter on the last step leaves the party on the old hex with `travel.crossed_percent == 100`.** If the party is still there when travel resumes, offer `Travel` in any available direction. Check `move.rejections` even when the party has no marching time left. The crossing takes zero rounds and needs no forced march. A pending encounter check still comes first, so read the outcome even when `move.rounds == 0`.
+
+Even if the party camps first, finishing the crossing starts no new marching day. The party can still stray. The game uses the course of the day the party marched there and rolls if this is that day's first risky crossing.
 
 ## Lose the way and get your bearings back
 
 Suppose the players choose north twice in a forest. The party might walk northwest twice. If the forest looks the same in every direction, the players see two new forest hexes due north of their starting point. They get no warning. Even if they walk due north tomorrow, they'll still be west of where they think they are.
 
-The game rolls once, on the first crossing of a hex boundary that day where the party could stray. The [terrain the party leaves](../adaptations.md#terrain-on-a-six-mile-hex-map) sets the chance. A failed check turns each risky crossing that marching day 60° to the same side. If that would take the party into water or off the map, it takes the nearest open direction, favouring the intended course.
+The game rolls once per marching day, on the first crossing where the party could stray. The [terrain the party leaves](../adaptations.md#terrain-on-a-six-mile-hex-map) sets the chance. On a failed check, the party veers 60° to the same side on each risky crossing until it regains its bearings or the marching day ends. If that would take the party into water or off the map, it takes the nearest open direction, favouring the intended course.
 
 Following a road, trail, or river prevents a wrong turn. So does leaving a city or settled land, travelling with a guide, or moving closer to a landmark in sight. Taking a safe step doesn't by itself fix an earlier mistake.
 
 A lost party gets its bearings when any of these things happens.
 
 - It reaches a town hex, gains a guide, or sees a landmark with a unique name.
-- The land contradicts the chart. A road ends unexpectedly, a shore appears too soon, or a landmark that should be in sight is missing. Even on a blank chart, the players know where the map ends.
+- The land contradicts the chart. In wild country the most common clue is a missing dungeon. The players think they've reached the hex marked with the mine, but there's no entrance. That counts even if the terrain is blank, unless `shown_when` currently hides the entrance. A road that ends too soon, an unexpected shore, a missing landmark or pile, or the edge of the map can also give the mistake away.
 - It recognizes a dungeon entrance, a pile of goods, or a named place marked elsewhere on the chart. To recognize a place, the party must be able to distinguish it by its name and description together.
 - It reaches a hex named in a [trigger or quest](gates-triggers-quests.md#reaching-a-hex).
 
-The party can even get its bearings in camp. For example, if a guide joins at dusk, the game checks the party's surroundings then, even during an overnight rest.
+Regaining bearings cancels the day's wrong turn. If the party has already rolled for direction, it stays on course for the rest of that marching day. The party can even get its bearings in camp. For example, if a guide joins at dusk, the game checks the party's surroundings then, even during an overnight rest.
 
 When [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] arrives, **redraw the whole chart** from the next player view. In the forest example, both discoveries move to their true addresses, along with any sites or piles the party marked there. Moving only the party marker would leave the old trail on the map. If the party gets its bearings as a game opens, the first view already shows the correction and there's no event.
 
@@ -301,18 +312,30 @@ Read [`ForagingEvent`][osrlib.crawl.events.ForagingEvent] for the result before 
 
 ## Meet wandering monsters
 
-The party can meet monsters on the march or in camp, even if it spends the whole day resting. The first time the clock advances outdoors after dawn, the game schedules a check 1d12 hours later. There's at most one from each dawn to the next, so a party that sets out late might not face one before dawn. Reaching a town hex still leaves the party exposed. If the check comes due while the party is inside a town or dungeon, the party skips it. If it comes due during an encounter or [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime], the game makes it as the next march or rest begins.
+The party can meet monsters on the march or in camp, even if it spends the whole day resting. The first time the clock advances outdoors after dawn, the game schedules a check 1d12 hours later. There's at most one from each dawn to the next, so a party that sets out late might not face one before dawn. Reaching a town hex still leaves the party exposed. If the check comes due while the party is inside a town or dungeon, the party skips it. If it comes due during an encounter or [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime], it waits for the next outdoor march or rest. The check lapses at dawn or when the party enters a town or dungeon.
 
 The game uses the [terrain and encounter zone](settings-and-hex-maps.md#choose-what-the-party-can-meet) where the party stands when the check falls. **The SRD's wilderness tables don't scale to party level.** Four new adventurers might meet ten thouls. Check whether the players can run before committing them to a fight.
 
-- **On the march**, an encounter stops the party on its current hex, even on the last step. If the party gets away there, send `Travel` again to finish crossing.
+- **On the march**, an encounter stops the party on its current hex. If the party gets away there, [check its progress](#read-the-end-of-a-march) and send `Travel` again to finish crossing.
 - **In camp**, an encounter interrupts the rest. The party gets no sleep or healing for the interrupted night or day. Start a fresh `Rest` when the party is safe. A night or day in camp gives the party a fire that lights 30 feet and can give it away in the dark. A one-turn rest has no fire.
 
 Read [`EncounterStartedEvent`][osrlib.crawl.events.EncounterStartedEvent] for surprise, numbers and distance. Either side can be surprised. The groups start 120-720 feet apart, or 30-120 feet if either side is surprised. **Check the new mode before offering orders.** If only the party is surprised, attackers can start a battle at once, except in forest and jungle, where the party gives one order first. Otherwise even a wandering group with the stance `"attacks"` gives the players a first decision in `encounter` mode.
 
 ### Get away before the fight
 
-Offer [`Evade()`][osrlib.crawl.commands.Evade] when `view.encounter.evade_rejections["none"]` is empty. Only hostile or attacking groups give chase. If only the monsters are surprised, run before they recover to get away automatically. If only the party is surprised, it has a 10% chance to evade pursuers in forest or jungle and no chance elsewhere. Any other first order that takes a round comes too late: those monsters get a free round, and the order has no effect. When both or neither are surprised, the odds depend on numbers, speed and cover.
+In `encounter` mode, read `met = view.encounter` and check `met.stance` before spending a round.
+
+| Stance | How to leave |
+| --- | --- |
+| `"indifferent"` or `"friendly"` | Send [`PartWays()`][osrlib.crawl.commands.PartWays]. The monsters go their way after one round. The party stays on its hex. |
+| `"uncertain"` | **The safest choice is to leave now.** Send [`Evade()`][osrlib.crawl.commands.Evade] while the monsters will let the party go without a roll. Waiting gives them a chance to turn hostile. |
+| `"hostile"` or `"attacks"` | These are the only stances that can lead to pursuit. Check surprise before deciding whether to run. |
+
+Offer `Evade()` when `met.evade_rejections["none"]` is empty. Read [`met.party_surprised`][osrlib.crawl.views.EncounterView.party_surprised] and [`met.monsters_surprised`][osrlib.crawl.views.EncounterView.monsters_surprised] for the surprise that still affects this choice, even after reconnecting.
+
+- If only the monsters are surprised, run before they recover to get away automatically.
+- If only the party is surprised, it has a 10% chance to evade pursuers in forest or jungle and no chance elsewhere. Against attackers in that cover, use the first order to run. Spending a round on another order gives the attackers their free round and the order has no effect.
+- If both sides or neither side are surprised, the odds depend on numbers, speed and cover.
 
 Run this example with osrlib 3.2. Three hours north of Alder, the party spots two hostile wereboars 150 yards away. With seed 1188 the party slips away and finishes the march.
 

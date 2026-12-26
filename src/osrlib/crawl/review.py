@@ -5,14 +5,14 @@ adventure can pass it and still have a last quest nobody can complete, a line on
 trigger that waits for a flag nothing sets. [`review_adventure`][osrlib.crawl.review.review_adventure] finds those
 before play starts, and returns one [`ReviewFinding`][osrlib.crawl.review.ReviewFinding] for each.
 
-A finding has no English in it. It has a code, the ids and numbers the code is about, the place in the document, and a
-[`ReviewSeverity`][osrlib.crawl.review.ReviewSeverity] that says what the problem costs the table: the adventure can't
-be finished, it's too large to check, this content never happens, or this content needs a referee.
-[`format_finding`][osrlib.messages.format_finding] turns one into a sentence.
+Each finding includes a code, parameters, a location in the document and a
+[`ReviewSeverity`][osrlib.crawl.review.ReviewSeverity]. Use the severity to distinguish an adventure the party
+can't finish from one where a referee might help. Pass the finding to
+[`format_finding`][osrlib.messages.format_finding] for a sentence.
 
 Most problems depend on whether a referee runs the table, because a referee can set a flag, open a gate, or read a note
 aloud. The review reads that from [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee], so pass the ruleset the
-table will play with.
+table will play with. The review checks dungeon sites on a bundled map in both referee modes.
 
 Typical usage:
 
@@ -257,16 +257,16 @@ class ReviewSeverity(_StrEnum):
     way in before changing the map. The party might still be able to finish the adventure."""
 
     NEEDS_REFEREE = "needs_referee"
-    """The adventure plays, but the party may need a referee's guidance, description, or ruling."""
+    """The party might need a referee's guidance, description, or ruling. A dungeon that's hard to find
+    gets this severity even when a referee runs the game."""
 
 
 class ReviewFinding(_Model):
     """One problem that [`review_adventure`][osrlib.crawl.review.review_adventure] found in an adventure.
 
-    Show it to an author with its `location`, or to a player as the sentence that
-    [`format_finding`][osrlib.messages.format_finding] returns. To write your own wording, choose it by `code` and fill
-    it from `params`. An adventure plays with no referee when none of its findings has a `severity` of `unfinishable`,
-    `not_checked`, or `needs_referee`.
+    Show the author its `location` and the sentence from [`format_finding`][osrlib.messages.format_finding].
+    To write your own wording, choose it by `code` and fill it from `params`. Summarize findings by `severity`
+    for players to avoid revealing hidden sites or quest details.
 
     The model is frozen. Its `model_dump(mode="json")` returns every field and `location`, which you can send to a
     client.
@@ -309,8 +309,9 @@ class ReviewFinding(_Model):
       can enter from another dungeon.
     - `review.dungeon.cut_off` means water blocks every overland path from home to `dungeon_id`.
       Check for another way in, such as a tunnel or a [`PlaceParty`][osrlib.crawl.commands.PlaceParty] reward.
-    - `review.dungeon.hard_to_find` means a lost party has little to guide it to `dungeon_id`. Add a landmark,
-      a route, or a [guide][osrlib.crawl.adventure.AdventurePlacement.guided_when].
+    - `review.dungeon.hard_to_find` means the site of `dungeon_id` and its neighbours lack a town, a route,
+      or a visible landmark. Consider adding one or providing a
+      [guide][osrlib.crawl.adventure.AdventurePlacement.guided_when]. The check ignores guides and charted terrain.
     - `review.flag.never_set`: a condition or a pattern reads the flag `key`, and nothing in the adventure sets it.
     - `review.flag.value_never_set`: something sets the flag `key`, but never to `value`, which a condition or a
       pattern reads.
@@ -357,7 +358,7 @@ _SEVERITY_ORDER = {severity: rank for rank, severity in enumerate(ReviewSeverity
 def review_adventure(
     adventure: Adventure, monsters: MonsterCatalog, equipment: EquipmentCatalog, ruleset: Ruleset
 ) -> tuple[ReviewFinding, ...]:
-    """Return what's wrong with an adventure that loads: what can't be finished, never happens, or needs a referee.
+    """Report obstacles to finishing an adventure, unreachable content, and places a referee might help.
 
     Call it before play, on an adventure [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] accepts.
     An authoring tool shows the findings to the author, and a client or a shelf of adventures tells the players whether
@@ -371,10 +372,12 @@ def review_adventure(
 
     **With or without a referee**, the review reports patterns that match no event and conditions that require
     night where daylight never ends. For a bundled [`setting`][osrlib.crawl.adventure.Adventure.setting], it also
-    reports dungeons with no site and sites the party can't reach on foot from its home town. Both findings have
-    severity `never_happens` and identify the dungeon in `params["dungeon_id"]`. The review also flags a site
-    as `needs_referee` if neither its hex nor any neighbour has a road, trail, river, town, or landmark in sight.
-    This advice concerns the map alone. A guide can still lead the party there.
+    checks each dungeon. All three findings identify the dungeon in `params["dungeon_id"]`.
+
+    - `review.dungeon.not_placed` and `review.dungeon.cut_off` have severity `never_happens`. The dungeon
+      lacks a site or the party can't reach it on foot from home.
+    - `review.dungeon.hard_to_find` has severity `needs_referee`. Neither the site nor any neighbour has a
+      town, road, trail, river, or landmark visible from that hex. A site can be both cut off and hard to find.
 
     The review uses the setting's hours and town descriptions. It checks features in the combined
     [`home_town`][osrlib.crawl.adventure.home_town], skipping setting features that the adventure replaces.

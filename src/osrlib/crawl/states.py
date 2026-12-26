@@ -500,7 +500,8 @@ class Journey(_Model):
     crossed: int = Field(default=0, ge=0, le=HEX_PARTS)
     """Divide by [`HEX_PARTS`][osrlib.core.wilderness.HEX_PARTS] for the fraction of this hex already crossed.
     Progress counts in any direction and resets to zero on the next hex. At `HEX_PARTS`, an encounter stopped
-    the party on the last step. It can enter the next hex without marching farther, even after camping."""
+    the party on the last step. Even after camping, the party can cross in zero rounds on the original day's
+    course. Only pass smaller values to [`rounds_to_leave`][osrlib.core.wilderness.rounds_to_leave]."""
     reckoned: HexAddress | None = Field(default=None, exclude_if=not_)
     """The party's estimate, or `None` when it has its bearings. It can equal `at` if the party happens to return
     to its intended course."""

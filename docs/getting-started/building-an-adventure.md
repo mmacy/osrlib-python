@@ -202,22 +202,24 @@ A trigger that sets `bell` to `"rung"` clears the first two findings, and a `des
 
 The quest uses the default `wins_on="return"`. The party must reach the tomb and get home. With `referee="absent"`, `review.quest.no_way_home` means the party can meet the objectives only by going somewhere it can't get back from. Add a route back, [send the party home with a reward](../guides/gates-triggers-quests.md#bring-the-party-home), or choose `wins_on="completion"` if the tomb itself is safe. The finding has severity `never_happens` if another ending can win the adventure and `unfinishable` otherwise.
 
-Each finding has a [`severity`][osrlib.crawl.review.ReviewSeverity]:
+Use the finding's [`severity`][osrlib.crawl.review.ReviewSeverity] to decide what to check first.
 
-- `unfinishable`: the party can't win the adventure through any concluding quest.
-- `not_checked`: the adventure is too large for the review to work out whether it can be finished.
-- `never_happens`: this part of the adventure can't happen in play, but the adventure might still be finishable.
-- `needs_referee`: the adventure leaves this to a referee, and the table has none.
+- `unfinishable` means the party can't win through any concluding quest.
+- `not_checked` means the adventure is too large for the review to determine whether the party can finish it.
+- `never_happens` means this part of the adventure can't happen in play. The party might still be able to finish.
+- `needs_referee` means the party might need a referee's guidance, description, or ruling.
 
-With a referee at the table (`Ruleset(referee="present")`, the default), the same adventure gets no findings, because a referee can open the door, set the flag, and read the notes. The review still reports a pattern that matches no event of the game. For an adventure with a bundled map, it also reports missing dungeon sites and sites cut off by water. [Check those entrances](../guides/settings-and-hex-maps.md#check-a-draft-before-publishing) even if a referee runs the game.
+With a referee at the table (`Ruleset(referee="present")`, the default), the tomb example gets no findings because a referee can open the door, set the flag, and read the notes. The review still reports a pattern that matches no event of the game.
 
-What to show depends on who's looking:
+With a bundled map, [check the dungeon entrances](../guides/settings-and-hex-maps.md#check-a-draft-before-publishing) in either referee mode. Besides missing sites and sites cut off by water, the review flags a dungeon a lost party could miss (`review.dungeon.hard_to_find`). This finding has severity `needs_referee` even with a referee present. A nearby landmark or trail can help the party find its way.
+
+Choose how much to show each audience.
 
 - **An author** needs every finding, with its [`location`][osrlib.crawl.review.ReviewFinding.location] in the document, such as `dungeons[0].levels[0].areas[0].referee_notes`.
-- **Players choosing an adventure** need the answer and not the details, which can give the adventure away. With `referee="absent"`, show the first of these that applies: an `unfinishable` finding means "This adventure can't be finished without a referee", a `not_checked` one means "This adventure is too large to check", and three `needs_referee` ones mean "Needs a referee for three things". Say "Plays with no referee" only when it has none of the three. A `never_happens` finding doesn't change the answer.
+- **Players choosing an adventure** need a summary without spoilers. With `referee="absent"`, warn first if the party can't finish (`unfinishable`), then if the review couldn't tell (`not_checked`). Otherwise, count the `needs_referee` findings as places where a referee might help. A `never_happens` finding alone needn't stop play.
 - **A shelf of adventures** can store the answer for each kind of table beside the adventure. Review it again when the document changes or when you upgrade osrlib, because a later version can check more.
 
-An empty result isn't a promise that the adventure is sound. When the review can't tell whether something might happen, it assumes that it does, so what it reports is a real problem, and it can miss others. For example, it doesn't check:
+An empty result doesn't guarantee the adventure works. When the review can't tell whether a quest step is possible, it assumes the party can complete it. The review leaves these checks to you.
 
 - Whether the party is strong enough, or has the right class, level, or coin.
 - Conditions that get in each other's way, such as a quest that needs one flag to have two values, a key that another door uses up first, or a deadline that comes too soon.
