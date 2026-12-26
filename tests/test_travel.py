@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from crawl_fixtures import build_party
 from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition
-from osrlib.core.items import Coins, ValuableInstance
+from osrlib.core.items import Coins, MagicItemInstance, ValuableInstance
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl._away import _carry_on_options
 from osrlib.crawl.adventure import (
@@ -387,13 +387,24 @@ def test_a_key_and_a_scroll_in_a_hex_pile_keep_their_definitions_in_another_adve
     other = follow(left, crypt("Tomb", at="0103"))
     survives_a_save_and_a_replay(other)
     damaged = save_game(other)
-    del damaged["payload"]["setting_state"]["regions"]["ashvale"]["spells"]
-    with pytest.raises(ContentValidationError, match="undefined spell"):
+    del damaged["payload"]["setting_state"]["regions"]["ashvale"]["items"]
+    with pytest.raises(ContentValidationError, match="undefined item"):
         load_game(damaged)
     play(other, TakeTreasure(feature_id="pile", recipient_id=LEAD))
     assert other.member(LEAD).inventory.magic_item("magic-item-0001").state["spells"] == ("@mine/glow",)
     play(other, CRYPT, OpenDoor(direction="east"), MoveParty(direction="east"))
     assert refused(other, OpenDoor(direction="east")) == "exploration.door.gate_refused"
+
+
+def test_a_scroll_from_a_plain_party_can_still_be_saved_on_a_hex_when_its_spell_is_unknown():
+    party = build_party()
+    scroll = MagicItemInstance(
+        instance_id="magic-item-0001", template_id="spell_scroll_1", state={"spells": ("unknown",)}
+    )
+    party.members[0].inventory.items.append(scroll)
+    game = GameSession.new(party, crypt(), seed=3)
+    play(game, SetOut(), DropItems(character_id=LEAD, item_ids=(scroll.instance_id,)))
+    survives_a_save_and_a_replay(game)
 
 
 def test_two_adventures_put_keys_in_one_pile_and_only_the_returning_adventures_key_becomes_local():

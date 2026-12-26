@@ -135,7 +135,6 @@ from osrlib.core.items import (
     ValuableInstance,
     _goods_name_fields,
     _item_name_fields,
-    _scroll_spells,
 )
 from osrlib.core.monsters import MONSTER_SPAWN_STREAM, IdAllocator, MonsterCatalog, MonsterInstance, spawn_monster
 from osrlib.core.rng import RngStreams, StreamName
@@ -1322,21 +1321,29 @@ class GameSession:
         self._check_hex_piles()
 
     def _check_hex_piles(self) -> None:
-        """Refuse undefined gear or scroll spells on the current map when attaching saved states."""
-        regions = _journey._regions_in_play(self.setting_state, self._placed).values()
-        for region in regions:
-            if not region.piles:
+        """Check gear definitions and instance IDs. As in a dungeon, scrolls check their spells on use."""
+        if not self.setting_state.regions:
+            return
+        seen = {
+            (prefix, item.instance_id)
+            for member in self.party_state._characters()
+            for prefix, item in _start._instances(member)
+        }
+        for pile in self.dungeon_state.piles.values():
+            seen.update(("magic-item", item.instance_id) for item in pile.magic_items)
+            seen.update(("valuable", piece.instance_id) for piece in pile.valuables)
+        for prefix, instance_id in _start._region_instances(self.setting_state):
+            if prefix == "trip":
                 continue
+            if (prefix, instance_id) in seen:
+                raise ContentValidationError(f"a hex pile repeats a {prefix} id {instance_id!r}")
+            seen.add((prefix, instance_id))
+        for region in _journey._regions_in_play(self.setting_state, self._placed).values():
             definitions = _equipment_ids(self._all_equipment)
-            inscriptions = {spell.id for spell in self._all_spells.spells}
             for address, pile in region.piles.items():
                 for stack in pile.items:
                     if stack.item_id not in definitions:
                         raise ContentValidationError(f"pile on hex {address} has undefined item {stack.item_id!r}")
-                for item in pile.magic_items:
-                    for spell_id in _scroll_spells(item):
-                        if spell_id not in inscriptions:
-                            raise ContentValidationError(f"pile on hex {address} has undefined spell {spell_id!r}")
 
     @property
     def dungeon_state(self) -> DungeonState:
