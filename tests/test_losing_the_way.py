@@ -599,6 +599,28 @@ def test_what_a_party_meets_says_nothing_of_where_it_is():
     assert len([event for event in lost.event_log if event.code == "travel.encounter.checked"]) == 1
 
 
+def test_a_crossing_finished_after_camp_uses_the_previous_days_course_in_secret():
+    """The check falls three hours out, on the last step. The first risky crossing turns left."""
+    lost = start(wood(chance=6), seed=26)
+    play(lost, NORTH, EndEncounter(outcome="departed"), NIGHT)
+    day = lost.party_state.journey.day
+    assert lost.hour == 6 and day.slept and day.veer is None
+    assert lost.view("player").travel.crossed_percent == 100
+    # In the other game the party already rolled to keep its course on that marching day.
+    known = load_game(save_game(lost))
+    known.party_state.journey.day.veer = 0
+    dawn = lost.clock.rounds
+    straight, left = known.execute(NORTH), lost.execute(NORTH)
+    assert straight.accepted and left.accepted
+    assert not any(isinstance(event, CourseRolledEvent) for event in straight.events)
+    assert "travel.course.lost" in codes(left.events)
+    assert lost.party_state.journey.day is day and day.veer == -1
+    assert (known.party_state.journey.at, lost.party_state.journey.at) == ("0504", "0404")
+    assert known.clock.rounds == lost.clock.rounds == dawn
+    assert player_events(straight) == player_events(left)
+    assert player_view(known) == player_view(lost)
+
+
 CAUGHT = 151
 """A seed whose wolf chases a party in a forest to the northwest for a day, and catches it to the southwest."""
 CHASED = 71

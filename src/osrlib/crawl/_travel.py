@@ -307,7 +307,9 @@ def _handle_travel(session, command: Travel) -> tuple[list[Rejection], list[Even
     if met:
         return [], [*events, _march_ended("stopped", command, 0)]
     if journey.crossed == HEX_PARTS:
-        return [], [*events, _march_ended("arrived", command, 0), *_cross_over(session, command.direction)]
+        # Even after camp and dawn, the crossing belongs to the day the party walked it.
+        day = journey.day or day
+        return [], [*events, _march_ended("arrived", command, 0), *_cross_over(session, day, command.direction)]
     terrain, road = look.terrain, look.has_road(command.direction)
     _begin_day(journey, day)
     limit = _day_limit(command)
@@ -337,7 +339,7 @@ def _handle_travel(session, command: Travel) -> tuple[list[Rejection], list[Even
         events.extend(_begin_to_owe(session))
     events.append(_march_ended(ending, command, walked))
     if ending == "arrived":
-        events.extend(_cross_over(session, command.direction, day))
+        events.extend(_cross_over(session, day, command.direction))
     return [], events
 
 
@@ -345,14 +347,14 @@ def _march_ended(ending: str, command: Travel, rounds: int) -> MarchEndedEvent:
     return MarchEndedEvent(code=f"travel.march.{ending}", direction=command.direction.value, rounds=rounds)
 
 
-def _cross_over(session, aim: HexDirection, day: TravelDay | None = None) -> list[Event]:
-    """Resolve the day's turn and record arrival. Without a march, take the ordered direction directly."""
+def _cross_over(session, day: TravelDay, aim: HexDirection) -> list[Event]:
+    """Apply the marching day's course and record the actual and intended destinations."""
     journey = _journey(session)
     region = session._placed.setting.region
     sight = _sight(session)
     events: list[Event] = []
     way: HexDirection | None = aim
-    if day is not None and not _keeps_course(session, sight, aim):
+    if not _keeps_course(session, sight, aim):
         if day.veer is None:
             roll, turn = roll_losing_direction(sight.look.terrain, session.streams.get(TRAVEL_STREAM))
             assert roll is not None, "a step across terrain with no chance of losing direction keeps the course"
