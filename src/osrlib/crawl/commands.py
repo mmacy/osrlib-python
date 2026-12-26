@@ -2821,8 +2821,8 @@ class PrepareSpells(Command):
         - `magic.memorize.needs_sleep` - the party hasn't slept since this caster's last
           preparation.
         - `magic.memorize.unknown_spell` - the game lacks a definition for a selection, or the
-          selection is a spell from another adventure outside this caster's book or in a book
-          hidden from the players.
+          caster selected a spell from another adventure that isn't in their visible spell book.
+          Players can't see a referee-controlled companion's book.
         - `magic.memorize.wrong_list` - a selection isn't on the caster's spell list.
         - `magic.memorize.divine_reverses_at_cast` - a selection for a divine caster is
           reversed. A divine caster chooses the reversed form when casting instead.
@@ -2886,8 +2886,11 @@ class LearnSpell(Command):
         - `session.command.member_incapacitated` - the member can't act.
         - `session.command.member_confused` - the member is confused and can't be told to act.
         - `magic.book.not_arcane` - the member's class isn't an arcane caster.
-        - `magic.book.unknown_spell` - the game lacks a definition for `spell_id` or for a spell
-          already in the book, or the caster is trying to learn a spell from another adventure.
+        - `magic.book.unknown_spell` - the game lacks a definition for `spell_id` or a spell in
+          the book, the caster is trying to learn a spell from another adventure, or a
+          referee-controlled companion's hidden book contains a spell from another adventure.
+          For that companion, the `spell` parameter repeats the requested ID to avoid revealing
+          the contents of the book.
         - `magic.book.wrong_list` - the spell isn't on the caster's spell list.
         - `magic.book.duplicate` - the book already contains the spell.
         - `magic.book.capacity_exceeded` - the book is full at the spell's level.

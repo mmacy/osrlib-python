@@ -1355,10 +1355,11 @@ class GameSession:
         Use this catalog to look up spells available to recruits and characters learning a new
         spell. [`load_spells`][osrlib.data.load_spells] includes only the built-in spells.
 
-        Spells from other adventures are absent from this catalog. A caster can still prepare a
-        spell from a visible book or cast a memorized copy if the game has its definition and
-        the player view shows the spell. Use the full ID, such as `@mines/glow`, when sending
-        a command.
+        This catalog excludes spells from other adventures. With a saved definition, a caster
+        can prepare such a spell from a book the players can see. A referee-controlled companion
+        can't prepare it because [`PlayerView`][osrlib.crawl.views.PlayerView] hides their book.
+        They can cast a memorized copy only if the view shows the spell ID elsewhere. Send the
+        full ID, such as `@mines/glow`, when issuing a command.
 
         Build menus from [`MemberView.preparable_spells`][osrlib.crawl.views.MemberView.preparable_spells]
         and [`MemberView.learnable_spells`][osrlib.crawl.views.MemberView.learnable_spells]. These lists

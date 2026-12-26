@@ -3004,7 +3004,8 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     A flag key can be set during play, so a reference to an unset flag is valid.
 
     Choose local IDs such as `silver-key` or `@key`. The function rejects IDs and references of the form
-    `@<key>/<id>`, such as `@mines/silver-key`. That form identifies content from another adventure.
+    `@<key>/<id>`, such as `@mines/silver-key`. The same restriction applies to a spell's
+    `params["effect_kind"]` and the `params["kind"]` of a bundled monster's `disease` ability.
     The [adventure key][osrlib.crawl.states.AdventureState.key] matches `[a-z0-9][a-z0-9_-]{0,39}` and the
     ID after the slash must be nonempty. This restriction doesn't apply to display names or descriptions.
     [`load_game`][osrlib.persistence.load_game] still accepts older saves whose adventures use these IDs.
