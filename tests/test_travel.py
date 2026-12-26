@@ -614,6 +614,7 @@ def test_a_find_cached_for_a_later_trip_earns_experience_in_another_adventure():
 def test_the_party_that_carries_on_earns_the_forfeited_award_for_the_idol():
     # Leave the quest open by playing without the interpreter. The adventure still needs its idol.
     game = GameSession.new(build_party(), crypt(at="0103"), seed=3)
+    play(game, GrantCoins(character_id=SECOND, coins={"gp": 500}))
     play(game, LeaveBehind(character_id=LEAD), SetOut(), CRYPT)
     play(game, TakeTreasure(feature_id=game.view("player").features_here[0], recipient_id=SECOND), LeaveDungeon())
     play(game, *(DamageMember(character_id=who, amount=99) for who in (SECOND, THIRD, MAGE)))

@@ -375,8 +375,8 @@ def _spread_coins(session, carriers, coins: Coins) -> tuple[list[dict[str, int]]
     return takes, Coins(**left)
 
 
-def _record_drop(session, member_id: str, goods: DropPile) -> None:
-    """Move the value the member brought from the trip's starting treasure to the pile."""
+def _record_drop(session, member_id: str, goods: DropPile, *, kept_cp: int) -> None:
+    """Move the member's share of starting treasure to the pile, counting any goods a fallen carrier keeps first."""
     from osrlib.crawl.session import _set_treasure_baseline
 
     if not goods.coins.total_coins and not goods.valuables:
@@ -385,7 +385,7 @@ def _record_drop(session, member_id: str, goods: DropPile) -> None:
     trip = session.party_state.expedition
     if trip is not None:
         baseline = trip.treasure_baselines_cp.get(member_id, 0)
-        brought = min(brought, baseline)
+        brought = min(brought, max(0, baseline - kept_cp))
         _set_treasure_baseline(session, member_id, baseline - brought)
         trip.treasure_snapshot_cp -= brought
     goods.party_drops = _PartyDrop(

@@ -406,7 +406,7 @@ def _drop_needed(session, member: Character, needed: set[str]) -> list[Event]:
         if magic is not None:
             events.extend(_release_instance_effects(session, magic))
     drop = DropItems(character_id=_control._member_id(member), item_ids=item_ids)
-    return [*events, *_items._apply_drop(session, member, drop, to_pile=True)]
+    return [*events, *_items._apply_drop(session, member, drop, to_pile=True, keeps_rest=True)]
 
 
 _HANDLERS = {

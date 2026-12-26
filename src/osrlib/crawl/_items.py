@@ -30,6 +30,7 @@ from osrlib.crawl._party_members import _consume_item, _find_item, _grant_mundan
 from osrlib.crawl.commands import DropItems, EquipItem, GiveItems, SessionMode, TakeItems, UnequipItem
 from osrlib.crawl.dungeon import DroppedItem, DropPile
 from osrlib.crawl.events import ItemsDroppedEvent, ItemsGivenEvent, ItemsTakenEvent
+from osrlib.crawl.party import _member_valuation_cp
 from osrlib.data import load_equipment
 
 
@@ -279,7 +280,7 @@ def _apply_give(
     return events
 
 
-def _apply_drop(session, member, command: DropItems, *, to_pile: bool) -> list[Event]:
+def _apply_drop(session, member, command: DropItems, *, to_pile: bool, keeps_rest: bool = False) -> list[Event]:
     """Move the goods to the pile on the current cell or hex, or scatter them during a chase.
 
     A dropped lantern that was burning goes out. The member chooses what to drop, so an unlit spare lantern goes
@@ -317,7 +318,8 @@ def _apply_drop(session, member, command: DropItems, *, to_pile: bool) -> list[E
     for denomination in _DENOMINATIONS:
         setattr(purse, denomination, getattr(purse, denomination) - getattr(command.coins, denomination))
     if to_pile:
-        _record_drop(session, member.id, goods)
+        kept_cp = _member_valuation_cp(member) if keeps_rest else 0
+        _record_drop(session, member.id, goods, kept_cp=kept_cp)
         _add_to_pile(session, goods)
     return [
         ItemsDroppedEvent(
