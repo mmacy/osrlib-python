@@ -414,9 +414,10 @@ class TravelDay(_Model):
     slept: bool = False
     """Whether the party has completed a night's or a day's rest since the day began."""
     veer: Literal[-1, 0, 1] | None = Field(default=None, exclude_if=lambda value: value is None)
-    """The referee's result from [`roll_losing_direction`][osrlib.core.wilderness.roll_losing_direction].
+    """The turn in effect after [`roll_losing_direction`][osrlib.core.wilderness.roll_losing_direction].
     Until the first risky crossing it's `None`. On each risky crossing that day, `-1` means turn 60° left,
-    `1` means turn 60° right, and `0` means go straight. Never expose this field to players."""
+    `1` means turn 60° right, and `0` means go straight. Regaining bearings changes a wrong turn to `0`
+    for the rest of the marching day. Never expose this field to players."""
 
 
 class DayCheck(_Model):
@@ -496,9 +497,11 @@ class Journey(_Model):
     town: str | None = Field(default=None, min_length=1)
     """The [`SettingTown.id`][osrlib.crawl.adventure.SettingTown.id] of the town the party is in, or `None` when it's on
     the road or in a dungeon."""
-    crossed: int = Field(default=0, ge=0, lt=HEX_PARTS)
+    crossed: int = Field(default=0, ge=0, le=HEX_PARTS)
     """Divide by [`HEX_PARTS`][osrlib.core.wilderness.HEX_PARTS] for the fraction of this hex already crossed.
-    Progress counts in any direction and resets to zero on the next hex."""
+    Progress counts in any direction and resets to zero on the next hex. At `HEX_PARTS`, an encounter stopped
+    the party on the last step. Even after camping, the party can cross in zero rounds on the original day's
+    course. Only pass smaller values to [`rounds_to_leave`][osrlib.core.wilderness.rounds_to_leave]."""
     reckoned: HexAddress | None = Field(default=None, exclude_if=not_)
     """The party's estimate, or `None` when it has its bearings. It can equal `at` if the party happens to return
     to its intended course."""

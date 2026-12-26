@@ -315,6 +315,7 @@ from osrlib.crawl.encounter import (
     _group_intro,
     _group_kind,
     _group_labels,
+    _monsters_still_surprised,
     _turn_undead_rejections,
     _way_back,
 )
@@ -2523,6 +2524,16 @@ class EncounterView(_Model):
     nothing. It's the text of the [`EncounterStartedEvent.description`][osrlib.crawl.events.EncounterStartedEvent]
     that opened the encounter, and it stays the same until the encounter ends. Each group's own description is its
     [`intro`][osrlib.crawl.views.EncounterGroupView.intro]."""
+    party_surprised: bool = False
+    """Whether the party is still subject to surprise. On a hex, surprise can limit
+    [`Evade`][osrlib.crawl.commands.Evade] even after the party loses a round. In a dungeon, both surprise
+    flags clear after the opening round. Both are false during battle or pursuit. For the opening rolls' outcomes,
+    read [`EncounterStartedEvent`][osrlib.crawl.events.EncounterStartedEvent]."""
+    monsters_surprised: bool = False
+    """Whether surprise still counts for the monsters. If only this flag is true on a hex,
+    [`Evade`][osrlib.crawl.commands.Evade] succeeds automatically. The advantage lasts until the monsters
+    miss their round. If both flags are true, neither side has an advantage.
+    In battle, read [`party_free_round`][osrlib.crawl.views.EncounterView.party_free_round] instead."""
     in_battle: bool
     """Whether the encounter has become a battle with rounds and declarations."""
     battle_round: int | None = None
@@ -5642,8 +5653,8 @@ class LandmarkView(_Model):
 class MarchDayView(_Model):
     """How much of its day's march the party has left, and the rest that it owes.
 
-    A [`Travel`][osrlib.crawl.commands.Travel] command adds to the day. The next day of marching begins with the first
-    march after a night's or a day's rest and a dawn.
+    A new marching day begins when the party marches after both a night's or day's rest and a dawn.
+    Finishing a crossing in zero rounds with [`Travel`][osrlib.crawl.commands.Travel] leaves the day unchanged.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -5683,15 +5694,16 @@ class MoveView(_Model):
     """The kind of route that the march follows, or `None` across open country. Where several lead the same way, a road
     comes before a trail, and a trail before a river."""
     rounds: int | None = None
-    """Estimated rounds to reach the next hex at the current pace, allowing for progress already made.
+    """Estimated rounds to reach the next hex at the current pace, or zero after an encounter on the last step.
     This is `None` for water, the map edge, or an obstacle such as an immobilized member that prevents all movement.
 
     A change in load or a missed meal can change the pace. Use
     [`MarchEndedEvent`][osrlib.crawl.events.MarchEndedEvent] for the actual duration and outcome."""
     arrives_today: bool = False
-    """True if the party can start a normal march and `rounds` fits in the time left today."""
+    """True if the game accepts a normal march and the estimated time fits, even with zero rounds left."""
     arrives_today_forced: bool = False
-    """True if the party can start a forced march and `rounds` fits in the extended time left today."""
+    """True if the game accepts `forced=True` and the estimated time fits within the extended march.
+    A crossing that takes zero rounds can qualify even when the party owes rest."""
     rejections: tuple[Rejection, ...] = ()
     """Reasons to disable a normal march. An empty tuple means the party can start even if it can't finish today."""
     forced_rejections: tuple[Rejection, ...] = ()
@@ -5736,8 +5748,8 @@ class TravelView(_Model):
     Never move the marker to the referee's address. While underground, show the entry hex even after a tunnel
     crossing."""
     crossed_percent: int = 0
-    """How much of its hex the party has crossed on the way to the next one, from 0 to 99. It's 0 in a town or a
-    dungeon."""
+    """Percentage of the hex already crossed. At 100, the next [`Travel`][osrlib.crawl.commands.Travel] can
+    enter a neighbouring hex without spending any rounds. It's 0 in a town or a dungeon."""
     landmarks: tuple[LandmarkView, ...] = ()
     """The landmarks that a party on the road can see, in order of name."""
     town_id: str | None = None
@@ -5885,9 +5897,13 @@ def _move_views(session, journey: Journey, look: _Look) -> tuple[MoveView, ...]:
         is_open = direction not in look.edge and direction not in look.shore
         rounds = None
         if is_open and obstacle is None:
-            rounds = rounds_to_leave(look.terrain, rate, road="road" in kinds, crossed=journey.crossed)
+            rounds = (
+                0
+                if journey.crossed == HEX_PARTS
+                else rounds_to_leave(look.terrain, rate, road="road" in kinds, crossed=journey.crossed)
+            )
         arrives = {
-            forced: rounds is not None and refusals[forced] is None and rounds <= limit - day.marched
+            forced: rounds is not None and refusals[forced] is None and rounds <= max(0, limit - day.marched)
             for forced, limit in ((False, _MARCH_ROUNDS), (True, _FORCED_MARCH_ROUNDS))
         }
         views.append(
@@ -7235,10 +7251,18 @@ def _encounter_view(session) -> EncounterView | None:
         can_back_stab = tuple(member_id for member_id in can_back_stab if member_id not in hidden)
         turnings = {member_id: answer for member_id, answer in turnings.items() if member_id not in hidden}
         readyings = {member_id: options for member_id, options in readyings.items() if member_id not in hidden}
+    surprise_matters = (
+        battle is None
+        and state.pursuit is None
+        and state.flight is None
+        and (state.round == 0 or session.dungeon_state.location.kind == "wilderness")
+    )
     return EncounterView(
         groups=tuple(groups),
         stance=state.stance,
         description=state.description,
+        party_surprised=surprise_matters and state.party_surprised,
+        monsters_surprised=surprise_matters and _monsters_still_surprised(state),
         in_battle=battle is not None,
         battle_round=battle.round if battle is not None else None,
         pursuit_gap_feet=state.pursuit.gap_feet if state.pursuit is not None else None,

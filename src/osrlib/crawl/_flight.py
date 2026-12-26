@@ -70,8 +70,6 @@ def _run(session) -> list[Event]:
     pursuers = _pursuers(session)
     if not pursuers:
         return [*events, *_get_away(session)]
-    # Surprised monsters lose a round. Once it has passed, they know that the party is there.
-    unaware = state.monsters_surprised if state.party_surprised else state.monsters_skip_rounds > 0
     chance = evasion_chance(
         _sight(session).look.terrain,
         fleeing=len(session.party.living_members()),
@@ -81,7 +79,7 @@ def _run(session) -> list[Event]:
         fleeing_rate=encounter._party_run_rate(session),
         pursuit_rate=_pursuit_rate(session, pursuers),
         fleeing_surprised=state.party_surprised,
-        pursuers_surprised=unaware,
+        pursuers_surprised=encounter._monsters_still_surprised(state),
     )
     die, escaped = roll_evasion(chance, session.streams.get(ENCOUNTER_STREAM))
     events.append(EvasionRolledEvent(chance=chance, roll=die, escaped=escaped))

@@ -587,6 +587,15 @@ class EncounterState(_Model):
     encounter. An encounter saved before tactical battles existed loads with it None."""
 
 
+def _monsters_still_surprised(state: EncounterState) -> bool:
+    """Return whether surprise still counts for the monsters when the party decides whether to evade.
+
+    When both sides were surprised, neither gains an advantage. Otherwise the monsters recover after
+    the round they miss.
+    """
+    return state.monsters_surprised if state.party_surprised else state.monsters_skip_rounds > 0
+
+
 def _forgive_if_calm(state: EncounterState) -> None:
     """Clear `fought` when talk or a reaction roll outside a battle has brought an attacked group to a calm stance.
 

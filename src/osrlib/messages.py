@@ -1088,7 +1088,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     ),
     "travel.course.lost": lambda event: (
         f"Rolled {event.roll} against a {event.chance}-in-6 risk. The party veers 60° "
-        f"{'left' if event.veer < 0 else 'right'} on risky crossings today."
+        f"{'left' if event.veer < 0 else 'right'} on risky crossings today until it regains its bearings."
     ),
     "travel.encounter.checked": lambda event: (
         f"Encounter check on hex {event.at} ({event.terrain}{f', zone {event.zone}' if event.zone else ''}): "
@@ -1114,7 +1114,11 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"The party finds food for {event.people} {'person' if event.people == 1 else 'people'}."
     ),
     "travel.foraging.nothing": lambda event: "The party finds no food along the way.",
-    "travel.march.arrived": lambda event: f"The party marches {event.direction} for {_march_time(event.rounds)}.",
+    "travel.march.arrived": lambda event: (
+        f"The party marches {event.direction} for {_march_time(event.rounds)}."
+        if event.rounds
+        else f"The party crosses {event.direction} into the next hex."
+    ),
     "travel.march.spent": lambda event: (
         f"After marching {event.direction} for {_march_time(event.rounds)}, the party stops short of the next hex."
     ),
@@ -1559,6 +1563,9 @@ _FINDINGS: dict[FindingCode, Callable[[Mapping[str, str | int | bool]], str]] = 
     ),
     "review.dungeon.cut_off": lambda params: (
         f"Water blocks every path on foot from the home town to dungeon {params['dungeon_id']}."
+    ),
+    "review.dungeon.hard_to_find": lambda params: (
+        f"A lost party may miss dungeon {params['dungeon_id']}. Add a landmark, a route, or a guide."
     ),
     "review.flag.never_set": lambda params: (
         f"This reads the flag {params['key']}, and nothing in the adventure sets it."

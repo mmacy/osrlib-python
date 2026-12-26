@@ -3627,7 +3627,8 @@ class Travel(Command):
     The game checks for a wrong turn on the first risky hex crossing of each marching day. Following a road,
     trail, or river, heading closer to a visible landmark, leaving settled land or a city, or travelling with a
     [guide][osrlib.crawl.adventure.AdventurePlacement.guided_when] prevents a wrong turn on that step.
-    The party can lose its way without knowing it.
+    The party can lose its way without knowing it. Once it regains its bearings, the day's wrong turn ends
+    without another roll.
 
     The party forages once per marching day, including a forced march. This takes no time and can save rations
     at the next meal outside town.
@@ -3638,9 +3639,14 @@ class Travel(Command):
     damage rolls. The party can finish today's forced march and march normally on later days, but it can't force
     another day's march.
 
-    A [wandering encounter][osrlib.crawl.events.EncounterCheckEvent] stops the march on the current hex,
-    even on the last step. If the party gets away there, send `Travel` again to finish the crossing. A check that
-    has been [waiting][osrlib.crawl.states.DayCheck] comes before the party takes a step.
+    A wandering encounter stops the march on the current hex. If it happens on the last step,
+    [`TravelView.crossed_percent`][osrlib.crawl.views.TravelView.crossed_percent] reads 100. Send `Travel` again
+    from that hex in any available direction. A [waiting check][osrlib.crawl.states.DayCheck] comes first.
+    Crossing the boundary takes zero rounds, even if the party has spent its march or owes rest.
+
+    Finishing that crossing after camp and dawn doesn't start a new marching day. The party can still stray.
+    The game uses the course of the day the party marched there and rolls if this is its first risky crossing
+    for that day.
 
     Modes:
         `traveling`
@@ -3657,7 +3663,8 @@ class Travel(Command):
         - `travel.day.rest_owed` - `forced` is set, and the party owes a full day's rest from an earlier day.
         - `travel.day.spent` - the party has marched all day.
 
-        The session checks in this order and reports the first that fails.
+        The game checks in this order and reports the first failure. At 100% progress it skips the last two
+        checks because the party has no distance left to march.
 
     Events:
         The events of the time that passes, as [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] lists them, a
@@ -5399,10 +5406,14 @@ class Evade(Command):
     for the chosen drop. If no group pursues, the party leaves immediately. Only hostile or attacking groups
     can pursue. Groups fleeing after a failed morale check or entirely turned or afraid won't follow.
 
-    On a hex, the party can slip away automatically while only the monsters are surprised. If only the party
-    was surprised, it has a 10% chance against pursuers in forest or jungle and can't evade them elsewhere. Any
-    other first order that takes a round comes too late there: the monsters take a free round, and the order has no
-    effect.
+    On a hex, evade uncertain monsters before they turn hostile. If they're indifferent or friendly, use
+    [`PartWays`][osrlib.crawl.commands.PartWays] to leave peacefully.
+
+    Check [`EncounterView.party_surprised`][osrlib.crawl.views.EncounterView.party_surprised] and
+    [`monsters_surprised`][osrlib.crawl.views.EncounterView.monsters_surprised] before running on a hex.
+    If only the monsters are surprised, the party gets away automatically. If only the party was surprised,
+    it has a 10% chance against pursuers in forest or jungle and can't evade them elsewhere. Against attackers
+    in that cover, any other first order that takes a round lets them act for free and has no effect.
     Otherwise [`evasion_chance`][osrlib.core.wilderness.evasion_chance] uses group sizes, running rates and terrain.
 
     Each failed attempt costs 24 hours. The party eats, gets no sleep and uses up its march. It runs to a
@@ -5748,15 +5759,16 @@ class Wait(Command):
 class PartWays(Command):
     """Leave calm monsters be, and end the encounter with them.
 
-    An encounter must be open, and the monsters' stance must be `indifferent` or `friendly`. Send it when the party has
-    nothing more to say or do: the party stays where it is and can go on through the room. Leaving takes one encounter
-    round. A wandering or spawned group goes its way. A keyed group stays in its area and remembers that it's calm, so
+    Use this when the monsters' stance is `indifferent` or `friendly`. Leaving takes one encounter round.
+    The party stays on its hex or dungeon cell. A wandering or spawned group goes its way.
+    A keyed group stays in its area and remembers that it's calm, so
     the party can walk past it from then on, and [`Approach`][osrlib.crawl.commands.Approach] meets it again.
 
-    To get away from monsters that aren't calm, use [`Evade`][osrlib.crawl.commands.Evade]. It's the players' own form
-    of the referee's [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with the outcome `departed`. To know when to
-    offer it, read [`EncounterView.stance`][osrlib.crawl.views.EncounterView.stance] and
-    [`EncounterView.pursuit_gap_feet`][osrlib.crawl.views.EncounterView.pursuit_gap_feet] in the player view.
+    Offer `PartWays` based on [`EncounterView.stance`][osrlib.crawl.views.EncounterView.stance] and
+    [`pursuit_gap_feet`][osrlib.crawl.views.EncounterView.pursuit_gap_feet]. Like the referee's
+    [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with the outcome `departed`, it ends the meeting
+    peacefully. If the monsters are still uncertain, use [`Evade`][osrlib.crawl.commands.Evade] to get away
+    before they turn hostile.
 
     Modes:
         `encounter`

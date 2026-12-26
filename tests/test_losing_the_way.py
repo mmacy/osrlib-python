@@ -277,6 +277,20 @@ def survives_a_save(game: GameSession) -> None:
     assert player_view(again) == player_view(game)
 
 
+def test_finding_its_bearings_ends_the_days_wrong_turn_without_another_roll():
+    oak = HexSpec(at="0404", name="The Old Oak", landmark_range=0)
+    game = start(wood(region={"places": (oak,)}), seed=LEFT)
+    events = play(game, NORTH)
+    assert "travel.course.lost" in codes(events) and found(events).reason == "landmark"
+    assert game.party_state.journey.at == "0404"
+    before = streams(game)[TRAVEL_STREAM]
+    onward = play(game, NORTH)
+    assert game.party_state.journey.at == "0403" and game.party_state.journey.reckoned is None
+    assert not any(isinstance(event, CourseRolledEvent) for event in onward)
+    assert streams(game)[TRAVEL_STREAM] == before
+    assert any(isinstance(event, CourseRolledEvent) for event in play(game, NIGHT, NORTH))
+
+
 def test_the_edge_of_the_map_tells_a_party_where_its_chart_is_blank():
     game = astray(wood(), "0310", "0912")
     bearings = found(play(game, SOUTH))
@@ -583,6 +597,28 @@ def test_what_a_party_meets_says_nothing_of_where_it_is():
     run = same_steps(known, lost, SOUTH, SOUTH, EndEncounter(outcome="departed"), NIGHT)
     assert (run.compared, run.stopped_at) == (4, None)
     assert len([event for event in lost.event_log if event.code == "travel.encounter.checked"]) == 1
+
+
+def test_a_crossing_finished_after_camp_uses_the_previous_days_course_in_secret():
+    """The check falls three hours out, on the last step. The first risky crossing turns left."""
+    lost = start(wood(chance=6), seed=26)
+    play(lost, NORTH, EndEncounter(outcome="departed"), NIGHT)
+    day = lost.party_state.journey.day
+    assert lost.hour == 6 and day.slept and day.veer is None
+    assert lost.view("player").travel.crossed_percent == 100
+    # In the other game the party already rolled to keep its course on that marching day.
+    known = load_game(save_game(lost))
+    known.party_state.journey.day.veer = 0
+    dawn = lost.clock.rounds
+    straight, left = known.execute(NORTH), lost.execute(NORTH)
+    assert straight.accepted and left.accepted
+    assert not any(isinstance(event, CourseRolledEvent) for event in straight.events)
+    assert "travel.course.lost" in codes(left.events)
+    assert lost.party_state.journey.day is day and day.veer == -1
+    assert (known.party_state.journey.at, lost.party_state.journey.at) == ("0504", "0404")
+    assert known.clock.rounds == lost.clock.rounds == dawn
+    assert player_events(straight) == player_events(left)
+    assert player_view(known) == player_view(lost)
 
 
 CAUGHT = 151

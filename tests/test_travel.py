@@ -459,14 +459,12 @@ def attackers(template_id: str, count: int, distance: int) -> SpawnMonsters:
     )
 
 
-PEGASI = 4
-"""A seed whose first check comes two hours out, the round in which the party would reach the next hex on a plain."""
 BOARS = 8
 """A seed whose first check comes one hour out. Its boars surprise nobody and aren't hostile."""
 ROBBER_FLIES = 75
 """A seed whose first check comes nine hours out. Its robber flies attack, and nobody is surprised."""
 HORSES = 149
-"""A seed whose first check comes two hours out, as `PEGASI` has it. Its wild horses surprise the party."""
+"""A seed whose first check comes two hours out. Its wild horses surprise the party."""
 ZOMBIES = 24
 """A seed whose first group is surprised and doesn't surprise the party."""
 BASILISKS = 40
@@ -503,14 +501,34 @@ class TestTheDaysCheck:
         assert next(event.rounds for event in march if event.code == "travel.march.arrived") == HOUR
 
     def test_something_met_on_the_last_step_keeps_the_party_on_its_hex_until_it_is_dealt_with(self):
-        game = start(crypt(chance=6), seed=PEGASI)
-        play(game, SetOut())
-        assert play(game, Travel(direction="northeast"))[-1].rounds == 2 * HOUR
-        assert (game.mode, game.party_state.journey.at) == (SessionMode.ENCOUNTER, "0103")
+        game = start(crypt(chance=6), seed=ROBBER_FLIES)
+        game.party_state.journey.days_marched = 5
+        # The check falls nine hours out, after one hour waiting and eight marching.
+        events = play(game, SetOut(), AdvanceTime(n=6, unit="turn"), *TO_THE_CRYPT)
+        assert (events[-1].code, events[-1].rounds) == ("travel.march.stopped", 2 * HOUR)
+        assert (game.mode, game.party_state.journey.at) == (SessionMode.ENCOUNTER, "0402")
         play(game, EndEncounter(outcome="departed"))
-        march = play(game, Travel(direction="northeast"))
-        assert next(event.rounds for event in march if event.code == "travel.march.arrived") == 1
-        assert game.party_state.journey.at == "0202"
+        travel = game.view("player").travel
+        assert (travel.crossed_percent, travel.day.rounds_left) == (100, 0)
+        south = travel.moves[3]
+        assert (south.to, south.rounds, south.arrives_today, south.rejections) == ("0403", 0, True, ())
+        camp = listening(load_game(survives_a_save(game)))
+        now = game.clock.rounds
+        march = play(game, Travel(direction="south"))
+        assert next(event.rounds for event in march if event.code == "travel.march.arrived") == 0
+        assert (game.clock.rounds, game.party_state.journey.at, game.party_state.journey.crossed) == (now, "0403", 0)
+
+        play(camp, Rest(kind="night"), AdvanceTime(n=12 * HOUR, unit="round"))
+        travel = camp.view("player").travel
+        assert travel.day.rest_owed and not travel.moves[0].forced_rejections
+        north = Travel(direction="north", forced=True)
+        (waiting,) = checks(play(camp, north))
+        assert waiting.at == "0402" and camp.view("player").travel.crossed_percent == 100
+        play(camp, EndEncounter(outcome="departed"))
+        now = camp.clock.rounds
+        play(camp, north)
+        assert (camp.clock.rounds, camp.party_state.journey.at) == (now, "0401")
+        assert camp.view("player").travel.day.marched_rounds == 0
 
     def test_a_round_lost_to_surprise_belongs_to_the_encounter_and_not_to_the_march(self):
         game = start(crypt(chance=6), seed=HORSES)
@@ -671,6 +689,17 @@ def flights(events) -> list[tuple[str, int, str | None]]:
 
 
 class TestGettingAway:
+    def test_the_view_shows_surprise_until_the_monsters_have_had_their_round(self):
+        game = start(crypt(chance=6), seed=BANDITS)
+        events = play(game, SetOut(), Rest(kind="night"))
+        started = next(event for event in events if event.code == "encounter.started")
+        assert (started.party_surprised, started.monsters_surprised) == (False, True)
+        game = listening(load_game(survives_a_save(game)))
+        met = game.view("player").encounter
+        assert (met.party_surprised, met.monsters_surprised) == (started.party_surprised, started.monsters_surprised)
+        play(game, Wait())
+        assert game.mode is SessionMode.ENCOUNTER and not game.view("player").encounter.monsters_surprised
+
     def test_monsters_that_are_surprised_never_see_the_party_go(self):
         game = start(crypt(chance=6), seed=BANDITS)
         play(game, SetOut(), Rest(kind="night"))
@@ -1906,7 +1935,7 @@ def test_a_save_that_puts_the_party_in_two_places_is_refused():
         "its journey has it in town 'alder'": lambda saved: saved["party_state"]["journey"].update(town="alder"),
         "hex 0909, which isn't dry land": lambda saved: saved["party_state"]["journey"].update(at="0909"),
         "no journey on the adventure's map": lambda saved: saved["party_state"].pop("journey"),
-        "journey.crossed: Input should be less": lambda saved: saved["party_state"]["journey"].update(crossed=518_400),
+        "journey.crossed: Input should be less": lambda saved: saved["party_state"]["journey"].update(crossed=518_401),
         "no region 'ashvale'": lambda saved: saved["setting_state"].pop("regions"),
         "no towns \\['ashvale:alder'\\]": lambda saved: saved["setting_state"].update(towns={}),
         "mode is 'town', and the party location is on the road": lambda saved: saved["run"].update(mode="town"),

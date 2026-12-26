@@ -6009,8 +6009,9 @@ class MarchEndedEvent(Event):
     """The [`HexDirection`][osrlib.crawl.region.HexDirection] that the players chose, such as `"northeast"`.
     Never substitute the actual direction from the referee's event."""
     rounds: int
-    """How long the party marched for this command, in rounds of ten seconds. It leaves out the rounds of an
-    encounter, and it's 0 when an encounter opens before the party takes a step."""
+    """Time spent marching in ten-second rounds, excluding encounters. When this is zero, check `code`.
+    With `travel.march.stopped`, an encounter interrupted the party before it moved. With
+    `travel.march.arrived`, the party covered the full distance on an earlier order and crossed the boundary now."""
 
 
 class HexReachedEvent(Event):
@@ -6041,7 +6042,8 @@ class HexReachedEvent(Event):
 class CourseRolledEvent(Event):
     """The referee's check on the first risky hex crossing of a marching day.
 
-    Apply the same turn to every risky crossing that day, even after the party regains its bearings.
+    The same turn applies to each risky crossing until the party regains its bearings or the marching day ends.
+    A crossing interrupted on the last step still belongs to that marching day, even if the party camps first.
     Water or the map edge can force the party back onto its intended course.
     """
 

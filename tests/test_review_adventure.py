@@ -100,7 +100,7 @@ from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.narrative import NarrativeBlock
 from osrlib.crawl.party import MemberKind
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
-from osrlib.crawl.region import HexSpec, RegionSpec, ZoneSpec
+from osrlib.crawl.region import HexSpec, RegionSpec, RouteSpec, ZoneSpec
 from osrlib.crawl.review import ROUTE_SEARCH_LIMIT, FindingCode, ReviewFinding, ReviewSeverity, review_adventure
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.triggers import (
@@ -1136,11 +1136,32 @@ class TestOnAMap:
     def test_a_dungeon_across_the_water(self):
         """The party can walk around the first water, and not past the second."""
         rows, legend = ("PWPWP", "PPPWP", "PPPWP"), {"P": "clear", "W": "water"}
-        for at, expected in (("0301", []), ("0501", [(NEVER, "review.dungeon.cut_off", "placement.dungeons.crypt")])):
+        remote = (REFEREE, "review.dungeon.hard_to_find", "placement.dungeons.crypt")
+        cut_off = (NEVER, "review.dungeon.cut_off", "placement.dungeons.crypt")
+        for at, expected in (("0301", [remote]), ("0501", [cut_off])):
             placement = AdventurePlacement(town="alder", dungeons={"crypt": SitePlacement(at=at)})
             adventure = crypt(**self.on_a_map(placement, region=RegionSpec(rows=rows, legend=legend)))
             assert summary(adventure, "present") == summary(adventure) == expected
         assert review(adventure)[0].params == {"dungeon_id": "crypt"}
+
+    def test_a_lost_party_has_nothing_to_guide_it_to_a_dungeon(self):
+        def placed(*, row="PPPPP", guided_when=(), **fields):
+            placement = AdventurePlacement(
+                town="alder", dungeons={"crypt": SitePlacement(at="0402")}, guided_when=guided_when
+            )
+            legend = {"P": "clear", "S": "settled", "W": "water"}
+            region = RegionSpec(rows=(row,) * 3, legend=legend, **fields)
+            return crypt(**self.on_a_map(placement, region=region))
+
+        tor = HexSpec(at="0202", name="Crow Tor", landmark_range=0)
+        (finding,) = review(placed(places=(tor,)))
+        assert (finding.severity, finding.code) == (REFEREE, "review.dungeon.hard_to_find")
+        assert finding.location == "placement.dungeons.crypt" and finding.params == {"dungeon_id": "crypt"}
+        assert "a landmark, a route, or a guide" in format_finding(finding)
+        assert not review(placed(places=(tor.model_copy(update={"landmark_range": 1}),)))
+        assert not review(placed(routes=(RouteSpec(kind="river", path=("0202", "0302")),)))
+        assert not review(placed(guided_when=(HasItemCondition(item_id="torch"),)))
+        assert not review(placed(row="SSSSWP")), "only settled land is reachable from home"
 
     def test_a_setting_reads_its_own_flags(self):
         """The adventure's `idol_returned` is the setting's `grateful`, which the adventure has no other name for."""

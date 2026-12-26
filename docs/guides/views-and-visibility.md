@@ -51,7 +51,7 @@ After a reconnect, [`PlayerView.travel`][osrlib.crawl.views.PlayerView.travel] a
 | --- | --- | --- |
 | The party marched | [`MarchEndedEvent.direction`][osrlib.crawl.events.MarchEndedEvent.direction] gives the order the players chose. | [`CourseRolledEvent`][osrlib.crawl.events.CourseRolledEvent] gives the roll and the day's deviation when the game checks for a wrong turn. |
 | The party reached a hex | [`HexEnteredEvent.at`][osrlib.crawl.events.HexEnteredEvent.at] gives the address the party believes it reached. The terrain and name describe what it sees. | [`HexReachedEvent`][osrlib.crawl.events.HexReachedEvent] gives the actual address and, for a march, the direction taken. |
-| The chart changed after a wrong turn | [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] gives the old estimate and the correct address. Replace the chart even if those addresses agree. | `journey.notes` clears as the discoveries move to their true addresses. |
+| The chart changed after a wrong turn | [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] gives the old estimate and the correct address. Replace the chart even if those addresses agree. | The discoveries move to their true addresses and `journey.notes` clears. If the party veered today, `journey.day.veer` returns to `0`. |
 
 [Filter the events](#filter-events-quests-and-the-journal) before you render messages. A correction on arrival precedes `HexEnteredEvent`, so that event already uses the corrected address.
 
@@ -243,10 +243,12 @@ Read `view = game.view("player")` after each command. When `view.mode == "encoun
 
 | Choice | When to offer it |
 | --- | --- |
-| Run | Offer `Evade()` if `met.evade_rejections["none"]` is empty. Check `"treasure"` and `"food"` separately for each drop. A lighter load can help, but bait won't stop a wilderness chase. |
+| Run | Offer `Evade()` if `met.evade_rejections["none"]` is empty. If the stance is `"uncertain"`, running now is safest because the group won't pursue. Check `"treasure"` and `"food"` separately for each drop. A lighter load can help, but bait won't stop a wilderness chase. |
 | Fight | Offer `EngageBattle()` if `met.engage_rejections` is empty. In `battle` mode switch to declarations for `met.declarers`. |
 | Part peacefully | Offer `PartWays()` when the stance is `"indifferent"` or `"friendly"`. |
 | Stop and face pursuers | Offer `Wait()` or let a member who can act try `Parley`. Warn players that either spends a round and stops the flight. |
+
+Use [`met.party_surprised`][osrlib.crawl.views.EncounterView.party_surprised] and [`met.monsters_surprised`][osrlib.crawl.views.EncounterView.monsters_surprised] to [explain the odds of escape](overland-travel.md#get-away-before-the-fight). The opening event records who was surprised. The view shows whose surprise still counts. For example, if only the monsters are surprised, the party can run away automatically until the monsters miss their round. Both fields are false during pursuit or battle. In battle, check [`met.party_free_round`][osrlib.crawl.views.EncounterView.party_free_round].
 
 [`flight_days`][osrlib.crawl.views.EncounterView.flight_days] counts completed days of flight in this encounter. It starts at `None` and stays set even after capture. Look for `group.pursuing` to identify the groups still chasing the party. Use each group's `distance_feet` on a hex. `pursuit_gap_feet` is always `None` there.
 
