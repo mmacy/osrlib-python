@@ -5996,7 +5996,8 @@ class MarchEndedEvent(Event):
         {"travel.march.arrived", "travel.march.spent", "travel.march.stopped"}
     )
     """`travel.march.arrived` when the party reached the next hex, `travel.march.spent` when it used up its day's march
-    on the way, and `travel.march.stopped` when a member died, or the party could walk no farther."""
+    on the way, and `travel.march.stopped` when a member died, something came at the party, or it could walk no
+    farther."""
 
     event_type: Literal["march_ended"] = "march_ended"
     """The event type, `march_ended`, which identifies this class in serialized form."""

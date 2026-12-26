@@ -535,6 +535,12 @@ class TestTheDaysCheck:
         assert not checks(play(game, *meanwhile, Rest(kind="night")))
         assert (game.mode, game.hour) == (SessionMode.TRAVELING, 6)
 
+    def test_a_rest_of_several_days_ends_with_the_day_that_something_comes(self):
+        game = start(crypt(chance=6), seed=BOARS)
+        play(game, SetOut())
+        ended = play(game, Rest(kind="day", days=3))[-1]
+        assert (ended.reason, ended.days, game.mode) == ("interrupted", 0, SessionMode.ENCOUNTER)
+
     def test_a_check_can_end_the_party_in_its_camp(self):
         game = start(crypt(chance=6), seed=BASILISKS)
         play(game, SetOut(), Rest(kind="night"))

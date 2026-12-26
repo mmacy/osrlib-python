@@ -2734,7 +2734,8 @@ class Rest(Command):
     counts toward the three turns of rest that clear exhaustion. A rest interrupted during
     its first turn clears nothing.
 
-    On the road, camp lasts until dawn or for eight hours, whichever takes longer. A death cuts the rest short.
+    On the road, camp lasts until dawn or for eight hours, whichever takes longer. A death cuts the rest short, and
+    so does an encounter if the day's check falls during the rest.
     A new marching day requires both a dawn and a completed night's or day's rest since the first march of
     the current day. A full day's rest anywhere clears the [marching penalty][osrlib.crawl.commands.Travel].
 
@@ -2765,9 +2766,9 @@ class Rest(Command):
         [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] for each dawn and dusk, a
         [`TimeElapsedEvent`][osrlib.crawl.events.TimeElapsedEvent] for each mark of the adventure's
         [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern]s, provisions, retainers' wages, and
-        dungeon wandering-monster checks. A [`RestOwedEvent`][osrlib.crawl.events.RestOwedEvent] reports
+        the checks for monsters. A [`RestOwedEvent`][osrlib.crawl.events.RestOwedEvent] reports
         when the marching penalty starts or ends. A [`RestedEvent`][osrlib.crawl.events.RestedEvent] reports
-        `exploration.rest.rested` on completion or `exploration.rest.interrupted` if monsters in a dungeon
+        `exploration.rest.rested` on completion or `exploration.rest.interrupted` if monsters
         or a death on the road cut the rest short. A rest that clears fatigue or exhaustion, interrupted or not, adds a
         [`FatigueEvent`][osrlib.crawl.events.FatigueEvent] or an
         [`ExhaustionEvent`][osrlib.crawl.events.ExhaustionEvent], and a full day's natural
@@ -2818,7 +2819,7 @@ class Rest(Command):
     counts as sleep, and applies natural healing to every living member. Sleep is what
     [`PrepareSpells`][osrlib.crawl.commands.PrepareSpells] needs, so a caster's day starts with
     a `night` or a `day` rest. Exhaustion from a pursuit clears after three turns of rest in
-    total. In a dungeon, a wandering encounter can cut any of the three short."""
+    total. In a dungeon or on the road, a wandering encounter can cut any of the three short."""
     hidden: bool = False
     """Whether the party rests quietly in an out-of-the-way place, which the OSE SRD calls hiding.
 
@@ -3632,6 +3633,9 @@ class Travel(Command):
     damage rolls. The party can finish today's forced march and march normally on later days, but it can't force
     another day's march.
 
+    Once a day, at an hour that only the referee knows, something might come at the party. An encounter stops the
+    march where it is and keeps its progress. Deal with it, then send the order again.
+
     Modes:
         `traveling`
 
@@ -3650,7 +3654,9 @@ class Travel(Command):
         The session checks in this order and reports the first that fails.
 
     Events:
-        The events of the time that passes, as [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] lists them, and a
+        The events of the time that passes, as [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] lists them, a
+        referee [`EncounterCheckEvent`][osrlib.crawl.events.EncounterCheckEvent] at the hour of the day's check, the
+        opening of an encounter, and a
         [`RestOwedEvent`][osrlib.crawl.events.RestOwedEvent] when the party comes to owe a day's rest. Then a
         [`MarchEndedEvent`][osrlib.crawl.events.MarchEndedEvent].
 

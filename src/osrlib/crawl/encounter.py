@@ -234,6 +234,7 @@ from osrlib.data import load_monsters
 __all__ = [
     "EncounterGroup",
     "EncounterState",
+    "FlightState",
     "PURSUIT_ROUND_CAP",
     "PursuitState",
     "end_encounter",
@@ -415,7 +416,7 @@ class PursuitState(_Model):
     pursuer_ids: list[str] | None = None
     """The ids of the groups that pursued the party in the last round, or at the start of the chase
     before its first round. A group that has stopped pursuing joins the chase again only while it
-    stands within the escape limit (120 feet in a dungeon, 360 feet on a hex), so the session
+    stands within the escape limit of 120 feet, so the session
     reads this to tell a pursuer from a group that has dropped out.
 
     It's None in a chase saved by an engine that didn't record it. That engine kept the gap here and
@@ -461,8 +462,8 @@ class EncounterState(_Model):
     model_config = ConfigDict(validate_assignment=True)
 
     kind: str
-    """How the encounter started: `"wandering"` from the wandering-monster check, `"keyed"` from an
-    area the adventure placed monsters in, or `"spawned"` from a referee command."""
+    """How the encounter started: `"wandering"` from a wandering-monster check in a dungeon or on the road, `"keyed"`
+    from an area the adventure placed monsters in, or `"spawned"` from a referee command."""
     campfire: bool = Field(default=False, exclude_if=not_)
     """Whether this wilderness encounter has a campfire. By default there's none.
 
@@ -861,7 +862,8 @@ def start_encounter(
     monsters with [`GameSession.spawn`][osrlib.crawl.session.GameSession.spawn], which adds them to
     the session, then pass them here as `(label, instances)` pairs. Read `session.encounter`, an
     [`EncounterState`][osrlib.crawl.encounter.EncounterState], to show the encounter. An
-    attacking stance starts a battle before this function returns, so check `session.battle` as well
+    attacking stance starts a battle before this function returns, except on a hex when the function rolled it and
+    the monsters didn't surprise the party, which then gives the first order. So check `session.battle` as well
     as `session.mode`. From there, drive the encounter with the encounter commands, like
     [`Parley`][osrlib.crawl.commands.Parley] and [`Wait`][osrlib.crawl.commands.Wait].
     [`end_encounter`][osrlib.crawl.encounter.end_encounter] closes it.
@@ -880,7 +882,8 @@ def start_encounter(
     The monsters are surprised on a 1 or 2. They don't roll in these cases:
 
     - `monsters_roll_surprise` is False. The session passes this for wandering monsters other
-      than an NPC party, because the SRD has them arrive "moving in the direction of the party".
+      than an NPC party in a dungeon, because the SRD has them arrive "moving in the direction of the
+      party". On the road they roll.
     - `monsters_aware` is True. The session passes this for a keyed area marked aware, and for an
       area the party alerted by failing to force a door.
     - The party carries a light in the dark. On a level lit by daylight
@@ -931,12 +934,12 @@ def start_encounter(
             it in [`EncounterState.kind`][osrlib.crawl.encounter.EncounterState.kind].
         area_ref: The keyed area's reference, when `kind` is `"keyed"`. When the party slays or
             routs every monster, the session marks that area's encounter resolved.
-        distance_feet: Starting distance for every group in feet. A hex has no space cap.
-            In a dungeon, with `None`, the
-            function rolls 2d6 × 10 on the encounter stream. Either way, it caps the distance at the
-            space around the party: a keyed area's extent from the party's cell for a `"keyed"`
-            encounter, and otherwise the longest line of sight from the party's cell. The cap draws
-            nothing.
+        distance_feet: Starting distance for every group in feet. With `None` on a hex, the function rolls
+            [`roll_encounter_distance`][osrlib.core.wilderness.roll_encounter_distance], and a hex has no space cap.
+            With `None` in a dungeon, it rolls 2d6 × 10 on the encounter stream. In a dungeon, given or
+            rolled, the distance is capped at the space around the party: a keyed area's extent from the
+            party's cell for a `"keyed"` encounter, and otherwise the longest line of sight from the
+            party's cell. The cap draws nothing.
         monsters_roll_surprise: False when these monsters can't be surprised, like wandering
             monsters.
         monsters_aware: True when the monsters already expect intruders. They then don't roll for
@@ -2276,7 +2279,7 @@ def _chase_pursuers(session, pursuit: PursuitState) -> list[EncounterGroup]:
     """The groups that pursue the party this round of the chase.
 
     A group pursues when `_keeping_pace` counts it: it can and will pursue, and the party doesn't outrun it. A group
-    that didn't pursue last round rejoins only within the scaled escape limit, because the SRD's
+    that didn't pursue last round rejoins only within the escape limit, because the SRD's
     pursuit rules say that "Most monsters will stop pursuing if they lose sight of characters". A group that pursued
     last round keeps pursuing at any distance while it keeps pace.
 
@@ -2290,8 +2293,7 @@ def _chase_pursuers(session, pursuit: PursuitState) -> list[EncounterGroup]:
     pacing = _keeping_pace(session, state.groups)
     if pursuit.pursuer_ids is None:
         return pacing
-    limit = _scaled_feet(FLEE_EXIT_FEET, _party_location._range_scale(session))
-    return [group for group in pacing if group.id in pursuit.pursuer_ids or group.distance_feet <= limit]
+    return [group for group in pacing if group.id in pursuit.pursuer_ids or group.distance_feet <= FLEE_EXIT_FEET]
 
 
 def _run_chase_round(
