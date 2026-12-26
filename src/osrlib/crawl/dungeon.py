@@ -3368,24 +3368,23 @@ class _PartyDrop(_Model):
 
 
 class DropPile(_Model):
-    """What lies on one cell's floor, waiting to be picked up.
+    """Goods on the ground on one dungeon cell or hex.
 
-    Loose goods end up in piles: gear the party drops with
-    [`DropItems`][osrlib.crawl.commands.DropItems], what slain monsters leave at the end of an
-    encounter, and the part of a cache the party couldn't carry. The party picks up a whole pile with
-    [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] and the feature id `"pile"`, which is why no
-    feature you write can use that id. Goods the party drops to distract monsters that chase it are
-    the exception: they are gone, not dropped in a pile.
+    The pile combines goods left by [`DropItems`][osrlib.crawl.commands.DropItems], treasure from slain
+    monsters, grants without a recipient, and anything the party couldn't carry. Goods scattered during
+    a chase are lost. Use [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] with `feature_id="pile"`
+    where the party stands. The game reserves that ID for piles.
 
-    The session keeps piles in [`DungeonState.piles`][osrlib.crawl.dungeon.DungeonState.piles], keyed
-    by [`cell_ref`][osrlib.crawl.dungeon.cell_ref]. A pile forms only on a cell where the party has
-    stood, so the party knows about every pile.
+    [`DungeonState.piles`][osrlib.crawl.dungeon.DungeonState.piles] uses
+    [`cell_ref`][osrlib.crawl.dungeon.cell_ref] keys. [`RegionState.piles`][osrlib.crawl.states.RegionState.piles]
+    uses hex addresses. Show players only [`PlayerView.piles`][osrlib.crawl.views.PlayerView.piles].
 
     Attributes:
         items: The ordinary items in the pile.
         coins: The coins in the pile.
         valuables: The gems and jewellery in the pile.
         magic_items: The magic items in the pile.
+        party_drops: Coins and valuables the party dropped, already included in the pile's totals.
     """
 
     model_config = ConfigDict(validate_assignment=True)
@@ -3399,8 +3398,9 @@ class DropPile(_Model):
     magic_items: list[MagicItemInstance] = []
     """The magic items lying here, each with the charges or quantity it had before it was dropped."""
     party_drops: tuple[_PartyDrop, ...] = Field(default=(), max_length=2, exclude_if=not_)
-    """The party's share of the coins and valuables, from earlier trips and the current trip.
-    An older save has no record of drops. Treat its pile as unclaimed treasure."""
+    """Coins by denomination and valuables by instance ID that earn no extra XP on pickup.
+    The engine records up to two groups to distinguish this trip's drops from earlier ones.
+    An empty tuple means all treasure is unclaimed. This includes piles loaded from a 3.1 save."""
 
     @model_validator(mode="after")
     def _drops_in_pile(self) -> Self:

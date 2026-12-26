@@ -135,6 +135,14 @@ Entering Bell closes the first trip but leaves only three hours to march that da
 
 Marching past eight hours or sleeping after six days of marching brings a [`RestOwedEvent`][osrlib.crawl.events.RestOwedEvent] with `travel.rest.owed`. The party can finish today's forced march and march normally on later days. Until it completes `Rest(kind="day")`, members take −1 on attack and damage rolls and the party can't force another day's march. The penalty applies once. A full day's rest lifts it (`travel.rest.taken`).
 
+## Leave things on a hex
+
+If the party needs to travel light, use [`DropItems`][osrlib.crawl.commands.DropItems] to leave gear or treasure on the current hex. Anything the party drops joins the same pile as treasure left by slain monsters. A pile outside the mine at Crow Tor stays outside, even when the party steps into the entrance.
+
+While traveling, check `game.view("player").piles.get("pile")` for the pile here. Dropping goods takes no time. [`TakeTreasure(feature_id="pile")`][osrlib.crawl.commands.TakeTreasure] takes one turn and leaves behind anything that won't fit. The party can come back for the rest on another trip. [Picking up what the party dropped](../adaptations.md#what-the-party-picks-up-again) earns no extra XP.
+
+If everyone falls on the road, [`CarryOn`][osrlib.crawl.commands.CarryOn] adds any items an unfinished adventure needs to the pile where the party fell. The rest of what the fallen carried is lost. The new party [starts in town](carrying-a-party.md#decide-when-to-hand-off) and can return for them.
+
 ## Enter a dungeon or a town
 
 Use [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] on the entrance hex. A hidden entrance, a distant dungeon, and an unknown ID all give `travel.site.none_here`. Use [`LeaveDungeon`][osrlib.crawl.commands.LeaveDungeon] at an entrance cell to step outside. Both commands take no travel time and leave the trip open. A tunnel into another placed dungeon changes the exit hex to that dungeon's site. An unplaced dungeon leaves the hex unchanged.

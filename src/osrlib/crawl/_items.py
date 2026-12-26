@@ -280,7 +280,7 @@ def _apply_give(
 
 
 def _apply_drop(session, member, command: DropItems, *, to_pile: bool) -> list[Event]:
-    """Remove the dropped goods, onto the cell's pile or scattered (pursuit bait).
+    """Move the goods to the pile on the current cell or hex, or scatter them during a chase.
 
     A dropped lantern that was burning goes out. The member chooses what to drop, so an unlit spare lantern goes
     before a burning one, as in a give.
