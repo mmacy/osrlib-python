@@ -1428,9 +1428,9 @@ The engine places the haul in three passes: items, then valuables, then coins. I
 - **Gems and jewellery divide by worth, not by count.** Three 50 gp gems against one 300 gp ring is even in objects and lopsided in wealth, and wealth is what a share means. Value is also cheap to move, since a 1,000 gp gem weighs one coin, so balancing it costs the party nothing in mobility. The engine deals pieces richest first, each to whoever currently has the least by value.
 - **Coins divide evenly, denomination by denomination.** Every coin weighs 1 whatever its metal, so an even split of a denomination is even in worth *and* in weight. It's the one place where a fair share and a mobile party come to the same thing. The engine doesn't use coins to make up for a big gem: matching a 1,000 gp gem in coin means 1,000 coins of weight, which would immobilise the carrier.
 - **Nothing is ever loaded past the maximum load.** The maximum load is 1,600 coins, unless the carrier wears gauntlets of ogre power. A carrier who would go over their maximum load doesn't take the piece, and the engine tries another carrier. So a take can't immobilise anyone whom some other arrangement would have kept moving.
-- **What won't fit stays where it lies**, in the drop pile on the party's cell, with an `exploration.item.left_behind` event. The drop pile is the treasure lying on a cell, which the party can pick up later. Treasure is never destroyed, so the party can lighten its load and come back for it. Within the coins, the richest denomination goes first, so a party out of capacity keeps the platinum and leaves the copper.
+- **What won't fit stays where it lies.** The engine adds the excess to the pile on the party's cell or hex and emits `exploration.item.left_behind`. The party takes the richest denomination first, so a party short on space takes platinum and leaves copper.
 
-The whole pass is deterministic and spends no draw: ties break on marching order, never on a die. It's automatic bookkeeping, not a ruling. `GiveItems` and `DropItems` rearrange it freely, and the XP award doesn't change either way, since `party_valuation_cp` sums the whole party. `TakeTreasure` also accepts an explicit `recipient_id`, which narrows the carriers to that one member, still capped at that member's maximum load. Locked by `test_exploration.py::TestTreasureDistribution`.
+Marching order breaks ties without a roll. Set `TakeTreasure.recipient_id` to limit the haul to what one member can carry. `GiveItems` changes who carries the treasure without changing its total value. `DropItems` reduces what the party carries until it [picks the goods up again](#what-the-party-picks-up-again). Locked by `test_exploration.py::TestTreasureDistribution`.
 
 ### Light, darkness, and location-bound effects
 
@@ -2477,7 +2477,7 @@ Locked by `test_dungeon_design_data.py` and `test_stock_level.py`.
 
 ### Loot drops: slain sides drop, routed sides keep
 
-At the end of a battle, slain groups drop their carried treasure and group bundles into a pile on the party's cell. A routed group, one that fled, keeps everything and leaves with it. Defeated NPC adventurers drop their equipment and their share of the group's U + V treasure bundle the same way: one bundle of treasure types U and V for the whole group. Locked by `test_encounter.py` and the milestone golden.
+Treasure carried by slain monsters joins the pile on the party's cell or hex. The group's shared treasure goes into the pile when all its members are slain. A routed group, one that fled, keeps everything and leaves with it. Defeated NPC adventurers drop their equipment and their share of the group's U + V treasure bundle the same way: one bundle of treasure types U and V for the whole group. Locked by `test_encounter.py` and the milestone golden.
 
 ### When the party returns to safety
 
@@ -2508,6 +2508,21 @@ Under the default [`on_return` timing](#xp_award_timing-default-on_return), the 
 [`Expedition.members`][osrlib.crawl.states.Expedition.members] lists everyone who set out, joined on the road or in a dungeon, or went back out with the party. Someone recruited during a stop in town doesn't reduce anyone's share or receive XP for the trip unless they go back in. Settlement clears the trip record, including the defeated monsters, starting treasure, and wages.
 
 Locked by `test_expeditions.py`, `test_award.py`, and `test_persistence.py`.
+
+### What the party picks up again
+
+The OSE SRD's Awarding XP page counts "Treasure that PCs bring back from an adventure". It doesn't say how to distinguish a new find from the party's belongings. osrlib counts coins, gems, and jewellery the party drops on a hex or a dungeon cell as the party's property. Picking them up adds no new treasure to the award.
+
+- With `immediate` XP, the engine excludes the party's drops from each pickup. If the party drops 10 gp and a monster leaves 5 gp in the same pile, taking all 15 gp earns 5 treasure XP before division. If the party can carry only 10 gp, it takes its own coins first and earns nothing yet. This rule applies separately to each denomination. The engine tracks gems and jewellery by instance ID.
+- With `on_return` XP, dropping treasure leaves the trip's starting value unchanged. If the party finds 5 gp, drops it, and picks it up again on the same trip, bringing it home still adds 5 gp to the gain. If the party waits until a later trip to recover it, the engine adds 5 gp to that trip's starting value, so the recovery earns nothing. Retainer shares use the same gain under either timing.
+
+See `test_travel.py::test_only_new_treasure_in_a_mixed_pile_earns_experience` ([#1021](https://github.com/mmacy/osrlib-python/issues/1021)).
+
+### Treasure in a 3.1 save
+
+The Awarding XP page bases the award on "treasure recovered". A 3.1 save records what's in a pile but leaves out who dropped it. osrlib treats the whole pile as unclaimed treasure so the party can still earn XP for finds it couldn't carry. This includes any coins or valuables the party dropped before the save. From 3.2 onward, [`DropPile.party_drops`][osrlib.crawl.dungeon.DropPile.party_drops] records new drops separately.
+
+See `test_award.py::test_an_unmarked_pile_in_a_3_1_save_still_counts_as_treasure`.
 
 ### A retainer and a companion are party members with a record
 
@@ -2833,10 +2848,10 @@ osrlib rules that a [fallen party](#a-newcomer-can-rescue-a-fallen-party-but-can
 
 - Only characters already away can take over. While the party is fallen, `LeaveBehind` removes a member permanently, so a newcomer who joins a rescue can't leave with the party's gold and then take over.
 - In `game_over`, `victory`, or `left`, the players choose up to 100 characters in marching order. At least one must return as a standing player character after [the time away](#rest-and-effects-while-a-character-stays-in-town). The adventure's `max_size` doesn't apply. Those omitted stay in town and can rejoin later.
-- The fallen party loses its open trip without payment. Every member, including statues and rescuers, leaves for good with their belongings. Items an unfinished adventure needs stay in a pile at the party's location in a dungeon. In town they pass to the first standing player character in the chosen order.
+- The fallen party loses its open trip without payment. Every member, including statues and rescuers, leaves for good with their belongings. Items an unfinished adventure needs join the pile on the dungeon cell or hex where the party fell. In town they pass to the first standing player character in the chosen order.
 - `CarryOn` clears `fallen` without changing the ending. Characters waiting on the current map must be in the same town. The new party starts there, or in the home town if everyone waited off the map. [`Campaign.close`][osrlib.crawl.campaign.Campaign.close] refuses to end a campaign while somebody can carry on. After `CarryOn`, a run that ended in `game_over` still counts as `fallen` in the history.
 
-Locked by `test_away.py::TestCarryOn` and `test_campaign.py::test_who_stayed_in_town_carries_on_and_goes_back_for_what_the_dead_carried`.
+Locked by `test_away.py::TestCarryOn`, `test_travel.py::test_a_new_party_goes_back_for_the_key_on_the_hex_where_the_old_one_fell`, and `test_campaign.py::test_who_stayed_in_town_carries_on_and_goes_back_for_what_the_dead_carried`.
 
 ### When characters die: a new player character in town
 
@@ -3946,7 +3961,7 @@ The SRD gives the referee an optional save for a dead character's magic items, a
 - The engine rolls 1d20 for the item. The item saves when the roll reaches the owner's saving throw target in the category of what killed the owner: a breath weapon uses breath, a spell uses spells, a device uses wands, and anything else uses death.
 - The item adds its best combat bonus to the roll, the highest of its attack, damage, and AC bonuses, so a better item is more likely to survive. A cursed item's bonuses are penalties, so its roll goes down, by 2 for a −2 item.
 
-Items that survive go to the drop pile, a [`DropPile`][osrlib.crawl.dungeon.DropPile] of things lying on a cell that the party can pick up, instead of vanishing, and `EquipmentDestroyedEvent.saved_items` lists them. When the victim is a party member, the session moves the items to the drop pile on the party's cell in the command that killed the member, because no command can take anything from a dead member's inventory. With the flag off, items share their owner's fate. Locked by `test_combat.py::TestDestroyEquipment` and `test_loot_and_traps.py::TestBreathSavedItems`.
+[`EquipmentDestroyedEvent.saved_items`][osrlib.core.events.EquipmentDestroyedEvent.saved_items] lists the items that survive. When a party member dies in a dungeon or on the road, the engine moves those items into the [pile][osrlib.crawl.dungeon.DropPile] on the party's cell or hex during the command that killed the member. With the flag off, items share their owner's fate. Locked by `test_combat.py::TestDestroyEquipment` and `test_loot_and_traps.py::TestBreathSavedItems`.
 
 ### `winning_town` (default `home`)
 
@@ -3962,7 +3977,7 @@ The default, `on_return`, pays survivors for defeated monsters and recovered tre
 
 `immediate` is the convention of computer role-playing games, offered as an adaptation:
 
-- The party earns monster XP when the encounter ends and treasure XP when it picks up treasure.
+- The party earns monster XP when the encounter ends and treasure XP when it picks up [new treasure](#what-the-party-picks-up-again).
 - Each award divides among the members living at that moment.
 - Dropping treasure doesn't take back XP. Settling the trip adds no more XP.
 

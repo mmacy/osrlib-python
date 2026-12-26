@@ -679,7 +679,9 @@ class GameSession:
     """The `sleep_count` at which each caster last prepared spells, keyed by character id. Each caster
     can prepare spells once per sleep."""
     treasure_snapshot_cp: int | None
-    """The party's starting treasure in copper pieces, adjusted for changes in membership.
+    """The party's starting treasure in copper pieces, adjusted for membership changes and earlier drops.
+    Picking up coins or valuables dropped on an earlier trip increases the snapshot by their value.
+    Dropping or recovering treasure on the same trip leaves the snapshot unchanged.
     The return award counts the gain since departure plus
     [`adventure_wages_cp`][osrlib.crawl.session.GameSession.adventure_wages_cp].
 
@@ -699,6 +701,9 @@ class GameSession:
     plus the listed value of their valuables. A member who joins later gets an entry for what they bring.
     Finding treasure or changing roles in the party leaves the entry unchanged.
 
+    - Dropping coins or valuables into a pile reduces the member's entry by their value, down to zero.
+      On the same trip, picking them up restores that amount to the new carriers' entries. On a later
+      trip the full value goes into the carriers' entries and the party's starting treasure.
     - Paying wages from a member's purse reduces their entry by the amount paid, down to zero.
     - Giving coins or valuables to another member transfers the same value between entries, up to the giver's
       balance. The excess counts as treasure found on the trip.
@@ -3453,14 +3458,14 @@ class GameSession:
     # ------------------------------------------------------------------ death records
 
     def _pile_saved_items(self, events: Sequence[Event]) -> None:
-        """Move a dead member's magic items that made their save to a drop pile on the party's cell.
+        """Move a dead member's surviving magic items to the pile on the current cell or hex.
 
         [`destroy_equipment`][osrlib.core.combat.destroy_equipment] leaves those items in the dead member's
         inventory. The session moves them to the pile in the same command that killed the member, so the party picks
         them up with [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] and the feature id `"pile"`. The rest of
         the dead member's goods stay in their inventory, and a living member takes them with
-        [`TakeItems`][osrlib.crawl.commands.TakeItems]. This happens
-        only in a dungeon. A monster's saved items stay where they are, because a slain NPC adventurer's whole
+        [`TakeItems`][osrlib.crawl.commands.TakeItems]. In town there's no pile.
+        A monster's saved items stay where they are, because a slain NPC adventurer's whole
         inventory goes to the pile when the encounter ends.
 
         Args:

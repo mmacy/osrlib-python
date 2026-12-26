@@ -126,7 +126,7 @@ The commands, grouped by what the party is doing:
   [`Search`][osrlib.crawl.commands.Search],
   [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure],
   [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap],
-  [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure], and
+  [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] (also in `traveling` for a pile), and
   [`UseFeature`][osrlib.crawl.commands.UseFeature], which also works in `town` and in an `encounter` with calm
   monsters.
 - Party, gear, and light (`town`, `traveling`, and `exploring`):
@@ -138,9 +138,9 @@ The commands, grouped by what the party is doing:
   [`LightSource`][osrlib.crawl.commands.LightSource],
   [`ExtinguishSource`][osrlib.crawl.commands.ExtinguishSource], and
   [`ChooseClass`][osrlib.crawl.commands.ChooseClass] for a normal human who has gained experience.
-- Items in a dungeon or an encounter (`exploring` and `encounter`):
+- Dropping and using items (`traveling`, `exploring`, and `encounter`):
   [`DropItems`][osrlib.crawl.commands.DropItems] and
-  [`UseItem`][osrlib.crawl.commands.UseItem]. `UseItem` also works in `traveling`.
+  [`UseItem`][osrlib.crawl.commands.UseItem].
 - Rest and spells (`town`, `traveling`, and `exploring`): [`Rest`][osrlib.crawl.commands.Rest],
   [`PrepareSpells`][osrlib.crawl.commands.PrepareSpells],
   [`LearnSpell`][osrlib.crawl.commands.LearnSpell], and
@@ -1815,18 +1815,18 @@ class RemoveTreasureTrap(Command):
 
 
 class TakeTreasure(Command):
-    """Empty a treasure cache or a pile of dropped goods into the party's packs (one turn).
+    """Take as much as the party can carry from a cache or pile in one turn.
 
-    The party must be exploring a dungeon (see
-    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]). `feature_id` is the id
-    of an authored cache or a cache the engine generated, or the literal `"pile"` for goods
-    dropped on the party's cell.
+    Use `feature_id="pile"` on the current hex while traveling or on the current cell while exploring.
+    Check [`PlayerView.piles`][osrlib.crawl.views.PlayerView.piles] for the goods there.
+    In a dungeon you can also name a treasure cache in
+    [`PlayerView.features_here`][osrlib.crawl.views.PlayerView.features_here].
 
     By default the goods spread across the members who stand, which leaves out a dead member and a
     petrified one, because the party carries a statue as it carries a body. It also leaves out a companion the
     referee controls, whose pack the players don't see, so no treasure goes where the players can't follow it:
 
-    - Each item goes to a member whose class can use it, so the fighter takes the plate mail
+    - Each item goes to a member whose class can use it if possible, so the fighter takes the plate mail
       and the magic-user takes the arcane scroll.
     - Gems and jewellery divide by worth.
     - Coins divide evenly, one denomination at a time.
@@ -1839,12 +1839,13 @@ class TakeTreasure(Command):
 
     Name `recipient_id` to have one member take all the goods instead, up to their maximum
     load. That member can be a companion the referee controls, and naming them is the only way such a companion
-    takes any. Whatever the carriers can't carry stays in the pile on the cell. The party can
+    takes any. Anything that won't fit stays in the pile. The party can
     lighten its load and come back for it. To change who carries what afterwards, use
     [`GiveItems`][osrlib.crawl.commands.GiveItems].
 
-    Under the immediate XP timing, the treasure's XP divides evenly among the living
-    members, however the goods end up split, as the OSE SRD's rule for treasure XP says.
+    Picking up coins or valuables the party dropped earns no extra XP, even on a later trip.
+    With immediate awards, only new treasure counts. With awards on return, treasure found, dropped,
+    and recovered on the same trip still counts once if the party brings it home.
 
     The named recipient, or the first of the members the goods would spread across when nobody is named,
     reaches into the cache. A cache whose trap hasn't been removed gets its chance to spring
@@ -1854,7 +1855,7 @@ class TakeTreasure(Command):
         `traveling`, `exploring`
 
     Rejections:
-        - `session.command.wrong_mode` - the session is not exploring a dungeon.
+        - `session.command.wrong_mode` - the party must be traveling or exploring.
         - `session.command.no_living_members` - nobody is left alive to carry anything, or every
           living member is petrified.
         - `session.command.unknown_member` - `recipient_id` matches no party member.
@@ -1863,8 +1864,7 @@ class TakeTreasure(Command):
         - `exploration.treasure.no_carrier` - the command names no recipient, and the only members who stand are
           companions the referee controls. Name one of them in `recipient_id`.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, or
-          ambiguous, no available cache by that id is on this cell, or there's no
-          pile on it.
+          ambiguous, or out of reach, or there's no pile on this cell or hex.
         - `exploration.feature.emptied` - the cache has already been emptied.
         - `exploration.feature.guarded` - the monsters the party has met in the cache's keyed area
           are standing there, and they guard the cache, whatever their stance. A cache in a room whose
@@ -1880,8 +1880,8 @@ class TakeTreasure(Command):
         who took something, in marching order, listing their goods and coin value with
         `origin` `"treasure"`. An
         [`ItemsLeftBehindEvent`][osrlib.crawl.events.ItemsLeftBehindEvent] follows
-        when the party couldn't carry it all. Under the immediate XP timing, an
-        [`XpAwardedEvent`][osrlib.crawl.events.XpAwardedEvent] follows for each living member.
+        when the party couldn't carry it all. With immediate awards, a positive share of new treasure
+        XP produces an [`XpAwardedEvent`][osrlib.crawl.events.XpAwardedEvent] for each living member.
         One turn passes. A trap that kills the whole party leaves the cache full, and only
         the turn passes.
 
@@ -1928,22 +1928,18 @@ class TakeTreasure(Command):
 
     command_type: Literal["take_treasure"] = "take_treasure"
     feature_id: str
-    """What to empty: a `feature:` handle from
-    [`MapFeatureView.id`][osrlib.crawl.views.MapFeatureView.id] in the current player view, or the
-    cache's raw id, an authored [`FeatureSpec.id`][osrlib.crawl.dungeon.FeatureSpec.id] or the id
-    of a cache the engine generated. Both forms stay supported. A player client sends the handle,
-    because the player view lists only handles. Both forms resolve against the same caches, the
-    available ones the party can reach where it stands, so a raw id reaches and reveals
-    nothing that a handle doesn't. A cache anywhere else gets the same
-    `exploration.feature.unknown` rejection as an id that no cache has. The literal `"pile"` means
-    the goods dropped on the party's cell, which
-    [`PlayerView.piles`][osrlib.crawl.views.PlayerView.piles] lists by cell reference. The session
-    refuses a cache that's already emptied with `exploration.feature.emptied`."""
+    """Use `"pile"` for the pile on the party's hex or cell. This is the only choice while traveling.
+
+    For a dungeon cache, send the `feature:` handle from
+    [`MapFeatureView.id`][osrlib.crawl.views.MapFeatureView.id]. The game also accepts an unambiguous
+    [`FeatureSpec.id`][osrlib.crawl.dungeon.FeatureSpec.id] or generated cache ID. Both forms reach only
+    caches the party can access from here. An unknown or distant cache gives `exploration.feature.unknown`.
+    An empty authored cache gives `exploration.feature.emptied`."""
     recipient_id: str | None = None
     """One member to take all the goods, by
     [`MemberView.id`][osrlib.crawl.views.MemberView.id], or `None` to spread it across the
     living members. The named member fills their pack up to their maximum load, and the rest
-    stays on the cell. Name a recipient to keep a specific item with a specific member. The
+    stays in the pile. Name a recipient to keep a specific item with a specific member. The
     named member is also the one who reaches into the cache, so a trap that hasn't been
     removed springs on them. If that trap leaves them unable to act, the goods spread across
     the living members instead."""
@@ -2130,11 +2126,11 @@ class UseFeature(Command):
 
 
 class DropItems(Command):
-    """Drop items and coins from one member onto the party's cell, or behind a fleeing party.
+    """Leave one member's gear or coins on the current hex or dungeon cell.
 
-    It's legal while exploring a dungeon and during an encounter. Goods dropped on the cell
-    go into its pile, and [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] with
-    `feature_id="pile"` picks them back up. While exploring, a drop takes no time.
+    Dropping goods while traveling or exploring takes no time. Use
+    [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] with `feature_id="pile"` to recover them
+    here. Picking them up earns no extra XP.
 
     During an encounter, the drop uses up the encounter round, and the monsters then act on
     their reaction to the party, as for a [`Wait`][osrlib.crawl.commands.Wait]. While
@@ -2155,8 +2151,7 @@ class DropItems(Command):
         `traveling`, `exploring`, `encounter`
 
     Rejections:
-        - `session.command.wrong_mode` - the session is in town or in battle, or has
-          ended.
+        - `session.command.wrong_mode` - the party must be traveling, exploring, or in an encounter.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
         - `session.command.member_confused` - the member is confused and can't be told to act.
@@ -2198,9 +2193,7 @@ class DropItems(Command):
     `exploration.item.not_carried`, because the whole item leaves with the first entry. A cursed
     item whose curse has been revealed can't be dropped."""
     coins: Coins = Coins()
-    """Coins to drop with the items, by denomination. The default drops none. Coins dropped on
-    the cell go into its pile with everything else, and the party can pick them back up with
-    [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] naming `"pile"`."""
+    """Coins to drop by denomination. The default drops none. During a chase, dropped coins are lost."""
 
 
 class GiveItems(Command):
@@ -2462,8 +2455,7 @@ class LightSource(Command):
     Use it in town, on the road, or while exploring. When no living member already has a flame
     burning, the member needs a tinder box, and each strike lights on a 2 in 6. Each
     attempt takes a round, whether or not it lights, as the OSE SRD's tinder box entry says.
-    Lighting `oil_flask` sets fire to a flask already dropped on the party's cell, which
-    makes a pool of burning oil there.
+    Lighting `oil_flask` consumes a flask from the pile on the party's cell or hex and leaves a pool of burning oil.
 
     A command makes one strike unless it sets `until_lit`. With `until_lit`, the member keeps
     striking, a round for each strike, until the source lights, until a round passes with an
@@ -2486,7 +2478,7 @@ class LightSource(Command):
           or `oil_flask`.
         - `exploration.item.not_carried` - the member doesn't carry the torch or the
           lantern, or carries a lantern and no oil flask. For `oil_flask`, no dropped
-          flask is on the cell, which is always so in town.
+          flask is on the current cell or hex. There are no piles in town.
         - `exploration.light.already_burning` - `item_id` is `lantern`, and every lantern
           the member carries is burning. A torch is used up when it's lit, so a member can light
           a second torch while one burns.
@@ -2530,7 +2522,7 @@ class LightSource(Command):
     """Which source to light: `torch`, `lantern`, or `oil_flask`. Lighting a torch uses it up,
     and it burns for a torch's full duration. A lantern burns one oil flask from the member's
     pack, and the member keeps the lantern. `oil_flask` sets fire to a flask already dropped on
-    the party's cell, not one in the pack, so drop it with
+    the current cell or hex. If it's still in the pack, use
     [`DropItems`][osrlib.crawl.commands.DropItems] first. The session refuses any other id with
     `exploration.light.not_a_source`."""
     until_lit: bool = False
@@ -5048,16 +5040,17 @@ class CarryOn(Command):
     At least one must return as a player character who's alive and free of petrification. The departure
     conditions in the view can be out of date. In a campaign,
     [`Campaign.check_close`][osrlib.crawl.campaign.Campaign.check_close]
-    returns `campaign.party.can_carry_on` with eligible IDs in `params["characters"]` when you must send
-    this command before closing.
+    returns one `campaign.party.can_carry_on` refusal per eligible town. Choose at least one ID from
+    one refusal's `params["characters"]` before closing.
 
     Everyone in the fallen party leaves permanently, including statues and anyone who joined a rescue.
     The party forfeits any open trip's award and loses everything those members carried except items
-    an unfinished adventure needs. In a dungeon or on the road they stay in a pile where the party fell. In town
-    they pass to the first standing player character in the order you specify.
+    an unfinished adventure needs. Those items join the pile on the dungeon cell or hex where the party fell.
+    In town they pass to the first standing player character in the order you specify.
 
     The new party forms in the order you specify. Characters waiting on the current map must all be in one town.
-    The party starts a fresh journey there, or in the home town if everyone waited off the map. They return as for
+    Characters waiting off the map can join them. If everyone waited off the map, the new journey
+    starts in the home town. Otherwise it starts in the selected town. Each character returns as for
     [`Rejoin`][osrlib.crawl.commands.Rejoin], including rest and effects, but
     [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec.max_size] doesn't apply. Anyone else who
     stayed in town can rejoin later.
@@ -7879,7 +7872,7 @@ class SetBattlefield(Command):
 
 
 class GrantItem(Command):
-    """Referee: put an item straight into a member's pack.
+    """Referee: give an item to a member or place it on the ground.
 
     Use it to hand out a reward, a found item, a starting kit, or a potion the party buys
     from a shop your game runs. The command charges nothing. To charge a price, also send
@@ -7911,11 +7904,10 @@ class GrantItem(Command):
           `mixed_lists` when the spells come from both. The session checks them in that order.
 
     Events:
-        A grant to the ground gives a [`LootDroppedEvent`][osrlib.crawl.events.LootDroppedEvent] instead of an
-        acquisition.
-        [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent] with `origin`
-        `"grant"`. Its `item_ids` list a mundane item's catalog id once for each unit, and
-        each new magic item's instance id.
+        A grant to the ground emits [`LootDroppedEvent`][osrlib.crawl.events.LootDroppedEvent]
+        with code `exploration.loot.placed`. A direct grant emits
+        [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent] with `origin="grant"`.
+        Both list a catalog ID for each mundane item and an instance ID for each magic item in `item_ids`.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
@@ -7924,19 +7916,13 @@ class GrantItem(Command):
 
     command_type: Literal["grant_item"] = "grant_item"
     character_id: str | None = Field(default=None, exclude_if=is_none)
-    """Omit to put the grant on the ground in a dungeon or on the road.
+    """Omit to add the grant to the pile on the party's hex or dungeon cell.
 
-    The member who receives the item, by
-    [`MemberView.id`][osrlib.crawl.views.MemberView.id]. A command you issue yourself has a
-    member id here, and the session refuses any other value with `session.command.unknown_member`.
-    A consequence or a reward in an adventure document has a party selector instead,
-    `"@party"` for every living member or `"@first"` for the first living member, because the
-    session assigns member ids when it starts. The trigger and quest interpreter replaces the selector
-    with member ids before it issues the command.
-
-    A consequence or a reward can also name one of the adventure's characters by
-    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], for a companion, as
-    [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] describes."""
+    To give it directly to a member, pass [`MemberView.id`][osrlib.crawl.views.MemberView.id].
+    A grant in town always needs a recipient. In a trigger or quest, use
+    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id] or a selector such as
+    [`"@first"`][osrlib.crawl.triggers.FIRST_LIVING_SELECTOR] for the first living member whose
+    pack the players can see."""
     item_id: str
     """Which item to create, by id. The session looks first in its
     [`effective_equipment`][osrlib.crawl.session.GameSession.effective_equipment] catalog. That
@@ -7967,7 +7953,7 @@ class GrantItem(Command):
 
 
 class GrantCoins(Command):
-    """Referee: put coins straight into a member's purse.
+    """Referee: give coins to a member or place them on the ground.
 
     Use it to pay out a reward. This command is legal in every mode except `returning`.
     Set `coins` for a fixed sum or `coins_dice` for a rolled amount. Setting both or neither fails validation.
@@ -7988,12 +7974,11 @@ class GrantCoins(Command):
           quest's reward, the interpreter drops the refused grant with a note.
 
     Events:
-        A grant to the ground gives a [`LootDroppedEvent`][osrlib.crawl.events.LootDroppedEvent] instead of an
-        acquisition.
-        For a rolled grant, a referee-visible [`DiceRolledEvent`][osrlib.crawl.events.DiceRolledEvent] with the
-        expression and the dice comes first. Then an [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent] with
-        the coins and their value and `origin` `"grant"`, so you can tell a granted reward from treasure the party
-        took. The players see the coins, not the dice.
+        For a rolled grant, only the referee sees the initial
+        [`DiceRolledEvent`][osrlib.crawl.events.DiceRolledEvent] with the expression and dice.
+        Players see the coins and their value in a [`LootDroppedEvent`][osrlib.crawl.events.LootDroppedEvent]
+        with code `exploration.loot.placed` for a pile or an
+        [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent] with `origin="grant"` for a member.
 
     Examples:
         ```python
@@ -8012,30 +7997,22 @@ class GrantCoins(Command):
 
     command_type: Literal["grant_coins"] = "grant_coins"
     character_id: str | None = Field(default=None, exclude_if=is_none)
-    """Omit to put the grant on the ground in a dungeon or on the road.
+    """Omit to add the grant to the pile on the party's hex or dungeon cell.
 
-    The member whose purse receives the coins, by
-    [`MemberView.id`][osrlib.crawl.views.MemberView.id]. A command you issue yourself has a
-    member id here, and the session refuses any other value with `session.command.unknown_member`.
-    A consequence or a reward in an adventure document has a party selector instead,
-    `"@party"` for every living member or `"@first"` for the first living member, because the
-    session assigns member ids when it starts. The trigger and quest interpreter replaces the selector
-    with member ids before it issues the command.
-
-    A consequence or a reward can also name one of the adventure's characters by
-    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], for a companion, as
-    [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] describes."""
+    To give it directly to a member, pass [`MemberView.id`][osrlib.crawl.views.MemberView.id].
+    A grant in town always needs a recipient. In a trigger or quest, use
+    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id] or a selector such as
+    [`"@first"`][osrlib.crawl.triggers.FIRST_LIVING_SELECTOR] for the first living member whose
+    pack the players can see."""
     coins: Coins | None = None
-    """The coins to add to the member's purse, by denomination, or `None` when `coins_dice` rolls them. The session
-    doesn't check weight, so a large grant can overload the member. An overloaded member slows the whole
-    party, or stops it moving, and then the session refuses
-    [`MoveParty`][osrlib.crawl.commands.MoveParty] with `exploration.move.cannot_move`."""
+    """The coins to grant by denomination, or `None` when `coins_dice` rolls them. A direct grant can
+    overload a member. Omit `character_id` to let the party take what fits using
+    [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure]."""
     coins_dice: str | None = None
     """How many coins of `denomination` to grant, as a dice expression such as `"1d6x100"` or `"3d6"`, or `None` when
     `coins` states them. The session rolls it when the command runs, and a roll below 1 counts as 1. A malformed
     expression, one that can roll more than 1,000,000, and one that can't roll above 0, such as `"1d4-10"`, fail
-    validation when the command is constructed. The players see the coins the roll gives, in the
-    `ItemAcquiredEvent`, and not the expression."""
+    validation when you construct the command. Only the referee sees the expression."""
     denomination: Literal["cp", "sp", "ep", "gp", "pp"] = "gp"
     """The coins `coins_dice` counts: `"cp"`, `"sp"`, `"ep"`, `"gp"`, the default, or `"pp"`. A grant with `coins`
     doesn't read it."""
@@ -8053,15 +8030,13 @@ class GrantCoins(Command):
 
 
 class GrantValuable(Command):
-    """Referee: put a gem or a piece of jewellery straight into a member's pack.
+    """Referee: give a gem or piece of jewellery to a member or place it on the ground.
 
-    Use it for a reward a module writes as a valuable, such as "the hermit gives the party a pearl worth 100 gp",
-    which weighs less than the coins it's worth. The piece arrives as a piece of treasure arrives: a
-    [`ValuableInstance`][osrlib.core.items.ValuableInstance] with an instance id in the member's valuables, which
-    counts toward encumbrance and a bag of holding as a rolled piece does and sells for `value_gp` in town. The
-    command charges nothing and takes no time, and it's legal in every mode except `returning`. It
-    awards no experience itself. A piece granted in a dungeon counts toward the treasure the party brings back to
-    town, as granted coins do, because the award is the change in what the party carries.
+    Use this for a reward such as a pearl worth 100 gp. The new
+    [`ValuableInstance`][osrlib.core.items.ValuableInstance] has its own ID and counts toward encumbrance once carried.
+    The grant costs nothing, takes no time, and awards no XP itself. A piece placed on the ground counts as new
+    treasure when the party picks it up. A direct grant to a player character during a trip counts toward
+    the return award if the party brings it home.
 
     With `value_gp` set, the command draws nothing. With `value_gp` left `None`, the session rolls the value on the
     OSE SRD's tables, as treasure generation does: a gem on the d20 Gem Values table (10, 50, 100, 500, or 1,000 gp),
@@ -8080,11 +8055,11 @@ class GrantValuable(Command):
           session gives out, such as `"valuable-0002"`.
 
     Events:
-        A grant to the ground gives a [`LootDroppedEvent`][osrlib.crawl.events.LootDroppedEvent] instead of an
-        acquisition.
-        [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent] with `origin` `"grant"`, the piece's instance id
-        in `item_ids`, its kind in `item_names`, its `id` in `valuable_authored_ids` when the command has one, and,
-        when the piece has a name of its own, that name and its phrase in `valuable_names` and `valuable_phrases`.
+        A grant to the ground emits [`LootDroppedEvent`][osrlib.crawl.events.LootDroppedEvent]
+        with code `exploration.loot.placed`. A direct grant emits
+        [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent] with `origin="grant"` and
+        any authored `id` in `valuable_authored_ids`. Both events include the instance ID in `item_ids`,
+        the kind in `item_names`, and any name and phrase in `valuable_names` and `valuable_phrases`.
 
     Examples:
         ```python
@@ -8104,15 +8079,13 @@ class GrantValuable(Command):
 
     command_type: Literal["grant_valuable"] = "grant_valuable"
     character_id: str | None = Field(default=None, exclude_if=is_none)
-    """Omit to put the grant on the ground in a dungeon or on the road.
+    """Omit to add the grant to the pile on the party's hex or dungeon cell.
 
-    The member who receives the piece, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. A consequence or a
-    reward in an adventure document has a party selector instead, `"@party"` for every living member, each of whom
-    gets a piece of their own, or `"@first"` for the first living member.
-
-    A consequence or a reward can also name one of the adventure's characters by
-    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id], for a companion, as
-    [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] describes."""
+    To give it directly to a member, pass [`MemberView.id`][osrlib.crawl.views.MemberView.id].
+    A grant in town always needs a recipient. In a trigger or quest, use
+    [`CharacterSpec.id`][osrlib.crawl.adventure.CharacterSpec.id] or a selector such as
+    [`"@first"`][osrlib.crawl.triggers.FIRST_LIVING_SELECTOR] for the first living member whose
+    pack the players can see."""
     kind: Literal["gem", "jewellery"]
     """Whether the piece is a gem or jewellery. It picks the table a rolled value comes from and the weight a piece
     with no `weight_coins` has, and the players see it as the piece's name in `item_names`."""
@@ -8452,7 +8425,7 @@ class DamageMember(Command):
     destructive: bool = False
     """True when a kill destroys what the member carried, as a dragon's breath does. The member's mundane items and
     coins are destroyed, and each magic item saves versus death when the ruleset's `magic_item_death_save` is on. An
-    item that saves goes to the drop pile on the party's cell in a dungeon."""
+    item that saves goes to the pile on the party's dungeon cell or hex."""
 
     @field_validator("amount_dice")
     @classmethod
@@ -10514,7 +10487,7 @@ class EndEncounter(Command):
       were turned, count as defeated and are worth experience. So does each afraid member of a
       group whose living members are all turned or afraid, because that group retreats as a whole.
       The session applies the same rule however the encounter ends.
-    - Slain monsters drop their treasure in a pile on the party's cell. Monsters that fled, were
+    - Slain monsters leave their treasure in the pile where the party stands. Monsters that fled, were
       turned, or retreat with such a group take theirs with them.
     - Monsters still standing aren't defeated and are worth no experience.
     - Effects on the encounter's monsters end.

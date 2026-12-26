@@ -77,7 +77,7 @@ You follow the encounter through events from
 - A [`MonsterDefeatedEvent`][osrlib.crawl.events.MonsterDefeatedEvent] for each slain or routed
   monster when the encounter closes.
 - A [`LootDroppedEvent`][osrlib.crawl.events.LootDroppedEvent] when the slain drop treasure or gear
-  in a pile on the party's cell.
+  in the pile where the party stands.
 - An [`EncounterEndedEvent`][osrlib.crawl.events.EncounterEndedEvent] with the outcome.
 
 The encounter events state the instance ids of the encounter's creatures and its keyed area, so an
@@ -2493,7 +2493,7 @@ def _attach_exhaustion(session) -> list[Event]:
 
 
 def _drop_loot(session, state: EncounterState) -> list[Event]:
-    """Drop slain combatants' carried treasure at the party's cell, with a `LootDroppedEvent` for it.
+    """Add the slain combatants' treasure to the local pile and report what dropped.
 
     The drop pile is how the party picks it up. Routed monsters flee with theirs,
     and a group whose members routed or fled keeps its shared bundle.
@@ -2601,7 +2601,7 @@ def end_encounter(session, outcome: str) -> list[Event]:
     does, so those members are routed too. The function records a defeated NPC adventurer with the
     template id `npc:<class_id>`.
 
-    The treasure slain monsters carried drops in a pile on the party's cell, which
+    Treasure carried by slain monsters joins the pile on the current dungeon cell or hex, which
     [`PlayerView.piles`][osrlib.crawl.views.PlayerView.piles] shows and
     [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] picks up. A slain NPC adventurer drops all
     its equipment, coins, and magic items too. A

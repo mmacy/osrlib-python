@@ -470,13 +470,15 @@ class Expedition(_Model):
     out with the party. Departing members stay on this list, but only living participants
     still in the party share the return award."""
     treasure_snapshot_cp: int
-    """What the party's treasure was worth when it left town, in copper pieces. See
+    """The trip's adjusted starting treasure in copper pieces. See
     [`GameSession.treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp]."""
     treasure_baselines_cp: dict[str, Annotated[int, Field(ge=0)]] = {}
-    """What each member brought on the trip, in copper pieces, keyed by member id. See
+    """Each member's share of starting treasure after transfers and drops, in copper pieces by member ID. See
     [`GameSession.treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp]."""
     drop_id: str | None = Field(default=None, exclude_if=is_none)
-    """ID allocated when the party first drops treasure on this trip. It links the drops to the current snapshot."""
+    """ID for matching this trip's drops to [`DropPile.party_drops`][osrlib.crawl.dungeon.DropPile.party_drops].
+    The engine assigns it the first time the party drops coins or valuables into a pile on this trip.
+    Until then it's `None` and saves omit it."""
     wages_cp: int = Field(default=0, ge=0)
     """The retainers' wages the party has paid on the trip, in copper pieces. See
     [`GameSession.adventure_wages_cp`][osrlib.crawl.session.GameSession.adventure_wages_cp]."""
@@ -746,12 +748,18 @@ class KnownSite(_Model):
 
 
 class RegionState(_WithDefinitions):
-    """Map records in [`SettingState.regions`][osrlib.crawl.states.SettingState.regions]."""
+    """Changes to one map in [`SettingState.regions`][osrlib.crawl.states.SettingState.regions].
+
+    Pass the latest setting state to [`GameSession.new`][osrlib.crawl.session.GameSession.new]
+    to preserve piles and their item and spell definitions across adventures.
+    """
 
     model_config = ConfigDict(validate_assignment=True)
 
     piles: dict[HexAddress, DropPile] = Field(default={}, exclude_if=not_)
-    """Goods on the ground by true hex address. See [`DropPile`][osrlib.crawl.dungeon.DropPile]."""
+    """One [`DropPile`][osrlib.crawl.dungeon.DropPile] per dry land hex with goods on it, keyed by address.
+    Saves omit this field when empty. Use [`PlayerView.piles`][osrlib.crawl.views.PlayerView.piles]
+    to show players what's within reach."""
     charted: list[HexAddress] = []
     """The hexes the party has reached, in the order it first reached them. The ones the players know from the start are
     in [`RegionSpec.charted`][osrlib.crawl.region.RegionSpec.charted]."""

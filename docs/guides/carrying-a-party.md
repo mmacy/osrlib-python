@@ -20,7 +20,9 @@ To finish the trip before leaving, return to town. If `PlayerView.expedition_ope
 
 **If `PlayerView.party_fallen` is true, leaving means giving up on the rescue.** In town, `LeaveAdventure` then discards even an open trip without paying its award and returns the game to `game_over`.
 
-If characters were already away when the party fell, send [`CarryOn`][osrlib.crawl.commands.CarryOn] in the original game to continue with them. This works in any terminal mode, even after a win. A standalone hand-off can export a fallen party, so make the choice before you discard the game.
+To continue with characters who stayed in town, send [`CarryOn`][osrlib.crawl.commands.CarryOn] in the original game before you hand off. You can do this in any terminal mode, even after a win. Choose at least one character who returns as a player character able to stand. Choose only one town on the current map. Characters waiting off the map can join that group or start on their own in the home town.
+
+The new party starts a fresh journey in that town. If the old party fell on the road, `CarryOn` adds any items an unfinished adventure needs to the [pile on that hex](overland-travel.md#leave-things-on-a-hex). Pass the latest `setting_state` so the new party can find them. For a fall in a dungeon, pass that adventure's `adventure_state` when you return to recover the items.
 
 ## Start the next adventure
 
@@ -109,7 +111,7 @@ The party can leave with unpaid retainers. If a retainer in service is still uns
 
 ## Continue on the same map
 
-Send `LeaveAdventure()` in `traveling` to leave the adventure with the trip open. Pass both `party_state` and `setting_state` from the hand-off to `GameSession.new`. Use the same [setting](settings-and-hex-maps.md) and the next adventure's placement. The party starts on the hex where it stopped, with the same progress and marching time. Treasure from both adventures counts when the party enters town.
+Send `LeaveAdventure()` in `traveling` to leave the adventure with the trip open. Pass both `party_state` and `setting_state` from the hand-off to `GameSession.new`. Use the same [setting](settings-and-hex-maps.md) and the next adventure's placement. The party starts on the hex where it stopped, with the same progress and marching time. New treasure from both adventures counts when the party enters town. Picking up coins or valuables the party dropped earns no extra XP.
 
 After a victory on the road or in a dungeon on that map, the next game opens a fresh trip on the party's hex. If any retainer in service is still unsettled, send [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] before marching or entering a town or dungeon. The loyalty check is due even if the trip earned nothing. Starting a game without a map clears [`PartyState.journey`][osrlib.crawl.states.PartyState.journey] and requires a closed trip.
 
@@ -118,8 +120,8 @@ After a victory on the road or in a dungeon on that map, the next game opens a f
 [`Handoff`][osrlib.crawl.states.Handoff] contains three independent copies. Calling `hand_off()` leaves the original game unchanged, takes no time, and rolls no dice.
 
 - **`party_state`** includes the formation, retainers, companions, employer reputations, inventory, clock, ID counters, and effects on members. Pass it directly to `GameSession.new` if you're starting the next adventure now.
-- **`setting_state`** includes each town's applicants, ill will, and waiting recruit, plus [`regions`][osrlib.crawl.states.SettingState.regions] indexed by setting ID. Pass it as the `setting_state` argument to preserve those records. The example keeps it in memory.
-- **`adventure_state`** records the dungeon, quests, and effects on monsters, doors, and cells. Pass it to `GameSession.new` to return to that adventure. Omit it to start a fresh adventure. To preserve all three blocks and the logs, save the original game. You can load it later and call `hand_off()` again.
+- **`setting_state`** includes each town's applicants, ill will, and waiting recruit, plus [`regions`][osrlib.crawl.states.SettingState.regions] indexed by setting ID. Each region includes the [piles on its hexes][osrlib.crawl.states.RegionState.piles] and the item and spell definitions they need. Pass it as the `setting_state` argument to preserve those records. The example keeps it in memory.
+- **`adventure_state`** records the dungeon and its piles, quests, and effects on monsters, doors, and cells. Pass it to `GameSession.new` to return to that adventure. Omit it to start a fresh adventure. To preserve all three blocks and the logs, save the original game. You can load it later and call `hand_off()` again.
 
 [`PartyState.away`][osrlib.crawl.states.PartyState.away] goes with the party even if you omit `setting_state`. Each [`MemberRecord`][osrlib.crawl.states.MemberRecord] includes the character, equipment, effects, town key, and round they left. You can [bring them back](retainers-and-companions.md#leave-a-character-in-town) in the town where they stayed if it's on the current map, or in any town otherwise. A plain `Party` omits everyone who's away.
 
@@ -162,13 +164,13 @@ To check a destination, pass the same arguments you would use for `new` to [`Gam
 | `session.start.expedition_open` | Continue on the same map with its `setting_state` or finish the trip before leaving. |
 | `session.start.key_in_use` | Omit `key` or choose an unused key. |
 
-An adventure key also identifies its town in a game without a map. On a map the town key combines the setting and town IDs, for example `ashvale:alder`. Each adventure in `RegionState.sites` reserves its adventure key. For a fresh start, osrlib derives it by default from the name and adds a suffix such as `-2` to avoid conflicts. Every town in `setting_state` or `PartyState.away` reserves its key, even after victory. A fresh start also needs a key absent from `PartyState.needed` and from qualified IDs in the party and towns.
+An adventure key also identifies its town in a game without a map. On a map the town key combines the setting and town IDs, for example `ashvale:alder`. Each adventure in `RegionState.sites` reserves its adventure key. For a fresh start, osrlib derives it by default from the name and adds a suffix such as `-2` to avoid conflicts. Every town in `setting_state` or `PartyState.away` reserves its key, even after victory. A fresh start also needs a key absent from `PartyState.needed` and from qualified IDs in the party, towns, and regions.
 
 If you supply `key`, use a string of 1 to 40 lowercase ASCII letters, digits, hyphens, or underscores, starting with a letter or digit. The start and hand-off methods raise `ValueError` for any other type or format. The start methods also raise `ValueError` for a `player_handle_key` shorter than 32 bytes.
 
 ## Use items from an earlier adventure
 
-An item called `silver-key` from the adventure with key `mines` becomes `@mines/silver-key`. Use the full ID from the player view in commands. The key won't open another adventure's `silver-key` lock. [`PartyState.needed`][osrlib.crawl.states.PartyState.needed] also protects items an unfinished adventure requires when the party sells treasure or a member leaves.
+An item called `silver-key` from the adventure with key `mines` becomes `@mines/silver-key`. Use the full ID from the player view in commands. The key won't open another adventure's `silver-key` lock. If both adventures leave a key on the same hex, the pile lists them separately. When you return to the mines, only the mines' key becomes `silver-key` again. [`PartyState.needed`][osrlib.crawl.states.PartyState.needed] also protects items an unfinished adventure requires when the party sells treasure or a member leaves.
 
 ## When to pass a plain party
 
