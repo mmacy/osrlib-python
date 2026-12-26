@@ -531,11 +531,9 @@ def test_a_town_offers_the_people_of_the_adventure_in_play_and_remembers_the_oth
 
     mines = start(recruiting("The mines"))
     play(mines, SeekRetainers())
-    asked = mines.hiring.applicants[0]
-    mines._town_state.applicants = [
-        asked.model_copy(update={"refused": (LEAD,)}),
-        *mines._town_state.applicants[1:],
-    ]
+    asked = mines.hiring.applicants[0].model_copy(update={"refused": (LEAD,)})
+    mines._town_state.applicants = [asked, *mines._town_state.applicants[1:]]
+    met = mines.hiring.applicants[:61]
     play(mines, LeaveAdventure())
     first = mines.hand_off()
 
@@ -549,9 +547,10 @@ def test_a_town_offers_the_people_of_the_adventure_in_play_and_remembers_the_oth
     play(tomb, LeaveAdventure())
 
     back = follow(tomb.hand_off(), recruiting("The mines"), adventure_state=first.adventure_state)
-    play(back, ResumeAdventure(), SeekRetainers())
-    again = back.hiring.applicant(asked.id)
-    assert (again.candidate_id, again.refused) == (asked.candidate_id, (LEAD,))
+    play(back, ResumeAdventure())
+    assert back.hiring.applicants[:61] == met, "each with the sheet, the id, and the refusals they had"
+    play(back, SeekRetainers())
+    assert back.hiring.applicants[:61] == met
     survives_a_save_and_a_replay(back)
 
 

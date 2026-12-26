@@ -170,7 +170,7 @@ def _starting_states(
             _check_setting_state(setting)
     except _BAD_SAVE as error:
         raise ContentValidationError(_parse_problems(error)) from error
-    applicants = [applicant for town in setting.towns.values() for applicant in town.applicants]
+    applicants = [applicant for town in setting.towns.values() for applicant in town._people()]
     for applicant in applicants:
         state.allocator._count_past("applicant", applicant.id)
     _count_past(state.allocator, [*state._characters(), *(applicant.character for applicant in applicants)])

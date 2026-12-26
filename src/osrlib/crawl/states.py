@@ -97,7 +97,7 @@ from osrlib.crawl._limits import _template_lines
 from osrlib.crawl._names import _Key, _qualified_id, _TownKey
 from osrlib.crawl._ref_lists import _RefList
 from osrlib.crawl.dungeon import DungeonState
-from osrlib.crawl.hiring import Applicant, MetCandidate, _refuse_shared_applicant_ids
+from osrlib.crawl.hiring import Applicant, _refuse_shared_applicant_ids
 from osrlib.crawl.party import CompanionRecord, Party, RetainerRecord, _drop_record, _member_valuation_cp
 from osrlib.crawl.region import HexAddress
 
@@ -708,20 +708,24 @@ class TownState(_WithDefinitions):
     departed_candidates: list[str] = []
     """The id of each named candidate who is no longer for hire. See
     [`HiringState.departed_candidates`][osrlib.crawl.hiring.HiringState.departed_candidates]."""
-    met_candidates: list[MetCandidate] = Field(default=[], exclude_if=not_)
-    """The named candidates of adventures other than the one in play whom the party has met in this town and not hired,
-    each a [`MetCandidate`][osrlib.crawl.hiring.MetCandidate]. Only a town on a map has any. Saves omit an empty
-    list."""
+    met_candidates: list[Applicant] = Field(default=[], exclude_if=not_)
+    """The named candidates whom the party has met in this town but the adventure in play doesn't name. When the party
+    starts or returns to an adventure that names them, they go back to `applicants` as they were. Only a town on a map
+    has any. Saves omit an empty list."""
     recruit: AbilityScoreRolls | None = None
     """The ability scores of the recruit waiting in town, or `None` when nobody is waiting. See
     [`GameSession.town_recruit`][osrlib.crawl.session.GameSession.town_recruit]."""
 
-    @field_validator("applicants")
+    @field_validator("applicants", "met_candidates")
     @classmethod
     def _applicant_ids_are_unique(cls, value: list[Applicant]) -> list[Applicant]:
         # A check on the model would run after an assignment had stored the list.
         _refuse_shared_applicant_ids(value)
         return value
+
+    def _people(self) -> list[Applicant]:
+        """Return everyone the town remembers whom the party could hire, in this adventure or in another."""
+        return [*self.applicants, *self.met_candidates]
 
 
 class KnownSite(_Model):

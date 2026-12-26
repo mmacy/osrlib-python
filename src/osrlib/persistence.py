@@ -1023,13 +1023,16 @@ def _check_expedition(trip: Expedition, party: Party) -> None:
 
 def _check_remembered_candidates(town: TownState) -> None:
     """Check that a town on a map remembers each candidate once, and no more for an adventure than one can name."""
-    ids = [met.applicant_id for met in town.met_candidates] + [applicant.id for applicant in town.applicants]
-    names = [met.candidate_id for met in town.met_candidates]
-    if len(set(ids)) != len(ids) or len(set(names)) != len(names):
+    people = town._people()
+    named = [applicant.candidate_id for applicant in people if applicant.candidate_id is not None]
+    if len({applicant.id for applicant in people}) != len(people) or len(set(named)) != len(named):
         raise ContentValidationError("save setting_state has a candidate for hire twice in one town")
-    if any(len(applicant_id) > MAX_ID_LENGTH for applicant_id in ids):
-        raise ContentValidationError("save setting_state has a met candidate with an applicant_id that's too long")
-    for remembered in (names, town.departed_candidates):
+    met = [applicant.candidate_id for applicant in town.met_candidates]
+    if None in met:
+        raise ContentValidationError("save setting_state has a met candidate with no candidate_id")
+    if any(len(applicant.id) > MAX_ID_LENGTH for applicant in town.met_candidates):
+        raise ContentValidationError("save setting_state has a met candidate with an id that's too long")
+    for remembered in (named, town.departed_candidates):
         by_adventure = Counter(parts[0] if (parts := _qualified_id(name)) else None for name in remembered)
         if any(count > _CANDIDATES_LIMIT for count in by_adventure.values()):
             raise ContentValidationError(
@@ -1046,7 +1049,7 @@ def _check_setting_state(state: SettingState) -> None:
         if ":" in key:
             _check_remembered_candidates(town)
         _refuse_overlong_names(town)
-        if lines := _template_lines(applicants=town.applicants):
+        if lines := _template_lines(applicants=town._people()):
             raise ContentValidationError("a template in the save is over a limit:\n" + "\n".join(lines))
 
 
