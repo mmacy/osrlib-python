@@ -106,8 +106,8 @@ class Applicant(_Model):
 
     A randomly generated applicant leaves at the next search. A named applicant from
     [`TownRetainers.candidates`][osrlib.crawl.adventure.TownRetainers.candidates] stays until hired or until they
-    leave with ill will. On a setting's map, one whom only another adventure names leaves the list when the party starts
-    this one, and the town keeps a [`MetCandidate`][osrlib.crawl.hiring.MetCandidate] for them.
+    leave with ill will. If the party switches adventures on the same map, the town keeps a
+    [`MetCandidate`][osrlib.crawl.hiring.MetCandidate] for each named applicant who leaves the list.
 
     Examples:
         ```python
@@ -167,11 +167,11 @@ class Applicant(_Model):
 
 
 class MetCandidate(_Model):
-    """A named candidate that a town no longer has on offer, because the adventure in play doesn't name them.
+    """A named applicant the party met in town during another adventure on this map.
 
-    Several adventures on a map can share a town, and each names its own people for hire there. When the party plays
-    another adventure, osrlib keeps this much of each candidate it has met. If the party returns to the candidate's
-    adventure and searches again, it finds them under the same applicant ID, and they still refuse the same members.
+    [`TownState.met_candidates`][osrlib.crawl.states.TownState.met_candidates] preserves the applicant's ID
+    and refusals while they're off the hiring list. When the party returns to their adventure and searches
+    again, the applicant keeps that ID and still refuses offers from the same members.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -179,7 +179,7 @@ class MetCandidate(_Model):
     candidate_id: str = Field(min_length=1)
     """The candidate's ID, as in [`Applicant.candidate_id`][osrlib.crawl.hiring.Applicant.candidate_id]."""
     applicant_id: str = Field(min_length=1)
-    """The [`Applicant.id`][osrlib.crawl.hiring.Applicant.id] they had."""
+    """The [`Applicant.id`][osrlib.crawl.hiring.Applicant.id] to reuse when the candidate returns."""
     refused: tuple[str, ...] = ()
     """The IDs of the party members whose offers they have refused."""
 
@@ -318,7 +318,7 @@ def _remember_refusals(session, member_id: str, applicant_ids: Collection[str]) 
 
 
 def _change_refusals(town: TownState, change: Callable[[str, tuple[str, ...]], tuple[str, ...]]) -> None:
-    """Give each applicant and each met candidate the refusals that `change` returns for their id and their own."""
+    """Update refusals for both current applicants and candidates the town remembers."""
     applicants = [(one, change(one.id, one.refused)) for one in town.applicants]
     if any(one.refused != refused for one, refused in applicants):
         town.applicants = [one.model_copy(update={"refused": refused}) for one, refused in applicants]

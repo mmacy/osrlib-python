@@ -36,11 +36,11 @@ authored effect of the same kind."""
 
 
 def _pass_outdoors(session, rounds: int, *, until_death: bool = False) -> tuple[list[Event], bool]:
-    """Pass `rounds` rounds on the road, and return the events and whether something stopped the party.
+    """Advance time outdoors and return the events and whether a death cut the time short.
 
-    Every advance of the clock on the road comes here, because `GameSession.advance_rounds` does. The clock stops on
-    each round when something is due, so that what comes of it has its own round. With `until_death`, for a march and a
-    rest, the party stops where a member dies.
+    All time on the road passes through this function. Stop at each hour and each round when an effect needs
+    attention so events record the right round. Marches and rests set `until_death` to stop as soon as a
+    party member dies.
     """
     from osrlib.crawl.session import _causes_of_death
 
@@ -57,7 +57,7 @@ def _pass_outdoors(session, rounds: int, *, until_death: bool = False) -> tuple[
 
 
 def _next_due(session, end: int) -> int:
-    """Return the next round on which something is due on the road, or `end` when nothing is due before it."""
+    """Return the earliest of the next hour, the next round due for an effect, and `end`."""
     now = session.clock.rounds
     # Dawn, dusk, and the day's meal all come on the hour.
     end = min(end, (now // _ROUNDS_PER_HOUR + 1) * _ROUNDS_PER_HOUR)
@@ -127,7 +127,7 @@ def _tire(session) -> list[Event]:
 
 
 def _begin_to_owe(session) -> list[Event]:
-    """Tell the players that the party has come to owe a day's rest, and give everyone the penalty."""
+    """Apply the marching penalty and tell the players the party owes a full day's rest."""
     return [*_tire(session), RestOwedEvent(code="travel.rest.owed")]
 
 
@@ -186,14 +186,12 @@ def _handle_travel(session, command: Travel) -> tuple[list[Rejection], list[Even
     road = any(route.kind == "road" and way is command.direction for route, way in region.routes_from(journey.at))
     journey.day = day
     begun, limit = session.clock.rounds, _day_limit(command)
-    # Whoever has joined since the party came to owe its rest marches as tired as the others, and whoever comes back to
-    # life after it has rested marches as fresh.
+    # New members share the penalty from their first march. A member raised after the party rested loses it.
     events: list[Event] = _tire(session) if _owes_rest(journey) else _lift_penalties(session)
     ending = "spent"
     crossed = journey.crossed
     while day.marched < limit:
-        # A meal makes the load lighter, or a missed one makes the party slower, and an effect can begin or end. So the
-        # party finds its pace again each time something was due.
+        # Recheck the pace after each step. Meals change the load, and hunger or an effect can change speed.
         rate = exploration_rate(session)
         started = session.clock.rounds
         step = min(limit - day.marched, rounds_to_leave(terrain, rate, road=road, crossed=crossed))

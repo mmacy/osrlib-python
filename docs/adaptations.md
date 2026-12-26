@@ -998,7 +998,7 @@ See `crawl/_travel.py` and `test_travel.py::TestTheDay::test_a_forced_march_ends
 
 Wilderness Adventuring says "The referee updates time records, with special attention to rations, spell durations, and the party’s need to rest." Rules of Magic requires "an uninterrupted night’s sleep." Neither specifies the hours of camp. On the road, a night's [`Rest`][osrlib.crawl.commands.Rest] takes the longer of eight hours and the time until the setting's next dawn. Camping at midnight with dawn at 6 means waking at 8.
 
-A new marching day requires both a dawn and a completed night's or day's rest since the last marching day began. Rest in town or underground also counts. This prevents a second eight-hour march before dawn. The dungeon rule for resting every six turns applies only in dungeons.
+A new marching day requires both a dawn and a completed night's or day's rest since the last marching day began. Rest in town or underground also counts. This prevents a second eight-hour march before dawn.
 
 See `crawl/_travel.py`, `crawl/exploration.py`, and `test_travel.py::TestTheDay::test_a_night_underground_doesnt_begin_a_new_day_before_dawn`.
 
@@ -1014,7 +1014,17 @@ Wilderness Adventuring gives three rules for rest.
 
 osrlib applies the penalty when a march takes the party past eight hours or when it finishes a night's rest after its sixth marching day. The party can finish the forced march and continue at a normal pace on later days. It can't force another day's march until it takes a full day's rest. The penalty applies only once. One full day's rest anywhere clears it and resets the count.
 
-See `crawl/_travel.py` and `test_travel.py::TestTheDay`.
+The party owes the rest as a group. A member who joins or rejoins while the party owes rest takes the penalty when the party next marches. If the party rests for a full day first, the newcomer avoids the penalty.
+
+Dungeon Adventuring gives a separate rule for fatigue.
+
+> Characters must rest for one turn every hour in the dungeon.
+
+> A –1 penalty to attack and damage rolls is incurred until the characters rest for one turn.
+
+osrlib treats “in the dungeon” as the boundary of this rule. When the party goes outdoors, dungeon fatigue ends and `turns_since_rest` resets to zero. Leaving the dungeon doesn't clear the marching penalty or count as a day's rest.
+
+See `crawl/_travel.py`, `crawl/_journey.py`, `test_travel.py::TestTheDay`, and `test_travel.py::TestTheMarchsPenalty`.
 
 ### Breaking a tie between open directions
 
@@ -1263,7 +1273,7 @@ Resting clears fatigue and running exhaustion, a full night's sleep lets casters
 Fatigue and exhaustion:
 
 - The engine attaches fatigue (−1 to attack and damage rolls) after six consecutive turns without rest, which is the dungeon rule. Time in town and travel time don't count toward it.
-- A full turn of rest clears fatigue, even when a wandering monster interrupts the rest on a later turn.
+- A full turn of rest clears fatigue, even when a wandering monster interrupts the rest on a later turn. On a map, [going outdoors](#when-the-party-owes-a-full-days-rest) also clears dungeon fatigue.
 - An interrupted rest's full turns are the whole turns before the wandering-monster check that brought the monsters, because that check is the first step of the next turn. So a rest broken during its first turn clears nothing.
 - Each full turn of rest also counts toward the three that clear running exhaustion, and the next rest adds to that count.
 
@@ -2577,7 +2587,7 @@ The SRD's Retainers page says "Potential retainers may be located by frequenting
 - An applicant's level is at most the highest level among the party's living player characters, and at least 1, because the table rolls only classed characters. The page says retainers "must be of equal or lower level to the hiring PC", so the party's highest-level player character can hire every applicant a search rolls. A retainer's or a companion's level doesn't raise the limit. A party whose living player characters are all normal humans, at level 0, still finds 1st-level applicants, and hires only a normal human that the adventure names.
 - The SRD has no table of names. Each rolled applicant gets a name from a list of 40 that osrlib wrote, drawn from the names not already in use in the party or among the applicants.
 - An applicant asks 1 gp a day for each level and a half share of treasure, and a normal human asks 5 sp a day. The page's example of a standard rate is "a fee of 1gp per day plus a half share of treasure", and multiplying the fee by the level is osrlib's reading of "More experienced retainers will want a higher rate of pay".
-- The applicants the session rolled leave at the party's next search. An adventure's named candidates, in [`TownRetainers.candidates`][osrlib.crawl.adventure.TownRetainers.candidates], answer the first search and stay until the party hires them or they leave with ill will. On a map, a town offers only the people named by the setting and the adventure in play. Another adventure's candidates return at the first search after the party goes back to that adventure, and they still refuse the same members. A town names at most 100 candidates, the limit a keyed encounter has on its monsters, and a candidate lists at most 100 items. A candidate has one of the built-in classes, at a level that class has, and mundane gear, and [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports one the session couldn't build.
+- The applicants the session rolled leave at the party's next search. An adventure's named candidates, in [`TownRetainers.candidates`][osrlib.crawl.adventure.TownRetainers.candidates], answer the first search and stay until the party hires them or they leave with ill will. On a map, the setting and the current adventure supply the named candidates. When the party returns to an adventure, its available candidates reappear on the first search with the same applicant IDs and still refuse the same members. A town names at most 100 candidates, the limit a keyed encounter has on its monsters, and a candidate lists at most 100 items. A candidate has one of the built-in classes, at a level that class has, and mundane gear, and [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports one the session couldn't build.
 - Every die comes from the `"hiring"` stream, in a fixed order: each new candidate's sheet, the number of applicants, and then each applicant's class and level, name, and sheet. A refused search doesn't create the stream.
 - The players see each applicant's name, class, level, and asking terms in [`PlayerView.town_applicants`][osrlib.crawl.views.PlayerView.town_applicants]. The rest of the sheet is the referee's until the applicant joins the party.
 
@@ -2762,7 +2772,7 @@ The SRD's Retainers page says “Fractional shares of treasure are calculated by
 
 - When [the trip ends](#when-the-party-returns-to-safety), the engine uses the same treasure gain as for [the return award](#who-earns-xp-for-a-trip), in copper pieces before rounding. This applies under either XP timing, including when the party wins in a dungeon.
 - Only members who went on the trip count. Each living player character has 100 shares and each retainer in service has their [`treasure_share_pct`][osrlib.crawl.party.RetainerRecord.treasure_share_pct]. Companions, the dead, and retainers who are petrified or deserting have none.
-- After any XP award, the engine adds each retainer's `gain_cp * treasure_share_pct // total_shares` to `owed_cp` and records it in `adventure_share_cp`. On a map, a share that's still unpaid when another trip ends counts toward the new one. A positive share produces a [`TreasureShareDueEvent`][osrlib.crawl.events.TreasureShareDueEvent]. The party decides how to divide the rest.
+- After any XP award, the engine adds each retainer's `gain_cp * treasure_share_pct // total_shares` to `owed_cp` and records it in `adventure_share_cp`. On a map, `adventure_share_cp` also includes any earlier shares the party has yet to settle. Only the new share increases `owed_cp`. A positive share produces a [`TreasureShareDueEvent`][osrlib.crawl.events.TreasureShareDueEvent]. The party decides how to divide the rest.
 - Each retainer in service who took part becomes unsettled even if the gain was zero. [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] pays what the party can afford and checks loyalty in town. An ordinary town placement leaves the trip open, so the shares aren't due yet.
 
 Locked by `test_retainer_pay.py::TestShares`, whose `test_the_srd_s_worked_example_five_player_characters_and_a_half_share_split_2750_gp` locks the SRD's example.

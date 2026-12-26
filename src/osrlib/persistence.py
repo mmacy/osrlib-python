@@ -1022,7 +1022,7 @@ def _check_expedition(trip: Expedition, party: Party) -> None:
 
 
 def _check_remembered_candidates(town: TownState) -> None:
-    """Check that a town on a map remembers each candidate once, and no more for an adventure than one can name."""
+    """Check for duplicate applicant and candidate IDs and enforce the candidate limit per adventure."""
     ids = [met.applicant_id for met in town.met_candidates] + [applicant.id for applicant in town.applicants]
     names = [met.candidate_id for met in town.met_candidates]
     if len(set(ids)) != len(ids) or len(set(names)) != len(names):
