@@ -5683,7 +5683,7 @@ class MoveView(_Model):
     """The kind of route that the march follows, or `None` across open country. Where several lead the same way, a road
     comes before a trail, and a trail before a river."""
     rounds: int | None = None
-    """Estimated rounds to reach the next hex at the current pace, allowing for progress already made.
+    """Estimated rounds to reach the next hex at the current pace, or zero after an encounter on the last step.
     This is `None` for water, the map edge, or an obstacle such as an immobilized member that prevents all movement.
 
     A change in load or a missed meal can change the pace. Use
@@ -5736,8 +5736,8 @@ class TravelView(_Model):
     Never move the marker to the referee's address. While underground, show the entry hex even after a tunnel
     crossing."""
     crossed_percent: int = 0
-    """How much of its hex the party has crossed on the way to the next one, from 0 to 99. It's 0 in a town or a
-    dungeon."""
+    """Percentage of the hex already crossed. At 100, the next [`Travel`][osrlib.crawl.commands.Travel] can
+    enter a neighbouring hex without spending any rounds. It's 0 in a town or a dungeon."""
     landmarks: tuple[LandmarkView, ...] = ()
     """The landmarks that a party on the road can see, in order of name."""
     town_id: str | None = None
@@ -5885,9 +5885,13 @@ def _move_views(session, journey: Journey, look: _Look) -> tuple[MoveView, ...]:
         is_open = direction not in look.edge and direction not in look.shore
         rounds = None
         if is_open and obstacle is None:
-            rounds = rounds_to_leave(look.terrain, rate, road="road" in kinds, crossed=journey.crossed)
+            rounds = (
+                0
+                if journey.crossed == HEX_PARTS
+                else rounds_to_leave(look.terrain, rate, road="road" in kinds, crossed=journey.crossed)
+            )
         arrives = {
-            forced: rounds is not None and refusals[forced] is None and rounds <= limit - day.marched
+            forced: rounds is not None and refusals[forced] is None and rounds <= max(0, limit - day.marched)
             for forced, limit in ((False, _MARCH_ROUNDS), (True, _FORCED_MARCH_ROUNDS))
         }
         views.append(

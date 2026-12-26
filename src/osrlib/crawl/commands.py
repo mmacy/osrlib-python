@@ -3639,8 +3639,9 @@ class Travel(Command):
     another day's march.
 
     A [wandering encounter][osrlib.crawl.events.EncounterCheckEvent] stops the march on the current hex,
-    even on the last step. If the party gets away there, send `Travel` again to finish the crossing. A check that
-    has been [waiting][osrlib.crawl.states.DayCheck] comes before the party takes a step.
+    even on the last step. In that case the next `Travel` enters the neighbour in the direction ordered without
+    marching or risking a wrong turn. The party can do this after camping, after spending the day's march, or
+    while it owes rest. A [waiting check][osrlib.crawl.states.DayCheck] still comes first.
 
     Modes:
         `traveling`

@@ -6010,7 +6010,8 @@ class MarchEndedEvent(Event):
     Never substitute the actual direction from the referee's event."""
     rounds: int
     """How long the party marched for this command, in rounds of ten seconds. It leaves out the rounds of an
-    encounter, and it's 0 when an encounter opens before the party takes a step."""
+    encounter. It's 0 when an encounter opens before the party takes a step or the party finishes a crossing
+    already walked in full."""
 
 
 class HexReachedEvent(Event):

@@ -111,7 +111,7 @@ def _roll_the_hour(session) -> None:
 
 def _check_is_due(session) -> bool:
     check = _journey(session).check
-    return check is not None and check.due is not None and check.due <= session.clock.rounds
+    return check is not None and check.due is not None and check.due <= session.clock.rounds < check.next_dawn
 
 
 def _make_waiting_check(session, *, campfire: bool = False) -> tuple[list[Event], bool]:
@@ -119,7 +119,7 @@ def _make_waiting_check(session, *, campfire: bool = False) -> tuple[list[Event]
 
     Return the events, and whether something came.
     """
-    _roll_the_hour(session)
+    # A completed crossing can take no time. Only advancing the clock schedules a new check.
     return _check_for_encounter(session, campfire=campfire) if _check_is_due(session) else ([], False)
 
 
@@ -269,6 +269,8 @@ def _travel_refusal(look: _Look, journey: Journey, day: TravelDay, command: Trav
         return Rejection(code="travel.direction.off_map")
     if command.direction in look.shore:
         return Rejection(code="travel.direction.water")
+    if journey.crossed == HEX_PARTS:
+        return None
     if command.forced and not _can_force(journey, day):
         return Rejection(code="travel.day.rest_owed")
     if day.marched >= _day_limit(command):
@@ -304,30 +306,29 @@ def _handle_travel(session, command: Travel) -> tuple[list[Rejection], list[Even
     events, met = _make_waiting_check(session)
     if met:
         return [], [*events, _march_ended("stopped", command, 0)]
+    if journey.crossed == HEX_PARTS:
+        return [], [*events, _march_ended("arrived", command, 0), *_cross_over(session, command.direction)]
     terrain, road = look.terrain, look.has_road(command.direction)
     _begin_day(journey, day)
     limit = _day_limit(command)
     # New members share the penalty from their first march. A member raised after the party rested loses it.
     events.extend(_tire(session) if _owes_rest(journey) else _lift_penalties(session))
     walked, ending = 0, "spent"
-    crossed = journey.crossed
     while day.marched < limit:
         # Recheck the pace after each step. Meals change the load, and hunger or an effect can change speed.
         rate = exploration_rate(session)
         now = session.clock.rounds
-        step = min(limit - day.marched, rounds_to_leave(terrain, rate, road=road, crossed=crossed))
+        step = min(limit - day.marched, rounds_to_leave(terrain, rate, road=road, crossed=journey.crossed))
         passed, marched, cut = _pass_outdoors(
             session, _next_due(session, now + step) - now, until_death=True, checks=True
         )
         events.extend(passed)
         walked += marched
         day.marched += marched
-        crossed = crossed_after(terrain, rate, marched, road=road, crossed=crossed)
-        if crossed == HEX_PARTS and cut != "met":
+        journey.crossed = crossed_after(terrain, rate, marched, road=road, crossed=journey.crossed)
+        if journey.crossed == HEX_PARTS and cut != "met":
             ending = "arrived"
             break
-        # Something met on the last step stands between the party and the next hex.
-        journey.crossed = min(crossed, HEX_PARTS - 1)
         if cut is not None or _cannot_move_rejection(session) is not None:
             ending = "stopped"
             break
@@ -336,7 +337,7 @@ def _handle_travel(session, command: Travel) -> tuple[list[Rejection], list[Even
         events.extend(_begin_to_owe(session))
     events.append(_march_ended(ending, command, walked))
     if ending == "arrived":
-        events.extend(_cross_over(session, day, command.direction))
+        events.extend(_cross_over(session, command.direction, day))
     return [], events
 
 
@@ -344,14 +345,14 @@ def _march_ended(ending: str, command: Travel, rounds: int) -> MarchEndedEvent:
     return MarchEndedEvent(code=f"travel.march.{ending}", direction=command.direction.value, rounds=rounds)
 
 
-def _cross_over(session, day: TravelDay, aim: HexDirection) -> list[Event]:
-    """Resolve the day's turn if needed, then record the actual and intended destinations."""
+def _cross_over(session, aim: HexDirection, day: TravelDay | None = None) -> list[Event]:
+    """Resolve the day's turn and record arrival. Without a march, take the ordered direction directly."""
     journey = _journey(session)
     region = session._placed.setting.region
     sight = _sight(session)
     events: list[Event] = []
     way: HexDirection | None = aim
-    if not _keeps_course(session, sight, aim):
+    if day is not None and not _keeps_course(session, sight, aim):
         if day.veer is None:
             roll, turn = roll_losing_direction(sight.look.terrain, session.streams.get(TRAVEL_STREAM))
             assert roll is not None, "a step across terrain with no chance of losing direction keeps the course"

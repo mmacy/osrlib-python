@@ -1114,7 +1114,11 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"The party finds food for {event.people} {'person' if event.people == 1 else 'people'}."
     ),
     "travel.foraging.nothing": lambda event: "The party finds no food along the way.",
-    "travel.march.arrived": lambda event: f"The party marches {event.direction} for {_march_time(event.rounds)}.",
+    "travel.march.arrived": lambda event: (
+        f"The party marches {event.direction} for {_march_time(event.rounds)}."
+        if event.rounds
+        else f"The party crosses {event.direction} into the next hex."
+    ),
     "travel.march.spent": lambda event: (
         f"After marching {event.direction} for {_march_time(event.rounds)}, the party stops short of the next hex."
     ),

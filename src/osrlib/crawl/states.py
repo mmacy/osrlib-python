@@ -496,9 +496,10 @@ class Journey(_Model):
     town: str | None = Field(default=None, min_length=1)
     """The [`SettingTown.id`][osrlib.crawl.adventure.SettingTown.id] of the town the party is in, or `None` when it's on
     the road or in a dungeon."""
-    crossed: int = Field(default=0, ge=0, lt=HEX_PARTS)
+    crossed: int = Field(default=0, ge=0, le=HEX_PARTS)
     """Divide by [`HEX_PARTS`][osrlib.core.wilderness.HEX_PARTS] for the fraction of this hex already crossed.
-    Progress counts in any direction and resets to zero on the next hex."""
+    Progress counts in any direction and resets to zero on the next hex. At `HEX_PARTS`, an encounter stopped
+    the party on the last step. It can enter the next hex without marching farther, even after camping."""
     reckoned: HexAddress | None = Field(default=None, exclude_if=not_)
     """The party's estimate, or `None` when it has its bearings. It can equal `at` if the party happens to return
     to its intended course."""
