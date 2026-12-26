@@ -61,8 +61,11 @@ from osrlib.persistence import (
 )
 from test_hand_off import IN_THE_VAULT, LEAD, MAGE, SECOND, THIRD, adventure, play
 from test_losing_the_way import LEFT, NORTH, wood
-from test_setting import ALDER, ASHVALE, BELL, region
+from test_setting import ALDER, ASHVALE, BELL, one_zone
 from test_travel import CRYPT, HOUR, TO_THE_CRYPT, cave, crypt, listening, loot
+
+QUIET_VALE = one_zone(ASHVALE, 0)
+"""The map that `crypt` bundles, where nothing comes at the party on the road."""
 
 
 def prepared(identity="road"):
@@ -513,7 +516,7 @@ def test_a_campaign_saved_by_3_1_keeps_its_document_and_plays_on():
 def test_the_refusal_for_a_bundled_map_says_how_to_play_it():
     with pytest.raises(ValueError, match="start the campaign with"):
         prepared().add_adventure(crypt(), key="crypt")
-    campaign = Campaign.start("Road", build_party(), id="road", setting=ASHVALE)
+    campaign = Campaign.start("Road", build_party(), id="road", setting=QUIET_VALE)
     with pytest.raises(ValueError, match="different setting.*pass a placement"):
         campaign.add_adventure(wood(), key="other")
 
@@ -531,7 +534,7 @@ def test_a_campaign_chooses_one_map_and_fixes_a_placement_at_the_first_opening()
     with pytest.raises(ContentValidationError, match="off the map"):
         bad = ASHVALE.model_copy(update={"towns": (ALDER.model_copy(update={"at": "9901"}),)})
         Campaign.start("Road", build_party(), id="road", setting=bad)
-    campaign = Campaign.start("Road", build_party(), id="road", setting=ASHVALE)
+    campaign = Campaign.start("Road", build_party(), id="road", setting=QUIET_VALE)
     with pytest.raises(ContentValidationError, match="unknown town"):
         campaign.add_adventure(adventure(), key="crypt", placement=invalid)
     campaign.add_adventure(adventure(), key="crypt")
@@ -557,30 +560,25 @@ def test_a_campaign_chooses_one_map_and_fixes_a_placement_at_the_first_opening()
 
 
 def test_a_bundled_map_is_stored_once_and_close_compares_both_documents():
-    campaign = Campaign.start("Road", build_party(), id="road", setting=ASHVALE)
+    campaign = Campaign.start("Road", build_party(), id="road", setting=QUIET_VALE)
     bundled = crypt(placement=AdventurePlacement(town="alder"), dungeons=(), quests=())
     campaign.add_adventure(bundled, key="road")
     game = campaign.open("road", seed=0)
     play(game, LeaveAdventure())
     campaign, game = resume(campaign, game)
     payload = save_campaign(campaign)["payload"]
-    assert payload["setting"] == ASHVALE.model_dump(mode="json")
+    assert payload["setting"] == QUIET_VALE.model_dump(mode="json")
     entry = payload["adventures"][0]
     assert entry["placement"] == bundled.placement.model_dump(mode="json")
     assert {"setting", "placement"}.isdisjoint(entry["adventure"])
     original = game.adventure
-    game.adventure = original.model_copy(update={"setting": ASHVALE.model_copy(update={"name": "Elsewhere"})})
+    game.adventure = original.model_copy(update={"setting": QUIET_VALE.model_copy(update={"name": "Elsewhere"})})
     refused(campaign, game)
     game.adventure = original.model_copy(update={"placement": AdventurePlacement(town="bell")})
     refused(campaign, game)
     game.adventure = original
     campaign.close(game)
     assert restored(campaign).adventures[0].adventure == bundled
-
-
-QUIET_VALE = region(
-    zones=(ZoneSpec(id="patrol", hexes=("0103", "0202", "0302", "0402", "0401", "0503"), chance_in_six=0),)
-)
 
 
 def test_starting_a_campaign_keeps_the_marching_day_but_starts_at_the_new_home_town():
@@ -753,7 +751,7 @@ def test_the_campaign_and_the_next_game_keep_a_lost_partys_chart_and_another_adv
 
 
 def test_a_win_underground_settles_the_trip_and_only_the_next_game_reveals_the_exit():
-    campaign = Campaign.start("Road", build_party(), id="road", setting=ASHVALE)
+    campaign = Campaign.start("Road", build_party(), id="road", setting=QUIET_VALE)
     caves = (cave("vault", "grotto"), cave("grotto", "vault"))
     quest = build_fetch_quest(
         concludes_adventure=True, activation=None, wins_on="completion", objectives=build_fetch_quest().objectives[:1]
@@ -774,7 +772,7 @@ def test_a_win_underground_settles_the_trip_and_only_the_next_game_reveals_the_e
 
 
 def test_a_shared_mark_before_the_first_opening_fires_once_when_time_first_moves():
-    campaign = Campaign.start("Road", build_party(), id="road", setting=ASHVALE)
+    campaign = Campaign.start("Road", build_party(), id="road", setting=QUIET_VALE)
     alarm = TriggerSpec(
         id="alarm",
         when=TimeElapsedPattern(turns=6, since_flag="omen"),

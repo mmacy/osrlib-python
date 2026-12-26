@@ -141,7 +141,8 @@ def _check_for_encounter(session, *, campfire: bool) -> tuple[list[Event], bool]
     if comes:
         table = None if zone is None else zone.table
         row = roll_wilderness_encounter(terrain, stream) if table is None else roll_encounter_row(table, stream)
-        if isinstance(row, WanderingRow) and row.requires is not None and not session._condition_holds(row.requires):
+        requires = row.requires if isinstance(row, WanderingRow) else None
+        if requires is not None and not session._condition_holds(requires, setting=True):
             row, absent = None, row.name
     events: list[Event] = [
         EncounterCheckEvent(

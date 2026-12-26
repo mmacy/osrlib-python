@@ -550,7 +550,11 @@ class TestTheDaysCheck:
 
     def test_a_zones_own_table_names_what_comes_and_a_row_can_wait_for_a_flag(self):
         played = crypt(chance=None, setting=one_zone(ASHVALE, 6, table("goblin", requires=MAP_FOUND)))
-        for flags, met in (((), False), ((SetFlag(key="map_found", value=True),), True)):
+        shared = played.placement.model_copy(update={"flags": {"told": "map_found"}})
+        played = played.model_copy(update={"placement": shared})
+        # The setting's flag decides, and an adventure's own flag of the same name is another flag.
+        for key, met in (("map_found", False), ("told", True)):
+            flags = (SetFlag(key=key, value=True),)
             game = start(played, seed=BOARS)
             play(game, *flags, SetOut())
             (check,) = checks(play(game, Travel(direction="northeast")))

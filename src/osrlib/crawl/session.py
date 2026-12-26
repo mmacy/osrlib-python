@@ -2782,7 +2782,7 @@ class GameSession:
     def _condition_holds(self, condition: ConditionSpec, *, setting: bool = False) -> bool:
         """Evaluate a condition using the current hour and the flags of the document that defines it.
 
-        Pass `setting=True` for the setting's town descriptions and features. Features the adventure
+        Pass `setting=True` for the setting's town descriptions, features, and zone tables. Features the adventure
         adds to its home town still use the adventure's flags.
         """
         flags = self.flags
