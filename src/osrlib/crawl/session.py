@@ -1368,16 +1368,13 @@ class GameSession:
 
     @property
     def effective_monsters(self) -> MonsterCatalog:
-        """Return the monster catalog this session resolves template ids against.
+        """Return the monster catalog this [`GameSession`][osrlib.crawl.session.GameSession] uses for lookups.
 
-        It's the built-in catalog plus whatever monsters the adventure bundles. Every part of the
-        engine that turns a template id into a creature reads it: spawning, keyed encounters,
-        wandering rows, listen checks. Use it when you want to look a template up the way the
-        session does, rather than calling [`load_monsters`][osrlib.data.load_monsters] and missing
-        the monsters the adventure bundles.
+        Use this catalog to resolve template IDs for spawning, keyed encounters, wandering tables, and listen checks.
 
         Returns:
-            The catalog. For an adventure that bundles nothing, it's the built-in catalog.
+            The built-in catalog from [`load_monsters`][osrlib.data.load_monsters] plus any monsters bundled
+            with the adventure or its setting. With no additions, this returns the built-in catalog itself.
 
         Examples:
             ```python

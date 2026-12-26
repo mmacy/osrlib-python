@@ -89,6 +89,7 @@ nav:
       - Generating dungeons: guides/dungeon-generation.md
       - Putting a module's text in an adventure: guides/module-text.md
       - Authoring custom classes, spells, monsters, and items: guides/authoring-custom-content.md
+      - Settings and hex maps: guides/settings-and-hex-maps.md
       - Ruleset options: guides/ruleset-options.md
   - Front ends:
       - The TUI crawler: front-ends/tui-crawler.md

@@ -982,6 +982,14 @@ For a full hex, [`rounds_to_leave`][osrlib.core.wilderness.rounds_to_leave] mult
 
 See `core/wilderness.py` and `test_wilderness.py::test_six_miles_per_hex_and_exact_partial_distance`.
 
+### Breaking a tie between open directions
+
+Hazards and Challenges says, "If the party becomes lost, the referee will decide how far off course they are travelling (possibly at random)." In Evasion and Pursuit, "The fleeing side moves in a random direction, determined by the referee (no mapping is possible)." Neither specifies how to choose between two equally small turns when water or the edge of the map blocks that direction.
+
+[`RegionSpec.open_way`][osrlib.crawl.region.RegionSpec.open_way] prefers the turn closer to the party's intended course. If the turns still tie or there's no intended course, it chooses clockwise without another roll. For example, if north is blocked and both diagonals are open, a party with no intended course turns northeast.
+
+See `crawl/region.py` and `test_region.py::test_the_open_way_nearest_to_where_the_party_strays`.
+
 ### Wilderness encounters on land
 
 Wilderness Encounters directs the referee to "Look up the d12 result in the sub-table indicated." [`roll_wilderness_encounter`][osrlib.core.wilderness.roll_wilderness_encounter] uses the eight land columns of the d8 table and all 29 d12 columns they lead to, regardless of party level. These include flyers and swamp swimmers. Rolls on land skip the lake, river, ocean, sea, and optional Lost World tables.

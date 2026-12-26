@@ -4,7 +4,7 @@ You define an adventure as a hierarchy of frozen [pydantic](https://docs.pydanti
 
 The layout hierarchy uses these core models:
 
-- [`Adventure`][osrlib.crawl.adventure.Adventure]: Contains the adventure title, one [`TownSpec`][osrlib.crawl.adventure.TownSpec], one or more dungeons, and optional custom content, triggers, and quests.
+- [`Adventure`][osrlib.crawl.adventure.Adventure] groups the title, a [`TownSpec`][osrlib.crawl.adventure.TownSpec], dungeons, and optional content, triggers, and quests. Include at least one dungeon unless you bundle a [setting and placement](../guides/settings-and-hex-maps.md).
 - [`DungeonSpec`][osrlib.crawl.dungeon.DungeonSpec]: Groups one or more levels under a unique `id`.
 - [`LevelSpec`][osrlib.crawl.dungeon.LevelSpec]: Defines a grid of 10-foot cells along with its open edges, doors, keyed areas, features, transitions, and wandering-monster settings.
 - [`AreaSpec`][osrlib.crawl.dungeon.AreaSpec]: Groups one or more grid cells into a named room or region with optional encounters, room traps, features, and area treasure.
@@ -99,7 +99,7 @@ A hidden thing can also be found without a search:
 
 ## Assemble the dungeon, town, and adventure
 
-Group your levels into a [`DungeonSpec`][osrlib.crawl.dungeon.DungeonSpec], define the base [`TownSpec`][osrlib.crawl.adventure.TownSpec], and pass both to [`Adventure`][osrlib.crawl.adventure.Adventure]. Sessions start in town, where the party rests, buys equipment, sells treasure, and pays for temple healing. To name the places that serve the party, or to leave one out, list them in [`offered_services`][osrlib.crawl.adventure.TownSpec.offered_services]. To give the players a patron to talk to, list a `custom` feature in [`features`][osrlib.crawl.adventure.TownSpec.features], as [An act in town](../guides/gates-triggers-quests.md#an-act-in-town) shows. `TownSpec.travel_turns` maps each dungeon `id` to the exploration turns elapsed on each trip between town and that dungeon (`EnterDungeon`, and [`TravelToTown`][osrlib.crawl.commands.TravelToTown] when the party stands on the level's `entrance` cell):
+Group your levels into a [`DungeonSpec`][osrlib.crawl.dungeon.DungeonSpec], define the base [`TownSpec`][osrlib.crawl.adventure.TownSpec], and pass both to [`Adventure`][osrlib.crawl.adventure.Adventure]. A new party starts in town, where it can rest, buy equipment, sell treasure, and pay for temple healing. To name the places that serve the party, or to leave one out, list them in [`offered_services`][osrlib.crawl.adventure.TownSpec.offered_services]. To give the players a patron to talk to, list a `custom` feature in [`features`][osrlib.crawl.adventure.TownSpec.features], as [An act in town](../guides/gates-triggers-quests.md#an-act-in-town) shows. Without a hex map, `TownSpec.travel_turns` maps each dungeon `id` to the exploration turns elapsed on each trip between town and that dungeon (`EnterDungeon`, and [`TravelToTown`][osrlib.crawl.commands.TravelToTown] when the party stands on the level's `entrance` cell). The barrow is two turns from town.
 
 ```{.python .no-run}
 barrow = DungeonSpec(id="barrow", name="The Barrow", levels=(level,))
@@ -112,6 +112,8 @@ adventure = Adventure(
 ```
 
 `Adventure` also accepts bundled content templates on `monsters`, `items`, and `spells` (see [Authoring custom classes, spells, monsters, and items](../guides/authoring-custom-content.md)), authored event logic on `triggers` and `quests` (see [Gates, triggers, and quests](../guides/gates-triggers-quests.md)), and the referee's headed sections and roster of NPCs and factions on `referee_sections` and `roster` (see [Putting a module's text in an adventure](../guides/module-text.md)).
+
+To place the barrow on a [hex map](../guides/settings-and-hex-maps.md), use `"barrow"` as the key in [`AdventurePlacement.dungeons`][osrlib.crawl.adventure.AdventurePlacement.dungeons]. Choose a home town by its ID in the setting. You can store the placement separately or bundle both `setting` and `placement` with the adventure.
 
 ## Validate before play
 
@@ -205,7 +207,7 @@ Each finding has a [`severity`][osrlib.crawl.review.ReviewSeverity]:
 - `never_happens`: this part of the adventure can't happen in play, but the adventure might still be finishable.
 - `needs_referee`: the adventure leaves this to a referee, and the table has none.
 
-With a referee at the table (`Ruleset(referee="present")`, the default), the same adventure gets no findings, because a referee can open the door, set the flag, and read the notes. The review then reports only what no referee can make happen, such as a pattern that matches no event of the game.
+With a referee at the table (`Ruleset(referee="present")`, the default), the same adventure gets no findings, because a referee can open the door, set the flag, and read the notes. The review still reports a pattern that matches no event of the game. For an adventure with a bundled map, it also reports missing dungeon sites and sites cut off by water. [Check those entrances](../guides/settings-and-hex-maps.md#check-a-draft-before-publishing) even if a referee runs the game.
 
 What to show depends on who's looking:
 

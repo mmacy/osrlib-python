@@ -1,8 +1,8 @@
 """Load the compiled B/X rules content: classes, spells, monsters, items, languages, and tables.
 
 A content id identifies an entry in one of these catalogs: a class id, a spell id, a monster id,
-an equipment or magic item id, a language id, or a treasure-type letter. An adventure can also
-bundle monster and item templates, with ids that aren't in these catalogs. Each `load_*` function returns one
+an equipment or magic item id, a language id, or a treasure-type letter. Adventures can also bundle
+monsters, items, and spells with distinct IDs. Settings can bundle monsters. Each `load_*` function returns one
 catalog, and the catalog's entries are the valid ids:
 `[entry.id for entry in load_classes().classes]` lists every class id, and the other catalogs
 work the same way. The content-id pages on the documentation site list the same ids:
@@ -26,7 +26,8 @@ The loaders, one per catalog:
 - [`load_monsters`][osrlib.data.load_monsters]: monster templates, by monster id.
 - [`load_combat_tables`][osrlib.data.load_combat_tables]: the attack matrix, monster saves, XP awards,
   turning, and reactions.
-- [`load_encounter_tables`][osrlib.data.load_encounter_tables]: wandering monsters by dungeon level.
+- [`load_encounter_tables`][osrlib.data.load_encounter_tables]: dungeon and land encounters, NPC parties,
+  and evasion chances.
 - [`load_treasure_tables`][osrlib.data.load_treasure_tables]: the treasure types, by letter.
 - [`load_dungeon_design_tables`][osrlib.data.load_dungeon_design_tables]: the dungeon settings and the
   example room traps, for stocking a dungeon.
@@ -441,19 +442,20 @@ def load_combat_tables() -> CombatTables:
 
 @cache
 def load_encounter_tables() -> EncounterTables:
-    """Load the dungeon encounter tables, with the NPC adventuring party tables.
+    """Load dungeon and wilderness encounter tables, NPC party tables, and wilderness evasion chances.
 
-    [`EncounterTables.for_level`][osrlib.core.tables.EncounterTables.for_level] takes a dungeon
-    level number from 1 up and returns the table the SRD prints for it. Level 8 and every deeper
-    level share the last table. Roll on the table for an entry, then call
-    [`select_encounter_individuals`][osrlib.core.tables.select_encounter_individuals] with a
-    monster entry and a count to get the template ids that appear.
-    [`generate_npc_party`][osrlib.core.npc.generate_npc_party] rolls on the NPC party tables.
+    Use [`EncounterTables.for_level`][osrlib.core.tables.EncounterTables.for_level] for dungeon levels starting at 1.
+    Levels 8 and deeper share the last table. For a monster entry, pass the entry, count, and RNG stream to
+    [`select_encounter_individuals`][osrlib.core.tables.select_encounter_individuals] to get the template IDs.
 
-    A session rolls wandering monsters itself, through
-    [`wandering_check`][osrlib.crawl.exploration.wandering_check]. Load these tables when you
-    stock a dungeon yourself, or to show which monsters a level can have. No content-id page
-    covers this catalog, because dungeon level and die roll are its keys.
+    For land encounters, use `wilderness_by_terrain` to find each terrain label's eight d12 columns in d8 order.
+    Look up a column in `wilderness_columns` and the possible groups for a monster name in `wilderness_groups`.
+    [`roll_wilderness_encounter`][osrlib.core.wilderness.roll_wilderness_encounter] rolls both dice for you.
+    [`evasion_chance`][osrlib.core.wilderness.evasion_chance] uses the `evasion` bands for a pursuit.
+
+    Use [`generate_npc_party`][osrlib.core.npc.generate_npc_party] for basic or expert NPC parties and
+    [`generate_high_level_party`][osrlib.core.npc.generate_high_level_party] for a
+    [`HighLevelPartyRow`][osrlib.core.npc.HighLevelPartyRow] from a wilderness encounter.
 
     Returns:
         The frozen encounter tables. The first call validates the data, and every later call
@@ -466,9 +468,12 @@ def load_encounter_tables() -> EncounterTables:
         ```python
         from osrlib.data import load_encounter_tables
 
-        table = load_encounter_tables().for_level(1)
+        tables = load_encounter_tables()
+        table = tables.for_level(1)
         print(table.min_level, table.max_level)
         # 1 1
+        print(len(tables.wilderness_by_terrain), len(tables.wilderness_columns))
+        # 8 29
         ```
     """
     data = _read("encounter_tables.json")
