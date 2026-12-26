@@ -177,11 +177,12 @@ assert session.encounter.round == 1
 ```
 """
 
+from operator import not_
 from typing import Any, get_args
 
 from pydantic import ConfigDict, Field, ValidationInfo, field_validator
 
-from osrlib.core.combat import cannot_move, effective_hd, incapacitated, roll_reaction
+from osrlib.core.combat import _scaled_feet, cannot_move, effective_hd, incapacitated, roll_reaction
 from osrlib.core.effects import Condition, has_condition, regeneration_definition
 from osrlib.core.events import Event, UndeadTurnedEvent, Visibility
 from osrlib.core.frozen import _Model
@@ -440,6 +441,8 @@ class EncounterState(_Model):
     kind: str
     """How the encounter started: `"wandering"` from the wandering-monster check, `"keyed"` from an
     area the adventure placed monsters in, or `"spawned"` from a referee command."""
+    campfire: bool = Field(default=False, exclude_if=not_)
+    """Whether a campfire lights the party line during this wilderness encounter."""
     area_ref: str | None = None
     """The keyed area's reference, when `kind` is `"keyed"`. When every one of the area's monsters is
     slain or routed, [`end_encounter`][osrlib.crawl.encounter.end_encounter] marks the area's
@@ -821,6 +824,7 @@ def start_encounter(
     monsters_aware: bool = False,
     party_aware: bool = False,
     pinned_stance: ReactionResult | None = None,
+    campfire: bool = False,
 ) -> list[Event]:
     """Open an encounter on a session: roll surprise, distance, and reaction, and act on the result.
 
@@ -883,8 +887,8 @@ def start_encounter(
     that's still dead when the encounter closes stays dead.
 
     Args:
-        session (osrlib.crawl.session.GameSession): The running session. Its party must be in a
-            dungeon, and no encounter may already be open.
+        session (osrlib.crawl.session.GameSession): The running session, in a dungeon or on the road
+            with no open encounter.
         groups: One `(label, instances)` pair per monster group. `label` is the group's
             [`label`][osrlib.crawl.encounter.EncounterGroup.label], what to call one member in a
             sentence, like `"goblin"`. Pass the template's
@@ -913,6 +917,7 @@ def start_encounter(
         pinned_stance: A stance to use instead of rolling the reaction, as a
             [`ReactionResult`][osrlib.core.tables.ReactionResult]. The function doesn't roll a
             reaction or spend a random draw on one. Pass `ReactionResult.ATTACKS` to start a battle at once.
+        campfire: Whether the encounter interrupts a camp on the road. The fire lights as far as a torch.
 
     Returns:
         The opening events, in the order they happened:
@@ -932,7 +937,8 @@ def start_encounter(
           runs.
 
     Raises:
-        ValueError: If an encounter is already open on the session, the party is in town, or the
+        ValueError: If an encounter is already open, the party is in town, a dungeon encounter
+            specifies a campfire, a wilderness encounter names a dungeon area, or the
             game has ended in `game_over`, `victory`, or `left`. The session is left as it was, with no
             draws taken and no time passed. To add monsters to the open encounter, execute
             [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters].
@@ -1004,6 +1010,7 @@ def start_encounter(
         monsters_aware=monsters_aware,
         party_aware=party_aware,
         pinned_stance=pinned_stance,
+        campfire=campfire,
     )
 
 
@@ -1020,6 +1027,7 @@ def _open_encounter(
     pinned_stance: ReactionResult | None = None,
     stance_fixed: bool = False,
     description: str = "",
+    campfire: bool = False,
 ) -> list[Event]:
     """Open an encounter as `start_encounter` describes, with each group given as `(label, plural, instances)`.
 
@@ -1034,8 +1042,15 @@ def _open_encounter(
         raise ValueError("an encounter is already open on the session")
     if session.mode.terminal:
         raise ValueError(f"the session has ended in {session.mode.value}")
-    if session.dungeon_state.location.kind != "dungeon":
+    outdoors = session.dungeon_state.location.kind == "wilderness"
+    if not outdoors and session.dungeon_state.location.kind != "dungeon":
         raise ValueError("the party is not in a dungeon")
+    if outdoors and (session.mode is not SessionMode.TRAVELING or area_ref is not None):
+        raise ValueError("a wilderness encounter needs a traveling party and no dungeon area")
+    if not isinstance(campfire, bool):
+        raise ValueError("campfire must be a boolean")
+    if campfire and not outdoors:
+        raise ValueError("a campfire requires a wilderness encounter")
     stream = session.streams.get(ENCOUNTER_STREAM)
     opened = [instance for _, _, instances in groups for instance in instances]
     if pinned_stance is None and opened and all(_always_attacks(instance) for instance in opened):
@@ -1043,6 +1058,8 @@ def _open_encounter(
         pinned_stance, stance_fixed = ReactionResult.ATTACKS, True
     events: list[Event] = _attach_regeneration(session, opened)
     lit, _ = session.party_light()
+    if campfire and not session._darkness_on_party():
+        lit = True
     # "Characters or monsters that carry a light in a dark environment are usually unable to surprise opponents".
     # Daylight isn't a dark environment, so on a daylit level the party's light gives nothing away.
     light_gives_party_away = lit and not _party_location._daylight(session)
@@ -1075,18 +1092,10 @@ def _open_encounter(
         distance_feet = rolled_tens * 10
     distance_feet = _space_capped_feet(session, distance_feet, kind=kind, area_ref=area_ref)
 
-    group_models = [
-        EncounterGroup(
-            id=session.allocator.allocate("group"),
-            label=label,
-            label_plural=plural,
-            monster_ids=[instance.id for instance in instances],
-            distance_feet=distance_feet,
-        )
-        for label, plural, instances in groups
-    ]
+    group_models = [_new_group(session, label, plural, instances, distance_feet) for label, plural, instances in groups]
     state = EncounterState(
         kind=kind,
+        campfire=campfire,
         area_ref=area_ref,
         groups=group_models,
         started_round=session.clock.rounds,
@@ -1189,6 +1198,24 @@ def _always_attacks(instance) -> bool:
     return bool(getattr(template, "always_attacks", False))
 
 
+def _new_group(session, label: str, plural: str, instances: list, distance_feet: int) -> EncounterGroup:
+    """Form a group before surprise can start a fight, including what wilderness monsters carry."""
+    group = EncounterGroup(
+        id=session.allocator.allocate("group"),
+        label=label,
+        label_plural=plural,
+        monster_ids=[instance.id for instance in instances],
+        distance_feet=distance_feet,
+    )
+    if session.dungeon_state.location.kind == "wilderness":
+        from osrlib.crawl._treasure import _generate_carried_treasure
+
+        monsters = [instance for instance in instances if isinstance(instance, MonsterInstance)]
+        if monsters:
+            group.member_treasure, group.group_treasure = _generate_carried_treasure(session, monsters)
+    return group
+
+
 def _join_encounter(session, *, instances: list, distance_feet: int) -> list[Event]:
     """Add one group to the open encounter between rounds, without opening the encounter again.
 
@@ -1209,13 +1236,7 @@ def _join_encounter(session, *, instances: list, distance_feet: int) -> list[Eve
     distance_feet = _space_capped_feet(
         session, distance_feet, kind=session.encounter.kind, area_ref=session.encounter.area_ref
     )
-    group = EncounterGroup(
-        id=session.allocator.allocate("group"),
-        label=label,
-        label_plural=plural,
-        monster_ids=[instance.id for instance in instances],
-        distance_feet=distance_feet,
-    )
+    group = _new_group(session, label, plural, instances, distance_feet)
     session.encounter.groups.append(group)
     session.encounter.joined = True
     events.append(
@@ -2050,7 +2071,9 @@ def _party_run_rate(session) -> int:
 
     if _nobody_able_to_act(session) or _entangled_member(session) is not None:
         return 0
-    return exploration.exploration_rate(session) * _party_move_multiplier(session)
+    return _scaled_feet(
+        exploration.exploration_rate(session), _party_location._range_scale(session)
+    ) * _party_move_multiplier(session)
 
 
 def _group_can_pursue(session, group: EncounterGroup) -> bool:
@@ -2200,7 +2223,8 @@ def _chase_pursuers(session, pursuit: PursuitState) -> list[EncounterGroup]:
     pacing = _keeping_pace(session, state.groups)
     if pursuit.pursuer_ids is None:
         return pacing
-    return [group for group in pacing if group.id in pursuit.pursuer_ids or group.distance_feet <= FLEE_EXIT_FEET]
+    limit = _scaled_feet(FLEE_EXIT_FEET, _party_location._range_scale(session))
+    return [group for group in pacing if group.id in pursuit.pursuer_ids or group.distance_feet <= limit]
 
 
 def _run_chase_round(
@@ -2772,7 +2796,9 @@ def end_encounter(session, outcome: str) -> list[Event]:
     session.encounter = None
     session.odometer_thirds = 0
     if session.mode in (SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL):
-        session.mode = SessionMode.EXPLORING
+        session.mode = (
+            SessionMode.TRAVELING if _party_location._location(session).kind == "wilderness" else SessionMode.EXPLORING
+        )
     if outcome in _GOT_AWAY and state.fled_through is not None:
         events.extend(_leave_through_door(session, state.fled_through))
     elif (
@@ -2893,11 +2919,15 @@ def _release_left_behind(session, state: EncounterState) -> list[Event]:
     referee's. The call takes no draw.
     """
     events: list[Event] = []
-    for group in state.groups:
-        for monster_id in group.monster_ids:
-            for effect in list(session.ledger.active_on(monster_id)):
-                for event in session.ledger.release(effect.effect_id, session.registry()):
-                    events.append(event.model_copy(update={"visibility": Visibility.REFEREE}))
+    targets = [monster_id for group in state.groups for monster_id in group.monster_ids]
+    if session.dungeon_state.location.kind == "wilderness":
+        site = _party_location._effect_site(session)
+        if site is not None:
+            targets.append(site)
+    for target in targets:
+        for effect in list(session.ledger.active_on(target)):
+            for event in session.ledger.release(effect.effect_id, session.registry()):
+                events.append(event.model_copy(update={"visibility": Visibility.REFEREE}))
     return events
 
 

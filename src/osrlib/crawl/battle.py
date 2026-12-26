@@ -378,7 +378,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from fractions import Fraction
 from typing import Any, Literal, NamedTuple, Protocol, cast
 
-from pydantic import ConfigDict, SerializerFunctionWrapHandler, model_serializer
+from pydantic import ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
 
 from osrlib.core._params import _flag_param, _names_param, _optional_whole_number_param, _whole_number_param
 from osrlib.core.character import ADVANCEMENT_STREAM
@@ -393,6 +393,7 @@ from osrlib.core.combat import (
     TargetingMode,
     _ammunition_rejections,
     _range_band_modifier,
+    _scaled_feet,
     alignments_differ,
     attack_facet,
     cannot_move,
@@ -418,6 +419,7 @@ from osrlib.core.creature import Creature
 from osrlib.core.dice import _highest_total, _lowest_total, parse, roll
 from osrlib.core.effects import (
     _DEFAULT_INFRAVISION_FEET,
+    _DEFAULT_LIGHT_FEET,
     _WARD_BANDS,
     EFFECTS_STREAM,
     Condition,
@@ -508,6 +510,7 @@ from osrlib.crawl._arrival import _walkers
 from osrlib.crawl._group_fields import _group_fields, _living_count
 from osrlib.crawl._hand_off import _began_with_a_return
 from osrlib.crawl._names import _qualified_id
+from osrlib.crawl._party_location import _range_scale
 from osrlib.crawl._stated_hit_points import _referee_companion_ids
 from osrlib.crawl.adventure import _equipment_ids
 from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound, SessionMode
@@ -660,6 +663,8 @@ class BattleState(_Model):
 
     model_config = ConfigDict(validate_assignment=True)
 
+    range_scale: Literal[1, 3] = Field(default=1, exclude_if=lambda scale: scale == 1)
+    """Multiplier for movement rates and ranges. Distances are in feet, with 3 on a hex and 1 in a dungeon."""
     round: int = 0
     """The number of rounds resolved so far. It's 0 between
     [`start_battle`][osrlib.crawl.battle.start_battle] and the first
@@ -1320,7 +1325,7 @@ class ScriptedPolicy:
             breath = monster.template.ability("breath_weapon")
             if (
                 breath is not None
-                and _breath_usable(monster, nearest)
+                and _breath_usable(monster, nearest, range_scale=_range_scale(session))
                 and _breath_reaches(session, breath.params, group, placement)
             ):
                 chance_in_six = _optional_whole_number_param(breath.params, "per_round_chance_in_six")
@@ -1799,15 +1804,12 @@ def _npc_wielded(npc, *, missile: bool, distance_feet: int | None = None, sessio
         if missile:
             if WeaponQuality.MISSILE not in qualities:
                 continue
-            if (
-                distance_feet is not None
-                and _range_band_modifier(attack, AttackContext(distance_feet=distance_feet)) is None
-            ):
+            context = AttackContext(
+                distance_feet=distance_feet, range_scale=_range_scale(session) if session is not None else 1
+            )
+            if _range_band_modifier(attack, context) is None:
                 continue
-            if (
-                _needs_ammunition(session, attack)
-                and _npc_ammunition(npc, attack, AttackContext(distance_feet=distance_feet)) is None
-            ):
+            if _needs_ammunition(session, attack) and _npc_ammunition(npc, attack, context) is None:
                 continue
         elif WeaponQuality.MELEE not in qualities and WeaponQuality.MISSILE in qualities:
             continue
@@ -1908,17 +1910,19 @@ def _breath_reaches(session, params: Mapping[str, Any], group, placement: _Place
     return bool(_area_rows(group, placement, str(params.get("shape", "cone")), params))
 
 
-def _breath_usable(monster: MonsterInstance, distance_feet: int) -> bool:
+def _breath_usable(monster: MonsterInstance, distance_feet: int, *, range_scale: Literal[1, 3] = 1) -> bool:
     if validate_breath(monster):
         return False
     ability = monster.template.ability("breath_weapon")
     if ability is None:  # unreachable: validate_breath rejected the tagless monster
         return False
     length_feet = _optional_whole_number_param(ability.params, "length_feet")
-    return (length_feet is None or distance_feet < length_feet) and _breath_in_range(ability.params, distance_feet)
+    return (length_feet is None or distance_feet < length_feet) and _breath_in_range(
+        ability.params, distance_feet, range_scale
+    )
 
 
-def _breath_in_range(params: Mapping[str, Any], distance_feet: int) -> bool:
+def _breath_in_range(params: Mapping[str, Any], distance_feet: int, range_scale: Literal[1, 3]) -> bool:
     """Whether a breath with these `breath_weapon` params reaches `distance_feet`, by its `range_feet`.
 
     The sea dragon's is "Poison spittle, 100' range, 20' diameter", so it can't spit at a member farther than 100'
@@ -1926,7 +1930,7 @@ def _breath_in_range(params: Mapping[str, Any], distance_feet: int) -> bool:
     see (see `_nearest_seen_distance`). The call reads state and takes no draw.
     """
     range_feet = _optional_whole_number_param(params, "range_feet")
-    return range_feet is None or distance_feet <= range_feet
+    return range_feet is None or distance_feet <= _scaled_feet(range_feet, range_scale)
 
 
 def _living_monsters(session, group) -> list:
@@ -2054,12 +2058,19 @@ def _frontage_cells(level, position: Position) -> int:
         side = wider
 
 
+def _outdoor_columns(session) -> int:
+    """The party marches three abreast in the open unless the players choose a width."""
+    return session.party.columns or 3
+
+
 def _formation_width(session) -> int | None:
     """Rank width: how many combatants fit abreast in the party's frontage.
 
-    Returns `None` when the `formation_width_limit` flag is off, which lifts the
-    cap entirely.
+    Returns `None` in a dungeon when the `formation_width_limit` flag is off.
     """
+    if _party_location._location(session).kind == "wilderness":
+        # The squares along the row's front and the two at each end.
+        return _outdoor_columns(session) + 4
     if not session.ruleset.formation_width_limit:
         return None
     from osrlib.crawl import _light
@@ -2090,6 +2101,8 @@ def _rank_width(session) -> int | None:
     so it's `columns`. The call reads state and takes no draw.
     """
     columns = session.party.columns
+    if _party_location._location(session).kind == "wilderness":
+        return _outdoor_columns(session)
     space = _formation_width(session) if _party_location._location(session).kind == "dungeon" else None
     if columns is None:
         return space
@@ -2207,11 +2220,24 @@ def _group_front_rank(session, group) -> list[MonsterInstance]:
     A member who can't act keeps its place while it lives, as a party member does in the party's front rank. Only
     these monsters, or NPC adventurers, make melee attacks on the party (see `_in_front_rank`), and the party's
     melee attacks on the group reach only these, so the monsters that can strike are the ones the party can strike.
-    With the ruleset's `formation_width_limit` flag off, it's every living member.
+    Groups in contact outdoors share the squares touching the party, in encounter order.
     """
     width = _formation_width(session)
     living = _living_monsters(session, group)
-    return living if width is None else living[:width]
+    if width is None:
+        return living
+    if (
+        _party_location._location(session).kind == "wilderness"
+        and _nearest_member_distance(session, group) <= MELEE_RANGE_FEET
+    ):
+        for other in session.encounter.groups:
+            if other.id == group.id:
+                break
+            if not other.fled and _nearest_member_distance(session, other) <= MELEE_RANGE_FEET:
+                width -= len(_living_monsters(session, other))
+                if width <= 0:
+                    return []
+    return living[:width]
 
 
 def _monster_pool(session, group) -> list[MonsterInstance]:
@@ -2319,8 +2345,10 @@ def _monster_movement_mode(template: MonsterTemplate) -> MovementMode:
 def _encounter_rate(member_or_monster, session) -> int:
     """Encounter (per-round) rate: printed rate ÷ 3, in the monster's mode from `_monster_movement_mode`."""
     if isinstance(member_or_monster, MonsterInstance):
-        return _monster_movement_mode(member_or_monster.template).encounter_rate_feet
-    return _party_members._member_movement_rate(session, member_or_monster) // 3
+        rate = _monster_movement_mode(member_or_monster.template).encounter_rate_feet
+    else:
+        rate = _party_members._member_movement_rate(session, member_or_monster) // 3
+    return _scaled_feet(rate, _range_scale(session))
 
 
 def _haste_multiplier(session, entity_id: str, key: str) -> int:
@@ -2584,8 +2612,8 @@ class _Placement(NamedTuple):
         return True
 
     def silenced(self, session, member_id: str) -> bool:
-        """Whether a stationary *silence* lies on the party's cell, where every member stands in an abstract battle."""
-        return bool(session.ledger.active_on(_party_location._cell_ref(session), "silence"))
+        """Whether a stationary *silence* lies on this abstract battle's site."""
+        return _spells._in_stationary_silence(session)
 
 
 def _reach_rejection(geometry: _Geometry, member_id: str, other_id: str) -> Rejection | None:
@@ -3063,6 +3091,9 @@ def _group_lit(session, group, geometry: _Geometry) -> bool:
         return False
     if _party_location._daylight(session):
         return True
+    if session.encounter is not None and session.encounter.campfire and isinstance(geometry, _Placement):
+        if group.distance_feet + geometry.group_offset_feet <= _DEFAULT_LIGHT_FEET:
+            return True
     from osrlib.crawl.session import LIGHT_EFFECT_KINDS
 
     for member in session.party.living_members():
@@ -4091,7 +4122,11 @@ def start_battle(session, *, party_free_round: bool = False, monsters_free_round
         raise ValueError("a battle is already open on the session")
     from osrlib.crawl import _tactical_battle
 
-    state = BattleState(started_round=session.clock.rounds, monsters_hold_rounds=1 if party_free_round else 0)
+    state = BattleState(
+        started_round=session.clock.rounds,
+        monsters_hold_rounds=1 if party_free_round else 0,
+        range_scale=_range_scale(session),
+    )
     session.battle = state
     session.encounter.fought = True
     # The members who begin the battle are counted before anyone falls in it, for the retainers' loyalty checks.
@@ -4266,7 +4301,7 @@ def _all_routed(session, group) -> bool:
     return (
         bool(living)
         and all(_shaken(monster) for monster in living)
-        and _nearest_member_distance(session, group) > FLEE_EXIT_FEET
+        and _nearest_member_distance(session, group) > _scaled_feet(FLEE_EXIT_FEET, _range_scale(session))
     )
 
 
@@ -4321,7 +4356,7 @@ def _with_default_weapon(session, declaration: BattleDeclaration, member, placem
         return declaration
     distance = placement.distance(member.id, group)
     stack = _named_ammunition(declaration, member)
-    chosen = _default_launcher_id(member, stack, distance) if stack is not None else None
+    chosen = _default_launcher_id(session, member, stack, distance) if stack is not None else None
     if chosen is None:
         chosen = _default_weapon_id(session, member, distance)
     if chosen is None:
@@ -4329,7 +4364,7 @@ def _with_default_weapon(session, declaration: BattleDeclaration, member, placem
     return declaration.model_copy(update={"weapon_id": chosen})
 
 
-def _default_launcher_id(member, stack: ItemInstance | MagicItemInstance, distance: int) -> str | None:
+def _default_launcher_id(session, member, stack: ItemInstance | MagicItemInstance, distance: int) -> str | None:
     """The wielded weapon that fires `stack`, plain or enchanted, for an `attack` that names it and no weapon, or None.
 
     It's the first wielded weapon, in the order the member equipped them, that fires the stack and whose long range
@@ -4341,7 +4376,7 @@ def _default_launcher_id(member, stack: ItemInstance | MagicItemInstance, distan
     for held in launchers:
         facet = _declaration_facet(held if isinstance(held, MagicItemInstance) else held.template)
         ranges = getattr(facet, "missile_ranges", None)
-        if ranges is None or distance <= ranges.long.max_feet:
+        if ranges is None or distance <= _scaled_feet(ranges.long.max_feet, _range_scale(session)):
             return _held_weapon_id(held)
     return _held_weapon_id(launchers[0]) if launchers else None
 
@@ -4401,7 +4436,7 @@ def _default_weapon_id(session, member, distance: int) -> str | None:
         suitable = armed or suitable
         for weapon_id, facet in suitable:
             ranges = getattr(facet, "missile_ranges", None)
-            if ranges is None or distance <= ranges.long.max_feet:
+            if ranges is None or distance <= _scaled_feet(ranges.long.max_feet, _range_scale(session)):
                 return weapon_id
     return suitable[0][0]
 
@@ -4938,6 +4973,7 @@ def _check_attack(
         if refused is not None:
             return [refused], missile
     context = AttackContext(
+        range_scale=_range_scale(session),
         distance_feet=distance if missile else MELEE_RANGE_FEET,
         fired_last_round=member.id in state.fired_last_round,
         ammunition=_named_ammunition(declaration, member),
@@ -5200,7 +5236,7 @@ def _check_action(session, declaration: BattleDeclaration, member, placement: _G
                 return [Rejection(code="battle.declaration.no_target", params={"group": group.id})]
             defender = pool[0]
         distance = (placement or _placement(session)).distance(member.id, group)
-        context = AttackContext(distance_feet=distance, lit=True)
+        context = AttackContext(range_scale=_range_scale(session), distance_feet=distance, lit=True)
         return validate_attack(member, defender, instance.template, context, ruleset=session.ruleset)
     if declaration.action == "give_item":
         return _hand_over(session, declaration, member, placement or _placement(session))[1]
@@ -7613,7 +7649,10 @@ def _missile_fizzle(
         reason = "battle.declaration.no_target"
     elif (
         attack is not None
-        and _range_band_modifier(attack, AttackContext(distance_feet=_member_distance(session, member_id, group)))
+        and _range_band_modifier(
+            attack,
+            AttackContext(range_scale=_range_scale(session), distance_feet=_member_distance(session, member_id, group)),
+        )
         is None
     ):
         reason = "combat.attack.out_of_range"
@@ -7787,7 +7826,7 @@ def _strike_body(
     # Only an enchanted stack the attack names is identified by its shots (see `_after_party_attack`).
     stack = named_stack if isinstance(named_stack, MagicItemInstance) else None
     needs = missile and _needs_ammunition(session, weapon)
-    context = AttackContext(distance_feet=distance_feet)
+    context = AttackContext(range_scale=_range_scale(session), distance_feet=distance_feet)
     for _ in range(swings):
         unit = _shot_unit(session, member, declaration, weapon, context)
         if needs and unit is None:
@@ -7850,6 +7889,7 @@ def _party_attack(
             break
         target, retreating = chosen
         context = AttackContext(
+            range_scale=_range_scale(session),
             distance_feet=distance_feet,
             situational_modifier=situational_modifier,
             fired_last_round=fired_last_round,
@@ -7922,7 +7962,9 @@ def _out_of_ammunition(session, member, declaration: BattleDeclaration, weapon, 
     """
     if group is None or weapon is None or not _needs_ammunition(session, weapon):
         return False
-    context = AttackContext(distance_feet=_member_distance(session, member.id, group))
+    context = AttackContext(
+        range_scale=_range_scale(session), distance_feet=_member_distance(session, member.id, group)
+    )
     return _shot_unit(session, member, declaration, weapon, context) is None
 
 
@@ -8250,6 +8292,7 @@ def _throw_flask(
         events.extend(_break_invisibility(session, member))
         return events
     context = AttackContext(
+        range_scale=_range_scale(session),
         distance_feet=distance_feet,
         situational_modifier=_gaze_stance_modifier(member, declaration),
         lit=True,
@@ -8285,7 +8328,7 @@ def _throw_at_fallen(
     distance a tactical battle measured on the grid, or `None` to measure it from the ranks.
     """
     distance = _member_distance(session, member.id, group) if distance_feet is None else distance_feet
-    context = AttackContext(distance_feet=distance, lit=True)
+    context = AttackContext(range_scale=_range_scale(session), distance_feet=distance, lit=True)
     names = _item_name_fields([template])
     events: list[Event] = [
         FallenStruckEvent(
@@ -8997,7 +9040,7 @@ def _ready(
             return None
         breath = actor.template.ability("breath_weapon")
         nearest = _nearest_seen_distance(session, group, _placement(session))
-        if breath is None or not _breath_in_range(breath.params, nearest):
+        if breath is None or not _breath_in_range(breath.params, nearest, _range_scale(session)):
             return None
         return _Ready(actor)
     if action.kind == "melee":
@@ -9313,7 +9356,7 @@ def _monster_block(
                     **_rank_fields(session),
                 )
             )
-            if _nearest_member_distance(session, group) > FLEE_EXIT_FEET:
+            if _nearest_member_distance(session, group) > _scaled_feet(FLEE_EXIT_FEET, _range_scale(session)):
                 group.fled = True
                 events.append(MonsterEscapedEvent(group_id=group.id, **_group_fields(session, group)))
             continue
@@ -9519,6 +9562,7 @@ def _resolve_npc_attack(
     weapon = _npc_wielded(npc, missile=missile, distance_feet=distance if missile else None, session=session)
     events: list[Event] = []
     context = AttackContext(
+        range_scale=_range_scale(session),
         distance_feet=distance,
         defender_retreating=retreating,
         defender_ally_ac_bonus=(
@@ -9885,7 +9929,7 @@ def _group_run_rate(session, group) -> int:
         rate = min(_party_members._member_movement_rate(session, member) for member in living) if living else 0
     else:
         rate = _monster_movement_mode(combatant.template).rate_feet
-    return rate * _side_move_multiplier(session, living)
+    return _scaled_feet(rate, _range_scale(session)) * _side_move_multiplier(session, living)
 
 
 def _leave_helpless_behind(session, group) -> list[Event]:
@@ -10655,6 +10699,7 @@ def _resolve_routine(
                 )
                 continue
             context = AttackContext(
+                range_scale=_range_scale(session),
                 distance_feet=distance_feet,
                 situational_modifier=_gazer_bonus(monster, target) + sun_penalty + _attack_penalty(monster),
                 defender_retreating=retreating,
@@ -10736,7 +10781,7 @@ def _shot_rejected(session, monster, target, group, geometry: _Geometry, routine
     distance = geometry.distance(target.id, group)
     if distance <= MELEE_RANGE_FEET:
         return True
-    context = AttackContext(distance_feet=distance)
+    context = AttackContext(range_scale=_range_scale(session), distance_feet=distance)
     for attack in chosen.attacks:
         if validate_attack(monster, target, attack, context, ruleset=session.ruleset):
             return True

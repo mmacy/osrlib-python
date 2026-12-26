@@ -2859,7 +2859,7 @@ def _validate_hazard_modes(
     author can't count on. So this walks a trigger's consequences or a quest's rewards in order and tracks the mode the
     party is in, from `mode`, the one the list starts in. `None` is a mode nothing settles, which accepts the hazard.
     The walk follows what the session does with each consequence: a `PlaceParty` is refused in an encounter, or held
-    until the encounter ends when it ends the expedition, a spawn is refused in town and on the road, and an
+    until the encounter ends when it ends the expedition, a spawn is refused in town, and an
     `EndEncounter` does nothing with no encounter open. `site` is what an error calls a consequence, before its
     position.
     """
@@ -2878,8 +2878,10 @@ def _validate_hazard_modes(
             mode = _PLACED_MODES[consequence.location.kind]
         elif isinstance(consequence, SpawnMonsters | SpawnNpcParty) and mode not in (
             SessionMode.TOWN,
-            SessionMode.TRAVELING,
+            SessionMode.ENCOUNTER,
         ):
+            if mode is SessionMode.TRAVELING:
+                after_encounter = mode
             mode = SessionMode.ENCOUNTER
         elif isinstance(consequence, EndEncounter) and mode is SessionMode.ENCOUNTER:
             mode, after_encounter = after_encounter, SessionMode.EXPLORING

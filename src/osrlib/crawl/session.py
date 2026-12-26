@@ -3186,7 +3186,7 @@ class GameSession:
         if darkness:
             blocks = any(_flag_param(effect.definition.params, "blocks_infravision") for effect in darkness)
             return False, not blocks
-        if _party_location._daylight(self):
+        if _party_location._daylight(self) or (self.encounter is not None and self.encounter.campfire):
             return True, True
         lit = any(
             effect.target_ref in living_ids and effect.definition.kind in LIGHT_EFFECT_KINDS
@@ -6186,7 +6186,12 @@ def _handle_apply_hazard(session: GameSession, command: ApplyHazard) -> tuple[li
     from osrlib.crawl.encounter import _calm
 
     transition = command.effect.transition
-    calm = session.mode is SessionMode.ENCOUNTER and session.encounter is not None and _calm(session.encounter)
+    calm = (
+        session.mode is SessionMode.ENCOUNTER
+        and session.dungeon_state.location.kind == "dungeon"
+        and session.encounter is not None
+        and _calm(session.encounter)
+    )
     if transition is not None and session.mode is not SessionMode.EXPLORING and not calm:
         # A party in town has no cell to fall from, and monsters that aren't calm don't let it leave. Calm ones do, as
         # when a trap's chute drops the party, and `_apply_effect` ends that encounter before the move.

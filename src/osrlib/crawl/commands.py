@@ -55,8 +55,8 @@ These commands have additional restrictions.
   `game_over`. It can't move the party out of an open encounter, and in `victory` or `left` it would
   restart play.
 - [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] is legal only in `exploring`,
-  `encounter`, `battle`, and `tactical`, because an encounter needs the party on a dungeon cell.
-  [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty] is legal only in `exploring`, because
+  `traveling`, `encounter`, `battle`, and `tactical`.
+  [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty] is legal only in `exploring` and `traveling`, because
   it opens a new encounter. Neither is legal once the session has ended, because it would
   restart play.
 - [`EndEncounter`][osrlib.crawl.commands.EndEncounter] is legal only in `encounter`,
@@ -10288,8 +10288,7 @@ class SpawnMonsters(Command):
 
     Use it for an encounter you decide on, like monsters an LLM referee brings in or
     a scripted ambush. Use it also for monsters that arrive during a fight, like the
-    animals a lycanthrope summons. The party must be standing in a dungeon, because
-    encounters take place on the dungeon grid, so the command isn't legal in `town`. It isn't
+    animals a lycanthrope summons. The party must be in a dungeon or on the road. It isn't
     legal once the session has ended either, because it would start new play. Set exactly one of
     `count_dice` and `count_fixed`, or constructing the command fails validation.
 
@@ -10313,7 +10312,7 @@ class SpawnMonsters(Command):
       started.
 
     Modes:
-        `exploring`, `encounter`, `battle`, `tactical`
+        `exploring`, `traveling`, `encounter`, `battle`, `tactical`
 
     Rejections:
         - `session.command.wrong_mode` - the party is in town, or the session has ended.
@@ -10345,7 +10344,7 @@ class SpawnMonsters(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
-        {SessionMode.EXPLORING, SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL}
+        {SessionMode.EXPLORING, SessionMode.TRAVELING, SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL}
     )
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
@@ -10443,8 +10442,8 @@ class SpawnNpcParty(Command):
     """Referee: generate a party of NPC adventurers and open an encounter with them.
 
     An NPC adventurer is a character the engine generates, with a class, a level, and gear,
-    rather than a monster from the catalog. The party must be standing in a dungeon with no
-    encounter already open, so the command is legal only in `exploring`. Unlike
+    rather than a monster from the catalog. The party must be in a dungeon or on the road with no
+    encounter already open. Unlike
     [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters], it can't add a group to an open
     encounter.
 
@@ -10452,7 +10451,7 @@ class SpawnNpcParty(Command):
     to roll the B/X number for `party_kind`. Setting both fails validation.
 
     Modes:
-        `exploring`
+        `exploring`, `traveling`
 
     Rejections:
         - `session.command.wrong_mode` - the party is in town, an encounter or a battle is
@@ -10464,7 +10463,7 @@ class SpawnNpcParty(Command):
         [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters].
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING, SessionMode.TRAVELING})
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
