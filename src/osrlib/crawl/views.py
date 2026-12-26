@@ -3949,10 +3949,10 @@ class PlayerView(_Model):
     of [`Rejection`][osrlib.core.validation.Rejection] models with the `code` and `params` that a `SetPartyColumns`
     with that value gets, from the check the command runs. An empty tuple means that the session accepts it. In town,
     on the road, and while exploring, every entry is empty. In any other mode, every entry holds
-    `session.command.wrong_mode`, because the session refuses the command once an encounter has begun: a battle's ranks come from the setting when
-    the battle starts, and a member changes places in a battle only by the moves a round declares. A number that
-    isn't a key gets `exploration.party.bad_columns`. A `PlayerView` that osrlib 2.16.0 built has no
-    `party_columns_rejections`, and it validates with the map empty."""
+    `session.command.wrong_mode`, because the session refuses the command once an encounter has begun: a battle's ranks
+    come from the setting when the battle starts, and a member changes places in a battle only by the moves a round
+    declares. A number that isn't a key gets `exploration.party.bad_columns`. A `PlayerView` that osrlib 2.16.0 built
+    has no `party_columns_rejections`, and it validates with the map empty."""
     rank_width: int | None = None
     """How many members stand side by side in each rank of the party, or `None` when nothing the players know
     limits a rank.

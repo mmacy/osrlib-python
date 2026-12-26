@@ -503,7 +503,7 @@ _OTHER = {
     "Expedition": "members treasure_baselines_cp",
     "MemberRecord": "player_effect_ids refused_by town",
     "PartyState": "player_effect_ids death_records deprivation reputation last_prepared_sleep fallen needed",
-    "PartyLocation": "kind dungeon_id facing",
+    "PartyLocation": "kind dungeon_id facing town_id",
     "DoorState": "wizard_lock_caster_id wizard_lock_pick_failures",
     "GeneratedCache": "cell_ref treasure_types origin lair_area_ref",
     "KeyedGroupState": "monster_ids member_treasure stance",
@@ -524,7 +524,10 @@ _OTHER = {
     "Applicant": "id candidate_id refused",
     "AbilityScoreRolls": "scores rolls dropped",
     "TownState": "departed_candidates",
-    "SettingState": "towns",
+    "SettingState": "towns regions",
+    "Journey": "setting at town",
+    "RegionState": "charted sites",
+    "KnownSite": "dungeon_id name at",
 }
 
 

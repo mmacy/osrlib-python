@@ -870,10 +870,6 @@ class Command(_Model):
             raise TypeError(f"{cls.__name__} must stay frozen: accepted commands are logged verbatim")
 
 
-_ANY_MODE = Command.allowed_modes | {SessionMode.TRAVELING}
-"""Every mode but `returning`, for a referee command that is legal wherever the party is."""
-
-
 class CommandResult(_Model):
     """The outcome of one command: accepted with its events, or refused with its rejections.
 
@@ -3366,7 +3362,7 @@ class IdentifyItem(Command):
         None for an item that's already identified and revealed.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -3474,9 +3470,9 @@ class EnterDungeon(Command):
           came back from the last adventure and the party hasn't settled with them. Send
           [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] first. The rejection names each such retainer, in
           marching order, as `retainers`.
+        - `travel.site.none_here` - the party is on the road, and no dungeon it can see with that id is on its hex.
         - `session.command.unknown_location` - `dungeon_id` matches no dungeon, or
           the dungeon has no level with an entrance.
-        - `travel.site.none_here` - the party is on the road, and no dungeon it can see with that id is on its hex.
 
         The session checks in this order and reports the first that fails.
         [`PlayerView.town_enter_dungeon_rejections`][osrlib.crawl.views.PlayerView.town_enter_dungeon_rejections]
@@ -3848,7 +3844,7 @@ class LeaveAdventure(Command):
 
 
 class ResumeAdventure(Command):
-    """Resume play in town after resolving the time the party spent in other adventures.
+    """Resume play after resolving the time the party spent in other adventures.
 
     Send this party order first when [`Campaign.open`][osrlib.crawl.campaign.Campaign.open] returns a game in
     `returning` or you pass `adventure_state` to [`GameSession.new`][osrlib.crawl.session.GameSession.new].
@@ -3862,14 +3858,16 @@ class ResumeAdventure(Command):
     2. End each overdue *hold portal*.
     3. Report missed marks in chronological order. Include each one-time mark, the latest mark of each repeating
        count, and the latest dawn and dusk the party missed.
-    4. Enter `town` before listeners run. Check the mode again after they act.
+    4. Enter `town`, or `traveling` if the party is on the road, before listeners run. On a setting's map, a party that
+       comes back to a town that wins the adventure, with its concluding quest complete, wins it now. Check the mode
+       again after listeners act.
 
     Players see the return. Only the referee sees what happened during the absence, even when a known light or
     door hold expired. Filter the result with [`player_copy`][osrlib.crawl.events.player_copy] to include any
     player-visible consequences of triggers, such as a journal entry.
 
     The party can visit an adventure it won but can't win it again. Send
-    [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] in town to end the visit.
+    [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] to end the visit.
 
     Modes:
         `returning`
@@ -3886,6 +3884,7 @@ class ResumeAdventure(Command):
         - A [`DoorEvent`][osrlib.crawl.events.DoorEvent] at `exploration.door.hold_ended` for each hold that ended.
         - A [`TimeElapsedEvent`][osrlib.crawl.events.TimeElapsedEvent] or a
           [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] for each reported mark, dawn, or dusk.
+        - An [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent] if the return wins the adventure.
 
     Examples:
         ```python
@@ -4938,11 +4937,12 @@ class LeaveBehind(Command):
 
 
 class Rejoin(Command):
-    """Bring one character back to the party in any town.
+    """Bring one character back to the party in town.
 
     Pick an ID from [`PlayerView.away`][osrlib.crawl.views.PlayerView.away]. A character who stayed in town
     with [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] returns with the same ID and belongings at the
-    back of the marching order. The game resolves the absence without advancing the clock.
+    back of the marching order. The game resolves the absence without advancing the clock. On a setting's map, a
+    character rejoins only in the town they stayed in. One who stayed in a town off the map rejoins in any town.
 
     - Each full day of rest normally restores 1d3 HP, up to maximum HP. The game counts at most 3,650 days
       of healing. Effects can slow or prevent healing. Damage restarts the count from that round.
@@ -4970,6 +4970,8 @@ class Rejoin(Command):
         - `party.fallen` - restore a member of the fallen party first.
         - `party.rejoin.not_away` - refresh `PlayerView.away` and choose a listed ID.
         - `party.rejoin.employer_away` - bring back the retainer's employer in `params["employer"]` first.
+        - `party.rejoin.other_town` - on a setting's map, the character stayed in the town `params["town"]`. Go there
+          first.
         - `town.recruit.party_full` - make room for a living player character under
           [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec.max_size]. The game checks this limit
           before resolving the time away. Petrified player characters count.
@@ -5039,7 +5041,7 @@ class CarryOn(Command):
     an unfinished adventure needs. In a dungeon these items stay in a pile where the party fell. In town
     they pass to the first standing player character in the order you specify.
 
-    The characters you name form the party in town in that order. They return as for
+    The characters you name form the party in that order, in the town they stayed in. They return as for
     [`Rejoin`][osrlib.crawl.commands.Rejoin], including rest and effects, but
     [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec.max_size] doesn't apply. Anyone else who
     stayed in town can rejoin later.
@@ -5056,6 +5058,8 @@ class CarryOn(Command):
         - `party.carry_on.not_fallen` - the party hasn't fallen or has already carried on. Skip this command.
         - `party.rejoin.not_away` - refresh the list and replace the ID in `params["character"]`.
         - `party.rejoin.employer_away` - include the retainer's employer from `params["employer"]` too.
+        - `party.carry_on.apart` - on a setting's map, the characters stayed in the different towns of
+          `params["towns"]`. Name characters from one town.
         - `party.carry_on.nobody_stands` - include a player character who can stand after the time away.
 
         The engine reports the first failed check in this order.
@@ -7895,7 +7899,7 @@ class GrantItem(Command):
         each new magic item's instance id.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -7978,7 +7982,7 @@ class GrantCoins(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -8065,7 +8069,7 @@ class GrantValuable(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -8159,7 +8163,7 @@ class RemoveItem(Command):
         equipped magic item's effects end, their events come first.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -8247,7 +8251,7 @@ class RemoveCoins(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -8306,7 +8310,7 @@ class SetCarryingTreasure(Command):
         [`CarryingTreasureSetEvent`][osrlib.crawl.events.CarryingTreasureSetEvent] when the judgment changes.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -8385,7 +8389,7 @@ class DamageMember(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -8464,7 +8468,7 @@ class HealMember(Command):
         player-visible [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent].
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -8651,7 +8655,7 @@ class ApplyHazard(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -8714,7 +8718,7 @@ class LiftModifier(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -8822,7 +8826,7 @@ class SetMemberCondition(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -8876,7 +8880,7 @@ class ClearMemberCondition(Command):
         [`ConditionRemovedEvent`][osrlib.core.events.ConditionRemovedEvent] with the referee's effect's `effect_id`.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -9189,7 +9193,7 @@ class GrantControl(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -9247,7 +9251,7 @@ class RevokeControl(Command):
         executes one.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -9373,7 +9377,7 @@ class SetRetainer(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -9442,7 +9446,7 @@ class MakePlayerCharacter(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -9490,7 +9494,7 @@ class SetReputation(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -9534,7 +9538,7 @@ class SetHiringIllWill(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -10044,7 +10048,7 @@ class AwardXP(Command):
         follows with the levels, the hit points gained, and the new title.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -10097,7 +10101,7 @@ class SetFlag(Command):
         [`FlagSetEvent`][osrlib.crawl.events.FlagSetEvent] with the key and value.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -10178,7 +10182,7 @@ class IncrementFlag(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -10230,7 +10234,7 @@ class RollFlag(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -10576,7 +10580,7 @@ class SetDoorState(Command):
         door opens or closes, and one for each hold or wizard lock it places or removes, and otherwise none.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -10729,7 +10733,7 @@ class SetTrapState(Command):
         the state changes, and otherwise none.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -10807,7 +10811,7 @@ class SetHiddenState(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -11031,7 +11035,7 @@ class AdvanceTime(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -11103,7 +11107,7 @@ class RollDice(Command):
         expression, the total, and each die's result. The event has referee visibility.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -11154,7 +11158,7 @@ class MarkTriggerFired(Command):
         visibility.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -11205,7 +11209,7 @@ class AddJournalEntry(Command):
         the text and the clock time.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -11242,7 +11246,7 @@ class RecordNote(Command):
         [`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent] with the text.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -11359,7 +11363,7 @@ class ActivateQuest(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -11402,7 +11406,7 @@ class RevealObjective(Command):
         the quest id, the objective id, and the objective's offer text.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -11450,7 +11454,7 @@ class CompleteObjective(Command):
         the quest id, the objective id, and the objective's progress text.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -11512,7 +11516,7 @@ class CompleteQuest(Command):
         [`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent] for the referee.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -11615,7 +11619,7 @@ class FailQuest(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -11678,7 +11682,7 @@ class ResolveArea(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -11778,7 +11782,7 @@ class ConcludeRest(Command):
         `rounds_total`.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
+    allowed_modes: ClassVar[frozenset[SessionMode]] = Command.allowed_modes | {SessionMode.TRAVELING}
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 

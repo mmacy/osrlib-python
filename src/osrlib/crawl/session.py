@@ -898,7 +898,6 @@ class GameSession:
         self._authored_pieces = _authored_pieces(adventure)
         self._valuable_ids = frozenset(self._authored_pieces)
         self._placed = placed
-        self._towns: dict[str | None, TownSpec] = {None: adventure.town} if placed is None else {**placed.towns}
         # The hours day begins and ends. A map's replace the adventure's.
         sky = adventure if placed is None else placed.setting
         self._day_hours = (sky.dawn_hour, sky.dusk_hour)
@@ -985,7 +984,8 @@ class GameSession:
 
         The value is `None` if you called the constructor directly or loaded a save without an opening,
         including any save from before 3.0. Saving that game again doesn't create an opening."""
-        self.mode = _journey._mode_here(self)
+        mode = _journey._mode_here(self)
+        self.mode = mode
         """The current [`SessionMode`][osrlib.crawl.commands.SessionMode] determines which commands you can send.
         A first visit starts in `town`, or in `traveling` if the party stopped on the road of the same map. A return
         visit starts in `returning`."""
@@ -1369,6 +1369,11 @@ class GameSession:
     def _town(self) -> TownSpec:
         """The town the party is in, or the adventure's home town while it's in none."""
         return self._towns[self._town_id]
+
+    @property
+    def _towns(self) -> dict[str | None, TownSpec]:
+        """The towns of the map by id, or the adventure's own under `None` in a game without a map."""
+        return {None: self.adventure.town} if self._placed is None else {**self._placed.towns}
 
     @property
     def _town_id(self) -> str | None:
@@ -3286,7 +3291,8 @@ class GameSession:
         [`treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp].
         The [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] and
         [`PlaceParty`][osrlib.crawl.commands.PlaceParty] handlers call this method when the party goes into a
-        dungeon with no trip open, so you don't have to.
+        dungeon with no trip open, and on a setting's map the
+        [`SetOut`][osrlib.crawl.commands.SetOut] handler does, so you don't have to.
 
         It also records what each member carries at that moment in
         [`treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp], replacing any entries
@@ -3720,8 +3726,10 @@ class GameSession:
         or use [`CarryOn`][osrlib.crawl.commands.CarryOn] before handing off.
         The original game stays unchanged. No time passes and the engine rolls no dice.
 
-        - The copied adventure shows the party in town. Unwedged doors the party opened on the level it left
-          swing shut. Any trip still open, such as one in an older victory save, closes without an award.
+        - The copied adventure shows the party in town, or on the road if it left the adventure there or won it in a
+          dungeon on a setting's map. Unwedged doors the party opened on the level it left swing shut. A trip still open
+          goes on if the party left on the road. Any other, such as one in an older victory save, closes without an
+          award.
         - Records of characters who stayed in town travel in [`PartyState.away`][osrlib.crawl.states.PartyState.away].
           If you change this adventure's key, their references to its town change with it.
         - Effects on members stay with the party. Effects on creatures and places in the adventure go into

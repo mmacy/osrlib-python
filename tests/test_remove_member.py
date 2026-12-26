@@ -319,8 +319,8 @@ class TestTheContract:
         assert ALL_COMMAND_CLASSES.index(RemoveMember) == ALL_COMMAND_CLASSES.index(AddMember) + 1
         assert RemoveMember.model_fields["command_type"].default == "remove_member"
 
-    def test_it_is_legal_in_town_and_exploring_only(self):
-        assert RemoveMember.allowed_modes == frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    def test_it_is_legal_between_encounters_only(self):
+        assert RemoveMember.allowed_modes == frozenset({SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING})
 
     def test_it_is_not_an_authored_consequence(self):
         assert RemoveMember not in CONSEQUENCE_COMMAND_CLASSES

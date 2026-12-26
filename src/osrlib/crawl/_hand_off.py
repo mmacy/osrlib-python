@@ -65,8 +65,8 @@ def _hand_off(session, key: str) -> Handoff:
     adventure: AdventureState = session.adventure_state.model_copy(deep=True)
     towns = _journey._towns_in_play(setting, adventure.key, session._placed)
 
-    if session.mode is not SessionMode.LEFT or party.expedition is None:
-        # A party that left on the road goes on with its trip.
+    left_on_road = session.mode is SessionMode.LEFT and adventure.dungeon.location.kind == "wilderness"
+    if not left_on_road or party.expedition is None:
         _close_trip(party)
     if adventure.dungeon.location.kind == "dungeon":
         _arrival._leave_level(adventure.dungeon)

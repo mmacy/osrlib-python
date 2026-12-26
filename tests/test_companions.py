@@ -304,7 +304,8 @@ class TestJoinParty:
         for command_class in (JoinParty, LeaveParty):
             assert (command_class.__doc__ or "").startswith("Referee:")
             assert command_class in CONSEQUENCE_COMMAND_CLASSES
-            assert command_class.allowed_modes == frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+            between_encounters = {SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING}
+            assert command_class.allowed_modes == between_encounters
         command = JoinParty(character_ref="guide")
         assert parse_command(command.model_dump(mode="json")) == command
         assert people_session().ordered_members(command) == ()

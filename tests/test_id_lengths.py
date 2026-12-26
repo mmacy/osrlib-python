@@ -129,7 +129,7 @@ SIZED = frozenset(
 """The other string fields of the models whose whole JSON has a limit."""
 
 WORDS = frozenset(
-    {"at", "charted", "duration", "hexes", "letters", "overrides_applied", "path", "range", "rows", "source"}
+    {"at", "charted", "duration", "hex", "hexes", "letters", "overrides_applied", "path", "range", "rows", "source"}
 )
 """The other string fields that hold no text that play repeats.
 

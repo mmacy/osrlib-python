@@ -70,12 +70,12 @@ def _start(
         if adventure_state is not None and key != adventure_state.key:
             raise ValueError(f"key is {key!r}, and adventure_state has the key {adventure_state.key!r}")
     if setting is None or placement is None:
-        with _refusing("session.start.adventure_invalid"):
+        with _refusing(Rejection(code="session.start.adventure_invalid")):
             validate_adventure(adventure, load_monsters(), load_equipment())
     else:
-        with _refusing("session.start.setting_invalid"):
+        with _refusing(Rejection(code="session.start.setting_invalid")):
             validate_setting(setting)
-        with _refusing("session.start.placement_invalid"):
+        with _refusing(Rejection(code="session.start.placement_invalid")):
             validate_placement(adventure, setting, placement)
         adventure = adventure.model_copy(update={"setting": setting, "placement": placement})
     placed = _bundled_place(adventure)
@@ -125,12 +125,12 @@ def _start(
 
 
 @contextmanager
-def _refusing(code: str) -> Iterator[None]:
+def _refusing(rejection: Rejection) -> Iterator[None]:
     """Turn a document that fails its checks inside the block into a `StartRefused`."""
     try:
         yield
     except ContentValidationError as error:
-        raise StartRefused(str(error), (Rejection(code=code),)) from error
+        raise StartRefused(str(error), (rejection,)) from error
 
 
 def _starting_states(

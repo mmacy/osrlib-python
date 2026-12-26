@@ -55,7 +55,7 @@ from osrlib.crawl.commands import (
     SellTreasure,
     SessionMode,
     SetFlag,
-    SettleRetainers,
+    SetOut,
     TakeTreasure,
     TownServiceKind,
     TravelToTown,
@@ -569,10 +569,8 @@ class TestServices:
     def test_every_town_command_has_a_kind_or_a_reason_not_to(self):
         """A new town-only command has to be given a kind here or an exemption."""
         exempt = {
-            EnterDungeon,
+            SetOut,
             EndExpedition,
-            LeaveAdventure,
-            SettleRetainers,
             DismissRetainer,
             LeaveBehind,
             RollRecruit,
@@ -589,7 +587,9 @@ class TestServices:
         gated = {cls: kind for kind, classes in GATED.items() for cls in classes}
         assert town_only == set(gated) | exempt
         assert {cls: cls.town_service for cls in gated} == gated
-        assert all(cls.town_service is None for cls in exempt | {UseFeature, Rest, Command})
+        assert all(
+            cls.town_service is None for cls in exempt | {EnterDungeon, LeaveAdventure, UseFeature, Rest, Command}
+        )
         assert [kind.value for kind in TownServiceKind] == [
             "outfitter",
             "treasure_buyer",
