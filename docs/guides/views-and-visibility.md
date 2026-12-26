@@ -160,6 +160,15 @@ A hired porter or torchbearer can be a normal human, at level 0 with no adventur
 
 The session answers an offer with a 2d6 roll that only the referee sees, so the player view has no roll and no chance of success. The answer arrives as an [`OfferAnsweredEvent`][osrlib.crawl.events.OfferAnsweredEvent] whose code says whether the applicant accepted, refused, or left with ill will. An applicant who accepts is in `PlayerView.party` at once, with a [`MemberView.retainer`][osrlib.crawl.views.MemberView.retainer] that has the agreed terms and never the loyalty score.
 
+### Show who stayed in town
+
+Show [`PlayerView.away`][osrlib.crawl.views.PlayerView.away] separately from the marching order. Both views list characters in departure order, including dead and petrified members. Both show them as they left. The game resolves the time away on return, so a character who left alive can come back dead.
+
+- Players get an [`AwayView`][osrlib.crawl.views.AwayView] with the character's ID, name, class ID and name, kind, conditions, and `dead` flag. A companion under referee control still appears under their disguise. Use the ID to [bring someone back in town](retainers-and-companions.md#leave-a-character-in-town). Refresh the view for their current condition.
+- [`RefereeView.away`][osrlib.crawl.views.RefereeView.away] contains copies of the full [`MemberRecord`][osrlib.crawl.states.MemberRecord] for each character, including the sheet, effects, town key, and round of departure. These records can reveal secrets.
+
+If `party_fallen` is true when play ends, check [who can carry on](campaigns.md#when-the-campaign-ends) before you close the game. The departure conditions alone can't tell you.
+
 ### Whose player gives a member's orders
 
 [`MemberView.ordered_by`][osrlib.crawl.views.MemberView.ordered_by] is the id of the player character whose player may give the member's orders: their own for a player character, the employer's for a retainer, and the controller's for a companion. It's `None` when no player may, as for a deserting retainer at a table with a referee. A client with several players offers a member's actions on that player's screen. A `CompanionView` has the field too, and it's always `None` there.

@@ -105,7 +105,8 @@ class CampaignRun(_Model):
     """How the run ended, or `None` until you close or abandon it.
 
     Closing records `"won"` for `victory`, `"left"` for a voluntary departure, and `"fallen"` for `game_over`.
-    After a win, closing a later visit records `"left"` or `"fallen"` without changing the win.
+    [`CarryOn`][osrlib.crawl.commands.CarryOn] preserves the outcome, so a `"fallen"` run can be followed by
+    another run. A later visit can end in `"left"` or `"fallen"` without changing an earlier win.
     [`Campaign.abandon`][osrlib.crawl.campaign.Campaign.abandon] records `"abandoned"` without a hand-off.
     Read [`Campaign.over`][osrlib.crawl.campaign.Campaign.over] to decide whether the party can continue.
     """
@@ -272,7 +273,8 @@ class Campaign(_Model):
         Pass the key to [`open`][osrlib.crawl.campaign.Campaign.open]. Adding the same adventure under
         another key gives it a separate town and independent progress. A qualified ID such as
         `@tomb/relic` reserves the key `tomb` while the party, a town, or an adventure state holds it.
-        Keys in [`PartyState.needed`][osrlib.crawl.states.PartyState.needed] are also taken.
+        Keys in [`PartyState.needed`][osrlib.crawl.states.PartyState.needed] and towns in
+        [`PartyState.away`][osrlib.crawl.states.PartyState.away] also reserve their keys.
 
         Args:
             adventure: The [`Adventure`][osrlib.crawl.adventure.Adventure] to store in full.
@@ -280,8 +282,8 @@ class Campaign(_Model):
                 Start with a letter or digit.
 
         Raises:
-            ValueError: The key is malformed, already registered, or reserved by a qualified ID or
-                `PartyState.needed`. Also raised if the campaign has reached
+            ValueError: The key is malformed, already registered, or reserved by a qualified ID,
+                `PartyState.needed`, or a town in `PartyState.away`. Also raised if the campaign has reached
                 [`MAX_CAMPAIGN_ADVENTURES`][osrlib.persistence.MAX_CAMPAIGN_ADVENTURES] (100).
             osrlib.errors.ContentValidationError: [`validate_adventure`][osrlib.crawl.adventure.validate_adventure]
                 found errors. Correct them before adding the adventure again.
@@ -379,7 +381,7 @@ class Campaign(_Model):
         - `session.start.party_invalid` means the party or towns failed validation. Inspect the
           [`StartRefused`][osrlib.errors.StartRefused] message from `open` for the invalid data or limit.
         - `session.start.party_fallen` means nobody stands or the party still needs a rescue.
-          Restore a fallen member in the original game before handing off.
+          Rescue someone or use [`CarryOn`][osrlib.crawl.commands.CarryOn] in the original game before hand-off.
         - `session.start.expedition_open` means the party is still on a trip. Finish it before handing off.
         - `session.start.key_in_use` means the party or towns already use the key in `params["key"]`.
           Add the adventure under a different key.
@@ -466,7 +468,7 @@ class Campaign(_Model):
         must match the campaign's keys plus the current adventure's key. The clock must be at or
         after the opening round. Once those checks pass,
         [`GameSession.check_hand_off`][osrlib.crawl.session.GameSession.check_hand_off] checks the ending.
-        A game that passes that check too is checked for characters who can carry on.
+        Only then does the game check who can carry on after the time away.
 
         Args:
             session: The game from [`open`][osrlib.crawl.campaign.Campaign.open] or its restored copy

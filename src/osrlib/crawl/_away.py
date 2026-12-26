@@ -1,11 +1,8 @@
-"""Bring back characters who stayed behind in a town, with what the time away did to them.
+"""Resolve the time characters spent in town when they return to play.
 
-`Rejoin` brings one back to a party in town. After the last member has fallen, `CarryOn` makes the characters who are
-away the party. `LeaveBehind`, in `_lifecycle`, is how they come to be away, and `PartyState.away` holds them.
-
-Nothing happens to a character while they're away, because the clock moves only where the party is, and a command that
-moves it draws and reports the same whoever is away. So their days are made up when they come back, by
-`_spend_time_away`.
+`LeaveBehind` in `_lifecycle` saves each character in `PartyState.away`. Resolving the absence on return
+keeps the party's rolls and events independent of who stayed behind. `Rejoin` restores one character in
+town. After a fall, `CarryOn` replaces the party with the characters the players choose.
 """
 
 from collections.abc import Collection, Mapping, Sequence
@@ -47,17 +44,14 @@ the work for a save whose clock is far ahead."""
 
 
 def _spend_time_away(session, record: MemberRecord, stream: RngStream, allocator: IdAllocator) -> list[Event]:
-    """Bring a record up to the party's clock, in place, and return what happened to the character meanwhile.
+    """Update a character's record through the current round and return the events in order.
 
-    The character rests in town, one day at a time, as `Rest` does a day: the effects on them run for the day, and then
-    `natural_healing` heals someone who is neither dead nor stone. Nobody rolls at full hit points. Each effect ends on
-    the round it was due, so a slow poison kills on that round, and the death record says so. When an effect hurts them
-    as it ends, or they stop being stone, the days of rest count from that round. An effect on a statue waits, as it
-    does in the party.
+    Resolve effects before natural healing at the end of each day of rest. Damage or the end of
+    petrification restarts the count from that round. The limit on healing days doesn't shorten an
+    effect's duration or change the round of a death.
 
-    Someone who stands at the end has also shaken off fatigue after a turn of rest and exhaustion after three, has
-    eaten and drunk if a new day began, because nobody goes short in town, and has slept if a full day passed. They eat
-    none of their own rations.
+    For a character who returns standing, count turns for fatigue and exhaustion, a change of day for
+    food and water, and a full day for sleep. The town supplies provisions.
     """
     from osrlib.crawl.session import _with_expiry_notices
 
@@ -77,7 +71,7 @@ def _spend_time_away(session, record: MemberRecord, stream: RngStream, allocator
         return passed
 
     rested_from, rests = at, 0
-    # Each pass ends a day of rest or an effect, so the passes are as few as the days that count and the effects.
+    # Skip to the next effect expiry or full day of healing, whichever comes first.
     while at < now and not has_condition(character, Condition.DEAD):
         resting = _stands(character) and character.current_hp < character.max_hp and rests < _MOST_REST_DAYS
         stop = _next_ending(ledger, registry, at, now)
@@ -143,12 +137,10 @@ def _death_while_away(events: Sequence[Event], member_id: str) -> DeathRecord:
 
 
 def _who_can_carry_on(session, records: Sequence[MemberRecord]) -> list[str]:
-    """Return which of these characters would be a player character who stands, if they alone were the party now.
+    """Return the IDs of those who would come back as standing player characters, in selection order.
 
-    That's what a party needs to go on, as `_player_character_stands` has it: a retainer whose employer is among them,
-    or a companion, can't lead it. A slow poison can kill someone who walked away from the party, so this spends their
-    time on copies, with a copy of the stream they would draw from. It changes nothing, creates no stream, and makes
-    none of the session's draws.
+    Someone alive at departure can die of poison. Resolve the absence on copies so checking a command
+    or a campaign close neither creates a stream nor consumes a roll in the game.
     """
     position = session.streams.export_states().get(EFFECTS_STREAM)
     if position is None:
@@ -218,17 +210,16 @@ def _take_records(state: PartyState, character_ids: Sequence[str]) -> list[Membe
 
 
 def _restore(session, records: Sequence[MemberRecord]) -> None:
-    """Give the party's state back what it had on these members, who are in the party again.
+    """Restore records and effects after adding the returning characters to the party.
 
-    A retainer works for the same employer on the same terms, with the same debt, while the employer is a player
-    character in the party. When the employer is gone for good, the terms and the debt went with them, and the
-    retainer comes back as a player character. A companion whose controller is gone passes to another.
+    Restore a retainer's terms and debt only if the employer is still a player character in the party.
+    Otherwise the retainer returns as a player character. Reassign companions whose controller is gone.
     """
     from osrlib.crawl.session import _count_as_brought
 
     party: Party = session.party
     state: PartyState = session.party_state
-    # The rules for records look at the whole party, so nobody can be named as an employer who is about to get one.
+    # Until we restore their records, returning retainers and companions look like player characters.
     employers = _player_character_ids(party) - {record.character.id for record in records if _has_terms(record)}
     for record in records:
         if record.companion is not None:
@@ -283,11 +274,10 @@ def _handle_rejoin(session, command: Rejoin) -> tuple[list[Rejection], list[Even
 
 
 def _handle_carry_on(session, command: CarryOn) -> tuple[list[Rejection], list[Event]]:
-    """Make the named characters the party.
+    """Replace the fallen party with the selected characters.
 
-    The characters who fell and the ones who come back are members together for a moment inside this, because a party is
-    never empty and an item is handed from one member to another. The events are in the order of the change: the fallen
-    leave, the others come back, and the first player character of them who stands takes what an adventure still needs.
+    Temporarily include both groups so the party is never empty and required items can change hands in
+    town. Report any dungeon drops first, then departures, returns, and finally any transfers in town.
     """
     from osrlib.crawl.session import _depart, _end_expedition, _pass_on_needed, _still_needed_ids
 

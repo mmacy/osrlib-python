@@ -500,15 +500,14 @@ class SessionMode(_StrEnum):
     A return visit starts in `returning`. The only command you can send in this mode is
     [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure], a party order.
 
-    `game_over`, `victory`, and `left` are terminal modes. All three refuse every play command except
-    [`CarryOn`][osrlib.crawl.commands.CarryOn], which makes the characters who stayed in town the party after the last
-    member fell. It doesn't change the mode.
+    `game_over`, `victory`, and `left` are terminal modes. The only play command they accept is
+    [`CarryOn`][osrlib.crawl.commands.CarryOn] for a fallen party. It leaves the mode unchanged.
     Check [`Command.allowed_modes`][osrlib.crawl.commands.Command.allowed_modes] for referee commands.
     Only [`PlaceParty`][osrlib.crawl.commands.PlaceParty] can resume play from `game_over`.
     No command resumes play from `victory` or `left`.
 
     Call [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] in a terminal mode to export
-    the party. A fallen party can't start another adventure until someone who fell stands again.
+    the party. If the party fell, rescue a member or send `CarryOn` before handing off to continue play.
     """
 
     RETURNING = "returning"
@@ -539,14 +538,16 @@ class SessionMode(_StrEnum):
     accepted too."""
     GAME_OVER = "game_over"
     """The last member standing fell or left. Play stops until a referee or an authored command uses
-    [`PlaceParty`][osrlib.crawl.commands.PlaceParty] to resume it. If anybody stayed in town, the players can go on
-    with them instead, by sending a [`CarryOn`][osrlib.crawl.commands.CarryOn] and starting the next adventure.
+    [`PlaceParty`][osrlib.crawl.commands.PlaceParty] to resume it. If a character who stayed in town can
+    return as a standing player character, the players can use [`CarryOn`][osrlib.crawl.commands.CarryOn]
+    and start the next adventure.
 
     Place the party in town to buy *raise dead* with [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing]
     or recruit a magic-user with [`AddMember`][osrlib.crawl.commands.AddMember] to cast *stone to flesh*.
     Until one of the members in [`PartyState.fallen`][osrlib.crawl.states.PartyState.fallen] stands again,
     the party can't win. In town, [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon],
-    [`EndExpedition`][osrlib.crawl.commands.EndExpedition], and dungeon placements return `party.fallen`.
+    [`EndExpedition`][osrlib.crawl.commands.EndExpedition], [`Rejoin`][osrlib.crawl.commands.Rejoin], and
+    dungeon placements return `party.fallen`.
     [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] gives up on the rescue and returns to this mode."""
     VICTORY = "victory"
     """The party won the adventure. Show the final screen. The engine refuses play commands, except a
@@ -3578,7 +3579,8 @@ class LeaveAdventure(Command):
 
     If [`PlayerView.party_fallen`][osrlib.crawl.views.PlayerView.party_fallen] is true or nobody stands,
     leaving forfeits the open trip's award and returns the game to `game_over`. The party can't start
-    another adventure while still fallen.
+    another adventure while still fallen. If a character stayed in town before the fall, you can try
+    [`CarryOn`][osrlib.crawl.commands.CarryOn] before handing off.
 
     Modes:
         `town`
@@ -4609,28 +4611,26 @@ class PromoteRetainer(Command):
 
 
 class LeaveBehind(Command):
-    """Leave a dead or petrified member behind in town, or retire a player character who still stands.
+    """Let a member stay in town while the rest of the party plays on.
 
-    Use it when the party won't bring a fallen member back now, or when a player wants to stop playing a character for
-    a while or for good. It takes out a player character, a retainer, or a companion who is dead or turned to stone, or
-    a living player character. [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer] lets a living retainer go,
-    and the adventure decides when a living companion parts from the party.
+    Use this when a player misses an evening, a character needs rest, or the party leaves a body in town.
+    You can leave a player character or any dead or petrified member. To let a standing retainer go, use
+    [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer]. The adventure or referee decides when a
+    standing companion leaves.
 
-    The member stays in the town, in [`PartyState.away`][osrlib.crawl.states.PartyState.away], and can come back with
-    [`Rejoin`][osrlib.crawl.commands.Rejoin]. While the party is [`fallen`][osrlib.crawl.states.PartyState.fallen], a
-    member who leaves is gone for good.
+    The game adds the character to [`PartyState.away`][osrlib.crawl.states.PartyState.away] for a later
+    [`Rejoin`][osrlib.crawl.commands.Rejoin]. If the party has already
+    [`fallen`][osrlib.crawl.states.PartyState.fallen], the departure is permanent.
 
-    They keep everything they carry, except that items any adventure still needs pass first to a member who stands, and
-    to a companion the referee controls only when nobody else does. So take what the party wants before you send this:
-    a [`TakeItems`][osrlib.crawl.commands.TakeItems] takes gear and coins from a dead member. It refuses to take
-    anything from a member turned to stone, and a player character who is retiring hands things over with
-    [`GiveItems`][osrlib.crawl.commands.GiveItems].
+    Items an unfinished adventure needs pass to a standing member. A companion the referee controls
+    receives them only if nobody else stands. The character keeps everything else. Use
+    [`GiveItems`][osrlib.crawl.commands.GiveItems] first to hand over supplies, or
+    [`TakeItems`][osrlib.crawl.commands.TakeItems] to recover them from a body. You can't take items from a statue.
 
-    A dead retainer's record goes with them, and comes back with them. The session pays nothing they are owed, and
-    nobody's reputation changes.
-    A companion the member controlled passes to another player character. The command takes no game time and draws
-    nothing. To learn before you send it whether it would be refused, read
-    [`PlayerView.town_leave_behind_rejections`][osrlib.crawl.views.PlayerView.town_leave_behind_rejections].
+    Leaving a retainer behind neither pays them nor changes the employer's reputation. A companion the
+    departing member controlled passes to another player character. The command takes no time or dice rolls.
+    Check [`PlayerView.town_leave_behind_rejections`][osrlib.crawl.views.PlayerView.town_leave_behind_rejections]
+    before offering it.
 
     The command orders the member it names. So their player sends it, dead or alive, and a dead retainer's employer's
     player sends it for the retainer. With [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee] set to `"absent"`,
@@ -4701,31 +4701,29 @@ class LeaveBehind(Command):
 
 
 class Rejoin(Command):
-    """Bring a character who stayed behind in town back into the party, with everything they had.
+    """Bring one character back to the party in any town.
 
-    Send it for somebody a [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] left in a town, whom
-    [`PlayerView.away`][osrlib.crawl.views.PlayerView.away] lists. They come back under the same ID, at the back of the
-    marching order. Any town will do, because osrlib has no map that says how far apart towns are. The command takes no
-    game time.
+    Pick an ID from [`PlayerView.away`][osrlib.crawl.views.PlayerView.away]. A character who stayed in town
+    with [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] returns with the same ID and belongings at the
+    back of the marching order. The game resolves the absence without advancing the clock.
 
-    The character rested in town while they were away, so they get back 1d3 hit points for each full day, up to their
-    maximum, unless an effect on them slows or stops the healing. Their effects ran on too. One whose time was up has
-    ended on the round it was due, and a poison that was due has killed them. If an effect hurt them as it ended, the
-    days of healing count from that round. A caster who was away for a full day has slept since they last prepared
-    spells, so they can prepare them again unless the party itself has never slept. If a day began, they went neither
-    hungry nor thirsty, and they ate none of their own rations. A statue stays as it was, and so do the effects on it.
-    The dead stay dead, and their days count from the death.
+    - Each full day of rest normally restores 1d3 HP, up to maximum HP. The game counts at most 3,650 days
+      of healing. Effects can slow or prevent healing. Damage restarts the count from that round.
+    - Effects run for the full absence. Petrification suspends other effects and prevents rest until it ends.
+      A lethal poison kills on the round it comes due. The dead stay dead, and the time limit for *raise dead*
+      runs from the death.
+    - A character who returns standing recovers from fatigue after one turn and exhaustion after three.
+      The town supplies food and water when a new day begins, clearing deprivation without using provisions.
+      A full day away counts as sleep for spell preparation if the party has slept at least once.
 
-    A retainer comes back to the same employer with the debt they left with. If the employer has left the party
-    for good, or is no player character now, the retainer comes back as a player character and nobody owes them
-    anything. A companion comes back to the player who controlled them, or to the next one if that character is gone.
+    A retainer returns to the same employer with any outstanding pay still due. If the employer has gone
+    for good or is no longer a player character, the retainer becomes a player character with no pay due.
+    A companion returns to their previous controller. If that player character is gone, the game
+    assigns control again.
 
-    If the trip they left on is still open, they're on it again, with the share of the award they would have had, and
-    the treasure they carry counts as it did before: what they brought as brought, and what they found as found. If the
-    party has set out on another trip since, or they left before this one, everything they carry counts as brought.
-
-    The return starts nothing that waits for a newcomer: a
-    [`MemberJoinedPattern`][osrlib.crawl.triggers.MemberJoinedPattern] doesn't match it.
+    If the trip they took part in is still open, the character can still share its award. Treasure they
+    found on it still counts as found. On a later trip everything they carry counts as brought.
+    [`MemberJoinedPattern`][osrlib.crawl.triggers.MemberJoinedPattern] skips returns.
 
     Modes:
         `town`
@@ -4733,22 +4731,20 @@ class Rejoin(Command):
     Rejections:
         - `session.command.wrong_mode` - the party isn't in town mode.
         - `party.fallen` - restore a member of the fallen party first.
-        - `party.rejoin.not_away` - `character_id` names nobody who stayed behind.
-        - `party.rejoin.employer_away` - the character is a retainer whose employer is away too. Bring the `employer`
-          back first.
-        - `town.recruit.party_full` - the character is a living player character, and the party has as many as the
-          adventure's [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec] already.
-        - `party.full` - the party has [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, the
-          dead included.
+        - `party.rejoin.not_away` - refresh `PlayerView.away` and choose a listed ID.
+        - `party.rejoin.employer_away` - bring back the retainer's employer in `params["employer"]` first.
+        - `town.recruit.party_full` - make room for a living player character under
+          [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec.max_size]. The game checks this limit
+          before resolving the time away. Petrified player characters count.
+        - `party.full` - make room under [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS].
+          All 100 places are taken, counting the dead.
 
         The engine reports the first failed check in this order.
 
     Events:
         A [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent] with
-        [`returned`][osrlib.crawl.events.MemberAddedEvent.returned] set, and then what happened while they were away, in
-        order: the events of each effect that ended and of each day's healing, as for a
-        [`Rest`][osrlib.crawl.commands.Rest], and a [`DeathEvent`][osrlib.core.events.DeathEvent] if a poison ran its
-        course.
+        [`returned`][osrlib.crawl.events.MemberAddedEvent.returned] set to true, followed by events for the
+        time away. These can include healing, effect expiry, and a [`DeathEvent`][osrlib.core.events.DeathEvent].
 
     Examples:
         ```python
@@ -4788,49 +4784,51 @@ class Rejoin(Command):
 
 
 class CarryOn(Command):
-    """Make the characters who stayed in town the party, after everybody else fell.
+    """After the party falls, continue with characters who stayed in town.
 
-    Send it when play has ended because the last member standing fell, and the players go on with characters whom a
-    [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] had left in a town. The party can then go to its next adventure
-    with [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off]. In a campaign,
-    [`Campaign.close`][osrlib.crawl.campaign.Campaign.close] refuses the game until you send it. If a rescue has begun
-    in town, give it up with a [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] first. Offer this command while
-    [`PlayerView.party_fallen`][osrlib.crawl.views.PlayerView.party_fallen] is true and
-    [`PlayerView.away`][osrlib.crawl.views.PlayerView.away] has a player character who isn't dead or turned to stone.
+    Use this when play has ended and [`PlayerView.party_fallen`][osrlib.crawl.views.PlayerView.party_fallen]
+    is true. If a rescue is still in progress in town, give it up with
+    [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] first.
 
-    It takes no game time, and it does this in order:
+    Choose 1 to 100 distinct IDs from [`PlayerView.away`][osrlib.crawl.views.PlayerView.away].
+    At least one must return as a player character who's alive and free of petrification. The departure
+    conditions in the view can be out of date. In a campaign,
+    [`Campaign.check_close`][osrlib.crawl.campaign.Campaign.check_close]
+    returns `campaign.party.can_carry_on` with eligible IDs in `params["characters"]` when you must send
+    this command before closing.
 
-    1. Every member of the fallen party leaves for good, with all they carried. That includes the statues, and anyone
-       who had joined for the rescue. Only the things that an unfinished adventure needs stay, and this one needs
-       nothing once it's won. If the party lies in a dungeon, they stay in a pile where it fell. If it's in town, they
-       pass to the first player character named who stands.
-    2. The characters named come back as a [`Rejoin`][osrlib.crawl.commands.Rejoin] brings them, in the order named.
-       Anyone else who is away stays away, and can rejoin later.
-    3. The party is no longer [`fallen`][osrlib.crawl.states.PartyState.fallen], it's in town, and its open trip is
-       dropped without an award.
+    Everyone in the fallen party leaves permanently, including statues and anyone who joined a rescue.
+    The party forfeits any open trip's award and loses everything those members carried except items
+    an unfinished adventure needs. In a dungeon these items stay in a pile where the party fell. In town
+    they pass to the first standing player character in the order you specify.
 
-    The mode doesn't change, so the adventure still ends the way it ended.
+    The characters you name form the party in town in that order. They return as for
+    [`Rejoin`][osrlib.crawl.commands.Rejoin], including rest and effects, but
+    [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec.max_size] doesn't apply. Anyone else who
+    stayed in town can rejoin later.
+
+    The command clears [`PartyState.fallen`][osrlib.crawl.states.PartyState.fallen] without advancing the
+    clock or changing the terminal mode. Call [`Campaign.close`][osrlib.crawl.campaign.Campaign.close] or
+    [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] to take the party to another run.
 
     Modes:
         `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.wrong_mode` - play hasn't ended.
-        - `party.carry_on.not_fallen` - the party hasn't fallen.
-        - `party.rejoin.not_away` - a `character` named isn't away.
-        - `party.rejoin.employer_away` - a `character` named is a retainer whose `employer` is away too and isn't named.
-        - `party.carry_on.nobody_stands` - none of the `characters` named would be a player character who stands.
-          They're dead or turned to stone, or a poison has killed them since they left, or they would come back as a
-          retainer or a companion.
+        - `party.carry_on.not_fallen` - the party hasn't fallen or has already carried on. Skip this command.
+        - `party.rejoin.not_away` - refresh the list and replace the ID in `params["character"]`.
+        - `party.rejoin.employer_away` - include the retainer's employer from `params["employer"]` too.
+        - `party.carry_on.nobody_stands` - include a player character who can stand after the time away.
 
         The engine reports the first failed check in this order.
 
     Events:
-        For each thing left in a dungeon, an [`ItemsDroppedEvent`][osrlib.crawl.events.ItemsDroppedEvent]. A
-        [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with the reason `left_behind` for each member of
-        the fallen party. The events of a [`Rejoin`][osrlib.crawl.commands.Rejoin] for each character who comes back.
-        Last, in town, an [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] for each of the fallen who carried
-        something an adventure needs.
+        In a dungeon, [`ItemsDroppedEvent`][osrlib.crawl.events.ItemsDroppedEvent] for each member who
+        drops required items. Then [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with
+        reason `left_behind` for each departing member, followed by the events of `Rejoin` for each
+        returning character. In town, [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] reports
+        each transfer of required items last.
 
     Examples:
         ```python

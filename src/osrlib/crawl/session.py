@@ -1184,10 +1184,12 @@ class GameSession:
           the party. No ID counter may exceed `10**12`,
           including after assigning missing member IDs and replacing duplicate IDs in a plain party.
           In a `PartyState`, two magic items or two valuables can't share an instance ID.
-        - `session.start.party_fallen` means nobody stands or the party still needs to restore someone who fell.
+        - `session.start.party_fallen` means nobody stands or the party is still fallen. Rescue a member or use
+          [`CarryOn`][osrlib.crawl.commands.CarryOn] in the original game before handing off again.
         - `session.start.expedition_open` means the party is still on a trip. Finish the trip and hand off.
-        - `session.start.key_in_use` identifies the conflicting `key` in `params`. A town in `setting_state`
-          already has that key, the party or a town refers to content from that adventure, or
+        - `session.start.key_in_use` identifies the conflicting `key` in `params`. A town in `setting_state` or
+          [`PartyState.away`][osrlib.crawl.states.PartyState.away] uses it, the party or a town refers to
+          content from that adventure, or
           [`PartyState.needed`][osrlib.crawl.states.PartyState.needed] includes the key. Omit `key` to let the game
           choose a free one. A return never gets this code.
 
@@ -3640,12 +3642,15 @@ class GameSession:
         """Copy the party, towns, and adventure after the game ends.
 
         Call this after victory, [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure], or defeat.
-        A fallen party can be handed off but can't start a new game until someone who fell stands again.
+        You can hand off a fallen party, but it can't start another game. To continue, rescue someone who fell
+        or use [`CarryOn`][osrlib.crawl.commands.CarryOn] before handing off.
         The original game stays unchanged. No time passes and the engine rolls no dice.
 
         - The copied adventure shows the party in town. Unwedged doors the party opened on the level it left
           swing shut. Any trip still open, such as one in an older victory save, closes without an award.
-        - Effects on members stay with the party. Other effects go into
+        - Records of characters who stayed in town travel in [`PartyState.away`][osrlib.crawl.states.PartyState.away].
+          If you change this adventure's key, their references to its town change with it.
+        - Effects on members stay with the party. Effects on creatures and places in the adventure go into
           [`AdventureState.parked_effects`][osrlib.crawl.states.AdventureState.parked_effects].
         - The party and town use qualified IDs such as `@mines/silver-key` for local items, spells, valuables,
           and lasting modifiers. Display names stay the same. Each state includes the equipment and spell

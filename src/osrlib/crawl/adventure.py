@@ -692,13 +692,11 @@ class PartySpec(_Model):
     the size and level it calls for, or read it to pick a party that suits the adventure, in a front end,
     a converter, or a playtest.
 
-    A session reads one field. In town, it refuses [`RollRecruit`][osrlib.crawl.commands.RollRecruit] and
-    [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit], which add a new player character, and
-    [`Rejoin`][osrlib.crawl.commands.Rejoin] for a living player character, while the party has `max_size` living
-    player characters or more. Nothing else in a session checks a party against this:
-    [`GameSession.new`][osrlib.crawl.session.GameSession.new], [`AddMember`][osrlib.crawl.commands.AddMember],
-    [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer], and [`JoinParty`][osrlib.crawl.commands.JoinParty]
-    accept a party of any size and level.
+    In town, once the party has `max_size` living player characters, the game refuses
+    [`RollRecruit`][osrlib.crawl.commands.RollRecruit], [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit],
+    and [`Rejoin`][osrlib.crawl.commands.Rejoin] for another living player character. Petrified player
+    characters count toward this limit. [`CarryOn`][osrlib.crawl.commands.CarryOn] ignores it.
+    The separate limit of [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] applies to all parties.
 
     Attributes:
         min_level: The lowest character level the adventure is written for.
@@ -731,8 +729,8 @@ class PartySpec(_Model):
     """The fewest characters the adventure is written for, or `None` when it gives no number."""
     max_size: int | None = Field(default=None, ge=1)
     """The most characters the adventure is written for, or `None` when it gives no number. When
-    `min_size` is also given, it's `min_size` or more. The players can't enrol a new player character while the party
-    has this many living ones. With `None`, enrolment has no limit."""
+    `min_size` is also given, it's `min_size` or more. This limits recruitment and the return of living player
+    characters with [`Rejoin`][osrlib.crawl.commands.Rejoin]. With `None`, only the overall party limit applies."""
 
     @model_validator(mode="after")
     def _ranges_in_order(self) -> PartySpec:

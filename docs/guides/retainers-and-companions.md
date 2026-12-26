@@ -543,6 +543,89 @@ print(resolve_when_ready(session), collected)
 
 When a player leaves the table for good, the server decides who plays their characters from then on, because the session knows no players. When one of their characters leaves the party, the companions that character controlled pass to the first living player character in marching order, and a [`ControlChangedEvent`][osrlib.crawl.events.ControlChangedEvent] reports each.
 
+## Leave a character in town
+
+If a player misses an evening or a character needs time to heal, send [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] in town. The others can play on, even into another adventure. In osrlib 3.1 or later, send [`Rejoin`][osrlib.crawl.commands.Rejoin] in any town to bring the character back at the end of the marching order with the same ID. Neither command advances the clock or requires a town service.
+
+Kell stays in Clayford with one hit point while Maren visits the mines. The referee advances the clock a day. When Maren gets home, pick Kell's ID from [`PlayerView.away`][osrlib.crawl.views.PlayerView.away] and check the new sheet after the return.
+
+```python
+from osrlib.core.character import CHARACTER_CREATION_STREAM
+from osrlib.core.events import Visibility
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import TownSpec
+from osrlib.crawl.commands import AdvanceTime, DamageMember, EnterDungeon, LeaveBehind, Rejoin, TravelToTown
+from osrlib.crawl.generation import generate_adventure
+from osrlib.crawl.party import Party
+from osrlib.crawl.party_generation import generate_party
+from osrlib.crawl.session import GameSession
+
+stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+rolled = generate_party(count=2, ruleset=Ruleset(), stream=stream)
+party = Party(members=list(rolled.characters))
+mines = generate_adventure(name="Salt Mines", town=TownSpec(name="Clayford"), seed=11).adventure
+game = GameSession.new(party, mines, seed=17)
+kell = game.view(Visibility.PLAYER).party[0]
+for order in (
+    DamageMember(character_id=kell.id, amount=1),
+    LeaveBehind(character_id=kell.id),
+    EnterDungeon(dungeon_id="dungeon"),
+    AdvanceTime(n=1, unit="day"),
+    TravelToTown(),
+):
+    result = game.execute(order)
+    assert result.accepted, result.rejections
+
+(waiting,) = game.view(Visibility.PLAYER).away
+result = game.execute(Rejoin(character_id=waiting.id))
+assert result.accepted, result.rejections
+back = game.view(Visibility.PLAYER).party[-1]
+print(back.name, back.id == kell.id, back.current_hp)
+# Kell True 2
+```
+
+### Who can stay behind
+
+You can leave a player character in town, or any dead or petrified member, including a retainer or companion. At least one player character must still **stand** (be alive and free of petrification) in the party. A companion the departing member controlled passes to another player character.
+
+`PlayerView.away` lists everyone waiting in town in departure order, including the dead and petrified. A standing player character's departure has the reason `retired`, but they can still come back. [`RemoveMember`][osrlib.crawl.commands.RemoveMember] is permanent. **While `party_fallen` is true, even `LeaveBehind` is permanent.** A newcomer who joins a rescue can't step out and then [carry on after the party falls](campaigns.md#when-the-campaign-ends).
+
+### What happens while they're away
+
+The view shows each character as they left. The game works out what happened when you bring them back. First you get a `MemberAddedEvent` with [`returned`][osrlib.crawl.events.MemberAddedEvent.returned] set to true. Events for the time away follow. Refresh the view before you offer actions.
+
+- A wounded character normally heals 1d3 HP per full day of rest, up to maximum HP. The game counts up to 3,650 days of healing. Damage interrupts a day's rest and starts the next day of healing from that round. Mummy rot slows healing to a tenth of the usual rate.
+- For characters who return standing, one turn of rest clears fatigue and three clear exhaustion. Once a new day begins, the town supplies food and water and clears deprivation without using the character's provisions. A full day away counts as sleep for spell preparation, though the party must have slept at least once.
+- Effects continue. A character turned to stone can't rest, and effects suspended by petrification wait until it ends. A lethal poison can kill someone who left alive. The time limit for *raise dead* runs from the round they died, even if you learn of it days later. Returning to the party doesn't revive the dead.
+
+### Gear, treasure, and retainers
+
+Items an unfinished adventure needs pass to a standing member before departure. The character keeps everything else. Use [`GiveItems`][osrlib.crawl.commands.GiveItems] before leaving, or [`TakeItems`][osrlib.crawl.commands.TakeItems] to recover goods from a body. You can't take gear from a statue.
+
+A character who misses a trip earns no share of it. If they leave and return while the same trip is open, what they brought still counts as brought and what they found still counts as treasure. If they're still away at settlement, treasure they took away earns no return award. On a later trip, everything they bring back counts as brought.
+
+A retainer returns to the same employer on the same terms, including outstanding pay. If both are away, bring the employer back first. If the employer is gone for good or no longer a player character, the retainer returns as a player character with no pay due.
+
+### Handle a refusal in town
+
+Check [`PlayerView.town_leave_behind_rejections`][osrlib.crawl.views.PlayerView.town_leave_behind_rejections] by member ID before offering `LeaveBehind`. For either command, inspect `result.rejections` if `result.accepted` is false.
+
+| Command | Code | What to do |
+| --- | --- | --- |
+| Either | `session.command.wrong_mode` | Wait for `town` mode. On a return visit, send `ResumeAdventure` first. |
+| `LeaveBehind` | `session.command.unknown_member` | Pick a current member from `marching_order`. Use `Rejoin` for someone already away. |
+| `LeaveBehind` | `party.leave_behind.still_standing` | A standing retainer or companion can't wait in town. To part permanently, dismiss the retainer or have the referee or adventure release the companion. |
+| `LeaveBehind` | `party.leave_behind.employs_retainers` | Check `params["retainers"]`. Promote, dismiss, or leave behind each retainer first, including the dead. |
+| `LeaveBehind` | `party.leave_behind.last_player_character` | Restore, enrol, promote, or bring back another player character who can stand. |
+| `Rejoin` | `party.fallen` | [Rescue someone who fell](sessions-commands-events.md#rescue-a-fallen-party), or give up the rescue and use `CarryOn` after play ends. |
+| `Rejoin` | `party.rejoin.not_away` | Refresh `away` and use an ID from that list. |
+| `Rejoin` | `party.rejoin.employer_away` | Send `Rejoin` for the ID in `params["employer"]` first. |
+| `Rejoin` | `town.recruit.party_full` | Make room for a living player character under [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec.max_size]. The game checks this limit before resolving the time away. Petrified player characters count. |
+| `Rejoin` | `party.full` | Make room in the 100-member party. Even a dead member takes a place. |
+
+On a server, [check control](#enforce-control-on-a-server) separately. If `command_permission` returns `party.control.referee_controls` for `LeaveBehind`, have the referee send it. `Rejoin` is a party decision.
+
 ## When characters die
 
 Give the players these four choices when a member dies. All of them are play commands, so a table with no referee can use every one. A member **stands** when they're neither dead nor turned to stone.
@@ -550,9 +633,9 @@ Give the players these four choices when a member dies. All of them are play com
 - **Bring them back.** In town, a [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing] with the service `raise_dead` pays the temple to raise a dead member. The temple doesn't turn stone back to flesh, so a petrified member needs a caster with *stone to flesh*.
 - **Promote somebody who is already there.** [`PromoteRetainer`][osrlib.crawl.commands.PromoteRetainer] makes a dead employer's retainer a player character, in town or in a dungeon. When no player character stands, it accepts any retainer or companion who stands.
 - **Find somebody new.** In town, [`RollRecruit`][osrlib.crawl.commands.RollRecruit] spends a day and rolls a new character's ability scores, and [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit] adds that character to the party at 1st level.
-- **Leave the body behind.** In town, [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] takes a dead or petrified member out of the party. It also retires a living player character.
+- **Leave the body behind.** In town, [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] takes a dead or petrified member out of the party. You can [bring them back later](#leave-a-character-in-town) if the party hasn't fallen when they leave.
 
-If everyone dies or turns to stone, newcomers can [help with a rescue](sessions-commands-events.md#rescue-a-fallen-party) but can't replace the fallen party. At least one member who fell must stand again.
+If everyone dies or turns to stone, newcomers can [help with a rescue](sessions-commands-events.md#rescue-a-fallen-party) but can't replace the fallen party. To resume that trip, at least one member who fell must stand again. Characters already away can [continue the campaign](campaigns.md#when-the-campaign-ends) without the fallen party.
 
 If a retainer or companion survived, the party can play on. If the last one standing is a retainer, promote them before you send `SettleRetainers`: a retainer who fails the check after an adventure quits, and with nobody left standing, that ends the game. A retainer who was deserting doesn't leave while no player character stands. They can take orders as any retainer does, so they can win the fight, or find the way back to town.
 
@@ -647,7 +730,7 @@ To say beforehand what the session would refuse, read [`PlayerView.promote_rejec
 - `party.leave_behind.employs_retainers`: the member has retainers in the party. Promote, dismiss, or leave behind each of them first.
 - `party.leave_behind.last_player_character`: no player character would stand. Promote or enrol somebody first.
 - `town.recruit.party_full`: the party has as many living player characters as the adventure's [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec.max_size] allows.
-- `party.full`: the party has [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, counting retainers, companions, and the dead. Both recruit commands are refused with it. So are an offer to an applicant and the commands [`AddMember`][osrlib.crawl.commands.AddMember] and [`JoinParty`][osrlib.crawl.commands.JoinParty]. Leave a dead member behind to make room.
+- `party.full`: the party has [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, 100, counting retainers, companions, and the dead. Both recruit commands are refused with it. So are `Rejoin`, an offer to an applicant and the commands [`AddMember`][osrlib.crawl.commands.AddMember] and [`JoinParty`][osrlib.crawl.commands.JoinParty]. Leave a dead member behind to make room.
 
 Neither recruit command says which player asked, because the session knows no players. The [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent] has the new member's id, so a server that seats players connects that id to the player who sent the command. At a table with a referee, `command_permission` refuses a player's `PromoteRetainer` or `LeaveBehind` for a member the referee controls, such as a deserter or a hidden companion, so the referee sends it.
 

@@ -341,15 +341,14 @@ class DeprivationState(_Model):
 
 
 class MemberRecord(_Model):
-    """A character who left the party in a town and can come back, with all that the party's state had on them.
+    """A character and their records at the moment they stayed behind in town.
 
-    [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] adds one to
-    [`PartyState.away`][osrlib.crawl.states.PartyState.away]. [`Rejoin`][osrlib.crawl.commands.Rejoin] and
-    [`CarryOn`][osrlib.crawl.commands.CarryOn] bring the character back under the same ID. Nothing here changes while
-    the character is away. When they come back, the engine works out from `left_round` what the time did to them.
-
-    A character who leaves in another way, such as with [`RemoveMember`][osrlib.crawl.commands.RemoveMember], or while
-    the party is [`fallen`][osrlib.crawl.states.PartyState.fallen], has no record and is gone for good.
+    [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] adds a record to
+    [`PartyState.away`][osrlib.crawl.states.PartyState.away] unless the party has already
+    [`fallen`][osrlib.crawl.states.PartyState.fallen]. Other departures are permanent.
+    [`Rejoin`][osrlib.crawl.commands.Rejoin] and [`CarryOn`][osrlib.crawl.commands.CarryOn] restore the
+    character under the same ID and resolve rest and effects from `left_round` to the current round.
+    Show players [`AwayView`][osrlib.crawl.views.AwayView] to avoid revealing referee information.
     """
 
     model_config = ConfigDict(validate_assignment=True)
@@ -516,9 +515,10 @@ class PartyState(_WithDefinitions):
     town, after a [`PlaceParty`][osrlib.crawl.commands.PlaceParty]."""
     fallen: list[str] = []
     """Member IDs in marching order when the last member standing fell, or an empty list.
-    Only restoring a listed member to life and flesh clears the list. Newcomers can help with a rescue.
-    Until then, the party can't win, and in town the engine refuses dungeon entry and trip settlement
-    with `party.fallen`. For player displays use
+    Restore a listed member to life and flesh to resume the trip, or send
+    [`CarryOn`][osrlib.crawl.commands.CarryOn] to continue with characters who stayed in town.
+    Either clears the list. Until then, the party can't win. In town the game refuses dungeon entry,
+    trip settlement, and [`Rejoin`][osrlib.crawl.commands.Rejoin] with `party.fallen`. For player displays use
     [`PlayerView.party_fallen`][osrlib.crawl.views.PlayerView.party_fallen]."""
     needed: dict[_AdventureKey, list[str]] = {}
     """Item and valuable IDs required by unfinished adventures, sorted and grouped by adventure key.
