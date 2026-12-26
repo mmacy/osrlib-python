@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from crawl_fixtures import build_party
-from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition, ModifierSpec
+from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition, ModifierSpec, grant_condition, kill
 from osrlib.core.events import DeathEvent
 from osrlib.core.items import Coins, MagicItemInstance, MissileRanges, RangeBand, ValuableInstance
 from osrlib.core.ruleset import Ruleset
@@ -407,6 +407,18 @@ class TestTheMarchsPenalty:
         assert game.ledger.effects == [] and game.turns_since_rest == 0
 
 
+def attackers(template_id: str, count: int, distance: int) -> SpawnMonsters:
+    """Start a fight without surprise or a reaction roll."""
+    return SpawnMonsters(
+        template_id=template_id,
+        count_fixed=count,
+        distance_feet=distance,
+        stance="attacks",
+        party_aware=True,
+        aware=True,
+    )
+
+
 class TestEncountersOnTheRoad:
     def test_a_short_bow_shoots_150_yards_and_the_goblins_purse_lands_on_the_hex(self):
         game = start(ruleset=Ruleset(combat_mode="tactical"))
@@ -500,43 +512,119 @@ class TestEncountersOnTheRoad:
             game,
             SetOut(),
             SetPartyColumns(columns=columns),
-            SpawnMonsters(
-                template_id="orc", count_fixed=60, distance_feet=5, stance="attacks", party_aware=True, aware=True
-            ),
+            attackers("orc", 60, 5),
         )
         view = game.view("player")
         assert view.rank_width == len(view.encounter.front_rank) == width
         assert view.encounter.formation_width == width + 4
         play(game, SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=5))
         events = play(game, ResolveBattleRound(declarations=hold_all(game)))
-        attackers = [event.attacker_id for event in events if event.event_type == "attack_rolled"]
-        assert attackers == game.encounter.groups[0].monster_ids[: width + 4]
+        strikes = [event.attacker_id for event in events if event.event_type == "attack_rolled"]
+        assert strikes == game.encounter.groups[0].monster_ids[: width + 4]
 
-    def test_a_fire_ball_reaches_240_yards_but_its_diameter_is_still_forty_feet(self):
+    def test_a_shot_at_the_second_group_survives_both_groups_closing_first(self):
+        game = listening(GameSession.new(build_party(), crypt(), seed=1))
+        for member in game.party.members:
+            member.max_hp = member.current_hp = 400
+        play(
+            game,
+            SetOut(),
+            GrantItem(character_id=LEAD, item_id="short_bow"),
+            GrantItem(character_id=LEAD, item_id="arrows", quantity=2),
+            EquipItem(character_id=LEAD, item_id="short_bow"),
+            GrantItem(character_id=SECOND, item_id="oil_flask"),
+            attackers("orc", 8, 60),
+            SpawnMonsters(template_id="bugbear", count_fixed=4, distance_feet=60),
+        )
+        group = game.encounter.groups[1]
+        shot = BattleDeclaration(character_id=LEAD, action="attack", target_group_id=group.id)
+        assert not preview_battle_round(game, (shot,)).rejections[LEAD]
+        events = play(game, ResolveBattleRound(declarations=hold_all(game, extra=(shot,))))
+        initiative = next(event for event in events if event.event_type == "initiative_rolled")
+        assert initiative.order[:2] == tuple(band.id for band in game.encounter.groups)
+        assert [band.distance_feet for band in game.encounter.groups] == [5, 5]
+        assert any(
+            event.event_type == "attack_rolled" and event.attacker_id == LEAD and event.defender_id in group.monster_ids
+            for event in events
+        )
+        flask = BattleDeclaration(character_id=SECOND, action="use_item", item_id="oil_flask", target_group_id=group.id)
+        strike = BattleDeclaration(character_id=THIRD, action="attack", target_group_id=group.id)
+        assert not any(preview_battle_round(game, (shot, flask, strike)).rejections.values())
+
+    def test_sleepers_leave_places_for_the_next_group_to_strike(self):
+        game = start()
+        game.member(LEAD).max_hp = game.member(LEAD).current_hp = 400
+        play(
+            game,
+            SetOut(),
+            attackers("goblin", 8, 5),
+            SpawnMonsters(template_id="ogre", count_fixed=2, distance_feet=5),
+        )
+        goblins, ogres = game.encounter.groups
+        for monster in goblins.monster_ids:
+            grant_condition(game.combatant(monster), Condition.ASLEEP, None)
+        events = play(game, ResolveBattleRound(declarations=hold_all(game)))
+        assert [event.attacker_id for event in events if event.event_type == "attack_rolled"] == ogres.monster_ids
+
+    def test_only_the_living_fill_the_front_row(self):
+        game = start()
+        play(game, SetOut(), SetPartyColumns(columns=4))
+        for member in game.party.members[1:]:
+            kill(member)
+        game.member(LEAD).max_hp = game.member(LEAD).current_hp = 400
+        play(game, attackers("orc", 8, 5))
+        view = game.view("player")
+        assert view.rank_width == 1 and view.encounter.formation_width == 5
+        events = play(game, ResolveBattleRound(declarations=hold_all(game)))
+        assert sum(event.event_type == "attack_rolled" for event in events) == 5
+
+    def test_a_member_who_closes_alone_faces_five(self):
+        game = start()
+        game.member(LEAD).max_hp = game.member(LEAD).current_hp = 400
+        play(game, SetOut(), attackers("orc", 8, 60))
+        group = game.encounter.groups[0]
+        close = BattleDeclaration(character_id=LEAD, action="move", move="close", target_group_id=group.id)
+        events = play(game, ResolveBattleRound(declarations=hold_all(game, extra=(close,))))
+        assert game.view("player").encounter.front_rank == (LEAD,)
+        assert sum(event.event_type == "attack_rolled" for event in events) == 5
+
+    def test_turning_off_the_frontage_limit_lets_every_orc_strike(self):
+        game = start(ruleset=Ruleset(formation_width_limit=False))
+        for member in game.party.members:
+            member.max_hp = member.current_hp = 400
+        play(game, SetOut(), attackers("orc", 8, 5))
+        view = game.view("player")
+        assert view.rank_width is view.encounter.formation_width is None
+        events = play(game, ResolveBattleRound(declarations=hold_all(game)))
+        assert sum(event.event_type == "attack_rolled" for event in events) == 8
+
+    @pytest.mark.parametrize(("spell", "distance", "caught"), [("fire_ball", 720, 32), ("lightning_bolt", 540, 6)])
+    def test_an_areas_own_width_sets_how_many_orcs_it_catches(self, spell, distance, caught):
         game = start()
         play(
             game,
             SetOut(),
+            SetPartyColumns(columns=1),
             SpawnMonsters(
                 template_id="orc",
-                count_fixed=30,
-                hit_points=(35,) * 30,
-                distance_feet=720,
+                count_fixed=60,
+                hit_points=(35,) * 60,
+                distance_feet=distance,
                 stance="attacks",
                 party_aware=True,
                 aware=True,
             ),
         )
-        caster = prepare_spell(game, "fire_ball", level=5)
+        caster = prepare_spell(game, spell, level=5)
         group = game.encounter.groups[0]
-        fire = BattleDeclaration(
-            character_id=caster, action="cast", spell_id="fire_ball", spell_mode="damage", target_group_id=group.id
+        area = BattleDeclaration(
+            character_id=caster, action="cast", spell_id=spell, spell_mode="damage", target_group_id=group.id
         )
-        assert not preview_battle_round(game, (fire,)).rejections[caster]
-        events = play(game, ResolveBattleRound(declarations=hold_all(game, extra=(fire,))))
+        assert not preview_battle_round(game, (area,)).rejections[caster]
+        events = play(game, ResolveBattleRound(declarations=hold_all(game, extra=(area,))))
         cast = next(event for event in events if event.code == "magic.cast.cast")
-        assert cast.target_ids == tuple(group.monster_ids[: 4 * 7])
-        assert group.distance_feet == 600, "the orcs closed 40 yards"
+        assert cast.target_ids == tuple(group.monster_ids[:caught])
+        assert group.distance_feet == distance - 120, "the orcs closed 40 yards"
 
     def test_magic_missile_is_out_of_range_by_one_foot_until_the_goblin_closes(self):
         game = start()
@@ -622,6 +710,7 @@ class TestEncountersOnTheRoad:
         play(
             game,
             SetOut(),
+            SetPartyColumns(columns=1),
             SpawnMonsters(
                 template_id="sea_dragon",
                 count_fixed=1,
@@ -635,7 +724,13 @@ class TestEncountersOnTheRoad:
         breath = dragon.template.ability("breath_weapon").params
         assert (breath["range_feet"], breath["diameter_feet"]) == (300, 20)
         assert not dragon.conditions
-        play(game, ResolveBattleRound(declarations=hold_all(game)))
+        events = play(game, ResolveBattleRound(declarations=hold_all(game)))
+        assert [event.target_id for event in events if event.event_type == "saving_throw_rolled"] == [
+            LEAD,
+            SECOND,
+            THIRD,
+            MAGE,
+        ]
         assert game.combatant(dragon.id).breath_uses_today == 1
 
     def test_a_group_that_runs_only_escapes_past_120_yards(self):

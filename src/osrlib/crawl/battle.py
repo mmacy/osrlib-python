@@ -61,12 +61,13 @@ The battle reference uses these terms:
   option off, every member at the same distance stands in one rank. A party that chose its
   [`Party.columns`][osrlib.crawl.party.Party.columns] stands no wider than that, wherever the
   space allows more.
-- The **monsters' front rank** in a group is its first living monsters in the group's order, as
-  many as the space allows. In a dungeon each group gets the full width. On a hex, groups in melee
-  share the party's width plus four places in encounter order. Only those monsters make
-  melee attacks on the party, and the party's melee attacks on the group reach only them. A
-  monster keeps its place while it lives, even when it can't act, as a party member does in the party's front rank. With
-  `formation_width_limit` off, every living monster of the group is in it.
+- The **monsters' front rank** in each group is its first living monsters in the group's order, up to
+  the formation width. Party members can strike this rank in every group. In a dungeon it also
+  determines which enemies can strike back. A sleeping monster there keeps its place.
+- On a hex, enemies able to attack share places to strike the party in encounter order. Count the
+  members in the row facing the group and add four. Five enemies can reach a member who closes
+  alone. With `formation_width_limit` off, every living monster is in its group's front rank and
+  there's no limit on how many enemies can strike.
 - The **formation** is the party moving as one body. A `fighting_withdrawal` or a `retreat` that
   every declarer makes is a formation move. Every other move is the declaring member's alone. A confused
   declarer who doesn't make the round's confusion save doesn't count, and goes with the formation.
@@ -169,7 +170,7 @@ A round follows the OSE SRD's combat sequence:
 5. On the monsters' turn, the session checks each group's morale, then resolves the actions each
    group's policy chose, in order. A group that closes stops within 5' of the nearest member it can
    see, and its monsters can attack in the same round. A monster's melee attack resolves only when
-   the monster stands in the monsters' front rank, and only against a member in the party's front
+   the monster has a place to strike, and only against a member in the party's front
    rank toward the group who stands within 5' of it.
 6. An attack with a weapon that has the `slow` quality comes last, after both sides have acted. So does a
    staff's strike for a charge, because a staff is slow.
@@ -212,12 +213,10 @@ During a round, the session also applies these rules without a command for them:
 - Each monster group checks morale when the OSE SRD calls for it. The calls are by side, the first
   death on the monsters' side and half of it incapacitated, and the side is every group in the
   encounter. When one holds, each group checks once for it with its own morale score.
-- Only the monsters' front rank makes melee attacks on the party, whatever the group's policy
-  chose, and groups in melee on a hex share the available places in encounter order.
-  The game skips a `melee` by any other monster, and a confused monster behind the front
-  rank doesn't attack the party. Any monster or NPC adventurer of the group can breathe, gaze, shoot, cast, or
-  drink a potion, as the party's back ranks can shoot and cast. A monster shoots with an attack routine whose
-  attacks have a range, such as a giant's boulder, at a member of the first row toward its group.
+- The game skips a `melee` by any monster without a place to strike, whatever the group's policy
+  chose. A confused monster needs a place too. Any monster or NPC adventurer of the group can breathe,
+  gaze, shoot, cast, or drink a potion, as the party's back ranks can shoot and cast. A monster shoots
+  with a ranged routine, such as a giant's boulder, at a member of the first row toward its group.
 - A monster or NPC adventurer that can't act when its action comes up doesn't act, whatever its
   policy chose. That happens to an NPC adventurer put to sleep after the NPCs chose their actions
   at the start of the round.
@@ -873,7 +872,9 @@ class MonsterAction(_Model):
       can then be struck all round, wherever the party has moved, because the OSE SRD gives the
       opponent its attack against a retreating combatant.
 
-      The session also resolves a `"melee"` only by a monster in the monsters' front rank: the
+      On a hex, groups in reach share places to strike in encounter order. The row facing a
+      group has room for one attacker per member plus four. Enemies that can't attack take no place.
+      In a dungeon, the session resolves a `"melee"` only by a monster in the monsters' front rank, the
       group's first living monsters in the group's order, as many as the formation width
       ([`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width]). A
       monster keeps its place there while it lives, even when it's asleep or paralysed. So when a
@@ -987,14 +988,13 @@ class ActionPolicy(Protocol):
     tactics call for. The session skips an action it can't carry out, and doesn't raise. The
     [`MonsterAction`][osrlib.crawl.battle.MonsterAction] reference lists the cases, field by field.
 
-    Whatever your policy returns, only the monsters' front rank makes melee attacks: the group's
-    first living monsters in the group's order, as many as the formation width allows (see
+    Whatever your policy returns, an enemy needs a place to strike in melee (see
     [`MonsterAction.kind`][osrlib.crawl.battle.MonsterAction.kind]). Your policy can't change who
-    stands in front, and the session skips a `melee` by any other monster. The session also skips
+    gets a place, and the session skips a `melee` by any other monster. The session also skips
     every action of a monster that can't act when the action comes up, and a `melee` on a member
     whom a ward or *protection from evil* keeps the monster from. Each monster carries out one action a round,
     besides a `close`, however many your policy returns for it (see
-    [`MonsterAction`][osrlib.crawl.battle.MonsterAction]). To plan for the front rank, take
+    [`MonsterAction`][osrlib.crawl.battle.MonsterAction]). To plan for the front rank in a dungeon, take
     the group's first living `monster_ids`, as many as the player view's
     [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width].
 
@@ -1167,8 +1167,7 @@ class ScriptedPolicy:
     none is left. When no target
     is left, the monster takes a `hold` action and does nothing that round. The members behind the
     front rank are out of the group's reach. Every monster with a target gets a `melee` action, but the session
-    resolves only those of the monsters' front rank, the group's first living monsters, as many as
-    the formation width allows (see
+    resolves only those with room to strike (see
     [`MonsterAction.kind`][osrlib.crawl.battle.MonsterAction.kind]). The rest make no attack that
     round.
 
@@ -1423,7 +1422,7 @@ class NpcPartyPolicy:
        that isn't stone is in reach. Unlike a ghoul or a thoul, it doesn't pass over a paralysed
        member.
     6. An NPC within reach of the player party that would take no action under the fifth rule, because it has no
-       member to attack or stands behind the NPC group's front rank, where the session skips its melee, shakes awake
+       member to attack or no place to strike, shakes awake
        a member of the NPC group whom a *sleep* spell put to sleep, with a
        [`MonsterAction`][osrlib.crawl.battle.MonsterAction] of the kind `"wake"`. Each NPC wakes the first sleeper in
        the group's order that no other NPC wakes this round, and an NPC with no sleeper left to wake acts under the
@@ -1437,10 +1436,9 @@ class NpcPartyPolicy:
     member who isn't turned to stone, and finds the thief when every other member it could pick is
     stone or none is left.
 
-    The NPC group has a front rank as a monster group does: its first living NPCs in the group's
-    order, as many as the formation width allows (see
-    [`MonsterAction.kind`][osrlib.crawl.battle.MonsterAction.kind]). Only those NPCs make melee
-    attacks, and the party's melee reaches only them. Every NPC can heal, drink, cast, or shoot from
+    The party's melee reaches the NPC group's first living members, up to the formation width.
+    NPCs use the same places to strike as monsters (see
+    [`MonsterAction.kind`][osrlib.crawl.battle.MonsterAction.kind]). Every NPC can heal, drink, cast, or shoot from
     wherever it stands, as the party's back ranks can.
 
     NPCs declare their spells at the start of the round. An attack that hits or a failed saving throw can disrupt an
@@ -1609,7 +1607,7 @@ class NpcPartyPolicy:
             else:
                 reachable = _reachable_targets(session, npc, pool)
                 targets = _passing_over_statues(_passing_over_hidden(session, reachable))
-                if sleepers and (not targets or not _in_front_rank(session, npc, group)):
+                if sleepers and (not targets or not _has_melee_place(session, npc, group)):
                     # An NPC with no one to strike, or behind the band's front rank, whose melee the session would
                     # skip, wakes a sleeper of the band instead.
                     actions.append(MonsterAction(monster_id=npc.id, kind="wake", target_id=sleepers.pop(0).id))
@@ -1974,9 +1972,9 @@ a ten-foot corridor, and a room fits as many as its shorter side allows. A party
 melee attack declared by a member within reach of a group but outside its front rank with
 `battle.declaration.not_in_front_rank`. The rank check doesn't apply to missile attacks, so the back
 ranks can still shoot. In a dungeon each monster group's front rank is as wide as the space.
-On a hex, enemy groups in melee share the party's chosen width (three by default) plus four places.
-Only the monsters in the front rank make
-melee attacks, as [`MonsterAction.kind`][osrlib.crawl.battle.MonsterAction.kind] describes.
+On a hex, enemies able to strike share four more places than there are members in the row facing
+them, as [`MonsterAction.kind`][osrlib.crawl.battle.MonsterAction.kind] describes. Each group
+still presents its own front rank to the party.
 
 The SRD gives one number for this and leaves the rest to the referee: "The referee should judge
 the number of opponents that can attack a single combatant, bearing in mind the combatant's size
@@ -1984,10 +1982,9 @@ and the available space around them. **10' passage:** Enough space for at most 2
 fight side-by-side." osrlib uses the low end of that range, two in ten feet, or five feet each,
 and applies it to the space the party is standing in.
 
-To play without a width limit, turn off the ruleset's `formation_width_limit` flag, which puts every
-living member at the same distance from a group in one rank and every living monster of a group in
-its front rank. Changing this constant instead would
-change the width of every space in the game.
+Turning off `formation_width_limit` removes the cap on enemies in melee. The party still keeps
+any width the players chose. On a hex each five feet across an area covers one creature, even
+with the flag off.
 """
 
 
@@ -2068,21 +2065,21 @@ def _frontage_cells(level, position: Position) -> int:
 
 
 def _outdoor_columns(session) -> int:
-    """The party marches three abreast in the open unless the players choose a width."""
-    return session.party.columns or 3
+    """Limit a row to the living members. Party.ranks needs a positive width even as the last member falls."""
+    return min(session.party.columns or 3, max(1, len(session.party.living_members())))
 
 
 def _formation_width(session) -> int | None:
     """Rank width: how many combatants fit abreast in the party's frontage.
 
-    On a hex, groups in melee share the party's chosen width plus four places. With
-    `formation_width_limit` off, `None` means there is no cap.
+    On a hex this is the most enemies a full row can face. A shorter row offers fewer
+    places to strike (see `_has_melee_place`). With `formation_width_limit` off there's no cap.
     """
+    if not session.ruleset.formation_width_limit:
+        return None
     if _party_location._location(session).kind == "wilderness":
         # The squares along the row's front and the two at each end.
         return _outdoor_columns(session) + 4
-    if not session.ruleset.formation_width_limit:
-        return None
     from osrlib.crawl import _light
 
     level = _party_location._level(session)
@@ -2101,7 +2098,7 @@ def _formation_width(session) -> int | None:
 
 
 def _rank_width(session) -> int | None:
-    """How many members fit in a row. On a hex the default is three abreast.
+    """How many members fit in a row. On a hex the living members stand at most three abreast by default.
 
     In a dungeon, `_formation_width` limits both the monsters' front rank and an area's footprint.
     The party's `columns` is the width the players chose, which the SRD leaves to them ("players may decide to move in
@@ -2111,6 +2108,8 @@ def _rank_width(session) -> int | None:
     so it's `columns`. The call reads state and takes no draw.
     """
     columns = session.party.columns
+    if not session.ruleset.formation_width_limit:
+        return columns
     if _party_location._location(session).kind == "wilderness":
         return _outdoor_columns(session)
     space = _formation_width(session) if _party_location._location(session).kind == "dungeon" else None
@@ -2225,29 +2224,10 @@ def _identify_worn_items(session, target) -> list[Event]:
 
 
 def _group_front_rank(session, group) -> list[MonsterInstance]:
-    """The group's front rank: its first living members in the group's order, as many as the formation width.
-
-    A member who can't act keeps its place while it lives, as a party member does in the party's front rank. Only
-    these monsters, or NPC adventurers, make melee attacks on the party (see `_in_front_rank`), and the party's
-    melee attacks on the group reach only these, so the monsters that can strike are the ones the party can strike.
-    Groups in contact outdoors share the squares touching the party, in encounter order.
-    """
+    """The group's first living members, in order. Another group's advance never takes away a party target."""
     width = _formation_width(session)
     living = _living_monsters(session, group)
-    if width is None:
-        return living
-    if (
-        _party_location._location(session).kind == "wilderness"
-        and _nearest_member_distance(session, group) <= MELEE_RANGE_FEET
-    ):
-        for other in session.encounter.groups:
-            if other.id == group.id:
-                break
-            if not other.fled and _nearest_member_distance(session, other) <= MELEE_RANGE_FEET:
-                width -= len(_living_monsters(session, other))
-                if width <= 0:
-                    return []
-    return living[:width]
+    return living if width is None else living[:width]
 
 
 def _monster_pool(session, group) -> list[MonsterInstance]:
@@ -2568,6 +2548,8 @@ class _Placement(NamedTuple):
     """The living members' ids, in marching order."""
     width: int | None
     """How many members a row of the party holds (see `_rank_width`), or None when nothing limits a row."""
+    outdoors: bool
+    """On a hex the shape of an area determines how many creatures it covers abreast."""
     group_offset_feet: int = 0
     """How much farther from the party line every group stands than its `distance_feet` says.
 
@@ -2652,6 +2634,7 @@ def _placement(session) -> _Placement:
         arrived_round=dict(state.arrived_round) if state is not None else {},
         order=tuple(member.id for member in session.party.living_members()),
         width=_rank_width(session),
+        outdoors=_party_location._location(session).kind == "wilderness",
     )
 
 
@@ -2704,6 +2687,7 @@ def _projected_placement(
         arrived_round=arrived_round,
         order=tuple(order),
         width=_rank_width(session),
+        outdoors=_party_location._location(session).kind == "wilderness",
         group_offset_feet=offset,
     )
 
@@ -3331,8 +3315,8 @@ def group_front_rank(session, group_id: str) -> tuple[str, ...]:
     [`MELEE_RANGE_FEET`][osrlib.crawl.battle.MELEE_RANGE_FEET] of it. Only they can declare a melee
     attack on the group, or strike it for a charge with a staff of power, striking, or wizardry,
     without a `close` first. Only they can be struck by the group's melee, and the group's
-    petrifying gaze reaches only them. Only the monsters' front rank strikes them: the group's first
-    living monsters, as many as the formation width allows.
+    petrifying gaze reaches only them. In a dungeon the group's front rank can strike them.
+    On a hex, enemies share places as [`MonsterAction.kind`][osrlib.crawl.battle.MonsterAction.kind] describes.
 
     The ranks toward a group are the party's living members sorted by their distance to it, nearest
     first, and cut into rows as wide as the formation allows
@@ -5495,6 +5479,20 @@ def _area_span_feet(shape: str | None, dimensions: Mapping[str, Any], gap_feet: 
     return max(0, extent - gap_feet) if shape == "cone" else extent
 
 
+def _outdoor_area_width(shape: str | None, dimensions: Mapping[str, Any]) -> int:
+    """How many creatures fit abreast across an area on a hex, at five feet each."""
+    if shape in ("sphere", "cube") or "side_feet" in dimensions or "diameter_feet" in dimensions:
+        feet = _area_extent_feet(shape, dimensions)
+    else:
+        key = "end_width_feet" if shape == "cone" and "end_width_feet" in dimensions else "width_feet"
+        # A custom breath can specify its length alone. Count one creature across without a usable width.
+        try:
+            feet = _whole_number_param(dimensions, key)
+        except ValueError:
+            return 1
+    return max(1, feet // FIGHTER_FRONTAGE_FEET)
+
+
 def _area_scope(mode) -> str:
     """The creatures an `area` usage's page names, from its `area_scope` param: `"allies"`, `"enemies"`, or `"all"`.
 
@@ -5534,8 +5532,7 @@ def _area_candidates(
     placement = _placement(session)
     gap = group.distance_feet if caster_id is None else placement.distance(caster_id, group)
     span = _area_span_feet(shape, dimensions, gap)
-    # The footprint lies across the monsters, so it's as wide as the space, whatever the party's own `columns`.
-    width = _formation_width(session)
+    width = _outdoor_area_width(shape, dimensions) if placement.outdoors else _formation_width(session)
     capacity = 10**9 if width is None else math.ceil(span / 10) * width
     candidates: list = list(_living_monsters(session, group))[:capacity]
     if friendly_fire and session.ruleset.aoe_friendly_fire:
@@ -5574,7 +5571,8 @@ def _damage_element(mode) -> str | None:
 def _area_rows(group, placement: _Placement, shape: str | None, dimensions: Mapping[str, Any]) -> list[str]:
     """The members an area aimed at the party from a group covers, by the footprint rule, nearest row first.
 
-    The rows are the ranks toward the group (see `_ranks_toward`). The first row's depth is its own distance, which
+    The rows are the ranks toward the group (see `_ranks_toward`), cut to the area's own width on a hex.
+    The first row's depth is its own distance, which
     is the gap a cone crosses before it reaches the party. Each later row is at least 10' deeper than the row in
     front of it, as a cell is deep, and no shallower than its own distance, so depth never goes down. The area covers
     the rows in order from the front while a row's depth is less than the span past the first row (see
@@ -5586,6 +5584,8 @@ def _area_rows(group, placement: _Placement, shape: str | None, dimensions: Mapp
     Returns:
         Member ids, row by row, each row in marching order.
     """
+    if placement.outdoors:
+        placement = placement._replace(width=_outdoor_area_width(shape, dimensions))
     rows = _ranks_toward(group, placement)
     if not rows:
         return []
@@ -5628,7 +5628,7 @@ def _party_area(
 ):
     """The creatures an area centred on a party member covers: members by their rows, then monsters in melee.
 
-    The rows are the party's ranks toward the nearest group, the rows `EncounterView.ranks` shows, at the depths
+    The rows are the party's ranks toward the nearest group, cut to the area's own width on a hex, at the depths
     `_row_depths` gives them. The area reaches half its extent from the centre's row each way: a sphere's radius, or
     half of a square's side or a line's length (see `_area_extent_feet`). It covers every living member of each row
     whose depth is within that reach of the centre's row, so a 10' radius centred on a member covers their row and
@@ -5638,8 +5638,8 @@ def _party_area(
     `scope` is the usage's `area_scope`, which says which creatures the spell's page names:
 
     - `"all"`, as *resist cold*'s "All creatures within range": the covered members, and under the ruleset's
-      `aoe_friendly_fire` the living members of each group's front rank whose party front rank toward that group has
-      a covered member, when the monsters, 5' beyond that member, are within the reach too. That's the mirror of
+      `aoe_friendly_fire` a row of each group fighting a covered member when the monsters, 5' beyond that member,
+      are within reach too. On a hex that row is as wide as the area. That's the mirror of
       the friendly fire an area aimed at a group deals to the members fighting it. A usage with no `area_scope`, such
       as one an adventure bundles, has this scope.
     - `"allies"`, as *protection from evil 10' radius*'s "the caster and all allies within 10’": the covered members
@@ -5654,7 +5654,8 @@ def _party_area(
         group's order.
     """
     nearest = _facing_group(session, placement)
-    rows = _ranks_toward(nearest, placement) if nearest is not None else [list(placement.order)]
+    area = placement._replace(width=_outdoor_area_width(shape, dimensions)) if placement.outdoors else placement
+    rows = _ranks_toward(nearest, area) if nearest is not None else [list(placement.order)]
     depths = _row_depths(rows, nearest, placement)
     depth_of = {member_id: depth for row, depth in zip(rows, depths, strict=True) for member_id in row}
     reach = _area_extent_feet(shape, dimensions) // 2
@@ -5682,7 +5683,11 @@ def _party_area(
         if any(
             abs(depth_of[member_id] - placement.distance(member_id, group) - centre) <= reach for member_id in fighting
         ):
-            creatures.extend(_group_front_rank(session, group))
+            creatures.extend(
+                _living_monsters(session, group)[: area.width]
+                if placement.outdoors
+                else _group_front_rank(session, group)
+            )
     return creatures
 
 
@@ -8927,13 +8932,41 @@ def _policy_for(session, group) -> ActionPolicy:
 
 
 def _in_front_rank(session, combatant, group) -> bool:
-    """Whether the monster or NPC adventurer stands in its group's front rank, as `_group_front_rank` gives it.
-
-    Only the front rank fights the party hand to hand, so the monster block checks this before each melee attack
-    on a member, and the party's melee attacks on the group reach the same monsters. The call reads state and
-    takes no draw.
-    """
+    """Whether the party can reach this creature in its group's front rank."""
     return any(member.id == combatant.id for member in _group_front_rank(session, group))
+
+
+def _has_melee_place(session, combatant, group, retreat_reach: Mapping[str, Collection[str]] | None = None) -> bool:
+    """Whether this enemy has room to strike the party in melee.
+
+    In a dungeon each group fights with its own front rank. On a hex the groups in reach share
+    places in encounter order. Only enemies able to attack occupy them. A member who has advanced
+    alone faces five places even if the whole party would stand three abreast.
+    """
+    if _party_location._location(session).kind != "wilderness":
+        return _in_front_rank(session, combatant, group)
+    if not session.ruleset.formation_width_limit:
+        return True
+    placement = _placement(session)
+    occupied = 0
+    for band in session.encounter.groups:
+        if band.fled or band.fleeing:
+            continue
+        row = _reachable_front_rank(band, placement) or (retreat_reach or {}).get(band.id, ())
+        if not row:
+            continue
+        for monster_id in band.monster_ids:
+            if occupied >= len(row) + 4:
+                break
+            monster = session.combatant(monster_id)
+            if _shaken(monster) or _cannot_attack(session, monster):
+                continue
+            if monster_id == combatant.id:
+                return True
+            occupied += 1
+        if band.id == group.id:
+            break
+    return False
 
 
 def _resolve_melee(
@@ -9005,8 +9038,8 @@ def _ready(
     - A `melee` or an `npc_shoot` is by one whose state allows an attack: not weakened or blind (see
       `_cannot_attack`). Its target isn't invisible, because an invisible combatant can't be targeted.
     - A `melee` has a `target_id` that's a living, visible party member in the group's reach (see
-      `_reachable_front_rank`) or in `retreat_reach` for the group. The attacker stands in the monsters' front rank (see
-      `_in_front_rank`), no ward or *protection from evil* bars it from the target (see `_reachable_targets`), and a
+      `_reachable_front_rank`) or in `retreat_reach` for the group. The attacker has a place to strike (see
+      `_has_melee_place`), no ward or *protection from evil* bars it from the target (see `_reachable_targets`), and a
       monster's `routine` is one it can make (see `_routine`). An NPC adventurer ignores `routine`.
     - A `shoot` is by a monster, not an NPC adventurer, at a `target_id` that's a living, visible party member, with a
       `routine` that `_shot_rejected` accepts at that member. Any monster of the group can shoot, not only its front
@@ -9057,7 +9090,11 @@ def _ready(
         return _Ready(actor)
     if action.kind == "melee":
         target = _visible_member(session, action.target_id)
-        if target is None or _cannot_attack(session, actor) or not _in_front_rank(session, actor, group):
+        if (
+            target is None
+            or _cannot_attack(session, actor)
+            or not _has_melee_place(session, actor, group, retreat_reach)
+        ):
             return None
         reach = {*_reachable_front_rank(group, _placement(session)), *(retreat_reach or {}).get(group.id, ())}
         if target.id not in reach or not _reachable_targets(session, actor, [target]):
@@ -9304,14 +9341,14 @@ def _monster_block(
     a `melee` or a `shoot` rolls every attack of its routine, and under *haste* a `melee`, a `shoot`, or an
     `npc_shoot` resolves twice (see `_haste_swings`).
 
-    A group that runs moves its full rate away, and it's gone once it stands farther than `FLEE_EXIT_FEET`
+    A group that runs moves its full rate away, and it's gone once it stands beyond the scaled `FLEE_EXIT_FEET`
     from the nearest living member. The group's `MonsterEscapedEvent` then comes right after the
     `GroupMovedEvent` of that move. A `close` moves the group as `_closing_distance` works it out, and
     `_place_closing_group` places it and reports the move. A `melee` resolves only on a target in
     the group's front rank within 5' of it when the action comes up (see `_reachable_front_rank`), so a
     member who stepped out of reach earlier in the round, or whom the group's close fell short of, isn't
     struck. A formation retreat is the exception, through `retreat_reach`. A `melee` also needs the monster to
-    stand in the monsters' front rank (see `_in_front_rank`), and it's skipped when a ward or *protection from
+    have a place to strike (see `_has_melee_place`), and it's skipped when a ward or *protection from
     evil* bars the monster from the target (see `_reachable_targets`). A monster or NPC that can't act when its
     action comes up doesn't act, whatever its policy chose.
 
@@ -10317,8 +10354,8 @@ def _confused_overrides(session, group, *, retreating: Collection[str] = frozens
 
     A confused member who can't act makes no roll, as a confused party member makes none. One whose state refuses an
     attack, such as a weakened or blind one, rolls its behaviour and then makes no pick and no attack (see
-    `_cannot_attack`). Only a confused
-    member in the group's front rank can attack the party (see `_in_front_rank`). One behind it that rolls
+    `_cannot_attack`). Only a confused member with a place to strike can attack the party (see
+    `_has_melee_place`). One without a place that rolls
     an attack on the party makes no pick and attacks no one. An attack on another member of the group
     needs no place in the front rank, and it picks among the group's other living, visible members. The pick of a
     party member passes over a thief hiding unseen while it can pick another member (see `_passing_over_hidden`), and
@@ -10334,8 +10371,8 @@ def _confused_overrides(session, group, *, retreating: Collection[str] = frozens
             continue
         outcome = _confused_behaviour(session, monster)
         if outcome == "attack_caster_group":
-            if not _in_front_rank(session, monster, group):
-                continue  # behind the front rank, it can't reach the party
+            if not _has_melee_place(session, monster, group):
+                continue
             pool = _seen(session, _reachable_front_rank(group, _placement(session)))
             targets = _passing_over_hidden(session, _reachable_targets(session, monster, pool))
             if targets:

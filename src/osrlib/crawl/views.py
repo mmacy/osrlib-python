@@ -2336,10 +2336,11 @@ class EncounterGroupView(_Model):
     adventurers with missile weapons shoot from farther away, at the members in the first row of the
     party's ranks toward their group.
 
-    Only the monsters' front rank makes melee attacks on these members: the group's first living
-    monsters, as many as
-    [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width] allows. On a hex,
-    groups in melee share the available places in encounter order. In a dungeon each group gets the full width, so six
+    On a hex, enemies able to attack share places to strike these members in encounter order.
+    A row of one faces five enemies at most, and a row of three faces seven. The party can still
+    strike each group's first living monsters, up to
+    [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width].
+    In a dungeon each group's front rank gets the full width, so six
     skeletons in a 10' corridor strike with two at most, the smaller of `count` and the width. A
     monster in front that's asleep, paralysed, or turned to stone keeps its place and doesn't attack,
     so fewer can strike. `condition_counts` counts those conditions across the whole group, so it
@@ -2501,7 +2502,7 @@ class EncounterView(_Model):
     ranks toward a group are the living members sorted by their distance to it and cut into rows of
     the party's rank width ([`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width]), and this
     is the first row, however far away it stands. It's always the first
-    entry of `ranks`, or empty when `ranks` is. With the ruleset's `formation_width_limit` flag off,
+    entry of `ranks`, or empty when `ranks` is. With `formation_width_limit` off and no chosen columns,
     the row holds every living member at the nearest distance. Outside a battle, every member stands
     on the party line, so it's the party's first rank in marching order.
 
@@ -2587,8 +2588,8 @@ class EncounterView(_Model):
     distances, so a member who closed in alone, or fell back alone, has a row of their own even when it
     isn't full. Among members at the same distance, the member who got there in an earlier round
     stands in the earlier row, and marching order settles a tie. Every member stands on the line
-    before anyone moves, so the rows are then the marching-order ranks. With the ruleset's
-    `formation_width_limit` flag off, each row contains every member at its distance.
+    before anyone moves, so the rows are then the marching-order ranks. With
+    `formation_width_limit` off and no chosen columns, each row contains every member at its distance.
 
     The rows include every living member. A dead member has no row, and the next member takes the place.
     A member turned to stone, asleep, or paralysed isn't dead, so they keep their row, as they keep
@@ -2625,9 +2626,10 @@ class EncounterView(_Model):
     """How many enemies can fight side by side, or `None` for no cap when
     [`formation_width_limit`][osrlib.core.ruleset.Ruleset.formation_width_limit] is off.
 
-    On a wilderness hex, enemy groups in melee share this many places in encounter order. The limit
-    is four more than the party's chosen width, so seven by default. Read
-    [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width] for the party's rows.
+    On a wilderness hex, this is four more than [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width].
+    Each group presents this many living targets at most in its front rank. Enemies able to attack
+    share places to strike in encounter order. A shorter row offers fewer places, four more than the
+    number of members in [`EncounterGroupView.front_rank`][osrlib.crawl.views.EncounterGroupView.front_rank].
 
     In a dungeon, the width is the side of the largest square of open cells that includes the party's cell, times
     10', divided by 5' for each combatant
@@ -3986,7 +3988,8 @@ class PlayerView(_Model):
     """How many members stand side by side in each rank of the party, or `None` when nothing the players know
     limits a rank.
 
-    In an encounter or battle on a hex, the party stands `party_columns` abreast, three by default.
+    In an encounter or battle on a hex, this is the smaller of the number of living members and
+    `party_columns` (three by default).
     In a dungeon encounter or battle, it's the smaller of `party_columns` and the space's width,
     [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width], so it's the space's width
     when `party_columns` is unset. With the ruleset's `formation_width_limit` flag off, the space has no limit, so

@@ -314,9 +314,10 @@ class Ruleset(_Model):
     two cells across. The SRD notes that two or three characters can fight side by side
     in a ten-foot passage, and osrlib uses the lower number.
 
-    On a wilderness hex, enemy groups in melee share four more places than the width the players chose
-    with [`SetPartyColumns`][osrlib.crawl.commands.SetPartyColumns]. The default is three abreast, so seven
-    enemies can strike at once. Turn the flag off to remove the cap in both locations.
+    On a wilderness hex, enemy groups in melee share four more places than there are members in the
+    row facing them. The default row holds up to three members, so seven enemies can strike a full row
+    and five can strike a member alone. Turn the flag off to remove the cap in both locations.
+    The party still keeps any width chosen with [`SetPartyColumns`][osrlib.crawl.commands.SetPartyColumns].
     """
 
     failed_trap_removal_springs: bool = True

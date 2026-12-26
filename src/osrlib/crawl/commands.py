@@ -1133,7 +1133,8 @@ class SetPartyColumns(Command):
 
     On a wilderness hex, the default is three abreast. With
     [`formation_width_limit`][osrlib.core.ruleset.Ruleset.formation_width_limit] on, enemies in melee
-    share four more places than the party's width. Choosing two abreast gives six enemies room to strike.
+    share four more places than there are members in the row facing them. A row of two gives six enemies
+    room to strike. A member who advances alone faces five.
 
     The setting is [`Party.columns`][osrlib.crawl.party.Party.columns]. It lasts across battles, until you send
     this command again, and it's saved with the party. In a dungeon each rank holds the smaller of `columns` and
@@ -6237,7 +6238,8 @@ class BattleDeclaration(_Model):
     that strikes or covers an area. A use of the staff of power or wizardry without it is one of the
     staff's other powers, not a strike. An area spell aimed at a group isn't placed at a point,
     because an abstract battle has no positions inside a group. It covers the group's living members
-    in the order they were spawned, as many as its size and the party's rank width allow. An area
+    in the order they were spawned. In a dungeon the formation width limits how many fit across the area.
+    On a hex each five feet across the area covers one creature, whatever the party's formation. An area
     that deals damage also covers each of the group's fallen creatures that the damage still counts
     against, such as a troll's body under a *fire ball*, and never an ordinary corpse.
 
@@ -6247,9 +6249,10 @@ class BattleDeclaration(_Model):
     spell's range is checked against the caster's distance to that member. A spell whose area is
     the caster's own, such as *protection from evil 10' radius*, whose range is "10’ around the
     caster", is always centred on the caster, and the session refuses another member's id with
-    `battle.declaration.area_around_caster`. The area reaches each living member whose rank, among
-    the rows that [`EncounterView.ranks`][osrlib.crawl.views.EncounterView.ranks] lists, lies within
-    half the area's extent of the centre's rank: a sphere's radius, or half a square's side. The
+    `battle.declaration.area_around_caster`. In a dungeon use the rows that
+    [`EncounterView.ranks`][osrlib.crawl.views.EncounterView.ranks] lists. On a hex count rows as wide as
+    the area. The area reaches each living member whose row lies within half the area's extent of
+    the centre's row, a sphere's radius or half a square's side. The
     rows count as 10' apart, as a cell is deep, and a row that stands farther back starts at its
     own distance. So a 10' radius centred on a member in the second row of a 10' corridor reaches
     the first three rows, and one centred on the third row reaches the second and third. An area
@@ -6438,8 +6441,8 @@ class BattleDeclaration(_Model):
     spell on a monster follows the rule for melee, because the OSE SRD's touch needs a melee
     attack roll. The caster has to stand in the party's front rank toward the monster's group, or
     the session refuses the cast with `battle.declaration.not_in_front_rank`. The monster has to
-    be in its group's front rank. On a hex, groups in melee share the places available under
-    [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width] in encounter order.
+    be in its group's front rank. Each group presents its own first living members, up to
+    [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width], even on a hex.
     If the monster is behind the front rank, the game refuses the cast with `combat.attack.out_of_reach`.
     The `target` parameter is the monster's id.
 

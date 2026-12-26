@@ -324,10 +324,11 @@ class EncounterGroup(_Model):
     """True once the group has failed a morale check and turned to run. Until it gets away, the
     party can still attack it."""
     fled: bool = False
-    """True once the group has run past [`FLEE_EXIT_FEET`][osrlib.crawl.battle.FLEE_EXIT_FEET] and left
-    the fight, or when its morale score is 2 and it ran as it entered the battle. It also becomes true
+    """True once the group has run past the escape limit and left the fight, or when its morale score
+    is 2 and it ran as it entered the battle. The limit is [`FLEE_EXIT_FEET`][osrlib.crawl.battle.FLEE_EXIT_FEET]
+    in a dungeon and three times that on a hex. It also becomes true
     when a battle ends with the group's living members all turned or afraid and the group past
-    `FLEE_EXIT_FEET` without a move of its own, so the group ends the encounter routed, as a group
+    the limit without a move of its own, so the group ends the encounter routed, as a group
     that ran out does. Outside a battle, a group whose living members are all turned or afraid
     is marked fled as the encounter round closes. The session refuses
     every battle declaration aimed at the group, whether an attack, a move to close, an item, or a
@@ -335,7 +336,7 @@ class EncounterGroup(_Model):
 
     The session emits a [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent] for the
     group in the command result in which this becomes true, and in no other result. For a group
-    that runs past `FLEE_EXIT_FEET`, the event comes right after the group's
+    that runs past the limit, the event comes right after the group's
     [`GroupMovedEvent`][osrlib.crawl.events.GroupMovedEvent]. For a group of morale 2, it comes
     right after the group's [`MonsterFledEvent`][osrlib.crawl.events.MonsterFledEvent]. For a group
     marked fled as the battle ends, it comes right before the
@@ -413,7 +414,7 @@ class PursuitState(_Model):
     pursuer_ids: list[str] | None = None
     """The ids of the groups that pursued the party in the last round, or at the start of the chase
     before its first round. A group that has stopped pursuing joins the chase again only while it
-    stands within [`FLEE_EXIT_FEET`][osrlib.crawl.battle.FLEE_EXIT_FEET] of the party, so the session
+    stands within the escape limit (120 feet in a dungeon, 360 feet on a hex), so the session
     reads this to tell a pursuer from a group that has dropped out.
 
     It's None in a chase saved by an engine that didn't record it. That engine kept the gap here and
@@ -1336,8 +1337,8 @@ def _run_off(session) -> list[Event]:
     A group runs when its living members are all turned or afraid, or when it failed a morale check, as `_group_runs`
     in the battle code decides. The OSE SRD's Wand of Fear page says its subjects "will flee from the wielder of the
     wand at maximum speed for 30 rounds". In a battle, such a group moves its full rate away each round and is gone past
-    [`FLEE_EXIT_FEET`][osrlib.crawl.battle.FLEE_EXIT_FEET]. Outside a battle, the encounter round closes with the group
-    gone: its members who can't move stay behind as a group of their own, as they do in a battle, and the runners are
+    the escape limit (120 feet in a dungeon, 360 feet on a hex). Outside a battle, the group leaves as the
+    encounter round closes. Its members who can't move stay behind as a group of their own, and the runners are
     marked fled with a [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent]. A group with no living member
     able to move stays where it is until one of them can. A group that has got away counts as routed when the
     encounter ends (see the adaptations register). The call draws nothing.
@@ -2216,7 +2217,7 @@ def _chase_pursuers(session, pursuit: PursuitState) -> list[EncounterGroup]:
     """The groups that pursue the party this round of the chase.
 
     A group pursues when `_keeping_pace` counts it: it can and will pursue, and the party doesn't outrun it. A group
-    that didn't pursue last round rejoins only while it stands within `FLEE_EXIT_FEET` of the party, because the SRD's
+    that didn't pursue last round rejoins only within the scaled escape limit, because the SRD's
     pursuit rules say that "Most monsters will stop pursuing if they lose sight of characters". A group that pursued
     last round keeps pursuing at any distance while it keeps pace.
 
